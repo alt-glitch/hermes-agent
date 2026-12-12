@@ -36,6 +36,7 @@ import {
   chatRow,
   paletteGroups,
   runnable,
+  settingRows,
   settingsGroup,
   type PaletteGroup,
   type PalettePage,
@@ -321,7 +322,9 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {
-      if (state.page === 'settings') return [settingsGroup(facts)]
+      const searching = query.trim() !== ''
+      if (state.page === 'settings')
+        return searching ? [settingsGroup(facts), settingRows(facts)] : [settingsGroup(facts)]
       const base = paletteGroups(facts)
       const combined: PaletteGroup[] = [...base]
       for (const plugin of plugins) {
@@ -342,7 +345,9 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
           })),
         })
       }
-      return query.trim() === '' ? combined : [...combined, capabilityRows(facts), ...chatGroups(services, t)]
+      return searching
+        ? [...combined, settingRows(facts), capabilityRows(facts), ...chatGroups(services, t)]
+        : combined
     },
     [facts, services, state.page, t, plugins],
   )

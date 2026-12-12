@@ -18,6 +18,7 @@ import type { MessageKey } from '../../i18n/types'
 import { PORTAL_HOME, say, tabDef } from '../catalog'
 import { settingsRoute, type SettingsPlace, type SettingsTab } from '../tabs'
 import { PortalPageBody } from './portal-pages'
+import { LinkedSetting } from '../row'
 import './portal-settings.css'
 
 const DOCS_URL = 'https://hermes-agent.nousresearch.com/docs'
@@ -243,7 +244,9 @@ export const PortalSettings = ({
       ledeTag={lede?.tag}
       title={title}
     >
-      <PortalPageBody def={def} page={place.page} title={title} />
+      <LinkedSetting target={place.setting}>
+        <PortalPageBody key={place.setting} def={def} page={place.page} title={title} />
+      </LinkedSetting>
     </PortalFrame>
   )
 }

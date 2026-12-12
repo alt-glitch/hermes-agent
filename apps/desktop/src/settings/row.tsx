@@ -1,7 +1,40 @@
 /** The one settings row: a name and an optional description on the left, the control on the right. */
 
 import { IconSearch } from '@tabler/icons-react'
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import type { SettingId } from './targets'
+
+/** Wait for the linked control, including async device capabilities. A filter can remount the
+ * same row while someone is typing, so consume the request on its first successful reveal. */
+const settingLink = (target: SettingId | undefined) => {
+  if (!target) return
+  let pending = true
+  const reveal = (row: HTMLDivElement | null) => {
+    if (!row || !pending) return
+    const details = row.closest('details')
+    if (details) details.open = true
+    const frame = requestAnimationFrame(() => {
+      pending = false
+      row.scrollIntoView({ block: 'center' })
+      row.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }
+  return { target, reveal }
+}
+
+const Link = createContext<ReturnType<typeof settingLink>>(undefined)
+
+export const LinkedSetting = ({
+  target,
+  children,
+}: {
+  readonly target: SettingId | undefined
+  readonly children: ReactNode
+}) => {
+  const link = useMemo(() => settingLink(target), [target])
+  return <Link value={link}>{children}</Link>
+}
 
 /** A local page search matches translated setting names and descriptions. */
 export const RowSearch = createContext('')
@@ -33,6 +66,7 @@ export const useRowMatches = (...fields: readonly ReactNode[]) => {
 }
 
 export const SettingRow = ({
+  setting,
   label,
   description,
   control,
@@ -40,6 +74,7 @@ export const SettingRow = ({
   badge,
   status,
 }: {
+  readonly setting?: SettingId | undefined
   readonly label: ReactNode
   readonly description?: ReactNode
   readonly control: ReactNode
@@ -50,9 +85,16 @@ export const SettingRow = ({
   /** A second line under the description (whether a shortcut took). */
   readonly status?: ReactNode
 }) => {
+  const linked = useContext(Link)
   if (!useRowMatches(label, description)) return null
   return (
-    <div className="s-row" data-kind={kind}>
+    <div
+      className="s-row"
+      data-kind={kind}
+      id={setting && `setting-field-${setting}`}
+      tabIndex={setting ? -1 : undefined}
+      ref={linked?.target === setting ? linked?.reveal : undefined}
+    >
       <div className="s-row-copy">
         <div className="s-row-title">
           <span>{label}</span>

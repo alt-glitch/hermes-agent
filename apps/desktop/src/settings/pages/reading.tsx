@@ -8,6 +8,7 @@ import { Choice, TextBox, Toggle } from '../controls'
 import { FieldRow, useConfigValue } from '../fields'
 import { useDesktopSettings, usePrefFlag, usePrefText } from '../machine'
 import { chatScale, DIRECTION_KEY, REASONING_KEY, SCALE_KEY, SCALES } from '../presentation'
+import type { SettingId } from '../targets'
 import { SettingRow } from '../row'
 import { useScopedConfig } from '../scope'
 
@@ -40,6 +41,7 @@ export const ChatSize = () => {
   const [scale, set] = usePrefText(SCALE_KEY, '110')
   return (
     <SettingRow
+      setting="appearance.chat-text-scale"
       control={<Percentages current={chatScale(scale)} choices={SCALES} change={next => set(String(next))} />}
       description={t.t('features.appearanceOverview.sizeDescription')}
       label={t.t('features.appearanceOverview.size')}
@@ -54,6 +56,7 @@ const AppSize = () => {
   const percent = Math.round(100 * 1.2 ** settings.zoomLevel)
   return (
     <SettingRow
+      setting="appearance.ui-scale"
       label={t.t('settings.appearance.uiScaleTitle')}
       description={t.t('settings.appearance.uiScaleDesc', { percent })}
       control={
@@ -75,6 +78,7 @@ const Font = ({ kind }: { readonly kind: 'chat' | 'terminal' }) => {
   const label = t.t(`settings.appearance.${kind}FontTitle`)
   return (
     <SettingRow
+      setting={`appearance.${kind}-font`}
       label={label}
       description={t.t(`settings.appearance.${kind}FontDesc`)}
       status={
@@ -108,17 +112,25 @@ export const Typography = () => (
 )
 
 const LayoutRow = ({
+  setting,
   label,
   checked,
   change,
 }: {
+  readonly setting?: SettingId
   readonly label: MessageKey
   readonly checked: boolean
   readonly change: (value: boolean) => void
 }) => {
   const { t } = useServices()
   const name = t.t(label)
-  return <SettingRow label={name} control={<Toggle label={name} checked={checked} onChange={change} />} />
+  return (
+    <SettingRow
+      setting={setting}
+      label={name}
+      control={<Toggle label={name} checked={checked} onChange={change} />}
+    />
+  )
 }
 
 export const WindowLayout = () => {
@@ -136,7 +148,12 @@ export const WindowLayout = () => {
         checked={chats}
         change={layout.dockedChats.set}
       />
-      <LayoutRow label="keybinds.actions.view.toggleTabStrip" checked={tabs} change={layout.tabs.set} />
+      <LayoutRow
+        setting="appearance.tab-strip"
+        label="keybinds.actions.view.toggleTabStrip"
+        checked={tabs}
+        change={layout.tabs.set}
+      />
       <LayoutRow label="keybinds.actions.view.toggleStatusbar" checked={status} change={layout.status.set} />
       <LayoutRow
         label="keybinds.actions.view.toggleProfileRail"
@@ -159,11 +176,13 @@ export const ChatDisplay = () => {
     <>
       <FieldRow field={{ kind: 'switch', key: 'display.show_reasoning' }} />
       <SettingRow
+        setting="appearance.reasoning-collapsed"
         label={label}
         description={t.t('settings.appearance.reasoningCollapsedDesc')}
         control={<Toggle checked={collapsed} label={label} onChange={setCollapsed} />}
       />
       <SettingRow
+        setting="appearance.text-direction"
         label={title}
         description={t.t('settings.appearance.textDirectionDesc')}
         control={

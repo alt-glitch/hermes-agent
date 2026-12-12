@@ -15,6 +15,7 @@ import type { MessageKey } from '../../i18n/types'
 import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
+import type { SettingId } from '../targets'
 import { RowSearch, SearchBox, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
@@ -191,6 +192,7 @@ const LanguageRow = () => {
   const { t } = useServices()
   return (
     <SettingRow
+      setting="appearance.language"
       control={<LanguageButton />}
       description={t.t('features.appearanceOverview.languageDescription')}
       label={t.t('language.label')}
@@ -199,11 +201,13 @@ const LanguageRow = () => {
 }
 
 const FlagRow = ({
+  setting,
   prefKey,
   fallback,
   title,
   description,
 }: {
+  readonly setting?: SettingId
   readonly prefKey: string
   readonly fallback: boolean
   readonly title: MessageKey
@@ -214,6 +218,7 @@ const FlagRow = ({
   const label = t.t(title)
   return (
     <SettingRow
+      setting={setting}
       control={<Toggle checked={on} label={label} onChange={set} />}
       description={t.t(description)}
       label={label}
@@ -270,6 +275,7 @@ const Theme = () => {
     <Section aside={saved} region title={t.t('settings.appearance.themeTitle')}>
       <Card>
         <SettingRow
+          setting="appearance.theme"
           control={
             <RadioGroup
               captions
@@ -318,6 +324,7 @@ const Theme = () => {
           label={t.t('features.appearanceTheme.accent.title')}
         />
         <SettingRow
+          setting="appearance.sidebar-style"
           control={
             <RadioGroup
               captions
@@ -388,6 +395,7 @@ const InterfaceModeRow = () => {
   const [mode, setMode] = usePrefText(MODE_KEY, 'advanced')
   return (
     <SettingRow
+      setting="appearance.interface-mode"
       control={
         <div className="s-segments">
           {(['simple', 'advanced'] as const).map(id => (
@@ -423,11 +431,13 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
         <ChatSize />
         <LanguageRow />
         <SettingRow
+          setting="appearance.tips"
           control={<Toggle checked={tours} label={tipsLabel} onChange={setTours} />}
           description={t.t('features.appearanceOverview.tipsDescription')}
           label={tipsLabel}
         />
         <SettingRow
+          setting="appearance.artwork"
           control={<Toggle checked={backdrop} label={artLabel} onChange={setBackdrop} />}
           description={t.t('features.appearanceOverview.artworkDescription')}
           label={artLabel}
@@ -451,24 +461,28 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
 const PreferenceRows = () => (
   <>
     <FlagRow
+      setting="appearance.intro-splash"
       description="settings.appearance.introSplashDesc"
       fallback
       prefKey={INTRO_KEY}
       title="settings.appearance.introSplashTitle"
     />
     <FlagRow
+      setting="appearance.model-pricing"
       description="settings.appearance.modelPricingDesc"
       fallback={false}
       prefKey={PRICING_KEY}
       title="settings.appearance.modelPricingTitle"
     />
     <FlagRow
+      setting="appearance.hide-thread-timeline"
       description="settings.appearance.hideThreadTimelineDesc"
       fallback={false}
       prefKey={TIMELINE_KEY}
       title="settings.appearance.hideThreadTimelineTitle"
     />
     <FlagRow
+      setting="appearance.resume-last-session"
       description="settings.appearance.resumeLastSessionDesc"
       fallback
       prefKey={RESUME_KEY}

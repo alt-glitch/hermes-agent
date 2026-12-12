@@ -311,3 +311,47 @@ test('portal: Marketplace imports a theme pair once and preserves a colliding lo
     expect(readFileSync(join(w.userData, 'downloads'), 'utf8')).toBe('sunset\n')
   })
 }, 120_000)
+
+const focusedSetting = (id: string) => `document.activeElement?.id === 'setting-field-appearance.${id}'`
+
+test('portal: the palette reveals an advanced Appearance control and saved links move focus', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'appearance-link', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    await openPalette(app)
+    await app.type('Hide thread timeline bars')
+    await app.waitFor(`(${highlighted}).startsWith('Hide thread timeline bars')`, 'the Appearance control')
+    await app.press('Enter')
+    await app.waitFor(
+      `${focusedSetting('hide-thread-timeline')} && !!document.activeElement.closest('details[open]')`,
+      'advanced field focused',
+    )
+    expect(await app.eval("location.hash.includes('setting=appearance.hide-thread-timeline')")).toBe(true)
+    await app.press('Tab')
+    await app.waitFor(
+      "document.activeElement?.getAttribute('aria-label') === 'Hide thread timeline bars'",
+      'the target switch',
+    )
+    const search = "document.querySelector('.s-appearance input[type=search]')"
+    await app.eval(`${search}.focus()`)
+    await app.type('timeline')
+    await app.waitFor("!!document.querySelector('.s-appearance[data-searching=true]')", 'filter applied')
+    await app.eval(
+      'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',
+    )
+    expect(await app.eval(`document.activeElement===${search}`)).toBe(true)
+    await app.eval("location.hash='#/settings?tab=appearance&setting=appearance.tours'")
+    await app.waitFor(focusedSetting('tips'), 'the shared tips and tours switch')
+    await app.eval(
+      "location.hash='#/settings?tab=config:appearance&page=window-layout&setting=appearance.terminal-font'",
+    )
+    await app.waitFor(focusedSetting('terminal-font'), 'the requested field overrides a stale page')
+    await app.eval("location.hash='#/settings?tab=config:appearance&setting=appearance.unknown'")
+    await app.waitFor(
+      "!!document.querySelector('.s-appearance') && !document.querySelector('.s-appearance details[open]')",
+      'unknown field falls back to Appearance',
+    )
+  })
+}, 120_000)

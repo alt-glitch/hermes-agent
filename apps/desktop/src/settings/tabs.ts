@@ -5,6 +5,7 @@
  */
 
 import type { Route } from '../app/routes'
+import { appearanceField, type SettingId } from './targets'
 
 export const SETTINGS_TABS = [
   'config:model',
@@ -37,7 +38,10 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]
 export type SettingsView = SettingsTab | 'home'
 
 const TAB_SET: ReadonlySet<string> = new Set(SETTINGS_TABS)
-const ALIASES: Readonly<Record<string, SettingsTab>> = { connections: 'gateway' }
+const ALIASES = new Map<string, SettingsTab>([
+  ['connections', 'gateway'],
+  ['appearance', 'config:appearance'],
+])
 
 /**
  * Main keeps three tabs' sub-views in their own parameter (`index.tsx` `useRouteEnumParam`):
@@ -55,11 +59,16 @@ export interface SettingsPlace {
   readonly view: SettingsView
   /** The sub-page id the link named, if any; the page decides what an unknown one means. */
   readonly page: string | null
+  readonly setting?: SettingId
 }
 
 export const parsePlace = (query: Readonly<Record<string, string>>): SettingsPlace => {
   const raw = query['tab'] ?? ''
-  const tab = ALIASES[raw] ?? (TAB_SET.has(raw) ? (raw as SettingsTab) : null)
+  const tab = ALIASES.get(raw) ?? (TAB_SET.has(raw) ? (raw as SettingsTab) : null)
+  if (tab === 'config:appearance') {
+    const setting = appearanceField(query['setting'])
+    if (setting) return { view: tab, page: 'general', setting }
+  }
   if (tab !== null) return { view: tab, page: query[pageParam(tab)] ?? query['page'] ?? null }
   return { view: 'home', page: null }
 }

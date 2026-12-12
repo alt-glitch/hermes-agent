@@ -49,6 +49,7 @@ import {
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { page, RUNS, type CommandContext } from './actions'
+import { APPEARANCE_FIELDS } from '../settings/targets'
 
 export type Glyph =
   | { readonly kind: 'glyph'; readonly icon: Icon; readonly compact?: true }
@@ -481,6 +482,18 @@ const DESTINATIONS: readonly Destination[] = [
     keywords: ['move', 'migrate', 'cloud', 'transfer'],
   },
 ]
+
+/** Individual settings are search results. Keep the empty palette a list of destinations. */
+export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
+  id: 'appearance-fields',
+  heading: t.t('settings.sections.appearance'),
+  items: Object.entries(APPEARANCE_FIELDS).map(([id, field]) =>
+    row(`settings.field.${id}`, t.t(field.label), glyph(IconAdjustmentsHorizontal), {
+      keywords: [t.t('settings.sections.appearance'), ...field.keywords],
+      run: page('settings', tab('config:appearance', { setting: id })),
+    }),
+  ),
+})
 
 /** Settings names and their search terms. */
 export const settingsGroup = ({ t }: RowFacts): PaletteGroup => {
