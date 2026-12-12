@@ -258,9 +258,12 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     if (terminal.current) terminal.current.options.theme = colors(dark)
   }, [dark])
   useEffect(() => {
-    if (visible && status.kind === 'live') terminal.current?.focus()
-  }, [visible, status])
+    const deck = workspace.terminals.state.get()
+    if (visible && status.kind === 'live' && deck.current === tab && deck.focusOnShow)
+      terminal.current?.focus()
+  }, [visible, status, workspace, tab])
   const reconnect = () => {
+    workspace.terminals.select(tab)
     setStatus({ kind: 'starting' })
     restart(n => n + 1)
   }

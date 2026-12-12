@@ -79,7 +79,7 @@ test('terminal close operations and stale callbacks are confined to the original
   )
 })
 
-test('closing the new terminal returns to the tab that opened it', () => {
+test('closing the new terminal returns to its opener until another tab was selected', () => {
   const deck = createTerminals()
   deck.create('me', '/first')
   const first = deck.state.get().current
@@ -91,4 +91,51 @@ test('closing the new terminal returns to the tab that opened it', () => {
   if (!last) throw new Error('missing last tab')
   deck.close(last)
   expect(deck.state.get().current).toBe(first)
+  const other = deck.state.get().tabs[1]
+  if (!other) throw new Error('missing neighbor')
+  deck.create('me', '/again')
+  const again = deck.state.get().current
+  if (!again) throw new Error('missing new tab')
+  deck.select(other)
+  deck.select(again)
+  deck.close(again)
+  expect(deck.state.get().current).toBe(other)
+})
+
+test('folder changes only select an existing mounted shell with a matching profile and live cwd', () => {
+  const deck = createTerminals()
+  deck.create('other', '/repo/src')
+  deck.create('me', '/repo')
+  deck.create('me', '/repo/src')
+  deck.create('me', 'C:\\Users\\Dev\\Repo')
+  const [foreign, moved, dormant, last] = deck.state.get().tabs
+  if (!foreign || !moved || !dormant || !last) throw new Error('missing tabs')
+  let focus = 0
+  for (const tab of [foreign, moved, last]) tab.focus = () => focus++
+  moved.details.update(value => ({ ...value, cwd: '/repo/src' }))
+  deck.hide()
+  const before = deck.state.get()
+  deck.follow('me', '/repo')
+  deck.follow('me', '/repo/src/tools')
+  deck.follow('me', '/Repo/src')
+  deck.follow('me', '')
+  expect(deck.state.get()).toBe(before)
+  deck.follow('me', '/repo/src/')
+  expect(deck.state.get().current).toBe(moved)
+  expect(deck.state.get().visible).toBe(false)
+  expect(deck.state.get().focusOnShow).toBe(false)
+  expect(deck.state.get().tabs).toBe(before.tabs)
+  deck.follow('me', 'c:/users/dev/repo/')
+  expect(deck.state.get().current).toBe(last)
+  delete moved.focus
+  deck.follow('me', '/repo/src')
+  expect(deck.state.get().current).toBe(last)
+  deck.follow('other', '/repo/src')
+  expect(deck.state.get().current).toBe(foreign)
+  dormant.focus = moved.focus = () => focus++
+  deck.select(dormant)
+  const manual = deck.state.get()
+  deck.follow('me', '/repo/src')
+  expect(deck.state.get()).toBe(manual)
+  expect(focus).toBe(0)
 })

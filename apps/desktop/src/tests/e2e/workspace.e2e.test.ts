@@ -94,6 +94,7 @@ for (const shell of ['portal', 'classic'] as const) {
     const w = await World.create([])
     world = w
     const folder = project(w, 'Console project')
+    const other = project(w, 'Other console')
     const app = await w.launch({
       prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
     })
@@ -140,6 +141,29 @@ for (const shell of ['portal', 'classic'] as const) {
       await app.waitFor(
         `document.querySelectorAll('.workspace-terminal [role="tab"]').length === 2 && (${ready})`,
         'second shell',
+      )
+      const current = `document.querySelector('.workspace-terminal [role="tab"][aria-selected="true"]')?.title`
+      await app.type('cd ' + JSON.stringify(other) + ' && export HERMES_DECK_TEST=second')
+      await app.press('Enter')
+      await app.waitFor(current + '===' + JSON.stringify(other), 'other shell changed folder')
+      await choose(app, 'Other console')
+      await folderShown(app, other)
+      await choose(app, 'Console project')
+      await folderShown(app, folder)
+      await app.waitFor(current + '===' + JSON.stringify(folder), 'shell follows chosen project')
+      expect(await app.eval(ready)).toBe(false)
+      await app.click('button[aria-label="Hide terminal"]')
+      await choose(app, 'Other console')
+      await folderShown(app, other)
+      await app.waitFor(current + '===' + JSON.stringify(other), 'hidden shell follows live cwd')
+      expect(await app.eval("!!document.querySelector('.workspace-terminal[hidden]')")).toBe(true)
+      await toggle()
+      await app.waitFor(ready, 'linked shell focused after explicit reveal')
+      await app.type('echo linked-$HERMES_DECK_TEST')
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.workspace-console:not([hidden]) .xterm-rows')?.textContent.includes('linked-second')",
+        'original second shell',
       )
       await app.click('.workspace-terminal-tab:has([aria-selected="true"]) [aria-label="Close terminal"]')
       await app.waitFor(

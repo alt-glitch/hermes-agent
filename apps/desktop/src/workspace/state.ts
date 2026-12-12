@@ -4,6 +4,7 @@
 import type { Bridge } from '@hermes/desktop-ipc'
 import type { Project } from '@hermes/wire'
 import { projectLists } from './projects'
+import { samePath } from './project'
 
 import type { Backends } from '../app/backends'
 import type { KeyValue } from '../core/kv'
@@ -65,13 +66,6 @@ export const createWorkspace = (
 }
 
 export type Workspace = ReturnType<typeof createWorkspace>
-
-// On Windows git emits forward slashes, even for a native directory picker.
-const windowsPath = (s: string) => s.replaceAll('\\', '/').toLowerCase()
-const samePath = (path: string, root: string | null): boolean => {
-  if (!root) return false
-  return /^[a-z]:[\\/]/i.test(root) ? windowsPath(path) === windowsPath(root) : path === root
-}
 
 /** Longest enclosing folder wins. A sibling with the same prefix is not a descendant. */
 export const projectAt = (projects: readonly Project[], cwd: string): Project | null => {

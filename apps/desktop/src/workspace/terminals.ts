@@ -7,6 +7,7 @@ import type { Services } from '../app/services'
 import { owner, ownerKey } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createStore, type Store } from '../core/store'
+import { samePath } from './project'
 
 interface ProcessTab {
   readonly live: LiveSession
@@ -26,7 +27,6 @@ export interface TerminalTab {
   read?: (start?: number, count?: number) => JsonObject
   readonly id: number
   readonly profile: string
-  readonly opener: number | null
   // Labels and cwd change without replacing the tab that owns a running PTY.
   readonly details: Store<ShellDetails>
 }
@@ -34,7 +34,9 @@ export interface TerminalTab {
 interface Deck {
   readonly tabs: readonly TerminalTab[]
   readonly current: TerminalTab | null
+  readonly opener: TerminalTab | null
   readonly visible: boolean
+  readonly focusOnShow: boolean
 }
 
 interface SavedTerminals {
@@ -60,14 +62,9 @@ const snapshot = s.object({
 export const createTerminals = (saved?: SavedTerminals) => {
   let serial = 0
   const key = saved ? 'hermes.desktop.terminals.v1:' + ownerKey(owner('local', saved.home)) : ''
-  const make = (
-    profile: string,
-    info: ShellDetails,
-    opener: number | null,
-    process?: ProcessTab,
-  ): TerminalTab => {
+  const make = (profile: string, info: ShellDetails, process?: ProcessTab): TerminalTab => {
     const details = createStore(info)
-    const tab = { id: ++serial, profile, details, opener, ...(process ? { process } : {}) }
+    const tab = { id: ++serial, profile, details, ...(process ? { process } : {}) }
     if (saved && !process)
       details.subscribe(() => {
         if (state.get().tabs.includes(tab)) persist()
@@ -75,17 +72,17 @@ export const createTerminals = (saved?: SavedTerminals) => {
     return tab
   }
   const restore = (): Deck => {
-    const empty = { tabs: [], current: null, visible: false }
+    const empty = { tabs: [], current: null, opener: null, visible: false, focusOnShow: false }
     if (!saved) return empty
     const raw = saved.kv.get(key)
     if (!raw) return empty
     const result = s.parseJsonText(snapshot, raw)
     if (!result.ok) return empty
     const entries = result.value.tabs.map(({ profile, cwd, name, shell }) =>
-      saved.profiles.has(profile) ? make(profile, { cwd, name, shell }, null) : null,
+      saved.profiles.has(profile) ? make(profile, { cwd, name, shell }) : null,
     )
     const tabs = entries.filter(item => item !== null)
-    return { tabs, current: entries[result.value.selected] ?? tabs[0] ?? null, visible: false }
+    return { ...empty, tabs, current: entries[result.value.selected] ?? tabs[0] ?? null }
   }
   const state = createStore<Deck>(restore())
   function persist() {
@@ -106,7 +103,28 @@ export const createTerminals = (saved?: SavedTerminals) => {
   }
   if (saved) state.subscribe(persist)
   const select = (tab: TerminalTab) =>
-    state.update(old => (old.tabs.includes(tab) ? { ...old, current: tab, visible: true } : old))
+    state.update(old =>
+      old.tabs.includes(tab)
+        ? {
+            ...old,
+            current: tab,
+            opener: old.current === tab ? old.opener : null,
+            visible: true,
+            focusOnShow: true,
+          }
+        : old,
+    )
+  // A folder change is passive. Only a mounted console can follow it. In
+  // particular, visiting a project never launches a restored shell.
+  const follow = (profile: string, cwd: string) => {
+    const matches = (tab: TerminalTab) =>
+      tab.profile === profile && !!tab.focus && !tab.process && samePath(tab.details.get().cwd, cwd)
+    state.update(old => {
+      if (old.current && matches(old.current)) return old
+      const current = old.tabs.find(matches)
+      return current ? { ...old, current, opener: null, focusOnShow: false } : old
+    })
+  }
   const hide = () => state.update(old => ({ ...old, visible: false }))
   const create = (profile: string, cwd: string | null, process?: ProcessTab) => {
     if (process) {
@@ -115,14 +133,14 @@ export const createTerminals = (saved?: SavedTerminals) => {
         .tabs.find(tab => tab.process?.live === process.live && tab.process.job.id === process.job.id)
       if (existing) return select(existing)
     }
-    const previous = state.get().current
-    const current = make(
-      profile,
-      { cwd, shell: '', name: '' },
-      previous?.profile === profile ? previous.id : null,
-      process,
-    )
-    state.update(old => ({ tabs: [...old.tabs, current], current, visible: true }))
+    const current = make(profile, { cwd, shell: '', name: '' }, process)
+    state.update(old => ({
+      tabs: [...old.tabs, current],
+      current,
+      opener: old.current?.profile === profile ? old.current : null,
+      visible: true,
+      focusOnShow: true,
+    }))
   }
   const close = (tab: TerminalTab, scope: 'one' | 'others' | 'all' = 'one') => {
     state.update(old => {
@@ -132,16 +150,11 @@ export const createTerminals = (saved?: SavedTerminals) => {
           item.profile !== tab.profile ||
           (scope === 'one' ? item !== tab : scope === 'others' && item === tab),
       )
-      let current = old.current
-      if (current && !tabs.includes(current)) {
-        const choices = tabs.filter(item => item.profile === tab.profile)
-        current =
-          choices.find(item => item.id === tab.opener) ??
-          choices.find(item => item.id > tab.id) ??
-          choices.at(-1) ??
-          null
-      }
-      return { tabs, current, visible: old.visible && current !== null }
+      const opener = old.opener && tabs.includes(old.opener) ? old.opener : null
+      if (!old.current || tabs.includes(old.current)) return { ...old, tabs, opener }
+      const choices = tabs.filter(item => item.profile === tab.profile)
+      const current = opener ?? choices.find(item => item.id > tab.id) ?? choices.at(-1) ?? null
+      return { tabs, current, opener: null, visible: old.visible && current !== null, focusOnShow: true }
     })
   }
   const cycle = (profile: string, step: number) => {
@@ -151,7 +164,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
     const next = choices.at((choices.indexOf(current) + step) % choices.length)
     if (next) select(next)
   }
-  return { state, create, close, select, hide, cycle }
+  return { state, create, close, select, hide, cycle, follow }
 }
 
 export const readLines = (

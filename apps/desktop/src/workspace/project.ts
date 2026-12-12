@@ -2,6 +2,14 @@
  * moves the existing one. Keep the original profile for the whole picker. */
 import type { Services } from '../app/services'
 
+// Git and a native picker can spell the same Windows path differently.
+const directoryKey = (path: string) => {
+  const native = /^[a-z]:[\\/]/i.test(path) ? path.replaceAll('\\', '/').toLowerCase() : path
+  return native.replace(/\/+$/, '') || '/'
+}
+export const samePath = (path: string | null, root: string | null): boolean =>
+  !!path && !!root && directoryKey(path) === directoryKey(root)
+
 export const openProject = async (services: Services): Promise<void> => {
   const { workspace, bridge, backends, t, toasts } = services
   if (backends.connection !== 'local') return
