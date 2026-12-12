@@ -9,7 +9,6 @@ import { useEffect, useState } from 'react'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { Button, Card, Section } from '../blocks'
-import { restartGateway } from '../gateway'
 import { Logs } from '../logs'
 import { Startup } from '../startup'
 import { Maintenance } from '../maintenance'
@@ -36,18 +35,24 @@ const useWire = <T,>(read: () => Promise<T>): T | null => {
 /** Whether messaging runs on the window's own profile server. */
 export const useGateway = () => {
   const services = useServices()
-  const [busy, setBusy] = useState(false)
-  const [updated, setUpdated] = useState<GatewayStatus | null>(null)
-  const gateway = useWire<GatewayStatus>(async () =>
-    (await services.backends.client()).call('gateway.status'),
-  )
-  const restart = (): void => {
-    if (busy) return
-    setBusy(true)
-    void restartGateway(services)
-      .then(setUpdated)
-      .finally(() => setBusy(false))
-  }
+  const busy = useStore(services.confirmRestart)
+  const [gateway, setGateway] = useState<GatewayStatus | null>(null)
+  const online = useStore(services.backends.connected)
+  useEffect(() => {
+    if (!online || busy) return
+    let active = true
+    void services.backends
+      .client()
+      .then(client => client.call('gateway.status'))
+      .then(
+        status => active && setGateway(status),
+        () => active && setGateway(null),
+      )
+    return () => {
+      active = false
+    }
+  }, [services.backends, online, busy])
+  const restart = () => services.confirmRestart.set(true)
   const count = useWire(async () => {
     const page = await (await services.backends.client()).call('sessions.list', { limit: 50 })
     const since = services.clock() / 1000 - 300
@@ -58,7 +63,7 @@ export const useGateway = () => {
     if (catalog === null) return null
     return catalog.providers.some(row => row.id === catalog.current?.provider && row.configured)
   })
-  return { gateway: updated ?? gateway, busy, restart, count, inference }
+  return { gateway: online ? gateway : null, busy, restart, count, inference }
 }
 
 /** The version the window's backend said hello with. */

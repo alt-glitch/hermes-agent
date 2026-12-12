@@ -94,6 +94,7 @@ export interface Services extends WindowBasics {
   /** The chat beneath an overlay, including the profile that owns it. */
   readonly chat: ReadStore<ChatRoute>
   readonly backends: Backends
+  readonly confirmRestart: Store<boolean>
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   readonly sessions: ReturnType<typeof sessionLists>
@@ -355,6 +356,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     conversations,
     workspace,
     updates: createUpdates(window.bridge),
+    confirmRestart: createStore(false),
     chat,
     chatsOpen: layout.chats,
     statusBarOpen: layout.status,

@@ -7,6 +7,7 @@ import { CompletionHost } from '../../composer/completion'
 import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
+import { GatewayRestartDialog } from '../../gateways/restart-dialog'
 import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
 import { ResizePane, LayoutControls } from '../../panes/layout-controls'
@@ -44,6 +45,7 @@ export const PortalShell = () => {
           <div className="completion-host" ref={setCompletionHost} />
           <SetupLayer />
           <LayoutControls />
+          <GatewayRestartDialog />
           {overlay !== null && <PageHost route={overlay} />}
           <StatusBar />
           <section aria-label={t.t('notifications.region')} className="portal-toasts">

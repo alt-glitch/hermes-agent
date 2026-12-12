@@ -229,7 +229,15 @@ test(`portal: provider settings read filtered logs and reconnect after gateway r
     const button = '.s-sys-head button'
     await window.waitFor(`document.querySelector('${button}')?.disabled === false`, 'gateway is running')
     const pid = world.backendPid()
+    const confirm = '.app-dialog-button[data-variant=danger]'
     await window.click(button)
+    await window.waitFor(`!!document.querySelector('${confirm}')`, 'restart confirmation')
+    await window.press('Escape')
+    await window.waitFor(`!document.querySelector('${confirm}')`, 'cancel restart')
+    expect(world.backendPid()).toBe(pid)
+    await window.click(button)
+    await window.waitFor(`!!document.querySelector('${confirm}')`, 'confirm again')
+    await window.click(confirm)
     await until(
       () => {
         try {

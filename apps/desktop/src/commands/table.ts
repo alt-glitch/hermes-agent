@@ -59,7 +59,6 @@ import type { FindRequest } from './find'
 import { openHud } from '../hud/handoff'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
-import { restartGateway } from '../settings/gateway'
 import { openProject } from '../workspace/project'
 import { terminalAction } from '../workspace/terminals'
 import { toggleMode, toggleRail, toggleTheme } from '../panes/visibility'
@@ -281,7 +280,7 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
   'composer.focus': ctx => ctx.focusComposer(),
   'cc.update': ctx => ctx.services.updates.open.set(true),
-  'cc.restart': ctx => void restartGateway(ctx.services),
+  'cc.restart': ctx => ctx.services.confirmRestart.set(true),
 }
 
 /** A row does something: its own run, or a `RUNS` entry. Others are drawn disabled. */
