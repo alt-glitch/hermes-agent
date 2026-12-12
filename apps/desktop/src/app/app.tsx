@@ -1,5 +1,6 @@
 /** The window's root: for the app window, the shell the user chose around the route's page. */
 
+import { TerminalDock } from '../workspace/terminal-dock'
 import { HudHandoff } from '../hud/handoff'
 import { HudWindow } from '../hud/hud-window'
 import { QuickEntryRelay } from './relays'
@@ -20,6 +21,7 @@ const MainWindow = () => {
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
       {bridge.boot.window.kind === 'main' && <HudHandoff />}
       {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
+      <TerminalDock />
     </>
   )
 }

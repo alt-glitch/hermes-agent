@@ -73,7 +73,7 @@ const whenRoute = (route: ReadStore<Route>, ready: (route: Route) => boolean, th
 
 export const createCommandLayer = (services: Services): CommandLayer => {
   const palette: Store<PaletteState> = createStore<PaletteState>({ open: false, page: 'root' })
-  const draftProfile = createStore<string | null>(null)
+  const draftProfile = services.workspace.draftProfile
   const closePalette = () => palette.update(state => ({ ...state, open: false }))
   // An empty chat already on screen stays as it is (main keeps its intro and placeholder); the
   // keyboard goes to its composer either way.
@@ -193,11 +193,19 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const state = useStore(layer.palette)
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
+  const terminal = useStore(services.workspace.terminals.state, value => value.visible)
   const keybinds = useStore(prefs, values => values[KEYBINDS_PREF])
   const portal = t.shell === 'portal'
   const facts = useMemo<RowFacts>(
-    () => ({ t, version: bridge.boot.version, statusBar, chatsTab, homeProfile: services.backends.home() }),
-    [t, bridge, statusBar, chatsTab, services],
+    () => ({
+      t,
+      version: bridge.boot.version,
+      statusBar,
+      chatsTab,
+      terminal,
+      homeProfile: services.backends.home(),
+    }),
+    [t, bridge, statusBar, chatsTab, terminal, services],
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {

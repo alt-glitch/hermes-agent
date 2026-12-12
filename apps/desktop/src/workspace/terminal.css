@@ -1,0 +1,55 @@
+#root:has(> .workspace-terminal:not([hidden])) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(144px, 32vh, 420px);
+}
+.workspace-terminal:not([hidden]) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  background: var(--ui-bg-chrome);
+  font-size: 12px;
+}
+.workspace-terminal header,
+.workspace-terminal [role='tablist'],
+.workspace-terminal-tab,
+.workspace-terminal button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.workspace-terminal header {
+  min-height: 30px;
+  padding: 0 8px;
+}
+.workspace-terminal [role='tablist'] {
+  flex: 1;
+  overflow-x: auto;
+}
+.workspace-terminal button {
+  height: 24px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.workspace-terminal button:hover,
+.workspace-terminal-tab:has([aria-selected='true']) {
+  background: var(--ui-control-active-background);
+  border-radius: 4px;
+}
+.workspace-console:not([hidden]) {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  padding: 5px 0 5px 8px;
+  background: light-dark(#fafafa, #1c1c1e);
+}
+.workspace-xterm {
+  height: 100%;
+}
+.workspace-restart {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: var(--ui-bg-elevated);
+  z-index: 5;
+}

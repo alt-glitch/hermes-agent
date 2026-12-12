@@ -53,6 +53,7 @@ import type { Services } from '../app/services'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { callOwed } from '../settings/owed-verbs'
+import { terminalAction } from '../workspace/terminals'
 import { settingsRoute } from '../settings/tabs'
 
 /**
@@ -113,6 +114,11 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'appearance.theme': go(settingsRoute('config:appearance')),
   'appearance.mode': go(settingsRoute('config:appearance')),
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
+  'view.showTerminal': ctx => terminalAction(ctx.services, 'toggle'),
+  'view.newTerminal': ctx => terminalAction(ctx.services, 'new'),
+  'view.nextTerminal': ctx => terminalAction(ctx.services, 'next'),
+  'view.prevTerminal': ctx => terminalAction(ctx.services, 'previous'),
+  'view.closeTerminal': ctx => terminalAction(ctx.services, 'close'),
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
   'composer.focus': ctx => ctx.focusComposer(),
   'cc.update': go(settingsRoute('about')),
@@ -184,6 +190,7 @@ export interface RowFacts {
   readonly version: string
   readonly statusBar: boolean
   readonly chatsTab: boolean
+  readonly terminal: boolean
   readonly homeProfile: string
 }
 
@@ -323,7 +330,7 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         'view.showTerminal',
         t.t('keybinds.actions.view.showTerminal'),
         LAYOUT,
-        false,
+        facts.terminal,
         'view.showTerminal',
       ),
       toggle('logs.toggle', 'Toggle logs', glyph(IconFileText), false),

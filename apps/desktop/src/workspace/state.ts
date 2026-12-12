@@ -7,6 +7,7 @@ import type { Project, Projects } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { createResource } from '../core/latest'
 import { createStore } from '../core/store'
+import { createTerminals } from './terminals'
 
 interface Draft {
   readonly profile: string
@@ -24,6 +25,8 @@ export const createWorkspace = (bridge: Bridge, backends: Backends) => {
   const ready = defaultDir.load('desktop')
   return {
     draft,
+    draftProfile: createStore<string | null>(null),
+    terminals: createTerminals(),
     defaultDir: defaultDir.state,
     projects,
     ready,

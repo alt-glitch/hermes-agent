@@ -359,6 +359,7 @@ const APPROVAL_KEYS = {
 } as const
 
 const StatusBar = () => {
+  const { run } = useCommands()
   const { t, bridge, config } = useServices()
   const mode = useStore(config.state, state => {
     const approvals = state.value?.values['approvals']
@@ -370,8 +371,12 @@ const StatusBar = () => {
   })
   return (
     <footer className="classic-status-bar">
-      {/* The terminal pane and the update panel are not built yet: drawn disabled. */}
-      <button className="classic-status-item" disabled type="button">
+      <button
+        className="classic-status-item"
+        type="button"
+        aria-label={t.t('keybinds.actions.view.showTerminal')}
+        onClick={() => run('view.showTerminal')}
+      >
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />

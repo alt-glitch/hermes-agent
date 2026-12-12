@@ -86,3 +86,64 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace terminal runs in the project and retains the shell while hidden`, async () => {
+    const w = await World.create([])
+    world = w
+    const folder = project(w, 'Console project')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'terminal-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Console project')
+      await folderShown(app, folder)
+      const toggle = async () => {
+        await app.page.call('Input.dispatchKeyEvent', {
+          type: 'rawKeyDown',
+          key: '`',
+          code: 'Backquote',
+          modifiers: 2,
+          windowsVirtualKeyCode: 192,
+        })
+        await app.page.call('Input.dispatchKeyEvent', {
+          type: 'keyUp',
+          key: '`',
+          code: 'Backquote',
+          modifiers: 2,
+          windowsVirtualKeyCode: 192,
+        })
+      }
+      const ready = `document.querySelector('.workspace-console:not([hidden]) [data-terminal-status="live"] textarea')===document.activeElement`
+      await toggle()
+      await app.waitFor(ready, 'focused shell')
+      await app.type('export HERMES_DECK_TEST=alive; cat marker.txt')
+      await app.press('Enter')
+      await app.waitFor(
+        `document.querySelector('.xterm-rows')?.textContent.includes('Console project file contents')`,
+        'relative file from PTY',
+      )
+      await app.click('button[aria-label="Hide terminal"]')
+      await app.waitFor(`!!document.querySelector('.workspace-terminal[hidden]')`, 'terminal hidden')
+      await toggle()
+      await app.waitFor(ready, 'restored shell')
+      await app.type('echo restored-$HERMES_DECK_TEST')
+      await app.press('Enter')
+      await app.waitFor(
+        `document.querySelector('.xterm-rows')?.textContent.includes('restored-alive')`,
+        'original PTY',
+      )
+      await app.click('button[aria-label="New terminal"]')
+      await app.waitFor(
+        `document.querySelectorAll('.workspace-terminal [role="tab"]').length === 2 && (${ready})`,
+        'second shell',
+      )
+      await app.click('.workspace-terminal-tab:has([aria-selected="true"]) [aria-label="Close terminal"]')
+      await app.waitFor(
+        `document.querySelectorAll('.workspace-terminal [role="tab"]').length === 1 && (${ready})`,
+        'first shell',
+      )
+    })
+  }, 120_000)
+}
