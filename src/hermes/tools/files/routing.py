@@ -84,22 +84,40 @@ def complete_remote(ctx: ToolContext, selected: TerminalPolicy, prefix: str, kin
     return tuple(item for item in items[:limit] if isinstance(item, str) and item.isprintable())
 
 
-def preview_remote(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int, *,
-                   source: str | None = None) -> bytes | None:
+def _preview(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int,
+             source: str | None, offset: int | None, length: int) -> tuple[bytes, object] | None:
     peer = _attached(ctx, selected)
     if source is not None and (peer is None or source != terminal_source(ctx, selected)):
         raise PermissionError
     if peer is None:
         return None
     try:
-        data = peer.request("preview", path, limit=limit).get("data")
+        result = peer.request("preview", path, limit=limit, offset=offset, length=length)
+        data = result.get("data")
     except BackendError as error:
         raise PermissionError from error
     if source is not None and source != terminal_source(ctx, selected):
         raise PermissionError
-    if not isinstance(data, str) or len(data) > 4 * ((limit + 2) // 3):
+    if not isinstance(data, str) or len(data) > 4 * ((length + 2) // 3):
         raise PermissionError
     decoded = base64.b64decode(data, validate=True)
-    if len(decoded) > limit:
+    if len(decoded) > length:
         raise PermissionError
-    return decoded
+    return decoded, result.get("version")
+
+
+def preview_remote(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int, *,
+                   source: str | None = None) -> bytes | None:
+    result = _preview(ctx, selected, path, limit, source, None, limit)
+    return result[0] if result else None
+
+
+def download_remote(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int, *,
+                    source: str, offset: int, length: int) -> tuple[bytes, list[int]]:
+    result = _preview(ctx, selected, path, limit, source, offset, length)
+    if result is None:
+        raise PermissionError
+    data, version = result
+    if not isinstance(version, list) or len(version) != 5 or not all(type(v) is int for v in version):
+        raise PermissionError
+    return data, version

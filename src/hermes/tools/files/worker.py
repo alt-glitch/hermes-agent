@@ -123,7 +123,8 @@ def _read(path: Path, request: Request) -> Request:
     return {"page": page, "offset": offset, "version": version, "sha": digest}
 
 
-def _snapshot(path: Path, limit: int, *, preview: bool = False) -> Request:
+def _snapshot(path: Path, limit: int, *, preview: bool = False,
+              offset: int | None = None, length: int = 0) -> Request:
     if path.is_symlink():
         return {"link": os.readlink(path)}
     try:
@@ -140,12 +141,21 @@ def _snapshot(path: Path, limit: int, *, preview: bool = False) -> Request:
             raise ValueError("Expected a regular file.")
         if preview and (info.st_nlink != 1 or version[:2] != [info.st_dev, info.st_ino]):
             raise PermissionError
-        data = file.read(limit + 1)
+        if offset is None:
+            data = file.read(limit + 1)
+        else:
+            if not preview or not 0 <= offset <= info.st_size or not 0 < length <= 1024 * 1024:
+                raise ValueError("Invalid file range.")
+            file.seek(offset)
+            data = file.read(length)
     if len(data) > limit or _version(path) != version:
         raise ValueError("File changed during read. Read it again.")
     if not preview and b"\x00" in data[:8192]:
         raise ValueError(f"Cannot patch binary file: {path}")
-    return {"data": base64.b64encode(data).decode("ascii")}
+    result = {"data": base64.b64encode(data).decode("ascii")}
+    if offset is not None:
+        return {**result, "version": version}
+    return result
 
 
 def _matches(path: Path, expected: Request) -> bool:
@@ -267,7 +277,8 @@ def respond(request: Request, profile: Path) -> Request:
         if (not root.name or path != named or root not in path.parents
                 or any(home == path or home in path.parents for home in guard.homes)):
             raise PermissionError
-        result = _snapshot(path, request["limit"], preview=True)
+        result = _snapshot(path, request["limit"], preview=True, offset=request.get("offset"),
+                           length=request.get("length", 0))
     elif action == "complete":
         items = directory_items(path, request["prefix"], request["kind"], request["limit"],
                                 exclude=profile / "profiles")

@@ -6,6 +6,7 @@ Never follow a link below either or return a credential store through an alias.
 """
 
 import base64
+import hashlib
 import mimetypes
 import os
 import re
@@ -17,13 +18,13 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import BinaryIO, NamedTuple
 
 from hermes.core.home import Home
-from hermes.rpc.artifacts import ArtifactFile, ArtifactSource, TerminalSource
+from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactSource, DownloadArtifact, TerminalSource
 from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
 from hermes.rpc.types import AttachmentPart
 from hermes.tools import ToolContext
 from hermes.tools.exec import TerminalPolicy
-from hermes.tools.files.routing import preview_remote
+from hermes.tools.files.routing import download_remote, preview_remote, terminal_source
 
 _LIMIT = 16 * 1024 * 1024  # same bound as the desktop file preview, before base64
 _OUTPUTS = ("artifacts", "output", "outputs", "audio_cache", "image_cache", "video_cache",
@@ -179,7 +180,73 @@ def _file(mime: str, data: bytes, thumbnail: bool) -> ArtifactFile:
     return ArtifactFile(mime=mime, data=base64.b64encode(data).decode("ascii"))
 
 
-def read_upload(home: Home, part: AttachmentPart, *, thumbnail: bool) -> ArtifactFile:
+
+_CHUNK = 1024 * 1024
+_MAX_EXPORT = 256 * _CHUNK
+
+
+class GuestFile(NamedTuple):
+    ctx: ToolContext
+    selected: TerminalPolicy
+    path: str
+    source: str
+
+
+class Delivery(NamedTuple):
+    mime: str
+    content: Path | bytes | GuestFile
+
+
+def preview(file: Delivery, thumbnail: bool) -> ArtifactFile:
+    content = file.content
+    if isinstance(content, GuestFile):
+        data = preview_remote(content.ctx, content.selected, content.path, _LIMIT, source=content.source)
+        if data is None:
+            raise PermissionError
+    else:
+        data = _regular(content) if isinstance(content, Path) else content
+    return _file(file.mime, data, thumbnail)
+
+
+def _version(info: os.stat_result) -> list[int]:
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
+    """Keep no open handles between requests. Every chunk comes from one checked file."""
+    offset = request.offset
+    if request.delivery.thumbnail or not 0 <= offset < _MAX_EXPORT or bool(offset) != bool(request.version):
+        raise Fail("invalid_params", "Invalid file offset or download version.")
+    content = file.content
+    if isinstance(content, GuestFile):
+        data, version = download_remote(content.ctx, content.selected, content.path, _MAX_EXPORT,
+                                       source=content.source, offset=offset, length=_CHUNK)
+        size = version[2]
+        stamp = (content.source, version)
+    elif isinstance(content, Path):
+        with open_regular(content) as stream:
+            version = _version(os.fstat(stream.fileno()))
+            size = version[2]
+            if size > _MAX_EXPORT:
+                raise Fail("invalid_params", "This file exceeds the 256 MiB download limit.")
+            stream.seek(offset)
+            data = stream.read(_CHUNK)
+            if _version(os.fstat(stream.fileno())) != version or _version(content.lstat()) != version:
+                raise Fail("conflict", "The file changed during download.")
+            stamp = (str(content), version)
+    else:
+        size = len(content)
+        data = content[offset:offset + _CHUNK]
+        stamp = ("inline", hashlib.sha256(content).hexdigest())
+    token = hashlib.sha256(repr((request.delivery, stamp)).encode()).hexdigest()
+    if request.version is not None and request.version != token:
+        raise Fail("conflict", "The file changed during download.")
+    if not offset <= size <= _MAX_EXPORT or (offset and offset == size) or len(data) != min(_CHUNK, size - offset):
+        raise Fail("invalid_params", "Invalid file download range.")
+    return ArtifactChunk(data=base64.b64encode(data).decode("ascii"), size=size, version=token)
+
+
+def staged(home: Home, part: AttachmentPart) -> Delivery:
     """The verified user row names one staged file, never the original local path."""
     if not re.fullmatch(r"[0-9a-f]{32}", part.attachment) or not valid_name(part.name):
         raise PermissionError
@@ -187,10 +254,10 @@ def read_upload(home: Home, part: AttachmentPart, *, thumbnail: bool) -> Artifac
     if path.resolve(strict=True) != path:
         raise PermissionError
     mime = mimetypes.guess_type(part.name)[0] or part.mime
-    return _file(mime, _regular(path), thumbnail)
+    return Delivery(mime, path)
 
 
-def read_embedded(value: str, *, thumbnail: bool) -> ArtifactFile:
+def embedded(value: str) -> Delivery:
     """Legacy image parts can contain inline data. Never dereference a URL from imported history."""
     head, sep, payload = value.partition(",")
     if not sep or not re.fullmatch(r"data:image/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml);base64", head, re.I):
@@ -200,7 +267,7 @@ def read_embedded(value: str, *, thumbnail: bool) -> ArtifactFile:
     data = base64.b64decode(payload, validate=True)
     if not data or len(data) > _LIMIT:
         raise PermissionError
-    return _file(head[5:-7].lower(), data, thumbnail)
+    return Delivery(head[5:-7].lower(), data)
 
 
 def checked_path(home: Home, folder: str | None, value: str) -> Path:
@@ -245,12 +312,17 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False,
     return _file(mime, _regular(path, root=root), thumbnail)
 
 
-def read_reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,
-                   thumbnail: bool, source: str | None = None) -> ArtifactFile:
-    """A terminal-relative reference must not read a same-named file on a different machine."""
-    if selected.backend != "local" and sensitive(PurePosixPath(value)):
+def reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,
+              source: ArtifactSource | None = None) -> Delivery:
+    """A terminal-relative reference never falls back to a same-named file on another machine."""
+    mime = mimetypes.guess_type(value)[0] or "application/octet-stream"
+    if source == "profile":
+        return Delivery(mime, checked_path(ctx.home, None, value))
+    guest = terminal_source(ctx, selected)
+    if source is not None and source != (TerminalSource(token=guest) if guest else "host"):
         raise PermissionError
-    data = preview_remote(ctx, selected, value, _LIMIT, source=source)
-    if data is None:
-        return read(ctx.home, folder, value, thumbnail=thumbnail)
-    return _file(mimetypes.guess_type(value)[0] or "application/octet-stream", data, thumbnail)
+    if guest:
+        if sensitive(PurePosixPath(value)):
+            raise PermissionError
+        return Delivery(mime, GuestFile(ctx, selected, value, guest))
+    return Delivery(mime, checked_path(ctx.home, folder, value))

@@ -15,8 +15,8 @@ from hermes.agent.conversation.parts import Upload, UserMessage
 from hermes.core.edits import FileEdit
 from hermes.core.home import Home
 from hermes.rpc import assembly, methods
-from hermes.rpc.artifacts import Artifact, ReadArtifact, TerminalSource
-from hermes.rpc.handlers.artifacts import artifacts, read_artifact
+from hermes.rpc.artifacts import Artifact, DownloadArtifact, ReadArtifact, TerminalSource
+from hermes.rpc.handlers.artifacts import artifacts, download_artifact, read_artifact
 from hermes.rpc.server import Call, Connection, Fail
 from hermes.rpc.types import SessionId
 from hermes.store.records import MessageRecord, SessionRecord
@@ -120,6 +120,9 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         assert client.fails(read, {**note, "identity": "reference:./unmentioned.md"}) == "not_found"
         prompt_read = {**params, "message": "trip-first", "identity": "prompt:my notes.md"}
         assert client.ok(read, prompt_read)["data"] == "Tm90ZXM="
+        stale_prompt = {**prompt_read, "source": {"token": "another-terminal"}}
+        assert client.fails(read, stale_prompt) == "conflict"
+        assert client.fails("sessions.download_artifact", {"delivery": stale_prompt}) == "conflict"
         for name in ("my", "config.yaml", "linked.md", "unmentioned.md", "example.md", "./delivered.md"):
             assert client.fails(read, {**prompt_read, "identity": "prompt:" + name}) == "not_found"
         assert client.fails(read, {**prompt_read, "session": "other", "message": "other-first"}) == "not_found"
@@ -135,8 +138,27 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         assert client.fails(read, {**params, "session": "other"}) == "not_found"
         assert client.fails(read, {**params, "message": "trip-first"}) == "not_found"
         assert client.fails(read, {**params, "identity": str(large)}) == "invalid_params"
+        download = "sessions.download_artifact"
+        block = 1024 * 1024
+        export = {"delivery": {**params, "identity": str(large), "source": "host"}}
+        first = client.ok(download, export)
+        assert first["size"] == 16 * block + 1
+        assert base64.b64decode(first["data"]) == bytes(block)
+        tail = {**export, "offset": 16 * block, "version": first["version"]}
+        assert base64.b64decode(client.ok(download, tail)["data"]) == b"\0"
+        assert client.fails(download, {**export, "offset": 1}) == "invalid_params"
+        assert client.fails(download, {**export, "offset": -1}) == "invalid_params"
+        assert client.fails(download, {**tail, "version": "stale"}) == "conflict"
+        assert client.fails(download, {"delivery": {**params, "thumbnail": True}}) == "invalid_params"
+        with large.open("r+b") as handle:
+            handle.write(b"changed")
+        assert client.fails(download, tail) == "conflict"
+        with large.open("wb") as handle:
+            handle.truncate(256 * block + 1)
+        assert client.fails(download, export) == "invalid_params"
         for value in [*refused, "./unmentioned.md"]:
             assert client.fails(read, {**params, "identity": value}) == "not_found", value
+            assert client.fails(download, {"delivery": {**params, "identity": value}}) == "not_found", value
         # A second client rewinds while the desktop still holds the previously issued identity.
         writer = SessionStore(open_state(home))
         try:
@@ -144,6 +166,7 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         finally:
             writer.db.close()
         assert client.fails(read, params) == "not_found"
+        assert client.fails(download, tail) == "not_found"
     finally:
         client.close()
 
@@ -268,6 +291,15 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(
         log = items["./log.md"]
         query = ReadArtifact(session=tip, message=log.message, identity=log.identity)
         assert base64.b64decode(read_artifact(call, query).data) == b"guest"
+        download = DownloadArtifact(delivery=query)
+        first = download_artifact(call, download)
+        assert first.size == 5 and base64.b64decode(first.data) == b"guest"
+        continuation = DownloadArtifact(delivery=query, offset=2, version=first.version)
+        assert base64.b64decode(download_artifact(call, continuation).data) == b"est"
+        (guest / "log.md").write_bytes(b"other")
+        with pytest.raises(Fail, match="changed"):
+            download_artifact(call, continuation)
+        (guest / "log.md").write_bytes(b"guest")
 
         def delivered(item: Artifact) -> bytes:
             read = ReadArtifact(session=tip, message=item.message, identity=item.identity, source=item.source)
@@ -291,6 +323,8 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(
         assert delivered(items[str(output)]) == b"generated"
         local = next(item for item in artifacts(call, params).items if item.value == "./log.md")
         assert local.source == "host" and delivered(local) == b"host only"
+        with pytest.raises(Fail):
+            download_artifact(call, continuation)
         # A fresh list and even a legacy read without a source claim must
         # respect the guest edit's stored provenance after switching to local.
         protected = next(item for item in artifacts(call, params).items if item.value == edited)
@@ -350,6 +384,10 @@ def test_passive_library_uses_the_named_history_and_never_inherits_the_serving_t
 
         read = "sessions.read_artifact"
         assert base64.b64decode(client.ok(read, photo("photo.md"))["data"]) == b"scout"
+        download = "sessions.download_artifact"
+        assert base64.b64decode(client.ok(download, {"delivery": photo("photo.md")})["data"]) == b"scout"
+        assert client.fails(download, {"delivery": photo("alias.md")}) == "not_found"
+        assert client.fails(download, {"delivery": {**photo("photo.md"), "profile": "default"}}) == "not_found"
         assert client.fails(read, {**photo("photo.md"), "profile": "default"}) == "not_found"
         assert client.fails(read, photo("alias.md")) == "not_found"
         assert client.fails(read, photo("private.md")) == "not_found"

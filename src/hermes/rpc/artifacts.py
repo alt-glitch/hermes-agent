@@ -77,6 +77,25 @@ class ArtifactFile:
     """File bytes encoded as base64."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DownloadArtifact:
+    delivery: ReadArtifact
+    """Recheck the original message, owner and source on every read."""
+    offset: int = 0
+    """Byte offset, initially zero."""
+    version: str | None = None
+    """Required on continuation. A replacement never contributes to a partial save."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ArtifactChunk:
+    data: str
+    """Up to 1 MiB, base64 encoded."""
+    size: int
+    """Total length in bytes."""
+    version: str
+
+
 _IMAGES = {"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"}
 _FILES = _IMAGES | {"pdf", "txt", "json", "md", "csv", "xls", "xlsx", "doc", "docx", "ppt", "pptx", "html",
                     "zip", "tar", "gz", "avi", "flac", "m4a", "mkv", "mp3", "ogg", "opus", "wav", "webm", "mp4", "mov"}

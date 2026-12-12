@@ -1,15 +1,18 @@
 """One page of a conversation's outputs, including history archived by compaction."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.core.home import Home
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import artifact_source, read, read_embedded, read_reference, read_upload
+from hermes.rpc.artifact_files import Delivery, artifact_source, download, embedded, preview, reference, staged
 from hermes.rpc.artifacts import (
+    ArtifactChunk,
     ArtifactFile,
     ArtifactPage,
     ArtifactSource,
+    DownloadArtifact,
     ReadArtifact,
     TerminalSource,
     collect,
@@ -32,6 +35,7 @@ if TYPE_CHECKING:
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_ARTIFACTS)(artifacts)
     handlers.add(m.SESSIONS_READ_ARTIFACT)(read_artifact)
+    handlers.add(m.SESSIONS_DOWNLOAD_ARTIFACT)(download_artifact)
 
 
 def _source(home: Home, cwd: str | None, path: str, guest: str | None, message: Message) -> ArtifactSource | None:
@@ -63,6 +67,14 @@ def artifacts(call: Call[Services], params: m.ReadArtifacts) -> ArtifactPage:
 
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
+    return _deliver(call, params, lambda file: preview(file, params.thumbnail))
+
+
+def download_artifact(call: Call[Services], params: DownloadArtifact) -> ArtifactChunk:
+    return _deliver(call, params.delivery, lambda file: download(file, params))
+
+
+def _deliver[T](call: Call[Services], params: ReadArtifact, serve: Callable[[Delivery], T]) -> T:
     """The request names a delivery. Only the stored message supplies a path."""
     home = roster_home(call, params.profile)
     with roster_history(call, home) as db:
@@ -79,12 +91,16 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                     if isinstance(part, AttachmentPart) and params.identity == "upload:" + part.attachment:
                         for index, value in enumerate(message.images):
                             if part.attachment == f"{message.uid}:{index}":
-                                return read_embedded(value, thumbnail=params.thumbnail)
-                        return read_upload(home, part, thumbnail=params.thumbnail)
+                                return serve(embedded(value))
+                        return serve(staged(home, part))
             elif params.identity.startswith("prompt:"):
                 if path := prompt_file(record, params.identity.removeprefix("prompt:")):
                     ctx, selected = terminal(call.services, session, home=home)
-                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
+                    guest = terminal_source(ctx, selected)
+                    source: ArtifactSource | None = TerminalSource(token=guest) if guest else "host"
+                    if params.source is not None and params.source != source:
+                        raise Fail("conflict", "The terminal changed. Refresh the library.")
+                    return serve(reference(ctx, selected, session.cwd, path, source=source))
             else:
                 if params.identity.startswith("reference:"):
                     path = linked_file(record, params.identity.removeprefix("reference:"))
@@ -96,10 +112,7 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                     source = _source(ctx.home, session.cwd, path, terminal_source(ctx, selected), record)
                     if params.source is not None and params.source != source:
                         raise Fail("conflict", "The terminal changed. Refresh the library.")
-                    if source == "profile":
-                        return read(ctx.home, None, path, thumbnail=params.thumbnail)
-                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail,
-                                          source=source.token if isinstance(source, TerminalSource) else None)
+                    return serve(reference(ctx, selected, session.cwd, path, source=source))
         except (OSError, RuntimeError, ValueError):
             pass
     raise Fail("not_found", "This file is no longer available in this conversation.")

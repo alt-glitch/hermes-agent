@@ -30,7 +30,7 @@ from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
 from hermes.rpc import voice_types as vt
-from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, WidgetOrigin
+from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.links import LinkPreview, LinkRef
 from hermes.rpc.transport.codec import Json
@@ -345,6 +345,8 @@ SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadArtifacts, ArtifactPage,
                             "Files, images and links delivered in a page of the stored conversation.")
 SESSIONS_READ_ARTIFACT = Method("sessions.read_artifact", ReadArtifact, ArtifactFile,
                                 "Read the file a message delivered on this machine.")
+SESSIONS_DOWNLOAD_ARTIFACT = Method("sessions.download_artifact", DownloadArtifact, ArtifactChunk,
+                                    "Download part of one delivered file, pinned to its original version.")
 LINKS_PREVIEW = Method("links.preview", LinkRef, LinkPreview,
                        "Preview a GitHub pull request or Linear issue with this profile's credentials.")
 FOREIGN_LIST = Method("sessions.foreign.list", ListForeign, ForeignPage, "List nearby Claude Code and Codex logs.")
@@ -2083,7 +2085,8 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
-    SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
+    SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
+    LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
