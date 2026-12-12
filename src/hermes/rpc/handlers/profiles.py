@@ -5,6 +5,7 @@ The editor and archive verbs operate on the selected profile without starting it
 
 import json
 import os
+import re
 import tarfile
 from contextlib import suppress
 from pathlib import Path
@@ -214,9 +215,11 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
     if not isinstance(groups, list):
         groups = [doc.get((*_BOT, "group"))]
     revision = doc.get(_REVISION)
+    color, shape = doc.get((*_BOT, "color")), doc.get((*_BOT, "shape"))
     return Profile(name=profile.name, path=os.fspath(path), active=active == profile.name,
                    model=str(name) if isinstance(name, str) and name.strip() else None,
                    display_name=label("display_name"), description=label("description"),
+                   color=color if isinstance(color, str) else None, shape=shape if isinstance(shape, str) else None,
                    section=section, groups=_groups(groups), pinned=doc.get((*_BOT, "pinned")) is True,
                    revision=revision if _valid_revision(revision) else 0)
 
@@ -262,6 +265,18 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
         doc.set((*_BOT, "sectionName"), name or None)
     if change.pinned is not None:
         doc.set((*_BOT, "pinned"), change.pinned)
+    if change.color is not None:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", change.color):
+            raise Fail("invalid_params", "Use a six-digit hex color.", path="$.color")
+        doc.set((*_BOT, "color"), change.color)
+    if change.shape is not None:
+        shape = re.fullmatch(r"orb:([0-9]{1,3})(?::inv)?", change.shape)
+        if not shape or int(shape[1]) >= 256:
+            raise Fail("invalid_params", "Choose one of the 256 artwork cells.", path="$.shape")
+        doc.set((*_BOT, "shape"), change.shape)
+        doc.set((*_BOT, "imageKind"), "shape")
+    if change.color is not None or change.shape is not None:
+        doc.set((*_BOT, "custom"), True)
     if change.groups is not None:
         groups = _groups(change.groups)
         doc.set((*_BOT, "groups"), list(groups))
@@ -273,7 +288,8 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
 
 def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     """Leave unrelated distribution metadata and handwritten comments in place."""
-    agent = change.section is not None or change.groups is not None or change.pinned is not None
+    agent = any(value is not None for value in
+                (change.section, change.groups, change.pinned, change.color, change.shape))
     if change.description is None and change.display_name is None and not agent:
         return
     path = folder / "profile.yaml"

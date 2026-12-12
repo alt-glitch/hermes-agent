@@ -14,6 +14,8 @@ const agent = (name: string, id: string, title: string): Profile => ({
   revision: 0,
   pinned: false,
   groups: [],
+  color: null,
+  shape: null,
   section: id ? { id, name: title } : null,
 })
 

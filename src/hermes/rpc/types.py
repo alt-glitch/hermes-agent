@@ -454,10 +454,12 @@ class Profile:
     description: str | None = None
     """Its role in a sentence or two (`profile.yaml` `description`)."""
     section: AgentSection | None = None
+    color: str | None = None
+    shape: str | None = None
     pinned: bool = False
     groups: tuple[str, ...] = ()
     revision: int = 0
-    """Version of this profile's hermes-bots metadata. Required for edits to section, pinned or groups."""
+    """Version required for edits to this profile's hermes-bots metadata."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

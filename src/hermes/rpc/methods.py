@@ -1123,6 +1123,10 @@ class UpdateProfile:
     description: str | None = None
     display_name: str | None = None
     section: AgentSection | None = None
+    color: str | None = None
+    """Hexadecimal avatar color."""
+    shape: str | None = None
+    """Artwork in the form orb:<0..255> with an optional :inv suffix."""
     pinned: bool | None = None
     groups: tuple[str, ...] | None = None
     revision: int | None = None

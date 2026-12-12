@@ -206,3 +206,31 @@ def test_unreadable_agent_metadata_never_overwritten_by_roster_edits(root: Path)
             assert client.ok("profiles.list")["profiles"][0]["name"] == "default"
             assert client.fails("profiles.update", {"name": "default", "revision": 0, "pinned": True}) == "conflict"
             assert path.read_text() == text
+
+
+def test_avatar_updates_follow_agent_metadata_revision(root: Path) -> None:
+    from hermes.core.config import yaml
+
+    with closing(Client(root)) as client:
+        path = root / "profile.yaml"
+        path.write_text("ui_meta:\n  hermes-bots:\n    color: '#00f2f2'\n    shape: orb:17:inv\n"
+                        "    pinned: true\n    imageKind: photo\n    unrelated: 'keep'\n")
+        first = client.ok("profiles.list")["profiles"][0]
+        assert (first["color"], first["shape"]) == ("#00f2f2", "orb:17:inv")
+        ref = {"name": "default", "revision": first["revision"]}
+        updated = client.ok("profiles.update", {**ref, "color": "#b0124f"})
+        assert (updated["color"], updated["shape"]) == ("#b0124f", "orb:17:inv")
+        assert yaml.parse(path.read_text())["ui_meta"]["hermes-bots"]["imageKind"] == "photo"
+        assert client.fails("profiles.update", {**ref, "shape": "orb:2"}) == "conflict"
+        current = {**ref, "revision": updated["revision"]}
+        before = path.read_bytes()
+        for invalid in [{"shape": "orb:256"}, {"shape": "orb:1:bad"}, {"shape": "orb:-1"},
+                        {"color": "url(https://example.com)"}, {"color": "#x0x0x0"}]:
+            assert client.fails("profiles.update", {**current, **invalid}) == "invalid_params"
+            assert path.read_bytes() == before
+        changed = client.ok("profiles.update", {**current, "shape": "orb:255"})
+        assert (changed["color"], changed["shape"]) == ("#b0124f", "orb:255")
+        meta = yaml.parse(path.read_text())["ui_meta"]["hermes-bots"]
+        assert meta["imageKind"] == "shape" and meta["custom"] and meta["pinned"]
+        assert meta["unrelated"] == "keep"
+        assert client.ok("profiles.list")["profiles"][0] == changed

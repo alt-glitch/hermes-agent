@@ -108,6 +108,8 @@ test('completion scopes typed prefixes, retains quoted folders on Tab and separa
     name: 'scout',
     description: 'Research',
     display_name: null,
+    color: null,
+    shape: null,
     section: null,
     pinned: false,
     groups: [],

@@ -546,6 +546,8 @@ export class FakeBackend {
             active: i === 0,
             model: this.seed.currentModel.model,
             display_name: p.displayName ?? null,
+            color: null,
+            shape: null,
             section: null,
             pinned: false,
             groups: [],
