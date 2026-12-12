@@ -22,9 +22,10 @@ _CODE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
 class Failure(Exception):
-    def __init__(self, message: str, *, code: str = "UNAVAILABLE", status: int = 0) -> None:
+    def __init__(self, message: str, *, code: str = "UNAVAILABLE", status: int = 0,
+                 retry_after: float = 0) -> None:
         super().__init__(message)
-        self.code, self.status = code, status
+        self.code, self.status, self.retry_after = code, status, retry_after
 
 
 def _identity(ctx: ToolContext) -> Identity:
@@ -104,7 +105,7 @@ class Client:
         return cls(origin, access, Http(ctx.environ, cancel=ctx.cancel), target)
 
     def request(self, method: str, resource: str, body: JsonObject | None = None, *,
-                portal: bool = False, key: str = "") -> JsonObject:
+                portal: bool = False, key: str = "", timeout: float | None = None) -> JsonObject:
         origin = self.access.portal if portal else self.origin
         if portal and (self.access.gateway_only or not origin):
             raise Failure("Sign in to Nous Portal to manage individual accounts.", code="NO_TOKEN")
@@ -115,7 +116,7 @@ class Client:
             headers["x-idempotency-key"] = key
         try:
             response = self.http.request(method, url, headers=headers, json_body=body, redirects=0,
-                                         max_bytes=16 * 1024 * 1024, raise_for_status=False)
+                                         max_bytes=16 * 1024 * 1024, raise_for_status=False, timeout=timeout)
         except (HttpError, TooLarge, OSError, ValueError) as exc:
             raise Failure("The connector gateway could not be reached.") from exc
         status = response.status
@@ -139,7 +140,9 @@ class Client:
             409: "The account name is already in use. Choose another name.",
             429: "The connector gateway is busy. Try again later.",
         }.get(status, f"Connector request failed (HTTP {status}, {reason}).")
-        raise Failure(message, code=reason, status=status)
+        delay = response.headers.get("retry-after", "").strip()
+        retry = float(delay) if delay.isascii() and delay.isdigit() else 0
+        raise Failure(message, code=reason, status=status, retry_after=retry)
 
     def catalog(self) -> list[JsonObject]:
         found: list[JsonObject] = []

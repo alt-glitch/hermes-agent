@@ -36,6 +36,13 @@ def _name(entry: JsonObject) -> str:
     return (as_str(entry.get("connector")) or "").lower()
 
 
+def slug(name: str) -> str:
+    name = name.strip().lower()
+    if not _NAME.fullmatch(name):
+        raise Failure("Use connector slugs from the app directory.")
+    return name
+
+
 def _account(entry: JsonObject) -> JsonObject:
     result = {k: entry.get(k) for k in ("alias", "label", "status", "active")}
     if entry.get("disabled"):
@@ -76,8 +83,9 @@ def status(client: Client, names: Sequence[str] = (), *, state: str | None = Non
     return result
 
 
-def account(client: Client, target: Target) -> JsonObject:
-    accounts = [row for row in client.accounts() if _name(row) == target.name and not row.get("disabled")]
+def account(client: Client, target: Target, *, retired: bool = False) -> JsonObject:
+    accounts = [row for row in client.accounts() if _name(row) == target.name
+                and (not row.get("disabled") or (retired and target.alias))]
     if target.alias:
         matches = [row for row in accounts if row.get("alias") == target.alias]
         accounts = matches or [row for row in accounts if not row.get("alias") and row.get("label") == target.alias]
@@ -137,7 +145,7 @@ def _row(target: Target, action: str, result: JsonObject) -> JsonObject:
 
 
 def connect(client: Client, targets: Sequence[Target], *, reconnect: bool, force: bool = False,
-            agent: bool = True) -> JsonObject:
+            agent: bool = True, repair_id: str | None = None) -> JsonObject:
     action = "reconnect" if reconnect else "connect"
     if not targets:
         raise Failure(f"'{action}' requires 'connectors'. Use action 'status' to list the available apps.")
@@ -151,7 +159,9 @@ def connect(client: Client, targets: Sequence[Target], *, reconnect: bool, force
         request["initiator"] = "agent_tool"
     if client.return_to:
         request.update(returnTo=client.return_to, op=operation)
-    if reconnect and alias:
+    if repair_id:
+        request["connectionId"] = repair_id
+    elif reconnect and alias:
         current = account(client, targets[0])
         request["connectionId"] = account_key(current)
         if not force and current.get("status") == "active":

@@ -8,6 +8,7 @@ __all__ = [
     "completion",
     "computer_use",
     "config",
+    "connectors",
     "cron",
     "curator",
     "dashboard",
