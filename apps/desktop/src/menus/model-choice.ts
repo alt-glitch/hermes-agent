@@ -94,18 +94,32 @@ const favoriteKey = (provider: string, model: string): string => `${provider}::$
 
 /** The starred `provider::model` keys, in the order they were starred (the file main wrote). */
 export const readFavorites = (kv: KeyValue): readonly string[] => {
-  try {
-    const parsed: unknown = JSON.parse(kv.get(FAVORITES_KEY) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : []
-  } catch {
-    return []
-  }
+  const data = parseJson(kv.get(FAVORITES_KEY) ?? '')
+  if (!isJsonArray(data)) return []
+  return [...new Set(data.filter((key): key is string => typeof key === 'string' && key.length > 0))]
 }
 
-export const toggleFavorite = (kv: KeyValue, provider: string, model: string): readonly string[] => {
+export const followPicker = (
+  kv: KeyValue,
+  favorites: (keys: readonly string[]) => void,
+  recent: (items: readonly Recent[]) => void,
+) =>
+  kv.subscribe(key => {
+    if (key === FAVORITES_KEY) favorites(readFavorites(kv))
+    if (key === RECENT_KEY) recent(readRecent(kv))
+  })
+
+/** Another window may have already made the change shown on this button. */
+export const toggleFavorite = (
+  kv: KeyValue,
+  provider: string,
+  model: string,
+  wasFavorite: boolean,
+): readonly string[] => {
   const key = favoriteKey(provider, model)
   const current = readFavorites(kv)
-  const next = current.includes(key) ? current.filter(entry => entry !== key) : [...current, key]
+  if (current.includes(key) !== wasFavorite) return current
+  const next = wasFavorite ? current.filter(entry => entry !== key) : [...current, key]
   if (next.length === 0) kv.remove(FAVORITES_KEY)
   else kv.set(FAVORITES_KEY, JSON.stringify(next))
   return next

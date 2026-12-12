@@ -14,6 +14,7 @@ import { MenuSurface } from './menu'
 import {
   chooseEffort,
   chooseModel,
+  followPicker,
   modelSelection,
   modelSections,
   readFavorites,
@@ -151,7 +152,8 @@ const ModelList = ({
     })
   const [query, setQuery] = useState('')
   const [favorites, setFavorites] = useState(() => readFavorites(kv))
-  const [recent] = useState(() => readRecent(kv))
+  const [recent, setRecent] = useState(() => readRecent(kv))
+  useEffect(() => followPicker(kv, setFavorites, setRecent), [kv])
   const [recentFirst, setRecentFirst] = useState(false)
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [selected, setSelected] = useState('')
@@ -272,7 +274,7 @@ const ModelList = ({
                   <Row
                     picker={picker}
                     key={`${row.provider}::${row.model}`}
-                    onStar={() => setFavorites(toggleFavorite(kv, row.provider, row.model))}
+                    onStar={() => setFavorites(toggleFavorite(kv, row.provider, row.model, row.favorite))}
                     row={row}
                   />
                 ))}

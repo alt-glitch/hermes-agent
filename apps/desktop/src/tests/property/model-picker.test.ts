@@ -2,7 +2,14 @@ import { expect, test } from 'bun:test'
 import type { ModelCatalog } from '@hermes/wire'
 import { effortKey, effortOf } from '../../model/effort'
 import { memoryKeyValue } from '../../core/kv'
-import { modelSections, readRecent, rememberModel } from '../../menus/model-choice'
+import {
+  followPicker,
+  modelSections,
+  readFavorites,
+  readRecent,
+  rememberModel,
+  toggleFavorite,
+} from '../../menus/model-choice'
 
 const provider = (id: string, configured = true) => ({
   id,
@@ -62,4 +69,51 @@ test('an explicit model override owns draft effort even when disabled', () => {
   expect(effortOf(false)).toBe('none')
   expect(effortOf({ enabled: false, effort: 'high' })).toBe('none')
   expect(effortOf({ effort: 'high' })).toBe('high')
+})
+
+test('a stale picker asking to star or unstar applies that action once and keeps other edits', () => {
+  const kv = memoryKeyValue()
+  toggleFavorite(kv, 'lab', 'tiny', false)
+  toggleFavorite(kv, 'test', 'tiny', false)
+  expect(toggleFavorite(kv, 'lab', 'tiny', false)).toEqual(['lab::tiny', 'test::tiny'])
+  toggleFavorite(kv, 'lab', 'tiny', true)
+  expect(toggleFavorite(kv, 'lab', 'tiny', true)).toEqual(['test::tiny'])
+  expect(readFavorites(kv)).toEqual(['test::tiny'])
+  toggleFavorite(kv, 'test', 'tiny', true)
+  expect(kv.get('hermes.desktop.favorite-models')).toBeNull()
+})
+
+test('a malformed favorite list yields unique rows and preserves temporarily hidden providers', () => {
+  const kv = memoryKeyValue()
+  const key = 'hermes.desktop.favorite-models'
+  kv.set(key, '["lab::tiny",null,"test::tiny","","lab::tiny",{},42,"unused::tiny"]')
+  const favorites = readFavorites(kv)
+  expect(modelSections(catalog, favorites, '')[0]?.rows.map(row => row.provider)).toEqual(['lab', 'test'])
+  expect(favorites).toEqual(['lab::tiny', 'test::tiny', 'unused::tiny'])
+  kv.set(key, '{')
+  expect(readFavorites(kv)).toEqual([])
+})
+
+test('an open picker follows sibling window changes only until it closes', () => {
+  const listeners = new Set<(key: string) => void>()
+  const kv = {
+    ...memoryKeyValue(),
+    subscribe(listener: (key: string) => void) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+  }
+  const changes: string[] = []
+  const close = followPicker(
+    kv,
+    keys => changes.push(...keys),
+    recent => changes.push(...recent.map(item => item.key)),
+  )
+  toggleFavorite(kv, 'test', 'tiny', false)
+  rememberModel(kv, { provider: 'lab', model: 'zebra' }, 20)
+  kv.set('unrelated', '1')
+  for (const key of kv.keys('')) for (const listener of listeners) listener(key)
+  expect(changes).toEqual(['test::tiny', 'lab::zebra'])
+  close()
+  expect(listeners.size).toBe(0)
 })
