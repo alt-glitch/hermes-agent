@@ -9,10 +9,10 @@ import posixpath
 from pathlib import Path
 from typing import Any
 
+from hermes.core.config.views import SecuritySection
 from hermes.core.home import ProfileState
 from hermes.core.paths import expand_user, is_within, user_home
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
-from hermes.core.scalars import parse_bool
 from hermes.tools.registry.types import Mutation, ToolContext
 
 _MAX_ERROR_CHARS = 2048
@@ -56,7 +56,7 @@ _PSEUDO_FS_ROOTS = ("/dev", "/proc", "/sys")
 _PROTECTED_INSTRUCTION_NAMES = frozenset({"agents.md", "claude.md", "soul.md", ".cursorrules"})
 
 
-def dumps(payload: dict[str, Any]) -> str:
+def dumps(payload: dict[str, object]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -150,7 +150,7 @@ def _is_pseudo_fs(path: str) -> bool:
 
 def _protected_instruction(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
     """Files that steer future agents; the home's own state is exempt from the `.hermes/` rule."""
-    if not parse_bool(ctx.config.get("security.protected_instruction_files"), True):
+    if not ctx.config.view(SecuritySection).protected_instruction_files:
         return None
     normalized = os.path.normpath(expand(raw, ctx))
     for candidate in (normalized, str(resolved)):
@@ -218,6 +218,6 @@ def redact_file_text(text: str, path: str, ctx: ToolContext) -> str:
     """File content the agent may write back: masked with sentinels that cannot round-trip."""
     if not text:
         return text
-    enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+    enabled = ctx.config.view(SecuritySection).redact_secrets
     source = Source.SECRET_FILE if is_secret_file(path) else Source.CODE
     return str(Redactor(RedactPolicy(enabled=enabled)).redact(text, Mode(source=source, sentinel=True)))

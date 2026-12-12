@@ -1,0 +1,250 @@
+"""Dispatch file operations through the conversation's terminal when it has its own filesystem.
+
+The peer gets only operation data and the path policy. Never resolve, stat, lint with an external
+tool, or observe mutations of a path from another filesystem on the controller. A remote path has
+its own ledger key, scoped to the live terminal instance. Snapshot hashes travel both ways.
+"""
+
+import base64
+import hashlib
+import json
+import os
+import posixpath
+import shlex
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from hermes.core.config.views import SecuritySection
+from hermes.tools.exec.environment import Environment
+from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
+from hermes.tools.files.v4a import Kind, Operation, parse
+from hermes.tools.registry.types import ToolContext
+
+
+@cache
+def _program() -> str:
+    code = "from __future__ import annotations\n" + "\n".join(
+        Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8") for name in ("page", "worker"))
+    return "exec python3 -I -S -c " + shlex.quote(code) + ' "${HERMES_HOME:-$HOME/.hermes}"'
+
+
+def _sha(file: batch.File) -> str:
+    return hashlib.sha256(file.data).hexdigest()
+
+
+def _expected(file: batch.File | None) -> dict[str, object]:
+    if file is None:
+        return {"absent": True}
+    if file.link:
+        return {"link": file.link}
+    if file.oversized:
+        return {"oversized": file.oversized}
+    return {"sha": _sha(file)}
+
+
+def _version(result: dict[str, Any], digest: str) -> ledger.Version:
+    dev, ino, size, mtime, ctime = result["version"]
+    return dev, ino, size, mtime, ctime, bytes.fromhex(digest)
+
+
+@dataclass(frozen=True, slots=True)
+class Peer:
+    env: Environment
+    ctx: ToolContext
+
+    def _key(self, path: Path) -> str:
+        return f"remote:{self.env.snapshot}:{path}"
+
+    def _name(self, raw: str) -> str:
+        if denied := paths.nt_namespace_error(raw, "Access"):
+            raise ValueError(denied)
+        if self.env.policy.backend == "docker" and self.env.policy.docker_mount_cwd_to_workspace:
+            local = Path(raw)
+            if local.is_relative_to(self.ctx.cwd):
+                return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
+        return raw
+
+    def _guard(self) -> dict[str, object]:
+        protect = self.ctx.config.view(SecuritySection).protected_instruction_files
+        roots = self.ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep)
+        return {
+            "env": sorted(paths._PROJECT_ENV_NAMES), "files": paths._HERMES_CREDENTIAL_FILES,
+            "dirs": ["skills/.hub", *(name for name, _, _ in paths._HERMES_DENIED_DIRS)],
+            "instructions": sorted(paths._PROTECTED_INSTRUCTION_NAMES) if protect else [],
+            "user_files": sorted(paths._HOME_CREDENTIAL_FILES | paths._SHELL_RC_NAMES),
+            "user_dirs": paths._HOME_CREDENTIAL_DIRS, "system": paths._SENSITIVE_PREFIXES,
+            "sockets": sorted(paths._SENSITIVE_EXACT), "roots": [self._name(root) for root in roots if root],
+        }
+
+    def request(self, action: str, raw: str, **params: object) -> dict[str, Any]:
+        ctx = self.ctx
+        ctx.cancel.check()
+        cwd = self.env.cwd or self.env.default_cwd
+        body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
+        done = self.env.backend.run(_program(), cwd="/", timeout=60, stop=lambda: ctx.cancel.is_set,
+                                    stdin=json.dumps(body).encode("ascii"))
+        ctx.cancel.check()
+        if done.timed_out or done.interrupted:
+            raise ValueError("File operation timed out or was interrupted in the terminal environment.")
+        if done.returncode:
+            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}. "
+                             "File tools require Python 3.9 or newer inside the terminal environment.")
+        try:
+            result = json.loads(done.output)
+        except ValueError as exc:
+            raise ValueError("The terminal backend returned an incomplete file response.") from exc
+        if not isinstance(result, dict):
+            raise ValueError("The terminal backend returned an invalid file response.")
+        if result.get("error"):
+            raise ValueError(str(result["error"]))
+        if not isinstance(result.get("path"), str) or not posixpath.isabs(result["path"]):
+            raise ValueError("The terminal backend did not resolve the file path.")
+        return result
+
+    def page(self, args: Mapping[str, object]) -> str:
+        raw = str(args.get("path") or ".")
+        ctx = self.ctx
+        budget = read.Limits.of(ctx)
+        offset, limit, tail = read._pagination(args, budget.lines)
+        result = self.request("read", raw, offset=offset, limit=limit, tail=tail, budget=budget.characters,
+                              length=budget.length,
+                              binary=sorted(read.BINARY_EXTENSIONS))
+        out = result["page"]
+        if out.get("error") or out.get("is_directory"):
+            return paths.dumps(out)
+        path, offset = result["path"], result["offset"]
+        key = self._key(Path(path))
+        version = _version(result, result["sha"])
+        before = version[:-1]
+        if not ctx.programmatic and ledger.dedup(ctx).served.get((key, offset, limit)) == before:
+            return read._stub_or_block(ctx, (key, offset, limit), raw)
+        return paths.dumps(read._finish(out, key, path, offset, limit, before, ctx, remote=version))
+
+    def search(self, args: Mapping[str, object]) -> str:
+        raw = str(args.get("path") or ".")
+        q = replace(search.Query.parse({**args, "path": "."}, self.ctx), path=raw)
+        if q.target == "files":
+            pattern = q.pattern.rsplit("/", 1)[-1]
+            words, fetch, warning = ["--files", "-g", pattern if pattern.startswith("*") else "*" + pattern], \
+                q.offset + q.limit + 1, None
+            q = replace(q, mode="files_only")
+        else:
+            if not q.pattern:
+                return paths.error("search_files is missing required argument(s): pattern.")
+            words, fetch, warning = search.content_flags(q)
+        result = self.request("search", raw, words=words, fetch=fetch, listing=q.mode == "files_only")
+        rows = search._parsed(result["lines"], q, None, warning)
+        if "matches" in rows:
+            rows["matches"] = [(path, n, paths.redact_file_text(text, path, self.ctx))
+                               for path, n, text in rows["matches"]]
+        out = search._wire(rows)
+        if result["omitted"]:
+            out["_omitted"] = f"{result['omitted']} protected result(s) omitted."
+        if self.ctx.programmatic and q.mode == "content":
+            out["matches"] = [{"path": p, "line": n, "content": text} for p, n, text in rows.get("matches", [])]
+        return paths.dumps(out)
+
+    def _snapshot(self, raw: str, *, entry: bool) -> tuple[Path, batch.File | None]:
+        result = self.request("snapshot", raw, limit=batch._LIMIT, entry=entry)
+        path = Path(result["path"])
+        if result.get("absent"):
+            return path, None
+        if link := result.get("link"):
+            return path, batch.File(link=link)
+        if size := result.get("oversized"):
+            dev, ino, count, mtime = size
+            return path, batch.File(oversized=(dev, ino, count, mtime))
+        return path, batch.File(base64.b64decode(result["data"], validate=True))
+
+    def _known(self, path: Path, before: batch.File | None) -> bool:
+        if before is None:
+            return True
+        stamp = self.ctx.state.read_stamps.get(self._key(path))
+        return bool(stamp and stamp.baseline and not before.link and not before.oversized
+                    and stamp.baseline[-1].hex() == _sha(before))
+
+    def _publish(self, change: batch.Change) -> dict[str, str] | None:
+        target, before, after = change.target, change.before, change.after
+        op = target.op
+        params: dict[str, object] = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
+                                   "expected": _expected(before)}
+        if after is not None:
+            params["data"] = base64.b64encode(after.data).decode("ascii")
+        elif target.destination is not None:
+            params.update(destination=self._name(op.destination), resolved_destination=str(target.destination))
+        result = self.request("apply", op.path, **params)
+        known = self._known(target.path, before)
+        for name in target.paths():
+            key = self._key(name)
+            self.ctx.state.read_stamps.pop(key, None)
+            ledger.forget_served(self.ctx, key)
+        file = before if target.destination else after
+        if known and file:
+            key = self._key(target.destination or target.path)
+            version = _version(result, _sha(file))
+            self.ctx.state.read_stamps[key] = ledger.Seen(read_mtime=version[3], baseline=version)
+        if after is not None:
+            if target.path.suffix.lower() in lint.INPROC:
+                return lint.verdict(target.path, before.text if before else None, after.text, self.ctx)
+            return {"status": "skipped", "message": "External linter unavailable on this backend."}
+        return None
+
+    def apply_batch(self, body: str) -> str:
+        targets: list[batch.Target] = []
+        snapshots: dict[Path, batch.File | None] = {}
+        for op in parse(body):
+            batch.check_header(op.path)
+            path, file = self._snapshot(op.path, entry=op.kind != Kind.UPDATE)
+            snapshots.setdefault(path, file)
+            dest = None
+            if op.destination:
+                batch.check_header(op.destination)
+                dest, other = self._snapshot(op.destination, entry=True)
+                snapshots.setdefault(dest, other)
+            targets.append(batch.Target(op, path, dest))
+        return paths.dumps(batch.run(targets, self.ctx, snapshots.__getitem__, self._publish))
+
+    def edit(self, args: Mapping[str, object], *, replace_text: bool) -> str:
+        raw = args.get("path")
+        if not isinstance(raw, str) or not raw:
+            return paths.error("path required")
+        path, before = self._snapshot(raw, entry=False)
+        resolved = str(path)
+        if before and (before.link or before.oversized):
+            raise ValueError("Cannot edit a link or a file over the patch read limit.")
+        if denied := write.binary_refusal(path, existing=before is not None):
+            return paths.error(denied)
+        established = before.text if before else ""
+        if replace_text:
+            old, new = args.get("old_string"), args.get("new_string")
+            if not isinstance(old, str) or not isinstance(new, str):
+                return paths.error("old_string and new_string required")
+            if before is None:
+                return paths.error(f"Failed to read file: {resolved}", success=False)
+            text, err, _ = patch.replace(established, old, new, bool(args.get("replace_all")))
+            if text is None:
+                return paths.dumps(patch._miss(resolved, established, old, new, err or ""))
+        else:
+            if not self._known(path, before):
+                return paths.error(f"Read the full current contents of {raw} before overwriting it or use patch.",
+                                   stale_write_blocked=True, path=raw, resolved_path=resolved)
+            text = str(args["content"])
+            if write._display_text(text):
+                return paths.error("Refusing to write internal read_file display text as file content.")
+        if refusal := write.refusal(path, text):
+            return paths.error(refusal)
+        if ending := write.line_ending(established):
+            text = write.with_ending(text, ending)
+        data = text.encode()
+        if before and before.data.startswith(b"\xef\xbb\xbf") and not data.startswith(b"\xef\xbb\xbf"):
+            data = b"\xef\xbb\xbf" + data
+        target = batch.Target(Operation(Kind.UPDATE, raw), path, None)
+        verdict = self._publish(batch.Change(target, before, batch.File(data), ""))
+        out = {"lint": verdict, "resolved_path": resolved, "files_modified": [resolved]}
+        if replace_text:
+            diff = paths.redact_file_text(batch._diff(path, established, text), resolved, self.ctx)
+            return paths.dumps({"success": True, "diff": diff, **out})
+        return paths.dumps({"bytes_written": len(data), "dirs_created": True, "verified": True, **out})

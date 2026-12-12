@@ -10,7 +10,10 @@ import json
 import os
 import tomllib
 from collections.abc import Callable
-from typing import Any
+from pathlib import Path
+
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 from hermes.core import platform
 from hermes.tools.exec import child_environ, run_text
@@ -26,24 +29,19 @@ def _json(content: str) -> tuple[bool, str]:
         return True, ""
     except json.JSONDecodeError as e:
         return False, f"JSONDecodeError: {e.msg} (line {e.lineno}, column {e.colno})"
-    except Exception as e:  # the parser's own failure is the verdict, whatever it is
+    except (ValueError, TypeError, RecursionError, OverflowError) as e:
         return False, f"{type(e).__name__}: {e}"
 
 
 def _yaml(content: str) -> tuple[bool, str]:
     """Syntax only (`parse`, not `load`): multi-document streams and application tags are valid."""
     try:
-        from ruamel.yaml import YAML
-        from ruamel.yaml.error import YAMLError
-    except ImportError:
-        return True, _SKIP
-    try:
         for _event in YAML(typ="safe").parse(content):
             pass
         return True, ""
     except YAMLError as e:
         return False, f"YAMLError: {e}"
-    except Exception as e:  # the parser's own failure is the verdict, whatever it is
+    except (ValueError, TypeError, RecursionError, OverflowError) as e:
         return False, f"{type(e).__name__}: {e}"
 
 
@@ -71,7 +69,7 @@ INPROC: dict[str, Callable[[str], tuple[bool, str]]] = {
 FAIL_CLOSED = frozenset({".json", ".yaml", ".yml", ".toml"})
 
 
-def refusal(path: str, content: str) -> str | None:
+def refusal(path: Path, content: str) -> str | None:
     """Why a structured-format candidate must not be written, else None."""
     ext = os.path.splitext(path)[1].lower()
     if ext not in FAIL_CLOSED:
@@ -83,12 +81,12 @@ def refusal(path: str, content: str) -> str | None:
             "The file was NOT created or modified. Fix the content and retry.")
 
 
-def _node_check(path: str, ctx: ToolContext) -> dict[str, Any]:
+def _node_check(path: Path, ctx: ToolContext) -> dict[str, str]:
     node = platform.which("node", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=ctx.cwd)
     if node is None:
         return {"status": "skipped", "message": "node not available (Hermes-managed Node not installed)"}
     try:
-        code, out, _, late = run_text([node, "--check", path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
+        code, out, _, late = run_text([node, "--check", str(path)], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
                                       timeout=30)
     except OSError as exc:
         code, out, late = 127, str(exc), False
@@ -97,7 +95,7 @@ def _node_check(path: str, ctx: ToolContext) -> dict[str, Any]:
     return {"status": "ok" if code == 0 else "error", "output": out.strip()}
 
 
-def _external(ext: str, path: str, ctx: ToolContext) -> dict[str, Any]:
+def _external(ext: str, path: Path, ctx: ToolContext) -> dict[str, str]:
     if ext == ".js":
         return _node_check(path, ctx)
     if ext == ".ts" and any(os.path.isfile(os.path.join(d, "tsconfig.json")) for d in _ancestors(path)):
@@ -112,7 +110,7 @@ def _external(ext: str, path: str, ctx: ToolContext) -> dict[str, Any]:
     return {"status": "skipped", "message": f"No linter for {ext} files"}
 
 
-def _ancestors(path: str) -> list[str]:
+def _ancestors(path: Path) -> list[str]:
     out, d = [], os.path.dirname(os.path.abspath(path))
     while not out or out[-1] != d:
         out.append(d)
@@ -120,7 +118,7 @@ def _ancestors(path: str) -> list[str]:
     return out
 
 
-def _check(ext: str, content: str, path: str, ctx: ToolContext) -> dict[str, Any]:
+def _check(ext: str, content: str, path: Path, ctx: ToolContext) -> dict[str, str]:
     linter = INPROC.get(ext)
     if linter is None:
         return _external(ext, path, ctx)
@@ -130,7 +128,7 @@ def _check(ext: str, content: str, path: str, ctx: ToolContext) -> dict[str, Any
     return {"status": "ok" if ok else "error", "output": "" if ok else err}
 
 
-def verdict(path: str, before: str | None, after: str, ctx: ToolContext) -> dict[str, Any]:
+def verdict(path: Path, before: str | None, after: str, ctx: ToolContext) -> dict[str, str]:
     """The post-write verdict; when the file was already broken, only errors this edit added."""
     ext = os.path.splitext(path)[1].lower()
     post = _check(ext, after, path, ctx)

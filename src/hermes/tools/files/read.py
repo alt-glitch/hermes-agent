@@ -9,8 +9,11 @@ import re
 import stat
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from hermes.core.config.views import ConfigRoot, ToolOutputSection
 from hermes.core.scalars import parse_int
 from hermes.tools.files import ledger as ledger
 from hermes.tools.files import page as page
@@ -24,6 +27,7 @@ from hermes.tools.files.paths import (
     redact_file_text,
     resolve,
 )
+from hermes.tools.files.routing import route
 from hermes.tools.registry.types import ToolContext
 
 BINARY_EXTENSIONS = frozenset({
@@ -58,7 +62,20 @@ def binary_extension(path: str) -> str | None:
     return suffix if suffix in BINARY_EXTENSIONS else None
 
 
-def _pagination(args: Mapping[str, Any], max_lines: int) -> tuple[int, int, int | None]:
+@dataclass(frozen=True, slots=True)
+class Limits:
+    lines: int
+    length: int
+    characters: int
+
+    @classmethod
+    def of(cls, ctx: ToolContext) -> Limits:
+        output = ctx.config.view(ToolOutputSection)
+        budget = ctx.config.view(ConfigRoot).file_read_max_chars
+        return cls(max(1, output.max_lines), max(1, output.max_line_length), budget if budget > 0 else 100_000)
+
+
+def _pagination(args: Mapping[str, object], max_lines: int) -> tuple[int, int, int | None]:
     """(offset, limit, tail): a negative offset asks for the last N lines; limit still bounds the page."""
     offset = max(1, parse_int(args.get("offset", 1), 1))
     limit = max(1, min(parse_int(args.get("limit", 2000), 2000), max_lines))
@@ -66,7 +83,7 @@ def _pagination(args: Mapping[str, Any], max_lines: int) -> tuple[int, int, int 
     return (offset, min(-raw, limit), -raw) if raw < 0 else (offset, limit, None)
 
 
-def _special_kind(path: str) -> str | None:
+def _special_kind(path: Path) -> str | None:
     try:
         mode = os.stat(path).st_mode
     except OSError:
@@ -76,7 +93,7 @@ def _special_kind(path: str) -> str | None:
     return next((label for test, label in _SPECIAL_KINDS if test(mode)), "a special (non-regular) file")
 
 
-def _listing(path: str, max_chars: int) -> dict[str, Any]:
+def _listing(path: Path, budget: Limits) -> dict[str, object]:
     """`ls -la` for one directory: dirs first, then by name, capped in entries and in whole rows."""
     items = []
     with os.scandir(path) as it:
@@ -97,10 +114,11 @@ def _listing(path: str, max_chars: int) -> dict[str, Any]:
         display = name + ("/" if kind == "dir" else "") + (f" -> {target}" if kind == "link" else "")
         row = f"{size!s:>10}  {mtime}  {display if display.isprintable() else repr(display)}"
         used += 1 + len(row)
-        if used > max_chars:
+        if used > budget.characters:
             break
         rows.append(row)
-    out: dict[str, Any] = {"path": path, "is_directory": True, "total_entries": len(items), "content": "\n".join(rows)}
+    out: dict[str, object] = {"path": str(path), "is_directory": True, "total_entries": len(items),
+                              "content": "\n".join(rows)}
     if len(items) > len(rows) - 1:
         out["truncated"] = True
         out["hint"] = (f"Showing {len(rows) - 1} of {len(items)} entries. Use search_files with target='files' and "
@@ -108,8 +126,9 @@ def _listing(path: str, max_chars: int) -> dict[str, Any]:
     return out
 
 
-def _apply_budget(out: dict[str, Any], offset: int, max_chars: int) -> None:
+def _apply_budget(out: dict[str, Any], offset: int, budget: Limits) -> None:
     """Cut the numbered page at the last whole line within the budget and point at the next offset."""
+    max_chars = budget.characters
     lines, kept, used = out["content"].split("\n"), [], 0
     for line in lines:
         if used + len(line) + (1 if kept else 0) > max_chars:
@@ -150,26 +169,22 @@ def _refusal(raw: str, ctx: ToolContext) -> tuple[str | None, str]:
         return error(nt), ""
     if is_blocked_device(expand(raw, ctx)):
         return error(f"Cannot read '{raw}': this is a device file that would block or produce infinite output."), ""
-    resolved = str(resolve(raw, ctx))
+    path = resolve(raw, ctx)
+    resolved = str(path)
     if is_blocked_device(resolved):
         return error(f"Cannot read '{raw}': this is a device file that would block or produce infinite output."), ""
-    if kind := _special_kind(resolved):
+    if kind := _special_kind(path):
         return dumps({"success": False, "note": (
             f"'{raw}' is {kind}, not a regular file — reading it would block indefinitely, so no read was "
             "attempted. Use terminal utilities if you need to interact with it.")}), resolved
-    if blocked := read_block_error(resolved, resolve(raw, ctx), ctx):
+    if blocked := read_block_error(resolved, path, ctx):
         return error(blocked), resolved
     if os.path.isdir(resolved):
-        return dumps(_listing(resolved, _max_chars(ctx))), resolved
+        return dumps(_listing(path, Limits.of(ctx))), resolved
     if suffix := binary_extension(resolved):
         return error(f"Cannot read binary file '{raw}' ({suffix}). Use vision_analyze for images, or terminal "
                      "to inspect binary files."), resolved
     return None, resolved
-
-
-def _max_chars(ctx: ToolContext) -> int:
-    value = ctx.config.get("file_read_max_chars")
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 100_000
 
 
 def _tail_start(path: str, tail: int, max_len: int) -> int:
@@ -177,16 +192,19 @@ def _tail_start(path: str, tail: int, max_len: int) -> int:
 
 
 def read_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    if (result := route("read", args, ctx)) is not None:
+        return result
     raw = args.get("path", "") or ""
     try:
         return _read(raw, args, ctx)
-    except Exception as exc:  # the model gets every failure as an error result, never a crash
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
         return error(str(exc))
 
 
 def _read(raw: str, args: Mapping[str, Any], ctx: ToolContext) -> str:
-    offset, limit, tail = _pagination(args, parse_int(ctx.config.get("tool_output.max_lines"), 2000))
-    max_len = parse_int(ctx.config.get("tool_output.max_line_length"), 2000)
+    budget = Limits.of(ctx)
+    offset, limit, tail = _pagination(args, budget.lines)
+    max_len = budget.length
     answer, resolved = _refusal(raw, ctx)
     if answer is not None:
         return answer
@@ -205,15 +223,15 @@ def _read(raw: str, args: Mapping[str, Any], ctx: ToolContext) -> str:
             key = (resolved, offset, limit)
     if out.get("error") or out.get("is_binary"):
         return dumps(out)
-    return dumps(_finish(out, raw, resolved, offset, limit, before, ctx))
+    return dumps(_finish(out, resolved, resolved, offset, limit, before, ctx))
 
 
-def _finish(out: dict[str, Any], raw: str, resolved: str, offset: int, limit: int,
-            before: ledger.Meta | None, ctx: ToolContext) -> dict[str, Any]:
+def _finish(out: dict[str, Any], key: str, resolved: str, offset: int, limit: int,
+            before: ledger.Meta | None, ctx: ToolContext, *, remote: ledger.Version | None = None) -> dict[str, Any]:
     """Budget, redaction, advisory hints and the ledger entry for a served page."""
-    max_chars = _max_chars(ctx)
-    if len(out["content"]) > max_chars and not ctx.programmatic:
-        _apply_budget(out, offset, max_chars)
+    budget = Limits.of(ctx)
+    if len(out["content"]) > budget.characters and not ctx.programmatic:
+        _apply_budget(out, offset, budget)
     redacted = False
     if out["content"]:
         shown = redact_file_text(out["content"], resolved, ctx)
@@ -235,7 +253,7 @@ def _finish(out: dict[str, Any], raw: str, resolved: str, offset: int, limit: in
     total = out.get("total_lines", 0)
     end = out["next_offset"] - 1 if out.get("truncated_by") == "bytes" else \
         min(offset + limit - 1, total) if total > 0 else offset + limit - 1
-    ledger.note_read(ctx, resolved, before, limit=limit, partial=offset > 1 or bool(out.get("truncated")),
+    ledger.note_read(ctx, key, before, limit=limit, partial=offset > 1 or bool(out.get("truncated")),
                      redacted=redacted or bool(out.get("truncated_lines")), start=offset, end=end, total=total,
-                     served=not ctx.programmatic)
+                     served=not ctx.programmatic, remote=remote)
     return out

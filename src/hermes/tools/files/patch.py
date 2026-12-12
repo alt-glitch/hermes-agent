@@ -27,7 +27,9 @@ from hermes.tools.files.paths import (
     write_block_error,
     wrote,
 )
-from hermes.tools.files.write import binary_refusal, editing, line_ending, with_ending, write_text
+from hermes.tools.files.routing import route
+from hermes.tools.files.write import Refused, binary_refusal, line_ending, with_ending, write_text
+from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
 
 Span = tuple[int, int]
@@ -233,7 +235,6 @@ def _miss_hint(ctx: ToolContext, raw: str, resolved: str, err: str) -> str | Non
 
 def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
     body = args.get("patch")
-    before_write("patch", args.get("path"), ctx)
     v4a = isinstance(body, str) and bool(body) and not body.isspace()
     single = bool(args.get("path")) or bool(args.get("old_string"))
     if v4a == single:
@@ -241,6 +242,9 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
         if not v4a or mode not in ("patch", "replace"):
             return error(SHAPE_ERROR)
         v4a = mode == "patch"
+    if (result := route("batch" if v4a else "replace", args, ctx)) is not None:
+        return result
+    before_write("patch", args.get("path"), ctx)
     if v4a and isinstance(body, str):
         from hermes.tools.files.batch import apply
 
@@ -252,7 +256,7 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
         return error(blocked)
     path = resolve(raw, ctx)
     if blocked := (write_block_error(raw, path, ctx) or read_block_error(raw, path, ctx)
-                   or binary_refusal(str(path), existing=path.is_file())):
+                   or binary_refusal(path, existing=path.is_file())):
         return error(blocked)
     resolved = str(path)
     if old is None or new is None:
@@ -260,7 +264,7 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
     try:
         with editing(resolved):
             return dumps(_apply(raw, resolved, old, new, bool(args.get("replace_all", False)), ctx))
-    except Exception as exc:  # the model gets every failure as an error result, never a crash
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
         return error(str(exc))
 
 
@@ -279,8 +283,8 @@ def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: 
         updated = changed[0] or ""
         if ending := line_ending(content):
             updated = with_ending(updated, ending)
-        written = write_text(resolved, updated, ctx)
-        if written.error:
+        written = write_text(Path(resolved), updated, ctx)
+        if isinstance(written, Refused):
             out = {"success": False, "error": f"Failed to write changes: {written.error}"}
         else:
             diff = "".join(difflib.unified_diff(content.splitlines(keepends=True), updated.splitlines(keepends=True),

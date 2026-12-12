@@ -1,0 +1,137 @@
+"""File tools on the terminal's filesystem. Only the backend knows where a relative path lives."""
+
+import json
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from hermes.core.config.store import Config
+from hermes.core.home import Home
+from hermes.model import ToolCall
+from hermes.tools import ConversationState, SurfaceContext, ToolContext, build_surface
+from hermes.tools.exec import policy
+from hermes.tools.exec.backends import Capabilities
+from hermes.tools.exec.backends.local import Local
+from hermes.tools.exec.environment import Environment
+from hermes.tools.files.patch import patch
+from hermes.tools.files.read import read_file
+from hermes.tools.files.search import search_files
+from hermes.tools.files.write import write_file
+from hermes.tools.registry import dispatch
+
+pytestmark = pytest.mark.platforms("posix")
+
+
+class Confined(Local):
+    name = "ssh"
+    caps = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
+
+
+def _mount(ctx: ToolContext, root: Path, *, python: bool = True) -> None:
+    env = {"HOME": str(root), "PATH": os.environ["PATH"] if python else "/nonexistent"}
+    backend = Confined(bash="/bin/bash", env=env, skill_env={}, scratch=str(root), home=str(root))
+    ctx.state.extra["exec.environment"] = Environment(backend, policy(ctx.config, ctx.environ), str(root))
+
+
+def _context(root: Path) -> ToolContext:
+    host, guest = root / "host", root / "sandbox"
+    host.mkdir()
+    guest.mkdir()
+    env = {"HOME": str(host), "TERMINAL_ENV": "ssh", "PATH": os.environ["PATH"]}
+    ctx = ToolContext(Home.at(host / ".hermes"), host, env, Config({}), "s", "cli", ConversationState())
+    _mount(ctx, guest)
+    return ctx
+
+
+def test_all_file_tools_follow_backend_through_dispatch(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    (sandbox / "a.txt").write_bytes(b"alpha\nbeta\n")
+    (ctx.cwd / "a.txt").write_bytes(b"host only")
+    surface = build_surface(SurfaceContext("cli", "gpt-5", "openai", False, ctx.config, ctx.environ,
+                                           enabled_toolsets=("file",), assume_available=True))
+
+    def call(tool: str, **args: object) -> dict:
+        return json.loads(dispatch.run(ToolCall("1", tool, json.dumps(args)), surface, ctx).content)
+
+    assert call("read_file", path="~/a.txt", offset=-1)["content"] == "2|beta"
+    assert call("write_file", path="a.txt", content="stale")["stale_write_blocked"]
+    assert call("read_file", path="a.txt", limit=1)["content"] == "1|alpha"
+    assert call("write_file", path="a.txt", content="alpha\nbeta\n")["verified"]
+    assert call("patch", path="a.txt", old_string="beta", new_string="delta")["success"]
+    body = "*** Move File: a.txt -> folder/b.txt\n*** Update File: folder/b.txt\n-alpha\n+first"
+    assert call("patch", patch=body)["success"]
+    assert (sandbox / "folder/b.txt").read_bytes() == b"first\ndelta\n"
+    assert call("search_files", pattern="delta")["matches"] == [
+        {"path": str(sandbox / "folder/b.txt"), "line": 2, "content": "delta"}]
+    assert call("search_files", pattern="*.txt", target="files")["files"] == [str(sandbox / "folder/b.txt")]
+    assert call("search_files", pattern="delta", output_mode="count")["counts"] == {str(sandbox / "folder/b.txt"): 1}
+    assert call("search_files", pattern="delta", output_mode="files_only")["files"] == [str(sandbox / "folder/b.txt")]
+    unusual = "quote'$(false).txt"
+    assert call("write_file", path=unusual, content="'$(false)'")["verified"]
+    assert (sandbox / unusual).read_bytes() == b"'$(false)'"
+    assert list(ctx.cwd.iterdir()) == [ctx.cwd / "a.txt"] and (ctx.cwd / "a.txt").read_bytes() == b"host only"
+
+
+def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    protected = sandbox / ".hermes/profiles/friend/auth.json"
+    protected.parent.mkdir(parents=True)
+    protected.write_bytes(b"private text")
+    (sandbox / "public.txt").symlink_to(protected)
+    assert "denied" in json.loads(read_file({"path": "public.txt"}, ctx))["error"]
+    assert "private text" not in search_files({"pattern": "private", "path": "public.txt"}, ctx)
+    for invalid in ["*** Add File: bad.json\n+{", "*** Delete File: public.txt", "*** Update File: absent\n-old\n+new",
+                    "*** Add File: ~/.ssh/authorized_keys\n+denied", "*** Move File: early -> ../outside"]:
+        result = json.loads(patch({"patch": "*** Add File: early\n+ok\n" + invalid}, ctx))
+        assert result.get("error") and not (sandbox / "early").exists()
+    assert protected.read_bytes() == b"private text" and not list(ctx.cwd.iterdir())
+
+
+def test_read_ledger_tracks_backend_identity_replacement_and_external_edits(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    remote = tmp_path / "sandbox/current"
+    remote.write_bytes(b"first")
+    assert json.loads(read_file({"path": "current"}, ctx))["content"] == "1|first"
+    assert json.loads(read_file({"path": "current"}, ctx))["status"] == "unchanged"
+    remote.write_bytes(b"other")
+    assert json.loads(write_file({"path": "current", "content": "no"}, ctx))["stale_write_blocked"]
+    assert json.loads(read_file({"path": "current"}, ctx))["content"] == "1|other"
+    _mount(ctx, remote.parent)
+    assert json.loads(write_file({"path": "current", "content": "no"}, ctx))["stale_write_blocked"]
+    assert json.loads(read_file({"path": "current"}, ctx))["content"] == "1|other"
+    assert json.loads(write_file({"path": "current", "content": "ok"}, ctx))["verified"]
+    assert remote.read_bytes() == b"ok" and not list(ctx.cwd.iterdir())
+
+
+def test_missing_or_misconfigured_backend_never_falls_back_to_host(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    (ctx.cwd / "secret").write_text("local only")
+    _mount(ctx, tmp_path / "sandbox", python=False)
+    bad = replace(ctx, environ={"TERMINAL_ENV": "invalid"})
+    for target in (ctx, bad):
+        for handler, args in [(read_file, {"path": "secret"}), (write_file, {"path": "new", "content": "private"}),
+                              (patch, {"path": "secret", "old_string": "local", "new_string": "modified"}),
+                              (search_files, {"pattern": "local"})]:
+            assert "error" in json.loads(handler(args, target))
+    assert list(ctx.cwd.iterdir()) == [ctx.cwd / "secret"] and (ctx.cwd / "secret").read_text() == "local only"
+
+
+def test_docker_host_path_mapping_is_lexical_and_honors_current_directory(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    ctx = replace(ctx, environ={"TERMINAL_ENV": "docker", "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE": "true"})
+    sandbox = tmp_path / "sandbox"
+    (sandbox / "nested").mkdir()
+    _mount(ctx, sandbox)
+    env = ctx.state.extra["exec.environment"]
+    env.cwd = str(sandbox / "nested")
+    assert json.loads(write_file({"path": "a", "content": "nested"}, ctx))["verified"]
+    assert (sandbox / "nested/a").read_bytes() == b"nested"
+    from hermes.tools.files.remote import Peer
+
+    peer = Peer(env, ctx)
+    assert peer._name(str(ctx.cwd / "a")) == "/workspace/a"
+    assert peer._name(str(tmp_path / "external")) == str(tmp_path / "external")

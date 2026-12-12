@@ -1,0 +1,256 @@
+"""Standard-library peer for a terminal with its own filesystem.
+
+Runs *there* via python3 -I -S. Requests and replies are JSON over pipes. The read-only page
+module accompanies this file so a remote read can count lines without shipping the whole file.
+The caller does validation and text edits, this peer checks file identity again on publication.
+"""
+
+import base64
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes.tools.files.page import read_page
+
+Request = dict[str, Any]
+
+
+class Guard:
+    def __init__(self, settings: Request, profile: Path) -> None:
+        home = Path.home()
+        self.control = settings
+        self.safe = tuple(Path(p).expanduser().resolve() for p in settings["roots"])
+        root = profile.resolve()
+        if root.parent.name == "profiles":
+            root = root.parent.parent
+        homes = {root, (home / ".hermes").resolve()}
+        for base in tuple(homes):
+            if (base / "profiles").is_dir():
+                homes.update(p.resolve() for p in (base / "profiles").iterdir() if p.is_dir())
+        self.blocked = {(base / name).resolve() for base in homes for name in settings["files"]}
+        self.blocked_dirs = {(base / name).resolve() for base in homes for name in settings["dirs"]}
+        self.protected = {(home / name).resolve() for name in settings["user_files"]}
+        self.protected.update((base / "config.yaml").resolve() for base in homes)
+        self.protected_dirs = {(home / name).resolve() for name in settings["user_dirs"]}
+
+    def check(self, path: Path, write: bool) -> None:
+        if (path.name.casefold() in self.control["env"] or path in self.blocked
+                or any(root == path or root in path.parents for root in self.blocked_dirs)
+                or str(path).split("/")[1] in ("proc", "dev", "sys")):
+            raise PermissionError(f"Access denied to protected file: {path}")
+        if write:
+            if self.safe and not any(root in path.parents for root in self.safe):
+                raise PermissionError(f"Write outside HERMES_WRITE_SAFE_ROOT: {path}")
+            if (path in self.protected or path.name.casefold() in self.control["instructions"]
+                    or any(root == path or root in path.parents for root in self.protected_dirs)
+                    or str(path).startswith(tuple(self.control["system"])) or str(path) in self.control["sockets"]):
+                raise PermissionError(f"Write denied to protected file: {path}")
+
+    def path(self, raw: str, *, write: bool, entry: bool = False) -> Path:
+        path = Path(raw).expanduser()
+        named = path.parent.resolve() / path.name
+        resolved = path.resolve()
+        self.check(resolved, write)
+        if named != resolved:
+            self.check(named, write)
+        return named if entry else resolved
+
+
+def _version(path: Path) -> list[int]:
+    info = path.lstat()
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def _regular(path: Path) -> None:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"Expected a regular file: {path}")
+
+
+def _digest(path: Path) -> str:
+    result = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"Expected a regular file: {path}")
+        for part in iter(lambda: file.read(1024 * 1024), b""):
+            result.update(part)
+    return result.hexdigest()
+
+
+def _read(path: Path, request: Request) -> Request:
+    if path.is_dir():
+        entries = sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name))
+        rows = [f"{path}: {len(entries)} entries"]
+        rows.extend(p.name + ("/" if p.is_dir() else "") for p in entries[:500])
+        return {"page": {"path": str(path), "is_directory": True, "total_entries": len(entries),
+                         "content": "\n".join(rows)[:request["budget"]], "truncated": len(entries) > 500}}
+    offset, limit, length = request["offset"], request["limit"], request["length"]
+    if not path.exists():
+        return {"page": read_page(str(path), offset, limit, length)}
+    _regular(path)
+    if path.suffix.lower() in request["binary"]:
+        raise ValueError(f"Cannot read binary file '{path}' ({path.suffix.lower()}).")
+    version = _version(path)
+    if request["tail"]:
+        count = read_page(str(path), 1, 1, length)["total_lines"]
+        offset = max(1, count - request["tail"] + 1)
+    page = read_page(str(path), offset, limit, length)
+    if page.get("error"):
+        return {"page": page}
+    digest = _digest(path)
+    if _version(path) != version:
+        raise ValueError("File changed during read. Read it again.")
+    return {"page": page, "offset": offset, "version": version, "sha": digest}
+
+
+def _snapshot(path: Path, limit: int) -> Request:
+    if path.is_symlink():
+        return {"link": os.readlink(path)}
+    try:
+        _regular(path)
+    except FileNotFoundError:
+        return {"absent": True}
+    version = _version(path)
+    if version[2] > limit:
+        return {"oversized": version[:4]}
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("Expected a regular file.")
+        data = file.read(limit + 1)
+    if len(data) > limit or _version(path) != version:
+        raise ValueError("File changed during read. Read it again.")
+    if b"\x00" in data[:8192]:
+        raise ValueError(f"Cannot patch binary file: {path}")
+    return {"data": base64.b64encode(data).decode("ascii")}
+
+
+def _matches(path: Path, expected: Request) -> bool:
+    if expected.get("absent"):
+        return not os.path.lexists(path)
+    if "link" in expected:
+        return path.is_symlink() and os.readlink(path) == expected["link"]
+    _regular(path)
+    if "oversized" in expected:
+        return _version(path)[:4] == expected["oversized"]
+    return _digest(path) == expected["sha"]
+
+
+def _apply(path: Path, request: Request, guard: Guard) -> Request:
+    expected = request["expected"]
+    if str(path) != request["resolved"] or not _matches(path, expected):
+        raise ValueError("File changed since patch validation.")
+    if "data" in request:
+        data = base64.b64decode(request["data"], validate=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stage:
+            temp = Path(stage.name)
+            try:
+                stage.write(data)
+                stage.flush()
+                os.fsync(stage.fileno())
+                if expected.get("absent"):
+                    os.link(temp, path)
+                else:
+                    if not _matches(path, expected):
+                        raise ValueError("File changed while writing. Read it again.")
+                    os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
+                    os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+        if _digest(path) != hashlib.sha256(data).hexdigest():
+            raise ValueError("Post-write verification failed. Read the file again.")
+    elif "destination" in request:
+        dest = guard.path(request["destination"], write=True, entry=True)
+        if str(dest) != request["resolved_destination"]:
+            raise ValueError("Move destination changed since patch validation.")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.link(path, dest, follow_symlinks=False)
+        try:
+            path.unlink()
+        except OSError:
+            if os.path.samestat(path.lstat(), dest.lstat()):
+                dest.unlink()
+            raise
+    else:
+        path.unlink()
+    return {"success": True, "version": _version(dest) if "destination" in request else
+            _version(path) if "data" in request else None}
+
+
+def _names(source: IO[bytes]) -> Iterator[bytes]:
+    """Read ripgrep's NUL-delimited paths in bounded chunks, including names containing newlines."""
+    pending = b""
+    while part := source.read(8192):
+        *names, pending = (pending + part).split(b"\0")
+        yield from names
+
+
+def _search(path: Path, request: Request, guard: Guard) -> Request:
+    lines: list[str] = []
+    omitted = 0
+    if not path.exists():
+        raise FileNotFoundError(f"Path not found: {path}")
+    command = ["rg", "--no-config", "--null", *request["words"], "--", str(path)]
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+        assert process.stdout is not None
+        rows = _names(process.stdout) if request["listing"] else process.stdout
+        consumed = False
+        try:
+            for row in rows:
+                name, _, rest = row.decode("utf-8", "replace").rstrip("\n").partition("\0")
+                if not name or name == "--":
+                    continue
+                try:
+                    guard.path(name, write=False)
+                except PermissionError:
+                    omitted += 1
+                    continue
+                lines.append(name + (":" + rest if rest else ""))
+                if len(lines) >= request["fetch"]:
+                    break
+            else:
+                consumed = True
+        finally:
+            process.stdout.close()
+            if not consumed and process.poll() is None:
+                process.terminate()
+            status = process.wait()
+        if status == 2 and not lines:
+            errors.seek(0)
+            raise ValueError(errors.read(1024).decode("utf-8", "replace") or "Search failed")
+    return {"lines": lines, "omitted": omitted}
+
+
+def respond(request: Request, profile: Path) -> Request:
+    os.chdir(request["cwd"])
+    guard = Guard(request["guard"], profile)
+    action = request["action"]
+    path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
+    if action == "read":
+        result = _read(path, request)
+    elif action == "snapshot":
+        result = _snapshot(path, request["limit"])
+    elif action == "apply":
+        result = _apply(path, request, guard)
+    elif action == "search":
+        result = _search(path, request, guard)
+    else:
+        raise ValueError("Unknown file operation.")
+    return {"path": str(path), **result}
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(respond(json.load(sys.stdin), Path(sys.argv[1]))))
+    except (OSError, ValueError, RuntimeError) as problem:
+        print(json.dumps({"error": str(problem)}))

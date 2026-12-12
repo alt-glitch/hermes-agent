@@ -13,6 +13,7 @@ from hermes.core import platform
 from hermes.core.scalars import parse_int
 from hermes.tools.exec import child_environ, run_bounded, run_text
 from hermes.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
+from hermes.tools.files.routing import route
 from hermes.tools.registry.types import ToolContext
 
 PRUNE_DIRS = (".archive", ".backups", ".cache", ".git", ".gradle", ".hg", ".m2", ".mypy_cache", ".next", ".nox", ".npm",
@@ -66,7 +67,7 @@ def _rows(rg: str, words: list[str], q: Query, ctx: ToolContext, fetch: int) -> 
     return code, out, err
 
 
-def _content(rg: str, q: Query, ctx: ToolContext) -> dict[str, Any]:
+def content_flags(q: Query) -> tuple[list[str], int, str | None]:
     words = ["--line-number", "--no-heading", "--with-filename"]
     if q.mode not in _MODE_FLAGS:
         words += ["--max-columns", "2000", "--max-columns-preview"]
@@ -74,9 +75,14 @@ def _content(rg: str, q: Query, ctx: ToolContext) -> dict[str, Any]:
     words += (["--multiline"] if multiline else []) + (["-C", str(q.context)] if q.context > 0 else [])
     words += (["--glob", q.glob] if q.glob else []) + ([_MODE_FLAGS[q.mode]] if q.mode in _MODE_FLAGS else [])
     fetch = q.limit + q.offset + 1 + (200 if q.context > 0 else 0)
-    code, lines, err = _rows(rg, [*words, "-e", q.pattern], q, ctx, fetch)
     warning = ("Pattern contains \\n — multiline mode (-U) was enabled automatically so the regex can match across "
                "line boundaries.") if multiline else None
+    return [*words, "-e", q.pattern], fetch, warning
+
+
+def _content(rg: str, q: Query, ctx: ToolContext) -> dict[str, Any]:
+    words, fetch, warning = content_flags(q)
+    code, lines, err = _rows(rg, words, q, ctx, fetch)
     limit_reason = "search_timeout" if code == 124 else None
     if code == 2 and not lines:
         return {"error": f"Search failed: {err.strip() or 'Search error'}", "total_count": 0}
@@ -247,6 +253,8 @@ def _not_found(path: str, ctx: ToolContext) -> dict[str, Any]:
 
 
 def search_files(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    if (result := route("search", args, ctx)) is not None:
+        return result
     q = Query.parse(args, ctx)
     if q.target != "files" and not q.pattern:
         return error("search_files is missing required argument(s): pattern. The tool was NOT invoked. A content "

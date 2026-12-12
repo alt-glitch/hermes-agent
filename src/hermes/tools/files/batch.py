@@ -9,9 +9,9 @@ import difflib
 import hashlib
 import os
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from hermes.tools.files import ledger, write
 from hermes.tools.files.paths import (
@@ -27,6 +27,7 @@ from hermes.tools.files.paths import (
     wrote,
 )
 from hermes.tools.files.v4a import Kind, Operation, parse
+from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
 
 _LIMIT = 50 * 1024 * 1024
@@ -42,7 +43,7 @@ class Target:
         return (self.path,) if self.destination is None else (self.path, self.destination)
 
 
-def _path(raw: str, ctx: ToolContext, *, entry: bool) -> Path:
+def check_header(raw: str) -> None:
     if ".." in raw.replace("\\", "/").split("/"):
         raise ValueError(f"V4A patch header contains '..' traversal: {raw!r}. Use the agent's cwd-relative path "
                          "(no '..') or an absolute path in '*** Update File:' / '*** Add File:' / "
@@ -51,6 +52,10 @@ def _path(raw: str, ctx: ToolContext, *, entry: bool) -> Path:
         raise ValueError(f"Expected a file path in patch header: {raw!r}")
     if blocked := nt_namespace_error(raw, "Write"):
         raise ValueError(blocked)
+
+
+def _path(raw: str, ctx: ToolContext, *, entry: bool) -> Path:
+    check_header(raw)
     resolved = resolve(raw, ctx)
     if blocked := write_block_error(raw, resolved, ctx) or read_block_error(raw, resolved, ctx):
         raise ValueError(blocked)
@@ -78,7 +83,7 @@ def _targets(operations: list[Operation], ctx: ToolContext) -> list[Target]:
         for raw in (op.path, op.destination):
             if raw and detached:
                 name = ctx.cwd / expand(raw, ctx)
-                if (op.kind == Kind.UPDATE and name.parent.resolve() / name.name in detached
+                if ((op.kind == Kind.UPDATE and name.parent.resolve() / name.name in detached)
                         or any(parent in detached for parent in name.parents)):
                     raise ValueError(f"Patch depends on a symlink removed by an earlier operation: {raw}")
         if op.kind in (Kind.DELETE, Kind.MOVE) and target.path.is_symlink():
@@ -140,7 +145,7 @@ def _diff(path: Path, old: str, new: str | None) -> str:
 
 def _changed(target: Target, before: File | None) -> Change:
     op, path, dest = target.op, target.path, target.destination
-    if op.kind in (Kind.ADD, Kind.UPDATE) and (refusal := write.binary_refusal(str(path), existing=before is not None)):
+    if op.kind in (Kind.ADD, Kind.UPDATE) and (refusal := write.binary_refusal(path, existing=before is not None)):
         raise ValueError(refusal)
     if op.kind == Kind.ADD:
         if before is not None:
@@ -176,7 +181,7 @@ def _changed(target: Target, before: File | None) -> Change:
     return Change(target, before, File(data), _diff(path, before.text, text), tuple(strategies))
 
 
-def _plan(targets: list[Target]) -> tuple[list[Change], list[str]]:
+def _plan(targets: list[Target], snapshot: Callable[[Path], File | None]) -> tuple[list[Change], list[str]]:
     overlay: dict[Path, File | None] = {}
     directories: set[Path] = set()
     changes: list[Change] = []
@@ -184,7 +189,7 @@ def _plan(targets: list[Target]) -> tuple[list[Change], list[str]]:
 
     def read(path: Path) -> File | None:
         if path not in overlay:
-            overlay[path] = _snapshot(path)
+            overlay[path] = snapshot(path)
         return overlay[path]
 
     for target in targets:
@@ -197,7 +202,7 @@ def _plan(targets: list[Target]) -> tuple[list[Change], list[str]]:
                 errors.append(f"{destination}: destination already exists — move would overwrite")
                 continue
             change = _changed(target, read(path))
-            if change.after is not None and (denied := write.refusal(str(path), change.after.text)):
+            if change.after is not None and (denied := write.refusal(path, change.after.text)):
                 raise ValueError(denied)
             for entry in target.paths():
                 directories.update(entry.parents)
@@ -212,7 +217,7 @@ def _plan(targets: list[Target]) -> tuple[list[Change], list[str]]:
     return changes, errors
 
 
-def _publish(change: Change, ctx: ToolContext) -> dict[str, Any] | None:
+def _publish(change: Change, ctx: ToolContext) -> dict[str, str] | None:
     target = change.target
     path, dest = target.path, target.destination
     if _target(target.op, ctx) != target or _snapshot(path) != change.before:
@@ -221,8 +226,8 @@ def _publish(change: Change, ctx: ToolContext) -> dict[str, Any] | None:
     if change.after is not None:
         known = change.before is None or ledger.baseline_sha(ctx, key) == hashlib.sha256(change.before.data).hexdigest()
         content = change.after.text if change.before else change.after.data.decode("utf-8")
-        written = write.write_text(key, content, ctx, create=change.before is None)
-        if written.error:
+        written = write.write_text(path, content, ctx, create=change.before is None)
+        if isinstance(written, write.Refused):
             raise ValueError(written.error)
         ledger.note_write(ctx, key, written.sha256, vouched=known)
         wrote(key, ctx)
@@ -258,8 +263,9 @@ def _bullets(errors: list[str]) -> str:
     return "\n".join(f"  • {message}" for message in errors)
 
 
-def _run(targets: list[Target], ctx: ToolContext) -> dict[str, Any]:
-    changes, errors = _plan(targets)
+def run(targets: list[Target], ctx: ToolContext, snapshot: Callable[[Path], File | None],
+        publish: Callable[[Change], dict[str, str] | None]) -> dict[str, object]:
+    changes, errors = _plan(targets, snapshot)
     if errors:
         return {"success": False, "error": "Patch validation failed (no files were modified):\n" + _bullets(errors)}
     changes_seen: list[str] = []
@@ -268,13 +274,13 @@ def _run(targets: list[Target], ctx: ToolContext) -> dict[str, Any]:
     deleted: list[str] = []
     diffs: list[str] = []
     notes: list[str] = []
-    lint: dict[str, Any] = {}
+    lint: dict[str, object] = {}
     for change in changes:
         ctx.cancel.check()
         target = change.target
         path = str(target.path)
         try:
-            if verdict := _publish(change, ctx):
+            if verdict := publish(change):
                 lint[path] = verdict
         except (OSError, ValueError) as problem:
             errors.append(f"Failed to {target.op.kind.lower()} {path}: {problem}")
@@ -292,10 +298,11 @@ def _run(targets: list[Target], ctx: ToolContext) -> dict[str, Any]:
                          "Review the diff to confirm the hunk landed where intended.")
         diffs.append(redact_file_text(change.diff, path, ctx))
     changes_seen.extend(moved)
-    result: dict[str, Any] = {"note": "\n".join(notes), "diff": "\n".join(diffs), "files_modified": changes_seen,
+    result: dict[str, object] = {"note": "\n".join(notes), "diff": "\n".join(diffs), "files_modified": changes_seen,
                               "files_created": created, "files_deleted": deleted, "lint": lint}
     if errors:
-        result["error"] = "Apply phase failed (state may be inconsistent — run `git diff` to assess):\n" + _bullets(errors)
+        result["error"] = ("Apply phase failed (state may be inconsistent — run `git diff` to assess):\n"
+                           + _bullets(errors))
     elif len(changes_seen) == 1:
         result["resolved_path"] = changes_seen[0]
     return {"success": not errors, **{k: v for k, v in result.items() if v}}
@@ -313,9 +320,9 @@ def apply(body: str, ctx: ToolContext) -> str:
     paths = list(dict.fromkeys(str(path) for target in targets for path in target.paths()))
     for path in paths:
         before_write("patch", path, ctx)
-    with write.editing(*paths):
+    with editing(*paths):
         warnings = [warning for path in paths if (warning := ledger.stale_reason(ctx, path))]
-        result = _run(targets, ctx)
+        result = run(targets, ctx, _snapshot, lambda change: _publish(change, ctx))
         if warnings:
             result["_warning"] = " | ".join(warnings)
         return dumps(result)

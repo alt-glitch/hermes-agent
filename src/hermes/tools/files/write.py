@@ -8,17 +8,19 @@ import hashlib
 import itertools
 import os
 import re
-import threading
 import uuid
-from collections.abc import Generator, Mapping
-from contextlib import ExitStack, contextmanager, suppress
+from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
 
 from hermes.core import fs
 from hermes.tools.files import ledger as ledger
 from hermes.tools.files import lint as lint
 from hermes.tools.files.paths import before_write, dumps, error, nt_namespace_error, resolve, write_block_error, wrote
+from hermes.tools.files.read import binary_extension
+from hermes.tools.files.routing import route
+from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
@@ -30,18 +32,23 @@ _UNCHANGED_STATUS = ("File unchanged since last read. The content from the earli
 @dataclass(frozen=True, slots=True)
 class Written:
     """One write's outcome: the result fields in the order the model sees them, plus the written sha."""
-    bytes_written: int = 0
-    verified: bool | None = None
-    lint: dict[str, Any] | None = None
-    error: str | None = None
-    sha256: str | None = None
+    bytes_written: int
+    verified: bool | None
+    lint: dict[str, str]
+    sha256: str
 
-    def to_dict(self) -> dict[str, Any]:
-        if self.error is not None:
-            return {"bytes_written": 0, "dirs_created": False, "error": self.error}
+    def to_dict(self) -> dict[str, object]:
         out = {"bytes_written": self.bytes_written, "dirs_created": True, "verified": self.verified,
                "lint": self.lint}
         return {k: v for k, v in out.items() if v is not None}
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    error: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {"bytes_written": 0, "dirs_created": False, "error": self.error}
 
 
 def line_ending(sample: str) -> str | None:
@@ -56,7 +63,7 @@ def with_ending(text: str, ending: str) -> str:
     return lf.replace("\n", "\r\n") if ending == "\r\n" else lf
 
 
-def _probe(path: str) -> tuple[bool, str | None]:
+def _probe(path: Path) -> tuple[bool, str | None]:
     """(has BOM, current text) of an existing regular file; (False, None) when there is none."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
@@ -69,20 +76,7 @@ def _probe(path: str) -> tuple[bool, str | None]:
     return raw.startswith(b"\xef\xbb\xbf"), raw.decode("utf-8", "replace")
 
 
-# Only overlapping edits need to wait. Fixed stripes keep the lock table bounded for long-lived
-# gateways and avoid leaving files in a user's project. All multi-file calls lock in the same order.
-_EDIT_LOCKS = tuple(threading.RLock() for _ in range(128))
-
-
-@contextmanager
-def editing(*paths: str) -> Generator[None]:
-    with ExitStack() as held:
-        for i in sorted({hash(os.path.normcase(path)) % len(_EDIT_LOCKS) for path in paths}):
-            held.enter_context(_EDIT_LOCKS[i])
-        yield
-
-
-def _create(path: str, data: bytes) -> None:
+def _create(path: Path, data: bytes) -> None:
     """Publish a complete new file without replacing a name another writer just claimed."""
     staged = os.path.join(os.path.dirname(path), f".hermes-{uuid.uuid4().hex}.tmp")
     fs.atomic_write(staged, data)
@@ -93,31 +87,29 @@ def _create(path: str, data: bytes) -> None:
             os.unlink(staged)
 
 
-def refusal(path: str, content: str) -> str | None:
+def refusal(path: Path, content: str) -> str | None:
     if m := _LONE_SURROGATE.search(content):
         return (f"Refusing to write '{path}': content contains a lone surrogate character "
                 f"({m.group(0)!r}) that cannot be encoded as UTF-8. The file was NOT created or modified.")
     return lint.refusal(path, content)
 
 
-def binary_refusal(path: str, *, existing: bool) -> str | None:
+def binary_refusal(path: Path, *, existing: bool) -> str | None:
     """Text cannot create Office containers or SQLite journals, or safely update a binary."""
-    from hermes.tools.files.read import binary_extension
-
     suffix = os.path.splitext(path)[1].lower()
     if suffix in {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".odp", ".ods"}:
         return f"Refusing to write plain text to binary document '{path}' ({suffix})."
-    if binary_extension(path) and suffix.endswith(("-wal", "-shm", "-journal")):
+    if binary_extension(str(path)) and suffix.endswith(("-wal", "-shm", "-journal")):
         return f"Refusing to write plain text to binary SQLite sidecar '{path}' ({suffix})."
-    if existing and (binary_extension(path) or suffix == ".pdf"):
+    if existing and (binary_extension(str(path)) or suffix == ".pdf"):
         return f"Refusing to overwrite existing binary file '{path}' ({suffix}) with plain text."
     return None
 
 
-def write_text(path: str, content: str, ctx: ToolContext, *, create: bool = False) -> Written:
+def write_text(path: Path, content: str, ctx: ToolContext, *, create: bool = False) -> Written | Refused:
     """Write *content* to absolute *path* the way both edit tools do; never raises for I/O."""
     if refused := refusal(path, content):
-        return Written(error=refused)
+        return Refused(error=refused)
     has_bom, before = (False, None) if create else _probe(path)
     if before and line_ending(before) == "\r\n":
         content = with_ending(content, "\r\n")
@@ -131,11 +123,11 @@ def write_text(path: str, content: str, ctx: ToolContext, *, create: bool = Fals
         else:
             fs.atomic_write(path, data)
     except OSError as e:
-        return Written(error=f"Failed to write file: {e.strerror or e}: {e.filename or path}")
+        return Refused(error=f"Failed to write file: {e.strerror or e}: {e.filename or path}")
     sha = hashlib.sha256(data).hexdigest()
-    on_disk = ledger.version(path)
+    on_disk = ledger.version(str(path))
     if on_disk is not None and on_disk[-1].hex() != sha:
-        return Written(error=(f"Post-write verification failed for {path}: on-disk content hash differs from the "
+        return Refused(error=(f"Post-write verification failed for {path}: on-disk content hash differs from the "
                               "intended write. The write did not persist correctly — re-read the file and retry."))
     ext = os.path.splitext(path)[1].lower()
     return Written(bytes_written=len(data), verified=True if on_disk is not None else None, sha256=sha,
@@ -155,7 +147,7 @@ def _display_text(content: str) -> bool:
     return sum(1 for a, b in itertools.pairwise(numbered) if b == a + 1) >= len(numbered) - 1
 
 
-def _arg_error(args: Mapping[str, Any]) -> str | None:
+def _arg_error(args: Mapping[str, object]) -> str | None:
     if not args.get("path") or not isinstance(args.get("path"), str):
         return "write_file: missing required field 'path'. Re-emit the tool call with both 'path' and 'content' set."
     if "content" not in args:
@@ -167,16 +159,18 @@ def _arg_error(args: Mapping[str, Any]) -> str | None:
     return None
 
 
-def write_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
-    before_write("write_file", args.get("path"), ctx)
+def write_file(args: Mapping[str, object], ctx: ToolContext) -> str:
     if bad := _arg_error(args):
         return error(bad)
-    raw, content = args["path"], args["content"]
+    raw, content = str(args["path"]), str(args["content"])
     if blocked := nt_namespace_error(raw, "Write"):
         return error(blocked)
+    if (result := route("write", args, ctx)) is not None:
+        return result
+    before_write("write_file", raw, ctx)
     path = resolve(raw, ctx)
     resolved = str(path)
-    if blocked := write_block_error(raw, path, ctx) or binary_refusal(resolved, existing=path.is_file()):
+    if blocked := write_block_error(raw, path, ctx) or binary_refusal(path, existing=path.is_file()):
         return error(blocked)
     if _display_text(content):
         return error("Refusing to write internal read_file display text as file content. Strip read_file "
@@ -192,10 +186,10 @@ def _overwrite(raw: str, resolved: str, content: str, ctx: ToolContext) -> str:
             "read_file (every page, for a file that needs offset/limit), merge the requested change, then call "
             "write_file again. For small edits, prefer patch so existing unrelated changes are preserved."),
             "stale_write_blocked": True, "path": raw, "resolved_path": resolved})
-    written = write_text(resolved, content, ctx)
+    written = write_text(Path(resolved), content, ctx)
     out = written.to_dict()
     out["resolved_path"] = resolved
-    if written.error:
+    if isinstance(written, Refused):
         ledger.forget_served(ctx, resolved)
     else:
         out["files_modified"] = [resolved]
