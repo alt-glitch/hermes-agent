@@ -23,6 +23,10 @@ class BoardError(ValueError):
     """A slug that cannot name a board; the message is `main`'s."""
 
 
+class MissingBoard(BoardError):
+    """No active board with that slug."""
+
+
 def slug_of(raw: str | None) -> str | None:
     text = (raw or "").strip().lower()
     if not text:
@@ -84,7 +88,16 @@ class Boards:
             slug = slug_of((self.root / "kanban" / "current").read_text(encoding="utf-8-sig"))
         except OSError, BoardError:
             slug = None
-        return slug if slug and self.exists(slug) else DEFAULT
+        return slug if slug and self.exists(slug) and not self.board(slug).archived else DEFAULT
+
+    def resolve(self, requested: str | None) -> str:
+        """A named board must still be live. Never redirect a stale edit to the current board."""
+        slug = self.current() if requested is None else slug_of(requested)
+        if not slug:
+            raise BoardError("a board name cannot be blank")
+        if not self.exists(slug) or self.board(slug).archived:
+            raise MissingBoard(f"no active board {slug!r}")
+        return slug
 
     def database(self, slug: str, *, explicit: bool) -> Path:
         pin = self.environ.get("HERMES_KANBAN_DB", "").strip()

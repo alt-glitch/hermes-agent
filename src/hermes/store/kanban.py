@@ -93,6 +93,7 @@ class Task:
     idempotency_key: str | None
     consecutive_failures: int
     worker_pid: int | None
+    worker_started_at: str | None
     last_failure_error: str | None
     max_runtime_seconds: int | None
     last_heartbeat_at: int | None
@@ -127,7 +128,8 @@ class Task:
             claim_expires=_epoch(get("claim_expires")), tenant=get("tenant"), branch_name=get("branch_name"),
             project_id=get("project_id"), result=get("result"), idempotency_key=get("idempotency_key"),
             consecutive_failures=get("consecutive_failures", get("spawn_failures", 0)) or 0,
-            worker_pid=get("worker_pid"), last_failure_error=get("last_failure_error", get("last_spawn_error")),
+            worker_pid=get("worker_pid"), worker_started_at=get("worker_started_at"),
+            last_failure_error=get("last_failure_error", get("last_spawn_error")),
             max_runtime_seconds=get("max_runtime_seconds"), last_heartbeat_at=_epoch(get("last_heartbeat_at")),
             current_run_id=get("current_run_id"), workflow_template_id=get("workflow_template_id"),
             current_step_key=get("current_step_key"),

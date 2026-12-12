@@ -342,7 +342,52 @@ def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
     assert board["tasks"] == [{"id": "t1", "title": "Write tests", "status": "todo", "body": "all of them",
                                "assignee": None, "updated_at": 100.0}]
     assert client.fails("kanban.board", {"board": "elsewhere"}) == "not_found"
-    assert client.fails("kanban.move", {"board": None, "task": "t1", "status": "done"}) == "unsupported"
+    def move(status: str) -> dict[str, str]:
+        return {"board": board["board"], "task": "t1", "status": status}
+
+    for column in ("running", "review", "scheduled", "done", "unknown"):
+        assert client.fails("kanban.move", move(column)) == "invalid_params"
+    assert client.fails("kanban.move", {**move("ready"), "board": "../board"}) == "invalid_params"
+    assert client.fails("kanban.move", {**move("ready"), "task": "absent"}) == "not_found"
+    assert client.ok("kanban.move", move("ready"))["status"] == "ready"
+    assert client.fails("kanban.move", move("done")) == "conflict"
+    assert client.ok("kanban.board")["tasks"][0]["status"] == "ready"
+    assert client.ok("kanban.move", move("blocked"))["status"] == "blocked"
+    with sqlite3.connect(home / "kanban.db") as db:
+        events = db.execute("SELECT kind FROM task_events WHERE task_id='t1' ORDER BY id").fetchall()
+    db.close()
+    assert events == [("status",), ("completion_blocked_empty_result",), ("blocked",)]
+
+
+def test_kanban_move_follows_the_displayed_board_across_a_switch(client: Client, home: Path) -> None:
+    from hermes.core.units import epoch_seconds
+    from hermes.kanban.boards import Boards
+    from hermes.store.kanban import open_board
+    from hermes.store.kanban_writes import BoardWriter
+
+    boards = Boards.at(home, {})
+    boards.write_meta("ops", {"name": "Ops"})
+    boards.switch("ops")
+    store = open_board(boards.database("ops", explicit=True))
+    writer = BoardWriter(store.db)
+    now = epoch_seconds(100)
+    parent = writer.create("Prepare", now)
+    child = writer.create("Deliver", now, parents=[parent])
+    store.close()
+    board = client.ok("kanban.board")
+    assert board["board"] == "ops"
+    boards.switch("default")
+    move = {"board": board["board"], "task": child, "status": "ready"}
+    refused = client.call("kanban.move", move)
+    assert refused["error"]["data"]["kind"] == "conflict"
+    assert parent in refused["error"]["message"]
+    assert client.ok("kanban.move", {**move, "task": parent, "status": "archived"})["status"] == "archived"
+    assert client.ok("kanban.board", {"board": "ops"})["tasks"][0]["status"] == "ready"
+    assert client.ok("kanban.board")["tasks"] == []
+    assert not (home / "kanban.db").exists()
+    (boards.directory("ops") / "board.json").write_text('{"archived":true}')
+    assert client.fails("kanban.move", {**move, "status": "blocked"}) == "not_found"
+    assert not (home / "kanban.db").exists()
 
 
 def test_files_complete_stays_in_the_typed_directory(client: Client, tmp_path: Path) -> None:

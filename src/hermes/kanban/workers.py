@@ -48,6 +48,11 @@ def same_process(pid: int, fingerprint: str | None) -> bool | None:
     return fingerprint.rsplit("|", 1)[1] == now
 
 
+def still_running(pid: int, fingerprint: str | None) -> bool:
+    """An unverifiable live worker must not be orphaned by a manual completion."""
+    return alive(pid) and same_process(pid, fingerprint) is not False
+
+
 def host_prefix() -> str:
     """The claim-lock prefix of a claim made on this host (`<host>:`)."""
     return f"{socket.gethostname() or 'unknown'}:"
@@ -94,4 +99,4 @@ def terminate(pid: int | None, lock: str | None, fingerprint: str | None) -> dic
     return report
 
 
-__all__ = ["GRACE", "alive", "host_prefix", "same_process", "start_time", "terminate"]
+__all__ = ["GRACE", "alive", "host_prefix", "same_process", "start_time", "still_running", "terminate"]

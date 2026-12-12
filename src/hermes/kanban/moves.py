@@ -5,14 +5,13 @@ own gates (a card goes `done` only as `kanban complete` would let it, `blocked` 
 """
 
 import time
-from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal, assert_never
 
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
-from hermes.kanban.boards import BoardError, Boards, slug_of
+from hermes.kanban.boards import BoardError, Boards, MissingBoard
+from hermes.kanban.workers import still_running, terminate
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import can_move
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict
@@ -39,28 +38,36 @@ class MoveFailed(Exception):
         self.message = message
 
 
-def move_task(data_root: Path, environ: Mapping[str, str], request: MoveRequest) -> Task:
+def move_task(boards: Boards, request: MoveRequest) -> Task:
     """Move the card and return it as it now is."""
-    boards = Boards.at(data_root, environ)
     try:
-        chosen = slug_of(request.board)
+        chosen = boards.resolve(request.board)
+    except MissingBoard as error:
+        raise MoveFailed("not_found", str(error)) from None
     except BoardError as error:
         raise MoveFailed("invalid", str(error)) from None
-    if chosen is not None and not boards.exists(chosen):
-        raise MoveFailed("not_found", f"no board {chosen!r}")
     try:
         target = TaskStatus(request.status)
         task = task_id(request.task)
     except (ValueError, InvalidId) as error:
         raise MoveFailed("invalid", str(error)) from None
-    store = open_board(boards.database(boards.current(chosen), explicit=chosen is not None))
+    if target in (TaskStatus.SCHEDULED, TaskStatus.REVIEW, TaskStatus.RUNNING):
+        raise MoveFailed("invalid", f"{target} requires a scheduler or a dispatcher")
+    path = boards.database(chosen, explicit=True)
+    if not path.is_file():
+        raise MoveFailed("not_found", f"no such task: {task}")
+    store = open_board(path)
     try:
         found = store.task(task)
         if found is None:
             raise MoveFailed("not_found", f"no such task: {task}")
-        if not can_move(TaskStatus(found.status), target) and found.status != target:
+        if found.status == target:
+            return found
+        if found.status not in TaskStatus or not can_move(TaskStatus(found.status), target):
             raise MoveFailed("invalid", f"cannot move {task} from {found.status} to {target}")
-        _apply(BoardWriter(store.db), found, target)
+        _apply(BoardWriter(store.db, expected=found), found, target)
+        if found.status == TaskStatus.RUNNING:
+            terminate(found.worker_pid, found.claim_lock, found.worker_started_at)
         moved = store.task(task)
         if moved is None:
             raise MoveFailed("not_found", f"no such task: {task}")
@@ -75,7 +82,11 @@ def _apply(writer: BoardWriter, task: Task, target: TaskStatus) -> None:
     try:
         match target:
             case TaskStatus.DONE:
-                verdict = writer.complete_by_hand(tid, now)
+                verdict = writer.complete_by_hand(tid, now, worker_alive=still_running)
+                if verdict is Verdict.EMPTY:
+                    raise MoveFailed("refused", f"cannot complete {tid} without a result or summary")
+                if verdict is Verdict.LIVE:
+                    raise MoveFailed("refused", f"cannot complete {tid} while its worker is running")
                 if verdict is not Verdict.DONE:
                     raise MoveFailed("refused", f"cannot complete {tid}: {verdict.value.replace('_', ' ')}")
             case TaskStatus.BLOCKED:

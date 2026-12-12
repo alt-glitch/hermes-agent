@@ -225,3 +225,26 @@
 .kanban-card-id {
   font-family: var(--font-mono);
 }
+
+.kanban-lane[data-over='true'] {
+  outline: 2px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--ui-bg-secondary));
+}
+
+.kanban-card[draggable='true'] {
+  cursor: grab;
+}
+
+.kanban-card[data-dragging='true'] {
+  opacity: 0.4;
+}
+
+.kanban-card:hover {
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--ui-chat-surface-background));
+}
+
+.kanban-error {
+  margin: 0 16px 8px;
+  font-size: 12px;
+  color: var(--color-destructive);
+}

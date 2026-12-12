@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from hermes.core.units import epoch_seconds
+from hermes.kanban.boards import Boards
 from hermes.kanban.moves import MoveFailed, MoveRequest, move_task
 from hermes.store.kanban import open_board
 from hermes.store.kanban_workflow import Start
@@ -28,7 +29,7 @@ def test_moves_go_through_the_verbs(tmp_path: Path) -> None:
     parent, child, loose = _board(tmp_path)
 
     def move(task: str, status: str) -> str:
-        return move_task(tmp_path, {}, MoveRequest(board=None, task=task, status=status)).status
+        return move_task(Boards.at(tmp_path, {}), MoveRequest(board=None, task=task, status=status)).status
 
     with pytest.raises(MoveFailed) as refused:
         move(child, "ready")
@@ -50,5 +51,46 @@ def test_moves_go_through_the_verbs(tmp_path: Path) -> None:
         move(loose, "sideways")
     assert invalid.value.kind == "invalid"
     with pytest.raises(MoveFailed) as no_board:
-        move_task(tmp_path, {}, MoveRequest(board="nope", task=loose, status="todo"))
+        move_task(Boards.at(tmp_path, {}), MoveRequest(board="nope", task=loose, status="todo"))
     assert no_board.value.kind == "not_found"
+
+
+def test_drag_cannot_release_a_newer_worker(tmp_path: Path) -> None:
+    from hermes.store.kanban_workflow import ClaimLock
+    from hermes.store.kanban_writes import MoveRefused
+
+    store = open_board(tmp_path / "kanban.db")
+    try:
+        now = epoch_seconds(time.time())
+        writer = BoardWriter(store.db)
+        task = writer.create("dispatch me", now)
+        seen = store.task(task)
+        assert seen is not None
+        claimed = writer.claim(task, ClaimLock("test:1"), now)
+        assert claimed is not None
+        with pytest.raises(MoveRefused, match="changed meanwhile"):
+            BoardWriter(store.db, expected=seen).archive(task, now)
+        assert writer.renew(claimed, now) is not None
+        assert store.runs(task)[0].ended_at is None
+    finally:
+        store.close()
+
+
+def test_reclaim_records_the_run_and_clears_its_worker(tmp_path: Path) -> None:
+    from hermes.store.kanban_workflow import ClaimLock
+
+    store = open_board(tmp_path / "kanban.db")
+    try:
+        now = epoch_seconds(time.time())
+        writer = BoardWriter(store.db)
+        task = writer.create("dispatch me", now)
+        claimed = writer.claim(task, ClaimLock("test:1"), now)
+        assert claimed is not None
+        writer.adopt(claimed, 1234, "unverified", now)
+        moved = move_task(Boards.at(tmp_path, {}), MoveRequest(None, task, "triage"))
+        assert moved.status == "triage"
+        assert moved.worker_pid is None and moved.worker_started_at is None
+        assert store.runs(task)[0].outcome == "reclaimed"
+        assert store.events(task)[-1].run_id == claimed.run
+    finally:
+        store.close()

@@ -1,38 +1,25 @@
-"""Scheduled jobs, the kanban board and the messaging gateway, read from the files `main` keeps.
+"""Scheduled jobs and the messaging gateway.
 
-- cron: `<profile home>/cron/jobs.json` (`{"jobs": [...]}`).
-- kanban: SQLite shared by every profile of the root: the `default` board at `<root>/kanban.db`,
-  others at `<root>/kanban/boards/<slug>/kanban.db`; `<root>/kanban/current` names the active one.
-  Opened read-only; a board with no file yet is empty.
-- gateway: `gateway.lock`, `gateway.pid`, `gateway_state.json` under the profile home.
-
-Jobs are created, changed, removed and run through `hermes.cron`'s `cronjob_manage`, the one writer
-`hermes cron` uses too (`main`'s checks, locks and wording); a run is handed to the scheduler serving
-the home (the gateway's), so with none running `cron.run` answers `unsupported`. Boards are read
-through `hermes.store.kanban`. Moving a card runs the board's workflow rules, which no package offers
-yet: `kanban.move` answers `unsupported` instead of editing the file halfway.
+Read cron/jobs.json and gateway state under the active profile. All job changes use
+`cronjob_manage`, including runs handed off to the gateway scheduler for this home.
 """
 
 import datetime as dt
 import json
 import os
-import re
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import fs
 from hermes.rpc import methods as m
+from hermes.rpc.handlers import kanban
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.rpc.types import CronJob, CronJobId, KanbanTask, PlatformStatus
+from hermes.rpc.types import CronJob, CronJobId, PlatformStatus
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
-# The board's columns in the dashboard's order (`main`'s default workflow).
-COLUMNS = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done")
-_BOARD = re.compile(r"[a-z0-9][a-z0-9\-_]{0,63}")
 _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected", "error", "disabled"]] = {
     "connected": "connected", "connecting": "connecting", "retrying": "connecting", "disconnected": "disconnected",
     "paused": "disconnected", "fatal": "error", "disabled": "disabled"}
@@ -43,8 +30,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
-    handlers.add(m.KANBAN_BOARD)(kanban_board)
-    handlers.add(m.KANBAN_MOVE)(kanban_move)
+    kanban.register(handlers)
     handlers.add(m.GATEWAY_STATUS)(gateway_status)
 
 
@@ -157,71 +143,6 @@ def _instant(value: Any) -> float | None:
         return dt.datetime.fromisoformat(value.strip()).timestamp()
     except ValueError:
         return None
-
-
-# Kanban.
-
-
-def kanban_board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
-    root = _kanban_root(call.services.home.root)
-    board = _board(root, params.board)
-    path = root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
-    if board != "default" and not path.parent.is_dir():
-        raise Fail("not_found", f"no board {board!r}", path="$.board")
-    return m.KanbanBoard(board=board, columns=COLUMNS, tasks=_tasks(path))
-
-
-def kanban_move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
-    raise Fail("unsupported", "moving a card runs the board's workflow rules, which no package of this build offers "
-               "yet; use `hermes kanban` from the full install")
-
-
-def _kanban_root(root: Path) -> Path:
-    override = os.environ.get("HERMES_KANBAN_HOME", "").strip()
-    return Path(override).expanduser() if override else root
-
-
-def _board(root: Path, requested: str | None) -> str:
-    if requested is not None:
-        slug = requested.strip().lower()
-        if not _BOARD.fullmatch(slug):
-            raise Fail("invalid_params", f"{requested!r} is not a board name", path="$.board")
-        return slug
-    try:
-        current = fs.read_text_tolerant(root / "kanban" / "current").strip().lower()
-    except OSError:
-        return "default"
-    exists = current == "default" or (root / "kanban" / "boards" / current).is_dir()
-    return current if _BOARD.fullmatch(current) and exists else "default"
-
-
-def _tasks(path: Path) -> tuple[KanbanTask, ...]:
-    """The board's live tasks (not archived) in `main`'s order, through the store's reader; a board
-    with no file yet is empty (reading never creates one)."""
-    if not path.is_file():
-        return ()
-    import sqlite3
-
-    from hermes.store.kanban import open_board
-
-    try:
-        board = open_board(path)
-    except (sqlite3.Error, OSError) as error:
-        raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name} cannot be opened: {error}") from None
-    try:
-        tasks = board.tasks()
-    except sqlite3.OperationalError as error:
-        raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name}: {error}") from None
-    finally:
-        board.close()
-    return tuple(KanbanTask(id=str(t.id), title=str(t.title), status=str(t.status), body=t.body or "",
-                            assignee=t.assignee, updated_at=_latest((t.created_at, t.started_at, t.completed_at)))
-                 for t in tasks)
-
-
-def _latest(stamps: tuple[Any, ...]) -> float | None:
-    numbers = [float(stamp) for stamp in stamps if isinstance(stamp, (int, float))]
-    return max(numbers) if numbers else None
 
 
 # Gateway.

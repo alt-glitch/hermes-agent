@@ -1,18 +1,12 @@
-/**
- * `#/kanban`: the task board (main's Kanban plugin page), read from `kanban.board`. A lane per
- * column in the board's order, a card per task (title, assignee, the start of its body), a filter
- * over title, body and id. Empty lanes fold to a rail while the board has work, as main's do.
- *
- * Waiting on the wire (drawn disabled): moving a card (`kanban.move` answers `unsupported`,
- * services lead), a new task and orchestration settings (no verbs), other boards (no list verb).
- */
+/** The Kanban board. Collapsed rails accept drops just like expanded columns. */
 
 import type { KanbanTask } from '@hermes/wire'
 import { useState } from 'react'
 
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
-import { usePageRead } from '../overlay/read'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu'
+import { useBoard } from './use-board'
 import { Codicon } from '../ui/icon'
 import type { MessageKey } from '../i18n/types'
 import './kanban.css'
@@ -41,10 +35,19 @@ const COLUMN_HELP: Readonly<Record<string, MessageKey>> = {
   archived: 'plugins.kanban.col.archived.help',
 }
 
+const CARD_TYPE = 'application/x-hermes-kanban-card'
+const LOCKED = new Set(['running', 'scheduled', 'review'])
+
+interface Drag {
+  readonly board: string
+  readonly task: KanbanTask
+  readonly over?: string
+}
+
 export const KanbanPage = () => {
-  const { t, backends } = useServices()
-  const read = usePageRead(async () => (await backends.client()).call('kanban.board', {}))
-  const board = read.state.value
+  const { t } = useServices()
+  const { board, moving, move, error } = useBoard()
+  const [drag, setDrag] = useState<Drag | null>(null)
   const [search, setSearch] = useState('')
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const needle = search.trim().toLowerCase()
@@ -98,15 +101,14 @@ export const KanbanPage = () => {
           </button>
         </div>
       </header>
+      {error !== null && (
+        <p className="kanban-error" role="alert">
+          {error}
+        </p>
+      )}
       {board === null ? (
         <div className="kanban-center">
-          {read.state.status === 'failed' ? (
-            <p className="kanban-note" role="alert">
-              {read.state.error instanceof Error ? read.state.error.message : ''}
-            </p>
-          ) : (
-            <Codicon className="kanban-loading" name="loading" />
-          )}
+          {error === null && <Codicon className="kanban-loading" name="loading" />}
         </div>
       ) : shown.length === 0 ? (
         <div className="kanban-center">
@@ -119,12 +121,41 @@ export const KanbanPage = () => {
         <div className="kanban-lanes">
           {board.columns.map(column => {
             const cards = shown.filter(task => task.status === column)
+            const source =
+              drag?.board === board.board &&
+              !LOCKED.has(column) &&
+              drag.task.status !== column &&
+              tasks.some(task => task.id === drag.task.id && task.status === drag.task.status)
+                ? drag.task
+                : null
             const folded = hasWork && cards.length === 0 && !unfolded.has(column)
             return (
               <section
                 aria-label={label(column)}
                 className="kanban-lane"
                 data-folded={folded}
+                data-column={column}
+                data-over={source !== null && drag?.over === column}
+                onDragOver={event => {
+                  if (source === null || !event.dataTransfer.types.includes(CARD_TYPE)) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  if (drag?.over !== column) setDrag({ board: board.board, task: source, over: column })
+                }}
+                onDragLeave={event => {
+                  if (
+                    event.relatedTarget instanceof Node &&
+                    event.currentTarget.contains(event.relatedTarget)
+                  )
+                    return
+                  if (source !== null && drag?.over === column) setDrag({ board: board.board, task: source })
+                }}
+                onDrop={event => {
+                  if (source === null || event.dataTransfer.getData(CARD_TYPE) !== source.id) return
+                  event.preventDefault()
+                  setDrag(null)
+                  void move(source.id, column)
+                }}
                 key={column}
                 title={help(column)}
               >
@@ -146,7 +177,16 @@ export const KanbanPage = () => {
                   <div className="kanban-lane-cards">
                     {cards.length === 0 && <p className="kanban-lane-empty">{t.t('plugins.kanban.empty')}</p>}
                     {cards.map(task => (
-                      <Card key={task.id} task={task} />
+                      <Card
+                        key={task.id}
+                        task={task}
+                        disabled={moving !== null}
+                        dragging={drag?.task.id === task.id && drag.board === board.board}
+                        onDrag={active => setDrag(active ? { board: board.board, task } : null)}
+                        onMove={target => void move(task.id, target)}
+                        targets={board.columns.filter(name => name !== column && !LOCKED.has(name))}
+                        label={label}
+                      />
                     ))}
                   </div>
                 )}
@@ -159,16 +199,49 @@ export const KanbanPage = () => {
   )
 }
 
-const Card = ({ task }: { readonly task: KanbanTask }) => {
+interface CardProps {
+  readonly task: KanbanTask
+  readonly disabled: boolean
+  readonly dragging: boolean
+  readonly onDrag: (active: boolean) => void
+  readonly onMove: (target: string) => void
+  readonly targets: readonly string[]
+  readonly label: (target: string) => string
+}
+
+const Card = ({ task, disabled, dragging, onDrag, onMove, targets, label }: CardProps) => {
   const { t } = useServices()
   return (
-    <article aria-label={task.title} className="kanban-card">
-      <p className="kanban-card-title">{task.title}</p>
-      {task.body.trim() !== '' && <p className="kanban-card-body">{task.body}</p>}
-      <div className="kanban-card-meta">
-        <span className="kanban-card-id">{task.id}</span>
-        <span>{task.assignee ?? t.t('plugins.kanban.unassigned')}</span>
-      </div>
-    </article>
+    <ContextMenu>
+      <ContextMenuTrigger asChild disabled={disabled}>
+        <article
+          aria-label={task.title}
+          className="kanban-card"
+          draggable={!disabled}
+          tabIndex={0}
+          data-dragging={dragging}
+          onDragStart={event => {
+            event.dataTransfer.setData(CARD_TYPE, task.id)
+            event.dataTransfer.effectAllowed = 'move'
+            onDrag(true)
+          }}
+          onDragEnd={() => onDrag(false)}
+        >
+          <p className="kanban-card-title">{task.title}</p>
+          {task.body.trim() !== '' && <p className="kanban-card-body">{task.body}</p>}
+          <div className="kanban-card-meta">
+            <span className="kanban-card-id">{task.id}</span>
+            <span>{task.assignee ?? t.t('plugins.kanban.unassigned')}</span>
+          </div>
+        </article>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        {targets.map(target => (
+          <ContextMenuItem key={target} disabled={disabled} onSelect={() => onMove(target)}>
+            {t.t('plugins.kanban.moveTo', { label: label(target) })}
+          </ContextMenuItem>
+        ))}
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }

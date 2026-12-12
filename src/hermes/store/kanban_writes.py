@@ -309,12 +309,26 @@ def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
 class BoardWriter:
     """The writes of one board. `now` is passed in (a clock the dispatcher and tests control)."""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, *, expected: Task | None = None) -> None:
         self.db = db
+        self.expected = expected
 
     def _write[T](self, now: EpochSeconds, change: Callable[[_Tx], T]) -> T:
         def run(conn: sqlite3.Connection) -> T:
             tx = _Tx(conn, int(now))
+            if self.expected is not None:
+                # A worker can claim the card between a person's read and the write lock.
+                # Never close a newer run or signal a different worker after commit.
+                seen = self.expected
+                row = tx.row(TaskId(seen.id))
+                if (
+                    row["status"] != seen.status
+                    or row["current_run_id"] != seen.current_run_id
+                    or row["claim_lock"] != seen.claim_lock
+                    or row["worker_pid"] != seen.worker_pid
+                    or row["worker_started_at"] != seen.worker_started_at
+                ):
+                    raise MoveRefused(f"cannot change {seen.id}: the task changed meanwhile")
             result = change(tx)
             _settle_children(tx, tuple(dict.fromkeys(tx.changed)))
             return result
@@ -646,16 +660,21 @@ class BoardWriter:
             source = tx.status(task)
             if source not in MANUAL or not can_move(S(source), to):
                 raise MoveRefused(f"cannot move {task} from {source} to {to}")
-            if to is S.READY and tx.open_parents(task):
-                raise MoveRefused(f"cannot move {task} to ready: a parent is not done")
+            parents = tx.open_parents(task)
+            if to is S.READY and parents:
+                raise MoveRefused(f"cannot move {task} to ready: waiting on {', '.join(parents)}")
             # To do and Ready are decided by the parents (main promotes a parentless To do at its next tick).
-            final = landing(not tx.open_parents(task)) if waiting(to) else to
+            final = landing(not parents) if waiting(to) else to
             if final == source:
                 return source
-            if source == S.RUNNING:
-                tx.end_run(task, "reclaimed", error="moved by hand")
-            new = tx.move(task, Move.MANUAL, target=final, sets=", claim_lock = NULL, claim_expires = NULL")
-            tx.event(task, "status", {"status": new, "manual": True})
+            run = tx.end_run(task, "reclaimed", error="moved by hand") if source == S.RUNNING else None
+            new = tx.move(
+                task,
+                Move.MANUAL,
+                target=final,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL",
+            )
+            tx.event(task, "status", {"status": new, "requested_status": to, "manual": True}, run)
             return new
 
         return self._write(now, change)

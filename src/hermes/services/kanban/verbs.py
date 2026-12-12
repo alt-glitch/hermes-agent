@@ -9,7 +9,6 @@ exit 1; a flag `main` refuses before touching the board exits 2.
 import json
 import os
 import re
-import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -19,6 +18,7 @@ from typing import assert_never
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import BoardError
+from hermes.kanban.workers import still_running, terminate
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
 from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
@@ -431,14 +431,6 @@ def _scoped(raw: str) -> None:
         raise KanbanRefused(f"worker is scoped to task {mine}; refusing to mutate {raw}")
 
 
-def _alive(pid: int, fingerprint: str | None) -> bool:
-    """The worker still runs and is not a reused pid (an unverifiable one counts as running: completing
-    under it would orphan it)."""
-    from hermes.kanban import workers
-
-    return workers.alive(pid) and workers.same_process(pid, fingerprint) is not False
-
-
 def _metadata(raw: str | None) -> dict[str, object] | None:
     if not raw:
         return None
@@ -476,7 +468,7 @@ def _complete(board: Board, flags: Flags) -> int:
             result=result,
             summary=summary,
             metadata=metadata,
-            worker_alive=_alive,
+            worker_alive=still_running,
             force=flags.flag("force"),
         )
         failure[task] = f"cannot complete {task} (unknown id or terminal state)"
@@ -550,26 +542,14 @@ def block_command(request: Request) -> int:
 
 
 def _reclaim(board: Board, flags: Flags) -> int:
-    from hermes.kanban.workers import terminate
-
     raw = flags.text("task_id") or ""
     task = _id(raw)
     found = board.store.task(task)
-    report = terminate(found.worker_pid, found.claim_lock, _fingerprint(board, task)) if found else None
+    report = terminate(found.worker_pid, found.claim_lock, found.worker_started_at) if found else None
     if not board.writer.reclaim(task, flags.text("reason"), _now(), report):
         return _err(f"cannot reclaim {raw} (not running or unknown id)")
     print(f"Reclaimed {raw}")
     return 0
-
-
-def _fingerprint(board: Board, task: TaskId) -> str | None:
-    """The spawn fingerprint the row recorded (the store's task record does not carry it)."""
-
-    def query(conn: sqlite3.Connection) -> str | None:
-        row = conn.execute("SELECT worker_started_at FROM tasks WHERE id = ?", (task,)).fetchone()
-        return str(row[0]) if row and row[0] is not None else None
-
-    return board.store.db.read(query)
 
 
 def reclaim_command(request: Request) -> int:
@@ -578,15 +558,13 @@ def reclaim_command(request: Request) -> int:
 
 
 def _reassign(board: Board, flags: Flags) -> int:
-    from hermes.kanban.workers import terminate
-
     raw, wanted = flags.text("task_id") or "", flags.text("profile") or ""
     profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
     task, reclaim = _id(raw), flags.flag("reclaim")
     if reclaim:
         found = board.store.task(task)
         if found is not None and found.status == TaskStatus.RUNNING:
-            report = terminate(found.worker_pid, found.claim_lock, _fingerprint(board, task))
+            report = terminate(found.worker_pid, found.claim_lock, found.worker_started_at)
             board.writer.reclaim(task, flags.text("reason") or "reassign", _now(), report)
     try:
         done = board.writer.assign(task, profile, _now())
