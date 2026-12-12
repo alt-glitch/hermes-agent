@@ -173,6 +173,14 @@ python_ok() { # a Python >= 3.12 that runs
     "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1
 }
 
+bootstrap_owned() {
+    [ ! -L "$staging" ] || return 1
+    pinned=$(pwd -P && ls -di .) || return 1
+    current=$(cd "$staging" && pwd -P && ls -di .) || return 1
+    [ "$pinned" = "$current" ]
+}
+release_bootstrap() { if bootstrap_owned; then rm -rf "$staging"; fi; }
+
 # Sets BOOT_PY to a Python that can run pm for the checkout $1: one on PATH, else pm's own store
 # Python from an earlier install, else the pinned python-build-standalone build named in the
 # checkout's src/pm/lock.json, downloaded, verified and unpacked beside the store.
@@ -203,22 +211,41 @@ bootstrap_python() {
     sha=$(json_get "$lock" "packages/python/artifacts/$target/sha256")
     [ -n "$url" ] && [ -n "$sha" ] || fail "src/pm/lock.json pins no Python for $target"
     check_pin "$sha"
-    dest="$(data_root)/cache/bootstrap/python-$(printf '%.12s' "$sha")"
-    if ! python_ok "$dest/python/bin/python3"; then
-        fetch_pinned "$url" "$sha" "$1/src/pm/artifact-mirror.json"
-        staging="$dest.staging-$$"
-        rm -rf "$staging" && mkdir -p "$staging" || fail "cannot create $staging"
-        # -o: never restore the archive's owner (as root that would hand the tree to its builder).
-        tar -o -xzf "$FETCHED" -C "$staging" || { rm -rf "$staging"; fail "cannot unpack $FETCHED"; }
-        rm -rf "$dest" && mv "$staging" "$dest" || fail "cannot publish $dest"
-        python_ok "$dest/python/bin/python3" || fail "the pinned Python does not run on this host"
+    cache="$(data_root)/cache/bootstrap"
+    dest="$cache/python-$(printf '%.12s' "$sha")"
+    # A path returned by --print-python may be in use long after this script exits.
+    # Reuse a working older install or a completed export. Ignore interrupted jobs.
+    for candidate in "$dest" "$dest".export-*; do
+        [ -d "$candidate" ] && [ ! -L "$candidate" ] && [ ! -L "$candidate/python" ] \
+            && [ ! -L "$candidate/python/bin" ] || continue
+        if [ "$candidate" != "$dest" ]; then
+            [ -f "$candidate/.ready" ] && [ ! -L "$candidate/.ready" ] \
+                && printf '%s\n' "$sha" | cmp -s - "$candidate/.ready" || continue
+        fi
+        if python_ok "$candidate/python/bin/python3"; then BOOT_PY=$candidate/python/bin/python3; return 0; fi
+    done
+    fetch_pinned "$url" "$sha" "$1/src/pm/artifact-mirror.json"
+    mkdir -p "$cache" || fail "cannot create $cache"
+    staging=$(mktemp -d "$dest.$2-XXXXXXXX") || fail "cannot create a bootstrap folder in $cache"
+    # Both callers run in their own shell. Pin the directory before extraction
+    # and leave another process's files untouched if the name is replaced.
+    case "$FETCHED" in /*) ;; *) FETCHED="$PWD/$FETCHED" ;; esac
+    cd "$staging" || fail "cannot enter $staging"
+    trap release_bootstrap EXIT
+    # -o: never restore the archive's owner (as root that would hand the tree to its builder).
+    tar -o -xzf "$FETCHED" -C . || fail "cannot unpack $FETCHED"
+    BOOT_PY="$staging/python/bin/python3"
+    python_ok ./python/bin/python3 || fail "the pinned Python does not run on this host"
+    bootstrap_owned || fail "bootstrap directory changed during install"
+    if [ "$2" = export ]; then
+        printf '%s\n' "$sha" > .ready || fail "cannot mark $staging ready"
+        trap - EXIT
     fi
-    BOOT_PY="$dest/python/bin/python3"
 }
 
 # pm, run by the bootstrap Python from the checkout's own source, as `hermes pm` would run it.
 run_pm() {
-    bootstrap_python "$INSTALL_DIR"
+    bootstrap_python "$INSTALL_DIR" install
     (cd "$INSTALL_DIR/src" && env -u PYTHONHOME PYTHONPATH="$INSTALL_DIR/src" "$BOOT_PY" -s -m pm "$@")
 }
 
@@ -446,8 +473,6 @@ stage_python_deps() {
     # In a subshell, so a failure anywhere (no Python, pm, the new launcher) reaches the rollback.
     if (run_pm "$@") && "$launcher" --version >/dev/null; then
         rm -f "$INSTALL_DIR/.hermes/install-rollback"
-        # pm's store Python runs pm from now on; a downloaded bootstrap copy is not needed.
-        rm -rf "$(data_root)/cache/bootstrap"
         ok "tools and Python environment installed"
     else
         rollback_checkout
@@ -622,7 +647,7 @@ main() {
     export UV_NO_CONFIG=1
     case "$ACTION" in
         manifest) print_manifest ;;
-        python) bootstrap_python "$INSTALL_DIR" >&2 && printf '%s\n' "$BOOT_PY" ;;
+        python) bootstrap_python "$INSTALL_DIR" export >&2 && printf '%s\n' "$BOOT_PY" ;;
         stage) run_stage "$STAGE" ;;
         install)
             printf '\n  Hermes Agent installer\n\n'
