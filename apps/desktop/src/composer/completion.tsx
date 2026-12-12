@@ -359,10 +359,11 @@ export const CompletionList = ({
 }
 
 /** The session a chat's `@` paths complete in: its folder, when the list knows it. */
-export const useChatFolder = (session: SessionId | null): string | null => {
-  const { sessions, backends } = useServices()
-  const list = sessions(backends.home())
+export const useChatFolder = (session: SessionId | null, profile: string): string | null => {
+  const { sessions, workspace } = useServices()
+  const list = sessions(profile)
+  const folder = useStore(workspace.draft, draft => (draft?.profile === profile ? draft.cwd : null))
   return useStore(list.state, s =>
-    session === null ? null : (s.value?.sessions.find(row => row.id === session)?.cwd ?? null),
+    session === null ? folder : (s.value?.sessions.find(row => row.id === session)?.cwd ?? null),
   )
 }

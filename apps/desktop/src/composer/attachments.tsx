@@ -10,6 +10,7 @@ import type { Attachment } from '@hermes/wire'
 import { Dialog, DropdownMenu } from 'radix-ui'
 import { useCallback, useRef, useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import './attachments.css'
@@ -39,7 +40,9 @@ const previewOf = (path: string, file: File | null): string =>
       ? ''
       : URL.createObjectURL(file)
 
-export const useAttachments = (profile: string | null): Attachments => {
+export const useAttachments = (owner: string | null): Attachments => {
+  const active = useChatProfile()
+  const profile = owner ?? active
   const { backends, bridge, previews } = useServices()
   const [list, setList] = useState<readonly Attachment[]>([])
   // Adds run one after another so the tiles keep the order the files came in.

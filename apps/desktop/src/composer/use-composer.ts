@@ -8,6 +8,8 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
+import { useStore } from '../core/react'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
 import type { ComposerProps } from '../conversation/chat-view'
@@ -16,7 +18,7 @@ import type { BusyAction } from './busy'
 import { CompletionList, useChatFolder, useCompletion, type Completion } from './completion'
 import { emptyDraft, insertText, isEmptyDraft, outgoing, type Draft } from './draft'
 import type { EditorHandle } from './editor'
-import { clientAction, commandOf } from './slash'
+import { clientAction, commandOf, desktopCommands } from './slash'
 import { useSendRoute, type SendRoute } from './use-send-route'
 
 export interface ComposerState {
@@ -43,7 +45,9 @@ const textDraft = (words: string): Draft => insertText(emptyDraft, 0, words)
 
 export const useComposer = (props: ComposerProps, attachments: Attachments): ComposerState => {
   const { onSend, onCommand, onStop, busy, card, live } = props
-  const { newChatDraft, t, toasts } = useServices()
+  const { newChatDraft, t, toasts, skillDraft, slashCommands } = useServices()
+  const profile = useChatProfile()
+  const picked = useStore(skillDraft)
   const { newChat, context } = useCommands()
   const editor = useRef<EditorHandle>(null)
   const anchor = useRef<HTMLDivElement>(null)
@@ -51,15 +55,28 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
   const [caret, setCaret] = useState<number | null>(null)
   const current = useRef<Draft>(emptyDraft)
   const text = outgoing(draft).text
-  const cwd = useChatFolder(live?.id ?? null)
+  const cwd = useChatFolder(live?.id ?? null, profile)
   const completion = useCompletion({
     draft,
     caret,
-    profile: null,
+    profile,
     cwd,
     apply: edit => editor.current?.replace(edit.from, edit.to, edit.insert),
   })
   const route = useSendRoute({ busy, card, text, files: attachments.list.length })
+
+  useEffect(() => {
+    if (
+      live !== null ||
+      picked?.profile !== profile ||
+      skillDraft.get() !== picked ||
+      editor.current === null
+    )
+      return
+    skillDraft.set(null)
+    editor.current.set(insertText(current.current, 0, `${picked.command} `))
+    editor.current.focus()
+  }, [live, picked, profile, skillDraft])
 
   // The new chat's tab shows what its composer holds (main).
   useEffect(() => {
@@ -83,30 +100,40 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     const line = outgoing(sent).text.trim()
     const files = attachments.list
     if (line === '' && files.length === 0) return
-    const command = files.length === 0 ? commandOf(completion.commands, line) : null
-    show(emptyDraft)
-    if (command !== null) {
-      if (clientAction(command) === 'new') newChat()
-      else if (command.name === 'backup') {
-        const [, action, profile] = line.split(/\s+/)
-        switch (action?.toLowerCase()) {
-          case 'import':
-            void context.transfer.pickImport()
-            break
-          case 'export':
-            void context.transfer.pickExport(profile)
-            break
-          default:
-            toasts.show({ kind: 'info', message: t.t('promptNotices.desktopCommands.backupUsage') })
-        }
-      } else void onCommand(line)
-      return
+    const send = (command: ReturnType<typeof commandOf>) => {
+      const skill = command?.category === 'Skills'
+      if (files.length === 0 && command !== null && !skill) {
+        if (clientAction(command) === 'new') newChat()
+        else if (command.name === 'backup') {
+          const [, action, archiveProfile] = line.split(/\s+/)
+          switch (action?.toLowerCase()) {
+            case 'import':
+              void context.transfer.pickImport()
+              break
+            case 'export':
+              void context.transfer.pickExport(archiveProfile)
+              break
+            default:
+              toasts.show({ kind: 'info', message: t.t('promptNotices.desktopCommands.backupUsage') })
+          }
+        } else void onCommand(line)
+        return
+      }
+      void onSend(line, files, skill && mode === 'steer' ? 'queue' : mode, skill).then(ok => {
+        if (!ok && isEmptyDraft(current.current)) show(sent)
+        return undefined
+      })
     }
+    show(emptyDraft)
     attachments.clear()
-    void onSend(line, files, mode).then(ok => {
-      if (!ok && isEmptyDraft(current.current)) show(sent)
-      return undefined
-    })
+    const command = commandOf(completion.commands, line)
+    const catalog = slashCommands(profile)
+    // A pasted "/skill words" skips autocomplete. Resolve it before dispatching the first turn.
+    if (line.startsWith('/') && command === null && catalog.state.get().value === null) {
+      void catalog
+        .load(profile)
+        .then(() => send(commandOf(desktopCommands(catalog.state.get().value?.commands ?? []), line)))
+    } else send(command)
   }
 
   return {

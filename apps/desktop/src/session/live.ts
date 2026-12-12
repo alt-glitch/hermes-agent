@@ -75,6 +75,7 @@ export interface Outgoing {
   readonly text: string
   readonly attachments: readonly Attachment[]
   readonly mode?: BusyMode
+  readonly skill?: boolean
   /** For a chat not stored yet: how its first send creates it. */
   readonly create?: NewSession
 }
@@ -185,6 +186,7 @@ export const openSession = (
         request,
         text: prompt.text,
         attachments: prompt.attachments.map(a => a.id),
+        ...(prompt.skill ? { skill: true } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
         ...(prompt.create === undefined ? {} : { create: prompt.create }),
       })
