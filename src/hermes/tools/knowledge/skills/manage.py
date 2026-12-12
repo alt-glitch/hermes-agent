@@ -13,17 +13,19 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge import pending
 from hermes.tools.knowledge.skills import batch as batch
+from hermes.tools.knowledge.skills import curator_jobs, review, usage
 from hermes.tools.knowledge.skills import edits as edit
 from hermes.tools.knowledge.skills import records as records
-from hermes.tools.knowledge.skills import review, usage
 from hermes.tools.knowledge.skills.catalog import SkillEntry
 from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.knowledge.skills.writes import document as document
 from hermes.tools.knowledge.skills.writes import locked as _locked
 from hermes.tools.registry.types import ToolContext
+from hermes.tools.scheduling import jobs
 
 ACTIONS = ("create", "edit", "patch", "delete", "write_file", "remove_file")
 _FLAT = ("content", "category", "file_path", "file_content", "old_string", "new_string", "replace_all",
@@ -144,7 +146,10 @@ def _staged(ctx: ToolContext, payload: Mapping[str, Any], gist: str) -> str:
     if ctx.state.reviewed_skills is not None:
         payload = {**payload, "_reviewed": sorted(ctx.state.reviewed_skills)}
         if ctx.state.curator == "live":
+            owner = ctx.state.profile_owner or ProfileOwner.bind(ctx.home.path)
+            owner.check()
             payload["_curator"] = True
+            payload["_profile"] = list(owner.identity or ())
     try:
         pending_id = pending.stage(ctx, "skills", payload, gist)
     except (OSError, ValueError, TypeError, RecursionError):
@@ -162,7 +167,18 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
         return _dumps(refusal)
     if gate and action in ACTIONS and pending.requires_review(ctx, "skills"):
         payload = {"action": action, "name": name, **{k: a[k] for k in _FLAT if a[k] is not None}}
-        return _staged(ctx, payload, records.gist(action, name, a))
+        gist = records.gist(action, name, a)
+        if ctx.state.curator == "live" and action == "delete":
+            umbrella = str(a["absorbed_into"]).strip()
+            try:
+                revisions = curator_jobs.proposal(ctx, skills, name, umbrella)
+            except (OSError, ValueError, jobs.StoreError):
+                return _error("Could not verify the scheduled jobs. Nothing was staged.")
+            payload["_jobs"] = revisions
+            gist = f"Archive '{name}' into '{umbrella}'"
+            if revisions:
+                gist += f" and update {len(revisions)} scheduled job{'s' if len(revisions) != 1 else ''}"
+        return _staged(ctx, payload, gist)
     if (err := batch.shape_error(action, a)) is not None:
         return _error(err)
     if (err := edit.name_error(name if action == "create" or not name else Path(name).name)) is not None:
@@ -291,7 +307,15 @@ def replay(payload: Mapping[str, Any], ctx: ToolContext) -> str:
         revisions = payload["_reviewed"]
         if not isinstance(revisions, list) or any(not isinstance(v, str) for v in revisions):
             return _error("Invalid skill review revisions.")
+        if payload.get("_curator") is True:
+            owner = ProfileOwner.bind(ctx.home.path)
+            if owner.problem() or payload.get("_profile") != list(owner.identity or ()):
+                return _error("The profile owning this proposal changed. Review the merge again.")
+        expected = payload.get("_jobs", [])
+        if not isinstance(expected, list) or not all(isinstance(v, str) for v in expected):
+            return _error("Invalid scheduled job revisions.")
         ctx = replace(ctx, state=replace(ctx.state, reviewed_skills=set(revisions),
+                                         approved_job_revisions=tuple(expected), curator_merges=[],
                                          curator="live" if payload.get("_curator") is True else None))
     if payload.get("action") == "batch":
         return _apply({"operations": payload.get("operations")}, ctx, gate=False)

@@ -137,6 +137,10 @@ class Store:
             raise StoreError(f"Cron database corrupted and unrepairable: {error}") from None
         return _shape(data)
 
+    def encode(self, jobs: Jobs) -> bytes:
+        payload = {**jobs.top, "jobs": jobs.entries, "updated_at": self.now().isoformat()}
+        return json.dumps(payload, indent=2, ensure_ascii=False).encode()
+
     @contextmanager
     def editing(self) -> Generator[Jobs]:
         """Lock, read, hand over the jobs, and write them back if they changed."""
@@ -152,8 +156,7 @@ class Store:
             jobs = self.read()
             yield jobs
             if jobs.changed:
-                payload = {**jobs.top, "jobs": jobs.entries, "updated_at": self.now().isoformat()}
-                fs.atomic_write(self.path, json.dumps(payload, indent=2, ensure_ascii=False), mode=0o600)
+                fs.atomic_write(self.path, self.encode(jobs), mode=0o600)
                 for action in jobs.after_write:
                     action()
         finally:

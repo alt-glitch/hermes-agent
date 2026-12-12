@@ -20,6 +20,7 @@ from hermes.tools.knowledge.skills import (
     TIER_LOCAL,
     SkillEntry,
     SkillSettings,
+    curator_jobs,
     edits,
     hub,
     load_catalog,
@@ -79,6 +80,14 @@ def due(home: Home, options: CuratorSection, now: datetime, owner: ProfileOwner)
             fs.atomic_write(path, json.dumps(data, indent=2, sort_keys=True))
             return False
         return _due(options, data, now)
+
+
+def protected_names(home: Home) -> set[str]:
+    """Preview names for the pass. Every live archive rechecks under the jobs lock."""
+    cron = curator_jobs.checked_store(home)
+    if not cron.path.exists():
+        return set()
+    return {skill for row in cron.read().records() for skill in curator_jobs.names(row)}
 
 
 def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSection, owner: ProfileOwner,
@@ -172,8 +181,14 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
                 if preview:
                     change(stats, changes=None)
                 else:
-                    changes = library.Changes(settings, ledger=ledger)
-                    changes.apply(partial(change, changes=changes))
+                    owner.check()
+                    with curator_jobs.checked_store(home).editing() as current:
+                        owner.check()
+                        if curator_jobs.referenced(current, entry):
+                            protected.add(name)
+                            continue
+                        changes = library.Changes(settings, ledger=ledger)
+                        changes.apply(partial(change, changes=changes))
         result = Transitions(counts)
         if not preview:
             owner.check()

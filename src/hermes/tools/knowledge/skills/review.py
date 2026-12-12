@@ -1,13 +1,13 @@
 """Autonomous skill changes require their own reads and reversible, verified consolidations."""
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     SkillEntry,
+    curator_jobs,
     curator_library,
     edits,
     hub,
@@ -126,16 +126,21 @@ def archive(ctx: ToolContext, skills: edits.Skills, name: str, target: str) -> d
     umbrella = target.strip()
 
     def move(rows: dict[str, Any]) -> None:
+        if ctx.state.curator == "live":
+            refusal = check(skills, "delete", name, {"absorbed_into": umbrella}, ctx.state.reviewed_skills,
+                            curator=True)
+            if refusal:
+                raise ValueError(refusal["error"])
         entry = _source(skills, name, umbrella, rows)
+        ctx.check_profile()
+        plan = curator_jobs.forward(ctx, skills, current, name, umbrella, change.rollback)
+        if ctx.state.curator == "live":
+            change.commit.callback(ctx.state.curator_merges.append, plan)
         ctx.check_profile()
         change.move(name, entry.skill_dir, rows[name], builtin=False, archive=True, actor="curator")
 
     try:
-        cron = jobs.Store(ctx.home, lambda: datetime.now(UTC))
-        with cron.editing() as current:
-            references = {s for row in current.records() for s in jobs.skills(row.get("skill"), row.get("skills"))}
-            if any(skills.find(ref) == skills.find(name) for ref in references):
-                return edits.refuse(f"Skill '{name}' is used by a scheduled job. Update that job before archiving.")
+        with curator_jobs.store(ctx).editing() as current:
             change.apply(move)
     except (OSError, ValueError, jobs.StoreError) as error:
         return edits.refuse(f"Failed to archive '{name}': {error}")

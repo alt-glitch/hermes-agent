@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -17,9 +18,11 @@ from hermes.core.config.store import Config
 from hermes.core.config.views import CuratorSection
 from hermes.core.home import Home
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.core.text import sanitize_display_text
 from hermes.model import ModelError, RouteError
 from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup, curator_library
 from hermes.tools.knowledge.skills.hub_sources import contained
+from hermes.tools.registry.types import SkillMerge
 
 type Candidates = dict[str, Mapping[str, object]]
 
@@ -46,6 +49,12 @@ def _prompt(rows: Candidates, protected: set[str], limit: int, *, preview: bool)
     return "\n".join(parts)
 
 
+def _literal(text: object) -> str:
+    clean = " ".join(sanitize_display_text(str(text)).split())
+    fence = "`" * (1 + max(map(len, re.findall(r"`+", clean)), default=0))
+    return f"{fence} {clean} {fence}"
+
+
 def _clip(text: str, length: int) -> str:
     return text[:length] + "…" if len(text) > length else text
 
@@ -57,23 +66,13 @@ class Review:
     final: str = ""
     error: str | None = None
     calls: list[dict[str, str]] = field(default_factory=list)
-    merged: dict[str, str] = field(default_factory=dict)
+    merges: list[SkillMerge] = field(default_factory=list)
 
     def observe(self, event: Event) -> None:
         if not isinstance(event, ToolFinished):
             return
         call = event.call
         self.calls.append({"name": call.name, "arguments": _clip(call.arguments, 400)})
-        if call.name != "skill_manage":
-            return
-        try:
-            args, reply = json.loads(call.arguments), json.loads(event.content)
-        except (ValueError, RecursionError):
-            return
-        if (isinstance(args, dict) and isinstance(reply, dict) and reply.get("success") and reply.get("archived")
-                and args.get("action") == "delete" and isinstance(args.get("name"), str)
-                and isinstance(args.get("absorbed_into"), str)):
-            self.merged[args["name"]] = args["absorbed_into"]
 
     def run(self, home: Home, owner: ProfileOwner, env: Mapping[str, str], prompt: str, *, preview: bool) -> str:
         options = SessionOptions(source="curator", platform="curator", max_turns=9999, toolsets=("skills",),
@@ -82,6 +81,7 @@ class Review:
         try:
             with Session.open(home, cwd=owner.path, environ=env, options=options) as session:
                 self.model, self.provider = session.route.model, session.route.provider
+                self.merges = session.tool_state.curator_merges
                 turn = session.run_turn(prompt, self.observe)
                 self.final = turn.text.strip()
                 if turn.reason is not EndReason.ANSWER:
@@ -115,7 +115,11 @@ def _save(owner: ProfileOwner, started: datetime, data: Mapping[str, object], te
         if not os.path.samestat(identity, current.lstat()):
             raise ValueError("The report directory changed.")
 
-    for filename, body in (("run.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n"), ("REPORT.md", text)):
+    files = {"run.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n", "REPORT.md": text}
+    receipt = data["cron_rewrites"]
+    if isinstance(receipt, dict) and receipt["jobs_updated"]:
+        files["cron_rewrites.json"] = json.dumps(receipt, ensure_ascii=False, indent=2) + "\n"
+    for filename, body in files.items():
         check()
         fs.atomic_write(folder / filename, body, mode=0o600, create_only=True, before_replace=check)
     check()
@@ -127,11 +131,15 @@ def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: c
     added, removed = sorted(after.keys() - before.keys()), sorted(before.keys() - after.keys())
     transitions = [{"name": name, "from": before[name]["state"], "to": after[name]["state"]}
                    for name in sorted(before.keys() & after.keys()) if before[name]["state"] != after[name]["state"]]
-    merged = [{"name": name, "into": review.merged[name]} for name in removed if name in review.merged]
-    pruned = [{"name": name} for name in removed if name not in review.merged]
+    recorded = {m.source: m.target for m in review.merges}
+    merged = [{"name": name, "into": recorded[name]} for name in removed if name in recorded]
+    pruned = [{"name": name} for name in removed if name not in recorded]
+    rewrites = [row for merge in review.merges for row in merge.rewrites]
+    updated = len({row["job_id"] for row in rewrites})
+    scanned = max((merge.scanned for merge in review.merges), default=0)
     counts = {"before": len(before), "after": len(after), "delta": len(after) - len(before),
               "archived_this_run": len(removed), "added_this_run": len(added), "consolidated_this_run": len(merged),
-              "pruned_this_run": len(pruned), "state_transitions": len(transitions), "cron_jobs_rewritten": 0,
+              "pruned_this_run": len(pruned), "state_transitions": len(transitions), "cron_jobs_rewritten": updated,
               "tool_calls_total": len(review.calls)}
     data = {"started_at": started.isoformat(), "duration_seconds": round(elapsed, 2),
             "model": review.model, "provider": review.provider, "auto_transitions": automatic.counts,
@@ -139,7 +147,7 @@ def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: c
             "tool_calls": review.calls, "llm_final": review.final, "llm_summary": message, "llm_error": review.error,
             "archived": removed, "added": added, "consolidated": merged, "pruned": pruned,
             "pruned_names": [item["name"] for item in pruned], "state_transitions": transitions,
-            "cron_rewrites": {"rewrites": [], "jobs_updated": 0, "jobs_scanned": 0}}
+            "cron_rewrites": {"rewrites": rewrites, "jobs_updated": updated, "jobs_scanned": scanned}}
     summary = f"{automatic.summary}; llm: {message}"
     if merged:
         summary += "\n" + "\n".join(f"{item['name']} → {item['into']}" for item in merged)
@@ -147,9 +155,15 @@ def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: c
     text = (f"# {title}\n\n{started.isoformat()}\n\n{summary}\n\n"
             f"## Skills\n\n{len(before)} before, {len(after)} after.\n\n"
             f"## Model report\n\n{review.final or message}\n")
+    if rewrites:
+        text += "\n## Scheduled jobs updated\n"
+        for row in rewrites:
+            prior, current = (_literal(", ".join(names)) for names in (row["before"], row["after"]))
+            text += f"\n- {_literal(row['job_name'])} ({_literal(row['job_id'])}) — {prior} → {current}"
+        text += "\n"
     folder = _save(owner, started, data, text)
     curator.reviewed(owner, ("dry-run auto: " if preview else "auto: ") + summary, elapsed, folder)
-    return summary
+    return sanitize_display_text(summary)
 
 
 def run(home: Home, owner: ProfileOwner, env: Mapping[str, str], config: Config, protected: set[str], *,

@@ -9,7 +9,7 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
 
@@ -171,6 +171,24 @@ class ApprovalState:
     denials: int = 0
 
 
+class JobRewrite(TypedDict):
+    job_id: str
+    job_name: object
+    before: list[str]
+    after: list[str]
+    mapped: dict[str, str]
+    dropped: list[str]
+
+
+@dataclass(slots=True)
+class SkillMerge:
+    source: str
+    target: str
+    scanned: int
+    revisions: list[str] = field(default_factory=list)
+    rewrites: list[JobRewrite] = field(default_factory=list)
+
+
 @dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
@@ -202,6 +220,10 @@ class ConversationState:
 
     curator: Literal["preview", "live"] | None = None
     """An explicit preview must not save proposals or count reads as activity."""
+
+    approved_job_revisions: tuple[str, ...] | None = None
+    curator_merges: list[SkillMerge] = field(default_factory=list)
+    """Local receipts for the report. Never include job details in model-facing tool results."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

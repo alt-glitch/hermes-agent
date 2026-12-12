@@ -55,15 +55,15 @@ def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
         raise ValueError("A skill review is already running.") from None
     try:
         owner.check()
-        cron = jobs.Store(home, lambda: datetime.now(UTC))
-        protected = {skill for row in cron.read().records()
-                     for skill in jobs.skills(row.get("skill"), row.get("skills"))} if cron.path.exists() else set()
+        protected = curator.protected_names(home)
         if consolidate or options.consolidate:
             from hermes.services import curation
 
             return curation.run(home, owner, env, config, protected, automatic=automatic, preview=preview)
         result = curator.review(home, config, env, protected, owner=owner, scheduled=automatic, preview=preview)
         return result.summary if result else ""
+    except jobs.StoreError as error:
+        raise ValueError(f"Could not verify the scheduled jobs: {error}") from error
     finally:
         claim.release()
 
