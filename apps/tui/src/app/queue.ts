@@ -5,7 +5,7 @@
  * and delete, Alt+K retry, `/queue`, `/busy`, `!cmd` and `{!cmd}`.
  */
 
-import { newRequestId, type BusyMode, type QueuedInput, type RequestId } from '@hermes/wire'
+import { newRequestId, type BusyMode, type QueuedInput, type RequestId, type SessionId } from '@hermes/wire'
 import { busy } from '../model/turn'
 import { editInPlace, InputQueue, Outbox, type QueuePort } from '../model/queue'
 import type { App } from './app'
@@ -93,6 +93,7 @@ export class Inputs {
   private steps(input: PendingInput, pastes: readonly string[], fromComposer: boolean) {
     const app = this.app
     const idle = !busy(app.turn)
+    const hello = app.backend.client.hello
     return {
       clear: () => {
         this.pending.set(input.request, input)
@@ -106,7 +107,7 @@ export class Inputs {
       send: async () => {
         const text = await this.prepare(input)
         // An idle send draws its row at once; a queued one shows in the strip until it starts.
-        if (idle) {
+        if (idle && app.session === input.session) {
           app.transcript.submit(
             input.request,
             text,
@@ -116,13 +117,17 @@ export class Inputs {
           app.startSending(input.request, text)
         }
         app.render()
-        await this.outbox.run(() => this.send(input.request, text, this.mode))
+        await this.outbox.run(() => {
+          if (hello !== app.backend.client.hello) throw new Error('Connection changed before submission')
+          return this.send(input.session, input.request, text, this.mode)
+        })
       },
       confirmed: () => {
         this.pending.delete(input.request)
         this.queue.confirm(input.request)
       },
       failed: (error: unknown) => {
+        if (app.session !== input.session) return
         if (idle) app.refused(input.request)
         this.queue.unconfirm({ request: input.request, text: input.display })
         app.transcript.note(
@@ -153,13 +158,11 @@ export class Inputs {
     }
     const done = { ...input, prepared, display: prepared }
     this.journal.save(done, app.launch.home)
-    this.pending.set(input.request, done)
+    if (app.session === input.session) this.pending.set(input.request, done)
     return prepared
   }
 
-  private async send(request: RequestId, text: string, mode: BusyMode): Promise<void> {
-    const session = this.app.session
-    if (session === null) throw new Error('no session')
+  private async send(session: SessionId, request: RequestId, text: string, mode: BusyMode): Promise<void> {
     const receipt = await this.app.backend.client.call('turn.send', {
       session,
       request,
@@ -167,6 +170,7 @@ export class Inputs {
       mode,
       create: this.app.create(),
     })
+    if (this.app.session !== session) return
     if (receipt.status === 'redirected') {
       this.app.transcript.redirected(request, receipt.turn)
       this.app.render()
@@ -194,124 +198,132 @@ export class Inputs {
   async commitEdit(text: string): Promise<void> {
     const app = this.app
     const selected = this.queue.editing
-    this.queue.editing = null
-    app.draft.clear()
     const session = app.session
     if (selected === null || session === null) return
-    const local = this.pending.get(selected)
-    if (local !== undefined && this.queue.unconfirmed.some(u => u.request === selected)) {
-      // An unconfirmed row: new text is a new submission (main: fresh id), sent now.
-      this.queue.confirm(selected)
-      this.pending.delete(selected)
-      this.journal.remove(selected)
-      const input: PendingInput = {
-        ...local,
-        request: newRequestId(),
-        text,
-        display: text,
-        prepared: hasInterpolation(text) ? null : text,
-      }
-      await deliver(this.journal, app.launch.home, input, this.steps(input, [], false)).catch(() => undefined)
-      return
-    }
-    // The rows are read when the edit's turn in the outbox comes, after every earlier send.
-    await this.outbox.run(async () => {
-      const view = this.queueView()
-      const at = view.findIndex(q => q.request === selected)
-      const target = view[at]
-      if (target === undefined) {
-        // It started while being edited: keep the edit as an unconfirmed input (main does the same).
-        this.keepUnconfirmed(session, text, null)
-        return
-      }
-      const after = view.slice(at + 1)
-      const renamed = new Map<RequestId, RequestId>(
-        [target, ...after].map(row => [row.request, newRequestId()]),
-      )
-      const idOf = (row: QueuedInput): RequestId => renamed.get(row.request) ?? row.request
-      for (const row of [target, ...after]) {
-        const body = row === target ? text : row.text
-        this.journal.save(
-          {
-            request: idOf(row),
-            session,
-            text: body,
-            display: body,
-            prepared: body,
-            createdAt: this.journal.stamp(),
-            replaces: row.request,
-          },
-          app.launch.home,
-        )
-      }
-      const result = await editInPlace(this.port(), target, after, text, idOf)
-      for (const row of result.started) this.journal.remove(idOf(row))
-      if (!result.applied) this.keepUnconfirmed(session, text, null)
-    })
-    app.render()
-  }
-
-  private keepUnconfirmed(
-    session: NonNullable<App['session']>,
-    text: string,
-    replaces: RequestId | null,
-  ): void {
-    const input: PendingInput = {
+    const change: PendingInput = {
       request: newRequestId(),
       session,
       text,
       display: text,
       prepared: hasInterpolation(text) ? null : text,
       createdAt: this.journal.stamp(),
-      replaces,
+      replaces: null,
+    }
+    const clear = () => {
+      this.queue.editing = null
+      app.draft.clear()
     }
     try {
-      this.journal.save(input, this.app.launch.home)
-    } catch {
-      // still shown; only a crash would lose it
+      if (this.pending.has(selected) && this.queue.unconfirmed.some(u => u.request === selected)) {
+        // Only retire the original after the new request has a durable record.
+        const steps = this.steps(change, [], false)
+        await deliver(this.journal, app.launch.home, change, {
+          ...steps,
+          clear: () => {
+            steps.clear()
+            this.queue.confirm(selected)
+            this.pending.delete(selected)
+            this.journal.remove(selected)
+            clear()
+          },
+        })
+        return
+      }
+      // Inspect the server queue only once all earlier sends have reached it.
+      const hello = app.backend.client.hello
+      await this.outbox.run(async () => {
+        if (app.session !== session || selected !== this.queue.editing || app.draft.text() !== text) return
+        if (hello !== app.backend.client.hello) throw new Error('Connection changed before edit')
+        const view = this.queueView()
+        const at = view.findIndex(q => q.request === selected)
+        const target = view[at]
+        if (!target) {
+          // The turn started during editing. Keep the change as a separate reviewable input.
+          this.journal.save(change, app.launch.home)
+          this.retain(change)
+          clear()
+          return
+        }
+        // This terminal journals only text. Never pull an attachment from a shared queue.
+        if (view.slice(at).some(row => row.attachments.length !== 0))
+          throw new Error(
+            'Cannot reorder messages with attachments. Wait for them to run. Your draft is kept.',
+          )
+        const staged = new Map<RequestId, PendingInput>()
+        try {
+          for (const row of view.slice(at)) {
+            const body = row === target ? text : row.text
+            const item: PendingInput = {
+              request: row === target ? change.request : newRequestId(),
+              session,
+              text: body,
+              display: body,
+              prepared: body,
+              createdAt: this.journal.stamp(),
+              // New words need review even if the original starts. Unchanged followers
+              // need a retry only when the server no longer has their original.
+              replaces: row === target ? null : row.request,
+            }
+            this.journal.save(item, app.launch.home)
+            staged.set(row.request, item)
+          }
+        } catch (error) {
+          // Nothing has been withdrawn. No provisional copy should be proposed on restart.
+          for (const item of staged.values()) this.journal.remove(item.request)
+          throw error
+        }
+        clear()
+        const result = await editInPlace(
+          this.port(session, staged),
+          target,
+          view.slice(at + 1),
+          text,
+          row => staged.get(row.request)?.request ?? row.request,
+        )
+        for (const row of result.started) {
+          const item = staged.get(row.request)
+          if (item && row !== target) this.journal.remove(item.request)
+        }
+        if (!result.applied) this.retain(change)
+      })
+    } catch (error) {
+      if (app.session === session) app.transcript.note('error', 'queue edit interrupted: ' + message(error))
     }
-    this.pending.set(input.request, input)
-    this.queue.unconfirm({ request: input.request, text })
+    app.render()
   }
 
-  /** The server's queue for `editInPlace`; a refused resend stays as an unconfirmed row. */
-  private port(): QueuePort {
+  private retain(input: PendingInput): void {
+    if (this.app.session !== input.session) return
+    this.pending.set(input.request, input)
+    this.queue.unconfirm({ request: input.request, text: input.display })
+  }
+
+  /** Every replacement is on disk before any withdrawal. Keep it there on an uncertain send. */
+  private port(session: SessionId, staged: ReadonlyMap<RequestId, PendingInput>): QueuePort {
     const client = this.app.backend.client
+    const hello = client.hello
+    const entries = new Map(Array.from(staged.values(), input => [input.request, input]))
     return {
       send: async (request, text, mode) => {
         try {
-          await this.send(request, text, mode)
+          if (hello !== client.hello) throw new Error('Connection changed during edit')
+          await this.send(session, request, text, mode)
           this.journal.remove(request)
         } catch (error) {
-          const session = this.app.session
-          if (session !== null) {
-            const input: PendingInput = {
-              request,
-              session,
-              text,
-              display: text,
-              prepared: text,
-              createdAt: this.journal.stamp(),
-              replaces: null,
-            }
-            this.pending.set(request, input)
-            this.journal.save(input, this.app.launch.home)
-          }
-          this.queue.unconfirm({ request, text })
-          this.app.transcript.note(
-            'system',
-            `input retained: ${message(error)} — Alt+K retries the same submission`,
-          )
+          const input = entries.get(request)
+          if (input) this.retain(input)
+          if (this.app.session === session)
+            this.app.transcript.note(
+              'system',
+              `input retained: ${message(error)} — Alt+K retries the same submission`,
+            )
         }
       },
       unqueue: async request => {
-        const session = this.app.session
-        if (session === null) return false
-        try {
-          return (await client.call('turn.unqueue', { session, request })).removed
-        } catch {
-          return false
-        }
+        // Only a negative receipt means the row started. On lost replies stop
+        // the reorder and let reload reconcile every staged record after replay.
+        if (hello !== client.hello) throw new Error('Connection changed during edit')
+        return (await client.call('turn.unqueue', { session, request })).removed
       },
     }
   }
