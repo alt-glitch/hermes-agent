@@ -363,3 +363,13 @@ The 15 bounded models matched their expected verdicts with
   discovery and settings used to build them. The blocked write never
   reached the test server, reads continued and reload needed no restart.
   MCP property, integration and comparison checks passed 66/66.
+- Approval cost (TS02, informed by 8781002e9f). Compute an executable's
+  argument values once. Limit retained launcher suffixes to 32 using
+  the existing parser refusal. Tests guard both sides of the limit.
+  Before the change 8x as many repeated variable references took 33x
+  the Python calls and jumps. Keep the original timing bounds alongside
+  the operation count, including 50 ms at 4 KiB. Three seeds passed both.
+  For 800 repeated env launchers, best of five thread CPU measurements
+  fell from 23.5 to 3.2 ms and peak traced Python allocations from
+  11,470,619 to 664,754 bytes. This measures the detector alone. The
+  wider approval comparison and gate run passed 28/28.

@@ -3,6 +3,7 @@ heredocs, shell `-c`, program-running options of read tools, AppleScript, gatewa
 around a quote, and invisible characters."""
 
 import re
+from collections.abc import Sequence
 
 from hermes.tools.approval.detect.matchers import Hit, has, in_streams, later, starts
 from hermes.tools.approval.detect.patterns import lazy
@@ -69,7 +70,7 @@ def family(ex: Exec) -> str | None:
     return next((f for f, rx in _FAMILY_RES for n in ex.names if rx.fullmatch(n)), None)
 
 
-def _interp_flag(fam: str, args: list[str]) -> bool:
+def _interp_flag(fam: str, args: Sequence[str]) -> bool:
     flags, with_arg = _EXEC_FLAGS[fam], _WITH_ARG[fam]
     ps = fam == "powershell"
     skip = False
@@ -91,7 +92,7 @@ def _interp_flag(fam: str, args: list[str]) -> bool:
     return False
 
 
-def _bash_c(args: list[str]) -> bool:
+def _bash_c(args: Sequence[str]) -> bool:
     i = 0
     while i < len(args):
         tok = args[i]

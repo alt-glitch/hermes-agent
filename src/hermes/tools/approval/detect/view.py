@@ -33,6 +33,9 @@ _DYNAMIC_RE = lazy(r"[$`]")
 SEP_PIPE, SEP_LINE, SEP_BG = "\x00|", "\x00\n", "\x00&"
 _RUN_RE = lazy(r"[a-z0-9_]+")
 MAX_NESTING = 8
+# Each launcher passes a suffix of argv to the next one. Bound the retained
+# suffixes and refuse deeper chains just as we refuse unparsed nested code.
+MAX_LAUNCHERS = 32
 
 
 @dataclass(slots=True, eq=False)
@@ -47,6 +50,11 @@ class Exec:
     depth: int
     tier: int
     inert: bool = False
+    args: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        # Several rules index these values in a loop.
+        self.args = tuple(w.value for w in self.argv[1:])
 
     @property
     def carrier(self) -> str:
@@ -58,10 +66,6 @@ class Exec:
     @property
     def name(self) -> str:
         return min(self.names) if self.names else ""
-
-    @property
-    def args(self) -> list[str]:
-        return [w.value for w in self.argv[1:]]
 
 
 @dataclass(slots=True, eq=False)
@@ -239,6 +243,9 @@ class _Walker:
 
     def run(self, cmd: Cmd, argv: list[Word], depth: int, tier: int, inert: bool, via: tuple[str, ...]) -> None:
         while argv:
+            if len(via) > MAX_LAUNCHERS:
+                self.view.nesting_over = True
+                return
             names, dynamic = names_of(argv[0])
             self.view.execs.append(Exec(argv, cmd, names, dynamic, via, depth, tier, inert))
             if dynamic:

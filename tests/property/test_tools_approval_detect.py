@@ -3,6 +3,7 @@ spelling), TS02 (detection time is linear in the command) and CRON-12 (a gateway
 stays flagged however the line spells it)."""
 
 import base64
+import sys
 import time
 
 from hypothesis import example, given, settings
@@ -129,7 +130,40 @@ def test_ts01_data_is_never_refused(seed: str, template: str) -> None:
     assert scan(command).hardline is None, command
 
 
-UNITS = ("$(}#", "sudo ", "<<", "$'", "-o ")
+UNITS = ("$(}#", "sudo ", "<<", "$'", "-o ", " $d", "env ", "timeout 5 ", "sudo -u x ")
+
+
+def _steps(command: str) -> int:
+    """Count Python calls and jumps so a scheduler pause cannot resemble quadratic work."""
+    monitor = sys.monitoring
+    tool = next(i for i in (3, 4) if monitor.get_tool(i) is None)
+    count = 0
+
+    def tick(*_: object) -> None:
+        nonlocal count
+        count += 1
+
+    start, jump = monitor.events.PY_START, monitor.events.JUMP
+    monitor.use_tool_id(tool, "approval scan")
+    try:
+        monitor.register_callback(tool, start, tick)
+        monitor.register_callback(tool, jump, tick)
+        monitor.set_events(tool, start | jump)
+        scan(command)
+    finally:
+        monitor.set_events(tool, 0)
+        monitor.register_callback(tool, jump, None)
+        monitor.register_callback(tool, start, None)
+        monitor.free_tool_id(tool)
+    return count
+
+
+def test_launcher_limit_never_silently_skips_the_payload() -> None:
+    assert scan("env " * 32 + "echo hello").complete
+    assert scan("env " * 32 + HARDLINE[0]).hardline
+    for payload in ("echo hello", HARDLINE[0]):
+        result = scan("env " * 33 + payload)
+        assert not result.complete and result.hardline
 
 
 def _seconds(command: str) -> float:
@@ -146,12 +180,16 @@ def _seconds(command: str) -> float:
        k=st.integers(40, 100))
 @example(unit="$(}#", k=100)
 @example(unit="sudo ", k=100)
+@example(unit=" $d", k=89)
+@example(unit="env ", k=125)
 def test_ts02_detection_is_linear(unit: str, k: int) -> None:
     """TS02. Baseline counterexample: `'$(}#' * 800` took 11.2 s in `detect_hardline_command`
     (`'sudo ' * 800` 7.7 s); each doubling cost 4-6x. Here eight times the input costs at most
-    twelve times the time, and a 4 KB command is read in under 50 ms."""
-    small, large = _seconds(unit * k), _seconds(unit * (8 * k))
-    assert large <= 12 * small + 0.002, (unit, k, small, large)
+    twelve times the work, and a 4 KB command is read in under 50 ms."""
+    small, large = _steps(unit * k), _steps(unit * (8 * k))
+    assert large <= 12 * small + 2_000, (unit, k, small, large)
+    small_time, large_time = _seconds(unit * k), _seconds(unit * (8 * k))
+    assert large_time <= 12 * small_time + 0.002, (unit, k, small_time, large_time)
     assert _seconds((unit * 4096)[:4096]) < 0.05, unit
 
 
