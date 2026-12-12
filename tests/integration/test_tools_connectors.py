@@ -89,7 +89,7 @@ def test_connected_app_search_describe_and_execute(script: Script) -> None:
     script.queue(GATEWAY + "/execute", {"result": {"connector": "docs", "tool": "LIST", "data": {"total": 8}}})
     data = script.call(TOOL, folder="inbox")
     assert data["results"][0]["response"] == {"total": 8}
-    assert script.payloads[-1] == {"call": {"connector": "docs", "tool": "LIST", "arguments": {"folder": "inbox"}}}
+    assert script.payloads[-1] == {"call": {"connector": "docs", "tool": "DOCS_LIST", "arguments": {"folder": "inbox"}}}
     assert "<untrusted_tool_result" in for_model("tool_call", script.outcome).content
     assert len(script.keys) == 1 and script.keys[0] and not script.routes
 

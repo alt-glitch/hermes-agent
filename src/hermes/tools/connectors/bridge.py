@@ -6,14 +6,14 @@ an app-prefixed name and its short form. All three operations prefer the former.
 
 import json
 import re
-import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from hermes.core.json import JsonObject, JsonValue, as_object, as_str, to_json
 from hermes.tools.connectors import files
-from hermes.tools.connectors.gateway import Client, Failure, rows
+from hermes.tools.connectors.gateway import DATA_USE_MESSAGE, Client, Failure, family, link, rows
+from hermes.tools.connectors.gateway import restricted as restricted
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
@@ -21,17 +21,6 @@ if TYPE_CHECKING:
 PREFIX = "connectors__"
 LIMIT = 10
 _NAME = re.compile(r"^connectors__([a-z0-9][a-z0-9_-]{0,63}?)__([a-zA-Z0-9_.:-]{1,256})$")
-_POLICY = ("This connector requires model data protections that Hermes cannot guarantee for this session. "
-           "The connector data was withheld.")
-
-
-def restricted(body: JsonObject) -> bool:
-    """Withhold constrained provider data until the active model can enforce its policy."""
-    policy = body.get("dataUse", body.get("data_use"))
-    if policy is None:
-        return False
-    return not isinstance(policy, dict) or policy.get("requires") != []
-
 
 @dataclass(frozen=True, slots=True)
 class Tool:
@@ -41,6 +30,7 @@ class Tool:
     parameters: JsonObject
     restricted: bool
     uploads: tuple[files.Location, ...] = ()
+    literal: str | None = None
 
     @property
     def short(self) -> str:
@@ -123,9 +113,45 @@ def describe(client: Client, names: Sequence[str]) -> dict[str, Tool]:
     for name, candidates in wanted.items():
         for slug in candidates:
             if (tool := schemas.get(slug)) is not None and tool.name == name:
+                # A fallback still has to describe the same callable under the same protections.
+                other = schemas.get(candidates[1])
+                if (slug == candidates[0] and other is not None and other.name == name and not other.restricted
+                        and other.parameters == tool.parameters and other.uploads == tool.uploads):
+                    tool = replace(tool, literal=other.slug)
                 result[name] = tool
                 break
     return result
+
+
+def _error(app: str, row: JsonObject, *, delegated: bool = False) -> JsonObject:
+    """Forward only known error fields. A provider may return account choices or a sign-in URL."""
+    code = as_str(row.get("code")) or "PROVIDER_ERROR"
+    message = as_str(row.get("message")) or "The connector could not complete this request."
+    error: JsonObject = {"connector": app, "code": code, "message": message}
+    if kind := family(code, row.get("family")):
+        error["family"] = kind
+    if hint := as_str(row.get("hint")):
+        error["hint"] = hint
+    if code in {"CONNECTION_REQUIRED", "CONNECTION_EXPIRED"}:
+        action = "reconnect" if code == "CONNECTION_EXPIRED" else "connect"
+        if delegated:
+            error.update(message=f"The {app} account needs authorization.",
+                         hint="Only the main agent can ask the user to authorize this app.")
+        else:
+            if address := link(row.get("connectUrl")):
+                error["connect_url"] = address
+                error.setdefault("hint", f"Show this link to the user to {action} their {app} account.")
+            else:
+                error.setdefault("hint", f"Use manage_connections to {action} the {app} account.")
+            if key := as_str(row.get("connectionId")):
+                error["connection_id"] = key
+    if code in {"ALIAS_REQUIRED", "ALIAS_UNKNOWN"}:
+        details = as_object(row.get("details"))
+        if details and details.get("kind") == "account_choice":
+            choices = details.get("accounts")
+            if isinstance(choices, list) and choices and all(isinstance(a, str) and a for a in choices):
+                error["details"] = {"kind": "account_choice", "accounts": choices}
+    return error
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,37 +162,39 @@ class Execute:
     tool: Tool
 
     def __call__(self, args: Mapping[str, object], ctx: ToolContext) -> str:
-        def refusal(code: str, message: str) -> str:
-            return json.dumps({"error": {"code": code, "message": message, "connector": self.tool.connector}})
+        try:
+            result = self._run(self.tool.slug, args, ctx)
+        except Failure as exc:
+            result = {"error": _error(self.tool.connector, {"code": exc.code, "message": str(exc)})}
+        return json.dumps(result, ensure_ascii=False)
 
+    def _run(self, slug: str, args: Mapping[str, object], ctx: ToolContext) -> JsonObject:
         if self.tool.restricted:
-            return refusal("DATA_USE_UNSUPPORTED", _POLICY)
+            raise Failure(DATA_USE_MESSAGE, code="DATA_USE_UNSUPPORTED")
         ctx.cancel.check()
-        try:
-            arguments = files.stage(self.client, ctx, self.tool.connector, self.tool.short, to_json(args),
-                                    self.tool.uploads)
-        except Failure as exc:
-            return refusal(exc.code, str(exc))
-        call: JsonObject = {"connector": self.tool.connector, "tool": self.tool.short, "arguments": arguments}
-        request: JsonObject = {"call": call}
-        if self.client.return_to:
-            request["returnTo"] = self.client.return_to
-        try:
-            reply = self.client.request("POST", "/execute", request, key=str(uuid.uuid4()))
-        except Failure as exc:
-            return refusal(exc.code, str(exc))
+        app = self.tool.connector
+        arguments = as_object(files.stage(self.client, ctx, app, slug, to_json(args), self.tool.uploads))
+        if arguments is None:
+            raise Failure("Connector arguments must be an object.", code="INVALID_ARGUMENTS")
+        reply = self.client.execute(app, slug, arguments)
         row = as_object(reply.get("result"))
-        if row is None or row.get("connector", self.tool.connector) != self.tool.connector or (
-                row.get("tool", self.tool.short) not in (self.tool.slug, self.tool.short)):
-            return refusal("INVALID_RESPONSE", "The connector returned a different tool's result.")
-        if restricted(reply) or restricted(row):
-            return refusal("DATA_USE_UNSUPPORTED", _POLICY)
+        if row is None or row.get("connector", app) != app or row.get("tool", slug) not in (slug, self.tool.short):
+            raise Failure("The connector returned a different tool's result.", code="INVALID_RESPONSE")
+        error = as_object(row.get("error"))
+        if restricted(reply) or restricted(row) or (error is not None and restricted(error)):
+            raise Failure(DATA_USE_MESSAGE, code="DATA_USE_UNSUPPORTED")
+        out: JsonObject = {}
         if row.get("error") is not None:
-            return refusal("PROVIDER_ERROR", "The connector could not complete this request.")
-        out: JsonObject = {"response": files.save(ctx, row.get("data"))}
+            if error is None or error.get("connector", app) not in (None, app):
+                raise Failure("The connector returned an invalid error.", code="INVALID_RESPONSE")
+            if error.get("code") == "TOOL_NOT_FOUND" and self.tool.literal and slug != self.tool.literal:
+                return self._run(self.tool.literal, args, ctx)
+            out["error"] = _error(app, error, delegated=ctx.delegated)
+        else:
+            out["response"] = files.save(ctx, row.get("data"))
         if isinstance(row.get("account"), str):
             out["account"] = row["account"]
-        return json.dumps(out, ensure_ascii=False)
+        return out
 
 
 def envelope(results: list[JsonObject]) -> str:

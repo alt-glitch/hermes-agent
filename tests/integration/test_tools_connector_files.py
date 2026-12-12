@@ -90,7 +90,7 @@ def test_uploads_resolve_from_session_and_execute_only_descriptors(service: Serv
     data = service.call(TOOL, attachment=["a.pdf", "b.pdf"], options={"cover": "c.pdf"})
     assert data["success_count"] == 1 and not service.routes
     assert service.puts == [b"a.pdf", b"b.pdf", b"c.pdf"]
-    assert service.payloads[1] == {"toolkit": "docs", "tool": "LIST", "filename": "a.pdf",
+    assert service.payloads[1] == {"toolkit": "docs", "tool": "DOCS_LIST", "filename": "a.pdf",
                                    "mimetype": "application/pdf", "size": 5}
     assert service.payloads[-1]["call"]["arguments"] == {
         "attachment": [_descriptor("a.pdf"), _descriptor("b.pdf")], "options": {"cover": _descriptor("c.pdf")}}

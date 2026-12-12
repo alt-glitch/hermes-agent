@@ -4,12 +4,16 @@ The model supplies account names and requests, never a destination URL.
 
 import json
 import re
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
+from http.client import HTTPException
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
 from hermes.core.config.views import NousSection, ToolsConnectorsSection
 from hermes.core.json import JsonObject, NotJson, as_object, parse_object
+from hermes.core.scalars import parse_float
+from hermes.core.units import seconds
 from hermes.model.credentials.connectors import Access, Identity, Unavailable
 from hermes.tools.net import Http, HttpError, TooLarge
 
@@ -19,6 +23,18 @@ if TYPE_CHECKING:
 _DISABLED = "Connectors are not available in this session."
 _INVALID = "The connector gateway returned an invalid response."
 _CODE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+DATA_USE_MESSAGE = ("This connector requires model data protections that Hermes cannot guarantee for this session. "
+           "The connector data was withheld.")
+
+
+def restricted(body: JsonObject) -> bool:
+    """Withhold constrained provider data until the active model can enforce its policy."""
+    policy = body.get("dataUse", body.get("data_use"))
+    if policy is None:
+        return False
+    return not isinstance(policy, dict) or policy.get("requires") != []
 
 
 class Failure(Exception):
@@ -83,12 +99,75 @@ def link(raw: object) -> str | None:
     return None
 
 
+_PRODUCT = frozenset({"TOOL_NOT_ALLOWED", "CONNECTION_REQUIRED", "CONNECTION_EXPIRED", "ALIAS_REQUIRED",
+                      "ALIAS_UNKNOWN", "INVALID_ARGUMENTS", "TOOL_NOT_FOUND", "FILE_NOT_ALLOWED",
+                      "FILE_NOT_FOUND", "FILE_TOO_LARGE"})
+_BACKEND = frozenset({"PROVIDER_ERROR", "PROVIDER_RATE_LIMITED", "PROVIDER_TIMEOUT", "POLICY_UNAVAILABLE",
+                      "GATEWAY_ERROR", "FILE_UPLOAD_FAILED"})
+
+
+def family(code: str, supplied: object = None) -> str | None:
+    if isinstance(supplied, str) and supplied in {"product", "backend"}:
+        return supplied
+    return "product" if code in _PRODUCT else "backend" if code in _BACKEND else None
+
+
 @dataclass(frozen=True, slots=True)
+class _Reply:
+    status: int
+    payload: JsonObject = field(repr=False)
+    retry: float
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status < 300
+
+    def checked(self) -> JsonObject:
+        if self.ok:
+            return self.payload
+        error = as_object(self.payload.get("error")) or self.payload
+        code = error.get("code")
+        reason = code if isinstance(code, str) and _CODE.fullmatch(code) else "GATEWAY_ERROR"
+        message = {
+            401: "Sign in to Nous Portal again to use this connector.",
+            403: "This account cannot access the requested connector.",
+            404: "The requested connector or account was not found.",
+            409: "The account name is already in use. Choose another name.",
+            429: "The connector gateway is busy. Try again later.",
+        }.get(self.status, f"Connector request failed (HTTP {self.status}, {reason}).")
+        raise Failure(message, code=reason, status=self.status, retry_after=max(0.0, self.retry))
+
+    def wants_array(self) -> bool:
+        if self.status != 400:
+            return False
+        issues = self.payload.get("issues")
+        if isinstance(issues, list) and any(isinstance(i, dict) and i.get("path") == ["tools"] for i in issues):
+            return True
+        error = as_object(self.payload.get("error")) or self.payload
+        return error.get("code") == "VALIDATION_ERROR" and bool(re.search(
+            r"\btools\b", f"{error.get('message', '')} {error.get('details', '')}"))
+
+    def execution(self, array: bool) -> JsonObject:
+        if not self.ok:
+            code = self.payload.get("code")
+            if isinstance(code, str) and _CODE.fullmatch(code) and family(code, self.payload.get("family")):
+                return {"result": {"error": self.payload}}
+            return self.checked()
+        if not array:
+            return self.payload
+        results = rows(self.payload, "results")
+        if len(results) != 1:
+            raise Failure(_INVALID)
+        return {**self.payload, "result": results[0]}
+
+
+@dataclass(slots=True)
 class Client:
     origin: str
     access: Access
     http: Http
     return_to: str = ""
+    _array: bool = False   # this dispatch has confirmed a gateway requiring the older tools[] body
 
     @classmethod
     def open(cls, ctx: ToolContext, *, claim: bool = False) -> Client:
@@ -106,6 +185,10 @@ class Client:
 
     def request(self, method: str, resource: str, body: JsonObject | None = None, *,
                 portal: bool = False, key: str = "", timeout: float | None = None) -> JsonObject:
+        return self._send(method, resource, body, portal=portal, key=key, timeout=timeout).checked()
+
+    def _send(self, method: str, resource: str, body: JsonObject | None, *,
+              portal: bool = False, key: str = "", timeout: float | None = None) -> _Reply:
         origin = self.access.portal if portal else self.origin
         if portal and (self.access.gateway_only or not origin):
             raise Failure("Sign in to Nous Portal to manage individual accounts.", code="NO_TOKEN")
@@ -117,8 +200,10 @@ class Client:
         try:
             response = self.http.request(method, url, headers=headers, json_body=body, redirects=0,
                                          max_bytes=16 * 1024 * 1024, raise_for_status=False, timeout=timeout)
-        except (HttpError, TooLarge, OSError, ValueError) as exc:
-            raise Failure("The connector gateway could not be reached.") from exc
+        except (HTTPException, HttpError, OSError) as exc:
+            raise Failure("The connector gateway could not be reached.", code="TRANSPORT_ERROR") from exc
+        except (TooLarge, ValueError) as exc:
+            raise Failure(_INVALID) from exc
         status = response.status
         try:
             payload = parse_object(response.body)
@@ -128,21 +213,38 @@ class Client:
             payload = {}
         if token in json.dumps(payload, ensure_ascii=False):
             raise Failure("The connector response included its access credential and was withheld.")
-        if 200 <= status < 300:
-            return payload
-        error = as_object(payload.get("error")) or payload
-        code = error.get("code")
-        reason = code if isinstance(code, str) and _CODE.fullmatch(code) else "GATEWAY_ERROR"
-        message = {
-            401: "Sign in to Nous Portal again to use this connector.",
-            403: "This account cannot access the requested connector.",
-            404: "The requested connector or account was not found.",
-            409: "The account name is already in use. Choose another name.",
-            429: "The connector gateway is busy. Try again later.",
-        }.get(status, f"Connector request failed (HTTP {status}, {reason}).")
-        delay = response.headers.get("retry-after", "").strip()
-        retry = float(delay) if delay.isascii() and delay.isdigit() else 0
-        raise Failure(message, code=reason, status=status, retry_after=retry)
+        return _Reply(status, payload, parse_float(response.headers.get("retry-after"), -1.0))
+
+    def execute(self, connector: str, tool: str, arguments: JsonObject) -> JsonObject:
+        """Retry one transient failure under the same key. Only an explicit form rejection
+        permits switching to a different body and key. A provider error is a result for this call.
+        """
+        call: JsonObject = {"connector": connector, "tool": tool, "arguments": arguments}
+        body: JsonObject = {"tools": [call]} if self._array else {"call": call}
+        if self.return_to:
+            body["returnTo"] = self.return_to
+        key = str(uuid.uuid4())
+        for attempt in range(2):
+            self.http.cancel.check()
+            try:
+                reply = self._send("POST", "/execute", body, key=key, timeout=60.0)
+            except Failure as exc:
+                if attempt or exc.code != "TRANSPORT_ERROR":
+                    raise
+                continue
+            if restricted(reply.payload):
+                raise Failure(DATA_USE_MESSAGE, code="DATA_USE_UNSUPPORTED")
+            if not self._array and reply.wants_array():
+                self._array = True
+                return self.execute(connector, tool, arguments)
+            if not attempt:
+                if reply.status in (502, 503, 504):
+                    continue
+                if reply.status == 429 and 0 <= reply.retry <= 10:
+                    self.http.cancel.wait(seconds(reply.retry))
+                    continue
+            return reply.execution(self._array)
+        raise Failure(_INVALID)
 
     def catalog(self) -> list[JsonObject]:
         found: list[JsonObject] = []
