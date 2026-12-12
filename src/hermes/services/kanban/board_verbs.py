@@ -5,7 +5,7 @@ they ignore `--board` (they name their board themselves).
 
 import sys
 
-from hermes.kanban.boards import BoardError, Boards, slug_of
+from hermes.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 from hermes.services.kanban.listing import Request
 from hermes.services.kanban.verbs import Flags
 
@@ -95,4 +95,47 @@ def set_default_workdir_command(request: Request) -> int:
     return 0
 
 
-__all__ = ["rename_command", "set_default_workdir_command", "show_command", "switch_command"]
+def create_command(request: Request) -> int:
+    """`hermes kanban boards create`."""
+    boards, flags = request.boards, Flags(request.args)
+    slug = _slug(boards, flags.text("slug"), "create", must_exist=False)
+    if isinstance(slug, int):
+        return slug
+    changes = {key: value for key in ("name", "description", "icon", "color", "default_workdir")
+               if (value := flags.text(key)) is not None}
+    existing = slug != DEFAULT and boards.exists(slug)
+    switch = flags.flag("switch")
+    try:
+        board = boards.create(slug, changes, switch=switch)
+    except (BoardError, OSError) as error:
+        return _err(f"kanban boards create: {error}")
+    print(f"Board {slug!r} {'already exists' if existing else 'created'}.")
+    print(f"  Display name: {board.name}")
+    print(f"  DB path:      {boards.database(slug, explicit=True)}")
+    if switch:
+        print(f"  Switched to {slug!r}.")
+    else:
+        print(f"  Use `hermes kanban boards switch {slug}` to make it current.")
+    return 0
+
+
+def rm_command(request: Request) -> int:
+    """`delete` is an explicit hard delete, unlike `rm` and `remove` (#23139)."""
+    flags = Flags(request.args)
+    permanent = flags.flag("delete") or flags.text("boards_action") == "delete"
+    try:
+        slug = slug_of(flags.text("slug")) or ""
+        target = request.boards.remove(slug, permanent=permanent)
+    except (BoardError, OSError) as error:
+        return _err(f"kanban boards rm: {error}")
+    if target is None:
+        print(f"Board {slug!r} deleted.")
+    else:
+        print(f"Board {slug!r} archived → {target}")
+        print("Recover by moving the directory back to <root>/kanban/boards/<slug>/ "
+              "and deleting the archived tombstone board.json left in its place.")
+    return 0
+
+
+__all__ = ["create_command", "rename_command", "rm_command", "set_default_workdir_command",
+           "show_command", "switch_command"]

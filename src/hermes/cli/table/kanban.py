@@ -27,6 +27,7 @@ NODES = (
         A('--all', action='store_true', help='Include archived boards too'),
     )),
     C(('kanban', 'boards', 'create'),
+      handler='hermes.services.kanban:boards_create_command',
       aliases=('new',),
       help='Create a new board',
       arguments=(
@@ -39,6 +40,7 @@ NODES = (
         A('--default-workdir', help='Default workspace path for tasks created on this board'),
     )),
     C(('kanban', 'boards', 'rm'),
+      handler='hermes.services.kanban:boards_rm_command',
       aliases=('remove', 'delete'),
       help='Archive (default) or delete a board',
       arguments=(

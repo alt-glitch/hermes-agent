@@ -205,3 +205,40 @@ def test_verbs_as_main(tmp_path: Path) -> None:
         entry.pop("created_at", None)
     assert meta["main"] == meta["new"]
     assert os.path.exists(homes["new"] / "kanban.db")
+
+
+def test_board_lifecycle_as_main(tmp_path: Path) -> None:
+    homes = {side: tmp_path / side / "home" for side in ("main", "new")}
+    for home in homes.values():
+        home.mkdir(parents=True)
+    for argv in (
+        ["boards", "create", "../outside"],
+        ["boards", "new", "Ops", "--name", "On call", "--description", "Backlog", "--icon", "★", "--switch"],
+        ["boards", "create", "ops", "--color", "#aa4477"],
+        ["boards", "show"],
+        ["boards", "rm", "default"],
+        ["boards", "rm", "missing"],
+        ["boards", "remove", "ops"],
+        ["boards", "show"],
+        ["boards", "switch", "ops"],
+        ["boards", "list", "--all"],
+        ["boards", "create", "ops"],
+        ["boards", "delete", "ops"],
+        ["boards", "list", "--all"],
+    ):
+        results = {}
+        for side, home in homes.items():
+            rc, out, err = _run(side, home, ["kanban", *argv])
+            archives = home / "kanban" / "boards" / "_archived"
+            if archives.is_dir():
+                (archived,) = archives.iterdir()
+                assert (archived / "kanban.db").exists()
+                assert archived.name.startswith("ops-") and archived.name[4:].isdigit()
+                out = out.replace(archived.name, "ops-TIMESTAMP")
+            folder = home / "kanban" / "boards" / "ops"
+            metadata = json.loads((folder / "board.json").read_text()) if folder.is_dir() else {}
+            metadata.pop("created_at", None)
+            results[side] = (
+                rc, _clean(out, home, set()), _clean(err, home, set()), metadata, (folder / "kanban.db").exists()
+            )
+        assert results["main"] == results["new"], (argv, results)

@@ -73,7 +73,7 @@ def _open(request: Request) -> tuple[str, KanbanStore]:
     chosen = slug_of(request.board)
     if chosen is not None and not request.boards.exists(chosen):
         raise BoardError(f"board {chosen!r} does not exist")
-    slug = request.boards.current(chosen)
+    slug = request.boards.resolve(chosen)
     return slug, open_board(request.boards.database(slug, explicit=chosen is not None))
 
 
