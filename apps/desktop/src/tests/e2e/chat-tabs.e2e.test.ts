@@ -1,10 +1,11 @@
 /** Entering a second chat must not replace a first chat's draft or its attachments. */
 import { afterEach, expect, test } from 'bun:test'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { World, type AppWindow } from './world'
+import { HERMES, World, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -487,3 +488,114 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
     expect(await app.eval(stored)).toEqual(['scout', 'default'])
   })
 }, 120_000)
+
+test('portal: a vanished session restores an unsent message into a fresh draft with Undo', async () => {
+  const w = await World.create([{ text: 'Prior answer.' }, { text: 'A new conversation.' }])
+  world = w
+  w.seed('Temporary conversation')
+  const app = await w.launch()
+  const row =
+    "[...document.querySelectorAll('.portal-chat-row-main')].find(n=>n.innerText.trim()==='Temporary conversation')"
+  const saved =
+    "JSON.parse(localStorage.getItem('hermes.desktop.tabs.v1:local/default')).groups[0].tabs[0].chat"
+  const file = "document.querySelector('.composer-attachment')?.textContent.includes('saved.txt')"
+  let id = ''
+  let expired = ''
+  await guard(w, app, 'draft-before-vanishing', async () => {
+    await app.waitFor(`!!(${row})`, 'temporary session')
+    await app.eval(`(${row}).click()`)
+    await app.waitFor("document.body.innerText.includes('Prior answer.')", 'original answer')
+    id = await app.eval<string>(saved + '.session')
+    expect(id).toBeTruthy()
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type('Unsent note')
+    await app.eval(`{
+      const data=new DataTransfer()
+      data.items.add(new File(['survived'],'saved.txt',{type:'text/plain'}))
+      document.querySelector('${box}').dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
+    }`)
+    await app.waitFor(`${content}==='Unsent note' && ${file}`, 'unsent draft and upload')
+    await app.eval(`{
+      const data=new DataTransfer()
+      data.items.add(new File(['removed'],'expired.txt',{type:'text/plain'}))
+      document.querySelector('${box}').dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
+    }`)
+    await app.waitFor("document.querySelectorAll('.composer-attachment').length===2", 'second attachment')
+    expired = await app.eval<string>(
+      `JSON.parse(localStorage.getItem('hermes.desktop.draft.v1:local/default/${id}')).files.find(f=>f.name==='expired.txt').id`,
+    )
+    expect(expired).toBeTruthy()
+    expect(app.page.logs.filter(line => line.startsWith('uncaught:'))).toEqual([])
+    if (!app.process) throw new Error('Missing Electron process')
+    const exited = once(app.process, 'exit')
+    await app.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  renameSync(join(w.home, 'attachments', expired, 'expired.txt'), join(w.dir, 'withdrawn.txt'))
+  execFileSync(HERMES, ['sessions', 'delete', id, '--yes'], {
+    env: { ...process.env, HERMES_HOME: w.home },
+    cwd: w.home,
+    timeout: 60_000,
+  })
+  const next = await w.launch()
+  const notice = '[data-slot=composer-restored-draft]'
+  await guard(w, next, 'vanished-draft', async () => {
+    await next.waitFor(
+      `!!document.querySelector('${notice}') && ${content}==='Unsent note' && ${file}`,
+      'restore missing session into fresh draft',
+      7000,
+    )
+    expect(await next.eval(saved + '.session')).toBeUndefined()
+    await next.screenshot(join(w.dir, 'vanished-draft.png'))
+    await next.click(notice + ' button')
+    await next.waitFor(
+      `${content}==='' && !document.querySelector('.composer-attachment')`,
+      'undo restores the original key',
+    )
+    await next.eval(`location.hash='#/${id}'`)
+    await next.waitFor(
+      `!!document.querySelector('${notice}') && ${content}==='Unsent note' && ${file}`,
+      'original message recovered again',
+    )
+    await next.eval(`document.querySelector('${box}').focus()`)
+    const end = { key: 'End', code: 'End', windowsVirtualKeyCode: 35 }
+    await next.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...end })
+    await next.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...end })
+    await next.type(' edited')
+    await next.click(notice + ' button')
+    expect(await next.eval(content)).toBe('Unsent note edited')
+    expect(await next.eval(file)).toBe(true)
+    expect(w.requests()).toHaveLength(1)
+    expect(next.page.logs.filter(line => line.startsWith('uncaught:'))).toEqual([])
+    if (!next.process) throw new Error('Missing Electron process')
+    const exited = once(next.process, 'exit')
+    await next.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch()
+  await guard(w, again, 'recovered-fresh-restart', async () => {
+    await again.waitFor(`${content}==='Unsent note edited' && ${file}`, 'restored draft survives restart')
+    await again.click('.composer-attachment-tile[aria-label*="expired.txt"]')
+    await again.waitFor(
+      "!!document.querySelector('.composer-attachment-preview [role=alert]')",
+      'withdrawn upload cannot be previewed',
+    )
+    await again.press('Escape')
+    await again.click('.composer-attachment-remove[aria-label*="expired.txt"]')
+    await again.waitFor(
+      `${content}==='Unsent note edited' && ${file} && document.querySelectorAll('.composer-attachment').length===1`,
+      'only the withdrawn file removed',
+    )
+    expect(w.requests()).toHaveLength(1)
+    await again.eval(`document.querySelector('${box}').focus()`)
+    await again.press('Enter')
+    await again.waitFor(
+      "document.body.innerText.includes('A new conversation.')",
+      'explicit send to new conversation',
+    )
+    const fresh = await again.eval(saved + '.session')
+    expect(fresh).toBeTruthy()
+    expect(fresh).not.toBe(id)
+    expect(again.page.logs.filter(line => line.startsWith('uncaught:'))).toEqual([])
+  })
+}, 120000)

@@ -84,7 +84,7 @@ export interface LiveSession {
   /** Read the next older page, if any. */
   older(): Promise<void>
   /** An external scheduler writes without publishing turn events on this connection. */
-  refreshScheduledRun(): Promise<void>
+  refreshHeader(): Promise<'gone' | void>
   close(): void
 }
 
@@ -164,10 +164,15 @@ export const openSession = (
   let closed = false
   let unfollow: (() => void) | null = null
   let reading: Promise<void> | null = null
+  const original = client.hello
+  let missingPage: number | null = null
 
   const read = async (before: MessageId | null): Promise<void> => {
     const generation = store.get().generation
-    const page = await client.call('sessions.messages', { session: id, before, limit: PAGE })
+    const page = await client.call('sessions.messages', { session: id, before, limit: PAGE }).catch(error => {
+      if (before === null && error instanceof RpcError && error.kind === 'not_found') missingPage = generation
+      throw error
+    })
     store.update(t => receivePage(t, { before, generation }, page))
   }
 
@@ -229,16 +234,50 @@ export const openSession = (
     }
   }
 
-  const refreshScheduledRun = async (): Promise<void> => {
+  // Some observers only subscribe to the transcript. Handle the initial
+  // rejection immediately while preserving ready's failure for awaiters.
+  const ready = start()
+  const missing = ready.then(
+    () => false,
+    (error: unknown) => {
+      if (missingPage !== null && error instanceof RpcError && error.kind === 'not_found') return true
+      if (!closed) report(error)
+      return false
+    },
+  )
+  const refreshHeader = async (): Promise<'gone' | void> => {
     const current = store.get().header
     if (!known || closed || (current && current.source !== 'cron')) return
-    const header = await client.call('sessions.get', { session: id })
+    const header = await client.call('sessions.get', { session: id }).catch(async error => {
+      if (error instanceof RpcError && error.kind === 'not_found' && (await missing)) return null
+      throw error
+    })
     if (closed || store.get().header !== current) return
+    if (!header) {
+      // A switch, reset, turn, interrupted submission or already painted
+      // transcript makes the two missing-row replies inconclusive.
+      const t = store.get()
+      if (
+        !options.fresh &&
+        original &&
+        original === client.hello &&
+        original.profile === options.owner.profile &&
+        !current &&
+        missingPage === t.generation &&
+        !t.turn &&
+        !t.pending.size &&
+        !t.stored.size &&
+        !t.extras.size &&
+        !t.queue.length &&
+        !t.prompts.length &&
+        !recovery.pending.get().length
+      )
+        return 'gone'
+      return
+    }
     if (header.source === 'cron' && current) await read(null)
     store.update(t => (t.header === current ? { ...t, header } : t))
   }
-
-  const ready = start()
 
   const deliver = async (
     { input, attachments, at }: InterruptedSend,
@@ -326,7 +365,7 @@ export const openSession = (
     stopProcess: process => work.stop(client, process).catch(report),
     controlChild: (delegation, subagent, action) => work.control(client, delegation, subagent, action),
     ready,
-    refreshScheduledRun,
+    refreshHeader,
     recovery: recovery.pending,
     dismiss: recovery.dismiss,
     restore: recovery.restore,

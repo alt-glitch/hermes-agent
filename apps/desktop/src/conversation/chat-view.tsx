@@ -145,7 +145,13 @@ const SessionChat = ({
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
-  const { t: copy } = useServices()
+  const { t: copy, workspace, profiles, backends, conversations, navigate, toasts } = useServices()
+  const tab = useChatTab()
+  const focused = useStore(workspace.tabs.active, item => item === tab)
+  const verified = useStore(
+    profiles.state,
+    roster => roster.status === 'ready' && roster.value.profiles.some(item => item.name === profile),
+  )
   const scheduled = useStore(live.transcript, t =>
     t.header?.source === 'cron' ? (t.header.ended ? 'closed' : 'running') : null,
   )
@@ -155,7 +161,24 @@ const SessionChat = ({
     let timer: ReturnType<typeof setTimeout>
     let visible = true
     const refresh = async () => {
-      await live.refreshScheduledRun().catch(() => undefined)
+      const verdict = await live.refreshHeader().catch(() => undefined)
+      if (
+        visible &&
+        focused &&
+        verified &&
+        verdict === 'gone' &&
+        backends.attached(profile).get() &&
+        conversations.peek(profile, live.id) === live
+      ) {
+        try {
+          workspace.tabs.recoverGone(tab)
+        } catch (error) {
+          toasts.show({
+            kind: 'error',
+            message: error instanceof Error ? error.message : copy.t('common.error'),
+          })
+        }
+      }
       if (visible && scheduled === 'running') timer = setTimeout(() => void refresh(), 1500)
     }
     void refresh()
@@ -163,10 +186,8 @@ const SessionChat = ({
       visible = false
       clearTimeout(timer)
     }
-  }, [live, scheduled])
+  }, [live, scheduled, focused, verified, tab, backends, conversations, profile, workspace, toasts, copy])
   const card = useStore(live.transcript, t => prompts(t).length > 0)
-  const { navigate } = useServices()
-  const tab = useChatTab()
   useReadReceipt(live, profile)
   const onCommand = async (line: string): Promise<void> => {
     const opened = await live.command(line)

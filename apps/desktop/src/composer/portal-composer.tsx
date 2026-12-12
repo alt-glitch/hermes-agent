@@ -14,10 +14,12 @@ import { effortShort, modelParts, providerName } from '../model/labels'
 import { useAgentName } from '../profiles/agent-name'
 import { EffortMenu, ModelMenu, useModelPicker } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
+import { Button } from '../ui/button'
 import { PixelIcon } from '../ui/pixel-icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import { DictationStrip, useDictation } from './dictation'
+import type { RestoredDraftNotice } from './gone'
 import { QueuePanel } from './queue-panel'
 import { ComposerEditor } from './editor'
 import { CompletionList, useComposer } from './use-composer'
@@ -40,10 +42,52 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
   )
 }
 
+const RestoredDraft = ({
+  notice,
+  clear,
+}: {
+  readonly notice: RestoredDraftNotice
+  readonly clear: () => void
+}) => {
+  const { t, toasts } = useServices()
+  if (!useStore(notice.visible)) return null
+  return (
+    <div className="composer-status" data-slot="composer-restored-draft" role="status">
+      <div className="composer-queue-row">
+        <span className="composer-queue-text">{t.t('composer.restoredDraftNotice')}</span>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => {
+            try {
+              if (notice.undo()) clear()
+            } catch (error) {
+              toasts.show({
+                kind: 'error',
+                message: error instanceof Error ? error.message : t.t('common.error'),
+              })
+            }
+          }}
+        >
+          {t.t('composer.restoredDraftUndo')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t.t('common.close')}
+          onClick={() => notice.visible.set(false)}
+        >
+          <Codicon name="close" />
+        </Button>
+      </div>
+    </div>
+  )
+}
 export const PortalComposer = (props: ComposerProps) => {
   const { busy, onStop, live } = props
   const { t, workspace } = useServices()
   const tab = useChatTab()
+  const restored = live === null ? workspace.tabs.restored.get(tab) : null
   const active = useStore(workspace.tabs.active, current => current.key === tab.key)
   const picker = useModelPicker(props.profile, live)
   const { current, effort } = picker
@@ -80,6 +124,7 @@ export const PortalComposer = (props: ComposerProps) => {
       ref={composer.anchor}
       {...dropHandlers(attachments)}
     >
+      {restored && <RestoredDraft notice={restored} clear={() => setText('')} />}
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <AttachmentStrip attachments={attachments} />
       <AttachMenu

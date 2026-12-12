@@ -9,6 +9,7 @@ import type { Route } from '../app/routes'
 import type { WindowBasics } from '../app/services'
 import { createBuffer, type ComposerBuffer } from '../composer/buffer'
 import { createDrafts } from '../composer/drafts'
+import { carryUnsent, type RestoredDraftNotice } from '../composer/gone'
 import { isEmptyDraft } from '../composer/draft'
 import { owner, ownerKey, refKey, sameOwner, type Owner } from '../core/ids'
 import { createStore, derive, type Store } from '../core/store'
@@ -224,9 +225,8 @@ export const createChatTabs = (
             ...(connection === 'local' ? { folder: tab.folder.get() } : { gatewayFolder: tab.folder.get() }),
           },
   })
-  const save = () => {
+  const save = (deck: ChatDeck = state.get()) => {
     if (!persist) return
-    const deck = state.get()
     const groups = deck.groups.map(strip => {
       const tabs = strip.tabs.map<Saved | ReturnType<typeof encode>>(encode)
       return { tabs, selected: tabs[strip.tabs.indexOf(strip.selected)] }
@@ -433,6 +433,52 @@ export const createChatTabs = (
       false,
     )
     if (focused && route.get().kind === 'new-chat') front()
+  }
+  const restored = new WeakMap<ChatTab, RestoredDraftNotice>()
+  const recoverGone = (tab: ChatTab) => {
+    if (
+      !persist ||
+      awaitingRoster ||
+      !profiles.has(tab.profile) ||
+      active.get() !== tab ||
+      tab.route.kind !== 'session' ||
+      running(tab.profile, tab.route.session)
+    )
+      return
+    const here = route.get()
+    if (
+      here.kind !== 'session' ||
+      here.session !== tab.route.session ||
+      (here.owner?.connection ?? 'local') !== connection ||
+      (here.owner?.profile ?? home) !== tab.profile
+    )
+      return
+    const strip = state.get().active
+    const next = fresh(tab.profile)
+    const moving = carryUnsent(kv, drafts, tab, next)
+    if (!moving) return
+    const replacement = {
+      tabs: strip.tabs.map(item => (item === tab ? next : item)),
+      selected: next,
+      opener: strip.opener === tab ? next : strip.opener,
+    }
+    const deck = {
+      groups: state.get().groups.map(item => (item === strip ? replacement : item)),
+      active: replacement,
+    }
+    // The recovery copy must not become visible before its tab is durable.
+    try {
+      save(deck)
+    } catch (error) {
+      moving.cancel?.()
+      throw error
+    }
+    if (moving.notice) restored.set(next, moving.notice)
+    state.set(deck)
+    front()
+    moving.finish()
+    panels.promote(tab, next)
+    files.promote(tab, next)
   }
   const close = (tabs: readonly ChatTab[] = [active.get()], confirmed = false) => {
     if (tabs.some(tab => tab.buffer.unsaved.get())) {
@@ -644,6 +690,8 @@ export const createChatTabs = (
     detachProject,
     prepareProfileChange,
     restoreProfiles,
+    recoverGone,
+    restored,
     reopen,
     move,
     slot: (index: number) => {
