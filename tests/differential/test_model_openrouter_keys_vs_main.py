@@ -27,6 +27,8 @@ CASES = {
     "auto-legacy-key": ("", {"OPENAI_API_KEY": OR_SHAPED}, None),
     "auto-openai-key": ("", {"OPENAI_API_KEY": OPENAI}, None),
     "auto-both": ("", {"OPENAI_API_KEY": OPENAI, "OPENROUTER_API_KEY": "sk-or-v1-own0000000004"}, None),
+    "auto-pool-only": ("", {}, POOL),
+    "auto-pool-before-other-key": ("", {"OPENAI_API_KEY": OPENAI}, POOL),
     "named-legacy-bound-elsewhere": ("openrouter", {"OPENAI_API_KEY": OR_SHAPED,
                                                     "OPENAI_BASE_URL": "https://proxy.example.com/v1"}, None),
     "named-pool-beside-legacy": ("openrouter", {"OPENAI_API_KEY": OR_SHAPED}, POOL),

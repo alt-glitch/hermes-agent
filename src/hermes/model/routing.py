@@ -289,12 +289,29 @@ def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:
     return endpoint.path in ("", base) or endpoint.path.startswith(base + "/")
 
 
+def openrouter_pool_available(auth: AuthSnapshot, environ: Mapping[str, str], *, table: Catalog | None = None) -> bool:
+    """An `auth add openrouter` key can be the only credential, with no key variable or provider pin."""
+    if not auth.rows("openrouter"):
+        return False
+    table = table or catalog()
+    row = table.providers.get("openrouter")
+    if not row:
+        return False
+    try:
+        endpoint = Endpoint.parse(row.base_url)
+    except ValueError:
+        return False
+    return credential_for(auth, row.id, endpoint, environ, table=table) is not None
+
+
 def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None,
           config: Mapping[str, object]) -> str:
-    """No provider named: OpenRouter when its key is set, else the first provider whose key is, else the
+    """No provider named: OpenRouter when its key is set or pooled, else the first provider whose key is, else the
     login `auth.json` marks active (a stale login never overrides a key the user exported)."""
     if environ.get("OPENROUTER_API_KEY", "").strip() or (
             (router := table.providers.get("openrouter")) is not None and _shaped_key(router, environ)):
+        return "openrouter"
+    if auth is not None and openrouter_pool_available(auth, environ, table=table):
         return "openrouter"
     for row in table.providers.values():
         if row.auth == "api_key" and any(environ.get(name, "").strip() for name in row.keys):

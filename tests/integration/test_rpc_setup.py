@@ -113,3 +113,36 @@ def test_setup_rechecks_an_offline_welcome_claim_after_an_interrupted_exchange(t
         assert len(requests) == 3
     finally:
         client.close()
+
+
+@pytest.mark.parametrize("bound", ["valid", "wrong-host", "dead", "removed-env"])
+def test_setup_and_chat_agree_on_saved_openrouter_credentials_without_a_provider_pin(
+        tmp_path: Path, bound: str) -> None:
+    from hermes.core.home import Home
+    from hermes.model import RouteRequest, resolve
+    from hermes.services.setup.first_run import provider_configured
+
+    row = {"id": "saved", "source": "manual", "auth_type": "api_key", "access_token": "synthetic-paid"}
+    if bound == "wrong-host":
+        row["base_url"] = "https://elsewhere.invalid/v1"
+    elif bound == "dead":
+        row["last_status"] = "dead"
+    elif bound == "removed-env":
+        row["source"] = "env:OPENROUTER_API_KEY"
+    path = tmp_path / "auth.json"
+    doc = json.dumps({"credential_pool": {"openrouter": [row]}})
+    path.write_text(doc)
+    (tmp_path / "config.yaml").write_text("model: {provider: auto, default: model-id}\n")
+    available = bound == "valid"
+    assert provider_configured(Home.at(tmp_path), {}) is available
+    client = Client(tmp_path)
+    try:
+        expected = {"provider": "openrouter", "model": "model-id"} if available else None
+        assert client.ok("setup.runtime_check") == {"choice": expected}
+        assert not client.ok("sessions.list")["sessions"]
+    finally:
+        client.close()
+    assert path.read_text() == doc
+    snapshot = AuthStore.at(tmp_path).read()
+    other = resolve(RouteRequest(model="chosen"), {"OPENAI_API_KEY": "other-synthetic"}, auth=snapshot)
+    assert other.api_key.reveal() == ("synthetic-paid" if available else "other-synthetic")
