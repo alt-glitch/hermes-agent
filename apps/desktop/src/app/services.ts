@@ -262,7 +262,15 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   })
 
   const choice = profileChoice(window.bridge, backends.terminal)
-  const profiles = createResource(() => home.call('profiles.list'))
+  const scope = backends.home()
+  const profiles = createResource(async () => {
+    const roster = await home.call('profiles.list')
+    // A complete machine inventory always contains the base profile.
+    // A missing or mismatched inventory cannot confirm a deletion.
+    if (roster.serving !== scope || !roster.profiles.some(profile => profile.name === 'default'))
+      throw new Error('The gateway returned an incomplete agent list.')
+    return roster
+  })
   const catalogs = new Map<string, Resource<ModelCatalog>>()
   const modelCatalog = (profile: string): Resource<ModelCatalog> => {
     let resource = catalogs.get(profile)
@@ -274,8 +282,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   }
   const models = modelCatalog(backends.home())
   const config = createResource(() => home.call('config.get', {}))
-  const scope = backends.home()
   await Promise.all([choice.load(), profiles.load(scope), models.load(scope), config.load(scope)])
+  const awaitingRoster = profiles.state.get().status !== 'ready'
   const profileNames = new Set([scope, ...(profiles.state.get().value?.profiles.map(p => p.name) ?? [])])
   const tabs = createChatTabs(window, {
     home: scope,
@@ -284,6 +292,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     persist: window.bridge.boot.window.kind === 'main',
     initial: backends.terminal?.ssh && scope !== 'default' ? null : (choice.state.get()?.initial ?? null),
     profiles: profileNames,
+    awaitingRoster,
     running: (profile, session) => {
       const transcript = conversations.peek(profile, session)?.transcript.get()
       return !!transcript && (shownStatus(transcript).running || transcript.prompts.length > 0)
@@ -293,6 +302,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const workspace = createWorkspace(window.bridge, backends, layout, tabs, {
     kv: window.kv,
     profiles: profileNames,
+    awaitingRoster,
   })
   await workspace.ready
   // The agent's saved language wins over the machine's, as in main (`display.language`).
@@ -311,8 +321,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   // Only an authoritative roster refresh retires peers. An offline gateway
   // must keep its streams, drafts and reconnect cursors.
   profiles.state.subscribe(() => {
-    const { status, value } = profiles.state.get()
-    if (status !== 'ready' || !value) return
+    const { status, value, scope: source } = profiles.state.get()
+    if (status !== 'ready' || !value || source !== scope) return
     const current = new Set(value.profiles.map(profile => profile.name))
     for (const name of profileNames) {
       if (name === scope || current.has(name)) continue
@@ -327,6 +337,10 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       catalogs.delete(name)
     }
     for (const name of current) profileNames.add(name)
+    if (awaitingRoster) {
+      workspace.terminals.restoreProfiles()
+      tabs.restoreProfiles()
+    }
   })
   const snapshot = config.state.get().value
   if (snapshot) {

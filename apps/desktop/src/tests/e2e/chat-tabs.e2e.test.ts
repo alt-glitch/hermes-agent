@@ -422,3 +422,68 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
     await app.waitFor(`${count}===5 && ${content}===''`, 'ordinary click after cancellation')
   })
 }, 120_000)
+
+test('portal: a failed agent listing preserves hidden drafts across reload until retry', async () => {
+  const w = await World.create([])
+  world = w
+  const scout = join(w.home, 'profiles', 'scout')
+  mkdirSync(scout, { recursive: true })
+  for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
+  const app = await w.launch()
+  await guard(w, app, 'agent-list-reload', async () => {
+    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
+    await app.click(start)
+    await app.waitFor(
+      "!!document.querySelector('.portal-agent-group[aria-label^=Scout] .portal-chat-row-draft')",
+      'named draft',
+    )
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type('Private to scout')
+    await app.waitFor(`${content}==='Private to scout'`, 'saved draft')
+    await app.page.call('Page.enable', {})
+    const injected = await app.page.call('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'profiles.list' && window.allowRoster === 'incomplete') {
+          const result = {serving:'default',profiles:[]}
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+            data: JSON.stringify({jsonrpc:'2.0',id:frame.id,result})
+          })))
+          return
+        }
+        if (frame.method === 'profiles.list' && !window.allowRoster) {
+          window.failedRoster = true
+          frame.method = 'profiles.unavailable'
+          return send.call(this, JSON.stringify(frame))
+        }
+        return send.call(this, raw)
+      }
+    })()`,
+    })
+    expect(injected['error']).toBeUndefined()
+    await app.page.call('Page.reload', {})
+    await app.waitFor(`window.failedRoster && !!document.querySelector('${box}')`, 'available home chat')
+    const stored =
+      "JSON.parse(localStorage.getItem('hermes.desktop.tabs.v1:local/default')).groups.flatMap(g=>g.tabs.map(t=>t.profile))"
+    expect(await app.eval(stored)).toContain('scout')
+    expect(await app.eval(content)).toBe('')
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type('New home draft')
+    await app.waitFor(`${content}==='New home draft'`, 'new draft')
+    await app.eval("window.allowRoster = 'incomplete'")
+    const retry = '.portal-chats-panel [role=alert] button'
+    await app.waitFor(`!!document.querySelector('${retry}')`, 'retry agent list')
+    await app.screenshot(join(w.dir, 'roster-unavailable.png'))
+    await app.click(retry)
+    expect(await app.eval(stored)).toContain('scout')
+    await app.eval('window.allowRoster = true')
+    await app.click(retry)
+    await app.waitFor(`${count}===2 && ${content}==='New home draft'`, 'draft preserved during recovery')
+    await app.click('[role=tab][aria-label="Private to scout"]')
+    await app.waitFor(`${content}==='Private to scout'`, 'agent draft restored')
+    expect(await app.eval(stored)).toEqual(['scout', 'default'])
+  })
+}, 120_000)

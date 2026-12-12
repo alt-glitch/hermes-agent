@@ -48,12 +48,23 @@ const select = (files: Files, chat: Chat, path: string | undefined, opener: stri
   return { tabs: files.tabs, selections }
 }
 
-export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: ReadonlySet<string> }) => {
+export const createFileTabs = (saved?: {
+  kv: KeyValue
+  key: string
+  profiles: ReadonlySet<string>
+  awaitingRoster?: boolean
+}) => {
+  let pending: Files | null = null
+  const known = (item: Chat) => saved?.profiles.has(item.profile)
   const restore = (): Files => {
     const raw = saved?.kv.get(saved.key)
     const result = raw ? s.parseJsonText(savedFiles, raw) : null
     if (!saved || !result?.ok) return { tabs: [], selections: [] }
-    const known = (item: Chat) => saved.profiles.has(item.profile)
+    if (saved.awaitingRoster)
+      pending = {
+        tabs: result.value.tabs.filter(item => !known(item)),
+        selections: result.value.selections.filter(item => !known(item)),
+      }
     return {
       tabs: result.value.tabs.filter(known),
       selections: result.value.selections.filter(known),
@@ -62,7 +73,18 @@ export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: Re
   const state = createStore(restore())
   if (saved)
     state.subscribe(() => {
-      const { tabs, selections } = state.get()
+      const current = state.get()
+      // An explicit open wins over a parked preview, even if the user
+      // subsequently closes it before the inventory is available.
+      if (pending)
+        pending = {
+          tabs: pending.tabs.filter(
+            old => !current.tabs.some(next => owns(next, old) && next.path === old.path),
+          ),
+          selections: pending.selections.filter(old => !current.selections.some(next => owns(next, old))),
+        }
+      const tabs = pending ? [...current.tabs, ...pending.tabs] : current.tabs
+      const selections = pending ? [...current.selections, ...pending.selections] : current.selections
       if (!tabs.length) return saved.kv.remove(saved.key)
       saved.kv.set(
         saved.key,
@@ -72,6 +94,15 @@ export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: Re
         }),
       )
     })
+  const restoreProfiles = () => {
+    if (!pending) return
+    const old = pending
+    pending = null
+    state.update(current => ({
+      tabs: [...current.tabs, ...old.tabs.filter(known)],
+      selections: [...current.selections, ...old.selections.filter(known)],
+    }))
+  }
   const open = (chat: Chat, path: string) => {
     const current = state.get()
     const { tabs, active } = fileStrip(current, chat)
@@ -157,5 +188,5 @@ export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: Re
       }),
     }))
   }
-  return { state, open, pin, close, promote, forget, moved, changeProfile }
+  return { state, open, pin, close, promote, forget, moved, changeProfile, restoreProfiles }
 }

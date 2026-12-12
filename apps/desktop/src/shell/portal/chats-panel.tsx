@@ -15,6 +15,7 @@ import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import type { SearchRow } from '../../sessions/search'
 import { branchGroups, branchLabel, collapsedBranches, type BranchGroup } from '../../sessions/branches'
+import { AgentHeader } from './agent-header'
 import { HiddenAgents } from './hidden-agents'
 import {
   agentKey,
@@ -699,19 +700,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
             className="portal-chats-section"
             aria-busy={pending}
           >
-            <div className="portal-section-header">
-              <span>{t.t('simplifiedAgents.agents')}</span>
-              {!searching && (
-                <button
-                  aria-label={t.t('plugins.hermesBots.group.newTitle')}
-                  className="portal-icon-button group-create"
-                  onClick={() => bots.group()}
-                  type="button"
-                >
-                  <Codicon name="comment-discussion" />
-                </button>
-              )}
-            </div>
+            <AgentHeader searching={searching} />
             <GroupRows {...groups} />
             {(searching ? matched : agents).length > 0 && (
               <div aria-label={machine} className="portal-machine-group" role="group">

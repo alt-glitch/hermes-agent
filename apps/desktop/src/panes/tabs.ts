@@ -87,6 +87,7 @@ interface Options {
   readonly persist: boolean
   readonly initial?: string | null
   readonly profiles: ReadonlySet<string>
+  readonly awaitingRoster?: boolean
   readonly running: (profile: string, session: SessionId) => boolean
 }
 
@@ -97,14 +98,14 @@ export interface ChatDeck {
 
 export const createChatTabs = (
   window: Pick<WindowBasics, 'kv' | 'navigate' | 'route'>,
-  { home, connection, splits, persist, profiles, running, initial }: Options,
+  { home, connection, splits, persist, profiles, running, initial, awaitingRoster = false }: Options,
 ) => {
   const { kv, navigate, route } = window
   const drafts = createDrafts(kv)
   const storage = 'hermes.desktop.tabs.v1:' + ownerKey(owner(connection, home))
   const panels = createChatPanels(persist ? { kv, key: storage + ':panels' } : undefined)
   const files = createFileTabs(
-    persist && connection === 'local' ? { kv, key: storage + ':files', profiles } : undefined,
+    persist && connection === 'local' ? { kv, key: storage + ':files', profiles, awaitingRoster } : undefined,
   )
   const closed: { tab: ChatTab; index: number; pane: number }[] = []
   const confirming = createStore<readonly ChatTab[]>([])
@@ -152,36 +153,48 @@ export const createChatTabs = (
     }
   }
   const fresh = (profile = home) => make(profile, { kind: 'new-chat' })
+  // The gateway can accept a socket before it can list its profiles. Keep
+  // unverified rows in their saved slots, never opening a client for them.
+  type Saved = s.Infer<typeof savedTab>
+  const pending: { pane: number; index: number; selected: boolean; item: Saved }[] = []
+  const placeholders = new Set<ChatTab>()
+  const decode = ({ profile, chat }: Saved) =>
+    'session' in chat
+      ? make(profile, target(profile, chat.session))
+      : make(
+          profile,
+          { kind: 'new-chat' },
+          chat.draft,
+          connection === 'local' ? chat.folder : chat.gatewayFolder,
+          chat.project,
+        )
   const restore = (): ChatDeck => {
     const saved = persist ? kv.get(storage) : null
     if (saved) {
       const decoded = s.parseJsonText(savedTabs, saved)
       if (decoded.ok) {
         const keys = new Set<string>()
-        const groups = decoded.value.groups.map(entry => {
+        const groups = decoded.value.groups.map((entry, pane) => {
           if (!entry) return group(fresh())
           const tabs: ChatTab[] = []
           let selected: ChatTab | undefined
           for (const [index, item] of entry.tabs.entries()) {
-            if (!item || !profiles.has(item.profile)) continue
-            const { profile, chat } = item
-            const tab =
-              'session' in chat
-                ? make(profile, target(profile, chat.session))
-                : make(
-                    profile,
-                    { kind: 'new-chat' },
-                    chat.draft,
-                    connection === 'local' ? chat.folder : chat.gatewayFolder,
-                    chat.project,
-                  )
+            if (!item) continue
+            if (!profiles.has(item.profile)) {
+              if (awaitingRoster) pending.push({ pane, index, selected: index === entry.selected, item })
+              continue
+            }
+            const tab = decode(item)
             if (keys.has(tab.key)) continue
             keys.add(tab.key)
             tabs.push(tab)
             if (index === entry.selected) selected = tab
           }
           selected ??= tabs[0]
-          return selected ? { tabs, selected, opener: null } : group(fresh())
+          if (selected) return { tabs, selected, opener: null }
+          const empty = fresh()
+          if (awaitingRoster) placeholders.add(empty)
+          return group(empty)
         })
         const active = groups[decoded.value.focus] ?? groups[0]
         if (active) return { groups, active }
@@ -200,28 +213,35 @@ export const createChatTabs = (
     all().find(
       tab => tab.profile === profile && tab.route.kind === 'session' && tab.route.session === session,
     )
+  const encode = (tab: ChatTab) => ({
+    profile: tab.profile,
+    chat:
+      tab.route.kind === 'session'
+        ? { session: tab.route.session }
+        : {
+            draft: tab.draftId,
+            project: tab.project ?? undefined,
+            ...(connection === 'local' ? { folder: tab.folder.get() } : { gatewayFolder: tab.folder.get() }),
+          },
+  })
   const save = () => {
     if (!persist) return
     const deck = state.get()
+    const groups = deck.groups.map(strip => {
+      const tabs = strip.tabs.map<Saved | ReturnType<typeof encode>>(encode)
+      return { tabs, selected: tabs[strip.tabs.indexOf(strip.selected)] }
+    })
+    for (const { pane, index, item } of pending) {
+      const destination = groups[pane] ?? groups.at(-1)
+      destination?.tabs.splice(index, 0, item)
+    }
     kv.set(
       storage,
       JSON.stringify({
         focus: deck.groups.indexOf(deck.active),
-        groups: deck.groups.map(strip => ({
-          selected: strip.tabs.indexOf(strip.selected),
-          tabs: strip.tabs.map(tab => ({
-            profile: tab.profile,
-            chat:
-              tab.route.kind === 'session'
-                ? { session: tab.route.session }
-                : {
-                    draft: tab.draftId,
-                    project: tab.project ?? undefined,
-                    ...(connection === 'local'
-                      ? { folder: tab.folder.get() }
-                      : { gatewayFolder: tab.folder.get() }),
-                  },
-          })),
+        groups: groups.map(({ tabs, selected }) => ({
+          tabs,
+          selected: selected ? tabs.indexOf(selected) : 0,
         })),
       }),
     )
@@ -284,6 +304,35 @@ export const createChatTabs = (
       !tab.project
     )
   }
+  const restoreProfiles = () => {
+    if (!awaitingRoster) return
+    awaitingRoster = false
+    files.restoreProfiles()
+    if (!pending.length) return
+    const deck = state.get()
+    const keys = new Set(all().map(tab => tab.key))
+    const groups = deck.groups.map(strip => ({ ...strip, tabs: [...strip.tabs] }))
+    const restoreSelection = new Set(groups.filter(strip => untouched.has(strip.selected)))
+    for (const { pane, index, item, selected } of pending.splice(0)) {
+      const strip = groups[pane] ?? groups.at(-1)
+      if (!strip || !profiles.has(item.profile)) continue
+      const tab = decode(item)
+      if (keys.has(tab.key)) continue
+      keys.add(tab.key)
+      strip.tabs.splice(index, 0, tab)
+      const old = strip.selected
+      const temporary = untouched.has(old) && placeholders.has(old) && blank(old)
+      if (temporary) strip.tabs.splice(strip.tabs.indexOf(old), 1)
+      if (temporary || (selected && restoreSelection.has(strip))) strip.selected = tab
+    }
+    placeholders.clear()
+    release()
+    const focused = groups[deck.groups.indexOf(deck.active)]
+    if (!focused) return
+    state.set({ groups, active: focused })
+    const here = route.get()
+    if (here.kind === 'session' || here.kind === 'new-chat') front()
+  }
   const newChat = (profile = home) => {
     const current = active.get()
     if (current.route.kind === 'new-chat' && current.profile === profile && !current.project) return front()
@@ -342,7 +391,7 @@ export const createChatTabs = (
   }
   const open = (current: SessionRoute, side?: Axis | Edge, replaceTab = false) => {
     const profile = current.owner?.profile ?? home
-    if (!isProfileId(profile)) return
+    if (!isProfileId(profile) || (awaitingRoster && !profiles.has(profile))) return
     const existing = find(profile, current.session)
     const from = state.get().active
     if (existing) {
@@ -541,13 +590,33 @@ export const createChatTabs = (
     if (current.kind === 'session') open(current, undefined, true)
     if (current.kind === 'new-chat' && active.get().route.kind !== 'new-chat') newChat()
   }
+  // A late inventory may resume the original selection only while the
+  // fallback tab remains untouched. Keep any newer user placement.
+  const untouched = new Set<ChatTab>()
+  const stops: (() => void)[] = []
+  const release = () => {
+    untouched.clear()
+    for (const stop of stops.splice(0)) stop()
+  }
+  if (pending.length) {
+    for (const { selected } of state.get().groups) {
+      untouched.add(selected)
+      const off = selected.buffer.state.subscribe(() => {
+        off()
+        untouched.delete(selected)
+        save()
+      })
+      stops.push(off)
+    }
+    stops.push(state.subscribe(release))
+  }
   splits.subscribe(arrange)
   arrange()
   route.subscribe(follow)
   if (route.get().kind === 'new-chat') front()
   else follow()
   state.subscribe(save)
-  save()
+  if (!untouched.size) save()
   kv.subscribe(changed => {
     for (const tab of all()) tab.buffer.refresh(changed)
     for (const { tab } of closed) tab.buffer.refresh(changed)
@@ -574,6 +643,7 @@ export const createChatTabs = (
     forget,
     detachProject,
     prepareProfileChange,
+    restoreProfiles,
     reopen,
     move,
     slot: (index: number) => {

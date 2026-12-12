@@ -43,6 +43,7 @@ interface SavedTerminals {
   readonly kv: KeyValue
   readonly home: string
   readonly profiles: ReadonlySet<string>
+  readonly awaitingRoster?: boolean
 }
 
 const snapshot = s.object({
@@ -71,6 +72,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
       })
     return tab
   }
+  let pending: s.Infer<typeof snapshot>['tabs'] = []
   const restore = (): Deck => {
     const empty = { tabs: [], current: null, opener: null, visible: false, focusOnShow: false }
     if (!saved) return empty
@@ -78,6 +80,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
     if (!raw) return empty
     const result = s.parseJsonText(snapshot, raw)
     if (!result.ok) return empty
+    if (saved.awaitingRoster) pending = result.value.tabs.filter(tab => !saved.profiles.has(tab.profile))
     const entries = result.value.tabs.map(({ profile, cwd, name, shell }) =>
       saved.profiles.has(profile) ? make(profile, { cwd, name, shell }) : null,
     )
@@ -89,19 +92,31 @@ export const createTerminals = (saved?: SavedTerminals) => {
     if (!saved) return
     const { tabs, current } = state.get()
     const users = tabs.filter(tab => !tab.process)
-    if (!users.length) return saved.kv.remove(key)
+    if (!users.length && !pending.length) return saved.kv.remove(key)
     saved.kv.set(
       key,
       JSON.stringify({
         selected: current ? Math.max(0, users.indexOf(current)) : 0,
-        tabs: users.map(({ profile, details }) => {
-          const { cwd, name, shell } = details.get()
-          return { profile, cwd, name, shell }
-        }),
+        tabs: [
+          ...users.map(({ profile, details }) => {
+            const { cwd, name, shell } = details.get()
+            return { profile, cwd, name, shell }
+          }),
+          ...pending,
+        ],
       }),
     )
   }
   if (saved) state.subscribe(persist)
+  // Restoring a remembered shell only adds its tab. A user must choose it to start a PTY.
+  const restoreProfiles = () => {
+    if (!saved || !pending.length) return
+    const rows = pending
+      .filter(tab => saved.profiles.has(tab.profile))
+      .map(({ profile, ...details }) => make(profile, details))
+    pending = []
+    state.update(old => ({ ...old, tabs: [...old.tabs, ...rows], current: old.current ?? rows[0] ?? null }))
+  }
   const select = (tab: TerminalTab) =>
     state.update(old =>
       old.tabs.includes(tab)
@@ -175,7 +190,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
     const next = choices.at((choices.indexOf(current) + step) % choices.length)
     if (next) select(next)
   }
-  return { state, create, close, select, hide, cycle, follow, restoreVisibility }
+  return { state, create, close, select, hide, cycle, follow, restoreVisibility, restoreProfiles }
 }
 
 export const readLines = (

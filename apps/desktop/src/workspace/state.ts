@@ -28,7 +28,7 @@ export const createWorkspace = (
   backends: Backends,
   layout: ReturnType<typeof createLayout>,
   tabs: ReturnType<typeof createChatTabs>,
-  saved: { readonly kv: KeyValue; readonly profiles: ReadonlySet<string> },
+  saved: { readonly kv: KeyValue; readonly profiles: ReadonlySet<string>; readonly awaitingRoster?: boolean },
 ) => {
   const defaultDir = createResource(async () => (await bridge.invoke('settings.get')).projectDir)
   const local = backends.connection === 'local'
