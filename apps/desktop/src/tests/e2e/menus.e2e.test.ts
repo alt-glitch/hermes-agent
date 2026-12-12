@@ -1474,3 +1474,85 @@ test('portal: expanded agents share the available height and keep a selected cha
     )
   })
 }, 120_000)
+
+/** Hold only the chosen action and refuse it on demand. Other session reads go to the real profile. */
+const holdAction = (method: 'sessions.delete' | 'sessions.update') => `(() => {
+  const send = WebSocket.prototype.send
+  window.pendingActions = []
+  WebSocket.prototype.send = function(raw) {
+    const frame = JSON.parse(raw)
+    if (frame.method !== '${method}') return send.call(this, raw)
+    window.pendingActions.push(() => this.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({jsonrpc:'2.0', id:frame.id, error:{code:-32602,message:'Conflict',data:{kind:'conflict'}}})
+    })))
+  }
+})()`
+
+const pendingDialog = '!!document.querySelector(".app-dialog")'
+const dialogTrigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('Review draft'))`
+
+test('portal: delete confirmation honors focused Cancel and keeps one pending decision', async () => {
+  const w = await World.create([{ text: 'A review draft.' }])
+  world = w
+  w.seed('Review draft')
+  const app = await w.launch()
+  await guard(w, app, 'confirm-focus', async () => {
+    const ask = async () => {
+      await openMenu(app, dialogTrigger, 'the stored review draft')
+      await pick(app, 'menuitem', 'Delete')
+      await app.waitFor('document.activeElement?.innerText.trim() === "Cancel"', 'focused Cancel')
+    }
+    await ask()
+    await app.eval(holdAction('sessions.delete'))
+    await app.press('Enter')
+    await app.waitFor('!' + pendingDialog, 'cancel by keyboard')
+    expect(await app.eval('window.pendingActions.length')).toBe(0)
+    await ask()
+    await app.press('Tab')
+    await app.waitFor('document.activeElement?.innerText.trim() === "Delete"', 'focused Delete')
+    await app.eval('(() => {const action=document.activeElement;action.click();action.click()})()')
+    await app.waitFor('window.pendingActions.length > 0', 'delete request')
+    await app.press('Escape')
+    expect(await app.eval(pendingDialog)).toBe(true)
+    expect(await app.eval('window.pendingActions.length')).toBe(1)
+    await app.eval('window.pendingActions[0]()')
+    await app.waitFor('!!document.querySelector(".app-dialog-error")', 'the refusal')
+    await app.press('Escape')
+    await app.waitFor('!' + pendingDialog, 'dismiss after refusal')
+    await ask()
+    expect(await app.eval('!!document.querySelector(".app-dialog-error")')).toBe(false)
+    await app.press('Escape')
+    expect(await app.eval('window.pendingActions.length')).toBe(1)
+  })
+}, 120_000)
+
+test('portal: rename holds the draft through IME and Escape during submission', async () => {
+  const w = await World.create([{ text: 'A review draft.' }])
+  world = w
+  w.seed('Review draft')
+  const app = await w.launch()
+  await guard(w, app, 'rename-ime', async () => {
+    await openMenu(app, dialogTrigger, 'the stored review draft')
+    await pick(app, 'menuitem', 'Rename…')
+    await app.waitFor(
+      'document.activeElement?.classList.contains("app-dialog-input") && document.activeElement.selectionEnd > 0',
+      'the selected title',
+    )
+    await app.eval(holdAction('sessions.update'))
+    await app.type('新しい名前')
+    await app.eval(
+      `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true,cancelable:true}))`,
+    )
+    expect(await app.eval('window.pendingActions.length')).toBe(0)
+    await app.press('Enter')
+    await app.waitFor('window.pendingActions.length > 0', 'rename request')
+    await app.press('Escape')
+    expect(await app.eval(pendingDialog)).toBe(true)
+    await app.eval('window.pendingActions[0]()')
+    await app.waitFor('!!document.querySelector(".app-dialog-error")', 'the rename refusal')
+    expect(await app.eval('document.querySelector(".app-dialog-input").value')).toBe('新しい名前')
+    expect(await app.eval('window.pendingActions.length')).toBe(1)
+    await app.press('Escape')
+    await app.waitFor('!' + pendingDialog, 'dismiss rename')
+  })
+}, 120_000)

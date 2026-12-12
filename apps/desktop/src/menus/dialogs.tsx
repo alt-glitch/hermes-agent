@@ -5,9 +5,11 @@
  */
 
 import { Dialog } from 'radix-ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
+import { composing } from '../core/ime'
+import { CONFIRM_IDLE, confirmBusy, confirmStep, type ConfirmEvent } from '../ui/confirm'
 import './dialogs.css'
 
 export const DialogFrame = ({
@@ -42,6 +44,51 @@ export const DialogFrame = ({
   </Dialog.Root>
 )
 
+/** Both dialogs use one attempt per press. A ref guards two activations
+ * before the next render. Closing externally retires even a pending reply. */
+const useDialogAction = (open: boolean, onOpenChange: (open: boolean) => void, failedLabel: string) => {
+  const [state, setState] = useState(CONFIRM_IDLE)
+  const current = useRef(CONFIRM_IDLE)
+  const serial = useRef(0)
+  const step = (event: ConfirmEvent) => {
+    const next = confirmStep(current.current, event)
+    if (current.current !== next.state) {
+      current.current = next.state
+      setState(next.state)
+    }
+    return next.run
+  }
+  useLayoutEffect(() => {
+    current.current = CONFIRM_IDLE
+    setState(CONFIRM_IDLE)
+    return () => {
+      current.current = CONFIRM_IDLE
+    }
+  }, [open])
+  const change = (next: boolean) => {
+    if (!confirmBusy(current.current)) onOpenChange(next)
+  }
+  const submit = async (write: () => Promise<void>) => {
+    const attempt = ++serial.current
+    if (!open || !step({ kind: 'confirm', attempt })) return
+    try {
+      await write()
+    } catch {
+      step({ kind: 'failed', attempt, message: failedLabel })
+      return
+    }
+    if (current.current.kind !== 'saving' || current.current.attempt !== attempt) return
+    step({ kind: 'succeeded', attempt })
+    onOpenChange(false)
+  }
+  return {
+    busy: confirmBusy(state),
+    failed: state.kind === 'idle' && state.error !== null,
+    change,
+    submit,
+  }
+}
+
 export const RenameDialog = ({
   open,
   onOpenChange,
@@ -55,41 +102,35 @@ export const RenameDialog = ({
 }) => {
   const { t } = useServices()
   const [value, setValue] = useState(current)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const { busy, failed, change, submit } = useDialogAction(
+    open,
+    onOpenChange,
+    t.t('sidebar.row.renameFailed'),
+  )
   const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
+  const reset = useEffectEvent(() => setValue(current))
+  useLayoutEffect(() => {
     if (!open) return
-    setValue(current)
-    setFailed(false)
+    reset()
     const timer = window.setTimeout(() => input.current?.select(), 0)
     return () => window.clearTimeout(timer)
-  }, [current, open])
-  const submit = async (): Promise<void> => {
-    if (busy) return
-    if (value.trim() === current.trim()) return onOpenChange(false)
-    setBusy(true)
-    try {
-      await onRename(value)
-      onOpenChange(false)
-    } catch {
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
+  }, [open])
+  const save = () => {
+    if (value.trim() === current.trim()) return change(false)
+    void submit(() => onRename(value))
   }
   const title = t.t('sidebar.row.renameTitle')
   return (
-    <DialogFrame onOpenChange={onOpenChange} open={open} title={title}>
+    <DialogFrame onOpenChange={change} open={open} title={title}>
       <input
         aria-label={t.shell === 'portal' ? title : undefined}
         className="app-dialog-input"
         disabled={busy}
         onChange={event => setValue(event.currentTarget.value)}
         onKeyDown={event => {
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+          if (event.key !== 'Enter' || event.repeat || composing(event.nativeEvent)) return
           event.preventDefault()
-          void submit()
+          save()
         }}
         placeholder={t.t('sidebar.row.untitledPlaceholder')}
         ref={input}
@@ -101,19 +142,14 @@ export const RenameDialog = ({
         </p>
       )}
       <div className="app-dialog-footer">
-        <button
-          className="app-dialog-button"
-          disabled={busy}
-          onClick={() => onOpenChange(false)}
-          type="button"
-        >
+        <button className="app-dialog-button" disabled={busy} onClick={() => change(false)} type="button">
           {t.t('common.cancel')}
         </button>
         <button
           className="app-dialog-button"
           data-variant="primary"
           disabled={busy}
-          onClick={() => void submit()}
+          onClick={save}
           type="button"
         >
           {t.t('common.save')}
@@ -143,44 +179,23 @@ export const ConfirmDialog = ({
   readonly onConfirm: () => Promise<void>
 }) => {
   const { t } = useServices()
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (open) setFailed(false)
-  }, [open])
-  const confirm = async (): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    try {
-      await onConfirm()
-      onOpenChange(false)
-    } catch {
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { busy, failed, change, submit } = useDialogAction(open, onOpenChange, failedLabel)
   return (
-    <DialogFrame description={description} onOpenChange={onOpenChange} open={open} title={title}>
+    <DialogFrame description={description} onOpenChange={change} open={open} title={title}>
       {failed && (
         <p className="app-dialog-error" role="alert">
           {failedLabel}
         </p>
       )}
       <div className="app-dialog-footer">
-        <button
-          className="app-dialog-button"
-          disabled={busy}
-          onClick={() => onOpenChange(false)}
-          type="button"
-        >
+        <button className="app-dialog-button" disabled={busy} onClick={() => change(false)} type="button">
           {t.t('common.cancel')}
         </button>
         <button
           className="app-dialog-button"
           data-variant="danger"
           disabled={busy}
-          onClick={() => void confirm()}
+          onClick={() => void submit(onConfirm)}
           type="button"
         >
           {busy ? busyLabel : confirmLabel}
