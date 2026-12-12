@@ -5,7 +5,8 @@
  */
 
 import { createInterface } from 'node:readline'
-import { newRequestId, newSessionId, parseId, type Event, type SessionId } from '@hermes/wire'
+import { newRequestId, newSessionId, type Event, type SessionId } from '@hermes/wire'
+import { resolveResume } from '../wire/session-stream'
 import type { Launch } from '../launch'
 import { sanitize } from '../text/sanitize'
 import { toolPreview } from '../transcript/layout'
@@ -91,14 +92,7 @@ export class LinePrinter {
 async function open(launch: Launch, backend: Backend): Promise<SessionId> {
   const target = launch.resume
   if (target === null) return newSessionId()
-  if (target === 'latest') {
-    const page = await backend.client.call('sessions.list', { limit: 1 })
-    const newest = page.sessions[0]
-    if (newest === undefined) throw new Error('No previous session found to resume.')
-    return newest.id
-  }
-  const session = parseId('SessionId', target)
-  if (session === null) throw new Error(`no session ${target}`)
+  const session = await resolveResume(backend.client, target)
   return (await backend.client.call('sessions.get', { session })).id
 }
 

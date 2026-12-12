@@ -33,7 +33,13 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   const launch = parseLaunch({ HERMES_HOME: home, HERMES_TUI_RESUME: resume }, [], '/work', '1')
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
-  const history = { rows: [] as Json[], opened: [] as Json[] }
+  const history = {
+    rows: [] as Json[],
+    opened: [] as Json[],
+    saved: {} as Record<string, Json>,
+    reads: [] as (() => void)[],
+    hold: false,
+  }
   const held: Array<(result: Json) => void> = []
   let session: Json = null
   let frame = ''
@@ -72,7 +78,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     if (method === 'sessions.get') {
       const id = field(params, 'session') ?? null
       history.opened.push(id)
-      return reply({
+      history.saved = {
         id,
         title: null,
         source: 'tui',
@@ -103,10 +109,25 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
         ended: false,
         system_prompt_chars: 0,
         reasoning: null,
-      })
+      }
+      const saved = history.saved
+      if (!history.hold) return reply(saved)
+      history.reads.push(() => reply(saved))
+      return
     }
     if (method === 'commands.list') return reply({ commands: [] })
-    if (['turn.send', 'turn.unqueue', 'attachments.add_path', 'sessions.rewind'].includes(String(method))) {
+    if (
+      [
+        'turn.send',
+        'turn.unqueue',
+        'attachments.add_path',
+        'sessions.rewind',
+        'commands.run',
+        'models.list',
+        'sessions.list',
+        'sessions.update',
+      ].includes(String(method))
+    ) {
       if (params === undefined) throw new Error('no params')
       calls.push(params)
       held.push(reply)
@@ -506,4 +527,124 @@ test('reconnecting a fresh draft cannot re-open a launch-time resume target', as
   expect(t.frame()).toContain('private follow-up')
   t.key('return')
   expect(field(t.calls.at(-1), 'session')).toBe(fresh)
+})
+
+const offered = { provider: 'custom:lab', model: 'solver' }
+const models = {
+  current: null,
+  providers: [
+    {
+      id: offered.provider,
+      name: 'Lab',
+      configured: true,
+      auth_type: '',
+      key_env: '',
+      aliases: [],
+      credential: null,
+      models: [{ id: offered.model, name: 'Lab Solver', context_length: null, reasoning_levels: [] }],
+    },
+  ],
+}
+
+test('a late branch cannot open or print in a newer chat', async () => {
+  const t = await start()
+  t.send('/branch')
+  t.send('/new')
+  await tick()
+  const fresh = t.subscriptions.current()
+  t.app.paste('private follow-up')
+  await t.reply({ output: 'old branch', session: 'previous' })
+  expect(t.history.opened).toEqual([])
+  expect(t.frame()).not.toContain('old branch')
+  t.key('return')
+  expect(field(t.calls.at(-1), 'session')).toBe(fresh)
+})
+
+test('a command returns an exact session ID, even if that ID spells latest', async () => {
+  const t = await start()
+  t.send('/branch')
+  await t.reply({ output: '', session: 'latest' })
+  expect(t.history.opened).toEqual(['latest'])
+  expect(t.subscriptions.current()).toBe('latest')
+})
+
+for (const command of ['/model', '/sessions']) {
+  test(`a late ${command} menu cannot capture Enter in another chat`, async () => {
+    const t = await start()
+    t.send(command)
+    t.send('/new')
+    await tick()
+    t.app.paste('independent draft')
+    await t.reply(command === '/model' ? models : { sessions: [], next: null })
+    t.key('return')
+    expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
+  })
+}
+
+test('a draft model selection affects its own first send without writing the profile', async () => {
+  const t = await start()
+  t.send('/model')
+  await t.reply(models)
+  expect(t.frame()).toContain('Lab Solver')
+  t.key('return')
+  expect(t.calls).toHaveLength(1)
+  t.send('draft model')
+  expect(field(field(t.calls.at(-1), 'create'), 'model')).toEqual(offered)
+  t.send('/new')
+  await tick()
+  t.send('fresh')
+  expect(field(field(t.calls.at(-1), 'create'), 'model')).toBeUndefined()
+})
+
+test('a stored chat cannot dispatch to the previous provider while a model change is pending', async () => {
+  const t = await start(undefined, 'previous')
+  t.send('/model')
+  await t.reply(models)
+  t.key('return')
+  expect(t.calls.at(-1)).toEqual({ session: 'previous', model: offered })
+  t.send('send to solver')
+  expect(t.calls).toHaveLength(2)
+  expect(t.frame()).toContain('send to solver')
+  await t.reply({ ...t.history.saved, ...offered })
+  expect(t.frame()).toContain('solver')
+  t.key('return')
+  expect(field(t.calls.at(-1), 'session')).toBe('previous')
+  expect(field(t.calls.at(-1), 'text')).toBe('send to solver')
+})
+
+test('a stored chat model cannot follow a late response to the next draft', async () => {
+  const t = await start(undefined, 'previous')
+  t.send('/model')
+  await t.reply(models)
+  t.key('return')
+  t.send('/new')
+  await tick()
+  await t.reply({ ...t.history.saved, ...offered })
+  expect(t.frame()).not.toContain('solver')
+  t.send('send to default')
+  expect(field(field(t.calls.at(-1), 'create'), 'model')).toBeUndefined()
+})
+
+test('the newest navigation wins when two stored page reads overlap', async () => {
+  const t = await start()
+  t.history.hold = true
+  t.send('/branch')
+  await t.reply({ output: '', session: 'earlier' })
+  t.send('/branch')
+  await t.reply({ output: '', session: 'later' })
+  expect(t.history.opened).toEqual(['earlier', 'later'])
+  t.history.reads[0]?.()
+  await tick()
+  expect(t.subscriptions.current()).toBe(t.session)
+  t.history.reads[1]?.()
+  await tick()
+  expect(t.subscriptions.current()).toBe('later')
+})
+
+test('an explicit resume ID opens the named session without showing the picker', async () => {
+  const t = await start()
+  t.send('/resume previous')
+  await tick()
+  expect(t.history.opened).toEqual(['previous'])
+  expect(t.subscriptions.current()).toBe('previous')
 })

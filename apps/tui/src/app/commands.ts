@@ -5,6 +5,7 @@
  */
 
 import { newRequestId, RpcError, type ProviderEntry, type SessionId } from '@hermes/wire'
+import { resolveResume } from '../wire/session-stream'
 import { busy } from '../model/turn'
 import { helpSections } from '../view/help'
 import type { SwitcherRow } from '../view/overlays'
@@ -38,7 +39,9 @@ const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
  * steps back, q closes.
  */
 async function modelPicker(app: App, scope: 'session' | 'global' = 'session', at?: string): Promise<void> {
+  const currentChat = app.owner()
   const catalog = await app.backend.client.call('models.list')
+  if (!currentChat()) return
   const current = catalog.current
   const providers = catalog.providers
   const rows = providers.map(
@@ -108,7 +111,9 @@ function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'se
 }
 
 async function sessionPicker(app: App, selected = 1): Promise<void> {
+  const currentChat = app.owner()
   const page = await app.backend.client.call('sessions.list', { limit: 50 })
+  if (!currentChat()) return
   const now = Date.now() / 1000
   const age = (at: number): string => {
     if (at <= 0) return ''
@@ -150,7 +155,20 @@ async function sessionPicker(app: App, selected = 1): Promise<void> {
     title: 'Sessions',
     subtitle: [],
     rows: rows.map(r => r.title),
-    values: ['/new', '', ...stored.map(s => `/resume ${s.id}`)],
+    values: [],
+    actions: [
+      () => {
+        app.picker = null
+        return runSlash(app, '/new', { echo: false })
+      },
+      () => {
+        app.picker = null
+      },
+      ...stored.map(s => () => {
+        app.picker = null
+        return app.switchTo(s.id)
+      }),
+    ],
     hint: '',
     selected: Math.min(selected, rows.length - 1),
     switcher: { counts: `1 live · ${stored.length} resumable`, rows, armed: null },
@@ -276,7 +294,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       await sessionPicker(app)
       return
     }
-    await app.switchTo(target)
+    await app.switchTo(resolveResume(app.backend.client, target))
   },
   skills: async (app, args) => {
     const rest = args.trim()
@@ -294,16 +312,19 @@ const LOCAL: Readonly<Record<string, Handler>> = {
 }
 
 async function serverCommand(app: App, line: string): Promise<void> {
+  const currentChat = app.owner()
   try {
     const result = await app.backend.client.call('commands.run', {
       request: newRequestId(),
       line,
       session: app.session,
     })
+    if (!currentChat()) return
     if (/^\/autoprune(?:\s|$)/i.test(line)) app.checkDisk()
     if (result.output.trim() !== '') say(app, result.output.trimEnd())
     if (result.session !== null && result.session !== app.session) await app.switchTo(result.session)
   } catch (error) {
+    if (!currentChat()) return
     say(app, `error: ${error instanceof RpcError ? error.message : String(error)}`)
   }
 }

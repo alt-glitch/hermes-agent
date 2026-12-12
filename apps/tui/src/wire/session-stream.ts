@@ -1,4 +1,27 @@
-import type { Event, SessionId, WireClient } from '@hermes/wire'
+import { parseId, type Event, type SessionId, type WireClient } from '@hermes/wire'
+
+/** Only user input accepts an alias. Stored IDs (including the literal ID "latest") are exact. */
+export async function resolveResume(client: WireClient, target: string): Promise<SessionId> {
+  if (target === 'latest') {
+    const newest = (await client.call('sessions.list', { limit: 1 })).sessions[0]
+    if (!newest) throw new Error('No previous session found to resume.')
+    return newest.id
+  }
+  const id = parseId('SessionId', target)
+  if (id === null) throw new Error(`no session ${target}`)
+  return id
+}
+
+export async function readSession(
+  client: WireClient,
+  target: SessionId | Promise<SessionId>,
+  limit?: number,
+) {
+  // A compression segment resolves to its conversation root. Read and follow that same root.
+  const info = await client.call('sessions.get', { session: await target })
+  const page = await client.call('sessions.messages', { session: info.id, ...(limit ? { limit } : {}) })
+  return { info, page }
+}
 
 interface Reader {
   readonly session: SessionId

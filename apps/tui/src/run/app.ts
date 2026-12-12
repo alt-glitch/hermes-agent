@@ -18,7 +18,7 @@ import {
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
 import { Journal } from '../app/journal'
-import { SessionStream } from '../wire/session-stream'
+import { readSession, resolveResume, SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
@@ -72,6 +72,7 @@ export class TerminalApp {
   private completion = 0
   private connection: Connection = { s: 'starting' }
   private readonly stream = new SessionStream(() => this.render())
+  private navigation = 0
   private stored = false
   private model = ''
   private fetching = false
@@ -168,7 +169,8 @@ export class TerminalApp {
 
   private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
-    if (first && this.launch.resume !== null) await this.open(this.launch.resume)
+    if (first && this.launch.resume !== null)
+      await this.updateWork(this.open(resolveResume(client, this.launch.resume)))
     else if (this.stored && this.inputs.needsHistory) await this.open(this.session.id)
     const session = this.session
     if (this.stopped || !(await this.stream.select(client, session.id, e => this.onEvent(e)))) return
@@ -186,30 +188,32 @@ export class TerminalApp {
   }
 
   private create(): NewSession {
-    return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation }
+    return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.selection }
   }
 
-  /** Open a stored session: its newest page, then follow its stream. */
-  private async open(target: string): Promise<void> {
-    const client = this.backend.client
-    const source = this.session
-    let id: SessionId | null
-    if (target === 'latest') id = (await client.call('sessions.list', { limit: 1 })).sessions[0]?.id ?? null
-    else id = parseId('SessionId', target)
-    if (id === null) return
-    const [info, page] = await Promise.all([
-      client.call('sessions.get', { session: id }),
-      client.call('sessions.messages', { session: id, limit: PAGE }),
-    ])
-    if (this.stopped || this.session !== source) return
+  private activate(id: SessionId, stored: boolean): void {
+    this.navigation++
     this.stream.clear()
     this.secret.focus(null)
     this.history.reset()
+    this.overlay = null
+    this.noticesFrom = 0
     this.session = new SessionState(id)
+    this.viewport = this.makeViewport()
+    this.stored = stored
+    this.model = this.launch.creation.model?.model ?? ''
+  }
+
+  /** Open a stored session: its newest page, then follow its stream. */
+  private async open(target: SessionId | Promise<SessionId>): Promise<void> {
+    const client = this.backend.client
+    const request = ++this.navigation
+    const { info, page } = await readSession(client, target, PAGE)
+    if (this.stopped || request !== this.navigation) return
+    const id = info.id
+    this.activate(id, true)
     this.session.info = info
     this.session.page(page.messages, page.more, false)
-    this.viewport = this.makeViewport()
-    this.stored = true
     if (!(await this.stream.select(client, id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
     void this.updateWork(this.session.work.reset(client))
@@ -612,7 +616,11 @@ export class TerminalApp {
         return this.openWork('processes')
       case 'agents':
         return this.openWork('agents')
-      case 'resume':
+      case 'resume': {
+        const target = line.slice(7).trim()
+        if (!target) return this.openSessions()
+        return this.updateWork(this.open(resolveResume(this.backend.client, target)))
+      }
       case 'sessions':
         return this.openSessions()
       case 'model':
@@ -620,12 +628,7 @@ export class TerminalApp {
         break
       case 'new':
       case 'clear':
-        this.stream.clear()
-        this.secret.focus(null)
-        this.history.reset()
-        this.session = new SessionState(newLocalSessionId())
-        this.viewport = this.makeViewport()
-        this.stored = false
+        this.activate(newLocalSessionId(), false)
         await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
         return this.render()
       case 'copy': {
@@ -656,12 +659,14 @@ export class TerminalApp {
       default:
         break
     }
+    const owner = this.navigation
     const result = await this.backend.client
       .call('commands.run', { request: newRequestId(), line, session: this.session.id })
       .catch((error: unknown) => ({
         output: error instanceof Error ? error.message : String(error),
         session: null,
       }))
+    if (this.stopped || owner !== this.navigation) return
     if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
     if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
@@ -687,6 +692,7 @@ export class TerminalApp {
   }
 
   private async openSessions(): Promise<void> {
+    const owner = this.session
     const sw = await Switcher.open({
       client: this.backend.client,
       current: () => ({ id: this.session.id, running: this.session.turn.kind === 'running' }),
@@ -699,26 +705,17 @@ export class TerminalApp {
         await this.open(id)
       },
     })
-    if (sw === null) return
+    if (!sw || this.stopped || owner !== this.session || this.overlay) return
     this.overlay = { kind: 'sessions', switcher: sw }
     this.render()
   }
 
   private async openModels(): Promise<void> {
+    const owner = this.session
     const cat = await this.backend.client.call('models.list').catch(() => null)
-    if (cat === null) return
-    const session = this.session.id
+    if (!cat || this.stopped || owner !== this.session || this.overlay) return
     const menu = Menu.models(cat, model => {
-      void this.backend.client
-        .call('sessions.update', { session, model })
-        .then(() => {
-          if (this.session.id === session) this.model = model.model
-          return this.render()
-        })
-        .catch((error: unknown) => {
-          this.note('error', String(error))
-          this.render()
-        })
+      void this.updateWork(this.inputs.selectModel(owner, model, this.stored))
     })
     this.overlay = { kind: 'menu', menu }
     this.render()
@@ -775,7 +772,7 @@ export class TerminalApp {
       picker,
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
-      model: this.model === '' ? '…' : this.model,
+      model: this.session.info?.model || this.inputs.selection.model?.model || this.model || '…',
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: [

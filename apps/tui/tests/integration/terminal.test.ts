@@ -569,3 +569,29 @@ test('an OpenTUI restart offers an unconfirmed input only to its own chat and wa
   expect(existsSync(mine)).toBe(false)
   expect(existsSync(other)).toBe(true)
 }, 60000)
+
+test('typed resume of a compression segment opens its whole conversation', async () => {
+  const { world, pty } = await start('resume-compressed', [{ text: 'Ready to switch.' }])
+  await waitFor(pty, '● ')
+  await type(pty, 'start here\r')
+  await waitFor(pty, 'Ready to switch.')
+  const db = new Database(join(world.home, 'state.db'))
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 5000;
+      BEGIN IMMEDIATE;
+      INSERT INTO sessions(id,source,started_at,message_count,end_reason,parent_session_id)
+      VALUES ('base-chat','cli',1,1,'compression',NULL), ('next-chat','cli',2,1,NULL,'base-chat');
+      INSERT INTO messages(session_id,role,content,timestamp)
+      VALUES ('base-chat','user','alpaca before compression',1), ('next-chat','assistant','otter after compression',2);
+      COMMIT;
+    `)
+  } finally {
+    db.close()
+  }
+  await type(pty, '/resume next-chat\r')
+  const frame = await waitFor(pty, 'otter after compression')
+  expect(frame).toContain('alpaca before compression')
+  expect(frame).toContain('otter after compression')
+  expect(frame).not.toContain('Ready to switch.')
+}, 60_000)

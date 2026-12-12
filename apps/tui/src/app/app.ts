@@ -11,7 +11,6 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newSessionId,
-  parseId,
   type Command,
   type Event,
   type NewSession,
@@ -23,7 +22,7 @@ import {
 } from '@hermes/wire'
 import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
-import { SessionStream } from '../wire/session-stream'
+import { readSession, resolveResume, SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { Prompts } from '../model/prompts'
@@ -185,6 +184,13 @@ export class App {
     this.render()
   })
   private exiting = false
+  private navigation = 0
+
+  /** A new request supersedes outstanding reads, even for the same stored ID. */
+  owner(): () => boolean {
+    const navigation = this.navigation
+    return () => this.navigation === navigation && !this.exiting
+  }
 
   constructor(
     readonly launch: Launch,
@@ -268,8 +274,9 @@ export class App {
     const client = this.backend.client
     const resume = this.launch.resume
     if (this.session === null) {
-      if (resume !== null) await this.openStored(resume)
-      else this.useSession(newSessionId())
+      if (resume !== null) {
+        if (!(await this.openStored(resolveResume(client, resume)))) return
+      } else this.useSession(newSessionId())
     }
     const session = this.session
     if (session === null || !(await this.stream.select(client, session, event => this.onEvent(event)))) return
@@ -291,6 +298,7 @@ export class App {
   }
 
   private useSession(id: SessionId): void {
+    this.navigation++
     this.session = id
     this.sessionLabel = createHash('sha256').update(id).digest('hex').slice(0, 8)
     if (this.launch.activeSessionFile !== null) {
@@ -302,30 +310,12 @@ export class App {
     }
   }
 
-  /** `target`: `latest`, or an id as typed (`--resume <id>`, `/resume <id>`). */
-  private async openStored(target: string): Promise<void> {
-    const client = this.backend.client
+  private async openStored(target: SessionId | Promise<SessionId>): Promise<boolean> {
+    this.navigation++
+    const current = this.owner()
     try {
-      let id: SessionId
-      if (target === 'latest') {
-        const page = await client.call('sessions.list', { limit: 1 })
-        const newest = page.sessions[0]
-        if (newest === undefined) {
-          this.transcript.note('error', 'error: No previous session found to resume.')
-          this.useSession(newSessionId())
-          return
-        }
-        id = newest.id
-      } else {
-        const typed = parseId('SessionId', target)
-        // What the server answers for an id it does not have.
-        if (typed === null) throw new Error(`no session ${target}`)
-        id = typed
-      }
-      const [info, page] = await Promise.all([
-        client.call('sessions.get', { session: id }),
-        client.call('sessions.messages', { session: id }),
-      ])
+      const { info, page } = await readSession(this.backend.client, target)
+      if (!current()) return false
       this.useSession(info.id)
       this.stored.add(info.id)
       this.facts.title = info.title
@@ -333,9 +323,11 @@ export class App {
       this.facts.systemPromptChars = info.system_prompt_chars ?? 0
       this.transcript.history(page.messages)
     } catch (error) {
+      if (!current()) return false
       this.transcript.note('error', `error: ${errorMessage(error)}`)
       this.useSession(newSessionId())
     }
+    return true
   }
 
   /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
@@ -701,7 +693,7 @@ export class App {
     void this.boot()
   }
 
-  async switchTo(id: string): Promise<void> {
+  async switchTo(id: SessionId | Promise<SessionId>): Promise<void> {
     this.inputs.reset()
     this.speed.clear()
     this.transcript.clear()
@@ -709,7 +701,6 @@ export class App {
     this.secret.focus(null)
     this.stream.clear()
     this.session = null
-    await this.openStored(id)
-    await this.boot()
+    if (await this.openStored(id)) await this.boot()
   }
 }

@@ -4,6 +4,7 @@ import {
   parseId,
   RpcError,
   type Attachment,
+  type ModelChoice,
   type NewSession,
   type QueuedInput,
   type RequestId,
@@ -21,10 +22,12 @@ type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: nu
 
 export class ChatInputs {
   readonly draft = new Draft()
+  selection: Pick<NewSession, 'model'> = {}
   attached: readonly DraftFile[] = []
   private readonly pending = new Map<RequestId, PendingInput>()
   private readonly busy = new Set<RequestId>()
   private adding = 0
+  private switching = false
   error: string | null = null
   needsHistory = false
 
@@ -36,6 +39,28 @@ export class ChatInputs {
     private readonly journal: Journal,
     private readonly client: WireClient,
   ) {}
+
+  /** Before first admission only this chat's creation options own its model. */
+  async selectModel(owner: SessionState, model: ModelChoice, stored: boolean): Promise<void> {
+    if (this.switching) throw new Error('A model change is already in progress.')
+    if (this.busy.size || this.pending.size)
+      throw new Error('Finish submitting the pending input before changing models.')
+    if (!stored) {
+      this.selection = { model }
+      return
+    }
+    this.switching = true
+    const before = owner.info
+    try {
+      const result = await this.client.call('sessions.update', { session: owner.id, model })
+      if (result.id !== owner.id) throw new Error('Model update belongs to another session')
+      // A session.updated event may already have delivered a newer row.
+      if (owner.info === before) owner.info = result
+      this.selection = {}
+    } finally {
+      this.switching = false
+    }
+  }
 
   get reminder(): string | null {
     const input = this.pending.values().next().value
@@ -164,6 +189,10 @@ export class ChatInputs {
   }
 
   async send(create: NewSession, retry = false): Promise<void> {
+    if (this.switching) {
+      this.error = 'Changing models. Send again once the model is ready.'
+      return
+    }
     if (!retry && this.adding) {
       this.error = 'Waiting for attachments. Send again once they are ready.'
       return
