@@ -48,7 +48,7 @@ def _surface(ctx: ToolContext, tools: frozenset[str]) -> Any:
     specs = {name: table[name] for name in sorted(tools) if name in table}
     definitions = tuple({"type": "function", "function": {**spec.schema, "name": name}} for name, spec in specs.items())
     return ToolSurface(tools=definitions, reachable=definitions, specs=MappingProxyType(specs),
-                       registered=frozenset(table) | registry.OTHER_BUILTIN_NAMES)
+                       registered=frozenset(table))
 
 
 def _error_of(result: str) -> str:

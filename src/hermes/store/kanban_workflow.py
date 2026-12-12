@@ -16,7 +16,6 @@ from typing import Literal, NewType, assert_never
 
 from hermes.core.ids import TaskId
 from hermes.store.kanban import Task, TaskStatus
-from hermes.store.projects import Project
 
 RunId = NewType("RunId", int)  # `task_runs.id`
 ClaimLock = NewType("ClaimLock", str)  # `<host>:<pid>` of the claimer
@@ -53,6 +52,7 @@ class Move(enum.Enum):
     BLOCK = "block"
     BLOCK_BY_HAND = "block_by_hand"  # a person: to `blocked`, `todo` (dependency) or `triage` (a loop)
     REQUEST_REVIEW = "request_review"
+    REQUEST_CHANGES = "request_changes"
     FAIL = "fail"  # crash, timeout, spawn failure: the run ends without a verdict
     TRIP = "trip"  # the failure breaker: too many failures in a row
     EXPIRE = "expire"  # the sweep ends a claim past its expiry
@@ -84,7 +84,7 @@ def rule(move: Move) -> Rule:
         case Move.PROMOTE:
             return Rule(Actor.KERNEL, frozenset({S.TODO}), Landing.RESUME)
         case Move.DEMOTE:
-            return Rule(Actor.KERNEL, frozenset({S.READY}), Landing.FIXED, S.TODO)
+            return Rule(Actor.KERNEL, frozenset({S.READY, S.REVIEW}), Landing.FIXED, S.TODO)
         case Move.CLAIM:
             return Rule(Actor.DISPATCHER, frozenset({S.READY}), Landing.FIXED, S.RUNNING)
         case Move.CLAIM_REVIEW:
@@ -98,7 +98,9 @@ def rule(move: Move) -> Rule:
         case Move.BLOCK_BY_HAND:
             return Rule(Actor.OPERATOR, frozenset({S.RUNNING, S.READY}), Landing.FIXED, S.BLOCKED)
         case Move.REQUEST_REVIEW:
-            return Rule(Actor.HOLDER, frozenset({S.RUNNING}), Landing.FIXED, S.REVIEW)
+            return Rule(Actor.HOLDER, frozenset({S.RUNNING, S.READY}), Landing.FIXED, S.REVIEW)
+        case Move.REQUEST_CHANGES:
+            return Rule(Actor.HOLDER, frozenset({S.RUNNING}), Landing.PARENTS)
         case Move.FAIL | Move.EXPIRE | Move.RECLAIM:
             actor = Actor.OPERATOR if move is Move.RECLAIM else Actor.DISPATCHER
             return Rule(actor, frozenset({S.RUNNING}), Landing.RETRY)
@@ -109,7 +111,7 @@ def rule(move: Move) -> Rule:
         case Move.RECOVER:
             return Rule(Actor.KERNEL, frozenset({S.BLOCKED}), Landing.RESUME)
         case Move.SCHEDULE:
-            return Rule(Actor.OPERATOR, frozenset({S.TRIAGE, S.TODO, S.READY}), Landing.FIXED, S.SCHEDULED)
+            return Rule(Actor.OPERATOR, frozenset({S.TODO, S.READY, S.RUNNING, S.BLOCKED}), Landing.FIXED, S.SCHEDULED)
         case Move.WAKE:
             return Rule(Actor.KERNEL, frozenset({S.SCHEDULED}), Landing.PARENTS)
         case Move.ARCHIVE:
@@ -224,6 +226,15 @@ class TaskFields:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskProject:
+    """The three project facts a board needs across profiles."""
+
+    id: str
+    slug: str
+    primary_path: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Goal:
     """Goal mode: the worker keeps going until its goal is judged met, within `max_turns`."""
 
@@ -232,7 +243,7 @@ class Goal:
 
 def workspace_columns(
     workspace: Workspace,
-    project: Project | None,
+    project: TaskProject | None,
     task: TaskId,
     title: str,
 ) -> tuple[str, str | None, str | None]:

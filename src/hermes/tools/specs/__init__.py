@@ -17,7 +17,9 @@ and the data-file readers. Nothing here imports a handler module.
     media           image_generate, text_to_speech, video_generate, xai_video_edit, xai_video_extend
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
+    kanban          worker and orchestrator tools
     desktop         the desktop app's tools (desktop_ui, project, catalog, onboarding toolsets)
+    discord         discord, discord_admin (`discord_access`: the bot's intents and the action allowlist)
 """
 from hermes.tools.specs.families import FAMILIES, RenderContext, family_schemas, fragments
 
@@ -31,7 +33,10 @@ __all__ += [
     "computer_use",
     "connections",
     "desktop",
+    "discord",
+    "discord_access",
     "file",
+    "kanban",
     "media",
     "skills",
     "terminal",

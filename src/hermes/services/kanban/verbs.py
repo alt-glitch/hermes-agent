@@ -8,7 +8,6 @@ exit 1; a flag `main` refuses before touching the board exits 2.
 
 import json
 import os
-import re
 import sys
 import time
 from collections.abc import Callable, Iterable
@@ -19,7 +18,7 @@ from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import Board as BoardEntry
 from hermes.kanban.boards import BoardError
-from hermes.kanban.tasks import model_pin, resolve_workspace, skill_names
+from hermes.kanban.tasks import completion_contract, model_pin, resolve_workspace, skill_names
 from hermes.kanban.workers import still_running, terminate
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
@@ -197,19 +196,6 @@ def gateway_running(home: Path) -> bool:
     return True
 
 
-def _contract(value: str | None) -> str:
-    """`--completion-contract`: `local-only` (the default), `OWNER/REPO`, or an exact GitHub PR URL."""
-    if value is None or value == "local-only":
-        return "local-only"
-    if not (_REPO.fullmatch(value) or _PR.fullmatch(value)):
-        raise KanbanRefused("completion_contract must be local-only, OWNER/REPO, or an exact GitHub PR URL")
-    return value
-
-
-_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-_PR = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)")
-
-
 def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
     body, body_file = flags.text("body"), flags.text("body_file")
     if body is not None and body_file is not None:
@@ -255,7 +241,7 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         project=project,
         pin=model_pin(flags.text("model_override"), flags.text("provider_override")),
         goal=Goal(goal_turns) if flags.flag("goal_mode") else None,
-        completion_contract=_contract(flags.text("completion_contract")),
+        completion_contract=completion_contract(flags.text("completion_contract")),
     )
     task = board.store.task(created)
     if task is None:

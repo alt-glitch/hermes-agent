@@ -164,6 +164,17 @@ class TaskRun:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskAttachment:
+    id: int
+    filename: str
+    stored_path: str
+    content_type: str | None
+    size: int
+    uploaded_by: str | None
+    created_at: int
+
+
+@dataclass(frozen=True, slots=True)
 class TaskComment:
     id: int
     task_id: str
@@ -232,6 +243,11 @@ class KanbanStore:
     def task(self, task_id: str) -> Task | None:
         rows = self._rows("SELECT * FROM tasks WHERE id = ?", (task_id,))
         return Task.from_row(rows[0]) if rows else None
+
+    def attachments(self, task_id: str) -> list[TaskAttachment]:
+        return [TaskAttachment(**dict(r)) for r in self._rows(
+            "SELECT id, filename, stored_path, content_type, size, uploaded_by, created_at FROM task_attachments "
+            "WHERE task_id = ? ORDER BY created_at, id", (task_id,))]
 
     def comments(self, task_id: str) -> list[TaskComment]:
         return [TaskComment(r["id"], r["task_id"], _text(r["author"]), _text(r["body"]), _epoch(r["created_at"]) or 0)

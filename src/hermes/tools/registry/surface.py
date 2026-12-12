@@ -40,7 +40,7 @@ class ToolSurface:
     - `specs`: what a call can dispatch to: the listed tools, the deferred ones and the bridge.
     - `deferred`: the names moved behind the bridge, in name order.
     - `toolsets`: the toolset of every built-in tool this build knows, available or not.
-    - `registered`: every built-in tool name, including those this build has no row for yet.
+    - `registered`: every registered tool name, including tools outside this session.
     """
 
     tools: tuple[Mapping[str, Any], ...]
@@ -157,7 +157,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     plugin = {spec.name: spec for spec in ctx.plugin_specs if spec.name not in table}
     table = MappingProxyType({**table, **plugin}) if plugin else table
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
-    offer = ctx.mcp.offer(ctx, frozenset(table) | registry.OTHER_BUILTIN_NAMES) if ctx.mcp is not None else None
+    offer = ctx.mcp.offer(ctx, frozenset(table)) if ctx.mcp is not None else None
     extra = list(offer.specs) if offer is not None else []
     specs += extra
     rctx = RenderContext(ctx, frozenset(spec.name for spec in specs))
@@ -168,7 +168,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     plain = ToolSurface(tools=reachable, reachable=reachable, specs=MappingProxyType(by_name), search=search,
                         toolsets=MappingProxyType({**{n: s.toolset for n, s in table.items()},
                                                    **{s.name: s.toolset for s in extra}}),
-                        registered=frozenset(table) | registry.OTHER_BUILTIN_NAMES | {s.name for s in extra},
+                        registered=frozenset(table) | {s.name for s in extra},
                         late=offer.late if offer is not None else None)
     if (not names and not extra) or search.enabled == "off":  # an empty selection reaches nothing: no bridge
         return plain

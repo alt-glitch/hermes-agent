@@ -16,6 +16,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
@@ -34,6 +35,7 @@ from hermes.store.kanban_workflow import (
     RunId,
     Start,
     TaskFields,
+    TaskProject,
     Workspace,
     can_move,
     landing,
@@ -41,7 +43,6 @@ from hermes.store.kanban_workflow import (
     waiting,
     workspace_columns,
 )
-from hermes.store.projects import Project
 
 S = TaskStatus
 DEFAULT_CLAIM_TTL: Final = Seconds(15 * 60)  # `main`'s DEFAULT_CLAIM_TTL_SECONDS
@@ -311,24 +312,48 @@ def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
 def _assign(tx: _Tx, task: TaskId, row: sqlite3.Row, profile: str | None) -> None:
     if row["claim_lock"] is not None and row["status"] == S.RUNNING:
         raise MoveRefused(
-            f"cannot reassign {task}: currently running (claimed). "
-            "Wait for completion or reclaim the stale lock first."
+            f"cannot reassign {task}: currently running (claimed). Wait for completion or reclaim the stale lock first."
         )
     fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
     tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
     tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
 
 
+@dataclass(frozen=True, slots=True)
+class Upload:
+    """A file staged outside the transaction. The sender removes it if the write fails."""
+
+    path: Path
+    size: int
+    content_type: str | None
+    author: str
+
+
+def _attach(tx: _Tx, task: TaskId, upload: Upload) -> int:
+    cursor = tx.conn.execute(
+        "INSERT INTO task_attachments (task_id,filename,stored_path,content_type,size,uploaded_by,created_at)"
+        " VALUES (?,?,?,?,?,?,?)",
+        (task, upload.path.name, str(upload.path), upload.content_type, upload.size, upload.author, tx.now),
+    )
+    key = int(cursor.lastrowid or 0)
+    tx.event(task, "attachment_added", {"id": key, "filename": upload.path.name, "size": upload.size})
+    return key
+
+
 class BoardWriter:
     """The writes of one board. `now` is passed in (a clock the dispatcher and tests control)."""
 
-    def __init__(self, db: Database, *, expected: Task | None = None) -> None:
+    def __init__(self, db: Database, *, expected: Task | None = None, holder: Claim | None = None) -> None:
         self.db = db
         self.expected = expected
+        self.holder = holder
 
     def _write[T](self, now: EpochSeconds, change: Callable[[_Tx], T]) -> T:
         def run(conn: sqlite3.Connection) -> T:
             tx = _Tx(conn, int(now))
+            if self.holder is not None:
+                # Every effect from a worker, including comments and follow-up cards, expires with its run.
+                _hold(tx, self.holder)
             if self.expected is not None:
                 # A worker can claim the card between a person's read and the write lock.
                 # Never close a newer run or signal a different worker after commit.
@@ -367,7 +392,7 @@ class BoardWriter:
         max_retries: int | None = None,
         skills: Sequence[str] | None = None,
         workspace: Workspace = SCRATCH,
-        project: Project | None = None,
+        project: TaskProject | None = None,
         pin: ModelPin | None = None,
         effort: str | None = None,
         goal: Goal | None = None,
@@ -413,7 +438,14 @@ class BoardWriter:
                 ).fetchone()
                 if found:
                     return TaskId(found[0])
-            return _insert(tx, task, columns, tuple(dict.fromkeys(parents)), start)
+            return _insert(tx, task, columns, tuple(dict.fromkeys(parents)), start, self.holder)
+
+        return self._write(now, change)
+
+    def attach(self, task: TaskId, upload: Upload, now: EpochSeconds) -> int:
+        def change(tx: _Tx) -> int:
+            tx.row(task)
+            return _attach(tx, task, upload)
 
         return self._write(now, change)
 
@@ -430,7 +462,7 @@ class BoardWriter:
             ]
             if missing:
                 raise UnknownTask(f"unknown task(s): {', '.join(missing)}")
-            if tx.status(child) == S.RUNNING:
+            if tx.status(child) == S.RUNNING and (self.holder is None or self.holder.task != child):
                 raise GraphRefused(f"cannot link {parent} -> {child}: child is already running")
             if _reaches(tx.conn, child, parent):
                 raise GraphRefused(f"linking {parent} -> {child} would create a cycle")
@@ -532,6 +564,7 @@ class BoardWriter:
         metadata: dict[str, object] | None = None,
         worker_alive: Callable[[int, str | None], bool] = lambda pid, fingerprint: False,
         force: bool = False,
+        uploads: Sequence[Upload] = (),
     ) -> Verdict:
         """A person completes a task (`kanban complete`, a review approval): `running`, `ready`,
         `blocked` or `review` -> `done`. Refused while a parent is open, without evidence (a result or
@@ -562,6 +595,8 @@ class BoardWriter:
                 " block_kind = NULL, block_recurrences = 0, consecutive_failures = 0, last_failure_error = NULL",
                 args=(result, tx.now),
             )
+            for upload in uploads:
+                _attach(tx, task, upload)
             handoff = summary if summary is not None else result
             run = tx.end_run(task, "completed", status="done", summary=handoff, metadata=metadata)
             if run is None and (summary or metadata or result or prior == S.REVIEW):
@@ -577,6 +612,11 @@ class BoardWriter:
         return self._write(now, change)
 
     def block_by_hand(self, task: TaskId, reason: str | None, kind: str | None, now: EpochSeconds) -> bool:
+        return self._block(task, reason, kind, now, None)
+
+    def _block(
+        self, task: TaskId, reason: str | None, kind: str | None, now: EpochSeconds, claim: Claim | None
+    ) -> bool:
         """`running`/`ready` -> `blocked` (`main`'s `block_task` without a claim). A `dependency` block
         waits in `todo` (re-kinded `needs_input` when no parent is open); the same kind blocked again
         after an unblock counts a recurrence, and at `BLOCK_RECURRENCE_LIMIT` the task goes to `triage`
@@ -588,6 +628,8 @@ class BoardWriter:
             row = tx.find(task)
             if row is None:
                 return False
+            if claim is not None:
+                _hold(tx, claim)
             if row["status"] == S.BLOCKED:
                 if kind is None or row["block_kind"] is not None or row["current_run_id"] is not None:
                     return False
@@ -616,7 +658,7 @@ class BoardWriter:
                     target, event = S.TRIAGE, "block_loop_detected"
             tx.move(
                 task,
-                Move.BLOCK_BY_HAND,
+                Move.BLOCK if claim else Move.BLOCK_BY_HAND,
                 target=target,
                 sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL" + sets,
                 args=args,
@@ -805,32 +847,56 @@ class BoardWriter:
         now: EpochSeconds,
         ttl: Seconds = DEFAULT_CLAIM_TTL,
         expect_assignee: str | None = None,
+        *,
+        review: bool = False,
     ) -> Claim | None:
         """`ready -> running`, opening one run; None when another claimer won or the task is not ready."""
 
         def change(tx: _Tx) -> Claim | None:
             row = tx.row(task)
-            if row["status"] != S.READY or row["claim_lock"] is not None:
+            if row["status"] != (S.REVIEW if review else S.READY) or row["claim_lock"] is not None:
                 return None
             if expect_assignee is not None and row["assignee"] != expect_assignee:
                 return None
             if tx.open_parents(task):
                 tx.move(task, Move.DEMOTE)
-                tx.event(task, "claim_rejected", {"reason": "parents_not_done"})
+                if review:
+                    tx.event(task, "dependency_wait", {"reason": "parent_reopened", "source_status": "review"})
+                else:
+                    tx.event(task, "claim_rejected", {"reason": "parents_not_done"})
                 return None
-            return _open_run(tx, task, Move.CLAIM, lock, _expiry(tx, ttl), row)
+            return _open_run(tx, task, Move.CLAIM_REVIEW if review else Move.CLAIM, lock, _expiry(tx, ttl), row)
 
         return self._write(now, change)
 
-    def heartbeat(self, claim: Claim, now: EpochSeconds, ttl: Seconds = DEFAULT_CLAIM_TTL) -> Claim:
+    def heartbeat(
+        self, claim: Claim, now: EpochSeconds, ttl: Seconds = DEFAULT_CLAIM_TTL, *, note: str | None = None
+    ) -> Claim:
         """The holder says it is alive; refused (`ClaimLost`) once the claim expired or ended."""
-        return self._write(now, lambda tx: _extend(tx, claim, ttl, beat=True))
+
+        def change(tx: _Tx) -> Claim:
+            renewed = _extend(tx, claim, ttl, beat=True)
+            tx.event(claim.task, "heartbeat", {"note": note} if note else None, claim.run)
+            return renewed
+
+        return self._write(now, change)
 
     def complete(
-        self, claim: Claim, result: str | None, summary: str | None, now: EpochSeconds, metadata: object = None
+        self,
+        claim: Claim,
+        result: str | None,
+        summary: str | None,
+        now: EpochSeconds,
+        metadata: dict[str, object] | None = None,
+        *,
+        uploads: Sequence[Upload] = (),
     ) -> None:
         def change(tx: _Tx) -> None:
             _hold(tx, claim)
+            if not (_said(summary) or _said(result)):
+                raise KanbanRefused("provide at least one of: summary (preferred), result")
+            for upload in uploads:
+                _attach(tx, claim.task, upload)
             if tx.open_parents(claim.task):
                 raise MoveRefused(f"cannot complete {claim.task}: a parent is not done")
             tx.move(
@@ -838,7 +904,7 @@ class BoardWriter:
                 Move.COMPLETE,
                 sets=", result = ?, completed_at = ?, claim_lock = NULL,"
                 " claim_expires = NULL, worker_pid = NULL, block_kind = NULL, block_recurrences = 0,"
-                " consecutive_failures = 0",
+                " consecutive_failures = 0, last_failure_error = NULL",
                 args=(result, tx.now),
             )
             run = tx.end_run(
@@ -849,22 +915,116 @@ class BoardWriter:
                 metadata=metadata,
             )
             handoff = summary if summary is not None else result
-            tx.event(claim.task, "completed", _completed(result, handoff, None), run)
+            tx.event(claim.task, "completed", _completed(result, handoff, metadata), run)
 
         self._write(now, change)
 
     def block(self, claim: Claim, reason: str, now: EpochSeconds, kind: str | None = None) -> None:
+        if not self._block(claim.task, reason, kind, now, claim):
+            raise ClaimLost(f"{claim.task}: run {claim.run} is no longer current")
+
+    def schedule(self, task: TaskId, now: EpochSeconds, reason: str | None, deadline: int | None) -> None:
+        def change(tx: _Tx) -> None:
+            tx.move(
+                task,
+                Move.SCHEDULE,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, scheduled_until = ?",
+                args=(deadline,),
+            )
+            run = tx.end_run(task, "scheduled", summary=reason)
+            if run is None and reason:
+                run = _synthesize_run(tx, task, "scheduled", reason, None)
+            details: dict[str, object] = {"reason": reason}
+            if deadline is not None:
+                details["scheduled_until"] = deadline
+            tx.event(task, "scheduled", details, run)
+
+        self._write(now, change)
+
+    def request_review(
+        self,
+        task: TaskId,
+        now: EpochSeconds,
+        summary: str,
+        reviewer: str | None,
+        metadata: dict[str, object] | None = None,
+        *,
+        uploads: Sequence[Upload] = (),
+    ) -> None:
+        """A round trip through review remembers both participants even across a retry."""
+
+        def change(tx: _Tx) -> None:
+            row = tx.row(task)
+            target = reviewer
+            if target is None:
+                last = tx.conn.execute(
+                    "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'changes_requested'"
+                    " ORDER BY id DESC LIMIT 1",
+                    (task,),
+                ).fetchone()
+                if last:
+                    prior = _payload(last[0]).get("reviewer")
+                    if not isinstance(prior, str) or not prior:
+                        raise MoveRefused("no previous reviewer recorded, pass reviewer explicitly")
+                    target = prior
+            implementer = row["assignee"] if row["current_run_id"] or row["assignee"] != target else None
+            for upload in uploads:
+                _attach(tx, task, upload)
+            tx.move(
+                task,
+                Move.REQUEST_REVIEW,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, assignee = COALESCE(?, assignee)",
+                args=(target,),
+            )
+            run = tx.end_run(task, "review_requested", status="review", summary=summary, metadata=metadata)
+            if run is None:
+                run = _synthesize_run(tx, task, "review_requested", summary, metadata)
+                tx.conn.execute("UPDATE task_runs SET status='review',profile=? WHERE id=?", (implementer, run))
+            payload = _completed(None, summary, metadata)
+            payload.pop("result_len")
+            payload.update(implementer=implementer, reviewer=target)
+            tx.event(task, "review_requested", payload, run)
+
+        self._write(now, change)
+
+    def request_changes(self, task: TaskId, now: EpochSeconds, reason: str) -> str:
+        def change(tx: _Tx) -> str:
+            if not _claimed_from_review(tx, task):
+                raise MoveRefused("active run was not claimed from review")
+            last = tx.conn.execute(
+                "SELECT payload FROM task_events WHERE task_id = ? AND kind='review_requested'"
+                " ORDER BY id DESC LIMIT 1",
+                (task,),
+            ).fetchone()
+            implementer = _payload(last[0]).get("implementer") if last else None
+            if not isinstance(implementer, str) or not implementer:
+                raise MoveRefused("review handoff has no valid implementer provenance")
+            reviewer = tx.row(task)["assignee"]
+            to = tx.move(
+                task,
+                Move.REQUEST_CHANGES,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, assignee = ?",
+                args=(implementer,),
+            )
+            run = tx.end_run(task, "changes_requested", status=to, summary=reason)
+            tx.event(
+                task,
+                "changes_requested",
+                {"implementer": implementer, "reviewer": reviewer, "status": to, "reason": reason},
+                run,
+            )
+            return implementer
+
+        return self._write(now, change)
+
+    def workspace(self, claim: Claim, path: Path, branch: str | None, now: EpochSeconds) -> None:
+        """Bind the concrete directory and branch before starting a worker on this claim."""
+
         def change(tx: _Tx) -> None:
             _hold(tx, claim)
-            tx.move(
-                claim.task,
-                Move.BLOCK,
-                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL,"
-                " block_kind = ?, block_recurrences = block_recurrences + 1",
-                args=(kind,),
+            tx.conn.execute(
+                "UPDATE tasks SET workspace_path = ?, branch_name = ? WHERE id = ?", (str(path), branch, claim.task)
             )
-            run = tx.end_run(claim.task, "blocked", summary=reason)
-            tx.event(claim.task, "blocked", {"reason": reason, "kind": kind}, run)
 
         self._write(now, change)
 
@@ -874,10 +1034,12 @@ class BoardWriter:
 
         def change(tx: _Tx) -> None:
             _hold(tx, claim)
-            tx.conn.execute(
+            updated = tx.conn.execute(
                 "UPDATE tasks SET worker_pid = ?, worker_started_at = ? WHERE id = ? AND worker_pid IS NULL",
                 (pid, fingerprint, claim.task),
             )
+            if updated.rowcount != 1:
+                raise ClaimLost(f"{claim.task}: run already has a worker")
             tx.conn.execute(
                 "UPDATE task_runs SET worker_pid = ?, worker_started_at = ? WHERE id = ?", (pid, fingerprint, claim.run)
             )
@@ -928,7 +1090,9 @@ class BoardWriter:
         return self._write(now, change)
 
 
-def _insert(tx: _Tx, task: TaskId, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start) -> TaskId:
+def _insert(
+    tx: _Tx, task: TaskId, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start, holder: Claim | None
+) -> TaskId:
     found = {parent: tx.find(parent) for parent in parents}
     missing = [parent for parent, row in found.items() if row is None]
     if missing:
@@ -959,7 +1123,7 @@ def _insert(tx: _Tx, task: TaskId, columns: dict[str, object], parents: tuple[Ta
             "assignee": columns["assignee"],
             "status": status,
             "parents": list(parents),
-            "creator_task_id": None,
+            "creator_task_id": holder.task if holder else None,
             "tenant": tenant,
             "workspace_kind": columns["workspace_kind"],
             "workspace_path": columns["workspace_path"],
@@ -1016,7 +1180,8 @@ def _open_run(tx: _Tx, task: TaskId, move: Move, lock: ClaimLock, expires: Epoch
     tx.move(
         task,
         move,
-        sets=", claim_lock = ?, claim_expires = ?, started_at = COALESCE(started_at, ?)",
+        sets=", claim_lock = ?, claim_expires = ?, last_heartbeat_at = NULL, worker_started_at = NULL,"
+        " started_at = COALESCE(started_at, ?)",
         args=(lock, int(expires), tx.now),
     )
     cursor = tx.conn.execute(
@@ -1132,6 +1297,7 @@ __all__ = [
     "KanbanRefused",
     "MoveRefused",
     "UnknownTask",
+    "Upload",
     "Verdict",
     "claim_of",
 ]

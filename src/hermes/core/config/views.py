@@ -3031,7 +3031,7 @@ class DiscordSection(Section):
     websocket_event_max_silence_seconds: int
     channel_prompts: JsonObject
     dm_role_auth_guild: str
-    server_actions: str
+    server_actions: JsonValue
     allow_any_attachment: bool
     max_attachment_bytes: int
     approval_mentions: bool

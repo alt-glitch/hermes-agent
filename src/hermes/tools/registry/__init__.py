@@ -15,13 +15,6 @@ from types import MappingProxyType
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import FAMILIES, family_schemas
 
-# Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
-# one "does not exist in this session" rather than "does not exist".
-OTHER_BUILTIN_NAMES = frozenset((
-    "discord", "discord_admin", "kanban_attach", "kanban_attach_url", "kanban_attachments", "kanban_block",
-    "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link", "kanban_list",
-    "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show", "kanban_unblock"))
-
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})
 
@@ -51,6 +44,8 @@ ARG_RULES: Mapping[str, ArgRules] = MappingProxyType({
     "video_analyze": ArgRules(self_checked=_words("question")),
     "video_generate": ArgRules(_words(
         "operation video_url image_url reference_image_urls negative_prompt audio seed upscale")),
+    "kanban_create": ArgRules(_words("session_id project_id")),
+    "kanban_attach_url": ArgRules(_words("title")),
     "skill_manage": ArgRules(_words(
         "absorbed_into action category content file_content file_path name new_string old_string replace_all")),
     "cronjob_manage": ArgRules(_words(
@@ -103,7 +98,6 @@ def select(ctx: SurfaceContext, table: Mapping[str, ToolSpec] | None = None) -> 
 __all__ = [
     "ARG_RULES",
     "LEGACY_ALIASES",
-    "OTHER_BUILTIN_NAMES",
     "ArgRules",
     "arguments",
     "dispatch",

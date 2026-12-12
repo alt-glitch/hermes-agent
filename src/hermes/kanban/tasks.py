@@ -1,16 +1,20 @@
 """Validate a person's task draft before entering the board transaction."""
 
+import re
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import replace
+from datetime import tzinfo
 from pathlib import Path
 from typing import Literal
 
+from hermes.core import clock
 from hermes.core.home import ProfileId
-from hermes.kanban.boards import Board
-from hermes.store.kanban_workflow import SCRATCH, Directory, ModelPin, TaskFields, Workspace, Worktree
+from hermes.kanban.boards import Board, required_slug
+from hermes.store.kanban import Task, park_deadline
+from hermes.store.kanban_workflow import SCRATCH, Directory, ModelPin, TaskFields, TaskProject, Workspace, Worktree
 from hermes.store.kanban_writes import KanbanRefused
-from hermes.store.projects import Project, open_projects
+from hermes.store.projects import open_projects
 
 EFFORTS = ("inherit", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
@@ -91,20 +95,28 @@ def resolve_workspace(
     board: Board,
     choice: Workspace | None,
     requested: str | None = None,
-) -> tuple[Workspace, Project | None]:
+    *,
+    source: Task | None = None,
+) -> tuple[Workspace, TaskProject | None]:
     """An omitted workspace follows the board project. Explicit scratch opts out (#106342).
 
     Read projects in the creator's profile. The worker may live in a different one.
     """
     link = requested
+    inherited_project = None
+    if source and source.project_id and link is None:
+        inherited_project = _child_project(source, choice)
+        if inherited_project is not None:
+            link = source.project_id
     if link is None and choice != SCRATCH:
         inherited = board.meta.get("project_id")
         if isinstance(inherited, str):
             link = inherited
-    project = None
+    project = inherited_project
     if link and link.strip():
         with closing(open_projects(home)) as store:
-            project = store.project(link.strip())
+            if found := store.project(link.strip()):
+                project = TaskProject(found.id, found.slug, found.primary_path)
     workspace = choice or SCRATCH
     if project and project.primary_path:
         if workspace == SCRATCH:
@@ -112,3 +124,47 @@ def resolve_workspace(
     elif isinstance(workspace, Worktree) and workspace.path is None:
         workspace = replace(workspace, path=default_directory(board))
     return workspace, project
+
+
+def completion_contract(value: str | None) -> str:
+    """`--completion-contract`: `local-only` (the default), `OWNER/REPO`, or an exact GitHub PR URL."""
+    if value is None or value == "local-only":
+        return "local-only"
+    if not (_REPO.fullmatch(value) or _PR.fullmatch(value)):
+        raise KanbanRefused("completion_contract must be local-only, OWNER/REPO, or an exact GitHub PR URL")
+    return value
+
+
+_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_PR = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)")
+
+
+def _child_project(task: Task, choice: Workspace | None) -> TaskProject | None:
+    """Recover a shared board's project without opening the creator's profile (#67567)."""
+    if not task.project_id or not task.workspace_path:
+        return None
+    path = Path(task.workspace_path)
+    if not path.is_absolute():
+        return None
+    if task.workspace_kind == "dir" and isinstance(choice, Directory) and choice.path.resolve() == path.resolve():
+        return TaskProject(task.project_id, required_slug(task.project_id), str(path))
+    if (
+        choice is not None
+        or task.workspace_kind != "worktree"
+        or path.name != task.id
+        or path.parent.name != ".worktrees"
+    ):
+        return None
+    prefix, _, leaf = (task.branch_name or "").partition("/")
+    slug = prefix if leaf == task.id or leaf.startswith(task.id + "-") else task.project_id
+    return TaskProject(task.project_id, required_slug(slug), str(path.parent.parent))
+
+
+def deadline(reason: str | None, until: str | None, zone: tzinfo) -> int | None:
+    """Never silently turn an unreadable wake time into an indefinite park."""
+    if until and until.strip():
+        return int(clock.parse_instant(until, zone).epoch_seconds)
+    stamp = park_deadline(reason, zone)
+    if stamp is None and reason and re.search(r"\bSCHEDULED_UNTIL\b", reason, re.I):
+        raise KanbanRefused("unreadable SCHEDULED_UNTIL marker: expected SCHEDULED_UNTIL=<ISO8601>")
+    return stamp

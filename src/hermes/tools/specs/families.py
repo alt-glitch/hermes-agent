@@ -10,7 +10,7 @@ from hermes.tools.registry.types import SurfaceContext
 
 FAMILIES: tuple[str, ...] = (
     "file", "terminal", "code_execution", "browser", "vision", "computer_use", "web", "skills", "media",
-    "agent", "connections", "desktop")
+    "agent", "connections", "desktop", "discord", "kanban")
 
 _HERE = Path(__file__).parent
 

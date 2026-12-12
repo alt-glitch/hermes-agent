@@ -122,6 +122,18 @@ class Boards:
             return Path(pin).expanduser()
         return self.root / "kanban.db" if slug == DEFAULT else self.directory(slug) / "kanban.db"
 
+    def files(self, slug: str) -> Path:
+        """Scratch, log and attachment directories follow the board through a rename."""
+        return self.root / "kanban" if slug == DEFAULT else self.directory(slug)
+
+    def workspaces(self, slug: str, *, explicit: bool = False) -> Path:
+        pin = self.environ.get("HERMES_KANBAN_WORKSPACES_ROOT", "").strip()
+        return Path(pin).expanduser() if pin and not explicit else self.files(slug) / "workspaces"
+
+    def attachments(self, slug: str, *, explicit: bool = False) -> Path:
+        pin = self.environ.get("HERMES_KANBAN_ATTACHMENTS_ROOT", "").strip()
+        return Path(pin).expanduser() if pin and not explicit else self.files(slug) / "attachments"
+
     def listed(self, *, include_archived: bool) -> list[Board]:
         """`default` first, then each board directory with a `board.json`, by name case-blind."""
         found, seen = [self.board(DEFAULT)], {DEFAULT}
