@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.integration.test_tools_computer_use import RUNTIME
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.typing import Subprotocol
@@ -249,7 +250,8 @@ def test_computer_tool_discovers_the_private_window_and_obeys_takeover(tmp_path:
 
     home = Home.at(tmp_path)
     (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n")
-    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "DISPLAY": ":not-the-users-display"}
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "DISPLAY": ":not-the-users-display",
+               "HERMES_RUNTIME_DIR": os.environ.get("HERMES_RUNTIME_DIR", str(RUNTIME))}
     ctx = ToolContext(home, tmp_path, environ, Config({}), "private", "desktop", ConversationState())
     surface = build_surface(SurfaceContext("desktop", "gpt-5", "openai", False, ctx.config, ctx.environ,
                                            enabled_toolsets=("computer_use",), assume_available=True))

@@ -156,3 +156,22 @@ def test_runtime_reads_main_store_and_profile_pm_store(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(pm, "find_tool", find)
     assert runtime.cua_driver(tmp_path, env) == str(managed)
+
+
+@pytest.mark.parametrize(("command", "available"), [("", False), ("cua-driver", True), ("~/bin/cua-driver", True)])
+def test_computer_use_ignores_an_unselected_driver_on_path(
+        tmp_path: Path, command: str, available: bool) -> None:
+    from hermes.core.config.store import Config
+    from hermes.tools.registry.types import SurfaceContext
+    from hermes.tools.specs.computer_use import computer_use_available
+
+    binary = tmp_path / "bin" / "cua-driver"
+    binary.parent.mkdir()
+    binary.write_text("#!/bin/sh\nexit 1\n")
+    binary.chmod(0o700)
+    env = {"HOME": str(tmp_path), "HERMES_HOME": str(tmp_path / "profile"), "PATH": str(binary.parent),
+           "HERMES_RUNTIME_DIR": str(tmp_path / "store"), "HERMES_CUA_DRIVER_CMD": command}
+    surface = SurfaceContext("cli", "m", "custom", False, Config({}), env)
+    assert computer_use_available(surface) is available
+    assert runtime.cua_driver(tmp_path / "profile", env) == (str(binary) if available else None)
+    assert not (tmp_path / "store").exists()

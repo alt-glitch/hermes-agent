@@ -72,7 +72,7 @@ def _section(ctx: ToolContext) -> Mapping[str, Any]:
 
 
 def driver_command(ctx: ToolContext) -> str:
-    """`HERMES_CUA_DRIVER_CMD`, else pm's cua-driver, else one on PATH."""
+    """`HERMES_CUA_DRIVER_CMD`, else the driver selected by PM."""
     try:
         found = runtime.cua_driver(ctx.home.path, ctx.environ)
     except runtime.Missing as error:

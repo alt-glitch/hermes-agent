@@ -7,6 +7,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from hermes.core.paths import expand_user
 from hermes.core.platform import is_termux
 
 _BAKED = Path("/etc/hermes/chromium-executable-path")
@@ -50,10 +51,10 @@ def _installed(home: Path, env: Mapping[str, str], package: str) -> str | None:
 
 def cua_driver(home: Path, env: Mapping[str, str]) -> str | None:
     if override := env.get("HERMES_CUA_DRIVER_CMD", "").strip():
-        if path := shutil.which(override, path=env.get("PATH", "")):
+        if path := shutil.which(expand_user(override, env), path=env.get("PATH", "")):
             return path
         raise Missing(f"HERMES_CUA_DRIVER_CMD names {override!r}, which is not an executable on this machine")
-    return _installed(home, env, "cua-driver") or shutil.which("cua-driver", path=env.get("PATH", ""))
+    return _installed(home, env, "cua-driver")
 
 
 def chromium(home: Path, env: Mapping[str, str], pinned: str = "") -> str | None:
