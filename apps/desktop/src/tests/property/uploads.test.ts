@@ -3,6 +3,7 @@ import { decode } from '@hermes/wire'
 import { createBuffer } from '../../composer/buffer'
 import { emptyDraft, insertText } from '../../composer/draft'
 import { createDrafts } from '../../composer/drafts'
+import { UploadSourceLost } from '../../composer/uploads'
 import { sharedStorage } from './support/shared-storage'
 
 const first = decode('Attachment', { id: 'file1', name: 'notes.txt', mime: 'text/plain', size: 11 })
@@ -36,6 +37,25 @@ test('a failed upload holds later files in order and retries once, even across t
   expect(drafts.read('fresh')?.files).toBeUndefined()
   expect(drafts.read('chat')?.files).toEqual([first, next])
   expect(uploads.state.get()).toEqual([])
+})
+
+test('a lost screenshot holds the draft until removed and cannot capture another page on retry', async () => {
+  const buffer = createBuffer(createDrafts(sharedStorage().view('window')), 'chat')
+  let attempts = 0
+  buffer.uploads.add('preview.png', async () => {
+    attempts++
+    throw new UploadSourceLost('Guest closed')
+  })
+  await Promise.resolve()
+  const failed = buffer.uploads.state.get()[0]
+  if (!failed) throw new Error('Expected a failed screenshot')
+  expect(failed.error).toBe('Guest closed')
+  expect(failed.retryable).toBe(false)
+  buffer.uploads.retry(failed)
+  expect(attempts).toBe(1)
+  expect(buffer.clear).toThrow()
+  buffer.uploads.remove(failed)
+  expect(buffer.uploads.state.get()).toEqual([])
 })
 
 test('removing a stalled file lets the next one finish and ignores a late completion', async () => {

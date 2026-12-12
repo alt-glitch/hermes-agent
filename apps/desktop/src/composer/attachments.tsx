@@ -23,7 +23,7 @@ export type Attachments = ReturnType<typeof useAttachments>
 export const useAttachments = () => {
   const tab = useChatTab()
   const { buffer, profile } = tab
-  const { backends, bridge, previews, workspace, toasts, t } = useServices()
+  const { backends, bridge, workspace, toasts, t } = useServices()
   // The gateway accepts one 64 MiB WebSocket frame. Base64 expands the
   // bytes by a third and the envelope also carries the filename and MIME.
   const checkSize = useCallback(
@@ -72,16 +72,10 @@ export const useAttachments = () => {
             data: dataUrl.slice(dataUrl.indexOf(',') + 1),
           })
         }
-        return () => {
-          buffer.files(current => [...current, added])
-          if (!path && file && added.mime.startsWith('image/')) {
-            const url = URL.createObjectURL(file)
-            previews.update(held => new Map(held).set(added.id, url))
-          }
-        }
+        return () => buffer.files(current => [...current, added])
       })
     },
-    [backends, bridge, buffer, previews, profile, checkSize],
+    [backends, bridge, buffer, profile, checkSize],
   )
   const add = useCallback(
     (files: readonly File[]): void => {
@@ -147,11 +141,11 @@ export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachm
         >
           {file.error === undefined ? (
             <Codicon name="loading" />
-          ) : (
+          ) : file.retryable ? (
             <button type="button" onClick={() => attachments.uploads.retry(file)}>
               {t.t('common.retry')}
             </button>
-          )}
+          ) : null}
           <span className="composer-attachment-label" role={file.error === undefined ? 'status' : 'alert'}>
             {file.error === undefined ? t.t('common.loading') : t.t('desktop.attachFailed')} {file.name}
           </span>

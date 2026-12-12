@@ -2,11 +2,15 @@
  * retried or removed. A dismissed upload can never publish late bytes. */
 import { createStore } from '../core/store'
 
+/** A failed screenshot cannot be retaken on retry after navigation. */
+export class UploadSourceLost extends Error {}
+
 interface Upload {
   readonly id: number
   readonly name: string
   readonly stage: (signal: AbortSignal) => Promise<() => void>
   readonly error?: string
+  readonly retryable?: boolean
 }
 
 export const createUploads = () => {
@@ -27,7 +31,11 @@ export const createUploads = () => {
       if (current[0] !== item) return
       active = undefined
       state.set([
-        { ...item, error: error instanceof Error ? error.message : String(error) },
+        {
+          ...item,
+          error: error instanceof Error ? error.message : String(error),
+          retryable: !(error instanceof UploadSourceLost),
+        },
         ...current.slice(1),
       ])
     }
@@ -43,7 +51,7 @@ export const createUploads = () => {
     if (current[0] === item && current[1] && state.get()[0] === current[1]) void run(current[1])
   }
   const retry = (item: Upload) => {
-    if (item.error === undefined || state.get()[0] !== item) return
+    if (!item.retryable || state.get()[0] !== item) return
     const next = { id: item.id, name: item.name, stage: item.stage }
     state.set([next, ...state.get().slice(1)])
     void run(next)

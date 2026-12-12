@@ -4,7 +4,6 @@ import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { ThreadSession } from '../conversation/thread-session'
 import { owner } from '../core/ids'
-import { useStore } from '../core/react'
 import { sessionTitle } from '../sessions/title'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
@@ -21,10 +20,9 @@ export const SentAttachments = ({
   readonly attachments: readonly AttachmentView[]
   readonly message: MessageId | null
 }) => {
-  const { backends, previews } = useServices()
+  const { backends } = useServices()
   const live = useContext(ThreadSession)
   const profile = useChatProfile()
-  const held = useStore(previews)
   const [chosen, select] = useState<string | null>(null)
   const chat = useMemo(
     () => (live ? { owner: owner(backends.connection, profile), sessionId: live.id } : null),
@@ -53,7 +51,6 @@ export const SentAttachments = ({
       {attachments.map((file, index) => {
         const item = items[index]
         const image = file.mime.startsWith('image/')
-        const src = image && !item ? held.get(file.id) : undefined
         return (
           <button
             type="button"
@@ -64,13 +61,7 @@ export const SentAttachments = ({
             disabled={!item}
             onClick={() => select(file.id)}
           >
-            {src ? (
-              <img className="prompt-image" alt={file.name} src={src} />
-            ) : image && item ? (
-              <Picture item={item} />
-            ) : (
-              <Codicon name={image ? 'file-media' : 'file'} />
-            )}
+            {image && item ? <Picture item={item} /> : <Codicon name={image ? 'file-media' : 'file'} />}
             <span>{file.name}</span>
           </button>
         )

@@ -91,11 +91,55 @@ test(`portal: embedded browser pane keeps a local guest, captures it and returns
       pressKeys('Control_L', 'r')
       await waitTitle(app, 'Second')
       expect(await app.eval(`document.querySelector('${guest}').getWebContentsId()`)).toBe(id)
-      await app.click(pane + 'button[aria-label="Screen capture"]')
+      await app.eval(`(() => {
+        const send = WebSocket.prototype.send
+        window.captures = []
+        WebSocket.prototype.send = function(raw) {
+          const frame = JSON.parse(raw)
+          if (frame.method === 'attachments.put') {
+            window.captures.push(frame.params.data)
+            if (window.captures.length === 1) {
+              frame.params.data = null
+              window.rejectCapture = () => send.call(this, JSON.stringify(frame))
+              return
+            }
+          }
+          return send.call(this, raw)
+        }
+      })()`)
+      const capture = pane + 'button[aria-label="Screen capture"]'
+      await app.eval(`{
+        document.querySelector('${capture}').click()
+        document.querySelector('${guest}').dispatchEvent(new Event('did-navigate'))
+      }`)
+      await app.waitFor(
+        '!!document.querySelector(".composer-upload [role=alert]")',
+        'late capture discarded',
+        5000,
+      )
+      expect(await app.eval("document.querySelectorAll('.composer-upload button').length")).toBe(1)
+      expect(await app.eval('window.captures.length')).toBe(0)
+      await app.click('.composer-upload button')
+      await app.click(capture)
+      await app.waitFor('!!window.rejectCapture', 'capture in flight')
+      await app.waitFor(
+        "document.querySelector('.composer-upload [role=status]')?.textContent.includes('preview.png')",
+        'pending capture holds the draft',
+        5000,
+      )
+      await app.eval('window.rejectCapture()')
+      await app.waitFor('!!document.querySelector(".composer-upload [role=alert]")', 'capture refused')
+      await app.eval(
+        `document.querySelector('${guest}').executeJavaScript('document.body.style.background="red"')`,
+      )
+      await app.click('.composer-upload button:first-child')
       await app.waitFor(
         "document.querySelector('.composer-attachment')?.textContent.includes('preview.png')",
         'staged capture',
       )
+      expect(
+        await app.eval('window.captures.length === 2 && window.captures[0] === window.captures[1]'),
+      ).toBe(true)
       const existing = new Set((await AppWindow.targets(app.port)).map(item => item.webSocketDebuggerUrl))
       await app.click(pane + 'button[aria-label="Pop out"]')
       const out = await until(

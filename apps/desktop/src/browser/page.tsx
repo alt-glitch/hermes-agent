@@ -2,6 +2,7 @@ import type { WebviewTag } from 'electron'
 import { browserPartition } from '@hermes/desktop-ipc'
 import { useEffect, useRef, useState } from 'react'
 import { useServices } from '../app/services'
+import { UploadSourceLost } from '../composer/uploads'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import type { ChatTab } from '../panes/tabs'
@@ -23,9 +24,10 @@ export const BrowserView = ({
   readonly visible: boolean
   readonly tab?: ChatTab
 }) => {
-  const { t, bridge, previews, backends, workspace } = useServices()
+  const { t, bridge, backends, workspace } = useServices()
   const host = useRef<HTMLDivElement>(null)
   const guest = useRef<WebviewTag | null>(null)
+  const navigation = useRef(0)
   const address = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState<string | null>(null)
   const [failed, setFailed] = useState('')
@@ -62,8 +64,12 @@ export const BrowserView = ({
       setReady(true)
       update()
     })
-    view.addEventListener('did-navigate', update)
-    view.addEventListener('did-navigate-in-page', update)
+    const navigated = () => {
+      if (guest.current === view) navigation.current++
+      update()
+    }
+    view.addEventListener('did-navigate', navigated)
+    view.addEventListener('did-navigate-in-page', navigated)
     view.addEventListener('page-title-updated', update)
     view.addEventListener('did-finish-load', update)
     view.addEventListener('did-start-loading', () => setFailed(''))
@@ -122,23 +128,35 @@ export const BrowserView = ({
       })
     else page.location.set({ url, title: '' })
   }
-  const capture = async () => {
-    if (!tab || !guest.current || !ready || tab !== workspace.tabs.active.get()) return
+  const capture = () => {
+    const view = guest.current
+    if (!tab || !view || !ready || tab !== workspace.tabs.active.get()) return
     setProblem('')
-    try {
-      const png = await bridge.invoke('browser.capture', { guest: guest.current.getWebContentsId() })
-      if (workspace.tabs.active.get() !== tab) return
+    const started = navigation.current
+    // Freeze the visible page now, even if another upload is waiting for retry.
+    const shot = bridge
+      .invoke('browser.capture', { guest: view.getWebContentsId() })
+      .then(png => {
+        if (guest.current !== view || navigation.current !== started || workspace.tabs.active.get() !== tab)
+          return new UploadSourceLost('The page or chat changed during capture.')
+        return png
+      })
+      .catch(
+        (reason: unknown) => new UploadSourceLost(reason instanceof Error ? reason.message : String(reason)),
+      )
+    tab.buffer.uploads.add('preview.png', async signal => {
+      const png = await shot
+      if (png instanceof UploadSourceLost) throw png
+      signal.throwIfAborted()
       const client = await backends.client(tab.profile)
+      signal.throwIfAborted()
       const item = await client.call('attachments.put', {
         name: 'preview.png',
         mime: 'image/png',
         data: png.slice(png.indexOf(',') + 1),
       })
-      tab.buffer.files(files => [...files, item])
-      previews.update(current => new Map(current).set(item.id, png))
-    } catch (reason) {
-      error(reason)
-    }
+      return () => tab.buffer.files(files => [...files, item])
+    })
   }
   const pop = () => {
     if (!tab) return bridge.send('window.control', { action: 'close' })
@@ -199,12 +217,7 @@ export const BrowserView = ({
               !ready,
             )}
             {tab &&
-              button(
-                'device-camera',
-                t.t('settings.subpages.screenCapture'),
-                () => void capture(),
-                !ready || !!failed,
-              )}
+              button('device-camera', t.t('settings.subpages.screenCapture'), capture, !ready || !!failed)}
             {button(
               'link-external',
               t.t('preview.openInExternal'),
