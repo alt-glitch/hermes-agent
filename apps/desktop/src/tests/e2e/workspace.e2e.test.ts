@@ -918,8 +918,16 @@ test('portal: changed files summarize the latest reply, restore after restart an
     await app.waitFor(summary, 'one file, both edits counted')
     await app.click('.changed-files header button')
     await app.waitFor("!!document.querySelector('.review-files')", 'review open')
+    await pressButton(app, scope('Last turn'))
+    await app.waitFor("!!document.querySelector('.review-scope-note code')", 'read-only turn comparison')
+    await app.click('.changed-files header button')
     await app.click('.changed-files > div button')
     await app.waitFor(diff('+updated') + ' && ' + diff('-Report file contents'), 'selected file diff')
+    expect(
+      await app.eval(
+        "!!document.querySelector('.review-scope-note code') && !document.querySelector('.review-commit')",
+      ),
+    ).toBe(true)
     route = await app.eval<string>('location.hash')
     await app.screenshot(w.dir + '/changed-files-portal.png')
   })

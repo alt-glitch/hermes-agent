@@ -468,10 +468,11 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
   useEffect(() => {
     if (!reveal || reviewTurns.reveal.get() !== reveal) return
     reviewTurns.reveal.set(null)
+    // Last turn and Branch are read-only scopes. Following an edit
+    // must not switch them to the mutable working tree.
     setPending(reveal)
-    if (scope !== 'uncommitted') setScope('uncommitted')
-    else reload()
-  }, [reveal, reviewTurns, scope, reload])
+    reload()
+  }, [reveal, reviewTurns, reload])
   useWatch(bridge, cwd, reload)
   // Nested folders may change without a root watch event. Re-read when a
   // turn settles, even if the checkout still points at the same HEAD.
