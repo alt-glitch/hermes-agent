@@ -528,8 +528,9 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     chain = setup.options.child.fallback if setup.options.child else fallback_chain(config, setup.environ)
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
+    require_local(setup.owner)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
-                  config=config, table=setup.providers)
+                  config=config, table=setup.providers, profile_problem=setup.owner.problem)
 
 
 def _ratio(value: object) -> float | None:

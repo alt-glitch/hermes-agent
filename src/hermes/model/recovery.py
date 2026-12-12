@@ -304,7 +304,8 @@ class Caller:
                  config: Mapping[str, Any] | None = None, send: Send = client.complete,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  rng: random.Random | None = None, post: Post = urllib_post,
-                 wait: Callable[[Cancel, Seconds], bool] = Cancel.wait, table: Catalog | None = None) -> None:
+                 wait: Callable[[Cancel, Seconds], bool] = Cancel.wait, table: Catalog | None = None,
+                 profile_problem: Callable[[], str | None] | None = None) -> None:
         self.primary = self.route = primary
         self.table = table  # the provider table fallbacks resolve against (plugins' providers included)
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
@@ -317,7 +318,14 @@ class Caller:
         self._backoff_level = 0
         self._probed_at: float | None = None
         self._pools: dict[str, Pool] = {}
+        self.profile_problem = profile_problem
         self._start()
+
+    def _check(self, cancel: Cancel) -> None:
+        """A retry or non-streamed probe is another outbound call, possibly after a long wait."""
+        if self.profile_problem and (problem := self.profile_problem()):
+            cancel.set(problem)
+        cancel.check()
 
     def _start(self) -> None:
         """Load the primary's pool as the conversation starts, as `main` loads it while it resolves the route
@@ -351,6 +359,8 @@ class Caller:
         return Restored(previous, self.primary)
 
     def close(self) -> None:
+        if self.profile_problem and self.profile_problem():
+            return  # Pending pick counts belong to the original profile.
         for pool in self._pools.values():
             pool.close()
 
@@ -373,6 +383,7 @@ class Caller:
             try:
                 return self._send(attempt.request or request, delta, cancel, attempt)
             except ModelError as error:
+                self._check(cancel)  # Before rotating, refreshing a login or selecting a fallback.
                 step = self._stream_step(error, attempt, notify, on_delta)
                 if isinstance(step, AssistantTurn):
                     return step
@@ -405,10 +416,10 @@ class Caller:
 
     def _send(self, request: ChatRequest, delta: Callable[[Delta], None], cancel: Cancel,
               attempt: _Attempt) -> AssistantTurn:
+        self._check(cancel)
         if self.route.credential and self.route.credential.kind is CredentialKind.WELCOME:
-            cancel.check()
             self._welcome(self.route.credential)
-            cancel.check()
+            self._check(cancel)
         route = self.route
         try:
             return self.send(route, request, self.environ, on_delta=delta, cancel=cancel)
@@ -465,6 +476,7 @@ class Caller:
         now = self.clock()
         if self._probed_at is not None and now - self._probed_at < PROBE_WINDOW:
             return None
+        self._check(cancel)
         self._probed_at = now
         try:
             return self.send(route, request, self.environ, cancel=cancel, stream=False)

@@ -353,6 +353,9 @@ def _call(turn: Turn, request: ChatRequest) -> tuple[AssistantTurn | None, Corre
         with turn.live.requesting() as cancel:
             reply = turn.call(request, cancel)
     except Cancelled:
+        # A request has its own cancellation signal for redirects. A profile
+        # handoff interrupts the enclosing turn and keeps its explanation.
+        turn.tools.check_profile()
         if turn.cancel.is_set or (correction := turn.live.take()) is None:
             raise
         return None, correction

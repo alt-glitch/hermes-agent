@@ -178,3 +178,48 @@ def test_handoff_mid_turn_blocks_the_next_dispatch_and_keeps_history(
         messages = bodies(log)[-1]["messages"]
         assert [row["content"] for row in messages if row["role"] == "user"] == ["hello", "write it", "continue"]
         assert sum(row["role"] == "tool" for row in messages) == 1
+
+
+@pytest.mark.parametrize("boundary", ["retry", "probe", "rotate"])
+def test_a_profile_handoff_stops_recovery_before_the_next_outbound_call(
+        tmp_path: Path, boundary: str) -> None:
+    from hermes.model import ModelError
+    from hermes.model.errors import classify
+    from hermes.model.types import AssistantTurn, Finish, Route
+
+    with provider(tmp_path, []) as (home, env, _log):
+        if boundary == "rotate":
+            (home.path / "config.yaml").write_text("model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n")
+            env.update(ANTHROPIC_API_KEY="sk-ant-api03-one", ANTHROPIC_API_KEY_2="sk-ant-api03-two")
+            env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:9"
+        sent: list[str] = []
+        markers: list[Path] = []
+
+        def send(route: Route, *args: object, **kwargs: object) -> AssistantTurn:
+            sent.append(route.model)
+            if len(sent) == 1:
+                if boundary == "retry":
+                    raise ModelError(classify(408, "timeout"))
+                markers.append(_mark(home.path, "default"))
+                if boundary == "probe":
+                    raise ModelError(classify(500, "internal server error"))
+                raise ModelError(classify(429, "usage limit reached"))
+            return AssistantTurn("after release", (), Finish.STOP)
+
+        def wait(_cancel: object, delay: float) -> bool:
+            assert boundary == "retry" and delay > 0
+            markers.append(_mark(home.path, "default"))
+            return False
+
+        with Session.open(home, environ=env, cwd=tmp_path / "work") as session:
+            session._caller.send = send
+            session._caller.wait = wait
+            auth = home.path / "auth.json"
+            before = auth.read_bytes() if auth.exists() else None
+            interrupted = session.run_turn("interrupted")
+            assert len(sent) == 1 and len(markers) == 1
+            assert interrupted.reason is EndReason.INTERRUPTED and "runs elsewhere" in interrupted.error
+            assert (auth.read_bytes() if auth.exists() else None) == before
+            markers[0].rename(tmp_path / "released")
+            assert session.run_turn("continue").text == "after release"
+            assert len(sent) == 2
