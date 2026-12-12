@@ -137,12 +137,27 @@ stt-whisper = [
 silk = ["pilk==0.2.4"]
 voice = ["hermes-agent[stt-whisper,audio-io]"]
 
+# DuckDuckGo search runs in its own child process and needs no API credentials.
+ddgs = ["ddgs==9.16.0"]
+# The pinned misaki fork carries KittenTTS's Python 3.14 compatibility.
+kittentts = [
+  "kittentts @ https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl ; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+  "misaki[en] @ git+https://github.com/NousResearch/misaki.git@f03fd2be7346952a83d3d4845c217fc7667f322d ; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+  "soundfile==0.14.0; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+]
+
+[tool.hermes]
+opt-in-extras = ["kittentts"]
+
 [tool.hermes.extras-platforms]
+kittentts = "(platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'"
 piper = "(platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'"
 stt-whisper = "(platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or platform_system != 'Darwin') and sys_platform != 'android'"
 wake-openwakeword = "(platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin')"
 
 [tool.hermes.extras-anchors]
+ddgs = "ddgs"
+kittentts = "kittentts"
 edge-tts = "edge_tts"
 piper = "piper"
 stt-whisper = "faster_whisper"
@@ -231,7 +246,11 @@ default-groups = []
 # browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
 # and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
 # discord.py 2.7.1 caps pynacl below 1.6, whose 1.5.0 has known vulnerabilities; main overrides it the same way.
-override-dependencies = ["pillow==13.0.0", "pynacl>=1.6,<1.7"]
+# The optional misaki transformer pipeline is unused by KittenTTS and requires Python below 3.14.
+override-dependencies = [
+  "pillow==13.0.0", "pynacl>=1.6,<1.7",
+  "spacy-curated-transformers; sys_platform == 'never'",
+]
 environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a
