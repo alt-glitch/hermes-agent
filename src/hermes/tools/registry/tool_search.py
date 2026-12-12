@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 
 from hermes.tools.connectors import bridge, gateway
+from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.toolsets import CORE_TOOLS, GUI_TOOLSETS
 
 if TYPE_CHECKING:
@@ -646,17 +647,20 @@ def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: An
         return _error(f"tool_call to '{name}' is missing required argument(s): {', '.join(missing)}. "
                       "The tool was NOT invoked.", path="arguments", constraint="required", parameters=params,
                       hint=hint)
-    from jsonschema.exceptions import best_match
+    from jsonschema.exceptions import SchemaError, best_match
     from jsonschema.validators import validator_for
+    from referencing.exceptions import Unresolvable
 
-    from hermes.tools.registry.arguments import coerce_value
-
-    schema = _honour_nullable(params)
-    validator = validator_for(schema)
-    validator.check_schema(schema)
-    errors = (e for e in validator(schema).iter_errors(coerce_value(dict(args), own or params))
-              if not _handler_enforces(e, own))
-    error = best_match(errors)
+    try:
+        schema = _honour_nullable(params)
+        validator = validator_for(schema)
+        validator.check_schema(schema)
+        errors = (e for e in validator(schema).iter_errors(coerce_value(dict(args), own or params))
+                  if not _handler_enforces(e, own))
+        error = best_match(errors)
+    except (SchemaError, Unresolvable, RecursionError, TypeError, ValueError, re.error):
+        return _error(f"Cannot validate the parameters for '{name}'. The tool was NOT invoked.",
+                      path="arguments", constraint="schema")
     if error is None:
         return None
     path, constraint = _location(error.absolute_path), str(error.validator or "schema")

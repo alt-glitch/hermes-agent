@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.core.json import JsonObject, JsonValue, as_object, as_str, to_json
+from hermes.tools.connectors import files
 from hermes.tools.connectors.gateway import Client, Failure, rows
 
 if TYPE_CHECKING:
@@ -24,7 +25,8 @@ _POLICY = ("This connector requires model data protections that Hermes cannot gu
            "The connector data was withheld.")
 
 
-def _restricted(body: JsonObject) -> bool:
+def restricted(body: JsonObject) -> bool:
+    """Withhold constrained provider data until the active model can enforce its policy."""
     policy = body.get("dataUse", body.get("data_use"))
     if policy is None:
         return False
@@ -38,6 +40,7 @@ class Tool:
     description: str
     parameters: JsonObject
     restricted: bool
+    uploads: tuple[files.Location, ...] = ()
 
     @property
     def short(self) -> str:
@@ -77,10 +80,12 @@ def _schemas(document: JsonObject) -> dict[str, Tool]:
         connector = (as_str(fields.get("connector")) or "").lower()
         if not connector or fields.get("tool", slug) != slug:
             continue
-        params = as_object(fields.get("inputSchema")) or {"type": "object", "properties": {}}
-        if not _local_schema(params):
+        params = as_object(fields.get("inputSchema", {"type": "object", "properties": {}}))
+        if params is None or not _local_schema(params):
             continue
-        tool = Tool(connector, slug, as_str(fields.get("description")) or "", params, _restricted(fields))
+        shown, uploads = files.parameters(params)
+        tool = Tool(connector, slug, as_str(fields.get("description")) or "", shown,
+                    restricted(document) or restricted(fields), uploads)
         if _NAME.fullmatch(tool.name):
             result[slug] = tool
     return result
@@ -137,7 +142,12 @@ class Execute:
         if self.tool.restricted:
             return refusal("DATA_USE_UNSUPPORTED", _POLICY)
         ctx.cancel.check()
-        call: JsonObject = {"connector": self.tool.connector, "tool": self.tool.short, "arguments": to_json(args)}
+        try:
+            arguments = files.stage(self.client, ctx, self.tool.connector, self.tool.short, to_json(args),
+                                    self.tool.uploads)
+        except Failure as exc:
+            return refusal(exc.code, str(exc))
+        call: JsonObject = {"connector": self.tool.connector, "tool": self.tool.short, "arguments": arguments}
         request: JsonObject = {"call": call}
         if self.client.return_to:
             request["returnTo"] = self.client.return_to
@@ -149,11 +159,11 @@ class Execute:
         if row is None or row.get("connector", self.tool.connector) != self.tool.connector or (
                 row.get("tool", self.tool.short) not in (self.tool.slug, self.tool.short)):
             return refusal("INVALID_RESPONSE", "The connector returned a different tool's result.")
-        if _restricted(reply) or _restricted(row):
+        if restricted(reply) or restricted(row):
             return refusal("DATA_USE_UNSUPPORTED", _POLICY)
         if row.get("error") is not None:
             return refusal("PROVIDER_ERROR", "The connector could not complete this request.")
-        out: JsonObject = {"response": row.get("data")}
+        out: JsonObject = {"response": files.save(ctx, row.get("data"))}
         if isinstance(row.get("account"), str):
             out["account"] = row["account"]
         return json.dumps(out, ensure_ascii=False)
