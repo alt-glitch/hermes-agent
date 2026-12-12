@@ -8,7 +8,7 @@ Build the Hermes an experienced team would write today, knowing what years of re
 
 1. **Protect users and their work.** Preserve their data, privacy, approvals, profile boundaries, prompt cache and in-scope capabilities. Recover the intent of ambiguous behavior from the original product and its history. Record intentional differences and prove what still works.
 2. **Design for the next change.** Use the strongest relevant reference repositories as templates for package layout, control flow, data types and library use. Choose a straightforward implementation a maintainer of those projects would recognize. Keep established libraries when they solve the problem well.
-3. **Make one coherent product.** Invest first in the core and Electron desktop. Define a session, turn, message, tool call, delegated task or process once in its owning subsystem. Give each client the facts it needs to present that same thing well.
+3. **Make one coherent product.** Define a session, turn, message, tool call, delegated task or process once in its owning subsystem. Give each client the facts it needs to present that same thing well.
 4. **Keep it responsive and lean.** Measure the work users feel, especially long conversations, search, rendering, startup and recovery. Pursue large improvements where the design supports them. The original 100× speed and half-the-source targets are stretch goals. A simpler design can win with a slower microbenchmark. Explain material tradeoffs and address user-visible regressions.
 
 For example, when a background command ends, its owner knows which session launched it, whether it exited, was interrupted or timed out, and where the output lives. Desktop can show a process panel, the terminal can update a row, a plugin can receive an event and the model can receive a notice. They all agree on the outcome, including after a reconnect. Nobody needs to parse another client's prose.
@@ -28,6 +28,8 @@ I can open a copy of my daily profile, find an old conversation, resume it, atta
 
 Continue on `rewrite/first-principles`. Read [the work specification](WORK_SPEC.md) for the first task, reference code, scope and release evidence. This goal and that specification reflect the latest direction. Earlier plans, line budgets and performance mandates are historical wherever they conflict.
 
-## Where to put the next effort
+## How to allocate work
 
-Prioritize closing missing workflows. Allocate roughly 60% to Desktop and its backend, 25% to missing features elsewhere and 15% to debt, verification infrastructure and performance. Test each feature as it lands. Work across independent areas in parallel on the integration branch. Keep decisions and checks local. The [release worklist](RELEASE.md) tracks user actions, outstanding gaps and the next order of work. Continue through the whole release.
+Every in-scope workflow must independently meet the v1.0 release standard. Progress in one area cannot compensate for a missing capability or regression elsewhere. The explicit scope decisions above still apply.
+
+Use the [release worklist](RELEASE.md) to assign owners and sequence work by dependencies, risk and remaining gaps. Rebalance as these change. Each owner tests the affected workflows as changes land. Keep decisions and checks local, and continue through the whole release.

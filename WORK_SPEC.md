@@ -74,6 +74,16 @@ Keep [intentional differences](contracts/intended/REASONS.md) separate from base
 
 ## 5. Evidence and release criteria
 
+### Prevent regressions as changes land
+
+- For a material fix, reproduce the failure on the affected revision and run the same check on the fix. Keep a regression test that exercises the user action. If reproduction is unavailable, record the missing evidence and keep the issue open.
+- When a shared contract changes, find its callers and test the affected clients together. Check upgrade, interruption, retry and recovery paths where relevant. For example, a change to profile credential resolution must preserve how listing, cloning and diagnostics handle profile isolation and redaction.
+- Assign new failures and lost coverage to an owner in the [release worklist](RELEASE.md). Investigate flaky tests, unexpected skips and new quality violations. A focused retry establishes only that case's result. Record the original failure until the affected suite passes on an integrated revision.
+- Have another reviewer check sensitive changes and changes to assertions, fixtures, exclusions, suppressions or baselines. Require a reason and evidence that the checks still detect the defect. Never relax a check to make a failing build pass.
+- At stable integration points, run the affected suites together. For release, verify all applicable suites against the same candidate, report each area separately and keep unrelated work moving while failures are repaired.
+
+### Gather evidence
+
 - Compare the same user action on the frozen original and rewrite. Check outputs, resulting files, database state, provider requests and UI interactions as applicable. A matching help page proves the help page alone.
 - Mine real fix history for generative tests using Hypothesis and fast-check. Replay historical failure mechanisms in isolated copies and show the tests catch them. Aim for every recurring bug class. For a substantial subsystem pass, use the operator's proof checklist in `../_refs/notes/operator-slop-list.md` including five historical fixes where available, branch coverage and three shuffled runs for leaks. Explain gaps. Avoid implementation-coupled unit tests. Record any justified exception.
 - Model critical state transitions and check bounded invariants. Distinguish expected counterexamples, recovered defects and unresolved limitations. Exercise the implementation through integration and E2E tests as well.

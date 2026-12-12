@@ -2,13 +2,29 @@
 
 **Incomplete.** Starting review on 12 December 2026 against frozen `770108ef16`. Initial checkpoint `8f059720cf`. Measured checkpoint `4ce4e89c1d`, 268 commits after `beefe6c19f`. Keep this view separate from [raw surface comparisons](PARITY.md). A route, flag, menu entry or test name alone earns no workflow credit.
 
-## What to build next
+## Parallel work for v1.0
 
-1. Ship the Portal redesign as the sole desktop layout. Verify that existing Classic users can reopen their work in Portal. Local group chats support replies, mentions, cancellation, membership changes and confirmed disbanding. Bot sections, cross-machine participation, legacy history and interrupted work need more coverage. Verify board operations, delegation, process controls and approval recovery in Portal.
-2. Complete account setup, credential storage, remote connections, transfer and recovery. Check the remaining setup and preference controls against the original, including permissions, provider-specific errors and switching profiles mid-action.
-3. Compare chat rendering, session imports, search, previews, layouts, keyboard navigation, accessibility and native windows with the original. Check the HUD, tray, menus, updates and user-installed packages on supported systems.
-4. Alongside those slices, complete CLI handlers and slash commands, tools, provider and platform integrations, plugin ports including Tern, speech, gateway operations and service recovery. Every supported platform needs its own evidence.
-5. Reconcile comparisons and historical failures, copied homes, install/repair/update/rollback, packaged launches, Docker and Nix. Revisit every open row and intentional difference against the tested candidate. Track unavailable signing and hardware separately.
+Use at most six active workers plus the lead. These are initial assignments. Every in-scope workflow has the same release standard. Move capacity to the largest remaining gaps or blockers as work finishes, and hand off open failures with their reproductions.
+
+| Worker | Responsibility | Checks to keep in view |
+|---|---|---|
+| Projects | Portal, workspace, agents, bots and desktop host | Upgrade from Classic, group history and remote participation, imports, rendering, search, keyboard and accessibility, native windows, HUD, tray and menus |
+| Choices | CLI, slash commands, terminal UI and Tern | Missing session operations, reports, usage, compatibility with scripts and recovery after interruption |
+| Providers | Models, accounts, authentication, gateway, remote connections and messaging | Provider-specific errors, credential isolation, profile changes during setup, reconnect, delivery and service recovery |
+| Media | Tools, files, browser, speech, skills, MCP, plugins and SDK | Permissions, data ownership, cancellation, external integrations, installed packages and plugin ports |
+| Routines | Agent loop, persistence, history, profiles, configuration, delegation, cron and Kanban | Compaction, copied homes, approval and process recovery, concurrent writes, scheduling and dispatch |
+| Workspaces | Distribution and independent checks across clients | Packaged launches, install, repair, update and rollback, Docker, Nix and supported platforms. Record unavailable signing or hardware separately. |
+
+The lead coordinates shared files, takes unowned work and verifies the integrated revision. Each worker tests their changes. Assign a different reviewer for cross-client changes, release-sensitive behavior and changes to the checks themselves. For each open regression, record the affected workflow, owner, failing revision and reproduction, then the fix and passing rerun. Reconcile open rows and intentional differences against the release candidate.
+
+### Regression follow-up, 12 December 2026
+
+| Owner | Evidence | What remains |
+|---|---|---|
+| Choices with Media | At `00153e5ae5`, `slash-report` and `slash-usage` failed in the Python suite. Both screen comparisons differed again in the working tree near `3e454fb6f7`. One difference was an additional `computer_use` entry. | Compare tool availability under the same prerequisites on both sides, investigate the remaining differences, then rerun both scenarios and the slash suite. Keep the original assertions. |
+| Routines | `skills-lost` failed in the compaction comparison at `00153e5ae5`. The focused comparison passed after `b3130c3262` in the working tree near `3e454fb6f7`. | Verify the complete compaction suite on the integrated candidate. |
+| Routines with Choices | The same doctor regression test reproduced the credential reader crash at `316243248a` and passed at `6db1529da5` after `371865eff3`. All six doctor home tests passed locally. | Retain the [profile isolation and redaction test](tests/integration/test_compat_doctor_home.py) when changing credentials, profile listing or cloning. |
+| Lead with each affected owner | At `8b81811b2d`, 25 Python type counters and 22 code quality counters exceeded their baselines. The desktop host had 33 lint suppressions against a baseline of 20 and the renderer had 19 against 12. | Review the added sites, repair the causes and rerun the checks on the integrated build. |
 
 ## User actions
 
