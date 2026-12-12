@@ -89,13 +89,13 @@ class SessionStore:
         without the message that started it. Returns the message's id."""
         def insert(conn: sqlite3.Connection) -> int:
             insert_session(conn, record)
-            return _insert_message(conn, record.id, first, None)
+            return insert_message(conn, record.id, first, None)
 
         return self.db.write(insert)
 
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""
-        return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
+        return self.db.write(lambda conn: insert_message(conn, session_id, message, usage))
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
                        tool_surface: str) -> None:
@@ -112,7 +112,7 @@ class SessionStore:
             conn.executemany("UPDATE messages SET compacted = 0 WHERE session_id = ? AND message_uid = ?"
                              " AND compacted = 1", carried)
             for row in rows:
-                _insert_message(conn, session_id, row, None)
+                insert_message(conn, session_id, row, None)
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                              [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
             conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ? WHERE id = ?",
@@ -318,7 +318,7 @@ def _fill_reserved(conn: sqlite3.Connection, record: SessionRecord, prompt_hash:
     return cursor.rowcount == 1
 
 
-def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
+def insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
                     usage: UsageDelta | None) -> int:
     calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
     details = json.dumps([dict(d) for d in message.reasoning_details]) if message.reasoning_details else None

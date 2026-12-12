@@ -1,6 +1,6 @@
 """`hermes sessions`: its command paths, in the order its help lists them."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from hermes.cli.spec import A, Args, C, S, T
 
@@ -10,6 +10,11 @@ class SessionsList(Args):
     all: Annotated[bool, A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages')]
     limit: Annotated[int, A('--limit', default=20, type=int, help='Max sessions to show')]
     workspace: Annotated[str | None, A('--workspace', help='Only sessions in one workspace: a git repo root or project dir (matched by path substring or basename).', metavar='NEEDLE')]
+
+
+class SessionsImport(Args):
+    from_source: Annotated[Literal["claude", "codex"] | None, A('--from', choices=['claude', 'codex'], help='Which tool to import from (default: pick across both)', dest='from_source')]
+    path: Annotated[str | None, A('path', nargs='?', help='Path to a specific session JSONL file (skips the picker)')]
 
 
 class SessionsExport(Args):
@@ -286,10 +291,8 @@ NODES = (
         A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages'),
     )),
     C(('sessions', 'import'),
+      handler='hermes.cli.commands.sessions.foreign:main',
       help='Import a Claude Code or Codex CLI session into Hermes',
       description="Pull a conversation started in Claude Code (~/.claude/projects) or Codex CLI (~/.codex/sessions) into the Hermes session store so it can be resumed with 'hermes --resume <id>'. The foreign files are only read, never modified.",
-      arguments=(
-        A('--from', choices=['claude', 'codex'], help='Which tool to import from (default: pick across both)', dest='from_source'),
-        A('path', nargs='?', help='Path to a specific session JSONL file (skips the picker)'),
-    )),
+      arguments=SessionsImport),
 )

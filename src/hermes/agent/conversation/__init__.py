@@ -6,4 +6,4 @@
 - `rows` decodes a stored message, using `legacy` for older homes that lack parts.
 """
 
-__all__ = ["codec"]
+__all__ = ["codec", "foreign"]

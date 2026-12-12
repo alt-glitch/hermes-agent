@@ -37,6 +37,8 @@ def _admits(kind: object, value: object) -> bool:
     origin = get_origin(kind)
     if origin is Annotated:
         return _admits(get_args(kind)[0], value)
+    if origin is typing.Literal:
+        return any(type(value) is type(choice) and value == choice for choice in get_args(kind))
     if origin in (types.UnionType, typing.Union):
         return any(_admits(k, value) for k in get_args(kind))
     if origin is list:
@@ -96,7 +98,8 @@ def test_each_field_is_argparse_dest_and_admits_what_argparse_stores(spec: Comma
             assert _admits(kind, value), f"{' '.join(spec.path)}: {name}: {kind} does not admit {value!r}"
 
 
-def _argv(spec: CommandSpec, draw: st.DrawFn) -> list[str]:
+def _argv(spec: CommandSpec, data: st.DataObject) -> list[str]:
+    draw = data.draw
     argv = list(spec.path)
     for declared in spec.arguments:
         if isinstance(declared, Sub):
@@ -124,7 +127,7 @@ def _argv(spec: CommandSpec, draw: st.DrawFn) -> list[str]:
 @given(st.data())
 def test_the_value_built_from_argparse_holds_its_declared_types(data: st.DataObject) -> None:
     spec = data.draw(st.sampled_from(SHAPED))
-    argv = _argv(spec, data.draw)
+    argv = _argv(spec, data)
     namespace, path = parser.parse(argv, lambda: {"home": "~/.hermes", "home_path": "/h"})
     assert path == spec.path
     assert spec.shape is not None
