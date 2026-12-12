@@ -208,6 +208,64 @@ test('portal: group chat routes mentions, renames, reopens and stops a second di
   })
 }, 120000)
 
+test('portal: a lead named everyone assigns a message, then takes a failed assignment alone', async () => {
+  const w = await World.create(
+    [
+      { text: 'Pick {"assign":["hermes"]} (see {notes})' },
+      { text: 'First response.' },
+      { text: '{"assign":["not-in-the-room"]}' },
+      { text: 'Second response.' },
+    ],
+    { aux: 'Routing' },
+  )
+  world = w
+  createPeers(w, ['everyone'])
+  appendFileSync(join(w.home, 'profiles', 'everyone', 'profile.yaml'), '\ndisplay_name: Ada\n')
+  const app = await w.launch()
+  await guard(w, app, 'group-routing', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Design')
+    await click(app, '.group-choice input[value=default]')
+    await fill(app, '.group-choice:has([value=default]) input:not([type=checkbox])', 'hermes')
+    await click(app, '.group-choice input[value=everyone]')
+    await fill(app, '.group-choice:has([value=everyone]) input:not([type=checkbox])', 'guide')
+    await click(app, '.group-editor button[type=submit]')
+    await click(app, '.group-settings')
+    const select = async (field: string, value: string) => {
+      const target = `document.querySelector('[name=${field}]')`
+      await app.waitFor(`!!${target}`, field)
+      await app.eval(
+        `${target}.value = '${value}'; ${target}.dispatchEvent(new Event('change', {bubbles:true}))`,
+      )
+    }
+    await select('routing', 'lead')
+    await select('lead', 'everyone')
+    await click(app, '.group-preferences button[type=submit]')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Group settings changed')",
+      'lead saved',
+    )
+    const post = async (text: string, response: string) => {
+      await fill(app, '.group-compose textarea', text)
+      await click(app, '.group-compose button')
+      await app.waitFor(
+        `document.querySelector('.group-history')?.innerText.includes('${response}') && !document.querySelector('.group-working')`,
+        response,
+      )
+    }
+    await post('First question', 'First response.')
+    await post('Second question', 'Second response.')
+    const history = await app.text('.group-history')
+    expect(history).toContain('Ada gave this to Hermes')
+    expect(history).toContain('Ada is taking this')
+    expect(history).not.toContain('assign":')
+    expect(await app.eval("document.querySelectorAll('.group-history article').length")).toBe(4)
+    expect(await app.text('.group-members button:has(.group-lead)')).toContain('@guide')
+    expect(await app.text('.group-lead')).toBe('Lead')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(4)
+  })
+}, 120_000)
+
 test('portal: paused group resumes after restart and stops without sending the draft', async () => {
   const w = await World.create([{ text: 'Review the draft.' }, { text: 'Peer reviewed.' }], { aux: 'Team' })
   world = w

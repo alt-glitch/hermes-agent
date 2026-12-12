@@ -118,6 +118,15 @@ class Group:
 
 
 @dataclass(frozen=True, slots=True)
+class GroupAssignment:
+    """A published routing decision. Only automatic routing may pick everyone (no ids)."""
+
+    lead_member_id: str | None
+    member_ids: tuple[str, ...]
+    fallback: bool
+
+
+@dataclass(frozen=True, slots=True)
 class GroupEvent:
     seq: int
     event_id: str
@@ -127,6 +136,7 @@ class GroupEvent:
     text: str
     created_at: float
     discussion: str
+    assignment: GroupAssignment | None = None
 
 
 def compact(value: object) -> str:
@@ -190,11 +200,11 @@ def _event(row: sqlite3.Row) -> GroupEvent:
     payload = json.loads(row["payload_json"])
     kind = row["kind"]
     text = payload.get("text", "")
+    assignment = None
     if kind == "room.context_set":
         text = "Group settings changed"
     elif kind in {"room.assignment", "room.routed"}:
-        text = ("Routed to everyone" if payload.get("everyone")
-                else "Assigned to " + ", ".join(payload["member_ids"]))
+        assignment = GroupAssignment(payload.get("lead_member_id"), tuple(payload["member_ids"]), payload["fallback"])
     elif kind == "room.members_changed":
         before = [seat["handle"] for seat in payload["previous_members"]]
         after = [seat["handle"] for seat in payload["members"]]
@@ -211,7 +221,7 @@ def _event(row: sqlite3.Row) -> GroupEvent:
     elif kind == "room.continued":
         text = "Continued"
     return GroupEvent(row["seq"], row["event_id"], kind, actor["id"], actor.get("display_name") or actor["id"],
-                      text, row["created_at"], payload.get("discussion_event_id", row["event_id"]))
+                      text, row["created_at"], payload.get("discussion_event_id", row["event_id"]), assignment)
 
 
 def append(conn: sqlite3.Connection, room: RoomId, authority: str | None, event_id: str, kind: str,

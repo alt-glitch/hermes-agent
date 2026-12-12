@@ -1,9 +1,9 @@
-import { composing } from '../core/ime'
 import { parseId, type Group, type GroupLog, type ResolveGroupPause, type RoomId } from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
+import { composing } from '../core/ime'
 import { useStore } from '../core/react'
 import { useCommands } from '../commands/commands'
 import { ConfirmDialog } from '../menus/dialogs'
@@ -11,7 +11,7 @@ import { GroupEditor, GroupPreferences, observed } from './group-editor'
 import { AgentOrb } from '../ui/agent-orb'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
-import { readGroup } from './group-history'
+import { assignmentLabel, readGroup } from './group-history'
 import { useGroupRecovery } from './group-recovery'
 import './group.css'
 
@@ -282,6 +282,11 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 }}
               >
                 <AgentOrb className="group-orb" profile={m.profile} />@{m.handle}
+                {group.local &&
+                  group.settings.routing === 'lead' &&
+                  group.settings.lead_member_id === m.profile && (
+                    <small className="group-lead">{t.t('plugins.hermesBots.canonical.leadBadge')}</small>
+                  )}
               </button>
             ))}
           </div>
@@ -414,13 +419,21 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
         }
         if (event.kind === 'room.continued')
           return <p key={event.event_id}>{t.t('plugins.hermesBots.canonical.continued')}</p>
+        if (event.assignment) {
+          const label = assignmentLabel(t, group, event.assignment)
+          return (
+            label && (
+              <p key={event.event_id} role="status">
+                {label}
+              </p>
+            )
+          )
+        }
         if (
           event.kind === 'turn.failed' ||
           event.kind === 'turn.cancelled' ||
           event.kind === 'room.members_changed' ||
-          event.kind === 'room.context_set' ||
-          event.kind === 'room.assignment' ||
-          event.kind === 'room.routed'
+          event.kind === 'room.context_set'
         )
           return (
             <p key={event.event_id} role="status">

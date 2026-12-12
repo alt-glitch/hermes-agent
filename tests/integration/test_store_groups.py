@@ -18,6 +18,7 @@ from hermes.store import open_state
 from hermes.store.rooms import (
     Discussion,
     DiscussionLimits,
+    GroupAssignment,
     GroupMember,
     GroupSettings,
     Refused,
@@ -424,6 +425,9 @@ def test_routing_survives_reopen_without_broadcasting_a_private_answer(
         _, events, pending = book.history(ROOM, 0, 0)
         assert not pending
         assert events[2].kind == ("room.assignment" if mode == "lead" else "room.routed")
+        recipients = () if mode == "auto" and len(profiles) == len(TEAM) else tuple(profiles)
+        assert events[2].assignment == GroupAssignment("default" if mode == "lead" else None, recipients, fallback)
+        assert all(event.assignment is None for event in events if event.seq != events[2].seq)
         assert all(answer not in event.text for event in events)
         decision = db.read(lambda c: c.execute("SELECT payload_json FROM hosted_room_events WHERE seq=3").fetchone())
         assert json.loads(decision[0])["fallback"] is fallback

@@ -1,4 +1,5 @@
-import type { GroupEvent, GroupLog, RoomId } from '@hermes/wire'
+import type { Group, GroupAssignment, GroupEvent, GroupLog, RoomId } from '@hermes/wire'
+import type { Translator } from '../i18n/load'
 import type { Backends } from '../app/backends'
 import { cursorPages } from '../core/cursor-pages'
 
@@ -57,4 +58,22 @@ export async function readGroup(
   signal.throwIfAborted()
   if (!last) throw new Error('No group history received.')
   return { ...last, events: additional.length === 0 ? retained : retained.concat(additional) }
+}
+
+export function assignmentLabel(t: Translator, group: Group, assignment: GroupAssignment): string | null {
+  const byLead = assignment.lead_member_id !== null
+  const label = (id: string) => {
+    const member = group.local && group.members.find(m => m.profile === id)
+    return member ? member.display_name || member.handle : byLead ? id : ''
+  }
+  const names = assignment.member_ids.map(label).filter(Boolean).join(', ')
+  if (assignment.lead_member_id !== null) {
+    const lead = label(assignment.lead_member_id)
+    return assignment.fallback
+      ? t.t('plugins.hermesBots.canonical.assignmentFallback', { lead })
+      : t.t('plugins.hermesBots.canonical.assignment', { lead, names })
+  }
+  if (assignment.fallback) return t.t('plugins.hermesBots.canonical.routedFallback')
+  if (!assignment.member_ids.length) return t.t('plugins.hermesBots.canonical.routedEveryone')
+  return names ? t.t('plugins.hermesBots.canonical.routedTo', { names }) : null
 }

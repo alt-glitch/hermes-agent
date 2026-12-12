@@ -149,6 +149,11 @@
   background: var(--ui-bg-secondary);
   overflow-wrap: anywhere;
 }
+.group-lead {
+  margin-inline-start: 6px;
+  color: var(--ui-text-secondary);
+  font-weight: 600;
+}
 .group-history {
   overflow: auto;
   flex: 1;

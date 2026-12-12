@@ -8,7 +8,8 @@ import {
   type ReadGroup,
   type GroupLog,
 } from '@hermes/wire'
-import { readGroup } from '../../bots/group-history'
+import { loadTranslator } from '../../i18n/load'
+import { assignmentLabel, readGroup } from '../../bots/group-history'
 
 const room = decode('ReadGroup', { room_id: 'studio' }).room_id
 const page = (latest: number, rows: readonly number[], epoch = 1, id = room): GroupLog => ({
@@ -31,6 +32,7 @@ const page = (latest: number, rows: readonly number[], epoch = 1, id = room): Gr
     text: epoch + '-' + seq,
     created_at: 200,
     discussion: '',
+    assignment: null,
   })),
   pending: [],
   pauses: [],
@@ -99,4 +101,18 @@ test('the first page can reset authority, but history cannot combine different s
     read([page(2, [2])], prior, (_, controller) => controller.abort(new Error('left room'))),
   ).rejects.toThrow('left room')
   expect(prior).toEqual(page(1, [1]))
+})
+
+test('automatic routing distinguishes departed picks, a deliberate broadcast and a failed decision', async () => {
+  const t = await loadTranslator('en', 'portal')
+  const group = {
+    ...page(1, [1]).group,
+    members: [{ profile: 'ada', handle: 'math', display_name: 'Ada' }],
+  }
+  const route = (member_ids: string[], fallback = false) =>
+    assignmentLabel(t, group, { lead_member_id: null, member_ids, fallback })
+  expect(route(['gone', 'ada'])).toBe('Assigned to Ada')
+  expect(route(['gone'])).toBeNull()
+  expect(route([])).toBe('Assigned to everyone')
+  expect(route([], true)).toBe("Couldn't choose who answers, so everyone will")
 })
