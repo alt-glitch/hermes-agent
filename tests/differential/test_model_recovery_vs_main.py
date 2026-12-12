@@ -7,13 +7,10 @@ The stand-in (`tests/e2e/failing_provider.py`) answers each agent request with t
 scenario. The primary is DeepSeek pointed at the stand-in through `DEEPSEEK_BASE_URL` (its keys may
 go there, as `main` allows); the fallback, where one is configured, is a custom endpoint on the
 same stand-in. Waits are compared loosely: both sides draw their backoff with jitter, so a wait
-matches when both are immediate or both fall within 60%..165% of each other. The waits compared are the
-ones each program decided (load on this machine cannot move them): this tree's from the stdlib waits its
-recovery makes (`WAITS`, a `sitecustomize` that records each `Event.wait`/`time.sleep` of half a second or
-more), `main`'s from its own `agent.log` lines ("Retrying API call in 2.06s", "retrying in 17s") and its
-`time.sleep`s; each side's wall-clock gap must then be at least the wait it decided. Where a side's decided
-waits cannot all be read (`main` waits in 0.1 s slices between stream reopenings and logs nothing), the
-wall-clock gaps are compared as before.
+matches when both are immediate or both fall within 60%..165% of each other.
+Record the duration each client requested at the point it starts to wait.
+A sliced interruptible sleep is a single decision. Match it to its own pair of requests and require
+the elapsed time to cover it. A busy worker may add time to that interval.
 
 Not covered here: OAuth refresh on 401 (main's token endpoints are fixed URLs; the integration
 test `test_model_recovery.py` drives the rewrite's refresh against a stand-in token endpoint), and
@@ -24,7 +21,6 @@ import base64
 import itertools
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -160,12 +156,34 @@ import json as _json, os as _os, threading as _threading, time as _time
 _log = _os.environ.get("HERMES_TEST_WAITS")
 if _log:
     import sys as _sys
+    open(_log, "a").close()
+
+    # The old client polls for interruption. Count the full delay once, at the first
+    # sleep of each deadline, including stream reopenings that never reach agent.log.
+    _slices = {
+        "interruptible_backoff_sleep": ("wait_time", "sleep_end"),
+        "_wait_stream_retry_backoff": ("delay", "deadline"),
+        "_interruptible_wait": ("seconds", "deadline"),
+    }
+    _seen = _threading.local()
 
     def _note(seconds):
+        frame = _sys._getframe(2)
+        code = frame.f_code
+        source = code.co_filename.replace(_os.sep, "/")
+        if code.co_name in _slices and "/agent/" in source:
+            duration, end = _slices[code.co_name]
+            key = code, frame.f_locals[end]
+            if key == getattr(_seen, "last", None):
+                return
+            _seen.last = key
+            seconds = frame.f_locals[duration]
+        elif not source.endswith(("hermes/model/cancel.py", "agent/agent_runtime_helpers.py")):
+            # In particular, chat_completion_helpers also waits on a heartbeat timer.
+            return
         if seconds is not None and seconds >= 0.5:
-            caller = _sys._getframe(2).f_code.co_filename
             with open(_log, "a") as out:
-                out.write(_json.dumps({"at": _time.time(), "wait": float(seconds), "by": caller}) + "\\n")
+                out.write(_json.dumps({"at": _time.time(), "wait": float(seconds), "by": code.co_filename}) + "\\n")
 
     _event_wait, _sleep = _threading.Event.wait, _time.sleep
 
@@ -280,60 +298,69 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     logged = failing_provider.requests(log)
     sent = [r for r in logged if r["method"] == "POST" and r["turn"]]
     # Waits within a run; the time between runs is each program's start-up, not recovery.
-    gaps = [later["at"] - earlier["at"] for i, (earlier, later) in enumerate(itertools.pairwise(sent))
-            if i + 1 not in starts]
-    decided = decided_waits(side, root / side / "waits.jsonl", home / "logs" / "agent.log")
+    decisions = decided_waits(side, root / side / "waits.jsonl")
+    gaps = [retry_gap(earlier["at"], later["at"], decisions)
+            for i, (earlier, later) in enumerate(itertools.pairwise(sent)) if i + 1 not in starts]
     written = home / "auth.json"
     stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None
-    return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps, "decided": decided,
+    return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
             "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent],
             "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
                        for r in logged if r.get("token")],
             "auth": stored}
 
 
-# `main`'s words for a wait it decided (agent/turn_recovery.py, agent/turn_recovery_autorecover.py): its retry
-# loops sleep in 0.2 s slices, so the decision is read where it is logged.
-_MAIN_WAIT = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) .*?"
-                        r"(?:Retrying API call in ([\d.]+)s|auto-recovery cycle \d+/\d+, retrying in ([\d.]+)s)")
-
-
-def decided_waits(side: str, recorded: Path, agent_log: Path) -> list[float]:
-    """The waits of half a second or more a side decided, in order: this tree's `Cancel.wait`s (its only way
-    to wait between requests), `main`'s logged retry and recovery-cycle waits plus its transport rebuild's
-    `time.sleep`."""
-    found: list[tuple[float, float]] = []
-    for line in recorded.read_text().splitlines() if recorded.exists() else ():
+def decided_waits(side: str, recorded: Path) -> list[tuple[float, float]]:
+    """Exclude unrelated monitoring and gateway threads in both clients."""
+    sources = ("hermes/model/cancel.py",) if side == "ours" else (
+        "agent/agent_runtime_helpers.py", "agent/chat_completion_helpers.py",
+        "agent/turn_recovery.py", "agent/credential_auth_recovery.py",
+    )
+    found = []
+    for line in recorded.read_text().splitlines():
         entry = json.loads(line)
-        by = entry["by"].replace(os.sep, "/")
-        # `main`'s one whole `time.sleep` between requests is the transport rebuild's; its gateway and monitoring
-        # threads sleep too, between nothing.
-        if (side == "ours" and by.endswith("hermes/model/cancel.py")) \
-                or (side == "main" and by.endswith("agent/agent_runtime_helpers.py")):
+        if entry["by"].replace(os.sep, "/").endswith(sources):
             found.append((entry["at"], entry["wait"]))
-    if side == "main" and agent_log.exists():
-        for line in agent_log.read_text(errors="replace").splitlines():
-            if match := _MAIN_WAIT.match(line):
-                at = datetime.strptime(match.group(1) + "+0000", "%Y-%m-%d %H:%M:%S,%f%z").timestamp()
-                found.append((at, float(match.group(2) or match.group(3))))
-    return [wait for _, wait in sorted(found)]
+    return sorted(found)
 
 
-def waited_as_decided(gaps: list[float], decided: list[float]) -> bool:
-    """Each wait the side decided lasted at least that long, in order, each in a gap of its own (load lengthens a
-    gap, never shortens a wait; a long gap with no wait in it is the program being slow, not waiting)."""
-    remaining = iter(gaps)
-    return all(any(gap >= 0.9 * wait for gap in remaining) for wait in decided)
+@dataclass(frozen=True)
+class RetryGap:
+    elapsed: float
+    waits: tuple[float, ...]
 
 
-def same_waits(main: dict[str, Any], ours: dict[str, Any]) -> bool:
-    """The two sides waited alike: by what each decided when both decided as many waits and waited them, else by
-    the wall clock (`main` waits between stream reopenings in 0.1 s slices it does not log)."""
-    if len(main["decided"]) == len(ours["decided"]) and waited_as_decided(main["gaps"], main["decided"]) \
-            and waited_as_decided(ours["gaps"], ours["decided"]):
-        return all(
-            same_wait(m, o) for m, o in zip(main["decided"], ours["decided"], strict=True))
-    return all(same_wait(m, o) for m, o in zip(main["gaps"], ours["gaps"], strict=True))
+def retry_gap(start: float, end: float, decisions: list[tuple[float, float]]) -> RetryGap:
+    pending = [(at, wait) for at, wait in decisions if start <= at < end]
+    # Time spent initializing the client before a decision cannot pay for a skipped wait.
+    for (at, wait), (following, _) in itertools.pairwise([*pending, (end, 0.0)]):
+        assert following - at >= 0.9 * wait, f"retried after {following - at:.3f}s of a {wait}s delay"
+    return RetryGap(end - start, tuple(wait for _, wait in pending))
+
+
+def same_waits(main: list[RetryGap], ours: list[RetryGap]) -> bool:
+    if len(main) != len(ours):
+        return False
+    for left, right in zip(main, ours, strict=True):
+        if len(left.waits) != len(right.waits):
+            return False
+        if any(gap.elapsed < 0.9 * sum(gap.waits) for gap in (left, right)):
+            return False
+        if not all(same_wait(m, o) for m, o in zip(left.waits, right.waits, strict=True)):
+            return False
+    return True
+
+
+def test_a_delay_must_precede_the_correct_request_and_actually_elapse() -> None:
+    fast, retry = RetryGap(0.04, ()), RetryGap(2.13, (2.0,))
+    assert not same_waits([fast, retry], [retry, fast])
+    assert not same_waits([fast], [RetryGap(0.04, (2.0,))])
+    assert not same_waits([retry], [RetryGap(2.13, ())])
+    assert not same_waits([retry], [RetryGap(2.13, (1.0,))])
+    assert not same_waits([RetryGap(0.04, (2.0,))], [RetryGap(0.04, (2.0,))])
+    assert same_waits([retry], [retry_gap(10, 15, [(9, 1.0), (11, 2.0), (15, 1.0)])])
+    with pytest.raises(AssertionError, match="retried after"):
+        retry_gap(10, 15, [(14.98, 2.0)])
 
 
 def _stop_gateways(home: Path) -> None:
@@ -403,7 +430,7 @@ def check(main: dict[str, Any], ours: dict[str, Any]) -> None:
     assert ours["sent"] == main["sent"]
     assert ours["tokens"] == main["tokens"]
     assert same_outputs(ours["outputs"], main["outputs"]), (ours["outputs"], main["outputs"])
-    assert same_waits(main, ours), {"main": (main["gaps"], main["decided"]), "ours": (ours["gaps"], ours["decided"])}
+    assert same_waits(main["gaps"], ours["gaps"]), {"main": main["gaps"], "ours": ours["gaps"]}
     differences = same_auth(recovered_state(main["auth"]), recovered_state(ours["auth"]))
     assert differences == [], "\n".join(differences)
 
