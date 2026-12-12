@@ -121,6 +121,7 @@ NODES = (
         A('--compact', action='store_true', help='Rewrite the ledger dropping unchanged paths from every entry (ids and rollback preserved)'),
     )),
     C(('curator', 'purge'),
+      handler=_CURATOR,
       help='Delete archived skills older than curator.archive_ttl_days (explicit only — never automatic; recorded in the ledger)',
       arguments=(
         A('--days', type=int, help='Override curator.archive_ttl_days for this invocation'),

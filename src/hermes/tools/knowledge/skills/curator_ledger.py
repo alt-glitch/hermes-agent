@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import tarfile
 import time
 from collections.abc import Iterator
 from contextlib import suppress
@@ -14,6 +15,7 @@ from hermes.core import fs
 from hermes.core.home import Home
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.knowledge.skills import curator_backup, records, sync, writes
+from hermes.tools.knowledge.skills import curator_library as library
 from hermes.tools.knowledge.skills.hub_sources import contained
 
 _HASH = re.compile("[a-f0-9]{64}")
@@ -214,6 +216,41 @@ def find(home: Path, key: str) -> dict[str, Any] | None:
     return next((row for row in entries(home) if row.get("id") == key), None)
 
 
+def _fill(owner: ProfileOwner, skill: str, root: Path, before: dict[str, str]) -> None:
+    """Older removals captured only SKILL.md. Supplement missing files from the latest snapshot."""
+    options = curator_backup.available(owner)
+    if not options:
+        return
+    local = owner.path / "skills"
+    relative = root.relative_to(local)
+    prefixes = [relative.as_posix()] if relative.parts[0] != ".archive" else []
+    prefixes.extend(name for name in (skill, re.sub(r"-\d{14}(?:\d{5})?$", "", skill)) if library.safe_name(name))
+    chosen = options[0]
+    result: dict[str, str] = {}
+    with tarfile.open(chosen.path / "skills.tar.gz", "r:gz") as archive:
+        members = {item.name: item for item in archive if item.isfile()}
+        # Prefer an exact category over a similarly named package elsewhere.
+        prefix = next((name + "/" for name in prefixes if name + "/SKILL.md" in members), None)
+        if prefix is None:
+            return
+        for name, item in members.items():
+            if not name.startswith(prefix) or "\\" in name or ":" in name:
+                continue
+            suffix = Path(name.removeprefix(prefix))
+            if suffix.is_absolute() or ".." in suffix.parts or suffix.name == "SKILL.md":
+                continue
+            path = root / suffix
+            if str(path) in before or os.path.lexists(path) or _target(owner.path, str(path)) != path:
+                continue
+            source = archive.extractfile(item)
+            if source is not None:
+                with source:
+                    owner.check()
+                    result[str(path)] = records.store_blob(owner.path, source.read())
+    if curator_backup._listed(chosen.path) == chosen:
+        before.update(result)
+
+
 def rollback(home: Home, owner: ProfileOwner, entry: dict[str, Any]) -> str:
     owner.check()
     if home.path != owner.path:
@@ -233,4 +270,12 @@ def rollback(home: Home, owner: ProfileOwner, entry: dict[str, Any]) -> str:
             owner.check()
             for path in paths:
                 _target(home.path, str(path))
+            if entry.get("action") in ("delete", "archive", "purge"):
+                package = next((path.parent for path in paths if path.name == "SKILL.md" and str(path) in before), None)
+                if package is not None:
+                    # Corrupt or unavailable snapshots must not prevent recovery from the ledger itself.
+                    with suppress(OSError, ValueError, EOFError, tarfile.TarError):
+                        _fill(owner, str(entry.get("skill") or ""), package, before)
+                    paths.extend(Path(name) for name in sorted(before.keys() - set(names)))
+                    owner.check()
             return _restore(owner, entry, before, paths)

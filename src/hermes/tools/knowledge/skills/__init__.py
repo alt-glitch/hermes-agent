@@ -73,6 +73,7 @@ __all__ += [
     "curator_backup",
     "curator_ledger",
     "curator_library",
+    "curator_purge",
     "curator_restore",
     "guard",
     "hub",

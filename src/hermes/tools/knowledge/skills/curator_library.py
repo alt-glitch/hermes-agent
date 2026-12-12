@@ -78,7 +78,7 @@ def origin(entry: SkillEntry, builtins: set[str], installed: Mapping[str, Mappin
 def archive_paths(local: Path) -> Iterator[tuple[str, Path]]:
     archive = contained(local, ".archive")
     for path in sorted(archive.rglob("SKILL.md")):
-        if path.is_symlink() or path.parent == archive:
+        if path.is_symlink() or path.parent == archive or not path.is_file():
             continue
         record = read_record(contained(archive, path.relative_to(archive).as_posix()), path.stat())
         if not isinstance(record, ManifestError) and safe_name(record.name):

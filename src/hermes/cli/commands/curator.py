@@ -19,6 +19,7 @@ from hermes.tools.knowledge.skills import (
     curator,
     curator_backup,
     curator_ledger,
+    curator_purge,
     curator_restore,
 )
 from hermes.tools.knowledge.skills import curator_library as library
@@ -210,6 +211,45 @@ def _undo(ctx: Context, config: Config) -> int:
     return 0
 
 
+def _purge(ctx: Context, options: CuratorSection, *, ledger: bool) -> int:
+    days = options.archive_ttl_days if ctx.args.days is None else ctx.args.days
+    if days <= 0:
+        print("curator: purge disabled (curator.archive_ttl_days is 0). Set the config key or pass --days N "
+              "to purge archives older than N days.")
+        return 1
+    owner = ProfileOwner.bind(ctx.home.path)
+    candidates = curator_purge.eligible(owner, days)
+    if not (owner.path / "skills" / ".archive").exists():
+        print("curator: no archive directory — nothing to purge.")
+        return 0
+    if not candidates:
+        print(f"curator: no archived skills older than {days}d.")
+        return 0
+    print(f"Archived skills older than {days}d:")
+    for item in candidates:
+        print(f"  {item.path.name}")
+    if ctx.args.dry_run:
+        print("(dry run — nothing deleted)")
+        return 0
+    if not ledger:
+        print("Warning: skills.ledger is disabled. No recovery copy will be saved.")
+    if not ctx.args.yes and not _confirm(f"Permanently delete {len(candidates)} archived skill(s)?"):
+        return 1
+
+    def check() -> None:
+        if ctx.ignores_user_config:
+            return
+        latest = ConfigStore(owner.path).load(lookup=ctx.environ.get)
+        if latest.view(SkillsSection).ledger != ledger or (
+                ctx.args.days is None and latest.view(CuratorSection).archive_ttl_days != days):
+            raise ValueError("Archive settings changed. Review the list again before purging.")
+
+    curator_purge.purge(ctx.home, owner, days, candidates, ledger=ledger, check=check)
+    audit = "Ledger entries recorded." if ledger else "No ledger entries recorded."
+    print(f"curator: purged {len(candidates)} archived skill(s). {audit}")
+    return 0
+
+
 def _command(ctx: Context) -> int:
     args = ctx.args
     action = args.curator_command or "status"
@@ -222,6 +262,8 @@ def _command(ctx: Context) -> int:
     options = config.view(CuratorSection)
     if action == "ledger":
         return _ledger(ctx)
+    if action == "purge":
+        return _purge(ctx, options, ledger=config.view(SkillsSection).ledger)
     if action == "rollback" and args.entry_id:
         return _undo(ctx, config)
     if action in ("backup", "rollback"):
