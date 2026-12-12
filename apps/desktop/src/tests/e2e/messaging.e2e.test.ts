@@ -242,7 +242,7 @@ test('Telegram QR setup cancels, reviews owners and restarts the selected profil
   } finally {
     world.close()
     world = undefined
-    server.stop(true)
+    await server.stop(true)
   }
 }, 120000)
 

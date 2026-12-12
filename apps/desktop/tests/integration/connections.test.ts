@@ -431,7 +431,7 @@ describe('OAuth against the stand-in servers', () => {
       expect(await pending).toMatchObject({ kind: 'cloud-down' })
       expect(calls.slice(3)).toEqual(['/remote/health', '/cancel/health'])
     } finally {
-      host.stop(true)
+      await host.stop(true)
     }
   })
 

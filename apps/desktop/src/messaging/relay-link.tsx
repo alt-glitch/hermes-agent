@@ -57,34 +57,41 @@ export const RelayLink = ({ profile, channel }: Props) => {
     void refresh()
   })
   useEffect(() => {
-    if (!challenge) return
+    if (!challenge || managed !== 'connector') return
     const { client, invite } = challenge
     let stopped = false
     let failures = 0
     let timer: number
     const check = async () => {
-      if (Date.now() >= invite.expires_at * 1000) return status('expired')
-      try {
-        const { state } = await client.call('messaging.relayPoll', { invitation: invite.invitation })
-        if (stopped) return
-        failures = 0
-        if (state !== 'pending') return status(state)
-      } catch (reason) {
-        if (stopped) return
-        if (++failures >= 5) {
-          setChallenge(null)
-          setError(describe(reason))
-          return
-        }
-      }
-      timer = window.setTimeout(check, 3000)
+      const { state } = await client.call('messaging.relayPoll', { invitation: invite.invitation })
+      if (stopped) return
+      failures = 0
+      if (state === 'pending') schedule()
+      else status(state)
     }
-    timer = window.setTimeout(check, 3000)
+    // Only this invitation can schedule its next poll. A cancelled call may
+    // still settle on the wire after the user closed its sheet.
+    const schedule = () => {
+      const remaining = invite.expires_at * 1000 - Date.now()
+      timer = window.setTimeout(
+        () => {
+          if (Date.now() >= invite.expires_at * 1000) return status('expired')
+          check().catch(reason => {
+            if (stopped) return
+            if (++failures < 5) return schedule()
+            setChallenge(null)
+            setError(describe(reason))
+          })
+        },
+        Math.min(3000, remaining),
+      )
+    }
+    schedule()
     return () => {
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [challenge])
+  }, [challenge, managed])
   const issue = async () => {
     if (!value || busy || disabled || managed !== 'connector') return
     setBusy(true)
