@@ -19,6 +19,7 @@ from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_float
 from hermes.store import holders, lineage, retention, retirement
 from hermes.store.db import StoreError
+from hermes.store.maintenance import StoreFile
 from hermes.store.session_dump import SessionMatch
 from hermes.store.sessions import SessionStore, open_state
 
@@ -68,7 +69,6 @@ def _orphans(conn: sqlite3.Connection, now: float, days: int) -> tuple[list[Sess
 
 
 def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: float) -> Sweep:
-    owner.check()
     settings = policy.settings
     interval = settings.min_interval_hours * 3600
     busy = partial(holders.busy, owner.path)
@@ -97,18 +97,17 @@ def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: f
                 UPDATE sessions SET ended_at=?, end_reason='startup_orphan_reap', last_activity_at=?
                 WHERE id IN (SELECT value FROM json_each(?))""", (now, now, json.dumps(closing))).rowcount
         _stamp(conn, "last_auto_prune", now)
-    owner.check()
     return Sweep(removed, closed, archived)
 
 
-def _vacuum(conn: sqlite3.Connection, owner: ProfileOwner, settings: SessionsSection, now: float) -> bool:
+def _vacuum(conn: sqlite3.Connection, target: StoreFile, settings: SessionsSection, now: float) -> bool:
     if not _due(conn, "last_vacuum", now, settings.min_vacuum_interval_days * _DAY):
         return False
     pages = conn.execute("PRAGMA page_count").fetchone()[0]
     free = conn.execute("PRAGMA freelist_count").fetchone()[0]
-    if free * 4 <= pages or holders.refusal(owner.path / "state.db", "optimize"):
+    if free * 4 <= pages or holders.refusal(target.path, "optimize"):
         return False
-    owner.check()
+    target.check(target.path)
     conn.execute("VACUUM")
     _stamp(conn, "last_vacuum", now)
     return True
@@ -130,9 +129,13 @@ def run_due(home: Home, environ: Mapping[str, str], *, now: float | None = None,
         settings = choice(home.path, environ).settings
         if not (settings.auto_prune or settings.auto_archive):
             return Sweep()
-        # Decide again while holding the same lock as /autoprune off. Skip any competing sweep.
-        with fs.FileLock.beside(ConfigStore(home.path).config_path, timeout=0):
+        target = StoreFile.bind(home.path)
+        store = ConfigStore(home.path)
+        # The same lock order as ConfigStore.update when it moves a secret into .env.
+        with (fs.FileLock.beside(store.config_path, timeout=0),
+              fs.FileLock.beside(store.env_path, timeout=0)):
             owner.check()
+            target.check(path)
             if liveness.changing(home):
                 return Sweep()
             current = choice(home.path, environ)
@@ -141,13 +144,25 @@ def run_due(home: Home, environ: Mapping[str, str], *, now: float | None = None,
             if not (settings.auto_prune or settings.auto_archive):
                 return Sweep()
             stamp = time.time() if now is None else now
+
+            def commit(conn: sqlite3.Connection) -> Sweep:
+                target.check(path)
+                result = _sweep(conn, owner, current, stamp)
+                # Managed policy and external editors do not take the profile locks.
+                # Reject inside the transaction so receipts and clocks roll back too.
+                if liveness.changing(home) or choice(home.path, environ) != current:
+                    raise ValueError("Session retention changed during automatic maintenance.")
+                target.check(path)
+                return result
+
             with contextlib.closing(open_state(home.path)) as db:
-                result = db.write(lambda c: _sweep(c, owner, current, stamp))
+                result = db.write(commit)
                 if result.deleted:
+                    target.check(db.path)
                     retention.remove_transcripts(owner, SessionStore(db), set(result.deleted))
                     if settings.vacuum_after_prune:
                         try:
-                            if db.read(lambda c: _vacuum(c, owner, settings, stamp)):
+                            if db.read(lambda c: _vacuum(c, target, settings, stamp)):
                                 return Sweep(result.deleted, result.closed, result.archived, True)
                         except (OSError, ValueError, sqlite3.Error):
                             log.warning("History was pruned but the database could not be compacted.")

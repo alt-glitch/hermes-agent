@@ -198,6 +198,81 @@ def test_one_profile_can_disable_deletion_while_a_worker_waits_to_open_the_store
     assert states(tmp_path) == before
 
 
+@pytest.mark.parametrize("source", ["profile-env", "managed", "retention-days"])
+def test_policy_change_before_commit_rolls_back_history_and_schedule(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    from hermes.store import sweep
+
+    seed(tmp_path, "auto_prune: ${PRUNE}")
+    env = tmp_path / ".env"
+    env.write_text("PRUNE=true\n")
+    policy = tmp_path / "managed"
+    policy.mkdir()
+    managed = policy / "config.yaml"
+    settings = {"HERMES_MANAGED_DIR": str(policy)}
+    original = states(tmp_path)
+    stamp = sweep._stamp
+    changed = False
+
+    def revoke(conn: sqlite3.Connection, key: str, now: float) -> None:
+        nonlocal changed
+        stamp(conn, key, now)
+        assert key == "last_auto_prune"
+        assert conn.execute("SELECT 1 FROM sessions WHERE id='expired-chat'").fetchone() is None
+        if source == "profile-env":
+            env.write_text("PRUNE=false\n")
+        elif source == "managed":
+            managed.write_text("sessions:\n  auto_prune: false\n")
+        else:
+            managed.write_text("sessions:\n  retention_days: 50000\n")
+        changed = True
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sweep, "_stamp", revoke)
+        result = sweep.run_due(Home.at(tmp_path), settings, now=NOW)
+    assert changed
+    assert result == sweep.Sweep()
+    assert states(tmp_path) == original
+    assert (tmp_path / "sessions/expired-chat.json").read_text() == "{}"
+    with closing(sqlite3.connect(tmp_path / "state.db")) as db:
+        assert db.execute("SELECT value FROM state_meta WHERE key='last_auto_prune'").fetchone() is None
+    managed.unlink(missing_ok=True)
+    env.write_text("PRUNE=true\n")
+    assert "expired-chat" in sweep.run_due(Home.at(tmp_path), settings, now=NOW).deleted
+
+
+def test_settings_writer_delays_maintenance_without_advancing_the_clock(tmp_path: Path) -> None:
+    from hermes.core.fs import FileLock
+
+    seed(tmp_path)
+    original = states(tmp_path)
+    with ThreadPoolExecutor(1) as pool, FileLock.beside(tmp_path / ".env"):
+        pool.submit(run, tmp_path).result(timeout=5)
+    assert states(tmp_path) == original
+    run(tmp_path)
+    assert "expired-chat" not in states(tmp_path)
+
+
+def test_waiting_maintenance_cannot_delete_from_a_replaced_database(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.store import sweep
+
+    seed(tmp_path)
+    before = states(tmp_path)
+    replacement = tmp_path / "other"
+    replacement.mkdir()
+    seed(replacement)
+
+    def replace(path: Path):
+        (replacement / "state.db").replace(path / "state.db")
+        return open_state(path)
+
+    monkeypatch.setattr(sweep, "open_state", replace)
+    assert sweep.run_due(Home.at(tmp_path), {}, now=NOW) == sweep.Sweep()
+    assert states(tmp_path) == before
+    assert (tmp_path / "sessions/expired-chat.json").is_file()
+
+
 def test_vacuum_skips_open_holders_and_retries_after_another_prune(tmp_path: Path,
                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     from hermes.store import holders, sweep
