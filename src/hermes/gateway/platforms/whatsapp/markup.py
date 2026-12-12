@@ -48,11 +48,18 @@ def render(text: str) -> str:
     mark = _sentinel(text)
     kept: list[str] = []
 
-    def keep(match: re.Match[str]) -> str:
-        kept.append(match.group(0))
+    def save(code: str) -> str:
+        kept.append(code)
         return f"{mark}{len(kept) - 1}{mark}"
 
-    text = _INLINE.sub(keep, _FENCED.sub(keep, text))
+    text = _FENCED.sub(lambda m: save(m[0]), text)
+    if kept:
+        # A backtick before a fence can pair with the opener of a real span
+        # after it. Protect local code first, leaving the delimiters in place
+        # for WhatsApp's original handling of spans that straddle a fence.
+        local = re.compile(rf"`([^`\n{mark}]+)`")
+        text = local.sub(lambda m: f"`{save(m[1])}`", text)
+    text = _INLINE.sub(lambda m: save(m[0]), text)
     text = _ITALIC.sub(r"_\1_", text)
     text = _UNDERS.sub(r"*\1*", _STARS.sub(r"*\1*", text))
     text = _TILDES.sub(r"~\1~", text)

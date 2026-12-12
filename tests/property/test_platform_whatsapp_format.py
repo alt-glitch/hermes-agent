@@ -51,6 +51,7 @@ def _sanitized(text: str) -> str:
 
 @settings(max_examples=3000, deadline=None)
 @given(SOUPS)
+@example("`word```````[a](b)`")
 @example("a `b` \x00CODE0\x00")
 @example("`~~```w```` x")
 @example(" `c` 0")
@@ -65,6 +66,11 @@ def test_code_comes_back_whole_and_nothing_leaks(source: str) -> None:
     private = {char for char in rendered if "" <= char <= ""}
     assert private <= set(clean), rendered
     assert len(rendered) <= len(clean) and utf16_len(rendered) <= utf16_len(clean)
+
+
+def test_a_fence_cannot_steal_the_next_code_spans_opening_tick() -> None:
+    source = "`**raw**```code````[a](b)` and [c](d)"
+    assert render(source) == "`**raw**```code````[a](b)` and c (d)"
 
 
 def _adapter(tmp: Path) -> WhatsAppAdapter:
