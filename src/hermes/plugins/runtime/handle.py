@@ -37,13 +37,13 @@ class Complete(Protocol):
                  timeout: float | None) -> Completion: ...
 
 
-def settings_path(plugin_id: str) -> tuple[str, ...]:
+def settings_path(manifest: Manifest) -> tuple[str, ...]:
     """Where a plugin's settings live in `config.yaml` (`main`'s layout, so users keep their values)."""
-    return ("plugins", "entries", plugin_id, "settings")
+    return ("plugins", "entries", manifest.id, "settings")
 
 
-def secret_setting_env(plugin_id: str, setting: Setting) -> str:
-    return setting.env or f"HERMES_PLUGIN_{plugin_id}_{setting.key}".upper().replace("-", "_")
+def secret_setting_env(manifest: Manifest, setting: Setting) -> str:
+    return setting.env or f"HERMES_PLUGIN_{manifest.id}_{setting.key}".upper().replace("-", "_")
 
 
 class PluginHandle:
@@ -93,12 +93,12 @@ class PluginHandle:
 
     @property
     def settings(self) -> Mapping[str, Any]:
-        stored = _at(self._user_config(), settings_path(self.id))
+        stored = _at(self._user_config(), settings_path(self.manifest))
         stored = stored if isinstance(stored, dict) else {}
         out: dict[str, Any] = {}
         for setting in self._manifest.settings:
             if setting.type == "secret":
-                out[setting.key] = self._lookup(secret_setting_env(self.id, setting)) or setting.default
+                out[setting.key] = self._lookup(secret_setting_env(self.manifest, setting)) or setting.default
                 continue
             out[setting.key] = setting_value(setting, stored.get(setting.key), self._lookup(setting.env)
                                              if setting.env else None)
@@ -112,7 +112,7 @@ class PluginHandle:
 
     def secret(self, name: str) -> str | None:
         declared = {s.name for s in self._manifest.secrets} | {
-            secret_setting_env(self.id, s) for s in self._manifest.settings if s.type == "secret"}
+            secret_setting_env(self.manifest, s) for s in self._manifest.settings if s.type == "secret"}
         if name not in declared:
             raise PluginError(f"plugin {self.id} asked for the secret {name}, which its plugin.toml does not declare")
         return self._lookup(name)
@@ -163,11 +163,11 @@ class PluginHandle:
         if setting.type == "secret":
             if not isinstance(value, str):
                 raise PluginError(f"setting {key} is a secret: a string")
-            store.set_secret(secret_setting_env(self.id, setting), value)
+            store.set_secret(secret_setting_env(self.manifest, setting), value)
             return
         if not setting.accepts(value):
             raise PluginError(f"setting {key} takes a {setting.type}, not {value!r}")
-        store.set((*settings_path(self.id), key), value)
+        store.set((*settings_path(self.manifest), key), value)
 
     def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
         if event not in self._manifest.events:

@@ -242,7 +242,7 @@ def config(ctx: Context) -> int:
     print(f"{name} settings (config.yaml: plugins.entries.{name}.settings):")
     for setting in manifest.settings:
         shown = "(set in .env)" if setting.type == "secret" else json.dumps(values.get(setting.key, setting.default))
-        where = f" [{secret_setting_env(name, setting)}]" if setting.type == "secret" else (
+        where = f" [{secret_setting_env(manifest, setting)}]" if setting.type == "secret" else (
             f" [env {setting.env}]" if setting.env else "")
         print(f"  {setting.key} ({setting.type}) = {shown}{where}")
         if setting.description:

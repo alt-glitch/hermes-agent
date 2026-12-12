@@ -16,8 +16,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config.store import ConfigStore
 from hermes.core.fs import FileLock, read_json, write_json
-from hermes.plugins.installation import fetch, records
+from hermes.plugins.installation import catalog, fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
 from hermes.plugins.runtime import discover
@@ -25,6 +26,7 @@ from hermes.plugins.runtime import discover
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
 
+    from hermes.core.config.yaml import Document
     from hermes.core.home import Home
 
 Step = Callable[[str], None]
@@ -42,8 +44,6 @@ class Changed(PluginOpError):
 
 def resolve(identifier: str, *, ref: str = "", allow_removed: bool = False) -> tuple[Source, CatalogPin | None]:
     """The CLI and Desktop install the same source at the same pin, including offline shipped ports."""
-    from hermes.plugins.installation import catalog
-
     try:
         source = fetch.parse(identifier, cwd=Path.cwd())
     except FetchError as error:
@@ -207,9 +207,7 @@ def _remove(home: Home, plugin_id: str, step: Step) -> None:
 def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:
     """`True`: in `plugins.enabled`, out of `plugins.disabled`. `False`: the reverse. `None`: in neither.
     Only this id's entries change; a list the user never wrote is created only when the id joins it."""
-    from hermes.core.config.store import ConfigStore
-
-    def change(doc) -> None:  # type: ignore[no-untyped-def]
+    def change(doc: Document) -> None:
         section = doc.data.get("plugins")
         section = section if isinstance(section, dict) else {}
         for key, joins in (("enabled", enabled is True), ("disabled", enabled is False)):
@@ -277,9 +275,7 @@ def update(home: Home, plugin_id: str, *, catalog_dir: Path | None = None, step:
                             "to update it from; reinstall it with `hermes plugins install <source> --force`")
     pin = record.catalog
     if pin is not None:
-        from hermes.plugins.installation import catalog as _catalog
-
-        entry = _catalog.find(pin.name, catalog_dir)
+        entry = catalog.find(pin.name, catalog_dir)
         if entry is None:
             raise PluginOpError(f"{pin.name} is no longer in the plugin catalog")
         source = entry.source()

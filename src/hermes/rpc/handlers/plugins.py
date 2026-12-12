@@ -106,7 +106,7 @@ def _info(review: management.Review, environ: Mapping[str, str]) -> pt.PluginInf
         # manifest that labels a credential variable as a non-secret string.
         for option in manifest.settings:
             secret = option.type == "secret"
-            env = management.secret_setting_env(review.id, option) if secret else option.env
+            env = management.secret_setting_env(manifest, option) if secret else option.env
             raw = review.stored.get(option.key)
             value = None if secret else management.setting_value(option, raw)
             fields.append(pt.PluginSetting(

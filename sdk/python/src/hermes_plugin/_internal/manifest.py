@@ -17,7 +17,7 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, TypeIs, get_args
 
 from hermes_plugin._internal.api_version import ApiVersion
 
@@ -39,8 +39,17 @@ HOOK_EVENTS = frozenset({
     "session.start", "session.end", "turn.start", "turn.end", "model.request", "model.response",
     "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response"})
 SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"]
+SlotType = Literal["time", "enum", "weekdays", "text"]
 SETTING_TYPES = get_args(SettingType)
 TOOL_WIRES = ("chat", "anthropic", "responses")
+
+
+def _setting_type(value: str) -> TypeIs[SettingType]:
+    return value in SETTING_TYPES
+
+
+def _slot_type(value: str) -> TypeIs[SlotType]:
+    return value in get_args(SlotType)
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +267,7 @@ class Page:
 class BlueprintSlot:
     """One field of an automation's setup form."""
     name: str
-    type: Literal["time", "enum", "weekdays", "text"]
+    type: SlotType
     label: str
     default: str | None = None
     options: tuple[str, ...] = ()
@@ -586,15 +595,17 @@ class _Reader:
                 continue
             t = _Table(self, where, raw)
             kind = t.text("type", required=True)
-            if kind and kind not in SETTING_TYPES:
-                self.problem(f"{where}.type", f"{kind!r} is not one of {', '.join(SETTING_TYPES)}")
             t.used.add("default")
             default = raw.get("default")
-            if default is not None and kind in SETTING_TYPES and not _fits(kind, default):
-                self.problem(f"{where}.default", f"{default!r} is not a {kind}")
             choices = tuple(t._get("choices", (list,), "a list", False) or ())
-            out.append(Setting(key, cast(SettingType, kind), default, t.text("label"), t.text("description"), choices,
-                               t.text("env", pattern=_ENV, rule="an UPPER_CASE variable name")))
+            label, description = t.text("label"), t.text("description")
+            env = t.text("env", pattern=_ENV, rule="an UPPER_CASE variable name")
+            if _setting_type(kind):
+                if default is not None and not _fits(kind, default):
+                    self.problem(f"{where}.default", f"{default!r} is not a {kind}")
+                out.append(Setting(key, kind, default, label, description, choices, env))
+            elif kind:
+                self.problem(f"{where}.type", f"{kind!r} is not one of {', '.join(SETTING_TYPES)}")
             t.close()
         return tuple(out)
 
@@ -749,19 +760,19 @@ class _Reader:
         page = Page(surface, entry, t.text("label", required=True), t.text("icon"))
         return page if surface and entry else None
 
-    def blueprint_slot(self, t: _Table) -> BlueprintSlot:
+    def blueprint_slot(self, t: _Table) -> BlueprintSlot | None:
         name = t.text("name", required=True, pattern=_IDENT, rule="a plain field name")
         kind = t.text("type", required=True)
-        if kind not in ("time", "enum", "weekdays", "text"):
-            self.problem(f"{t.where}.type", "must be time, enum, weekdays or text")
         default = t.text("default") or None
         strict = t.flag("strict") if "strict" in t.data else True
         options = t.texts("options")
         if strict and options and default and default not in options:
             self.problem(f"{t.where}.default", "must be one of the field options")
-        return BlueprintSlot(name, cast(Literal["time", "enum", "weekdays", "text"], kind),
-                             t.text("label", required=True), default, options, t.flag("optional"),
-                             strict, t.text("help"))
+        label, optional, help_text = t.text("label", required=True), t.flag("optional"), t.text("help")
+        if not _slot_type(kind):
+            self.problem(f"{t.where}.type", "must be time, enum, weekdays or text")
+            return None
+        return BlueprintSlot(name, kind, label, default, options, optional, strict, help_text)
 
     def blueprint(self, t: _Table) -> Blueprint | None:
         try:

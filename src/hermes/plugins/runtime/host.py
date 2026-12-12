@@ -14,6 +14,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import ConfigStore
 from hermes.plugins.installation import records as _records
 from hermes.plugins.installation.records import Record
 from hermes.plugins.runtime import discover
@@ -22,7 +23,6 @@ from hermes.plugins.runtime.discover import Found, Origin
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
 
-    from hermes.core.config.store import ConfigStore
     from hermes.core.home import Home
     from hermes.plugins.bindings.hooks import Hooks
     from hermes.plugins.runtime.handle import Complete, Emit
@@ -123,8 +123,6 @@ class Plugins:
     @classmethod
     def open(cls, home: Home, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None,
              emit: Emit | None = None, complete: Complete | None = None) -> Plugins:
-        from hermes.core.config.store import ConfigStore
-
         environ = dict(os.environ if environ is None else environ)
         store = ConfigStore(home.path)
         user = store.user()

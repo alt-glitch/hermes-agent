@@ -118,7 +118,7 @@ def latest_session(sessions: Sessions) -> str | None:
     """A TUI or CLI chat in this workspace first, then the most recent one anywhere."""
     for workspace in (Path.cwd(), None):
         for sources in CONTINUE_SOURCES:
-            if found := sessions.latest(sources, workspace=workspace):
+            if found := sessions.latest(sources, workspace=workspace, resumable=True):
                 return found
     return None
 

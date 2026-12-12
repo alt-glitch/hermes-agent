@@ -4,10 +4,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.plugins.runtime.host import Lists, Plugins
+
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
-    from hermes.plugins.runtime.host import Plugins
 
 type SkillDirs = tuple[tuple[str, Path], ...]
 
@@ -30,8 +31,7 @@ def skill_dirs(plugins: Plugins | None) -> SkillDirs:
 
 def profile_skill_dirs(home: Home, config: Config, environ: Mapping[str, str], cwd: Path | None) -> SkillDirs:
     """Catalog readers outside an agent session have no live registry. Use the same activation rules."""
-    if not config.get("plugins.enabled"):
+    if not Lists.read(config.user).enabled:
         return ()
-    from hermes.plugins.runtime.host import Plugins
 
     return skill_dirs(Plugins.open(home, environ, cwd=cwd))

@@ -127,4 +127,6 @@ def test_a_plugin_reads_the_newest_conversation_through_the_query(db: Database, 
     stored = StoredSessions(tmp_path)
     assert stored.latest() == "new"
     assert stored.latest(("cli",)) == "new"
+    assert stored.latest(("cli",), resumable=True) == "old"
+    assert stored.latest(resumable=True) == "old"
     assert stored.latest(("telegram",)) is None

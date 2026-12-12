@@ -88,9 +88,11 @@ class Sessions(Protocol):
         """The live id of the session an id, a unique id prefix or a title names."""
         ...
 
-    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None) -> str | None:
+    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
+               resumable: bool = False) -> str | None:
         """The most recently active session of *sources*. A workspace limits the search to that
-        Git checkout, or the exact folder outside Git."""
+        Git checkout, or the exact folder outside Git. With resumable=True only listable
+        conversations with messages are eligible, excluding hidden and archived sessions."""
         ...
 
 

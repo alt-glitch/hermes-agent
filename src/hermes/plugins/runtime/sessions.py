@@ -87,15 +87,18 @@ class StoredSessions:
         except sqlite3.Error:
             return None
 
-    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None) -> str | None:
-        """Use the store's surface matching. In particular a desktop-created local row must
-        never win a TUI-only search. Unscoped reads retain access to every visibility."""
+    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
+               resumable: bool = False) -> str | None:
+        """Surface and visibility are independent. Only interactive resume needs a listable chat."""
         if not self.db.is_file():
             return None
         scope = worktrees.workspace(workspace.resolve()) if workspace is not None else None
         limit = 1 if scope is None else 2**62
-        q = (SessionFilter(sources=tuple(sources), min_messages=1).query(limit=limit) if sources else
-             SessionQuery(filters=(Sources((), exclude=True), Hidden(None), Archived(None)), limit=limit))
+        if resumable:
+            q = SessionFilter(sources=tuple(sources), min_messages=1).query(limit=limit)
+        else:
+            selected = Sources(tuple(sources), local=True) if sources else Sources((), exclude=True)
+            q = SessionQuery(filters=(selected, Hidden(None), Archived(None)), limit=limit)
         try:
             with self._conn() as conn:
                 found = select(conn, q).ids
@@ -103,20 +106,23 @@ class StoredSessions:
                     folders = conn.execute(
                         "SELECT id, git_repo_root, cwd FROM sessions WHERE id IN (SELECT value FROM json_each(?))",
                         (json.dumps(found),))
-                    local = {sid for sid, root, cwd in folders if _here(scope, root, cwd)}
+                    local = {sid for sid, root, cwd in folders if _here(scope, _folder(root), _folder(cwd))}
                     found = tuple(sid for sid in found if sid in local)
         except (OSError, sqlite3.Error):
             return None
         return self.resolve(found[0]) if found else None
 
 
-def _here(scope: Path, root: str | None, cwd: str | None) -> bool:
-    if root:
-        return Path(root) == scope
-    if not cwd:
+def _folder(raw: object) -> Path | None:
+    return Path(raw) if isinstance(raw, str) and raw else None
+
+
+def _here(scope: Path, root: Path | None, cwd: Path | None) -> bool:
+    if root is not None:
+        return root == scope
+    if cwd is None:
         return False
-    path = Path(cwd)
-    return path == scope or (path.is_relative_to(scope) and worktrees.workspace(path) == scope)
+    return cwd == scope or (cwd.is_relative_to(scope) and worktrees.workspace(cwd) == scope)
 
 
 def _json(raw: Any) -> dict[str, Any]:

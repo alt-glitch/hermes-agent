@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore
@@ -32,7 +32,7 @@ class Review:
     revision: str
     state: State
     problems: tuple[str, ...]
-    stored: Mapping[str, Any]
+    stored: Mapping[str, object]
 
     @property
     def compatible(self) -> bool:
@@ -43,7 +43,7 @@ def _missing(manifest: Manifest) -> tuple[str, ...]:
     return tuple(f"Missing Python package {pin}" for pin in missing_packages(manifest))
 
 
-def _review(entry: Entry, user: Mapping[str, Any]) -> Review:
+def _review(entry: Entry, user: Mapping[str, object]) -> Review:
     problems = entry.problems
     revision = entry.record.revision if entry.record else ""
     if entry.manifest is not None:
@@ -52,7 +52,7 @@ def _review(entry: Entry, user: Mapping[str, Any]) -> Review:
             revision = "sha256:" + fetch.digest(entry.path)
         except (OSError, fetch.FetchError) as error:
             problems += (f"Cannot read the installed plugin: {error}",)
-    stored = layers.get(user, *settings_path(entry.id))
+    stored = layers.get(user, *settings_path(entry.manifest)) if entry.manifest else {}
     return Review(entry.id, entry.manifest, entry.source, revision, entry.state, problems,
                   stored if isinstance(stored, Mapping) else {})
 
@@ -111,7 +111,7 @@ def enable(home: Home, name: str, revision: str, enabled: bool) -> Review:
         return _current(home, name)
 
 
-def configure(home: Home, name: str, values: Mapping[str, Any]) -> Review:
+def configure(home: Home, name: str, values: Mapping[str, object]) -> Review:
     """Validate the entire edit before changing any option. Secrets have their own store."""
     if not values:
         raise PluginOpError("Choose at least one setting to change.")
@@ -120,6 +120,7 @@ def configure(home: Home, name: str, values: Mapping[str, Any]) -> Review:
         if current.manifest is None:
             raise PluginOpError(f"{name} has no readable manifest.")
         settings = {s.key: s for s in current.manifest.settings}
+        section = settings_path(current.manifest)
         for key, value in values.items():
             setting = settings.get(key)
             if setting is None:
@@ -131,7 +132,7 @@ def configure(home: Home, name: str, values: Mapping[str, Any]) -> Review:
 
         def write(doc: Document) -> None:
             for key, value in values.items():
-                path = (*settings_path(name), key)
+                path = (*section, key)
                 if value is None:
                     doc.delete(path)
                 else:
