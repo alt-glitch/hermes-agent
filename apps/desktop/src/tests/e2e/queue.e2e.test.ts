@@ -1,5 +1,5 @@
 /**
- * Talking while the agent works, end to end in the real app, both shells: Queue parks a prompt
+ * Talking while the agent works, end to end in the real app, Portal: Queue parks a prompt
  * (main's "1 Queued" stack above the composer) and it runs when the turn ends; Steer hands words
  * to the running turn after its tool call; Enter with words redirects the live turn (the default
  * `display.busy_input_mode`, `interrupt`). The server owns the queue; the window only mirrors it.
@@ -9,8 +9,6 @@ import { afterEach, expect, test } from 'bun:test'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
-
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 
 let world: World | null = null
 afterEach(() => {
@@ -22,11 +20,11 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 const idle = `!document.querySelector('[aria-label="Stop"]') && !document.querySelector('[aria-label="Stop the current run"]')`
 const busy = `!!document.querySelector('[aria-label="Stop"]')`
 
-/** The message box, the same editor in both shells. */
+/** The message box, the same editor in Portal. */
 const TEXTBOX = '[data-composer-input]'
 
 /** Type into the composer without pressing Enter. */
-const typeInto = async (window: AppWindow, _shell: string, text: string): Promise<void> => {
+const typeInto = async (window: AppWindow, text: string): Promise<void> => {
   await window.eval(`document.querySelector(${JSON.stringify(TEXTBOX)}).focus()`)
   await window.type(text)
 }
@@ -39,60 +37,58 @@ const userWords = (w: World): string =>
     .map(r => JSON.stringify(r.body['messages']))
     .join('\n')
 
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: queue a prompt, steer a running turn, redirect with Enter`, async () => {
-    const w = await World.create(
-      [
-        { delay: 2.5, text: 'First answer.' },
-        { text: 'Queued answer.' },
-        { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 3' } }], chunk_delay: 0.02 },
-        { text: 'Steered answer.' },
-        { text: 'Cut short: this reply streams slowly enough to be stopped.', chunk_delay: 0.4 },
-        { text: 'Redirected answer.' },
-      ],
-      { aux: 'Talking' },
+test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async () => {
+  const w = await World.create(
+    [
+      { delay: 2.5, text: 'First answer.' },
+      { text: 'Queued answer.' },
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 3' } }], chunk_delay: 0.02 },
+      { text: 'Steered answer.' },
+      { text: 'Cut short: this reply streams slowly enough to be stopped.', chunk_delay: 0.4 },
+      { text: 'Redirected answer.' },
+    ],
+    { aux: 'Talking' },
+  )
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `queue-portal`, async () => {
+    // Queue: the prompt waits above the composer, then runs after the turn.
+    await sendPrompt(window, 'portal', 'First prompt')
+    await window.waitFor(busy, 'the first turn to run')
+    await typeInto(window, 'Queued prompt')
+    await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
+    await window.click('[aria-label="Queue message"]')
+    await window.waitFor(has('1 Queued'), 'the queue stack')
+    await window.waitFor(has('First answer.'), 'the first answer')
+    await window.waitFor(has('Queued answer.'), 'the queued prompt to run')
+    await window.waitFor(`!${has('1 Queued')}`, 'the stack to empty')
+    await window.waitFor(idle, 'the queued turn to end')
+    expect(userWords(w)).toContain('Queued prompt')
+
+    // Steer: words reach the running turn after its tool call.
+    await sendPrompt(window, 'portal', 'Third prompt')
+    await window.waitFor(
+      `[...document.querySelectorAll('button')].some(b => /sleep 3/.test(b.innerText))`,
+      'the tool row',
     )
-    world = w
-    const window = await w.launch({ prefs: shell === 'classic' ? { [SHELL_KEY]: 'false' } : {} })
-    await guard(w, window, `queue-${shell}`, async () => {
-      // Queue: the prompt waits above the composer, then runs after the turn.
-      await sendPrompt(window, shell, 'First prompt')
-      await window.waitFor(busy, 'the first turn to run')
-      await typeInto(window, shell, 'Queued prompt')
-      await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
-      await window.click('[aria-label="Queue message"]')
-      await window.waitFor(has('1 Queued'), 'the queue stack')
-      await window.waitFor(has('First answer.'), 'the first answer')
-      await window.waitFor(has('Queued answer.'), 'the queued prompt to run')
-      await window.waitFor(`!${has('1 Queued')}`, 'the stack to empty')
-      await window.waitFor(idle, 'the queued turn to end')
-      expect(userWords(w)).toContain('Queued prompt')
+    await typeInto(window, 'Steer words')
+    await window.waitFor(`!!document.querySelector('[aria-label="Steer the current run"]')`, 'Steer')
+    await window.click('[aria-label="Steer the current run"]')
+    await window.waitFor(has('Steered answer.'), 'the steered answer')
+    // The steer is drawn as the user's words, without the marker the model reads.
+    expect(await window.eval<boolean>(has('OUT-OF-BAND'))).toBe(false)
+    expect(await window.eval<boolean>(has('Steer words'))).toBe(true)
+    await window.waitFor(idle, 'the steered turn to end')
+    const steered = w.requests().findLast(r => r.body['stream'] === true)
+    expect(JSON.stringify(steered?.body['messages'])).toContain('Steer words')
 
-      // Steer: words reach the running turn after its tool call.
-      await sendPrompt(window, shell, 'Third prompt')
-      await window.waitFor(
-        `[...document.querySelectorAll('button')].some(b => /sleep 3/.test(b.innerText))`,
-        'the tool row',
-      )
-      await typeInto(window, shell, 'Steer words')
-      await window.waitFor(`!!document.querySelector('[aria-label="Steer the current run"]')`, 'Steer')
-      await window.click('[aria-label="Steer the current run"]')
-      await window.waitFor(has('Steered answer.'), 'the steered answer')
-      // The steer is drawn as the user's words, without the marker the model reads.
-      expect(await window.eval<boolean>(has('OUT-OF-BAND'))).toBe(false)
-      expect(await window.eval<boolean>(has('Steer words'))).toBe(true)
-      await window.waitFor(idle, 'the steered turn to end')
-      const steered = w.requests().findLast(r => r.body['stream'] === true)
-      expect(JSON.stringify(steered?.body['messages'])).toContain('Steer words')
-
-      // Redirect: Enter with words mid-turn stops the live turn and runs the new words.
-      await sendPrompt(window, shell, 'Fourth prompt')
-      await window.waitFor(has('Cut sho'), 'the fourth reply to stream')
-      await typeInto(window, shell, 'Redirect words')
-      await window.press('Enter')
-      await window.waitFor(has('Redirected answer.'), 'the redirected answer')
-      expect(await window.eval<boolean>(has('enough to be stopped.'))).toBe(false)
-      expect(userWords(w)).toContain('Redirect words')
-    })
+    // Redirect: Enter with words mid-turn stops the live turn and runs the new words.
+    await sendPrompt(window, 'portal', 'Fourth prompt')
+    await window.waitFor(has('Cut sho'), 'the fourth reply to stream')
+    await typeInto(window, 'Redirect words')
+    await window.press('Enter')
+    await window.waitFor(has('Redirected answer.'), 'the redirected answer')
+    expect(await window.eval<boolean>(has('enough to be stopped.'))).toBe(false)
+    expect(userWords(w)).toContain('Redirect words')
   })
-}
+})

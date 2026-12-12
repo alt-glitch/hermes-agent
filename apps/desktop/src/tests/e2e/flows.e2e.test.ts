@@ -1,6 +1,6 @@
 /**
  * The conversation flows a user meets, in the real app against the real backend and the fake
- * model, in both shells: open a stored chat; resume after a restart; stop a reply; approve a
+ * model, in Portal: open a stored chat; resume after a restart; stop a reply; approve a
  * command; answer a clarifying question; switch chats mid-stream and come back; attach a file;
  * see a failed turn's words.
  */
@@ -24,28 +24,22 @@ import { field, isJson, isJsonArray } from '@hermes/wire'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow, type Step } from './world'
 
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-const SHELLS = ['portal', 'classic'] as const
-type ShellName = (typeof SHELLS)[number]
-
 let world: World | null = null
 afterEach(() => {
   world?.close()
   world = null
 })
 
-const prefs = (shell: ShellName) => (shell === 'classic' ? { [SHELL_KEY]: 'false' } : {})
-
 const has = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
 
 /** Click the list row whose title is `title`. */
 const openRow = async (window: AppWindow, title: string): Promise<void> => {
   await window.waitFor(
-    `[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
+    `[...document.querySelectorAll('.portal-chat-row-main')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
     `the row ${title}`,
   )
   await window.eval(
-    `[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
+    `[...document.querySelectorAll('.portal-chat-row-main')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
   )
 }
 
@@ -59,18 +53,16 @@ const press = async (window: AppWindow, name: string): Promise<void> => {
 const run = (
   name: string,
   steps: readonly Step[],
-  body: (w: World, window: AppWindow, shell: ShellName) => Promise<void>,
+  body: (w: World, window: AppWindow) => Promise<void>,
   setup?: (w: World) => void,
 ) => {
-  for (const shell of SHELLS) {
-    test(`${shell}: ${name}`, async () => {
-      const w = await World.create(steps, { aux: 'A titled chat' })
-      world = w
-      setup?.(w)
-      const window = await w.launch({ prefs: prefs(shell) })
-      await guard(w, window, `${name.replaceAll(' ', '-')}-${shell}`, () => body(w, window, shell))
-    }, 120_000)
-  }
+  test(`portal: ${name}`, async () => {
+    const w = await World.create(steps, { aux: 'A titled chat' })
+    world = w
+    setup?.(w)
+    const window = await w.launch()
+    await guard(w, window, `${name.replaceAll(' ', '-')}-portal`, () => body(w, window))
+  }, 120_000)
 }
 
 run(
@@ -102,24 +94,22 @@ run(
   w => w.seed('What was stored?'),
 )
 
-for (const shell of SHELLS) {
-  test(`${shell}: resume after the app restarts`, async () => {
-    const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })
-    world = w
-    const first = await w.launch({ prefs: prefs(shell) })
-    await guard(w, first, `restart-first-${shell}`, async () => {
-      await sendPrompt(first, shell, 'Remember this')
-      await first.waitFor(has('Kept across restarts.'), 'the reply')
-      await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
-    })
-    const second = await w.launch({ prefs: prefs(shell) })
-    await guard(w, second, `restart-second-${shell}`, async () => {
-      await openRow(second, 'Restart chat')
-      await second.waitFor(has('Kept across restarts.'), 'the reply after the restart')
-      expect(await second.eval<boolean>(has('Remember this'))).toBe(true)
-    })
-  }, 120_000)
-}
+test(`portal: resume after the app restarts`, async () => {
+  const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })
+  world = w
+  const first = await w.launch()
+  await guard(w, first, `restart-first-portal`, async () => {
+    await sendPrompt(first, 'portal', 'Remember this')
+    await first.waitFor(has('Kept across restarts.'), 'the reply')
+    await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+  })
+  const second = await w.launch()
+  await guard(w, second, `restart-second-portal`, async () => {
+    await openRow(second, 'Restart chat')
+    await second.waitFor(has('Kept across restarts.'), 'the reply after the restart')
+    expect(await second.eval<boolean>(has('Remember this'))).toBe(true)
+  })
+}, 120_000)
 
 const LONG = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
 
@@ -133,8 +123,8 @@ const fromEnd = `(() => { const s = document.querySelector('.thread-scroll'); re
 run(
   'scroll up while a reply streams and stay there',
   [{ text: TALL, chunk_delay: 0.03 }],
-  async (_w, window, shell) => {
-    await sendPrompt(window, shell, 'Write a tall answer')
+  async (_w, window) => {
+    await sendPrompt(window, 'portal', 'Write a tall answer')
     await window.waitFor(has('para100'), 'the reply to fill the view')
     // The transcript itself scrolls (the reply is taller than the view), and sits at its end.
     expect(
@@ -152,8 +142,8 @@ run(
   },
 )
 
-run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window, shell) => {
-  await sendPrompt(window, shell, 'Write a long answer')
+run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window) => {
+  await sendPrompt(window, 'portal', 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
   await press(window, 'Stop')
   await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to stop')
@@ -167,8 +157,8 @@ run(
     { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
     { text: 'The folder is gone.' },
   ],
-  async (_w, window, shell) => {
-    await sendPrompt(window, shell, 'Clean the build folder.')
+  async (_w, window) => {
+    await sendPrompt(window, 'portal', 'Clean the build folder.')
     await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
     expect(await window.eval<string>(`document.querySelector('.approval-detail').innerText`)).toContain(
       'rm -rf build-output/',
@@ -185,8 +175,8 @@ run(
     { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
     { text: 'The command was not run.' },
   ],
-  async (w, window, shell) => {
-    await sendPrompt(window, shell, 'Clean the build folder.')
+  async (w, window) => {
+    await sendPrompt(window, 'portal', 'Clean the build folder.')
     await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
     // The server closes it at `expires_at` (`prompt.closed{expired}`); nobody clicks.
     await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave', 30_000)
@@ -211,8 +201,8 @@ run(
     },
     { text: 'Saved.' },
   ],
-  async (_w, window, shell) => {
-    await sendPrompt(window, shell, 'I like green tea.')
+  async (_w, window) => {
+    await sendPrompt(window, 'portal', 'I like green tea.')
     await window.waitFor(has('Noted.'), 'the reply')
     await window.waitFor(`!!document.querySelector('.review-note')`, 'the review note', 60_000)
     const note = await window.eval<string>(`document.querySelector('.review-note').innerText`)
@@ -230,8 +220,8 @@ run(
 run(
   'the backend stops: the toast restarts it and the chat goes on',
   [{ text: 'First answer.' }, { text: 'Second answer.' }],
-  async (w, window, shell) => {
-    await sendPrompt(window, shell, 'First prompt')
+  async (w, window) => {
+    await sendPrompt(window, 'portal', 'First prompt')
     await window.waitFor(has('First answer.'), 'the first answer')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
     process.kill(w.backendPid(), 'SIGKILL')
@@ -241,7 +231,7 @@ run(
     await window.waitFor(`!${has('Hermes stopped working in the background')}`, 'the toast to leave')
     // The new server takes a few seconds to start; a send before it answers is refused and its
     // words stay in the composer, so Enter again until one is taken.
-    await sendPrompt(window, shell, 'Second prompt')
+    await sendPrompt(window, 'portal', 'Second prompt')
     const deadline = Date.now() + 60_000
     let presses = 0
     while (!(await window.eval<boolean>(has('Second answer.')))) {
@@ -272,8 +262,8 @@ run(
     },
     { text: 'Blue it is.' },
   ],
-  async (w, window, shell) => {
-    await sendPrompt(window, shell, 'Paint it')
+  async (w, window) => {
+    await sendPrompt(window, 'portal', 'Paint it')
     await window.waitFor(`!!document.querySelector('.clarify-card')`, 'the clarify card', 60_000)
     await window.eval(
       `[...document.querySelectorAll('.clarify-choice')].find(l => l.innerText.includes('Blue')).querySelector('input').click()`,
@@ -290,9 +280,9 @@ const secretInput = (name: string) => `.secret-card input[type=password][aria-la
 run(
   'save a skill key and skip the next one',
   [{ tool_calls: [{ name: 'skill_view', arguments: { name: 'demo-keyed' } }] }, { text: 'Setup checked.' }],
-  async (w, window, shell) => {
+  async (w, window) => {
     const token = 'synthetic-desktop-example'
-    await sendPrompt(window, shell, 'Open the demo skill')
+    await sendPrompt(window, 'portal', 'Open the demo skill')
     await window.waitFor(`!!document.querySelector('${secretInput('DEMO_KEY')}')`, 'the first key', 60_000)
     await window.eval(`document.querySelector('${secretInput('DEMO_KEY')}').focus()`)
     await window.type(token)
@@ -321,8 +311,8 @@ run(
 run(
   'switch chats mid-stream and come back',
   [{ text: 'Stored before.' }, { text: LONG, chunk_delay: 0.05 }],
-  async (_w, window, shell) => {
-    await sendPrompt(window, shell, 'Stream for a while')
+  async (_w, window) => {
+    await sendPrompt(window, 'portal', 'Stream for a while')
     await window.waitFor(has('word2'), 'the stream to start')
     await openRow(window, 'An older chat')
     await window.waitFor(has('Stored before.'), 'the other chat')
@@ -335,10 +325,10 @@ run(
   w => w.seed('An older chat'),
 )
 
-run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window, shell) => {
-  await sendPrompt(window, shell, 'Try to answer')
+run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window) => {
+  await sendPrompt(window, 'portal', 'Try to answer')
   await window.waitFor(`!!document.querySelector('.turn-end-failed')`, 'the failure', 60_000)
-  await window.screenshot(`${world?.dir}/failed-${shell}.png`)
+  await window.screenshot(`${world?.dir}/failed-portal.png`)
 })
 
 const dropFile = async (window: AppWindow, file: string) => {
@@ -354,31 +344,27 @@ const dropFile = async (window: AppWindow, file: string) => {
   await window.waitFor(`!!document.querySelector('.composer-attachment')`, 'the attachment tile')
 }
 
-run(
-  'attach a file by dropping it on the composer',
-  [{ text: 'I read your file.' }],
-  async (w, window, shell) => {
-    const file = join(w.dir, 'notes.txt')
-    writeFileSync(file, 'attached contents\n')
-    await dropFile(window, file)
-    expect(await window.eval<string>(`document.querySelector('.composer-attachment')?.innerText`)).toContain(
-      'notes.txt',
-    )
-    await sendPrompt(window, shell, 'Read this')
-    await window.waitFor(has('I read your file.'), 'the reply')
-    // This text file stays on disk. Images also reach the provider as parts.
-    expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
-    expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
-    await window.waitFor('!!document.querySelector("button.prompt-attachment:enabled")', 'a stored file')
-    await window.click('button.prompt-attachment')
-    await window.waitFor(
-      'document.querySelector(".library-preview pre")?.textContent.includes("attached contents")',
-      'the sent file opens from chat history',
-    )
-    await window.press('Escape')
-    await window.waitFor('!document.querySelector(".library-preview")', 'closed attachment')
-  },
-)
+run('attach a file by dropping it on the composer', [{ text: 'I read your file.' }], async (w, window) => {
+  const file = join(w.dir, 'notes.txt')
+  writeFileSync(file, 'attached contents\n')
+  await dropFile(window, file)
+  expect(await window.eval<string>(`document.querySelector('.composer-attachment')?.innerText`)).toContain(
+    'notes.txt',
+  )
+  await sendPrompt(window, 'portal', 'Read this')
+  await window.waitFor(has('I read your file.'), 'the reply')
+  // This text file stays on disk. Images also reach the provider as parts.
+  expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
+  expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
+  await window.waitFor('!!document.querySelector("button.prompt-attachment:enabled")', 'a stored file')
+  await window.click('button.prompt-attachment')
+  await window.waitFor(
+    'document.querySelector(".library-preview pre")?.textContent.includes("attached contents")',
+    'the sent file opens from chat history',
+  )
+  await window.press('Escape')
+  await window.waitFor('!document.querySelector(".library-preview")', 'closed attachment')
+})
 
 const expectRefusal = async (window: AppWindow) => {
   await window.waitFor(has('Keeping the folder.'), 'the reply after refusing')
@@ -393,131 +379,126 @@ const expectRefusal = async (window: AppWindow) => {
   expect(label).toContain('build-output')
 }
 
-for (const shell of SHELLS) {
-  test(`${shell}: a refused command stays refused after restart`, async () => {
-    const w = await World.create(
-      [
-        { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
-        { text: 'Keeping the folder.' },
-      ],
-      { aux: 'Keep build' },
-    )
-    world = w
-    const first = await w.launch({ prefs: prefs(shell) })
-    await guard(w, first, `refuse-first-${shell}`, async () => {
-      await sendPrompt(first, shell, 'Clean the build folder.')
-      await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
-      await first.click('.approval-actions .approval-button:first-child')
-      await expectRefusal(first)
-    })
-    const second = await w.launch({ prefs: prefs(shell) })
-    await guard(w, second, `refuse-second-${shell}`, async () => {
-      await openRow(second, 'Keep build')
-      await expectRefusal(second)
-    })
-  }, 120_000)
-}
+test(`portal: a refused command stays refused after restart`, async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+      { text: 'Keeping the folder.' },
+    ],
+    { aux: 'Keep build' },
+  )
+  world = w
+  const first = await w.launch()
+  await guard(w, first, `refuse-first-portal`, async () => {
+    await sendPrompt(first, 'portal', 'Clean the build folder.')
+    await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
+    await first.click('.approval-actions .approval-button:first-child')
+    await expectRefusal(first)
+  })
+  const second = await w.launch()
+  await guard(w, second, `refuse-second-portal`, async () => {
+    await openRow(second, 'Keep build')
+    await expectRefusal(second)
+  })
+}, 120_000)
 
 /** The same workflow runs on a seeded session or scripts/compat/desktop_history.py's disposable profile. */
-for (const shell of SHELLS) {
-  test(`${shell}: pick up history, approve a tool, send a picture and restart`, async () => {
-    const source = process.env['DESKTOP_UI_STAGED_HISTORY']
-    if (
-      source &&
-      readFileSync('/proc/net/dev', 'utf8')
-        .split('\n')
-        .slice(2)
-        .some(line => line.trim() && !line.trim().startsWith('lo:'))
-    ) {
-      throw new Error('Staged history needs an isolated loopback network')
-    }
-    const title = 'Picked up history'
-    const w = await World.create(
-      dir => {
-        const target = join(dir, 'build-output')
-        if (!/^[/a-zA-Z0-9_.-]+$/.test(target)) throw new Error('Unexpected scratch path')
-        mkdirSync(target)
-        writeFileSync(join(target, 'scratch.txt'), 'temporary output')
-        return [
-          ...(source ? [] : [{ text: 'Stored before the app launched.' }]),
-          { tool_calls: [{ name: 'terminal', arguments: { command: `rm -rf ${target}` } }] },
-          { text: 'Removed temporary files.' },
-          { text: 'The image arrived.' },
-        ]
-      },
-      { aux: title },
-    )
-    world = w
-    const config = join(w.home, 'config.yaml')
-    const model = readFileSync(config, 'utf8')
-    if (source) {
-      copyFileSync(join(source, 'state.db'), join(w.home, 'state.db'))
-      copyFileSync(join(source, 'config.yaml'), config)
-      appendFileSync(config, '\n' + model)
-    }
-    appendFileSync(config, '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n')
-    if (!source) w.seed(title)
-    const first = await w.launch({ prefs: prefs(shell) })
-    let route = ''
-    await guard(w, first, `history-${shell}`, async () => {
-      await openRow(first, title)
-      await first.waitFor(`!!document.querySelector('.response-text')`, 'existing reply')
-      route = await first.eval<string>('location.hash')
-      const before = w.requests().length
-      await sendPrompt(first, shell, 'Clean up the temporary output.')
-      await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card')
-      expect(existsSync(join(w.dir, 'build-output', 'scratch.txt'))).toBe(true)
-      await first.click('.approval-run')
-      await first.waitFor(has('Removed temporary files.'), 'the result after approval')
-      expect(existsSync(join(w.dir, 'build-output'))).toBe(false)
-      const image = join(w.dir, 'square.png')
-      const png = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
-      writeFileSync(image, png)
-      await dropFile(first, image)
-      await sendPrompt(first, shell, 'What is in this picture?')
-      await first.waitFor(has('The image arrived.'), 'the image reply')
-      await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to finish')
-      const requests = w
-        .requests()
-        .slice(before)
-        .filter(r => r.body['tools'])
-      const history = requests.at(0)?.body['messages']
-      expect(
-        isJson(history) &&
-          isJsonArray(history) &&
-          history.slice(0, -1).some(m => field(m, 'role') === 'user'),
-      ).toBe(true)
-      const messages = requests.at(-1)?.body['messages']
-      const last = isJson(messages) && isJsonArray(messages) ? messages.at(-1) : undefined
-      expect(field(last, 'role') === 'user').toBe(true)
-      const content = field(last, 'content')
-      const parts = isJsonArray(content) ? content : []
-      expect(
-        parts.some(part => {
-          const text = field(part, 'text')
-          return typeof text === 'string' && text.startsWith('What is in this picture?')
-        }),
-      ).toBe(true)
-      expect(
-        parts.some(part => {
-          const url = field(field(part, 'image_url'), 'url')
-          return url === `data:image/png;base64,${png.toString('base64')}`
-        }),
-      ).toBe(true)
-      expect(await first.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
-    })
-    const pid = w.backendPid()
-    process.kill(pid, 'SIGKILL')
-    const second = await w.launch({ prefs: prefs(shell) })
-    await guard(w, second, `history-reopened-${shell}`, async () => {
-      await openRow(second, title)
-      await second.waitFor(has('The image arrived.'), 'the image reply after restart')
-      expect(w.backendPid()).not.toBe(pid)
-      expect(await second.eval<boolean>(has('Removed temporary files.'))).toBe(true)
-      expect(await second.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
-    })
-  }, 120_000)
-}
+
+test(`portal: pick up history, approve a tool, send a picture and restart`, async () => {
+  const source = process.env['DESKTOP_UI_STAGED_HISTORY']
+  if (
+    source &&
+    readFileSync('/proc/net/dev', 'utf8')
+      .split('\n')
+      .slice(2)
+      .some(line => line.trim() && !line.trim().startsWith('lo:'))
+  ) {
+    throw new Error('Staged history needs an isolated loopback network')
+  }
+  const title = 'Picked up history'
+  const w = await World.create(
+    dir => {
+      const target = join(dir, 'build-output')
+      if (!/^[/a-zA-Z0-9_.-]+$/.test(target)) throw new Error('Unexpected scratch path')
+      mkdirSync(target)
+      writeFileSync(join(target, 'scratch.txt'), 'temporary output')
+      return [
+        ...(source ? [] : [{ text: 'Stored before the app launched.' }]),
+        { tool_calls: [{ name: 'terminal', arguments: { command: `rm -rf ${target}` } }] },
+        { text: 'Removed temporary files.' },
+        { text: 'The image arrived.' },
+      ]
+    },
+    { aux: title },
+  )
+  world = w
+  const config = join(w.home, 'config.yaml')
+  const model = readFileSync(config, 'utf8')
+  if (source) {
+    copyFileSync(join(source, 'state.db'), join(w.home, 'state.db'))
+    copyFileSync(join(source, 'config.yaml'), config)
+    appendFileSync(config, '\n' + model)
+  }
+  appendFileSync(config, '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n')
+  if (!source) w.seed(title)
+  const first = await w.launch()
+  let route = ''
+  await guard(w, first, `history-portal`, async () => {
+    await openRow(first, title)
+    await first.waitFor(`!!document.querySelector('.response-text')`, 'existing reply')
+    route = await first.eval<string>('location.hash')
+    const before = w.requests().length
+    await sendPrompt(first, 'portal', 'Clean up the temporary output.')
+    await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card')
+    expect(existsSync(join(w.dir, 'build-output', 'scratch.txt'))).toBe(true)
+    await first.click('.approval-run')
+    await first.waitFor(has('Removed temporary files.'), 'the result after approval')
+    expect(existsSync(join(w.dir, 'build-output'))).toBe(false)
+    const image = join(w.dir, 'square.png')
+    const png = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+    writeFileSync(image, png)
+    await dropFile(first, image)
+    await sendPrompt(first, 'portal', 'What is in this picture?')
+    await first.waitFor(has('The image arrived.'), 'the image reply')
+    await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to finish')
+    const requests = w
+      .requests()
+      .slice(before)
+      .filter(r => r.body['tools'])
+    const history = requests.at(0)?.body['messages']
+    expect(
+      isJson(history) && isJsonArray(history) && history.slice(0, -1).some(m => field(m, 'role') === 'user'),
+    ).toBe(true)
+    const messages = requests.at(-1)?.body['messages']
+    const last = isJson(messages) && isJsonArray(messages) ? messages.at(-1) : undefined
+    expect(field(last, 'role') === 'user').toBe(true)
+    const content = field(last, 'content')
+    const parts = isJsonArray(content) ? content : []
+    expect(
+      parts.some(part => {
+        const text = field(part, 'text')
+        return typeof text === 'string' && text.startsWith('What is in this picture?')
+      }),
+    ).toBe(true)
+    expect(
+      parts.some(part => {
+        const url = field(field(part, 'image_url'), 'url')
+        return url === `data:image/png;base64,${png.toString('base64')}`
+      }),
+    ).toBe(true)
+    expect(await first.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
+  })
+  const pid = w.backendPid()
+  process.kill(pid, 'SIGKILL')
+  const second = await w.launch()
+  await guard(w, second, `history-reopened-portal`, async () => {
+    await openRow(second, title)
+    await second.waitFor(has('The image arrived.'), 'the image reply after restart')
+    expect(w.backendPid()).not.toBe(pid)
+    expect(await second.eval<boolean>(has('Removed temporary files.'))).toBe(true)
+    expect(await second.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
+  })
+}, 120_000)
 
 run(
   'follow a running delegation in the spawn tree and open its answer',
@@ -527,8 +508,8 @@ run(
     { text: 'Scheduled for Friday.', delay: 2 },
     { text: 'The date is confirmed.' },
   ],
-  async (_w, window, shell) => {
-    await sendPrompt(window, shell, 'Ask a worker for the release date.')
+  async (_w, window) => {
+    await sendPrompt(window, 'portal', 'Ask a worker for the release date.')
     await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'a running worker')
     const parent = await window.eval<string>('location.hash')
     await window.click('[data-agents-toggle]')
@@ -558,8 +539,8 @@ for (const action of ['stop', 'steer'] as const) {
       { text: 'Review finished.' },
       { text: 'Summary received.' },
     ],
-    async (w, window, shell) => {
-      await sendPrompt(window, shell, 'Please delegate the review.')
+    async (w, window) => {
+      await sendPrompt(window, 'portal', 'Please delegate the review.')
       await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'the review')
       await window.click('[data-agents-toggle]')
       await window.waitFor(
@@ -607,147 +588,143 @@ const checkBackgroundWork = async (window: AppWindow) => {
   ).toBe('short-output')
 }
 
-for (const shell of SHELLS) {
-  test(`${shell}: stop a background job and open a delegated chat after restart`, async () => {
-    const title = 'Check the project'
-    const w = await World.create(
-      [
-        {
-          tool_calls: [
-            {
-              name: 'terminal',
-              arguments: { command: 'echo short-output; sleep 0.3; exit 3', background: true },
-            },
-            { name: 'terminal', arguments: { command: 'sleep 60', background: true } },
-            { name: 'delegate_task', arguments: { goal: 'Count files in the project' } },
-          ],
-        },
-        // The parent and the child race for the next two requests.
-        { text: 'There are 3 files.' },
-        { text: 'There are 3 files.' },
-        { text: 'Finished the count.' },
-      ],
-      { aux: title },
+test(`portal: stop a background job and open a delegated chat after restart`, async () => {
+  const title = 'Check the project'
+  const w = await World.create(
+    [
+      {
+        tool_calls: [
+          {
+            name: 'terminal',
+            arguments: { command: 'echo short-output; sleep 0.3; exit 3', background: true },
+          },
+          { name: 'terminal', arguments: { command: 'sleep 60', background: true } },
+          { name: 'delegate_task', arguments: { goal: 'Count files in the project' } },
+        ],
+      },
+      // The parent and the child race for the next two requests.
+      { text: 'There are 3 files.' },
+      { text: 'There are 3 files.' },
+      { text: 'Finished the count.' },
+    ],
+    { aux: title },
+  )
+  world = w
+  const first = await w.launch()
+  await guard(w, first, `jobs-live-portal`, async () => {
+    await sendPrompt(first, 'portal', 'Start two jobs and delegate the count.')
+    const stop = '[data-process-state="running"] button[aria-label="Stop"]'
+    await first.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the short job to end')
+    await first.waitFor(`!!document.querySelector('${stop}')`, 'the long job to start')
+    await first.click(stop)
+    await checkBackgroundWork(first)
+    await first.screenshot(`${w.dir}/jobs-portal.png`)
+  })
+  process.kill(w.backendPid(), 'SIGKILL')
+  const second = await w.launch()
+  await guard(w, second, `jobs-restored-portal`, async () => {
+    await openRow(second, title)
+    await checkBackgroundWork(second)
+    const parent = await second.eval<string>('location.hash')
+    await second.click('[data-agents-toggle]')
+    await second.waitFor(`!!document.querySelector('[data-agent="succeeded"]')`, 'the restored spawn tree')
+    const worker = await second.text('[data-agent="succeeded"]')
+    expect(worker).toContain('Count files in the project')
+    expect(worker).toContain('There are 3 files.')
+    await second.screenshot(`${w.dir}/agents-portal.png`)
+    await second.click('[aria-label="Close agents"]')
+    await second.waitFor(`location.hash === ${JSON.stringify(parent)}`, 'the original chat')
+    await second.waitFor(`!!document.querySelector('[data-child-state="succeeded"]')`, 'the child row')
+    await second.click('[data-child-state="succeeded"] button')
+    await second.waitFor(`location.hash !== ${JSON.stringify(parent)}`, 'the child route')
+    await second.waitFor(
+      `document.querySelector('.response-text')?.innerText.includes('There are 3 files.')`,
+      'the child transcript',
     )
-    world = w
-    const first = await w.launch({ prefs: prefs(shell) })
-    await guard(w, first, `jobs-live-${shell}`, async () => {
-      await sendPrompt(first, shell, 'Start two jobs and delegate the count.')
-      const stop = '[data-process-state="running"] button[aria-label="Stop"]'
-      await first.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the short job to end')
-      await first.waitFor(`!!document.querySelector('${stop}')`, 'the long job to start')
-      await first.click(stop)
-      await checkBackgroundWork(first)
-      await first.screenshot(`${w.dir}/jobs-${shell}.png`)
-    })
-    process.kill(w.backendPid(), 'SIGKILL')
-    const second = await w.launch({ prefs: prefs(shell) })
-    await guard(w, second, `jobs-restored-${shell}`, async () => {
-      await openRow(second, title)
-      await checkBackgroundWork(second)
-      const parent = await second.eval<string>('location.hash')
-      await second.click('[data-agents-toggle]')
-      await second.waitFor(`!!document.querySelector('[data-agent="succeeded"]')`, 'the restored spawn tree')
-      const worker = await second.text('[data-agent="succeeded"]')
-      expect(worker).toContain('Count files in the project')
-      expect(worker).toContain('There are 3 files.')
-      await second.screenshot(`${w.dir}/agents-${shell}.png`)
-      await second.click('[aria-label="Close agents"]')
-      await second.waitFor(`location.hash === ${JSON.stringify(parent)}`, 'the original chat')
-      await second.waitFor(`!!document.querySelector('[data-child-state="succeeded"]')`, 'the child row')
-      await second.click('[data-child-state="succeeded"] button')
-      await second.waitFor(`location.hash !== ${JSON.stringify(parent)}`, 'the child route')
-      await second.waitFor(
-        `document.querySelector('.response-text')?.innerText.includes('There are 3 files.')`,
-        'the child transcript',
-      )
-      await second.waitFor(`!document.querySelector('[data-process-state]')`, 'the parent jobs to leave')
-      expect(await second.eval(has('Start two jobs and delegate the count.'))).toBe(false)
-    })
-  }, 120_000)
-}
+    await second.waitFor(`!document.querySelector('[data-process-state]')`, 'the parent jobs to leave')
+    expect(await second.eval(has('Start two jobs and delegate the count.'))).toBe(false)
+  })
+}, 120_000)
 
-for (const shell of SHELLS) {
-  test(`${shell}: edit a photo prompt after restart and recover a missing staged file`, async () => {
-    const w = await World.create([{ text: 'First picture answer.' }, { text: 'Revised picture answer.' }], {
-      aux: 'Photo notes',
-    })
-    world = w
-    appendFileSync(
-      join(w.home, 'config.yaml'),
-      '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n',
+test(`portal: edit a photo prompt after restart and recover a missing staged file`, async () => {
+  const w = await World.create([{ text: 'First picture answer.' }, { text: 'Revised picture answer.' }], {
+    aux: 'Photo notes',
+  })
+  world = w
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n',
+  )
+  const photo = join(w.dir, 'tile.png')
+  const bytes = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+  writeFileSync(photo, bytes)
+  const first = await w.launch()
+  await guard(w, first, 'photo-first-portal', async () => {
+    await dropFile(first, photo)
+    await sendPrompt(first, 'portal', 'What shape?')
+    await first.waitFor(has('First picture answer.'), 'first photo answer')
+    await first.waitFor(
+      `!document.querySelector('[aria-label="Stop"]') && ${has('Photo notes')}`,
+      'a named chat',
     )
-    const photo = join(w.dir, 'tile.png')
-    const bytes = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
-    writeFileSync(photo, bytes)
-    const first = await w.launch({ prefs: prefs(shell) })
-    await guard(w, first, 'photo-first-' + shell, async () => {
-      await dropFile(first, photo)
-      await sendPrompt(first, shell, 'What shape?')
-      await first.waitFor(has('First picture answer.'), 'first photo answer')
-      await first.waitFor(
-        `!document.querySelector('[aria-label="Stop"]') && ${has('Photo notes')}`,
-        'a named chat',
-      )
-    })
-    const directory = join(w.home, 'attachments')
-    const id = readdirSync(directory)[0]
-    if (!id) throw new Error('No upload was staged')
-    const staged = join(directory, id, 'tile.png')
-    const backup = join(w.dir, 'kept.png')
-    const second = await w.launch({ prefs: prefs(shell) })
-    await guard(w, second, 'photo-edit-' + shell, async () => {
-      await openRow(second, 'Photo notes')
-      await second.waitFor(
-        "document.querySelector('.prompt-attachment')?.innerText.includes('tile.png')",
-        'original staged photo',
-      )
-      await second.waitFor(
-        'document.querySelector(".prompt-attachment img")?.naturalWidth > 0',
-        'staged thumbnail after restart',
-      )
-      await second.click('button.prompt-attachment')
-      await second.waitFor(
-        'document.querySelector(".library-preview img")?.naturalWidth > 0',
-        'original photo opens',
-      )
-      await second.press('Escape')
-      await second.waitFor('!document.querySelector(".library-preview")', 'closed photo')
-      await second.click('button.prompt-bubble[aria-label="Edit message"]')
-      await second.waitFor(
-        "document.activeElement?.classList.contains('prompt-edit-field')",
-        'editing the prompt',
-      )
-      expect(await second.text('.prompt-edit-field')).toBe('What shape?')
-      await second.eval("document.activeElement.textContent=''")
-      await second.type('What color?')
-      renameSync(staged, backup)
-      const sent = w.requests().length
-      await second.press('Enter')
-      await second.waitFor(
-        "document.querySelector('.prompt-edit-error')?.innerText.includes('tile.png')",
-        'an actionable refusal',
-      )
-      expect(w.requests().length).toBe(sent)
-      expect(await second.text('.prompt-edit-field')).toBe('What color?')
-      expect(await second.eval<boolean>(has('First picture answer.'))).toBe(true)
-      renameSync(backup, staged)
-      await second.click('.prompt-edit-send')
-      await second.waitFor(has('Revised picture answer.'), 'the edited photo reply')
-      expect(await second.eval<boolean>(has('First picture answer.'))).toBe(false)
-      const request = w.requests().findLast(r => r.body['tools'])?.body['messages']
-      const content = field(isJson(request) && isJsonArray(request) ? request.at(-1) : null, 'content')
-      expect(
-        isJsonArray(content) &&
-          content.some(
-            part =>
-              field(field(part, 'image_url'), 'url') === 'data:image/png;base64,' + bytes.toString('base64'),
-          ),
-      ).toBe(true)
-      expect(JSON.stringify(content)).toContain('What color?')
-    })
-  }, 120_000)
-}
+  })
+  const directory = join(w.home, 'attachments')
+  const id = readdirSync(directory)[0]
+  if (!id) throw new Error('No upload was staged')
+  const staged = join(directory, id, 'tile.png')
+  const backup = join(w.dir, 'kept.png')
+  const second = await w.launch()
+  await guard(w, second, 'photo-edit-portal', async () => {
+    await openRow(second, 'Photo notes')
+    await second.waitFor(
+      "document.querySelector('.prompt-attachment')?.innerText.includes('tile.png')",
+      'original staged photo',
+    )
+    await second.waitFor(
+      'document.querySelector(".prompt-attachment img")?.naturalWidth > 0',
+      'staged thumbnail after restart',
+    )
+    await second.click('button.prompt-attachment')
+    await second.waitFor(
+      'document.querySelector(".library-preview img")?.naturalWidth > 0',
+      'original photo opens',
+    )
+    await second.press('Escape')
+    await second.waitFor('!document.querySelector(".library-preview")', 'closed photo')
+    await second.click('button.prompt-bubble[aria-label="Edit message"]')
+    await second.waitFor(
+      "document.activeElement?.classList.contains('prompt-edit-field')",
+      'editing the prompt',
+    )
+    expect(await second.text('.prompt-edit-field')).toBe('What shape?')
+    await second.eval("document.activeElement.textContent=''")
+    await second.type('What color?')
+    renameSync(staged, backup)
+    const sent = w.requests().length
+    await second.press('Enter')
+    await second.waitFor(
+      "document.querySelector('.prompt-edit-error')?.innerText.includes('tile.png')",
+      'an actionable refusal',
+    )
+    expect(w.requests().length).toBe(sent)
+    expect(await second.text('.prompt-edit-field')).toBe('What color?')
+    expect(await second.eval<boolean>(has('First picture answer.'))).toBe(true)
+    renameSync(backup, staged)
+    await second.click('.prompt-edit-send')
+    await second.waitFor(has('Revised picture answer.'), 'the edited photo reply')
+    expect(await second.eval<boolean>(has('First picture answer.'))).toBe(false)
+    const request = w.requests().findLast(r => r.body['tools'])?.body['messages']
+    const content = field(isJson(request) && isJsonArray(request) ? request.at(-1) : null, 'content')
+    expect(
+      isJsonArray(content) &&
+        content.some(
+          part =>
+            field(field(part, 'image_url'), 'url') === 'data:image/png;base64,' + bytes.toString('base64'),
+        ),
+    ).toBe(true)
+    expect(JSON.stringify(content)).toContain('What color?')
+  })
+}, 120_000)
 
 const selectedPrompt = (n: number) =>
   `document.querySelector('.timeline-tick[aria-current]')?.ariaLabel === 'Question ${n}'`
@@ -810,9 +787,9 @@ run(
 run(
   'open a search hit at its older reply and then at another prompt in the same tab',
   [{ text: 'The first reply.' }],
-  async (_w, window, shell) => {
-    if (shell === 'portal') await press(window, 'Search chats')
-    const selector = shell === 'portal' ? '.portal-chat-search input' : '.classic-search input'
+  async (_w, window) => {
+    await press(window, 'Search chats')
+    const selector = '.portal-chat-search input'
     const box = `document.querySelector(${JSON.stringify(selector)})`
     await window.waitFor(`!!${box}`, 'search box')
     for (const [text, id] of [
@@ -821,7 +798,7 @@ run(
     ] as const) {
       await window.eval(`${box}.select()`)
       await window.type(text)
-      const row = `[...document.querySelectorAll('.portal-chat-row-main,.classic-session-title')].find(e => e.title===${JSON.stringify(text)})`
+      const row = `[...document.querySelectorAll('.portal-chat-row-main')].find(e => e.title===${JSON.stringify(text)})`
       await window.waitFor(`!!(${row})`, 'the matching snippet for ' + text)
       expect(await window.eval<string>(`(${row}).innerText.trim()`)).toBe('Earliest question')
       await window.eval(`(${row}).click()`)

@@ -1,6 +1,6 @@
 /**
  * The app opens and shows the chat list: Electron loads the built renderer, the renderer asks
- * main for the backend, dials the real Hermes server and draws the chats it lists, in both shells.
+ * main for the backend, dials the real Hermes server and draws the chats it lists, in Portal.
  */
 
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -17,8 +17,6 @@ beforeAll(async () => {
 })
 
 afterAll(() => world?.close())
-
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 
 const inspect = async (window: AppWindow, name: string, run: () => Promise<void>): Promise<void> => {
   try {
@@ -43,20 +41,6 @@ test('the portal shell opens on the chat list from the real backend', async () =
       'the seeded chat in the list',
     )
     await window.screenshot(`${world.dir}/portal.png`)
-  })
-}, 90_000)
-
-test('the classic shell opens on the sidebar with the same chat', async () => {
-  const window = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
-  await inspect(window, 'classic', async () => {
-    expect(await window.waitFor<string>('document.documentElement.dataset.shell', 'the shell')).toBe(
-      'classic',
-    )
-    await window.waitFor(
-      'document.body.innerText.includes("A question asked before the app started")',
-      'the seeded chat in the sidebar',
-    )
-    await window.screenshot(`${world.dir}/classic.png`)
   })
 }, 90_000)
 

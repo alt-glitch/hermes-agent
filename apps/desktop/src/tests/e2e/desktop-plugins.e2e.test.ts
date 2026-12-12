@@ -76,72 +76,69 @@ afterEach(() => {
   world = null
 })
 
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: desktop plugin registers isolated live views only after review, restores and disables on edit`, async () => {
-    const w = await World.create([])
-    world = w
-    const folder = join(w.home, 'desktop-plugins', 'trail')
-    mkdirSync(folder, { recursive: true })
-    const file = join(folder, 'plugin.js')
-    writeFileSync(file, code)
-    const app = await w.launch({
-      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
-    })
-    await guard(w, app, 'desktop-plugin-' + shell, async () => {
-      await inventory(app)
-      expect(await app.eval(saved)).toBe(null)
-      await action(app, 'Review code')
-      expect(await app.text('[role=dialog] pre')).toContain('Show trail')
-      writeFileSync(file, code + '\n// updated')
-      await action(app, 'Enable this version')
-      await app.waitFor(
-        `document.querySelector('[role=dialog] [role=alert]')?.innerText.includes('changed')`,
-        'stale consent',
-      )
-      expect(await app.eval(saved)).toBe(null)
-      await app.press('Escape')
-      await app.waitFor(`!document.querySelector('[role=dialog]')`, 'close review')
-      await action(app, 'Review code')
-      await action(app, 'Enable this version')
-      await app.waitFor(`${saved}.then(value=>value?.lastChip===0)`, 'live status contribution')
-      expect(await app.eval(`document.querySelector('iframe[title=trail]').getAttribute('sandbox')`)).toBe(
-        'allow-scripts',
-      )
-      await action(app, 'Record walk')
-      await app.waitFor(`${saved}.then(value=>value?.lastChip===1)`, 'status updated from command')
-      await action(app, 'Show trail')
-      await app.waitFor(`${saved}.then(value=>value?.lastPage==='trail 1')`, 'page mounted')
-      expect(await app.eval('location.hash')).toBe('#/plugins/trail/track')
-      await action(app, 'Trail settings')
-      await app.waitFor(`${saved}.then(value=>value?.opened)`, 'settings contribution')
-      expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
-      await inventory(app)
-      await app.waitFor(`!!document.querySelector('[data-view=visits] iframe')`, 'chip restored')
-    })
-    const next = await w.launch()
-    await guard(w, next, 'desktop-plugin-restart-' + shell, async () => {
-      await inventory(next)
-      await next.waitFor(`${saved}.then(value=>value?.starts===2)`, 'persisted consent')
-      await action(next, 'Record walk')
-      await next.waitFor(`${saved}.then(value=>value?.lastChip===2)`, 'saved state')
-      await palette(next, 'Show trail')
-      await next.waitFor(`${saved}.then(value=>value?.lastPage==='trail 2')`, 'page launched via palette')
-      await inventory(next)
-      writeFileSync(file, code + '\n// edited again')
-      await action(next, 'Reload desktop plugins')
-      await next.waitFor(
-        `document.querySelector('${row}').innerText.includes('changed') && !document.querySelector('iframe[title=trail]')`,
-        'revoked',
-      )
-      expect(await next.eval(`${saved}.then(value=>value?.starts)`)).toBe(2)
-      await action(next, 'Disable')
-      await next.waitFor(
-        `document.querySelector('${row}').innerText.includes('disabled')`,
-        'explicitly disabled',
-      )
-      writeFileSync(
-        file,
-        `export default {id:'trail',name:'Trail Notes',async register(ctx){
+test(`portal: desktop plugin registers isolated live views only after review, restores and disables on edit`, async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.home, 'desktop-plugins', 'trail')
+  mkdirSync(folder, { recursive: true })
+  const file = join(folder, 'plugin.js')
+  writeFileSync(file, code)
+  const app = await w.launch()
+  await guard(w, app, 'desktop-plugin-portal', async () => {
+    await inventory(app)
+    expect(await app.eval(saved)).toBe(null)
+    await action(app, 'Review code')
+    expect(await app.text('[role=dialog] pre')).toContain('Show trail')
+    writeFileSync(file, code + '\n// updated')
+    await action(app, 'Enable this version')
+    await app.waitFor(
+      `document.querySelector('[role=dialog] [role=alert]')?.innerText.includes('changed')`,
+      'stale consent',
+    )
+    expect(await app.eval(saved)).toBe(null)
+    await app.press('Escape')
+    await app.waitFor(`!document.querySelector('[role=dialog]')`, 'close review')
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(`${saved}.then(value=>value?.lastChip===0)`, 'live status contribution')
+    expect(await app.eval(`document.querySelector('iframe[title=trail]').getAttribute('sandbox')`)).toBe(
+      'allow-scripts',
+    )
+    await action(app, 'Record walk')
+    await app.waitFor(`${saved}.then(value=>value?.lastChip===1)`, 'status updated from command')
+    await action(app, 'Show trail')
+    await app.waitFor(`${saved}.then(value=>value?.lastPage==='trail 1')`, 'page mounted')
+    expect(await app.eval('location.hash')).toBe('#/plugins/trail/track')
+    await action(app, 'Trail settings')
+    await app.waitFor(`${saved}.then(value=>value?.opened)`, 'settings contribution')
+    expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
+    await inventory(app)
+    await app.waitFor(`!!document.querySelector('[data-view=visits] iframe')`, 'chip restored')
+  })
+  const next = await w.launch()
+  await guard(w, next, 'desktop-plugin-restart-portal', async () => {
+    await inventory(next)
+    await next.waitFor(`${saved}.then(value=>value?.starts===2)`, 'persisted consent')
+    await action(next, 'Record walk')
+    await next.waitFor(`${saved}.then(value=>value?.lastChip===2)`, 'saved state')
+    await palette(next, 'Show trail')
+    await next.waitFor(`${saved}.then(value=>value?.lastPage==='trail 2')`, 'page launched via palette')
+    await inventory(next)
+    writeFileSync(file, code + '\n// edited again')
+    await action(next, 'Reload desktop plugins')
+    await next.waitFor(
+      `document.querySelector('${row}').innerText.includes('changed') && !document.querySelector('iframe[title=trail]')`,
+      'revoked',
+    )
+    expect(await next.eval(`${saved}.then(value=>value?.starts)`)).toBe(2)
+    await action(next, 'Disable')
+    await next.waitFor(
+      `document.querySelector('${row}').innerText.includes('disabled')`,
+      'explicitly disabled',
+    )
+    writeFileSync(
+      file,
+      `export default {id:'trail',name:'Trail Notes',async register(ctx){
         ctx.register({area:'statusBar.right',id:'pending',render:()=>null})
         ctx.storage.set('count', 999)
         ctx.onDispose(()=>{throw new Error('Bad cleanup')})
@@ -151,23 +148,22 @@ for (const shell of ['portal', 'classic'] as const) {
         })
         throw new Error('Failed after registration')
       }}`,
-      )
-      await palette(next, 'Reload desktop plugins')
-      await next.waitFor(`document.body.innerText.includes('Desktop plugins reloaded')`, 'reloaded')
-      await action(next, 'Review code')
-      await next.waitFor(
-        `document.querySelector('[role=dialog] pre')?.textContent.includes('Failed after registration')`,
-        'reviewed broken module',
-      )
-      await action(next, 'Enable this version')
-      await next.waitFor(
-        `document.querySelector('${row}').innerText.includes('Failed after registration') && !document.querySelector('iframe[title=trail]')`,
-        'failed registration rolled back',
-      )
-      expect(await next.eval(`${saved}.then(value=>value?.count)`)).toBe(2)
-    })
-  }, 120_000)
-}
+    )
+    await palette(next, 'Reload desktop plugins')
+    await next.waitFor(`document.body.innerText.includes('Desktop plugins reloaded')`, 'reloaded')
+    await action(next, 'Review code')
+    await next.waitFor(
+      `document.querySelector('[role=dialog] pre')?.textContent.includes('Failed after registration')`,
+      'reviewed broken module',
+    )
+    await action(next, 'Enable this version')
+    await next.waitFor(
+      `document.querySelector('${row}').innerText.includes('Failed after registration') && !document.querySelector('iframe[title=trail]')`,
+      'failed registration rolled back',
+    )
+    expect(await next.eval(`${saved}.then(value=>value?.count)`)).toBe(2)
+  })
+}, 120_000)
 
 test('desktop plugin SDK template offers a working palette command and settings page', async () => {
   const w = await World.create([])

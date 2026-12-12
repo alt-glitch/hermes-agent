@@ -19,52 +19,48 @@ const preview = (args: Record<string, string | number>) => ({
   tool_calls: [{ name: 'desktop_preview', arguments: args }],
 })
 
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: Desktop tool opens, reads and closes the owning chat preview`, async () => {
-    const w = await World.create(
-      dir => [
-        preview({ action: 'open', url: join(dir, 'my fixture.html'), label: 'Sample page' }),
-        { text: 'Opened the example.' },
-        preview({ action: 'read', start: 3, count: 12 }),
-        { text: 'Requested the excerpt.' },
-        preview({ action: 'close', url: join(dir, 'my fixture.html') }),
-        { text: 'Dismissed that page.' },
-        preview({ action: 'open', url: 'javascript:void(0)' }),
-        { text: 'That scheme is unavailable.' },
-      ],
-      { aux: 'Page test' },
+test(`portal: Desktop tool opens, reads and closes the owning chat preview`, async () => {
+  const w = await World.create(
+    dir => [
+      preview({ action: 'open', url: join(dir, 'my fixture.html'), label: 'Sample page' }),
+      { text: 'Opened the example.' },
+      preview({ action: 'read', start: 3, count: 12 }),
+      { text: 'Requested the excerpt.' },
+      preview({ action: 'close', url: join(dir, 'my fixture.html') }),
+      { text: 'Dismissed that page.' },
+      preview({ action: 'open', url: 'javascript:void(0)' }),
+      { text: 'That scheme is unavailable.' },
+    ],
+    { aux: 'Page test' },
+  )
+  world = w
+  writeFileSync(
+    join(w.dir, 'my fixture.html'),
+    '<!doctype html><title>My page</title><p>ZZZINITIAL_READ!<span style="display:none">SECRET</span></p>',
+  )
+  const app = await w.launch()
+  await guard(w, app, 'desktop-tools-portal', async () => {
+    await sendPrompt(app, 'portal', 'Display the example page')
+    await app.waitFor(answered('Opened the example.'), 'preview tool reply')
+    await app.waitFor(
+      `document.querySelector('.browser-panel webview')?.getTitle() === 'My page' && document.querySelector('.preview-tab[data-active="true"]')?.textContent.includes('Sample page')`,
+      'local page in active preview',
     )
-    world = w
-    writeFileSync(
-      join(w.dir, 'my fixture.html'),
-      '<!doctype html><title>My page</title><p>ZZZINITIAL_READ!<span style="display:none">SECRET</span></p>',
-    )
-    const app = await w.launch({
-      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
-    })
-    await guard(w, app, 'desktop-tools-' + shell, async () => {
-      await sendPrompt(app, shell, 'Display the example page')
-      await app.waitFor(answered('Opened the example.'), 'preview tool reply')
-      await app.waitFor(
-        `document.querySelector('.browser-panel webview')?.getTitle() === 'My page' && document.querySelector('.preview-tab[data-active="true"]')?.textContent.includes('Sample page')`,
-        'local page in active preview',
-      )
-      await sendPrompt(app, shell, 'Read a few characters')
-      await app.waitFor(answered('Requested the excerpt.'), 'page read')
-      const read = w.requests().findLast(entry => entry.body['stream'] === true)
-      expect(JSON.stringify(read?.body['messages'])).toContain('INITIAL_READ')
-      expect(JSON.stringify(read?.body['messages'])).not.toContain('SECRET')
-      await sendPrompt(app, shell, 'Dismiss the example')
-      await app.waitFor(answered('Dismissed that page.'), 'preview closed')
-      expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
-      await sendPrompt(app, shell, 'Try the unsupported address')
-      await app.waitFor(answered('That scheme is unavailable.'), 'invalid preview rejected')
-      expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
-      const last = w.requests().findLast(entry => entry.body['stream'] === true)
-      expect(JSON.stringify(last?.body['messages'])).toContain('Choose a web URL or a local file')
-    })
-  }, 120000)
-}
+    await sendPrompt(app, 'portal', 'Read a few characters')
+    await app.waitFor(answered('Requested the excerpt.'), 'page read')
+    const read = w.requests().findLast(entry => entry.body['stream'] === true)
+    expect(JSON.stringify(read?.body['messages'])).toContain('INITIAL_READ')
+    expect(JSON.stringify(read?.body['messages'])).not.toContain('SECRET')
+    await sendPrompt(app, 'portal', 'Dismiss the example')
+    await app.waitFor(answered('Dismissed that page.'), 'preview closed')
+    expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
+    await sendPrompt(app, 'portal', 'Try the unsupported address')
+    await app.waitFor(answered('That scheme is unavailable.'), 'invalid preview rejected')
+    expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
+    const last = w.requests().findLast(entry => entry.body['stream'] === true)
+    expect(JSON.stringify(last?.body['messages'])).toContain('Choose a web URL or a local file')
+  })
+}, 120000)
 
 test('Desktop tool can read a visible terminal, cannot read a hidden shell, and the job view never stops its process', async () => {
   const w = await World.create(

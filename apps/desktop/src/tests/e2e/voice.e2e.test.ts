@@ -1,5 +1,5 @@
 /**
- * Dictation end to end in the real app, both shells: the mic records (Chromium's fake microphone),
+ * Dictation end to end in the real app, Portal: the mic records (Chromium's fake microphone),
  * Stop sends the take to `voice.transcribe` on the real backend, whose speech-to-text is a command
  * provider here, and the words land in the composer; Enter sends them.
  */
@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { until, World } from './world'
 
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const FAKE_MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
 
 let world: World | null = null
@@ -49,111 +48,99 @@ const speech = (home: string) => {
   )
 }
 
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: dictate into the composer and send`, async () => {
-    const w = await World.create([{ text: 'Lights are on.' }], { aux: 'Dictated' })
-    world = w
-    appendFileSync(
-      join(w.home, 'config.yaml'),
-      'stt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: echo turn on the lights\n',
-    )
-    const window = await w.launch({
-      prefs: shell === 'classic' ? { [SHELL_KEY]: 'false' } : {},
-      switches: FAKE_MIC,
-    })
-    const mic = shell === 'portal' ? '[aria-label="Dictate"]' : '[aria-label="Voice dictation"]'
-    const input = '[data-composer-input]'
-    await guard(w, window, `voice-${shell}`, async () => {
-      await window.waitFor(`!!document.querySelector(${JSON.stringify(mic)})`, 'the mic')
-      await window.click(mic)
-      await window.waitFor(`!!document.querySelector('[aria-label="Stop dictation"]')`, 'recording')
-      await Bun.sleep(1_200)
-      await window.click('[aria-label="Stop dictation"]')
-      const words = await window.waitFor<string>(
-        `(e => (e?.value ?? e?.innerText ?? '').trim() || null)(document.querySelector(${JSON.stringify(input)}))`,
-        'the words in the composer',
-        30_000,
-      )
-      expect(words).toBe('turn on the lights')
-      await window.eval(`document.querySelector(${JSON.stringify(input)}).focus()`)
-      await window.press('Enter')
-      await window.waitFor(has('Lights are on.'), 'the reply')
-    })
+test(`portal: dictate into the composer and send`, async () => {
+  const w = await World.create([{ text: 'Lights are on.' }], { aux: 'Dictated' })
+  world = w
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    'stt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: echo turn on the lights\n',
+  )
+  const window = await w.launch({
+    switches: FAKE_MIC,
   })
-}
-
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: read aloud, recover from a provider error and stop playback`, async () => {
-    const w = await World.create([{ text: 'The **actual** reply.' }], { aux: 'Spoken reply' })
-    world = w
-    speech(w.home)
-    const window = await w.launch({ prefs: shell === 'classic' ? { [SHELL_KEY]: 'false' } : {} })
-    await guard(w, window, `speech-${shell}`, async () => {
-      await sendPrompt(window, shell, 'Please speak')
-      const ready = `!!document.querySelector('[data-playback="idle"]:enabled')`
-      await window.waitFor(ready, 'read aloud action')
-      await window.click('[data-playback="idle"][aria-label="Read aloud"]')
-      await window.waitFor(has('Read aloud failed'), 'synthesis error')
-      await window.waitFor(ready, 'retry enabled')
-      audio(w.home)
-      await window.click('[data-playback="idle"][aria-label="Read aloud"]')
-      await window.waitFor(`!!document.querySelector('[data-playback="speaking"]')`, 'audio playing')
-      expect(readFileSync(join(w.home, 'spoken.txt'), 'utf8')).toBe('The actual reply.')
-      await window.click('[aria-label="Stop reading"]')
-      await window.waitFor(ready, 'playback stopped')
-    })
-  }, 120_000)
-}
-
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: voice conversation mutes, speaks the actual reply, listens again and accepts a spoken stop`, async () => {
-    const w = await World.create([{ text: 'The **blue** door.' }], { aux: 'A conversation' })
-    world = w
-    speech(w.home)
-    audio(w.home)
-    const take = join(w.home, 'input.txt')
-    writeFileSync(take, 'Which door?')
-    appendFileSync(
-      join(w.home, 'config.yaml'),
-      `voice:\n  barge_in: false\n  silence_duration: 8\nstt:\n  provider: heard\n  providers:\n    heard:\n      command: cat "${take}"\n`,
+  const mic = '[aria-label="Dictate"]'
+  const input = '[data-composer-input]'
+  await guard(w, window, `voice-portal`, async () => {
+    await window.waitFor(`!!document.querySelector(${JSON.stringify(mic)})`, 'the mic')
+    await window.click(mic)
+    await window.waitFor(`!!document.querySelector('[aria-label="Stop dictation"]')`, 'recording')
+    await Bun.sleep(1_200)
+    await window.click('[aria-label="Stop dictation"]')
+    const words = await window.waitFor<string>(
+      `(e => (e?.value ?? e?.innerText ?? '').trim() || null)(document.querySelector(${JSON.stringify(input)}))`,
+      'the words in the composer',
+      30_000,
     )
-    const window = await w.launch({
-      prefs: shell === 'classic' ? { [SHELL_KEY]: 'false' } : {},
-      switches: FAKE_MIC,
-    })
-    const start =
-      shell === 'portal' ? '[aria-label="Talk to Hermes"]' : '[aria-label="Start voice conversation"]'
-    const listening = `!!document.querySelector('.voice-strip[data-phase="listening"][data-muted="false"]')`
-    const submit = '[aria-label="Stop listening and send"]'
-    await guard(w, window, `voice-conversation-${shell}`, async () => {
-      await window.waitFor(`!!document.querySelector(${JSON.stringify(start)})`, 'start conversation')
-      await window.click(start)
-      await window.waitFor(listening, 'first recording')
-      await window.click('[aria-label="Mute microphone"]')
-      await window.waitFor(`!!document.querySelector('.voice-strip[data-muted="true"]')`, 'muted')
-      await window.click('[aria-label="Unmute microphone"]')
-      await window.waitFor(listening, 'new recording')
-      await Bun.sleep(700)
-      await window.click(submit)
-      await window.waitFor(has('Which door?'), 'spoken prompt')
-      await window.waitFor(
-        `!!document.querySelector('.voice-strip[data-phase="speaking"]')`,
-        'speaking reply',
-      )
-      expect(readFileSync(join(w.home, 'spoken.txt'), 'utf8')).toBe('The blue door.')
-      await window.waitFor(listening, 'listening again')
-      writeFileSync(take, 'Hey Hermes, stop!')
-      await Bun.sleep(700)
-      await window.click(submit)
-      await window.waitFor(
-        `!document.querySelector('.voice-strip') && !!document.querySelector(${JSON.stringify(start)})`,
-        'spoken stop',
-      )
-      expect(await window.eval(has('Hey Hermes, stop!'))).toBe(false)
-      expect(await window.eval(has('The blue door.'))).toBe(true)
-    })
-  }, 120_000)
-}
+    expect(words).toBe('turn on the lights')
+    await window.eval(`document.querySelector(${JSON.stringify(input)}).focus()`)
+    await window.press('Enter')
+    await window.waitFor(has('Lights are on.'), 'the reply')
+  })
+})
+
+test(`portal: read aloud, recover from a provider error and stop playback`, async () => {
+  const w = await World.create([{ text: 'The **actual** reply.' }], { aux: 'Spoken reply' })
+  world = w
+  speech(w.home)
+  const window = await w.launch()
+  await guard(w, window, `speech-portal`, async () => {
+    await sendPrompt(window, 'portal', 'Please speak')
+    const ready = `!!document.querySelector('[data-playback="idle"]:enabled')`
+    await window.waitFor(ready, 'read aloud action')
+    await window.click('[data-playback="idle"][aria-label="Read aloud"]')
+    await window.waitFor(has('Read aloud failed'), 'synthesis error')
+    await window.waitFor(ready, 'retry enabled')
+    audio(w.home)
+    await window.click('[data-playback="idle"][aria-label="Read aloud"]')
+    await window.waitFor(`!!document.querySelector('[data-playback="speaking"]')`, 'audio playing')
+    expect(readFileSync(join(w.home, 'spoken.txt'), 'utf8')).toBe('The actual reply.')
+    await window.click('[aria-label="Stop reading"]')
+    await window.waitFor(ready, 'playback stopped')
+  })
+}, 120_000)
+
+test(`portal: voice conversation mutes, speaks the actual reply, listens again and accepts a spoken stop`, async () => {
+  const w = await World.create([{ text: 'The **blue** door.' }], { aux: 'A conversation' })
+  world = w
+  speech(w.home)
+  audio(w.home)
+  const take = join(w.home, 'input.txt')
+  writeFileSync(take, 'Which door?')
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    `voice:\n  barge_in: false\n  silence_duration: 8\nstt:\n  provider: heard\n  providers:\n    heard:\n      command: cat "${take}"\n`,
+  )
+  const window = await w.launch({
+    switches: FAKE_MIC,
+  })
+  const start = '[aria-label="Talk to Hermes"]'
+  const listening = `!!document.querySelector('.voice-strip[data-phase="listening"][data-muted="false"]')`
+  const submit = '[aria-label="Stop listening and send"]'
+  await guard(w, window, `voice-conversation-portal`, async () => {
+    await window.waitFor(`!!document.querySelector(${JSON.stringify(start)})`, 'start conversation')
+    await window.click(start)
+    await window.waitFor(listening, 'first recording')
+    await window.click('[aria-label="Mute microphone"]')
+    await window.waitFor(`!!document.querySelector('.voice-strip[data-muted="true"]')`, 'muted')
+    await window.click('[aria-label="Unmute microphone"]')
+    await window.waitFor(listening, 'new recording')
+    await Bun.sleep(700)
+    await window.click(submit)
+    await window.waitFor(has('Which door?'), 'spoken prompt')
+    await window.waitFor(`!!document.querySelector('.voice-strip[data-phase="speaking"]')`, 'speaking reply')
+    expect(readFileSync(join(w.home, 'spoken.txt'), 'utf8')).toBe('The blue door.')
+    await window.waitFor(listening, 'listening again')
+    writeFileSync(take, 'Hey Hermes, stop!')
+    await Bun.sleep(700)
+    await window.click(submit)
+    await window.waitFor(
+      `!document.querySelector('.voice-strip') && !!document.querySelector(${JSON.stringify(start)})`,
+      'spoken stop',
+    )
+    expect(await window.eval(has('Hey Hermes, stop!'))).toBe(false)
+    expect(await window.eval(has('The blue door.'))).toBe(true)
+  })
+}, 120_000)
 
 test('a voice provider and automatic reading selected in settings speak the next reply after restart', async () => {
   const w = await World.create([{ text: 'Welcome **back**.' }], { aux: 'Voice preferences' })

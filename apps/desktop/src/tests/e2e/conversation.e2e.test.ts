@@ -1,5 +1,5 @@
 /**
- * A conversation end to end in the real app, both shells: type a prompt and press Enter, watch
+ * A conversation end to end in the real app, Portal: type a prompt and press Enter, watch
  * the reply stream with its reasoning and a tool call, see the turn settle into main's folded
  * "Worked for" line with the answer under it, and find the chat in the list under its title.
  */
@@ -7,8 +7,6 @@
 import { afterEach, expect, test } from 'bun:test'
 
 import { World, type AppWindow } from './world'
-
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 
 let world: World | null = null
 afterEach(() => {
@@ -39,7 +37,7 @@ export const guard = async (w: World, window: AppWindow, name: string, run: () =
   }
 }
 
-/** The message box, the same editor in both shells. */
+/** The message box, the same editor in Portal. */
 const TEXTBOX = '[data-composer-input]'
 
 /** Focus the composer, type `text` and press Enter. */
@@ -50,40 +48,35 @@ export const sendPrompt = async (window: AppWindow, _shell: string, text: string
   await window.press('Enter')
 }
 
-for (const shell of ['portal', 'classic'] as const) {
-  test(`${shell}: send, stream reasoning and a tool call, settle with the answer`, async () => {
-    const w = await World.create(TOOL_TURN, { aux: 'Echo test' })
-    world = w
-    const window = await w.launch({ prefs: shell === 'classic' ? { [SHELL_KEY]: 'false' } : {} })
-    await guard(w, window, `send-${shell}`, async () => {
-      await sendPrompt(window, shell, 'Run the echo command please')
-      // The prompt is drawn at Enter and the route moves to the new session.
-      await window.waitFor(
-        `document.body.innerText.includes('Run the echo command please')`,
-        'the prompt row',
-      )
-      await window.waitFor(`/^#\\/\\d{8}_/.test(location.hash)`, 'the session route')
-      // The tool row appears while the turn runs (live), then the turn settles.
-      await window.waitFor(
-        `[...document.querySelectorAll('button')].some(b => /Ran echo hello-from-tool|Running echo hello-from-tool/.test(b.innerText))`,
-        'the tool row',
-      )
-      await window.waitFor(`document.body.innerText.includes('Worked for')`, 'the folded work line')
-      const answer = await window.waitFor<string>(
-        `document.querySelector('.response-text')?.innerText`,
-        'the answer',
-      )
-      expect(answer).toContain('The tool printed hello-from-tool.')
-      expect(
-        await window.eval<string>(
-          `document.querySelector('.response-text [data-streamdown="strong"]')?.innerText`,
-        ),
-      ).toBe('hello-from-tool')
-      // Once idle, the composer offers voice again (no Stop).
-      await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
-      // The title the backend generated names the chat in the list.
-      await window.waitFor(`document.body.innerText.includes('Echo test')`, 'the generated title in the list')
-      await window.screenshot(`${w.dir}/send-${shell}.png`)
-    })
-  }, 120_000)
-}
+test(`portal: send, stream reasoning and a tool call, settle with the answer`, async () => {
+  const w = await World.create(TOOL_TURN, { aux: 'Echo test' })
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `send-portal`, async () => {
+    await sendPrompt(window, 'portal', 'Run the echo command please')
+    // The prompt is drawn at Enter and the route moves to the new session.
+    await window.waitFor(`document.body.innerText.includes('Run the echo command please')`, 'the prompt row')
+    await window.waitFor(`/^#\\/\\d{8}_/.test(location.hash)`, 'the session route')
+    // The tool row appears while the turn runs (live), then the turn settles.
+    await window.waitFor(
+      `[...document.querySelectorAll('button')].some(b => /Ran echo hello-from-tool|Running echo hello-from-tool/.test(b.innerText))`,
+      'the tool row',
+    )
+    await window.waitFor(`document.body.innerText.includes('Worked for')`, 'the folded work line')
+    const answer = await window.waitFor<string>(
+      `document.querySelector('.response-text')?.innerText`,
+      'the answer',
+    )
+    expect(answer).toContain('The tool printed hello-from-tool.')
+    expect(
+      await window.eval<string>(
+        `document.querySelector('.response-text [data-streamdown="strong"]')?.innerText`,
+      ),
+    ).toBe('hello-from-tool')
+    // Once idle, the composer offers voice again (no Stop).
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    // The title the backend generated names the chat in the list.
+    await window.waitFor(`document.body.innerText.includes('Echo test')`, 'the generated title in the list')
+    await window.screenshot(`${w.dir}/send-portal.png`)
+  })
+}, 120_000)

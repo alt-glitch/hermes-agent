@@ -127,9 +127,9 @@ test('no provider: the setup card, a local endpoint set up through it, and the b
   world = await World.create([{ text: 'Hello through the endpoint the card set up.' }, { text: 'Title' }], {
     configured: false,
   })
-  const window = await world.launch({ prefs: { 'hermes.desktop.agentShell.v1': 'false' } })
+  const window = await world.launch()
   await inspect(window, 'no-provider', async () => {
-    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'the setup card (classic)')
+    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'the setup card in Portal')
     await window.screenshot(`${world?.dir}/setup-card.png`)
     await press(window, 'I have an API key')
     await press(window, 'Local / custom endpoint')
