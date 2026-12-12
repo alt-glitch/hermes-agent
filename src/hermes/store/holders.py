@@ -81,12 +81,51 @@ def _possible_owner(process: psutil.Process) -> bool:
             or script.parts[-2:] in {("hermes_cli", "main.py"), ("gateway", "run.py")})
 
 
+def _scan(watched: set[str], identities: set[tuple[int, int]], recheck: set[int], delayed: set[int]) -> int | None:
+    import psutil
+
+    if recheck:
+        # Check these PIDs directly. Absence from a later enumeration is not
+        # evidence that a process stopped holding the database.
+        for pid in recheck:
+            try:
+                if _linux_holds(pid, watched, identities):
+                    return pid
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+    for process in psutil.process_iter():
+        if process.pid == os.getpid() or process.pid in recheck:
+            continue
+        try:
+            if hasattr(os, "geteuid") and process.uids().effective != os.geteuid():
+                continue
+            if sys.platform == "linux":
+                held = _check_linux(process.pid, watched, identities)
+            else:
+                held = any(item.path in watched for item in process.open_files())
+        except (psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError):
+            continue
+        except (PermissionError, psutil.AccessDenied):
+            try:
+                if not _possible_owner(process):
+                    continue
+            except (psutil.NoSuchProcess, ProcessLookupError):
+                continue
+            if sys.platform != "linux":
+                raise
+            delayed.add(process.pid)
+            continue
+        if held:
+            return process.pid
+    return None
+
+
 def refusal(path: Path, command: str) -> str | None:
     """Report only a pid, never the process's command line or the paths of unrelated files."""
     import psutil
 
     watched = {str(path.resolve()) + suffix for suffix in ("", "-wal", "-shm", "-journal")}
-    incomplete = False
+    delayed: set[int] = set()
     try:
         identities = set()
         for name in watched:
@@ -95,31 +134,19 @@ def refusal(path: Path, command: str) -> str | None:
             except FileNotFoundError:
                 continue
             identities.add((info.st_dev, info.st_ino))
-        for process in psutil.process_iter():
-            if process.pid == os.getpid():
-                continue
-            try:
-                if hasattr(os, "geteuid") and process.uids().effective != os.geteuid():
-                    continue
-                if sys.platform == "linux":
-                    held = _check_linux(process.pid, watched, identities)
-                else:
-                    held = any(item.path in watched for item in process.open_files())
-            except (psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError):
-                continue
-            except (PermissionError, psutil.AccessDenied):
-                try:
-                    incomplete |= _possible_owner(process)
-                except (psutil.NoSuchProcess, ProcessLookupError):
-                    pass
-                except (OSError, psutil.Error):
-                    incomplete = True
-                continue
-            if held:
+        # Under CPU contention exec can deny inspection for a full
+        # scheduling interval. Wait once per group, rescan for new readers,
+        # and cap the shared waits at four even if more launches keep arriving.
+        for _ in range(5):
+            recheck, delayed = delayed, set()
+            if recheck:
+                time.sleep(0.2)
+            reader = _scan(watched, identities, recheck, delayed)
+            if reader is not None:
                 return (f"Refusing `hermes sessions {command}`: another process is using {path}.\n"
-                        f"Stop process {process.pid} first, then re-run. Override with --force if you accept the risk.")
+                        f"Stop process {reader} first, then re-run. Override with --force if you accept the risk.")
+            if not delayed:
+                return None
     except (OSError, psutil.Error):
-        incomplete = True
-    if incomplete:
-        return f"Refusing `hermes sessions {command}`: cannot prove the database is quiet (holder scan incomplete)."
-    return None
+        pass  # no complete negative scan
+    return f"Refusing `hermes sessions {command}`: cannot prove the database is quiet (holder scan incomplete)."
