@@ -277,6 +277,9 @@ class Host:
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
                                       peers=self._peer)
+                from hermes.gateway.process.maintenance import serve as serve_maintenance
+
+                running.tasks.append(asyncio.create_task(serve_maintenance(home, environ), name="maintenance"))
                 from hermes.gateway.process.kanban import notify
 
                 owner = name == self.launch.profile.name

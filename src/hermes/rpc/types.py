@@ -437,12 +437,16 @@ class Skill:
     category: str
     description: str
     enabled: bool
-    source: Literal["bundled", "user", "hub", "plugin"] = "user"
+    source: Literal["bundled", "user", "hub", "plugin", "external"] = "user"
     available: bool = True
     """Offered on this machine: its platforms, environment and required apps allow it (the agent is
     never offered one that is not, enabled or not)."""
     command: str | None = None
     """The /command to invoke, including its slash, when available."""
+    usage: int | None = 0
+    """Observed uses, views and patches. None if the usage sidecar cannot be read."""
+    locked: bool = False
+    essential: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

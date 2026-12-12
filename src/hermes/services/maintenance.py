@@ -1,0 +1,62 @@
+"""Short-lived maintenance worker bound to the gateway's profile.
+
+The gateway timer and Desktop start these operations in their own process so archiving and
+network requests cannot hold a gateway connection loop or share a current profile with it.
+"""
+
+import os
+import sys
+import time
+from collections.abc import Mapping
+from datetime import UTC, datetime
+
+from hermes.core.config.store import ConfigStore
+from hermes.core.config.views import CuratorSection
+from hermes.core.home import Home
+from hermes.cron import jobs
+from hermes.services import diagnostics
+from hermes.tools.knowledge.skills import curator
+
+
+def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False) -> None:
+    store = ConfigStore(home.path)
+    env = {**environ, **store.env().resolve(environ)}
+    config = store.load(lookup=env.get)
+    if automatic:
+        options = config.view(CuratorSection)
+        if not curator.due(options, curator.state(home), datetime.now(UTC)):
+            return
+        for name in ("state.db", "state.db-wal"):
+            path = home.path / name
+            if path.exists() and time.time() - path.stat().st_mtime < options.min_idle_hours * 3600:
+                return
+    cron = jobs.Store(home, lambda: datetime.now(UTC))
+    protected = {skill for row in cron.read().records()
+                 for skill in jobs.skills(row.get("skill"), row.get("skills"))} if cron.path.exists() else set()
+    curator.review(home, config, env, protected, scheduled=automatic)
+
+
+def run_due(home: Home, environ: Mapping[str, str]) -> None:
+    try:
+        diagnostics.expire(home, environ)
+    finally:
+        if (home.path / "skills").is_dir():
+            review(home, environ, automatic=True)
+
+
+def main(args: list[str]) -> int:
+    home = Home.at(os.environ["HERMES_HOME"])
+    match args:
+        case ["tick"]:
+            run_due(home, os.environ)
+        case ["curator"]:
+            review(home, os.environ)
+        case ["public-summary", "--consent", version]:
+            print(diagnostics.share(home, version, os.environ))
+        case _:
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

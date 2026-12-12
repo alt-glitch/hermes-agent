@@ -17,11 +17,16 @@ For `self`, the intro also says when the previous message never reached the user
 execution ledger's delivery outcome of the job's latest message-bearing run (c684a9730e).
 """
 
+import heapq
 import logging
+import os
 import re
+import stat
 from collections.abc import Callable
+from datetime import datetime, tzinfo
 from pathlib import Path
 
+from hermes.core.clock import wall_instant
 from hermes.core.ids import JobId
 from hermes.cron.deliver import silent
 from hermes.cron.prompt import SELF_HEADING, SELF_INTRO, UPSTREAM_INTRO, Block
@@ -66,6 +71,28 @@ def answer(document: str) -> str | None:
 def _audit(document: str) -> bool:
     head = document.split("\n---\n", 1)[0].split("\n## Prompt", 1)[0]
     return document.startswith("# Cron Job:") and any(line.startswith(_SILENT_AUDIT) for line in head.splitlines())
+
+
+def recent_documents(folder: Path, zone: tzinfo, limit: int) -> list[tuple[float, str]]:
+    """Read bounded previews of the job's newest retained outputs in their writer's zone."""
+    if any(path.is_symlink() for path in (folder, folder.parent, folder.parent.parent)):
+        return []
+    names = (file for file in folder.glob("????-??-??_??-??-??.md") if not file.is_symlink())
+    documents = []
+    for file in heapq.nlargest(limit, names):
+        try:
+            when = wall_instant(datetime.strptime(file.stem, "%Y-%m-%d_%H-%M-%S"), zone)
+            if not stat.S_ISREG(file.lstat().st_mode):
+                continue
+            fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "rb") as stream:
+                text = stream.read(4096).decode("utf-8-sig", errors="replace")
+        except (OSError, ValueError, OverflowError):
+            continue
+        content = text.partition("\n---\n")[2] or text
+        preview = " ".join(content.split())
+        documents.append((when.epoch, preview[:179].rstrip() + "…" if len(preview) > 180 else preview))
+    return documents
 
 
 def latest(folder: Path) -> str | None:

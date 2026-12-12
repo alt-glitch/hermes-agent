@@ -50,9 +50,8 @@ def _stage(folder: Path, package: Package) -> Review:
         with target.open("xb") as stream:
             stream.write(data)
     verdict, findings = guard.scan(folder)
-    trust = "trusted" if package.offer.upstream else "builtin" if package.source == "official" else "community"
     summary = tuple(f"{f.severity} · {f.file}:{f.line} · {f.description}" for f in findings)
-    return Review(verdict, summary, trust)
+    return Review(verdict, summary, package.offer.trust)
 
 
 def review(package: Package) -> Review:

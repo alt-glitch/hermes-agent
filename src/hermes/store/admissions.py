@@ -89,23 +89,30 @@ class RunSession:
     execution: str | None
     started: float
     ended: float | None
+    title: str | None
+
+
+def _after_prefix(text: str) -> str:
+    """First key after all ids starting with a colon- or underscore-terminated prefix."""
+    return text[:-1] + chr(ord(text[-1]) + 1)
 
 
 def recent_runs(db: Database, job: str, limit: int) -> list[RunSession]:
     """Read the two indexed id ranges of a job's runs on old and new homes."""
     prefix = f"cron:{job}:"
     legacy = f"cron_{job}_"
+    timestamp = "[0-9]" * 8 + "_" + "[0-9]" * 6
     rows = db.read(lambda conn: conn.execute(
-        "SELECT s.id, a.request_id, s.started_at, s.ended_at FROM session_admissions a"
+        "SELECT s.id, a.request_id, s.started_at, s.ended_at, s.title FROM session_admissions a"
         " JOIN sessions s ON s.id = a.target_session_id WHERE a.principal_id = ?"
         " AND a.request_id >= ? AND a.request_id < ? AND instr(substr(a.request_id, ?), ':') = 0"
-        " UNION ALL SELECT id, NULL, started_at, ended_at FROM sessions"
-        " WHERE source = 'cron' AND id >= ? AND id < ? AND substr(id, ?) GLOB '????????_??????'"
+        " UNION ALL SELECT id, NULL, started_at, ended_at, title FROM sessions"
+        " WHERE source = 'cron' AND id >= ? AND id < ? AND substr(id, ?) GLOB ?"
         " ORDER BY started_at DESC LIMIT ?",
-        (CRON_OWNER, prefix, prefix[:-1] + ";", len(prefix) + 1, legacy, legacy[:-1] + "`",
-         len(legacy) + 1, limit)).fetchall())
-    return [RunSession(key, request[len(prefix):] if request else None, started, ended)
-            for key, request, started, ended in rows]
+        (CRON_OWNER, prefix, _after_prefix(prefix), len(prefix) + 1, legacy, _after_prefix(legacy),
+         len(legacy) + 1, timestamp, limit)).fetchall())
+    return [RunSession(key, request[len(prefix):] if request else None, started, ended, title)
+            for key, request, started, ended, title in rows]
 
 
 class Admissions:

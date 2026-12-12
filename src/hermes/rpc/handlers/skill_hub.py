@@ -12,10 +12,11 @@ from hermes.rpc.server import Call, Fail, Handlers
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
-    from hermes.tools.knowledge.skills.hub_sources import Package
+    from hermes.tools.knowledge.skills.hub_sources import Offer, Package
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.SKILLS_SEARCH)(search)
     handlers.add(m.SKILLS_CATALOG)(catalog)
     handlers.add(m.SKILLS_PREVIEW)(preview)
     handlers.add(m.SKILLS_INSTALL)(install)
@@ -39,17 +40,37 @@ def _errors() -> Generator[None]:
         raise Fail("internal", f"Could not access the skill package: {error}") from None
 
 
+def _offers(home: Home, rows: tuple[Offer, ...]) -> tuple[st.SkillOffer, ...]:
+    from hermes.tools.knowledge.skills import hub
+
+    installed = {str(row.get("identifier", "")) for row in hub.installed(home.path / "skills").values()}
+    return tuple(st.SkillOffer(identifier=o.identifier, name=o.name, category=o.category, description=o.description,
+                               installed=o.identifier in installed, upstream=o.upstream, source=o.source) for o in rows)
+
+
 def catalog(call: Call[Services], params: m.Empty) -> st.SkillOffers:
-    from hermes.tools.knowledge.skills import hub, hub_sources
+    from hermes.tools.knowledge.skills import hub_sources
 
     home = call.services.home
     with _errors():
         optional = hub_sources.optional_skills_dir(config_files.environ(home))
-        installed = {row.get("identifier") for row in hub.installed(home.path / "skills").values()}
-        return st.SkillOffers(skills=tuple(
-            st.SkillOffer(identifier=o.identifier, name=o.name, category=o.category, description=o.description,
-                          installed=o.identifier in installed, upstream=o.upstream)
-            for o in hub_sources.catalog(optional)))
+        return st.SkillOffers(skills=_offers(home, tuple(hub_sources.catalog(optional))))
+
+
+def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
+    from hermes.tools.knowledge.skills import hub_index
+    from hermes.tools.net import UrlPolicy
+
+    if not 1 <= params.limit <= 100 or params.page < 1:
+        raise Fail("invalid_params", "Use a positive page and a limit of 1 to 100 skills.", path="$")
+    home = call.services.home
+    with _errors():
+        env = config_files.environ(home)
+        policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
+        result = hub_index.search(home.path / "skills", env, params.query, source=params.source, policy=policy)
+        end = params.page * params.limit
+        matches = _offers(home, result.rows[end - params.limit:end])
+        return st.SkillMatches(skills=matches, stale=result.stale, more=len(result.rows) > end)
 
 
 def _fetch(home: Home, identifier: str) -> Package:
@@ -72,7 +93,7 @@ def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:
                                files=tuple(sorted(package.files)),
                                content=package.files["SKILL.md"].decode("utf-8-sig"),
                                revision=package.revision, verdict=reviewed.verdict, findings=reviewed.findings,
-                               upstream=package.offer.upstream)
+                               upstream=package.offer.upstream, trust=reviewed.trust)
 
 
 def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
@@ -83,7 +104,7 @@ def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
     with _errors():
         package = _fetch(home, params.identifier)
         settings, _ = skill_catalog(home)
-        hub.install(home, settings, package, params.revision, category=params.category)
+        hub.install(home, settings, package, params.revision, category=params.category, force=params.force)
     config_files.changed(call.services, "skills")
     return m.Ok()
 

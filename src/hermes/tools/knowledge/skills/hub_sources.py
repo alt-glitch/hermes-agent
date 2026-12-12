@@ -14,7 +14,11 @@ from urllib.parse import urlsplit
 
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
-from hermes.tools.net import Blocked, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
+from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
+
+_TRUSTED = frozenset({"openai/skills", "anthropics/skills", "huggingface/skills", "nvidia/skills",
+                      "wandb/skills", "qdrant/skills", "pinecone-io/skills", "makenotion/skills",
+                      "airtable/skills", "shopify/shopify-ai-toolkit"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +29,13 @@ class Offer:
     category: str
     upstream: str = ""
     path: str = ""
+    source: str = "official"
+
+    @property
+    def trust(self) -> str:
+        if self.source == "official":
+            return "trusted" if self.upstream else "builtin"
+        return "trusted" if self.upstream.lower() in _TRUSTED else "community"
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +52,7 @@ class Package:
 
     @property
     def source(self) -> str:
-        return "official" if self.offer.identifier.startswith("official/") else "url"
+        return self.offer.source
 
 
 def optional_skills_dir(environ: Mapping[str, str]) -> Path:
@@ -135,12 +146,22 @@ def _local(folder: Path) -> dict[str, bytes]:
     return files
 
 
-def from_archive(archive: bytes, folder: str) -> dict[str, bytes]:
+def from_archive(archive: bytes, folder: str, *, discover: bool = False) -> dict[str, bytes]:
     """Read only regular files under the catalog's repository subdirectory, never extract the zip."""
     files = {}
-    prefix = relative_path(folder) + "/"
+    prefix = relative_path(folder) + "/" if folder else ""
     total = 0
     with zipfile.ZipFile(io.BytesIO(archive)) as package:
+        if discover:
+            paths = [p.partition("/")[2] for p in package.namelist()]
+            if prefix + "SKILL.md" not in paths:
+                matches = [p.removesuffix("SKILL.md") for p in paths if p.endswith("/" + prefix + "SKILL.md")]
+                if len(matches) == 1:
+                    prefix = matches[0]
+                elif not matches and "SKILL.md" in paths:
+                    prefix = ""
+                else:
+                    raise ValueError("Unable to resolve one matching skill in this repository.")
         for member in package.infolist():
             path = member.filename.partition("/")[2]
             if not path.startswith(prefix) or member.is_dir():
@@ -157,12 +178,27 @@ def from_archive(archive: bytes, folder: str) -> dict[str, bytes]:
     return files
 
 
-def _fetch(offer: Offer, http: Http) -> dict[str, bytes]:
+def github_offer(identifier: str, name: str = "", description: str = "") -> Offer:
+    prefix, _, body = identifier.partition("/")
+    if prefix not in ("github", "skills-sh", "skills.sh"):
+        body, prefix = identifier, "github"
+    if relative_path(body) != body or any(ord(c) < 32 for c in body):
+        raise ValueError("Invalid GitHub skill path.")
+    parts = body.split("/")
+    repo = "/".join(parts[:2])
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
+        raise ValueError("Use owner/repository/path for a GitHub skill.")
+    path = "/".join(parts[2:])
+    source = "github" if prefix == "github" else "skills-sh"
+    return Offer(f"{source}/{body}", name or parts[-1], description, "", repo, path, source)
+
+
+def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", offer.upstream):
         raise ValueError("Invalid upstream repository in the skill catalog.")
     relative_path(offer.upstream)
-    archive = http.get(f"https://codeload.github.com/{offer.upstream}/zip/HEAD").body
-    return from_archive(archive, offer.path)
+    archive = http.get(endpoints.url(f"https://codeload.github.com/{offer.upstream}/zip/HEAD")).body
+    return from_archive(archive, offer.path, discover=offer.source == "skills-sh")
 
 
 def _direct(identifier: str, http: Http, name: str) -> tuple[Offer, dict[str, bytes]]:
@@ -174,21 +210,24 @@ def _direct(identifier: str, http: Http, name: str) -> tuple[Offer, dict[str, by
         raise ValueError("The URL must point directly to a SKILL.md file.")
     if not name and not manifest.name:
         raise ValueError("This skill does not declare a name. Pass --name to install it.")
-    return Offer(identifier, name or manifest.name or "", manifest.description, ""), {"SKILL.md": data}
+    return Offer(identifier, name or manifest.name or "", manifest.description, "", source="url"), {"SKILL.md": data}
 
 
 def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: str = "",
-          policy: UrlPolicy | None = None, offline: bool = False) -> Package:
+          policy: UrlPolicy | None = None, offline: bool = False, endpoints: Endpoints = DIRECT) -> Package:
     http = Http(environ, policy=policy or UrlPolicy())
     try:
         if not offline and identifier.startswith(("https://", "http://")):
             offer, files = _direct(identifier, http, name)
+        elif not offline and "/" in identifier and not identifier.startswith("official/"):
+            offer = github_offer(identifier)
+            files = _fetch(offer, http, endpoints)
         else:
             offer = _resolve(optional, identifier)
             if offer.upstream and offline:
                 raise ValueError("The optional skill lives upstream.")
             folder = contained(optional, offer.identifier.removeprefix("official/"))
-            files = _fetch(offer, http) if offer.upstream else _local(folder)
+            files = _fetch(offer, http, endpoints) if offer.upstream else _local(folder)
     except (Blocked, HttpError, TooLarge, zipfile.BadZipFile) as error:
         raise ValueError(f"Unable to fetch skill: {error}") from None
     if not files.get("SKILL.md"):

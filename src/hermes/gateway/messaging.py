@@ -21,6 +21,7 @@ from hermes.core.scalars import parse_bool
 from hermes.gateway.config import is_credential, platform_settings, plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
 from hermes.rpc import messaging as msg
+from hermes.rpc.cron_types import CronTarget
 from hermes.rpc.server import Fail
 
 if TYPE_CHECKING:
@@ -147,6 +148,25 @@ class Messaging:
             return msg.MessagingChannels(tuple(self._channel(spec, user, raw, values) for spec in self.specs.values()))
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
+
+    def cron_targets(self) -> tuple[CronTarget, ...]:
+        """Use the adapter's own activation and home-channel rules. Never return an address."""
+        try:
+            tree = self.store.user()
+            values = {**os.environ, **self.store.env().resolve(os.environ)}
+        except Unreadable:
+            raise Fail("internal", "The profile settings cannot be read.") from None
+        targets = []
+        for spec in self.specs.values():
+            if spec.trusted or plugin_disabled(tree, spec.name):
+                continue
+            active = platform_settings(tree, tree, values, spec.name, spec.env, spec.env_prefix,
+                                       home_env=spec.home_env, home_default=spec.home_default,
+                                       requires=spec.requires)
+            if active is not None:
+                targets.append(CronTarget(id=spec.name, name=spec.label,
+                                          home_target_set=active.home_channel is not None))
+        return tuple(targets)
 
     def update(self, params: msg.UpdateChannel) -> msg.MessagingChannel:
         spec = self._spec(params.platform)

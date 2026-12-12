@@ -29,3 +29,25 @@ class LiveVoiceOffer:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LiveVoiceAnswer:
     sdp: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeControl:
+    """One claim per connection. Feed 16 kHz mono signed little-endian PCM, or poll for local capture."""
+
+    action: Literal["status", "start", "feed", "stop"] = "status"
+    token: str = ""
+    pcm: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeStatus:
+    enabled: bool
+    provider: str
+    phrase: str
+    capture: Literal["local", "client"]
+    start_new_session: bool
+    frame_length: int = 0
+    token: str = ""
+    detected: bool = False
+    profile: str = ""

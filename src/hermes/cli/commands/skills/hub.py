@@ -5,7 +5,6 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.skills import _config
-from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -14,13 +13,14 @@ if TYPE_CHECKING:
 
 
 def _rows(ctx: Context[object], source: str, query: str = "") -> list[Offer]:
-    from hermes.tools.knowledge.skills.hub_sources import catalog, optional_skills_dir
+    from hermes.tools.knowledge.skills.hub_index import search
+    from hermes.tools.net import UrlPolicy
 
-    if source not in ("all", "official"):
-        raise NotBuilt(f"hermes skills search --source {source}")
-    words = query.casefold().split()
-    return [row for row in catalog(optional_skills_dir(ctx.environ))
-            if all(word in f"{row.identifier} {row.name} {row.description}".casefold() for word in words)]
+    policy = UrlPolicy.from_settings(_config(ctx), ctx.environ)
+    result = search(ctx.home.path / "skills", ctx.environ, query, source=source, policy=policy)
+    if result.stale:
+        print("Could not refresh the Skills Hub index. Showing local and previously saved results.", file=sys.stderr)
+    return list(result.rows)
 
 
 def _print(ctx: Context[object], rows: list[Offer], title: str) -> int:
@@ -37,10 +37,14 @@ def _print(ctx: Context[object], rows: list[Offer], title: str) -> int:
 
 def search(ctx: Context[SkillsSearch]) -> int:
     args = ctx.args
-    rows = _rows(ctx, args.source, args.query)[:max(args.limit, 0)]
+    try:
+        rows = _rows(ctx, args.source, args.query)[:max(args.limit, 0)]
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
     if args.json:
-        print(json.dumps([{"name": row.name, "identifier": row.identifier, "source": "official",
-                           "trust_level": "trusted" if row.upstream else "builtin", "description": row.description}
+        print(json.dumps([{"name": row.name, "identifier": row.identifier, "source": row.source,
+                           "trust_level": row.trust, "description": row.description}
                           for row in rows], indent=2))
         return 0
     return _print(ctx, rows, f"Skills Hub — {len(rows)} result(s)")
@@ -48,7 +52,11 @@ def search(ctx: Context[SkillsSearch]) -> int:
 
 def browse(ctx: Context[SkillsBrowse]) -> int:
     args = ctx.args
-    rows = _rows(ctx, args.source)
+    try:
+        rows = _rows(ctx, args.source)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
     size = max(1, args.size)
     pages = max(1, (len(rows) + size - 1) // size)
     page = min(max(1, args.page), pages)

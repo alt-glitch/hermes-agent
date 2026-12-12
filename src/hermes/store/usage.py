@@ -7,6 +7,7 @@ as `local` with the surface in `created_source`). Read-only: the connection is `
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
@@ -99,6 +100,20 @@ class History:
     skill_calls: tuple[SkillCall, ...]
     user_messages: int
     model_usage: tuple[ModelUsage, ...]
+
+
+def tool_totals(history: History) -> tuple[tuple[str, int], ...]:
+    results: Counter[tuple[str, str]] = Counter()
+    for session_id, tool, n in history.tool_results:
+        results[(session_id, tool)] += n
+    calls: Counter[tuple[str, str]] = Counter()
+    for row in history.tool_calls:
+        calls.update((row.session_id, name) for name in row.names)
+    totals: Counter[str] = Counter()
+    for key in results.keys() | calls.keys():
+        totals[key[1]] += max(results[key], calls[key])
+    # main left the order among equal counts to set iteration (random per process); by name here.
+    return tuple(sorted(totals.items(), key=lambda item: (-item[1], item[0])))
 
 
 def _int(value: object) -> int:

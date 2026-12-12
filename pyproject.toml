@@ -109,7 +109,31 @@ matrix = [
   "aiohttp-socks==0.12.0; sys_platform == 'linux'",
 ]
 
+# Wake detection runs on-device. A desktop streaming PCM needs no PortAudio installation.
+wake-openwakeword = [
+  "pyopen-wakeword==1.1.0; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
+]
+wake-sherpa = [
+  "sherpa-onnx==1.13.8",
+  # A wheel used by uv for metadata omits this native runtime dependency.
+  "sherpa-onnx-core==1.13.8",
+  "sentencepiece==0.2.2",
+  "pypinyin==0.55.0",
+  "numpy==2.5.4",
+]
+wake-porcupine = ["pvporcupine==4.0.3"]
+audio-io = ["sounddevice==0.5.6", "numpy==2.5.4"]
+wake = ["hermes-agent[wake-openwakeword,wake-sherpa,wake-porcupine,audio-io]"]
+
+[tool.hermes.extras-platforms]
+wake-openwakeword = "(platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin')"
+
 [tool.hermes.extras-anchors]
+wake-openwakeword = "pyopen_wakeword"
+wake-sherpa = ["sherpa_onnx", "sentencepiece", "pypinyin", "numpy"]
+wake-porcupine = "pvporcupine"
+audio-io = ["sounddevice", "numpy"]
+wake = ["sherpa_onnx", "pvporcupine", "sounddevice", "numpy"]
 keychain = "keyring"
 
 [project.scripts]
@@ -133,7 +157,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
+hermes = ["py.typed", "tools/media/wake/*.tflite", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
           # the Photon sidecar the gateway starts
           "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc",
           # the brand marks on the page a browser sign-in lands on

@@ -18,4 +18,5 @@ exports nothing, so importing one service never imports another.
 __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backup", "config_upgrade", "estop", "insights", "kanban", "memory", "projects", "setup", "update", "webhooks"]
+__all__ += ["backup", "config_upgrade", "diagnostics", "estop", "insights", "kanban", "maintenance", "memory",
+            "projects", "security", "setup", "update", "webhooks"]

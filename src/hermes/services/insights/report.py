@@ -19,7 +19,7 @@ from datetime import datetime
 
 from hermes.core.units import EpochSeconds, Seconds, seconds
 from hermes.services.insights.pricing import CostStatus, PriceBook, Tokens
-from hermes.store.usage import History, ModelUsage, Session, attributed
+from hermes.store.usage import History, ModelUsage, Session, attributed, tool_totals
 
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -117,7 +117,7 @@ def build(history: History, days: int, source: str | None, prices: PriceBook) ->
         return Empty(days, source)
     models = _models(history, prices)
     return Summary(days, source, _overview(history, models, prices), models, _platforms(history.sessions),
-                  _tools(history), _skills(history), _activity(history.sessions), _notable(history.sessions))
+                  tool_totals(history), _skills(history), _activity(history.sessions), _notable(history.sessions))
 
 
 def short_model(model: str | None) -> str:
@@ -189,20 +189,6 @@ def _platforms(sessions: tuple[Session, ...]) -> tuple[PlatformLine, ...]:
         line[2] += t.input + t.output + t.cache_read + t.cache_write
     lines = (PlatformLine(name, *numbers) for name, numbers in counts.items())
     return tuple(sorted(lines, key=lambda p: p.sessions, reverse=True))
-
-
-def _tools(history: History) -> tuple[tuple[str, int], ...]:
-    results: Counter[tuple[str, str]] = Counter()
-    for session_id, tool, n in history.tool_results:
-        results[(session_id, tool)] += n
-    calls: Counter[tuple[str, str]] = Counter()
-    for row in history.tool_calls:
-        calls.update((row.session_id, name) for name in row.names)
-    totals: Counter[str] = Counter()
-    for key in results.keys() | calls.keys():
-        totals[key[1]] += max(results[key], calls[key])
-    # main left the order among equal counts to set iteration (random per process); by name here.
-    return tuple(sorted(totals.items(), key=lambda item: (-item[1], item[0])))
 
 
 def _skills(history: History) -> tuple[SkillLine, ...]:

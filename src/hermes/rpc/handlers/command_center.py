@@ -54,7 +54,8 @@ def summary(call: Call[Services], params: m.UsageWindow) -> m.UsageSummary:
     return m.UsageSummary(sessions=len(history.sessions), api_calls=calls, input_tokens=inputs, output_tokens=outputs,
                           daily=tuple(m.DailyUsage(date=day, input_tokens=a, output_tokens=b)
                                       for day, (a, b) in sorted(daily.items())),
-                          models=ranks(models), skills=ranks(skills))
+                          models=ranks(models), skills=ranks(skills),
+                          tools=tuple(m.UsageCount(name=k, count=n) for k, n in usage.tool_totals(history)))
 
 
 def logs(call: Call[Services], params: m.ReadLogs) -> m.LogLines:

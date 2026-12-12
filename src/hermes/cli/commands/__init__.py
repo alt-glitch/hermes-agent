@@ -18,6 +18,7 @@ __all__ = [
     "memory",
     "oneshot",
     "profile",
+    "security",
     "sessions",
     "skills",
     "skin",

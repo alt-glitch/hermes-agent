@@ -11,11 +11,27 @@ class SkillOffer:
     category: str
     upstream: str
     installed: bool
+    source: str = "official"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SkillOffers:
     skills: tuple[SkillOffer, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchSkills:
+    query: str
+    source: str = "all"
+    page: int = 1
+    limit: int = 25
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillMatches:
+    skills: tuple[SkillOffer, ...]
+    stale: bool
+    more: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -31,6 +47,7 @@ class SkillPreview:
     content: str
     revision: str
     verdict: str
+    trust: str
     findings: tuple[str, ...]
     upstream: str
 
@@ -40,6 +57,7 @@ class InstallSkill:
     identifier: str
     revision: str
     category: str = ""
+    force: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

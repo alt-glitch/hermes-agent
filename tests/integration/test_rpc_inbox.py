@@ -116,3 +116,123 @@ def test_first_reply_replaces_pins_and_marks_continued_atomically(home: Path, cl
         assert item["session"] == "a" and not item["running"] and not item["unread"]
         assert client.ok("inbox.read", {"session": "a", "read": False})["unread"]
         assert client.ok("inbox.list")["unread_count"] == 1
+
+
+def test_edit_job_model_and_missed_run_policy(client: rpc.Client) -> None:
+    args = {"name": "Brief", "schedule": "every 5m", "prompt": "check"}
+    model = {"provider": "custom", "model": "pinned"}
+    job = client.ok("cron.save", {"id": None, **args, "model": model, "catch_up": "skip"})
+    ref = {"id": job["id"]}
+    defaults = {**ref, "script": None, "script_only": False, "last_error": None, "cancelled": False,
+                "completed": False}
+    expected = [{**defaults, "model": model, "catch_up": False}]
+    assert client.ok("cron.list")["options"] == expected
+    client.ok("cron.save", {**ref, **args, "enabled": False})
+    assert client.ok("cron.list")["options"] == expected
+    client.ok("cron.save", {**ref, **args, "catch_up": "default", "reset_model": True})
+    assert client.ok("cron.list")["options"] == [{**defaults, "model": None, "catch_up": None}]
+
+
+def test_history_includes_legacy_sessions_and_stop_cannot_follow_a_rerun(home: Path, client: rpc.Client) -> None:
+    from hermes.core.clock import Instant
+    from hermes.core.ids import JobId
+    from hermes.cron import cancellation
+    from hermes.cron.scheduler import this_process
+    from hermes.store.cron import Status, open_executions
+
+    ref = {"id": "brief"}
+    key = JobId("brief")
+    legacy = "cron_brief_20240101_120000"
+    with closing(open_state(home)) as db, closing(open_executions(home)) as ledger:
+        store = SessionStore(db)
+        run(store, legacy)
+        store.end(legacy, "cron_complete", 16)
+        run(store, "cron_brief_other_20240101_120000")
+        row = ledger.claim(key, None, "direct", this_process(), Instant.now(), lambda *_: False).execution
+        assert ledger.start(row.id, Instant.now())
+        record = SessionRecord("current", "cron", "model", time.time(), None, "default", None,
+                               "cron prompt", "[]", "provider", "", cron=(key, row.id))
+        store.create(record, MessageRecord("user", "check", time.time()))
+        history = client.ok("cron.history", ref)["runs"]
+        assert [item["session"] for item in history] == ["current", legacy]
+        assert history[0]["status"] == "running" and history[0]["execution"] == row.id
+        assert client.ok("cron.list")["live"] == history[:1]
+        assert client.fails("cron.cancel", {"id": "other", "execution": row.id}) == "not_found"
+        assert cancellation.reason(home / "cron", row.id) is None
+        assert ledger.finish(row.id, Status.COMPLETED, None, "delivered", Instant.now())
+        store.end("current", "cron_complete", time.time())
+        retry = ledger.claim(key, None, "direct", this_process(), Instant.now(), lambda *_: False).execution
+        assert not client.ok("cron.cancel", {**ref, "execution": row.id})["requested"]
+        assert cancellation.reason(home / "cron", retry.id) is None
+        assert client.ok("cron.cancel", {**ref, "execution": retry.id})["requested"]
+        assert cancellation.reason(home / "cron", retry.id) == "Stopped from the Desktop"
+        latest = client.ok("cron.history", {**ref, "limit": 2})["runs"]
+        assert len(latest) == 2 and latest[0]["stopping"] and latest[1]["status"] == "completed"
+        assert client.fails("cron.history", {**ref, "limit": 101}) == "invalid_params"
+
+
+def test_destinations_show_only_available_names_and_editor_preserves_script_sessions(home: Path,
+                                                                                    client: rpc.Client) -> None:
+    from hermes.gateway.messaging import Messaging
+    from hermes.gateway.platforms import SPECS
+    from hermes.rpc.cron_types import CronTarget
+
+    targets = {target["id"] for target in client.ok("cron.targets")["targets"]}
+    assert {"local", "inbox", "bot-chat:default"} <= targets
+    specs = tuple(spec for spec in SPECS if spec.name in {"telegram", "slack", "discord"})
+    (home / ".env").write_text("TELEGRAM_BOT_TOKEN=secret\nTELEGRAM_HOME_CHANNEL=private\nSLACK_BOT_TOKEN=token\n")
+    (home / "config.yaml").write_text("discord:\n  enabled: false\n")
+    assert Messaging(home, specs, {}, {}).cron_targets() == (
+        CronTarget(id="telegram", name="Telegram", home_target_set=True),
+        CronTarget(id="slack", name="Slack", home_target_set=False),
+    )
+    args = {"name": "Brief", "schedule": "every 5m", "prompt": "check"}
+    job = client.ok("cron.save", {"id": None, **args})
+    path = home / "cron/jobs.json"
+    data = json.loads(path.read_text())
+    data["jobs"][0].update({"no_agent": True, "script": "brief.py", "prompt": "", "deliver": "local,room:blue"})
+    path.write_text(json.dumps(data))
+    listing = client.ok("cron.list")
+    assert listing["options"][0]["script_only"] and listing["options"][0]["script"] == "brief.py"
+    update = {"name": "Summary", "schedule": "every 5m", "prompt": "", "id": job["id"]}
+    assert client.fails("cron.save", {**update, "deliver": "local,inbox"}) == "invalid_params"
+    client.ok("cron.save", {**update, "deliver": "local,room:blue"})
+    saved = json.loads(path.read_text())["jobs"][0]
+    assert saved["name"] == "Summary" and saved["no_agent"] and saved["script"] == "brief.py"
+    assert saved["deliver"] == "local,room:blue"
+
+
+def test_mixed_history_matches_each_document_to_only_its_run(home: Path, client: rpc.Client) -> None:
+    from hermes.core.clock import Instant
+    from hermes.core.ids import JobId
+    from hermes.cron.scheduler import this_process
+    from hermes.store.cron import Status, open_executions
+
+    docs = home / "cron/output/brief"
+    docs.mkdir(parents=True)
+    jobs = [{"id": "brief", "timezone": "America/New_York"},
+            {"id": "pruned", "last_run_at": "2025-03-03T18:00:00+00:00", "last_status": "ok"}]
+    (home / "cron/jobs.json").write_text(json.dumps({"jobs": jobs}))
+    (docs / "2025-03-03_12-00-00.md").write_text("# Run\n---\nA script result.\n")
+    (docs / "2025-03-03_13-00-00.md").write_text("An agent result.")
+    (docs / "2025-03-03_14-00-00.md").write_text("An older script fire without an execution row.")
+    (docs / "2025-03-03_15-00-00.md").symlink_to(home / "cron/jobs.json")
+    with closing(open_state(home)) as db, closing(open_executions(home)) as ledger:
+        store = SessionStore(db)
+        for index, stamp in enumerate((1741021200, 1741024800)):
+            at = Instant(stamp + 0.8)
+            row = ledger.claim(JobId("brief"), None, "direct", this_process(), at, lambda *_: False).execution
+            assert ledger.start(row.id, at)
+            assert ledger.finish(row.id, Status.COMPLETED, None, "delivered", Instant(stamp + 10))
+            if index:
+                record = SessionRecord("second", "cron", "model", stamp + 1, None, "default", None,
+                                       "cron prompt", "[]", "provider", "", cron=("brief", row.id))
+                store.create(record, MessageRecord("user", "check", stamp + 1))
+                store.end("second", "cron_complete", stamp + 9)
+    rows = client.ok("cron.history", {"id": "brief"})["runs"]
+    assert len(rows) == 3
+    assert rows[0]["preview"].startswith("An older script") and rows[0]["status"] == "unknown"
+    assert rows[1]["session"] == "second" and rows[1]["status"] == "completed"
+    assert rows[2]["preview"] == "A script result." and rows[2]["status"] == "completed"
+    assert client.ok("cron.history", {"id": "pruned"})["runs"][0]["status"] == "completed"
+    assert client.fails("cron.history", {"id": "../secret"}) == "invalid_params"

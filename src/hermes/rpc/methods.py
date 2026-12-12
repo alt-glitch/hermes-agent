@@ -771,6 +771,7 @@ class UsageSummary:
     daily: tuple[DailyUsage, ...]
     models: tuple[UsageCount, ...]
     skills: tuple[UsageCount, ...]
+    tools: tuple[UsageCount, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1034,6 +1035,17 @@ class SetMemory:
     content: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CapabilitySwitches:
+    names: tuple[str, ...]
+    enabled: bool
+
+
+SKILLS_SET_ENABLED = Method("skills.set_enabled", CapabilitySwitches, Skills, "Switch selected skills in one write.",
+                            Lane.WRITE, (ev.ConfigChanged,))
+TOOLS_SET_ENABLED = Method("tools.set_enabled", CapabilitySwitches, Toolsets, "Switch selected toolsets in one write.",
+                           Lane.WRITE, (ev.ConfigChanged,))
+SKILLS_SEARCH = Method("skills.search", st.SearchSkills, st.SkillMatches, "Search the Skills Hub index.", Lane.PLUGIN)
 SKILLS_CATALOG = Method("skills.catalog", Empty, st.SkillOffers, "Optional skills available for this profile.")
 SKILLS_PREVIEW = Method("skills.preview", st.PreviewSkill, st.SkillPreview, "Inspect a skill package.", Lane.PLUGIN)
 SKILLS_INSTALL = Method("skills.install", st.InstallSkill, Ok, "Install the reviewed skill.", Lane.PLUGIN,
@@ -1052,6 +1064,49 @@ TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on
                       (ev.ConfigChanged,))
 MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files.")
 MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.", Lane.WRITE)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MaintenanceAction:
+    action: Literal["doctor", "backup", "security_audit", "debug_share"]
+    consent: bool = False
+    """Required before sharing a diagnostic summary with a public paste service."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MaintenanceResult:
+    output: str
+    success: bool
+    path: str | None = None
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CuratorStatus:
+    enabled: bool
+    paused: bool
+    last_run_at: str | None
+    summary: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CuratorPause:
+    paused: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResetMemory:
+    target: Literal["memory", "user", "all"]
+
+
+MAINTENANCE_RUN = Method("maintenance.run", MaintenanceAction, MaintenanceResult,
+                         "Run a diagnostic or create a local backup.", Lane.PLUGIN)
+CURATOR_STATUS = Method("curator.status", Empty, CuratorStatus, "Read the skill curator's state.")
+CURATOR_PAUSE = Method("curator.pause", CuratorPause, CuratorStatus, "Pause or resume skill curation.", Lane.WRITE)
+CURATOR_RUN = Method("curator.run", Empty, CuratorStatus, "Review skills for inactivity.",
+                     Lane.WRITE, (ev.ConfigChanged,))
+MEMORY_RESET = Method("memory.reset", ResetMemory, Memory, "Delete selected profile memory files.", Lane.WRITE)
+
 
 
 # Cron, kanban, gateway.
@@ -1268,6 +1323,7 @@ class GatewayStatus:
 CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
+CRON_TARGETS = Method("cron.targets", Empty, ct.CronTargets, "Configured destinations for scheduled results.")
 CRON_HISTORY = Method("cron.history", ct.CronRuns, ct.CronHistory, "A scheduled job's newest runs.")
 CRON_CANCEL = Method("cron.cancel", ct.CancelCron, ct.CronCancellation, "Stop this execution only.", Lane.WRITE)
 CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
@@ -1412,6 +1468,8 @@ VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
                            "The profile's live voice mode and credential readiness.")
 VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoiceAnswer,
                             "Exchange a WebRTC offer for a live voice answer.", Lane.WRITE)
+WAKE_CONTROL = Method("wake.control", vt.WakeControl, vt.WakeStatus,
+                      "Start, feed or stop the profile's on-device wake word listener.", Lane.WRITE)
 MCP_LIST = Method("mcp.list", Empty, mt.McpServers, "List configured MCP servers without connecting.")
 MCP_ADD = Method("mcp.add", mt.AddMcp, Ok, "Add a new MCP server.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_ENABLE = Method("mcp.enable", mt.EnableMcp, Ok, "Enable or disable an MCP server.", Lane.WRITE, (ev.ConfigChanged,))
@@ -1452,15 +1510,17 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
-    SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
+    SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,
+    SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_HISTORY, CRON_CANCEL,
+    MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
-    VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION,
+    VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,

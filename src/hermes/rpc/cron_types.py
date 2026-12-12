@@ -22,6 +22,7 @@ class CronAttempt:
     error: str | None
     delivery: str | None
     stopping: bool
+    preview: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -46,3 +47,21 @@ class CronOptions:
     id: CronJobId
     model: ModelChoice | None
     catch_up: bool | None
+    script: str | None = None
+    script_only: bool = False
+    last_error: str | None = None
+    cancelled: bool = False
+    completed: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronTarget:
+    """A configured platform or local bot, without addresses or credentials."""
+    id: str
+    name: str
+    home_target_set: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronTargets:
+    targets: tuple[CronTarget, ...]

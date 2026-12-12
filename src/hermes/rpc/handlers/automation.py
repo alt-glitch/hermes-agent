@@ -10,7 +10,7 @@ import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.core import fs, ids
+from hermes.core import ids
 from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
@@ -32,6 +32,7 @@ _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected"
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_LIST)(cron_list)
+    handlers.add(m.CRON_TARGETS)(cron_targets)
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
@@ -67,14 +68,25 @@ def inbox_read(call: Call[Services], params: m.ReadInbox) -> m.InboxReceipt:
     return m.InboxReceipt(session=session_ref(root), unread=not params.read)
 
 
+def cron_targets(call: Call[Services], params: m.Empty) -> ct.CronTargets:
+    """Offer profile-local destinations and the same home channels the gateway will send to."""
+    from hermes.core.home import ProfileId
+
+    targets = [ct.CronTarget(id="local", name="Local", home_target_set=True),
+               ct.CronTarget(id="inbox", name="Inbox", home_target_set=True)]
+    if call.services.messaging is not None:
+        targets.extend(call.services.messaging.cron_targets())
+    try:
+        profiles = [ProfileId.DEFAULT, *call.services.home.store.profiles()]
+    except PermissionError:
+        profiles = [call.services.home.profile]
+    targets.extend(ct.CronTarget(id=f"bot-chat:{profile.name}", name=f"Bot Chat ({profile.name})",
+                                 home_target_set=True) for profile in profiles)
+    return ct.CronTargets(targets=tuple(targets))
+
+
 def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
-    raw = fs.read_json(call.services.home.path / "cron" / "jobs.json")
-    if isinstance(raw, fs.Corrupt):
-        raise Fail("internal", f"cron/jobs.json cannot be read: {raw.reason}")
-    jobs = raw.get("jobs") if isinstance(raw, dict) else raw if isinstance(raw, list) else []
-    if isinstance(jobs, dict):  # an id-keyed map some tools write
-        jobs = [{"id": key, **value} for key, value in jobs.items() if isinstance(value, dict)]
-    records = [job for job in (jobs or ()) if isinstance(job, dict) and job.get("id")]
+    records = cron_runs.jobs(call.services)
     return m.CronJobs(jobs=tuple(_job(job) for job in records), live=cron_runs.live(call.services),
                       options=tuple(_options(job) for job in records))
 
@@ -84,7 +96,10 @@ def _options(job: Mapping[str, Any]) -> ct.CronOptions:
     choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
     catch = job.get("catch_up")
     return ct.CronOptions(id=CronJobId(str(job["id"])), model=choice,
-                          catch_up=catch if isinstance(catch, bool) else None)
+                          catch_up=catch if isinstance(catch, bool) else None,
+                          script=str(job.get("script") or "") or None, script_only=job.get("no_agent") is True,
+                          last_error=str(job.get("last_error") or "") or None,
+                          cancelled=job.get("last_status") == "cancelled", completed=job.get("state") == "completed")
 
 
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
@@ -173,8 +188,8 @@ def _job(job: Mapping[str, Any]) -> CronJob:
         id=CronJobId(str(job["id"])), name=str(job.get("name") or job["id"]), schedule=str(shown or ""),
         prompt=str(job.get("prompt") or ""), enabled=job.get("enabled", True) is not False,
         next_run_at=_instant(job.get("next_run_at")), last_run_at=_instant(job.get("last_run_at")),
-        last_status=None if status is None else "running" if status == "running" else "ok" if status == "ok"
-        else "error",
+        last_status=None if status in (None, "cancelled") else "running" if status == "running"
+        else "ok" if status == "ok" else "error",
         deliver=",".join(map(str, deliver)) if isinstance(deliver, list) else str(deliver or "local"))
 
 

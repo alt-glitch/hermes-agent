@@ -123,11 +123,11 @@ def _blob(home: Path, data: bytes) -> str:
 
 
 def append_ledger(home: Path, action: str, skill: str, before: list[dict[str, str]], after: list[dict[str, str]],
-                  evidence: Mapping[str, Any]) -> None:
+                  evidence: Mapping[str, Any], *, actor: str = "agent") -> None:
     """One JSONL row. Files whose hash is the same on both sides are dropped: rollback writes every
     *before* path and removes *after*-only ones, so unchanged files are dead weight."""
     same = {i["path"] for i in after if i in before}
-    row = {"id": uuid.uuid4().hex[:12], "ts": datetime.now(UTC).isoformat(), "actor": "agent", "action": action,
+    row = {"id": uuid.uuid4().hex[:12], "ts": datetime.now(UTC).isoformat(), "actor": actor, "action": action,
            "skill": skill, "evidence": dict(evidence), "before": [i for i in before if i["path"] not in same],
            "after": [i for i in after if i["path"] not in same]}
     skills = home / "skills"

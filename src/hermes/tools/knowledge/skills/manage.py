@@ -94,6 +94,20 @@ def edit_document(home: Home, settings: SkillSettings, entry: SkillEntry, revisi
             raise ValueError(result["error"])
 
 
+def activity(settings: SkillSettings) -> dict[str, tuple[int, bool]] | None:
+    """One sidecar read per inventory. A read failure is distinct from an unused skill."""
+    try:
+        data = records._read_usage(settings.local)
+    except (OSError, ValueError):
+        return None
+    values: dict[str, tuple[int, bool]] = {}
+    for name, row in data.items():
+        if isinstance(row, dict):
+            count = sum(usage._count(row.get(k)) for k in ("use_count", "view_count", "patch_count"))
+            values[name] = count, bool(row.get("locked"))
+    return values
+
+
 def is_locked(settings: SkillSettings, directory: str) -> bool:
     return records.flag(settings.local, directory, "locked")
 

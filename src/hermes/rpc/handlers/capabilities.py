@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, voice
+from hermes.rpc.handlers import config_files, voice, wake
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 
@@ -42,8 +42,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SKILLS_EDIT)(skills_edit)
     handlers.add(m.SKILLS_LOCK)(skills_lock)
     handlers.add(m.SKILLS_ENABLE)(skills_enable)
+    handlers.add(m.SKILLS_SET_ENABLED)(skills_set_enabled)
     handlers.add(m.TOOLS_LIST)(tools_list)
     handlers.add(m.TOOLS_ENABLE)(tools_enable)
+    handlers.add(m.TOOLS_SET_ENABLED)(tools_set_enabled)
     handlers.add(m.MEMORY_GET)(memory_get)
     handlers.add(m.MEMORY_SET)(memory_set)
     handlers.add(m.COMMANDS_LIST)(commands_list)
@@ -56,6 +58,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.VOICE_RENDER)(voice.render)
     handlers.add(m.VOICE_LIVE_STATUS)(voice.status)
     handlers.add(m.VOICE_LIVE_SESSION)(voice.session)
+    handlers.add(m.WAKE_CONTROL)(wake.control)
 
 
 # Skills.
@@ -75,9 +78,9 @@ def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
 
 def skills_list(call: Call[Services], params: m.Empty) -> m.Skills:
     settings, catalog = skill_catalog(call.services.home)
-    bundled, installed = _sources(settings)
+    source = _sources(settings)
     keys = {entry.path: key for key, entry in _commands(settings, catalog).items()}
-    return m.Skills(skills=tuple(_skill(entry, settings, bundled, installed, keys.get(entry.path))
+    return m.Skills(skills=tuple(_skill(entry, settings, *source, keys.get(entry.path))
                                  for entry in catalog.loadable()))
 
 
@@ -126,26 +129,35 @@ def skills_lock(call: Call[Services], params: m.LockSkill) -> m.SkillDocument:
     return _skill_document(settings, entry)
 
 
-def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
+def _switch_skills(call: Call[Services], names: tuple[str, ...], enabled: bool) -> tuple[str, ...]:
     from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, string_list
 
-    home = call.services.home
-    _settings, catalog = skill_catalog(home)
-    entry = _lookup(catalog, params.name)
-    if not params.enabled and entry.name in ESSENTIAL_SKILLS:
-        raise Fail("invalid_params", f"{entry.name} is the agent's own manual and cannot be turned off", path="$.name")
-    names = {entry.name, entry.load_name or entry.name}
+    _, catalog = skill_catalog(call.services.home)
+    entries = [_lookup(catalog, name) for name in names]
+    load_names = tuple(entry.load_name or entry.name for entry in entries)
+    if not enabled and any(entry.name in ESSENTIAL_SKILLS for entry in entries):
+        raise Fail("invalid_params", "The agent's own manual cannot be turned off.", path="$.names")
 
     def change(doc: Document) -> None:
-        current = [name.strip() for name in string_list(doc.get(("skills", "disabled"))) if name.strip()]
-        updated = set(current) - names if params.enabled else set(current) | {entry.name}
-        if updated != set(current):
+        current = {name.strip() for name in string_list(doc.get(("skills", "disabled"))) if name.strip()}
+        updated = current.difference(load_names, (e.name for e in entries)) if enabled else current.union(load_names)
+        if updated != current:
             doc.set(("skills", "disabled"), sorted(updated))
 
-    config_files.write(home, change)
+    config_files.write(call.services.home, change)
     config_files.changed(call.services, "skills.disabled")
-    settings, catalog = skill_catalog(home)
-    entry = _lookup(catalog, params.name)
+    return load_names
+
+
+def skills_set_enabled(call: Call[Services], params: m.CapabilitySwitches) -> m.Skills:
+    _switch_skills(call, params.names, params.enabled)
+    return skills_list(call, m.Empty())
+
+
+def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
+    name, = _switch_skills(call, (params.name,), params.enabled)
+    settings, catalog = skill_catalog(call.services.home)
+    entry = _lookup(catalog, name)
     command = next((key for key, item in _commands(settings, catalog).items() if item == entry), None)
     return _skill(entry, settings, *_sources(settings), command)
 
@@ -162,22 +174,30 @@ def _lookup(catalog: Catalog, name: str) -> SkillEntry:
     return found
 
 
+type Activity = dict[str, tuple[int, bool]] | None
+
+
 def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], installed: frozenset[str],
-           command: str | None) -> Skill:
-    from hermes.tools.knowledge.skills import TIER_LOCAL
+           activity: Activity, command: str | None) -> Skill:
+    from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, TIER_EXTERNAL, TIER_LOCAL
 
     record = entry.record
     local = entry.root.tier == TIER_LOCAL
-    return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
+    name = entry.load_name or entry.name
+    directory = entry.skill_dir.name
+    count = None if activity is None else activity.get(name, activity.get(directory, (0, False)))[0]
+    locked = activity is not None and activity.get(directory, (0, False))[1]
+    return Skill(name=name, category=entry.list_category or "",
                  description=record.index_description() or record.summary,
                  enabled=not entry.is_disabled(settings.disabled_for(None)),
                  source="hub" if local and entry.rel in installed else "bundled" if local and entry.name in bundled
-                 else "user",
-                 available=entry.offerable(settings), command=command)
+                 else "external" if entry.root.tier == TIER_EXTERNAL else "user",
+                 available=entry.offerable(settings), command=command, usage=count, locked=locked,
+                 essential=entry.name in ESSENTIAL_SKILLS)
 
 
-def _sources(settings: SkillSettings) -> tuple[frozenset[str], frozenset[str]]:
-    from hermes.tools.knowledge.skills import hub
+def _sources(settings: SkillSettings) -> tuple[frozenset[str], frozenset[str], Activity]:
+    from hermes.tools.knowledge.skills import hub, manage
     from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file
 
     try:
@@ -185,7 +205,7 @@ def _sources(settings: SkillSettings) -> tuple[frozenset[str], frozenset[str]]:
     except (OSError, ValueError):
         # The Hub shows the lock error. The remaining skills stay usable.
         installed = frozenset()
-    return frozenset(read_manifest_file(settings.local / MANIFEST)), installed
+    return frozenset(read_manifest_file(settings.local / MANIFEST)), installed, manage.activity(settings)
 
 
 # Toolsets.
@@ -224,34 +244,45 @@ def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
 
 
 def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
+    batch = m.CapabilitySwitches(names=(params.name,), enabled=params.enabled)
+    return next(row for row in tools_set_enabled(call, batch).toolsets if row.name == params.name.strip())
+
+
+def tools_set_enabled(call: Call[Services], params: m.CapabilitySwitches) -> m.Toolsets:
     from hermes.core.config import layers
     from hermes.tools.toolsets import Facts, Table, platform_toolsets
     from hermes.tools.toolsets.commands import save_platform
 
-    name = params.name.strip()
     table = Table.load()
-    if name not in table.configurable_keys | table.plugin_keys:
-        raise Fail("not_found", f"no toolset named {params.name!r}", path="$.name")
-    platform = _platform(table, name)
+    platforms: dict[str, set[str]] = {}
+    standalone = set()
+    for raw in params.names:
+        name = raw.strip()
+        if name not in table.configurable_keys | table.plugin_keys:
+            raise Fail("not_found", f"no toolset named {raw!r}", path="$.names")
+        if name in table.config_only:
+            standalone.add(name)
+        else:
+            platforms.setdefault(_platform(table, name), set()).add(name)
     home = call.services.home
     facts = Facts.read(home.path, config_files.environ(home))
 
     def change(doc: Document) -> None:
-        if name in table.config_only:
+        for name in sorted(standalone):
             if isinstance(doc.get((name,)), dict):
                 doc.set((name, "enabled"), params.enabled)
             else:
                 doc.set((name,), {"enabled": params.enabled})
-            return
-        config = layers.user_layer(doc.data)
-        enabled = platform_toolsets(table, config, platform, facts, include_default_mcp=False)
-        updated = enabled | {name} if params.enabled else enabled - {name}
-        save_platform(doc, table, config, platform, updated)
+        for platform, names in platforms.items():
+            config = layers.user_layer(doc.data)
+            enabled = platform_toolsets(table, config, platform, facts, include_default_mcp=False)
+            updated = enabled | names if params.enabled else enabled - names
+            save_platform(doc, table, config, platform, updated)
 
     snapshot = config_files.write(home, change)
-    key = f"{name}.enabled" if name in table.config_only else f"platform_toolsets.{platform}"
-    config_files.changed(call.services, key)
-    return next(row for row in _toolsets(table, snapshot.merged, facts) if row.name == name)
+    keys = [f"{name}.enabled" for name in sorted(standalone)] + [f"platform_toolsets.{p}" for p in platforms]
+    config_files.changed(call.services, *keys)
+    return m.Toolsets(toolsets=_toolsets(table, snapshot.merged, facts))
 
 
 # Memory.

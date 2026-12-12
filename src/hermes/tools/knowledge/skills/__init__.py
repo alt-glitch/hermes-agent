@@ -65,4 +65,4 @@ __all__ = [
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["bundled", "hub", "hub_sources", "index", "manage", "sync", "tools", "view"]
+__all__ += ["bundled", "curator", "hub", "hub_index", "hub_sources", "index", "manage", "sync", "tools", "view"]

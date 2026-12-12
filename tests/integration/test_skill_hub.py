@@ -19,6 +19,9 @@ CONTENT = "---\nname: river-walk\ndescription: Write down your walk\n---\nRecord
 
 
 def source(home: Path) -> Path:
+    index = home / "skills/.hub/index-cache/hermes-index.json"
+    index.parent.mkdir(parents=True)
+    index.write_text('{"skills":[]}')
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")
     (path / "scripts").mkdir(parents=True)
@@ -125,3 +128,79 @@ def test_upstream_archive_accepts_only_regular_files_inside_one_skill() -> None:
     assert set(selected) == {"SKILL.md", "scripts/record.py"}
     with pytest.raises(ValueError):
         hub_sources.from_archive(archive("../bad"), ".hermes/skills/notes")
+
+
+def test_hub_search_uses_profile_cache_and_never_grants_trust_from_catalog(tmp_path: Path) -> None:
+    source(tmp_path)
+    index = tmp_path / "skills/.hub/index-cache/hermes-index.json"
+    index.write_text(json.dumps({"skills": [
+        {"name": "walk-guide", "source": "github", "description": "A guide", "extra": {"provider": "Example"},
+         "repo": "examples/library", "path": "guides/walk", "trust_level": "builtin"},
+        {"name": "walk", "source": "skills.sh", "description": "Exact", "resolved_github_id": "other/repo/apps/walk"},
+        {"name": "walk", "source": "github", "repo": "bad/evil", "path": "../escape"},
+    ]}))
+    client = Client(tmp_path)
+    try:
+        first = client.ok("skills.search", {"query": "walk", "limit": 1})
+        assert first["more"] and not first["stale"]
+        assert first["skills"][0]["identifier"] == "github/other/repo/apps/walk"
+        result = client.ok("skills.search", {"query": "walk", "source": "example"})
+        assert [row["identifier"] for row in result["skills"]] == ["github/examples/library/guides/walk"]
+        assert client.fails("skills.search", {"query": "", "limit": 0}) == "invalid_params"
+        remote = json.loads(cli(tmp_path, "search", "walk", "--source", "github", "--json").stdout)
+        assert len(remote) == 1 and remote[0]["trust_level"] == "community"
+    finally:
+        client.close()
+
+
+def test_direct_url_and_github_preview_only_activate_reviewed_bytes(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from hermes.core.config.store import ConfigStore
+    from hermes.core.home import Home
+    from hermes.tools.knowledge.skills import SkillSettings, hub
+    from hermes.tools.net import Endpoints, UrlPolicy
+
+    source(tmp_path)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("repo-abcdef/content/river-walk/SKILL.md", CONTENT)
+        archive.writestr("repo-abcdef/content/river-walk/assets/check.txt", "verified")
+        archive.writestr("repo-abcdef/unrelated/notes.txt", "private")
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(CONTENT.encode() if self.path.endswith(".md") else buffer.getvalue())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    origin = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        md = origin + "/SKILL.md"
+        optional = tmp_path / "optional"
+        with pytest.raises(ValueError):
+            hub_sources.fetch(optional, md, {})
+        assert not requests
+        policy = UrlPolicy(allow_private=True)
+        package = hub_sources.fetch(optional, md, {}, policy=policy)
+        assert package.name == NAME and package.offer.trust == "community"
+        remote = hub_sources.fetch(optional, "users/repo/content/river-walk", {}, policy=policy,
+                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
+        assert remote.offer.identifier == "github/users/repo/content/river-walk"
+        assert set(remote.files) == {"SKILL.md", "assets/check.txt"}
+        assert requests == ["/SKILL.md", "/users/repo/zip/HEAD"]
+        home = Home.at(tmp_path)
+        settings = SkillSettings.parse(home, ConfigStore(tmp_path).load(lookup=lambda _: None), {})
+        with pytest.raises(hub.Conflict):
+            hub.install(home, settings, remote, package.revision)
+        target = hub.install(home, settings, remote, remote.revision)
+        assert (target / "assets/check.txt").read_text() == "verified"
+        assert hub.installed(settings.local)[NAME]["source"] == "github"
+    finally:
+        server.shutdown()
+        server.server_close()

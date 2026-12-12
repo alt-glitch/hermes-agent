@@ -65,7 +65,8 @@ def test_user_edits_locked_skill_and_agent_respects_its_directory_lock(backend: 
     assert locked["locked"] and locked["content"] == old
     record = json.loads((file.parent.parent / ".usage.json").read_text())
     assert record["sunrise"]["locked"] is True
-    context = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={}, config=ConfigStore(tmp_path).load(lookup=lambda _name: None),
+    context = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={},
+                          config=ConfigStore(tmp_path).load(lookup=lambda _name: None),
                           session_id="skill-test", platform="cli", state=ConversationState())
     op = {**name, "action": "edit", "content": old + "Agent edit.\n"}
     assert not json.loads(skill_manage(op, context))["success"]
@@ -95,3 +96,48 @@ def test_stale_or_malformed_skill_edit_and_damaged_sidecar_leave_data_intact(bac
     usage.write_text('{"trip": {"locked": true')
     assert backend.fails("skills.lock", {"name": "trip", "locked": False}) == "internal"
     assert usage.read_text() == '{"trip": {"locked": true'
+
+
+def test_bulk_skills_check_entire_selection_and_keep_manual(backend: Client, tmp_path: Path) -> None:
+    local = tmp_path / "skills"
+    for name in ("weather", "notes", "hermes-agent"):
+        folder = local / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: test\n---\nBody.\n")
+    sidecar = local / ".usage.json"
+    sidecar.write_text('{"weather":{"locked":true,"use_count":2,"view_count":1,"patch_count":4}}')
+    rows = {row["name"]: row for row in backend.ok("skills.list")["skills"]}
+    assert rows["hermes-agent"]["essential"] and rows["notes"]["usage"] == 0
+    assert rows["weather"]["usage"] == 7 and rows["weather"]["locked"]
+    file = tmp_path / "config.yaml"
+    file.write_text("skills:\n  disabled: [external]\n")
+    args = {"names": ["weather", "notes"], "enabled": False}
+    assert backend.fails("skills.set_enabled", {**args, "names": ["weather", "missing"]}) == "not_found"
+    assert backend.fails("skills.set_enabled", {**args, "names": ["notes", "hermes-agent"]}) == "invalid_params"
+    assert ConfigStore(tmp_path).user()["skills"]["disabled"] == ["external"]
+    changed = backend.ok("skills.set_enabled", args)
+    assert not any(item["enabled"] for item in changed["skills"] if item["name"] in args["names"])
+    assert ConfigStore(tmp_path).user()["skills"]["disabled"] == ["external", "notes", "weather"]
+    backend.ok("skills.set_enabled", {**args, "enabled": True})
+    assert ConfigStore(tmp_path).user()["skills"]["disabled"] == ["external"]
+    sidecar.write_text('{"weather":')
+    assert all(row["usage"] is None for row in backend.ok("skills.list")["skills"])
+
+
+def test_bulk_toolsets_keep_custom_entries_and_platform_scopes(backend: Client, tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    data = "platform_toolsets:\n  cli: [kanban, terminal, private]\n  discord: [discord]\nstt: {provider: local}\n"
+    path.write_text(data)
+    bad = {"names": ["terminal", "missing"], "enabled": False}
+    assert backend.fails("tools.set_enabled", bad) == "not_found"
+    assert path.read_text() == data
+    args = {"names": ["terminal", "kanban", "stt", "discord"], "enabled": False}
+    result = backend.ok("tools.set_enabled", args)
+    assert not any(row["enabled"] for row in result["toolsets"] if row["name"] in args["names"])
+    config = ConfigStore(tmp_path).user()
+    assert "private" in config["platform_toolsets"]["cli"] and "discord" not in config["platform_toolsets"]["discord"]
+    assert config["stt"] == {"enabled": False, "provider": "local"}
+    backend.ok("tools.set_enabled", {**args, "enabled": True})
+    restored = ConfigStore(tmp_path).user()
+    assert set(restored["platform_toolsets"]["cli"]) >= {"private", "kanban", "terminal"}
+    assert "discord" in restored["platform_toolsets"]["discord"] and restored["stt"]["enabled"]

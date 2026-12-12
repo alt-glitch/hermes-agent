@@ -26,6 +26,7 @@ from hermes.rpc.types import Epoch, SessionId
 
 if TYPE_CHECKING:
     from hermes.model.credentials.signin import Attempt
+    from hermes.rpc.handlers.wake import Claim
 
 log = logging.getLogger("hermes.rpc")
 
@@ -60,6 +61,9 @@ class Connection:
     """The profile gateway accepted a token or a single-use ticket on this connection."""
     lock: threading.Lock = field(default_factory=threading.Lock)
     login: tuple[str, Attempt] | None = field(default=None, repr=False)
+
+    wake: Claim | None = field(default=None, repr=False)
+    wake_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def deliver(self, text: str) -> None:
         if not self.closed:
@@ -183,6 +187,10 @@ class Dispatcher[S]:
             if connection.login is not None:
                 connection.login[1].cancel()
                 connection.login = None
+        with connection.wake_lock:
+            if connection.wake is not None:
+                connection.wake.close()
+                connection.wake = None
         self.streams.forget(connection)
 
     def shutdown(self) -> None:

@@ -1,8 +1,11 @@
 """Per-profile execution history, including pre-ledger runs, and attempt-specific Stop."""
 
 from contextlib import closing
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from hermes.core import fs, ids
+from hermes.core.json import JsonObject
 from hermes.rpc import cron_types as ct
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail
@@ -12,6 +15,16 @@ from hermes.store import admissions
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
     from hermes.store.cron import Execution
+
+
+def jobs(services: Services) -> list[JsonObject]:
+    raw = fs.read_json(services.home.path / "cron" / "jobs.json")
+    if isinstance(raw, fs.Corrupt):
+        raise Fail("internal", f"cron/jobs.json cannot be read: {raw.reason}")
+    jobs = raw.get("jobs") if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    if isinstance(jobs, dict):  # an id-keyed map some tools write
+        jobs = [{"id": key, **value} for key, value in jobs.items() if isinstance(value, dict)]
+    return [job for job in (jobs or ()) if isinstance(job, dict) and job.get("id")]
 
 
 def _attempt(services: Services, row: Execution, session: str | None) -> ct.CronAttempt:
@@ -40,30 +53,94 @@ def live(services: Services) -> tuple[ct.CronAttempt, ...]:
 
 
 def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
-    from hermes.core.ids import JobId
     from hermes.store.cron import open_executions
 
     if not 1 <= params.limit <= 100:
         raise Fail("invalid_params", "limit must be between 1 and 100", path="$.limit")
-    if not params.id:
-        raise Fail("invalid_params", "A job id is required.", path="$.id")
+    try:
+        key = ids.job_id(params.id)
+    except ids.InvalidId as error:
+        raise Fail("invalid_params", str(error), path="$.id") from None
     services = call.services
     rows = []
     if (services.home.path / "cron" / "executions.db").exists():
         with closing(open_executions(services.home.path)) as ledger:
-            rows = ledger.history(JobId(params.id), params.limit)
+            rows = ledger.history(key, params.limit)
     chats = admissions.recent_runs(services.state, params.id, params.limit)
-    sessions = {chat.execution: chat.id for chat in chats}
-    runs = [_attempt(services, row, sessions.get(row.id)) for row in rows]
+    sessions = {chat.execution: chat for chat in chats}
+    runs = []
+    for row in rows:
+        chat = sessions.get(row.id)
+        run = _attempt(services, row, chat.id if chat else None)
+        runs.append(replace(run, preview=chat.title) if chat else run)
     matched = {row.id for row in rows}
     for chat in chats:
         if chat.execution not in matched:
+            # Older sessions have no execution id. Match one unclaimed ledger
+            # entry by the time it ran, never by a reused job id alone.
+            if chat.execution is None:
+                index = _writer(runs, chat.started, allow_session=False)
+                if index is not None:
+                    runs[index] = replace(runs[index], session=session_ref(chat.id), preview=chat.title)
+                    continue
             runs.append(ct.CronAttempt(id=params.id, session=session_ref(chat.id), execution=chat.execution,
+                                       preview=chat.title,
                                        started_at=chat.started, finished_at=chat.ended,
                                        status="completed" if chat.ended is not None else "unknown",
                                        error=None, delivery=None, stopping=False))
+    _outputs(services, key, runs, params.limit)
     runs.sort(key=lambda row: row.started_at, reverse=True)
     return ct.CronHistory(runs=tuple(runs[:params.limit]))
+
+
+def _writer(runs: list[ct.CronAttempt], at: float, *, allow_session: bool, used: set[int] | None = None) -> int | None:
+    """A run's file may be stamped at either end of its lifetime, rounded down to seconds."""
+    choices = [i for i, run in enumerate(runs) if (allow_session or run.session is None)
+               and (not used or i not in used) and run.status != "missed"
+               and run.started_at - 1 <= at <= (run.finished_at or run.started_at) + 1]
+    return min(choices, key=lambda i: min(abs(runs[i].started_at - at),
+                                         abs((runs[i].finished_at or runs[i].started_at) - at)), default=None)
+
+
+def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], limit: int) -> None:
+    """Script jobs have no session. A job may change between agent and script mode."""
+    from hermes.core import clock
+    from hermes.cron.archive import recent_documents
+    from hermes.cron.record import job_zone
+    from hermes.rpc.handlers import config_files
+
+    home = services.home
+    folder = home.path / "cron" / "output" / key
+    job = next((entry for entry in jobs(services) if entry.get("id") == key), {})
+    if not folder.is_dir() and (runs or not job.get("last_run_at")):
+        return
+    environ = config_files.environ(home)
+    named = environ.get("HERMES_TIMEZONE") or config_files.read(home).user.get("timezone")
+    zone = job_zone(job, clock.zone_or_host(named if isinstance(named, str) else None, environ=environ)[0])
+    if folder.is_dir():
+        used: set[int] = set()
+        for at, preview in recent_documents(folder, zone, limit):
+            match = _writer(runs, at, allow_session=True, used=used)
+            if match is not None:
+                used.add(match)
+                if runs[match].session is None:
+                    runs[match] = replace(runs[match], preview=preview)
+                continue
+            runs.append(ct.CronAttempt(id=CronJobId(key), session=None, execution=None, started_at=at,
+                                       finished_at=at, status="unknown", error=None, delivery=None, stopping=False,
+                                       preview=preview))
+            used.add(len(runs) - 1)
+    if not runs and job.get("last_run_at"):
+        try:
+            last = clock.parse_instant(job["last_run_at"], zone).epoch
+        except ValueError:
+            return
+        status = job.get("last_status")
+        runs.append(ct.CronAttempt(id=CronJobId(key), session=None, execution=None, started_at=last,
+                                   finished_at=last, status="cancelled" if status == "cancelled" else
+                                   "completed" if status == "ok" else "failed" if status == "error" else "unknown",
+                                   error=str(job.get("last_error") or "") or None,
+                                   delivery=None, stopping=False))
 
 
 def cancel(call: Call[Services], params: ct.CancelCron) -> ct.CronCancellation:

@@ -10,6 +10,7 @@ NODES = (
         S(dest='security_command', metavar='<subcommand>'),
     )),
     C(('security', 'audit'),
+      handler='hermes.cli.commands.security:audit',
       help='Run a one-shot supply-chain audit',
       description='Query OSV.dev for known vulnerabilities in installed components.',
       arguments=(

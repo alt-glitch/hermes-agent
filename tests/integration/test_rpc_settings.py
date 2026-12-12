@@ -241,7 +241,8 @@ def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: 
     _skill(home, "notes", "daily-log", "Keep a daily log")
     listed = client.ok("skills.list")["skills"]
     assert listed == [{"name": "daily-log", "category": "notes", "description": "Keep a daily log", "enabled": True,
-                       "source": "user", "available": True, "command": "/daily-log"}]
+                       "source": "user", "available": True, "command": "/daily-log",
+                       "usage": 0, "locked": False, "essential": False}]
     assert "Do it." in client.ok("skills.view", {"name": "daily-log"})["content"]
     assert any(c["name"] == "daily-log" for c in client.ok("commands.list")["commands"])
     assert client.ok("skills.enable", {"name": "daily-log", "enabled": False})["enabled"] is False
