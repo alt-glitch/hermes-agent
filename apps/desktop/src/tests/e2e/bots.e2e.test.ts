@@ -193,7 +193,7 @@ test('portal: group chat routes mentions, renames, reopens and stops a second di
     await click(second, '.group-compose button')
     await click(second, '.group-working button')
     await second.waitFor(
-      "!document.querySelector('.group-working') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
+      "!document.querySelector('.group-working, .group-pause') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
       'group stopped',
     )
     await click(second, '.group-disband')
@@ -243,7 +243,7 @@ test('portal: paused group resumes after restart and stops without sending the d
     await second.screenshot(join(w.dir, 'group-continue.png'))
     await click(second, '.group-pause button:last-child')
     await second.waitFor(
-      "!document.querySelector('.group-working') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
+      "!document.querySelector('.group-working, .group-pause') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
       'stop retired the offer to continue',
     )
     expect(await second.eval("document.querySelector('.group-compose textarea').value")).toBe('Not ready yet')

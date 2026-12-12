@@ -1,5 +1,4 @@
-.portal-stage-body:has(> .group-page),
-.classic-stage:has(> .group-page) {
+.portal-stage-body:has(> .group-page) {
   display: flex;
   min-height: 0;
   padding: 0;
@@ -24,6 +23,7 @@
 .group-choice,
 .group-choice label,
 .group-working,
+.group-pause,
 .group-page button,
 .group-compose {
   display: flex;
@@ -64,7 +64,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.group-page button {
+.group-page button:not([data-slot='button']) {
   padding: 6px 9px;
   border-radius: var(--radius-md);
 }
@@ -176,6 +176,19 @@
   white-space: pre-wrap;
   line-height: 1.55;
   margin-block-start: 4px;
+}
+.group-history > p {
+  color: var(--ui-text-tertiary);
+  font-size: 12px;
+}
+.group-pause {
+  flex-wrap: wrap;
+  padding-block: 4px;
+}
+.group-pause strong {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
 }
 .group-compose {
   align-items: end;

@@ -15,6 +15,7 @@ import { useCommands } from '../commands/commands'
 import { ConfirmDialog } from '../menus/dialogs'
 import { GroupEditor, GroupPreferences, observed } from './group-editor'
 import { AgentOrb } from '../ui/agent-orb'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { readGroup } from './group-history'
 import './group.css'
@@ -361,16 +362,22 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
           const decide = (action: ResolveGroupPause['action']) =>
             resolve({ observed: observed(group), discussion: pause.discussion, action })
           return (
-            <div className="group-working group-pause" key={event.event_id}>
+            <div className="group-pause" key={event.event_id}>
               <strong role="status">
                 {t.t('plugins.hermesBots.canonical.pausedAfter', { count: pause.messages })}
               </strong>
-              <button type="button" disabled={busy || !pause.can_continue} onClick={() => decide('continue')}>
+              <Button
+                size="xs"
+                variant="secondary"
+                type="button"
+                disabled={busy || !pause.can_continue}
+                onClick={() => decide('continue')}
+              >
                 {t.t('plugins.hermesBots.canonical.continueDiscussion')}
-              </button>
-              <button type="button" disabled={busy} onClick={() => decide('stop')}>
+              </Button>
+              <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={() => decide('stop')}>
                 {t.t('statusStack.stop')}
-              </button>
+              </Button>
             </div>
           )
         }
