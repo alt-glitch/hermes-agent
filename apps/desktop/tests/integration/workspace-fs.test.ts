@@ -363,3 +363,68 @@ describe('watches', () => {
     expect(watches.size).toBe(0)
   })
 })
+
+test('a late peer check cannot rename or trash a replacement entry', async () => {
+  const folder = join(dir, 'late')
+  mkdirSync(folder)
+  const source = join(folder, 'draft.txt')
+  const target = join(folder, 'saved.txt')
+  writeFileSync(source, 'old')
+  const rename = await files.rename(source, 'saved.txt', async (...paths) => {
+    expect(paths).toEqual([source, target])
+    renameSync(source, join(folder, 'original.txt'))
+    writeFileSync(source, 'replacement')
+  })
+  expect(kind(rename)).toBe('changed')
+  expect(readFileSync(source, 'utf8')).toBe('replacement')
+  expect(existsSync(target)).toBe(false)
+  const trash = await files.trash(source, async (...paths) => {
+    expect(paths).toEqual([source])
+    renameSync(source, target)
+    writeFileSync(source, 'new work')
+  })
+  expect(kind(trash)).toBe('changed')
+  expect(readFileSync(source, 'utf8')).toBe('new work')
+  expect(readFileSync(target, 'utf8')).toBe('replacement')
+  expect(readFileSync(join(folder, 'original.txt'), 'utf8')).toBe('old')
+})
+
+test('while one window moves a folder, no other window can replace it, edit through it or claim its name', async () => {
+  const source = join(dir, 'active')
+  const target = join(dir, 'next')
+  const peer = join(dir, 'peer')
+  mkdirSync(source)
+  mkdirSync(peer)
+  writeFileSync(join(source, 'draft.txt'), 'initial')
+  const accepted = Promise.withResolvers<void>()
+  const done = Promise.withResolvers<void>()
+  const first = files.rename(source, 'next', () => {
+    accepted.resolve()
+    return done.promise
+  })
+  await accepted.promise
+  try {
+    expect(kind(await files.rename(peer, 'next'))).toBe('changed')
+    expect(kind(await files.trash(join(source, 'draft.txt')))).toBe('changed')
+    expect(kind(await files.writeText(join(source, 'draft.txt'), 'later', 'initial'))).toBe('changed')
+    expect(kind(await files.writeText(join(peer, 'draft.txt'), 'unrelated'))).toBe('ok')
+  } finally {
+    done.resolve()
+  }
+  expect(value(await first)).toBe(target)
+  expect(readFileSync(join(target, 'draft.txt'), 'utf8')).toBe('initial')
+  expect(readFileSync(join(peer, 'draft.txt'), 'utf8')).toBe('unrelated')
+  expect(kind(await files.rename(target, 'active'))).toBe('ok')
+})
+
+test('simultaneous renames to one destination preserve both files', async () => {
+  const left = join(dir, 'left.txt')
+  const right = join(dir, 'right.txt')
+  writeFileSync(left, 'left')
+  writeFileSync(right, 'right')
+  const target = 'shared.txt'
+  const results = await Promise.all([files.rename(left, target), files.rename(right, target)])
+  expect(results.filter(result => result.ok)).toHaveLength(1)
+  const contents = [left, right, join(dir, target)].filter(existsSync).map(path => readFileSync(path, 'utf8'))
+  expect(contents.toSorted()).toEqual(['left', 'right'])
+})

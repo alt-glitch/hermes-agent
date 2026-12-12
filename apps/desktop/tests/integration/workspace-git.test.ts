@@ -533,3 +533,37 @@ test('review resolves nested untracked files individually and preserves tabs in 
   expect(sh(repo, 'diff', '--cached', '--name-only').trim()).toBe(first)
   expect(sh(repo, 'status', '--porcelain')).toContain('?? "new dir/b.txt"')
 })
+
+test('a branch switch from a subfolder and a return to trunk both check the entire checkout', async () => {
+  const repo = repository('full checkout')
+  const nested = join(repo, 'nested')
+  mkdirSync(nested)
+  sh(repo, 'switch', '-c', 'side')
+  const sibling = join(repo, 'a.txt')
+  const files = new FileOps({ home: dir, dataUrlMaxMb: () => 16, trash: async () => undefined })
+  const check = (tree: string) => checkWorktreeUsers(tree, [{ kind: 'edit', path: sibling }], dir)
+  await expect(switchBranch(git, nested, 'main', check)).rejects.toThrow('unsaved')
+  await expect(addWorktree(git, nested, { existingBranch: 'main' }, check)).rejects.toThrow('unsaved')
+  expect(sh(repo, 'branch', '--show-current').trim()).toBe('side')
+  await expect(
+    switchBranch(git, nested, 'main', async () => {
+      const blocked = await files.writeText(sibling, 'new')
+      expect(blocked.ok).toBe(false)
+    }),
+  ).resolves.toBe('main')
+})
+
+test('a path through two folder aliases still protects the alias entry itself', async () => {
+  const parent = join(dir, 'linked-folder')
+  const peer = join(dir, 'peer-link')
+  const external = join(dir, 'external-folder')
+  const link = join(parent, 'link')
+  mkdirSync(parent)
+  mkdirSync(external)
+  symlinkSync(parent, peer, 'junction')
+  symlinkSync(external, link, 'junction')
+  const draft = join(peer, 'link', 'draft.txt')
+  await expect(checkWorktreeUsers(link, [{ kind: 'edit', path: draft }], dir)).rejects.toThrow('unsaved')
+  await expect(checkWorktreeUsers(parent, [{ kind: 'edit', path: draft }], dir)).rejects.toThrow('unsaved')
+  await checkWorktreeUsers(link, [{ kind: 'edit', path: join(external, 'draft.txt') }], dir)
+})

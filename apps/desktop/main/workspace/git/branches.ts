@@ -6,9 +6,10 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Branch, Worktree, WorktreeAdded, WorktreeUse } from '@hermes/desktop-ipc'
-import { canonical, lexical } from '../paths.ts'
+import { canonical, entryPath, lexical } from '../paths.ts'
+import { reservePaths } from '../reservations.ts'
 import { defaultBranch } from './status.ts'
 import type { Git } from './run.ts'
 
@@ -99,10 +100,23 @@ export async function branches(git: Git, repo: string): Promise<readonly Branch[
 }
 
 /** Switches the repository's checkout; null (and nothing done) for a folder that is not a repository. */
-export async function switchBranch(git: Git, repo: string, branch: string): Promise<string | null> {
-  if ((await git.readOk(repo, ['rev-parse', '--is-inside-work-tree']))?.trim() !== 'true') return null
-  await git.change(repo, ['switch', branch])
-  return branch
+export async function switchBranch(
+  git: Git,
+  repo: string,
+  branch: string,
+  check?: (root: string) => Promise<void>,
+): Promise<string | null> {
+  // Even when invoked in a nested folder, Git changes the entire checkout.
+  const root = (await git.readOk(repo, ['rev-parse', '--show-toplevel']))?.replace(/\r?\n$/, '')
+  if (!root) return null
+  const release = reservePaths(root)
+  try {
+    await check?.(root)
+    await git.change(root, ['switch', branch])
+    return branch
+  } finally {
+    release()
+  }
 }
 
 const slug = (name: string): string =>
@@ -153,10 +167,11 @@ export async function addWorktree(
   git: Git,
   repo: string,
   request: { name?: string; branch?: string; base?: string; existingBranch?: string },
+  check?: (root: string) => Promise<void>,
 ): Promise<WorktreeAdded> {
   await ensureRepository(git, repo)
   const root = (await listed(git, repo))[0]?.path ?? repo
-  if (request.existingBranch !== undefined) return addExisting(git, root, request.existingBranch)
+  if (request.existingBranch !== undefined) return addExisting(git, root, request.existingBranch, check)
   const name = slug(request.name ?? `work-${Date.now().toString(36)}`)
   const branch = request.branch ?? `hermes/${name}`
   const dir = freeFolder(join(root, '.worktrees', name))
@@ -181,7 +196,12 @@ export async function addWorktree(
 }
 
 /** A worktree for a branch that exists: a remote one gets a local branch tracking it. */
-async function addExisting(git: Git, root: string, requested: string): Promise<WorktreeAdded> {
+async function addExisting(
+  git: Git,
+  root: string,
+  requested: string,
+  check?: (root: string) => Promise<void>,
+): Promise<WorktreeAdded> {
   const remotes = ((await git.readOk(root, ['remote'])) ?? '').split('\n').filter(r => r !== '')
   const remote = remotes.find(r => requested.startsWith(`${r}/`))
   const isRemoteRef =
@@ -190,7 +210,8 @@ async function addExisting(git: Git, root: string, requested: string): Promise<W
   const branch = isRemoteRef ? requested.slice(remote.length + 1) : requested
   if (!isRemoteRef && branch === (await defaultBranch(git, root))) {
     // The trunk lives in the main checkout.
-    await git.change(root, ['switch', branch])
+    if (!(await switchBranch(git, root, branch, check)))
+      throw new Error('The checkout is no longer available.')
     return { path: root, branch, repoRoot: root }
   }
   const dir = freeFolder(join(root, '.worktrees', slug(branch)))
@@ -209,12 +230,29 @@ export async function checkWorktreeUsers(tree: string, uses: readonly WorktreeUs
     const suffix = relative(tree, path)
     return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep)
   }
-  const paths = await Promise.all(uses.map(use => canonical(use.path, home)))
-  const use = uses.find(
-    (item, index) => inside(lexical(item.path, home)) || inside(paths[index] ?? item.path),
-  )
+  const protectedPath = async ({ path }: WorktreeUse) => {
+    let shown = lexical(path, home)
+    if (inside(shown)) return true
+    const real = await canonical(path, home)
+    if (inside(real)) return true
+    // Two nested aliases can place the visible name and final file outside
+    // the folder being moved, even though the editor relies on a link in it.
+    if (real !== shown) {
+      while (dirname(shown) !== shown) {
+        // oxlint-disable-next-line no-await-in-loop -- stop at the first canonical parent
+        const entry = await entryPath(shown, home)
+        if (entry.path === shown) break
+        if (inside(entry.path)) return true
+        shown = dirname(shown)
+      }
+    }
+    return false
+  }
+  const active = await Promise.all(uses.map(protectedPath))
+  const use = uses.find((_, index) => active[index])
   if (!use) return
-  if (use.kind === 'edit') throw new Error('Resolve unsaved file edits in this worktree first.')
+  if (use.kind === 'edit')
+    throw new Error('Save or discard unsaved edits in all open windows before continuing.')
   if (use.kind === 'terminal') throw new Error('Close the terminal using this worktree first.')
   throw new Error('Close the chat or finish the turn using this worktree first.')
 }

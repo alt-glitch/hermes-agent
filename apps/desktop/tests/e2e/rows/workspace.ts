@@ -128,6 +128,16 @@ export const workspaceRows = (d: () => Driver): Rows => {
       expect(anywhere.value).toBe(p().outside)
     },
     'fs.rename': async () => {
+      const notes = join(p().root, 'notes.txt')
+      const target = join(p().root, 'renamed.txt')
+      const blocked = await d().invoke<Result<string>>('fs.rename', {
+        path: notes,
+        name: 'renamed.txt',
+        edits: [target],
+      })
+      expect(blocked.error.kind).toBe('failed')
+      expect(readFileSync(notes, 'utf8')).toBe('n')
+      expect(existsSync(target)).toBe(false)
       const renamed = await d().invoke<Result<string>>('fs.rename', {
         path: join(p().root, 'notes.txt'),
         name: 'renamed.txt',
@@ -138,6 +148,10 @@ export const workspaceRows = (d: () => Driver): Rows => {
       )
     },
     'fs.trash': async () => {
+      const path = join(p().root, 'renamed.txt')
+      const blocked = await d().invoke<Result<unknown>>('fs.trash', { path, edits: [path] })
+      expect(blocked.error.kind).toBe('failed')
+      expect(readFileSync(path, 'utf8')).toBe('n')
       // The real trash runs in workspace.test.ts (with its own XDG data folder); here, a gone file.
       const gone = await d().invoke<Result<unknown>>('fs.trash', { path: join(p().root, 'gone.txt') })
       expect(gone.error.kind).toBe('missing')
@@ -390,6 +404,13 @@ export const workspaceRows = (d: () => Driver): Rows => {
       expect(existsSync(join(p().root, '.worktrees', 'e2e-work'))).toBe(false)
     },
     'git.switch': async () => {
+      expect(
+        await d().refused('git.switch', {
+          repo: p().root,
+          branch: 'hermes/e2e-work',
+          edits: [join(p().root, 'README.md')],
+        }),
+      ).toContain('unsaved')
       expect(await d().invoke('git.switch', { repo: p().root, branch: 'hermes/e2e-work' })).toBe(
         'hermes/e2e-work',
       )

@@ -170,7 +170,10 @@ export const gitChannels = {
   /** Local branches, then remote ones without a local branch, most recent first. */
   'git.branches': invoke(s.object({ repo }), out<readonly Branch[]>()),
   /** Resolves with the branch, or null for a folder that is not a repository. */
-  'git.switch': invoke(s.object({ repo, branch }), out<string | null>()),
+  'git.switch': invoke(
+    s.object({ repo, branch, edits: s.optional(s.array(path, { max: 4096 })) }),
+    out<string | null>(),
+  ),
   'git.worktrees': invoke(s.object({ repo }), out<readonly Worktree[]>()),
   /** The host requests a fresh snapshot. Only the host sees the paths. */
   'git.worktreeCheck': push(out<string>()),
@@ -186,6 +189,7 @@ export const gitChannels = {
       branch: s.optional(branch),
       base: s.optional(revision),
       existingBranch: s.optional(branch),
+      edits: s.optional(s.array(path, { max: 4096 })),
     }),
     out<WorktreeAdded>(),
   ),

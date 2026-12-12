@@ -1527,3 +1527,92 @@ test('portal: changed files summarize the latest reply, restore after restart an
     )
   })
 }, 120_000)
+
+test('portal: a renamed folder, trash and branch switch wait for the other window’s file editor', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Peer edits')
+  const path = join(root, 'notes', 'draft.txt')
+  const next = join(root, 'saved', 'draft.txt')
+  mkdirSync(join(root, 'notes'))
+  writeFileSync(path, 'from main')
+  git('add', 'notes')
+  git('commit', '-qm', 'add draft')
+  const app = await w.launch()
+  await guard(w, app, 'peer-edits', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Peer edits')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await fileMenu(app, 'notes', 'Rename…')
+    const input = "document.querySelector('.app-dialog input')"
+    await app.waitFor('!!' + input, 'name before peer opens')
+    await app.eval(input + '.select()')
+    await app.type('saved')
+    const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
+    await app.eval("window.hermes.invoke('window.openInstance', {})")
+    const target = await until(
+      async () =>
+        (await AppWindow.targets(app.port)).find(
+          page => page.type === 'page' && !existing.has(page.webSocketDebuggerUrl),
+        ),
+      10000,
+      'other window',
+    )
+    const other = new AppWindow(await Page.open(target.webSocketDebuggerUrl, target.url), app.port)
+    await other.waitFor(`!!document.querySelector('${chip}')`, 'other workspace')
+    await choose(other, 'Peer edits')
+    await folderShown(other, root)
+    await other.waitFor(
+      `!!document.querySelector('.workspace-tree,button[aria-label="Show right sidebar"]')`,
+      'visible workspace controls',
+    )
+    if (!(await other.eval("!!document.querySelector('.workspace-tree')")))
+      await other.click('button[aria-label="Show right sidebar"]')
+    await pressButton(other, fileButton('notes'))
+    await pressButton(other, fileButton('draft.txt'))
+    await pressButton(other, previewButton('Edit'))
+    await other.waitFor("document.activeElement.matches('.cm-content')", 'other editor')
+    await other.type('kept ')
+    await app.page.call('Page.bringToFront', {})
+    const blocked = async (label: string) => {
+      await pressButton(app, button(label))
+      await app.waitFor(
+        "document.querySelector('.app-dialog [role=alert]')?.textContent.includes('unsaved')",
+        'unsaved edit blocks ' + label,
+      )
+      await app.screenshot(join(w.dir, 'peer-edits-' + label + '.png'))
+      expect(readFileSync(path, 'utf8')).toBe('from main')
+      expect(existsSync(next)).toBe(false)
+      await app.press('Escape')
+      await app.waitFor("!document.querySelector('.app-dialog')", 'cancel ' + label)
+    }
+    await blocked('Save')
+    await fileMenu(app, 'notes', 'Delete')
+    await blocked('Delete')
+    await app.click('.workspace-panel [aria-label="Review"]')
+    await app.waitFor("document.querySelector('.workspace-heading select')?.value==='main'", 'branch menu')
+    await app.eval(
+      "{const select=document.querySelector('.workspace-heading select');select.value='other';select.dispatchEvent(new Event('change',{bubbles:true}))}",
+    )
+    await app.waitFor(
+      "document.querySelector('.workspace-panel [role=alert]')?.textContent.includes('unsaved')",
+      'unsaved edit blocks switch',
+    )
+    expect(git('branch', '--show-current')).toBe('main')
+    await other.page.call('Page.bringToFront', {})
+    expect(await other.text('.cm-content')).toContain('kept from main')
+    await pressButton(other, previewButton('Save'))
+    await other.waitFor("!document.querySelector('.cm-editor')", 'peer saved')
+    await app.page.call('Page.bringToFront', {})
+    await app.click('.workspace-panel [aria-label="File system"]')
+    await fileMenu(app, 'notes', 'Rename…')
+    await app.waitFor('!!' + input, 'retry after peer save')
+    await app.eval(input + '.select()')
+    await app.type('saved')
+    await app.press('Enter')
+    await app.waitFor(fileListed('saved'), 'rename after peer save')
+    expect(readFileSync(next, 'utf8')).toBe('kept from main')
+    expect(existsSync(path)).toBe(false)
+  })
+}, 120_000)

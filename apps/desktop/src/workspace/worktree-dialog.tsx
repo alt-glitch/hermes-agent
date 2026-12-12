@@ -101,7 +101,7 @@ export const WorktreeDialog = () => {
           await bridge.invoke(
             'git.worktreeAdd',
             chosen
-              ? { repo: repo.repo, existingBranch: chosen.name }
+              ? { repo: repo.repo, existingBranch: chosen.name, edits: workspace.edits.paths() }
               : { repo: repo.repo, branch, name: branch.slice(0, 100), ...(parent && { base: parent }) },
           )
         ).path

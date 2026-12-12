@@ -34,7 +34,8 @@ import { commit, commitContext, push, revParse, revert, stage, unstage } from '.
 import { Git } from './git/run.ts'
 import { scanRepos } from './git/scan.ts'
 import { changes, fileDiff, repoStatus } from './git/status.ts'
-import { canonical } from './paths.ts'
+import { canonical, entryPath } from './paths.ts'
+import { reservePaths } from './reservations.ts'
 import { worktreeChecks } from './worktree-checks.ts'
 import type { FromHost } from './pty-protocol.ts'
 import { resolveShell, terminalEnv } from './shell.ts'
@@ -151,6 +152,15 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
       ? [deps.env['HERMES_HOME'] ?? home, profile].join('\0')
       : undefined
 
+  const guardEdits =
+    (windowId: number, edits: readonly string[] = []) =>
+    async (...targets: string[]) => {
+      const others = await checks.others(windowId)
+      const drafts = others.filter(use => use.kind === 'edit')
+      for (const path of edits) drafts.push({ kind: 'edit', path })
+      if (drafts.length) await Promise.all(targets.map(target => checkWorktreeUsers(target, drafts, home)))
+    }
+
   const handlers: WorkspaceFeatures['handlers'] = {
     'fs.list': ({ path, showIgnored }) =>
       files.list(path, showIgnored === undefined ? undefined : { git, showIgnored }),
@@ -166,8 +176,9 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     },
     'fs.writeText': ({ path, text, expected, profile }, caller) =>
       files.writeText(path, text, expected, localProfile(caller.windowId, profile)),
-    'fs.rename': ({ path, name }) => files.rename(path, name),
-    'fs.trash': ({ path }) => files.trash(path),
+    'fs.rename': ({ path, name, edits }, caller) =>
+      files.rename(path, name, guardEdits(caller.windowId, edits)),
+    'fs.trash': ({ path, edits }, caller) => files.trash(path, guardEdits(caller.windowId, edits)),
     'watch.start': ({ path }, caller) => watches.start(caller.windowId, path),
     'watch.stop': ({ id }, caller) => watches.stop(caller.windowId, id),
 
@@ -196,14 +207,14 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     },
     'git.revert': async ({ repo: path, files: list, version, edits }, caller) => {
       const root = await repo(path)
-      const others = await checks.others(caller.windowId)
-      const drafts = others.filter(use => use.kind === 'edit')
-      for (const file of edits ?? []) drafts.push({ kind: 'edit', path: file })
-      if (drafts.length) {
-        const target = list?.length === 1 && list[0] ? await repo(join(root, list[0])) : root
-        await checkWorktreeUsers(target, drafts, home)
+      const target = list?.length === 1 && list[0] ? (await entryPath(join(root, list[0]), home)).path : root
+      const release = reservePaths(target)
+      try {
+        await guardEdits(caller.windowId, edits)(target)
+        await revert(git, root, list, version)
+      } finally {
+        release()
       }
-      await revert(git, root, list, version)
     },
     'git.commit': async ({ repo: path, message, push: andPush, stagedOnly }) =>
       commit(git, await repo(path), message, andPush, stagedOnly),
@@ -211,15 +222,22 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'git.commitContext': ({ repo: path }) => repo(path).then(root => commitContext(git, root)),
     'git.revParse': ({ repo: path, ref }) => repo(path).then(root => revParse(git, root, ref)),
     'git.branches': ({ repo: path }) => repo(path).then(root => branches(git, root)),
-    'git.switch': async ({ repo: path, branch }) => switchBranch(git, await repo(path), branch),
+    'git.switch': async ({ repo: path, branch, edits }, caller) =>
+      switchBranch(git, await repo(path), branch, guardEdits(caller.windowId, edits)),
     'git.worktrees': ({ repo: path }) => repo(path).then(root => worktrees(git, root)),
     'git.worktreeUsage': ({ request, uses }, caller) => checks.reply(caller.windowId, request, uses),
-    'git.worktreeAdd': async ({ repo: path, ...request }) => addWorktree(git, await repo(path), request),
+    'git.worktreeAdd': async ({ repo: path, edits, ...request }, caller) =>
+      addWorktree(git, await repo(path), request, guardEdits(caller.windowId, edits)),
     'git.worktreeRemove': async ({ repo: path, path: tree, force, selection }, caller) => {
       const target = await repo(tree)
-      const others = await checks.others(caller.windowId)
-      await checkWorktreeUsers(target, [...(selection?.uses ?? []), ...others], home)
-      await removeWorktree(git, await repo(path), target, force, selection?.identity)
+      const release = reservePaths(target)
+      try {
+        const others = await checks.others(caller.windowId)
+        await checkWorktreeUsers(target, [...(selection?.uses ?? []), ...others], home)
+        await removeWorktree(git, await repo(path), target, force, selection?.identity)
+      } finally {
+        release()
+      }
     },
     'git.scan': ({ roots, depth }) => scanRepos(roots, depth ?? 3, home, platform),
     'git.prs': ({ repo: path, branches: names, numbers }) =>

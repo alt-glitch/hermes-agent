@@ -83,6 +83,8 @@ export const previewDocument = (html: string): string =>
   '"><meta name="viewport" content="width=device-width,initial-scale=1">' +
   html
 
+const moving = { path, edits: s.optional(s.array(path, { max: 4096 })) }
+
 export const fsChannels = {
   /** A project tree chooses its ignore policy. Other callers read the directory as usual. */
   'fs.list': invoke(
@@ -115,9 +117,12 @@ export const fsChannels = {
     out<FsResult<string>>(),
   ),
   /** Renames in place (same folder); refuses to replace. Resolves with the new path. */
-  'fs.rename': invoke(s.object({ path, name: s.string({ pattern: FILE_NAME }) }), out<FsResult<string>>()),
+  'fs.rename': invoke(
+    s.object({ ...moving, name: s.string({ pattern: FILE_NAME }) }),
+    out<FsResult<string>>(),
+  ),
   /** Moves to the system trash. */
-  'fs.trash': invoke(s.object({ path }), out<FsResult<null>>()),
+  'fs.trash': invoke(s.object(moving), out<FsResult<null>>()),
 
   /** Watches a file or folder; changes come as `watch.changed` with the returned id. */
   'watch.start': invoke(s.object({ path }), out<FsResult<string>>()),

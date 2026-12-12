@@ -96,3 +96,17 @@ test('a failed move preserves the conflict and a destination draft or trash bloc
   expect(await edits.move('work', 'C:\\notes', null, refused)).toBe(false)
   expect(edits.drafts.get().get(key)).toBe(current)
 })
+
+test('only the moving editor and its own descendants may follow a rename in this window', () => {
+  const edits = createEdits()
+  const source = edits.key('work', '/notes')
+  for (const key of [
+    edits.key('work', '/notes/current.md'),
+    edits.key('default', '/notes/peer.md'),
+    edits.key('work', '/renamed/target.md'),
+    edits.key('work', '/notes-two/neighbor.md'),
+  ])
+    edits.write(key, draft)
+  expect(edits.paths(source)).toEqual(['/notes/peer.md', '/renamed/target.md', '/notes-two/neighbor.md'])
+  expect(edits.paths()).toContain('/notes/current.md')
+})

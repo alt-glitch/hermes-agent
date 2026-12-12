@@ -244,7 +244,7 @@ const Changes = ({
           onChange={event => {
             const branch = event.currentTarget.value
             void act(async () => {
-              if (!(await bridge.invoke('git.switch', { repo, branch })))
+              if (!(await bridge.invoke('git.switch', { repo, branch, edits: workspace.edits.paths() })))
                 throw new Error(t.t('statusStack.coding.switchFailed', { branch }))
               const folder = workspace.checkout.state.get().scope
               if (folder) void workspace.checkout.load(folder)

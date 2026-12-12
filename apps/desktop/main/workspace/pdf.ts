@@ -36,7 +36,12 @@ export class PdfPreviews {
   #generation = 0
 
   prepare(owner: number, dataUrl: string) {
-    if (!dataUrl.startsWith(DATA) || this.#pending.size >= 32) return null
+    if (
+      dataUrl.length > DATA.length + 4 * Math.ceil(LIMIT / 3) ||
+      !dataUrl.startsWith(DATA) ||
+      this.#pending.size >= 32
+    )
+      return null
     const encoded = dataUrl.slice(DATA.length)
     const bytes = Buffer.from(encoded, 'base64')
     if (

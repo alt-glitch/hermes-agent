@@ -109,6 +109,11 @@ export const createEdits = () => {
       for (const root of roots) moving.delete(root)
     }
   }
-  const paths = () => [...drafts.get().keys()].map(key => key.slice(key.indexOf('\0') + 1))
+  // Only the initiating profile's drafts under an approved rename will
+  // move. Every other draft still needs the old path or the destination.
+  const paths = (movingRoot?: string) =>
+    [...drafts.get().keys()]
+      .filter(key => !movingRoot || !within(key, movingRoot))
+      .map(key => key.slice(key.indexOf('\0') + 1))
   return { drafts, key: editKey, write, change, under, save, move, paths }
 }

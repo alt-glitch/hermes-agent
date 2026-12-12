@@ -176,18 +176,27 @@ const FileDialog = ({
     return (
       <ConfirmDialog
         open
-        onOpenChange={close}
+        onOpenChange={() => {
+          if (!pending) close()
+        }}
         title={t.t('fileMenu.deleteTitle', { name })}
         description={t.t('fileMenu.deleteBody')}
         confirmLabel={t.t('fileMenu.delete')}
         busyLabel={t.t('sidebar.row.deleting')}
-        failedLabel={t.t('common.error')}
+        failedLabel={failure || t.t('common.error')}
         onConfirm={async () => {
-          const ok = await edits.move(profile, path, null, async () => {
-            unwrap(await bridge.invoke('fs.trash', { path }))
-          })
-          if (!ok) throw new Error(t.t('preview.unsavedChanges'))
-          moved(null)
+          setPending(true)
+          try {
+            const ok = await edits.move(profile, path, null, async () => {
+              unwrap(await bridge.invoke('fs.trash', { path, edits: edits.paths() }))
+            })
+            if (!ok) throw new Error(t.t('preview.unsavedChanges'))
+            moved(null)
+          } catch (error) {
+            setPending(false)
+            setFailure(error instanceof Error ? error.message : String(error))
+            throw error
+          }
         }}
       />
     )
@@ -197,7 +206,7 @@ const FileDialog = ({
     try {
       const target = path.slice(0, -action.entry.name.length) + name
       const ok = await edits.move(profile, path, target, async () => {
-        unwrap(await bridge.invoke('fs.rename', { path, name }))
+        unwrap(await bridge.invoke('fs.rename', { path, name, edits: edits.paths(edits.key(profile, path)) }))
       })
       if (!ok) throw new Error(t.t('preview.unsavedChanges'))
       moved(target)

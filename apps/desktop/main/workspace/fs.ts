@@ -9,6 +9,7 @@ import { lstat, open, readdir, readFile, rename, stat, unlink } from 'node:fs/pr
 import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
 import { entryPath, lexical, resolvePath } from './paths.ts'
+import { PathBusy, reservePaths } from './reservations.ts'
 import { errnoCode, errorMessage } from '../errors.ts'
 import { saveTarget, saveText } from './save-text.ts'
 import { recoveryCopy } from './recovery.ts'
@@ -132,6 +133,7 @@ async function attempt<T>(work: () => Promise<T>): Promise<FsResult<T>> {
   try {
     return { ok: true, value: await work() }
   } catch (error) {
+    if (error instanceof PathBusy) return fail('changed', error.message)
     if (error instanceof Refusal) return fail(error.kind, error.message)
     const code = errnoCode(error)
     if (code === 'ENOENT' || code === 'ENOTDIR') return fail('missing', 'That file or folder is gone.')
@@ -155,6 +157,8 @@ export interface FileOpsDeps {
   /** Electron's `shell.trashItem`. */
   readonly trash: (path: string) => Promise<void>
 }
+
+type MoveCheck = (...paths: string[]) => Promise<void>
 
 export class FileOps {
   readonly #deps: FileOpsDeps
@@ -269,6 +273,7 @@ export class FileOps {
       // Two hard links can open separate editors on the same file.
       const key = existing ? `${existing.dev}:${existing.ino}` : path
       if (this.#writing.has(key)) throw new Refusal('changed', 'A save is already in progress.')
+      const release = reservePaths(path)
       this.#writing.add(key)
       try {
         if (!(await saveText(path, existing, text, expected, this.#deps.recoveryDir, profile)))
@@ -280,31 +285,66 @@ export class FileOps {
         }
       } finally {
         this.#writing.delete(key)
+        release()
       }
       return shown
     })
   }
 
-  rename(input: string, name: string): Promise<FsResult<string>> {
+  // A peer may need time to answer. Refuse a swapped entry or a redirected
+  // parent when it replies, even if no editor in that window was dirty.
+  async #checkMove(shown: string, path: string, check?: MoveCheck, target?: string) {
+    const before = await lstat(path, { bigint: true })
+    if (!check) return
+    if (target) await check(path, target)
+    else await check(path)
+    const current = await entryPath(shown, this.#deps.home)
+    const after = await lstat(path, { bigint: true })
+    if (
+      current.path !== path ||
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs
+    )
+      throw new Refusal('changed', 'This file or folder changed. Choose it again.')
+  }
+
+  rename(input: string, name: string, check?: MoveCheck): Promise<FsResult<string>> {
     return attempt(async () => {
       const { path, shown } = await entryPath(input, this.#deps.home)
-      await lstat(path)
       const target = join(dirname(path), name)
-      if (target === path) return shown
-      if ((await lstat(target).catch(() => null)) !== null) {
-        throw new Refusal('exists', `"${name}" already exists.`)
+      if (target === path) {
+        await lstat(path)
+        return shown
       }
-      await rename(path, target)
-      return join(dirname(shown), name)
+      const release = reservePaths(path, target)
+      try {
+        await this.#checkMove(shown, path, check, target)
+        const existing = await lstat(target).catch((error: unknown) => {
+          if (errnoCode(error) !== 'ENOENT') throw error
+          return null
+        })
+        if (existing) throw new Refusal('exists', `"${name}" already exists.`)
+        await rename(path, target)
+        return join(dirname(shown), name)
+      } finally {
+        release()
+      }
     })
   }
 
-  trash(input: string): Promise<FsResult<null>> {
+  trash(input: string, check?: MoveCheck): Promise<FsResult<null>> {
     return attempt(async () => {
-      const { path } = await entryPath(input, this.#deps.home)
-      await lstat(path)
-      await this.#deps.trash(path)
-      return null
+      const { path, shown } = await entryPath(input, this.#deps.home)
+      const release = reservePaths(path)
+      try {
+        await this.#checkMove(shown, path, check)
+        await this.#deps.trash(path)
+        return null
+      } finally {
+        release()
+      }
     })
   }
 }
