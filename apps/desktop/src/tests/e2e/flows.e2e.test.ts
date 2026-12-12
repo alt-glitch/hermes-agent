@@ -334,7 +334,7 @@ run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], asyn
   await window.screenshot(`${world?.dir}/failed-portal.png`)
 })
 
-const dropFile = async (window: AppWindow, file: string) => {
+export const dropFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'
   await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
   const box = await window.eval<{ x: number; y: number }>(

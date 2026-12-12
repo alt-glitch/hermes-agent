@@ -1,9 +1,8 @@
 /**
  * Files a prompt carries, in the order the user added them (T23): picked with the `+` menu
  * (main's `portal-attach-menu.tsx`: Files and photos, Link), dropped on the composer, or pasted.
- * A file on this machine is attached by its path (`attachments.add_path`); one without a path
- * (a pasted image) by its bytes (`attachments.put`). Each shows as a tile above the input until
- * it is sent or removed.
+ * Only a gateway on this device can use a local path. Remote gateways receive
+ * the file's bytes, including for native picker selections and OS drops.
  */
 
 import type { Attachment } from '@hermes/wire'
@@ -14,6 +13,7 @@ import { useStore } from '../core/react'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { FILE_DRAG } from '../workspace/file-refs'
+import { unwrap } from '../workspace/watch'
 import { Codicon } from '../ui/icon'
 import './attachments.css'
 
@@ -25,14 +25,6 @@ export interface Attachments {
   pick(): Promise<void>
   remove(id: Attachment['id']): void
   clear(): void
-}
-
-const base64 = async (file: File): Promise<string> => {
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
 }
 
 /** A URL the window can draw an attached image from: its file on this machine, or its bytes. */
@@ -47,57 +39,78 @@ export const useAttachments = (owner: string | null): Attachments => {
   const tab = useChatTab()
   const { buffer, profile: active } = tab
   const profile = owner ?? active
-  const { backends, bridge, previews, workspace } = useServices()
+  const { backends, bridge, previews, workspace, toasts, t } = useServices()
+  // The gateway accepts one 64 MiB WebSocket frame. Base64 expands the
+  // bytes by a third and the envelope also carries the filename and MIME.
+  const checkSize = useCallback(
+    (size: number, name: string) => {
+      if (size > 48 * 1024 * 1024 - 4096)
+        throw new Error(t.t('rightSidebar.terminalDropTooLarge', { limit: '<48 MiB', names: name }))
+    },
+    [t],
+  )
+  const report = useCallback(
+    (error: unknown) => {
+      toasts.show({
+        kind: 'error',
+        title: t.t('desktop.attachFailed'),
+        message: error instanceof Error ? error.message : String(error),
+      })
+    },
+    [toasts, t],
+  )
   const list = useStore(buffer.state, s => s.files)
   // Adds run one after another so the tiles keep the order the files came in.
   const queue = useRef<Promise<void>>(Promise.resolve())
   const enqueue = useCallback(
-    (work: () => Promise<Attachment | null>, preview: () => string): Promise<void> => {
-      queue.current = queue.current.then(async () => {
-        const added = await work().catch(() => null)
-        if (added === null) return undefined
-        buffer.files(current => [...current, added])
-        const url = added.mime.startsWith('image/') ? preview() : ''
-        if (url !== '') previews.update(held => new Map(held).set(added.id, url))
-        return undefined
-      })
-      return queue.current
+    (path: string, file: File | null): void => {
+      queue.current = queue.current
+        .then(async () => {
+          const client = await backends.client(profile)
+          let added: Attachment
+          if (path && backends.connection === 'local') {
+            added = await client.call('attachments.add_path', { path })
+          } else if (file) {
+            checkSize(file.size, file.name)
+            added = await client.call('attachments.put', {
+              name: file.name || 'pasted',
+              mime: file.type || 'application/octet-stream',
+              data: new Uint8Array(await file.arrayBuffer()).toBase64(),
+            })
+          } else {
+            const { name, mime, dataUrl, size } = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
+            checkSize(size, name)
+            added = await client.call('attachments.put', {
+              name,
+              mime,
+              data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+            })
+          }
+          buffer.files(current => [...current, added])
+          const url = added.mime.startsWith('image/') ? previewOf(path, file) : ''
+          if (url !== '') previews.update(held => new Map(held).set(added.id, url))
+          return undefined
+        })
+        .catch(report)
     },
-    [buffer, previews],
+    [backends, bridge, buffer, previews, profile, report, checkSize],
   )
   const add = useCallback(
     async (files: readonly File[]): Promise<void> => {
-      const client = await backends.client(profile)
-      for (const file of files) {
-        const path = bridge.pathForFile(file)
-        void enqueue(
-          () =>
-            path !== ''
-              ? client.call('attachments.add_path', { path })
-              : base64(file).then(data =>
-                  client.call('attachments.put', {
-                    name: file.name || 'pasted',
-                    mime: file.type || 'application/octet-stream',
-                    data,
-                  }),
-                ),
-          () => previewOf(path, file),
-        )
-      }
+      for (const file of files) enqueue(bridge.pathForFile(file), file)
       await queue.current
     },
-    [backends, bridge, enqueue, profile],
+    [bridge, enqueue],
   )
   const pick = useCallback(async (): Promise<void> => {
-    const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
-    const client = await backends.client(profile)
-    for (const file of picked)
-      void enqueue(
-        () => client.call('attachments.add_path', { path: file.path }),
-        () => previewOf(file.path, null),
-      )
-    await queue.current
-  }, [backends, bridge, enqueue, profile])
+    try {
+      const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
+      for (const file of picked) enqueue(file.path, null)
+      await queue.current
+    } catch (error) {
+      report(error)
+    }
+  }, [bridge, enqueue, report])
   return {
     list,
     reference: token => workspace.fileDrag.take(token, tab),

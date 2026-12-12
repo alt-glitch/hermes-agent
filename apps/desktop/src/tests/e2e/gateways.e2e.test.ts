@@ -18,6 +18,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
 import { alive, eventually, script } from '../../../tests/integration/fixtures/workspace'
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { dropFile } from './flows.e2e.test'
 import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -414,6 +415,56 @@ const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>, proxy?
     }),
   )
 }
+
+test('portal: an OS drop uploads the file to a remote chat and a picker adds bytes without device paths', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'Received the notes.' }], { aux: 'Notes' })
+  worlds.push(remote)
+  useLab(local, launchGateway(remote))
+  const file = join(local.dir, 'notes.txt')
+  const text = 'Only on this device.\n'
+  writeFileSync(file, text)
+  const picked = join(local.dir, 'Picked file.txt')
+  writeFileSync(picked, 'Selected via picker.')
+  const app = await local.launch({
+    entry: join(import.meta.dir, 'fixture', 'session-picker.mjs'),
+    env: { HERMES_TEST_PROJECT_FOLDER: picked },
+  })
+  await guard(local, app, 'remote-drop', async () => {
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.uploads = []
+      WebSocket.prototype.send = function(raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method?.startsWith('attachments.')) window.uploads.push([frame.method, frame.params])
+        return send.call(this, raw)
+      }
+    })()`)
+    await dropFile(app, file)
+    await app.eval(`document.querySelector('button[aria-label="Add files or links"]').focus()`)
+    await app.press('Enter')
+    await app.waitFor('!!document.querySelector(".attach-menu-item")', 'files and photos')
+    await app.click('.attach-menu-item')
+    await app.waitFor('document.querySelectorAll(".composer-attachment").length === 2', 'picked file')
+    expect(await app.eval('window.uploads')).toEqual([
+      ['attachments.put', { name: 'notes.txt', mime: 'text/plain', data: btoa(text) }],
+      [
+        'attachments.put',
+        { name: 'Picked file.txt', mime: 'text/plain', data: btoa('Selected via picker.') },
+      ],
+    ])
+    await sendPrompt(app, 'Read these notes.')
+    await app.waitFor("document.body.innerText.includes('Received the notes.')", 'remote answer')
+    await app.waitFor('!!document.querySelector("button.prompt-attachment:enabled")', 'uploaded file')
+    await app.click('button.prompt-attachment')
+    await app.waitFor(
+      'document.querySelector(".library-preview pre")?.textContent.includes("Only on this device.")',
+      'uploaded bytes in the remote chat',
+    )
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
 
 test('portal: browse the remote project, reject a stale file and refresh a replaced folder', async () => {
   const local = await World.create([])
