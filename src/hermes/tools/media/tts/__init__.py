@@ -12,7 +12,7 @@
 
 from hermes.tools.media.tts.audio import Tool, find_tool, remove
 from hermes.tools.media.tts.command_providers import CommandFailed, render, run_command
-from hermes.tools.media.tts.handler import Clip, SynthesisError, speech_clips, text_to_speech
+from hermes.tools.media.tts.handler import Clip, SynthesisError, speech_clips, text_to_speech, voice_files
 from hermes.tools.media.tts.settings import (
     AudioEndpoint,
     EndpointUnavailable,
@@ -51,4 +51,5 @@ __all__ = [
     "spoken_text",
     "strip_reasoning",
     "text_to_speech",
+    "voice_files",
 ]

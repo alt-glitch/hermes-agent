@@ -151,10 +151,14 @@ class Ledger:
             self._conn.executemany("UPDATE inbound SET session = ?, body = NULL WHERE request = ?",
                                    [(session, request) for request in requests[1:]])
 
-    def started(self, request: str) -> None:
-        """The turn of *request* began: nothing of it needs resending."""
+    def started(self, request: str) -> bool:
+        """Forget the replay body and return whether this turn came from a voice note."""
         with self._lock:
-            self._conn.execute("UPDATE inbound SET body = NULL WHERE request = ? AND body IS NOT NULL", (request,))
+            row = self._conn.execute("SELECT body FROM inbound WHERE request = ?", (request,)).fetchone()
+            if not row or not row[0]:
+                return False
+            self._conn.execute("UPDATE inbound SET body = NULL WHERE request = ?", (request,))
+        return any(ref.kind is MediaKind.VOICE for ref in decode_inbound(row[0]).media)
 
     def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound]]:
         """(platform, request, session, message) of each kept message whose turn never began,

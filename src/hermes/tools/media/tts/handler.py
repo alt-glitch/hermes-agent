@@ -19,8 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
+from hermes.tools.media.tts import audio
 from hermes.tools.media.tts import settings as cfg
 from hermes.tools.media.tts.spoken import spoken_text
+from hermes.tools.media.tts.vendors import Call
 from hermes.tools.registry.types import ToolContext
 
 if TYPE_CHECKING:
@@ -57,9 +59,6 @@ class SynthesisError(Exception):
 def speech_clips(text: str, ctx: Speech, *, max_bytes: int) -> tuple[Clip, ...]:
     """Render cleaned speech for a client. Send each provider chunk in order, including when
     ffmpeg is absent. The client never receives a local path or a messaging delivery tag."""
-    from hermes.tools.media.tts import audio
-    from hermes.tools.media.tts.vendors import Call
-
     tts = cfg.section(ctx.config.data, "tts")
     name = cfg.provider(tts)
     command = cfg.command_provider(tts, name, cfg.BUILTINS)
@@ -126,9 +125,7 @@ def text_to_speech(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if error := _voice_override(tts, provider, args.get("voice_id")):
         return error
     command = cfg.command_provider(tts, provider, cfg.BUILTINS)
-    from hermes.tools.media.tts.audio import split_text
-
-    pieces = split_text(text, cfg.max_chars(provider, tts))
+    pieces = audio.split_text(text, cfg.max_chars(provider, tts))
     if not pieces:
         return tool_error("Text is required")
     platform = "" if ctx.platform.lower() in cfg.LOCAL_SURFACES else ctx.platform.lower()
@@ -137,7 +134,35 @@ def text_to_speech(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if isinstance(base, str):
         return base
     instructions = args.get("instructions") if isinstance(args.get("instructions"), str) else None
-    return _speak_all(pieces, base, plan, tts, instructions, ctx)
+    try:
+        result = _speak_all(pieces, base, plan, tts, instructions, ctx)
+    except _Refused as refused:
+        return tool_error(str(refused))
+    return json.dumps({
+        "success": True, "file_path": result.paths[0], "file_paths": result.paths,
+        "media_tag": _media_tag(result.paths, result.voice), "provider": result.provider,
+        "voice_compatible": result.voice, "chunk_count": len(pieces), "delivery_file_count": len(result.paths),
+        "combined_chunks": result.combined, "delivery_profile": result.delivery.to_json(),
+    }, ensure_ascii=False)
+
+
+def voice_files(text: str, ctx: Speech, platform: str, directory: Path) -> tuple[Path, ...]:
+    """A gateway reply in the caller's temporary directory, packed to the platform's audio limits."""
+    choices = cfg.section(ctx.config.data, "tts")
+    name = cfg.provider(choices)
+    command = cfg.command_provider(choices, name, cfg.BUILTINS)
+    if name not in cfg.BUILTINS and command is None:
+        raise SynthesisError("Unknown voice provider")
+    plan = _Plan(name, command, platform in cfg.OPUS_PLATFORMS, platform)
+    parts = audio.split_text(spoken_text(text), cfg.max_chars(name, choices))
+    if not parts:
+        return ()
+    ext = _command_format(command) if command else "ogg" if plan.want_opus and name in cfg.NATIVE_OPUS else "mp3"
+    try:
+        result = _speak_all(parts, directory / f"reply.{ext}", plan, choices, None, ctx)
+    except _Refused:
+        raise SynthesisError("Could not synthesize a voice reply.") from None
+    return tuple(Path(path) for path in result.paths)
 
 
 def _number(raw: Any) -> float | None:
@@ -236,11 +261,17 @@ def _protected(raw: str, path: Path, ctx: ToolContext) -> bool:
         home / "auth.json", home / ".anthropic_oauth.json"}
 
 
-def _speak_all(pieces: list[str], base: Path, plan: _Plan, tts: Mapping[str, Any], instructions: str | None,
-               ctx: ToolContext) -> str:
-    from hermes.tools.media.tts import audio
-    from hermes.tools.media.tts.vendors import Call
+@dataclass(frozen=True, slots=True)
+class _Delivered:
+    paths: list[str]
+    provider: str
+    voice: bool
+    combined: bool
+    delivery: audio.Delivery
 
+
+def _speak_all(pieces: list[str], base: Path, plan: _Plan, tts: Mapping[str, Any], instructions: str | None,
+               ctx: Speech) -> _Delivered:
     ffmpeg = audio.find_tool("ffmpeg", ctx.environ, ctx.cancel)
     call = Call(tts, ctx.config.user, ctx.environ, Path(os.fspath(ctx.home)), ctx.cancel, ffmpeg, instructions)
     delivery = audio.Delivery.of(plan.platform, tts)
@@ -251,17 +282,13 @@ def _speak_all(pieces: list[str], base: Path, plan: _Plan, tts: Mapping[str, Any
         engine, provider = _engine(plan, ctx)
         encoded, voice = _speak_pieces(pieces, base, plan, engine, provider, call, made)
         final, combined = audio.deliver(encoded, base.with_suffix(Path(encoded[0]).suffix), delivery, ffmpeg, voice)
-        return json.dumps({
-            "success": True, "file_path": final[0], "file_paths": final, "media_tag": _media_tag(final, voice),
-            "provider": provider, "voice_compatible": voice, "chunk_count": len(pieces),
-            "delivery_file_count": len(final), "combined_chunks": combined, "delivery_profile": delivery.to_json(),
-        }, ensure_ascii=False)
-    except _Refused as refused:
-        return tool_error(str(refused))
+        return _Delivered(final, provider, voice, combined, delivery)
+    except _Refused:
+        raise
     except ValueError as error:
-        return tool_error(f"TTS delivery error ({provider}): {error}")
+        raise _Refused(f"TTS delivery error ({provider}): {error}") from error
     except Exception as error:
-        return tool_error(f"TTS long-form generation failed ({provider}): {error}")
+        raise _Refused(f"TTS long-form generation failed ({provider}): {error}") from error
     finally:
         keep = {os.path.abspath(p) for p in final}
         for path in made:
@@ -335,8 +362,6 @@ def _speak_pieces(pieces: list[str], base: Path, plan: _Plan, engine: Speaker, p
 
 
 def _speak_one(text: str, out: str, plan: _Plan, engine: Speaker, provider: str, call: Any) -> tuple[str, bool]:
-    from hermes.tools.media.tts import audio
-
     try:
         out = engine(call, text, out)
         if not os.path.exists(out) or os.path.getsize(out) == 0:

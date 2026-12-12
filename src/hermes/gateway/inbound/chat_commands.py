@@ -111,6 +111,9 @@ class Commands:
                 if not await rt._answer_prompt(session, target, word):
                     await rt.say(session, target, texts.NO_PENDING_APPROVE if name == "approve" else
                                  texts.NO_PENDING_DENY)
+            case "voice" if served.voice is not None:
+                reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest)
+                await rt.say(session, target, reply)
             case "busy":
                 await rt.say(session, target, self._busy(rest))
             case "sethome":

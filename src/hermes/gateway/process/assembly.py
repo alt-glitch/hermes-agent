@@ -15,6 +15,7 @@ import logging
 import secrets
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,7 @@ from hermes.gateway.bots import LocalGroups, drive, lanes
 from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled, stranger
 from hermes.gateway.cron_host import Scheduler
 from hermes.gateway.delivery import display
+from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.ledger import Ledger
@@ -169,11 +171,12 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                     KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
-                      tree=tree, transcribe=_transcriber(home, environ))
+                      tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited)
     app.services.messaging = messaging
+    voice = ChatVoice.of(home, environ, tree)
     for spec in specs:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
@@ -193,6 +196,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             if down is not None:
                 down[spec.name] = served
         else:
+            served.voice = voice
             runtime.platforms[spec.name] = served
     return runtime
 
@@ -218,9 +222,9 @@ def _transcriber(home: Home, environ: Mapping[str, str]) -> Transcriber:
     """Voice notes through the profile's `stt.*` settings as they are when the note arrives."""
 
     async def hear(path: Path) -> Heard:
-        from hermes.tools.media.stt import HomeSpeech, transcribe
+        from hermes.tools.media.stt import transcribe
 
-        heard = await asyncio.to_thread(lambda: transcribe(path, HomeSpeech.of(home, environ)))
+        heard = await asyncio.to_thread(lambda: transcribe(path, speech(home, environ)))
         if heard.success:
             return Heard(text=heard.transcript, empty=not heard.transcript.strip())
         return Heard(empty=True) if heard.no_speech else Heard(error=heard.error or "transcription failed")

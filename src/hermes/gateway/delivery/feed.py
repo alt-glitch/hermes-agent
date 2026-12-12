@@ -110,6 +110,9 @@ class Served:
     buffers: dict[str, str] = field(default_factory=dict)
     flushed_at: float = 0.0
     shown: bool = False
+    voice_input: bool = False
+    explicit_speech: bool = False
+    voice_reply: str = ""
     drafts: Drafts = Drafts.UNTRIED
     progress: Progress = field(default_factory=Progress)
     reactions: Reactions | None = None
@@ -223,7 +226,7 @@ class Feed:
                 pass
 
     def _turn_started(self, turn: str, request: str) -> None:
-        self.runtime.turn_started(self.session, request)
+        was_voice = self.runtime.turn_started(self.session, request)
         if turn in self.fenced:   # stopped before it began (an interrupt can beat `turn.started`)
             return
         target = self.runtime.target_of(request)
@@ -231,7 +234,7 @@ class Feed:
         if target is None or lane is None:
             self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
-        served = self.last = Served(turn=turn, target=target, lane=lane)
+        served = self.last = Served(turn=turn, target=target, lane=lane, voice_input=was_voice)
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
@@ -250,6 +253,8 @@ class Feed:
         served = self.turns.get(turn)
         if served is None:
             return
+        if name == "text_to_speech":
+            served.explicit_speech = True
         display = self.runtime.display(served.target.chat.platform)
         if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
             return
@@ -304,6 +309,8 @@ class Feed:
             reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
             if await reply.show(text, final=True):
                 served.shown = True
+                if not has_calls and not files and message.display_kind not in ("failed_turn", "hidden"):
+                    served.voice_reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
         for directive in files:
@@ -390,6 +397,12 @@ class Feed:
         if served.reactions is not None:
             done = {"answered": served.reactions.done, "failed": served.reactions.failed}.get(outcome)
             self._react(served, done)
+        if (outcome == "answered" and served.voice_reply and not served.explicit_speech
+                and not served.voice_reply.startswith("Error:") and self.runtime.speaker is not None):
+            bot = self.runtime.served(served.target.chat.platform)
+            if bot is not None and bot.voice is not None:
+                await bot.voice.deliver(self.runtime.speaker, served.lane, served.target, turn,
+                                        served.voice_reply, voice_input=served.voice_input)
         held, self.held = self.held, []
         for line in held:
             await self._line(served, line)

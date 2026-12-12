@@ -22,6 +22,7 @@ from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
+from hermes.gateway.delivery.voice import ChatVoice
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.inbound.access import Access, Verdict
 from hermes.gateway.inbound.burst import Burst, Bursts
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
     from hermes.gateway.adapter import Adapter
     from hermes.plugins import Plugins
     from hermes.rpc.host import App
+    from hermes.tools.media.stt import HomeSpeech
 
 log = logging.getLogger("hermes.gateway")
 
@@ -90,6 +92,7 @@ class Platform:
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
     thread_follows: bool = False   # an unaddressed reply in a thread with a conversation is addressed
+    voice: ChatVoice | None = None
     link: Link = field(default_factory=Link)   # the connection as the supervisor knows it
 
 
@@ -146,6 +149,7 @@ class Runtime:
     acked: dict[str, float] = field(default_factory=dict)
     order: dict[str, asyncio.Lock] = field(default_factory=dict)
     transcribe: Transcriber | None = None
+    speaker: Callable[[], HomeSpeech] | None = None
     tree: Mapping[str, Any] = field(default_factory=dict)
     restart: Callable[[ChatRef], None] | None = None
     recovered: asyncio.Event = field(default_factory=asyncio.Event)
@@ -213,16 +217,17 @@ class Runtime:
         served = self.served(platform)
         return served is not None and served.settings.typing
 
-    def turn_started(self, session: str, request: str) -> None:
+    def turn_started(self, session: str, request: str) -> bool:
         """A turn began: its input needs no resending, and a new conversation's row now exists, so
         stamp its peer columns."""
-        self.ledger.started(request)
+        was_voice = self.ledger.started(request)
         pending = self.pending.pop(session, None)
         if pending is not None:
             try:
                 self.router.stamp(session, pending.key, pending.chat, pending.sender, pending.message_id)
             except (OSError, ValueError, sqlite3.Error, StoreError):
                 log.exception("could not record the chat of session %s", session)
+        return was_voice
 
     # --- inbound ------------------------------------------------------------------------------
 
