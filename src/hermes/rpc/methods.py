@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import kanban_types as kt
@@ -1747,6 +1748,21 @@ VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoic
                             "Exchange a WebRTC offer for a live voice answer.", Lane.WRITE)
 WAKE_CONTROL = Method("wake.control", vt.WakeControl, vt.WakeStatus,
                       "Start, feed or stop the profile's on-device wake word listener.", Lane.WRITE)
+CONNECTORS_LIST = Method("connectors.list", cn.ConnectorQuery, cn.ConnectorList,
+                         "List available hosted apps without creating an account.", Lane.PLUGIN)
+CONNECTORS_CONNECT = Method("connectors.connect", cn.ConnectApp, cn.ConnectorProgress,
+                            "Start a hosted app sign-in or repair an account.", Lane.PLUGIN)
+CONNECTORS_STATUS = Method("connectors.operation.status", cn.ConnectorWatch, cn.ConnectorProgress,
+                           "Check only the account that started this sign-in.", Lane.PLUGIN)
+CONNECTORS_RENAME = Method("connectors.accounts.rename", cn.RenameConnector, Ok,
+                           "Rename the reviewed app account.", Lane.PLUGIN)
+CONNECTORS_REMOVE = Method("connectors.accounts.remove", cn.ConnectorAccountRef, Ok,
+                           "Remove the reviewed app account.", Lane.PLUGIN)
+CONNECTORS_TOOLS = Method("connectors.tools", cn.ConnectorRef, cn.ConnectorTools,
+                          "Read the app's tools and the current member policy.", Lane.PLUGIN)
+CONNECTORS_POLICY = Method("connectors.policy.set", cn.ConnectorPolicy, Ok,
+                           "Update the reviewed member settings for one app.", Lane.PLUGIN)
+
 MCP_LIST = Method("mcp.list", Empty, mt.McpServers, "List configured MCP servers without connecting.")
 MCP_ADD = Method("mcp.add", mt.AddMcp, Ok, "Add a new MCP server.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_ENABLE = Method("mcp.enable", mt.EnableMcp, Ok, "Enable or disable an MCP server.", Lane.WRITE, (ev.ConfigChanged,))
@@ -1809,6 +1825,8 @@ METHODS: tuple[Method, ...] = (
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
+    CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
+    CONNECTORS_TOOLS, CONNECTORS_POLICY,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,

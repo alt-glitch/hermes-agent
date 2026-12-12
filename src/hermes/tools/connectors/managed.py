@@ -103,14 +103,20 @@ def account_key(item: JsonObject) -> str:
     return key
 
 
+def rename_account(client: Client, current: JsonObject, alias: str) -> JsonObject:
+    if not _ALIAS.fullmatch(alias):
+        raise Failure("Use 1 to 32 lowercase letters, digits or hyphens for the new account name.")
+    key = account_key(current)
+    renamed = client.request("PATCH", "/accounts/" + quote(key, safe=""), {"alias": alias}, portal=True)
+    if _name(renamed) != _name(current) or account_key(renamed) != key or renamed.get("alias") != alias:
+        raise Failure("The portal did not confirm the account change. Check its status before retrying.")
+    return renamed
+
+
 def rename(client: Client, target: Target) -> JsonObject:
     if not target.to or not _ALIAS.fullmatch(target.to):
         raise Failure("Use 1 to 32 lowercase letters, digits or hyphens for the new account name.")
-    current = account(client, target)
-    key = account_key(current)
-    renamed = client.request("PATCH", "/accounts/" + quote(key, safe=""), {"alias": target.to}, portal=True)
-    if _name(renamed) != target.name or account_key(renamed) != key or renamed.get("alias") != target.to:
-        raise Failure("The portal did not confirm the account change. Check its status before retrying.")
+    renamed = rename_account(client, account(client, target), target.to)
     return {"renamed": {"connector": target.name, "alias": target.to, "label": renamed.get("label")},
             "notice": f"Tell the user their {target.name} account {target.alias!r} is now called {target.to!r}."}
 
@@ -157,6 +163,8 @@ def connect(client: Client, targets: Sequence[Target], *, reconnect: bool, force
     operation = uuid.uuid4().hex
     if agent:
         request["initiator"] = "agent_tool"
+    elif client.return_to:
+        request["initiator"] = "desktop_page"
     if client.return_to:
         request.update(returnTo=client.return_to, op=operation)
     if repair_id:

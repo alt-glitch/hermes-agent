@@ -54,8 +54,9 @@ _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
 
 def register(handlers: Handlers[Services]) -> None:
-    from hermes.rpc.handlers import mcp, skill_hub
+    from hermes.rpc.handlers import connectors, mcp, skill_hub
 
+    connectors.register(handlers)
     mcp.register(handlers)
     skill_hub.register(handlers)
     handlers.add(m.SKILLS_LIST)(skills_list)

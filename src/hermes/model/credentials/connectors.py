@@ -90,6 +90,9 @@ class Identity:
         snapshot = AuthStore.at(self.home).read()
         return not snapshot.corrupt and _enabled(snapshot.provider_state("nous") or {})
 
+    def public_portal(self) -> str:
+        return _portal({}, self.environ)
+
     def pending(self) -> bool:
         snapshot = AuthStore.at(self.home).read()
         return not snapshot.corrupt and not self.override and snapshot.provider_state("nous") is None

@@ -62,6 +62,19 @@ def pending(ctx: ToolContext) -> bool:
     return enabled(ctx) and ctx.config.view(NousSection).guest and _identity(ctx).pending()
 
 
+def public_catalog(ctx: ToolContext) -> list[JsonObject]:
+    """A public browse never claims an identity or forwards credentials."""
+    if not pending(ctx):
+        raise Failure(_DISABLED)
+    try:
+        url = _identity(ctx).public_portal() + "/api/v1/connectors/catalog/public"
+        result = Http(ctx.environ, cancel=ctx.cancel).request("GET", url, headers={"Accept": "application/json"},
+                                                              redirects=0, max_bytes=8 * 1024 * 1024)
+        return rows(parse_object(result.body), "connectors")
+    except (Unavailable, HTTPException, HttpError, TooLarge, NotJson, OSError, ValueError) as exc:
+        raise Failure("The app directory could not be loaded.") from exc
+
+
 def _origin(ctx: ToolContext) -> str:
     env = ctx.environ
     scheme = env.get("TOOL_GATEWAY_SCHEME", "").strip().lower() or "https"
