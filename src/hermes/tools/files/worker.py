@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from hermes.tools.files.instruction_match import Instruction, instruction
     from hermes.tools.files.page import read_page
 
 Request = dict[str, Any]
@@ -40,6 +41,8 @@ class Guard:
         self.protected = {(home / name).resolve() for name in settings["user_files"]}
         self.protected.update((base / "config.yaml").resolve() for base in homes)
         self.protected_dirs = {(home / name).resolve() for name in settings["user_dirs"]}
+        self.homes = tuple(homes)
+        self.review: list[Instruction] = []
 
     def check(self, path: Path, write: bool) -> None:
         if (path.name.casefold() in self.control["env"] or path in self.blocked
@@ -49,7 +52,7 @@ class Guard:
         if write:
             if self.safe and not any(root in path.parents for root in self.safe):
                 raise PermissionError(f"Write outside HERMES_WRITE_SAFE_ROOT: {path}")
-            if (path in self.protected or path.name.casefold() in self.control["instructions"]
+            if (path in self.protected
                     or any(root == path or root in path.parents for root in self.protected_dirs)
                     or str(path).startswith(tuple(self.control["system"])) or str(path) in self.control["sockets"]):
                 raise PermissionError(f"Write denied to protected file: {path}")
@@ -61,6 +64,14 @@ class Guard:
         self.check(resolved, write)
         if named != resolved:
             self.check(named, write)
+        patterns = self.control["instructions"]
+        if write and patterns is not None:
+            hit = instruction(Path.cwd() / path, resolved, self.homes, tuple(patterns))
+            if hit:
+                self.review.append(hit)
+                approved = self.control.get("approved")
+                if approved is not None and list(hit) not in approved:
+                    raise PermissionError("The protected path changed since approval.")
         return named if entry else resolved
 
 
@@ -233,13 +244,17 @@ def _search(path: Path, request: Request, guard: Guard) -> Request:
 
 def respond(request: Request, profile: Path) -> Request:
     os.chdir(request["cwd"])
-    guard = Guard(request["guard"], profile)
     action = request["action"]
+    settings = request["guard"]
+    if action == "apply":
+        settings["approved"] = request.get("approved") or []
+    guard = Guard(settings, profile)
     path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
     if action == "read":
         result = _read(path, request)
     elif action == "snapshot":
         result = _snapshot(path, request["limit"])
+        result["review"] = guard.review
     elif action == "apply":
         result = _apply(path, request, guard)
     elif action == "search":

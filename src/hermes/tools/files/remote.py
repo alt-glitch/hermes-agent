@@ -17,9 +17,10 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from hermes.core.config.views import SecuritySection
 from hermes.tools.exec.environment import Environment
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
+from hermes.tools.files.instruction_match import Instruction
+from hermes.tools.files.review import Review, patterns
 from hermes.tools.files.v4a import Kind, Operation, parse
 from hermes.tools.registry.types import ToolContext
 
@@ -27,7 +28,8 @@ from hermes.tools.registry.types import ToolContext
 @cache
 def _program() -> str:
     code = "from __future__ import annotations\n" + "\n".join(
-        Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8") for name in ("page", "worker"))
+        Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8")
+        for name in ("page", "instruction_match", "worker"))
     return "exec python3 -I -S -c " + shlex.quote(code) + ' "${HERMES_HOME:-$HOME/.hermes}"'
 
 
@@ -68,12 +70,11 @@ class Peer:
         return raw
 
     def _guard(self) -> dict[str, object]:
-        protect = self.ctx.config.view(SecuritySection).protected_instruction_files
         roots = self.ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep)
         return {
             "env": sorted(paths._PROJECT_ENV_NAMES), "files": paths._HERMES_CREDENTIAL_FILES,
             "dirs": ["skills/.hub", *(name for name, _, _ in paths._HERMES_DENIED_DIRS)],
-            "instructions": sorted(paths._PROTECTED_INSTRUCTION_NAMES) if protect else [],
+            "instructions": patterns(self.ctx),
             "user_files": sorted(paths._HOME_CREDENTIAL_FILES | paths._SHELL_RC_NAMES),
             "user_dirs": paths._HOME_CREDENTIAL_DIRS, "system": paths._SENSITIVE_PREFIXES,
             "sockets": sorted(paths._SENSITIVE_EXACT), "roots": [self._name(root) for root in roots if root],
@@ -147,8 +148,12 @@ class Peer:
             out["matches"] = [{"path": p, "line": n, "content": text} for p, n, text in rows.get("matches", [])]
         return paths.dumps(out)
 
-    def _snapshot(self, raw: str, *, entry: bool) -> tuple[Path, batch.File | None]:
+    def _snapshot(self, raw: str, review: Review, *, entry: bool) -> tuple[Path, batch.File | None]:
         result = self.request("snapshot", raw, limit=batch._LIMIT, entry=entry)
+        for record in result["review"]:
+            if not isinstance(record, list) or len(record) != 3 or not all(isinstance(v, str) for v in record):
+                raise ValueError("The terminal returned an invalid protected path.")
+            review.targets.append(Instruction(*record))
         path = Path(result["path"])
         if result.get("absent"):
             return path, None
@@ -166,7 +171,7 @@ class Peer:
         return bool(stamp and stamp.baseline and not before.link and not before.oversized
                     and stamp.baseline[-1].hex() == _sha(before))
 
-    def _publish(self, change: batch.Change) -> dict[str, str] | None:
+    def _publish(self, change: batch.Change, approved: Review) -> dict[str, str] | None:
         target, before, after = change.target, change.before, change.after
         op = target.op
         params: dict[str, object] = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
@@ -175,7 +180,7 @@ class Peer:
             params["data"] = base64.b64encode(after.data).decode("ascii")
         elif target.destination is not None:
             params.update(destination=self._name(op.destination), resolved_destination=str(target.destination))
-        result = self.request("apply", op.path, **params)
+        result = self.request("apply", op.path, approved=approved.targets, **params)
         known = self._known(target.path, before)
         for name in target.paths():
             key = self._key(name)
@@ -193,25 +198,29 @@ class Peer:
         return None
 
     def apply_batch(self, body: str) -> str:
+        review = Review()
         targets: list[batch.Target] = []
         snapshots: dict[Path, batch.File | None] = {}
         for op in parse(body):
             batch.check_header(op.path)
-            path, file = self._snapshot(op.path, entry=op.kind != Kind.UPDATE)
+            path, file = self._snapshot(op.path, review, entry=op.kind != Kind.UPDATE)
             snapshots.setdefault(path, file)
             dest = None
             if op.destination:
                 batch.check_header(op.destination)
-                dest, other = self._snapshot(op.destination, entry=True)
+                dest, other = self._snapshot(op.destination, review, entry=True)
                 snapshots.setdefault(dest, other)
             targets.append(batch.Target(op, path, dest))
-        return paths.dumps(batch.run(targets, self.ctx, snapshots.__getitem__, self._publish))
+        if denied := review.refusal(self.ctx):
+            return paths.error(denied)
+        return paths.dumps(batch.run(targets, self.ctx, snapshots.__getitem__, lambda c: self._publish(c, review)))
 
     def edit(self, args: Mapping[str, object], *, replace_text: bool) -> str:
         raw = args.get("path")
         if not isinstance(raw, str) or not raw:
             return paths.error("path required")
-        path, before = self._snapshot(raw, entry=False)
+        review = Review()
+        path, before = self._snapshot(raw, review, entry=False)
         resolved = str(path)
         if before and (before.link or before.oversized):
             raise ValueError("Cannot edit a link or a file over the patch read limit.")
@@ -242,7 +251,9 @@ class Peer:
         if before and before.data.startswith(b"\xef\xbb\xbf") and not data.startswith(b"\xef\xbb\xbf"):
             data = b"\xef\xbb\xbf" + data
         target = batch.Target(Operation(Kind.UPDATE, raw), path, None)
-        verdict = self._publish(batch.Change(target, before, batch.File(data), ""))
+        if denied := review.refusal(self.ctx):
+            return paths.error(denied)
+        verdict = self._publish(batch.Change(target, before, batch.File(data), ""), review)
         out = {"lint": verdict, "resolved_path": resolved, "files_modified": [resolved]}
         if replace_text:
             diff = paths.redact_file_text(batch._diff(path, established, text), resolved, self.ctx)

@@ -26,6 +26,7 @@ from hermes.tools.files.paths import (
     write_block_error,
     wrote,
 )
+from hermes.tools.files.review import Review
 from hermes.tools.files.v4a import Kind, Operation, parse
 from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
@@ -54,32 +55,32 @@ def check_header(raw: str) -> None:
         raise ValueError(blocked)
 
 
-def _path(raw: str, ctx: ToolContext, *, entry: bool) -> Path:
+def _path(raw: str, ctx: ToolContext, review: Review, *, entry: bool) -> Path:
     check_header(raw)
     resolved = resolve(raw, ctx)
-    if blocked := write_block_error(raw, resolved, ctx) or read_block_error(raw, resolved, ctx):
+    if blocked := write_block_error(raw, resolved, ctx, review) or read_block_error(raw, resolved, ctx):
         raise ValueError(blocked)
     if entry:
         name = ctx.cwd / expand(raw, ctx)
         entry_path = name.parent.resolve() / name.name
-        if entry_path != resolved and (blocked := write_block_error(raw, entry_path, ctx)):
+        if entry_path != resolved and (blocked := write_block_error(raw, entry_path, ctx, review)):
             raise ValueError(blocked)
         return entry_path
     return resolved
 
 
-def _target(op: Operation, ctx: ToolContext) -> Target:
-    path = _path(op.path, ctx, entry=op.kind != Kind.UPDATE)
-    destination = _path(op.destination, ctx, entry=True) if op.destination else None
+def _target(op: Operation, ctx: ToolContext, review: Review) -> Target:
+    path = _path(op.path, ctx, review, entry=op.kind != Kind.UPDATE)
+    destination = _path(op.destination, ctx, review, entry=True) if op.destination else None
     return Target(op, path, destination)
 
 
-def _targets(operations: list[Operation], ctx: ToolContext) -> list[Target]:
+def _targets(operations: list[Operation], ctx: ToolContext, review: Review) -> list[Target]:
     """A path through a link we will detach cannot be resolved against the original tree."""
     targets: list[Target] = []
     detached: set[Path] = set()
     for op in operations:
-        target = _target(op, ctx)
+        target = _target(op, ctx, review)
         for raw in (op.path, op.destination):
             if raw and detached:
                 name = ctx.cwd / expand(raw, ctx)
@@ -217,10 +218,12 @@ def _plan(targets: list[Target], snapshot: Callable[[Path], File | None]) -> tup
     return changes, errors
 
 
-def _publish(change: Change, ctx: ToolContext) -> dict[str, str] | None:
+def _publish(change: Change, ctx: ToolContext, approved: Review) -> dict[str, str] | None:
     target = change.target
     path, dest = target.path, target.destination
-    if _target(target.op, ctx) != target or _snapshot(path) != change.before:
+    current = Review()
+    if (_target(target.op, ctx, current) != target or set(current.targets).difference(approved.targets)
+            or _snapshot(path) != change.before):
         raise ValueError("file changed since patch validation")
     key = str(path)
     if change.after is not None:
@@ -314,7 +317,10 @@ def apply(body: str, ctx: ToolContext) -> str:
     except ValueError as problem:
         return dumps({"success": False, "error": f"Failed to parse patch: Parse error: {problem}"})
     try:
-        targets = _targets(ops, ctx)
+        review = Review()
+        targets = _targets(ops, ctx, review)
+        if denied := review.local_refusal(ctx):
+            return error(denied)
     except (OSError, ValueError) as denied:
         return error(str(denied))
     paths = list(dict.fromkeys(str(path) for target in targets for path in target.paths()))
@@ -322,7 +328,7 @@ def apply(body: str, ctx: ToolContext) -> str:
         before_write("patch", path, ctx)
     with editing(*paths):
         warnings = [warning for path in paths if (warning := ledger.stale_reason(ctx, path))]
-        result = run(targets, ctx, _snapshot, lambda change: _publish(change, ctx))
+        result = run(targets, ctx, _snapshot, lambda change: _publish(change, ctx, review))
         if warnings:
             result["_warning"] = " | ".join(warnings)
         return dumps(result)

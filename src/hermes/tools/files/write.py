@@ -19,6 +19,7 @@ from hermes.tools.files import ledger as ledger
 from hermes.tools.files import lint as lint
 from hermes.tools.files.paths import before_write, dumps, error, nt_namespace_error, resolve, write_block_error, wrote
 from hermes.tools.files.read import binary_extension
+from hermes.tools.files.review import Review
 from hermes.tools.files.routing import route
 from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
@@ -170,11 +171,14 @@ def write_file(args: Mapping[str, object], ctx: ToolContext) -> str:
     before_write("write_file", raw, ctx)
     path = resolve(raw, ctx)
     resolved = str(path)
-    if blocked := write_block_error(raw, path, ctx) or binary_refusal(path, existing=path.is_file()):
+    review = Review()
+    if blocked := write_block_error(raw, path, ctx, review) or binary_refusal(path, existing=path.is_file()):
         return error(blocked)
     if _display_text(content):
         return error("Refusing to write internal read_file display text as file content. Strip read_file "
                      "line-number prefixes or reconstruct the intended file contents before writing.")
+    if denied := review.local_refusal(ctx):
+        return error(denied)
     with editing(resolved):
         return _overwrite(raw, resolved, content, ctx)
 

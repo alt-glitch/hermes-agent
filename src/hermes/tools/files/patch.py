@@ -27,6 +27,7 @@ from hermes.tools.files.paths import (
     write_block_error,
     wrote,
 )
+from hermes.tools.files.review import Review
 from hermes.tools.files.routing import route
 from hermes.tools.files.write import Refused, binary_refusal, line_ending, with_ending, write_text
 from hermes.tools.files.write_lock import editing
@@ -255,12 +256,15 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if blocked := nt_namespace_error(raw, "Write"):
         return error(blocked)
     path = resolve(raw, ctx)
-    if blocked := (write_block_error(raw, path, ctx) or read_block_error(raw, path, ctx)
+    review = Review()
+    if blocked := (write_block_error(raw, path, ctx, review) or read_block_error(raw, path, ctx)
                    or binary_refusal(path, existing=path.is_file())):
         return error(blocked)
     resolved = str(path)
     if old is None or new is None:
         return error("old_string and new_string required")
+    if denied := review.local_refusal(ctx):
+        return error(denied)
     try:
         with editing(resolved):
             return dumps(_apply(raw, resolved, old, new, bool(args.get("replace_all", False)), ctx))

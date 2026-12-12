@@ -2,6 +2,7 @@
 
 - `paths`: path resolution against the conversation's cwd, the read denylist, the write guards,
   redaction of file text, the error envelope.
+- `instruction_match` and `review`: one human decision for each edit to agent instructions.
 - `ledger`: what the conversation has seen of each file (read-before-write baselines, read dedup).
 - `page`: one numbered page of a text file, and the binary / empty / missing answers.
 - `read`: the read_file handler. `write`: write_file and the write shared with patch.

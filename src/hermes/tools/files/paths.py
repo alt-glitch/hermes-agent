@@ -13,6 +13,7 @@ from hermes.core.config.views import SecuritySection
 from hermes.core.home import ProfileState
 from hermes.core.paths import expand_user, is_within, user_home
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
+from hermes.tools.files.review import Review
 from hermes.tools.registry.types import Mutation, ToolContext
 
 _MAX_ERROR_CHARS = 2048
@@ -53,7 +54,6 @@ _SENSITIVE_PREFIXES = ("/etc/", "/boot/", "/usr/lib/systemd/", "/private/etc/", 
                        "/private/var/root/")
 _SENSITIVE_EXACT = frozenset({"/var/run/docker.sock", "/run/docker.sock"})
 _PSEUDO_FS_ROOTS = ("/dev", "/proc", "/sys")
-_PROTECTED_INSTRUCTION_NAMES = frozenset({"agents.md", "claude.md", "soul.md", ".cursorrules"})
 
 
 def dumps(payload: dict[str, object]) -> str:
@@ -148,26 +148,8 @@ def _is_pseudo_fs(path: str) -> bool:
     return any(normalized == root or normalized.startswith(root + "/") for root in _PSEUDO_FS_ROOTS)
 
 
-def _protected_instruction(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
-    """Files that steer future agents; the home's own state is exempt from the `.hermes/` rule."""
-    if not ctx.config.view(SecuritySection).protected_instruction_files:
-        return None
-    normalized = os.path.normpath(expand(raw, ctx))
-    for candidate in (normalized, str(resolved)):
-        if os.path.basename(candidate).casefold() in _PROTECTED_INSTRUCTION_NAMES:
-            return os.path.basename(candidate)
-    if is_within(resolved, os.fspath(ctx.home), resolve=True):
-        return None
-    for candidate in (normalized, str(resolved)):
-        parts = candidate.replace("\\", "/").rstrip("/").split("/")
-        if len(parts) >= 2 and parts[-2] == ".hermes":
-            return candidate
-    return None
-
-
-def write_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
-    """The write guards, first refusal wins: namespace, pseudo filesystems, system paths, the
-    profile's config file, then agent-instruction files (no approval channel here: refused)."""
+def write_block_error(raw: str, resolved: Path, ctx: ToolContext, review: Review | None = None) -> str | None:
+    """Hard refusals always win. Only callers arranging a one-operation review can edit instructions."""
     if nt := nt_namespace_error(raw, "Write"):
         return nt
     candidates = (str(resolved), os.path.normpath(expand(raw, ctx)))
@@ -193,10 +175,10 @@ def write_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
             return f"Write denied: '{raw}' is a protected shell or credential file."
     if _store_reason(resolved, homes):
         return f"Write denied: '{raw}' is a protected credential file."
-    if target := _protected_instruction(raw, resolved, ctx):
-        return (f"BLOCKED: write to protected agent-instruction file(s) ({target}) requires approval but no "
-                "interactive user or gateway is present to approve it. The user has NOT consented to this write. "
-                "Do NOT retry it or attempt the same edit via another path (terminal, execute_code, etc.).")
+    pending = review if review is not None else Review()
+    pending.inspect(ctx.cwd / expand(raw, ctx), resolved.resolve(), homes, ctx)
+    if review is None and pending.targets:
+        return f"Write denied: '{raw}' is a protected agent-instruction file."
     return None
 
 
