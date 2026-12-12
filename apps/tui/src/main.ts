@@ -152,7 +152,8 @@ async function main(): Promise<void> {
   const muxed = (process.env['TMUX'] ?? '') !== '' || (process.env['ZELLIJ'] ?? '') !== ''
   const renderer = await createCliRenderer({
     exitOnCtrlC: false,
-    useMouse: process.env['HERMES_TUI_DISABLE_MOUSE'] !== '1',
+    screenMode: launch.inline ? 'main-screen' : 'alternate-screen',
+    useMouse: !launch.native && process.env['HERMES_TUI_DISABLE_MOUSE'] !== '1',
     debounceDelay: 1,
     synchronizedOutput: muxed ? 'never' : 'auto',
   })

@@ -249,3 +249,23 @@ def test_open_terminal_shows_launch_model_and_resumes_the_saved_route(
     requests = [r["body"] for r in _fake().requests(log) if r["body"].get("stream")]
     assert [body["model"] for body in requests] == ["picked-here", "picked-here"]
     assert config.read_text() == settings
+
+
+@needs_ui
+@pytest.mark.parametrize("flags", [["--native"], ["chat", "--tui-native"], ["--tui"]])
+def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, flags: list[str]) -> None:
+    if flags == ["--tui"]:
+        with (world.home / "config.yaml").open("a") as config:
+            config.write("display:\n  tui_native: true\n")
+    with Terminal.spawn([str(NEW), *flags], env=world.env, cwd=world.work, columns=92, lines=24) as term:
+        term.wait_text(READY, timeout=60)
+        term.type("Use my terminal")
+        term.press("enter")
+        term.wait_text("Hello from the fake model.", timeout=60)
+        term.wait_text("✓ done", timeout=30)
+        term.press("ctrl-c")
+        assert term.wait_exit(30) in (0, 130)
+        output = bytes(term.raw)
+    assert ALT_SCREEN not in output
+    assert not re.search(rb"\x1b\[\?(?:1000|1002|1003|1006)h", output)
+    assert b"Hello from the fake model." in output

@@ -1,4 +1,4 @@
-"""Bare `hermes` on a terminal (and `--tui`, `--native`, accepted as the same): the launcher of the
+"""Bare `hermes` on a terminal (also `--tui` and `--native`): the launcher of the
 terminal UI in `apps/tui`.
 
 It settles before the UI starts what only it can say (the flags the UI cannot carry, the session
@@ -8,7 +8,7 @@ and the environment the UI reads (`HERMES_HOME`, `HERMES_PYTHON`, `HERMES_CWD`, 
 finds the same python3/node/rg a REPL session does. After the UI exits (0 or 130) it prints the
 resume epilogue for the session the UI last showed. Every millisecond spent here before the spawn
 is added to the time to the UI's first frame, so the plain launch imports no session store, no
-config parser and no subprocess machinery.
+config parser for an empty home and no subprocess machinery.
 """
 
 import contextlib
@@ -37,7 +37,6 @@ _TRUE = ("1", "true", "yes", "on")
 _UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
 # Flags main hands to the UI's session that this UI and its backend do not take yet.
 _NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image",
-                "tui_native": "--native",
                 "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
                 "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
@@ -49,7 +48,7 @@ _HANDOFFS = ("HERMES_TUI_PROVIDER", "HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME"
 
 def wanted(ctx: Context) -> bool:
     """Whether this chat launch is the terminal UI. Bare `hermes` on a terminal is (plans/terminal.md: one
-    terminal UI); `--tui` and `--native` are accepted and mean the same. Classic stays for what the UI
+    terminal UI); `--native` uses the main screen without tracking the mouse. Classic stays for what the UI
     does not carry yet: `--format stream-json`, `--cli`, `-q`, `--oneshot`, a launch without a terminal,
     and the flags in `_NOT_CARRIED`/`_UNFORWARDED`; `--safe-mode`/`--ignore-user-config` without `--tui`."""
     args = ctx.args
@@ -199,6 +198,7 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
     cwd = os.getcwd()
     env["HERMES_CWD"] = cwd
     env["HERMES_PYTHON"] = sys.executable
+    env["HERMES_TUI_NATIVE"] = "1" if _native(ctx) else "0"
     if (env.get("TERMINAL_ENV") or "local") == "local":
         env["TERMINAL_CWD"] = cwd
     if session:
@@ -207,6 +207,17 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
             env["HERMES_TUI_RESUME_CWD"] = cwd
     env.update(_creation_options(ctx))
     return env
+
+
+def _native(ctx: Context) -> bool:
+    if getattr(ctx.args, "tui_native", False):
+        return True
+    if ctx.ignores_user_config or not (ctx.home.path / "config.yaml").is_file():
+        return False
+    from hermes.core.scalars import parse_bool
+
+    display = _config(ctx.home.path, ctx.environ).get("display")
+    return isinstance(display, dict) and parse_bool(display.get("tui_native"))
 
 
 def _creation_options(ctx: Context) -> dict[str, str]:
