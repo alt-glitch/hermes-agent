@@ -38,7 +38,7 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
         <Card>
           <SettingRow
             control={
-              <Button onClick={() => void transfer.exportConfig().catch(() => undefined)}>
+              <Button onClick={transfer.exportConfig}>
                 {t.t('features.settingsPages.configuration.export')}
               </Button>
             }
@@ -47,7 +47,7 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
           />
           <SettingRow
             control={
-              <Button onClick={() => void transfer.importConfig().catch(() => undefined)}>
+              <Button onClick={transfer.importConfig}>
                 {t.t('features.settingsPages.configuration.import')}
               </Button>
             }

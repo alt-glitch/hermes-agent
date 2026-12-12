@@ -5,39 +5,37 @@
  * validates it whole); reset asks first, then writes every schema default the config differs from.
  */
 
-import type { Json } from '@hermes/wire'
+import type { Json, JsonObject } from '@hermes/wire'
 import { useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
 import { pick } from './store'
-
-/** `{a: {b: 1}}` -> `{'a.b': 1}`; lists and scalars are leaves. */
-export const flatten = (value: Readonly<Record<string, Json>>, prefix = ''): Record<string, Json> => {
-  const out: Record<string, Json> = {}
-  for (const [key, item] of Object.entries(value)) {
-    const path = prefix === '' ? key : `${prefix}.${key}`
-    if (item !== null && typeof item === 'object' && !Array.isArray(item))
-      Object.assign(out, flatten(item as Readonly<Record<string, Json>>, path))
-    else out[path] = item
-  }
-  return out
-}
+import { importFile } from './config-file'
 
 const decode = (base64: string): string =>
-  new TextDecoder().decode(Uint8Array.from(atob(base64), c => c.charCodeAt(0)))
+  new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(base64), c => c.charCodeAt(0)))
 
 const JSON_FILES = [{ name: 'JSON', extensions: ['json'] }]
 
 export const useConfigTransfer = () => {
-  const { bridge, backends, settings } = useServices()
+  const { bridge, backends, settings, t, toasts } = useServices()
   const profile = useStore(settings.scope)
-  const [confirming, setConfirming] = useState(false)
-  const changeAll = async (changes: Record<string, Json>): Promise<void> => {
+  const [reset, setReset] = useState<{ profile: string; revision: string } | null>(null)
+  const current = () => {
+    const snapshot = settings.config(profile).state.get().value
+    if (!snapshot) throw new Error(t.t('settings.config.failedLoad'))
+    return snapshot
+  }
+  const run = (title: string, action: () => Promise<void>) => () => {
+    void action().catch((error: unknown) => {
+      toasts.show({ kind: 'error', title, message: error instanceof Error ? error.message : String(error) })
+    })
+  }
+  const changeAll = async (changes: JsonObject, revision: string): Promise<void> => {
     if (Object.keys(changes).length === 0) return
     const client = await backends.client(profile)
-    const revision = settings.config(profile).state.get().value?.revision ?? null
     await client.call('config.set', { changes, revision })
     await settings.config(profile).load(profile)
   }
@@ -51,30 +49,47 @@ export const useConfigTransfer = () => {
       await bridge.invoke('file.write', { path, text: `${JSON.stringify(snapshot.values, null, 2)}\n` })
   }
   const importConfig = async (): Promise<void> => {
-    const [file] = await bridge.invoke('dialog.open', { mode: 'files', multiple: false, filters: JSON_FILES })
-    if (file === undefined) return
-    const parsed: unknown = JSON.parse(decode((await bridge.invoke('file.read', { path: file.path })).base64))
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return
-    await changeAll(flatten(parsed as Record<string, Json>))
+    const imported = await importFile(
+      current(),
+      async () => {
+        const [file] = await bridge.invoke('dialog.open', {
+          mode: 'files',
+          multiple: false,
+          filters: JSON_FILES,
+        })
+        if (!file) return null
+        return decode((await bridge.invoke('file.read', { path: file.path })).base64)
+      },
+      changeAll,
+      t.t('settings.config.invalidJson'),
+    )
+    if (imported) toasts.show({ kind: 'success', message: t.t('settings.config.imported') })
   }
   const resetConfig = async (): Promise<void> => {
     const schema = settings.schema.state.get().value
-    const current = settings.config(profile).state.get().value
-    if (schema === null || current === null) return
+    if (!reset || reset.profile !== profile || settings.scope.get() !== profile || !schema)
+      throw new Error(t.t('settings.resetFailed'))
+    const snapshot = current()
     const changes: Record<string, Json> = {}
     for (const field of schema.values()) {
-      const stored = pick(current.values, field.key)
+      const stored = pick(snapshot.values, field.key)
       if (stored !== undefined && JSON.stringify(stored) !== JSON.stringify(field.default))
         changes[field.key] = field.default
     }
-    await changeAll(changes)
+    await changeAll(changes, reset.revision)
   }
   return {
-    exportConfig,
-    importConfig,
-    askReset: () => setConfirming(true),
-    confirming,
-    setConfirming,
+    exportConfig: run(t.t('settings.exportFailed'), exportConfig),
+    importConfig: run(t.t('settings.importConfig'), importConfig),
+    askReset: () => {
+      const snapshot = settings.config(profile).state.get().value
+      if (snapshot) setReset({ profile, revision: snapshot.revision })
+      else toasts.show({ kind: 'error', message: t.t('settings.config.failedLoad') })
+    },
+    confirming: reset?.profile === profile,
+    setConfirming: (open: boolean) => {
+      if (!open) setReset(null)
+    },
     resetConfig,
   }
 }
