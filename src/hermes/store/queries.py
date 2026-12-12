@@ -577,6 +577,8 @@ def _metadata(conn: sqlite3.Connection, q: SessionQuery, *, identifiers: bool) -
             params.append(_like(compact))
     # Rank only matching segments, keeping one per conversation. Join the
     # resulting roots for the usual profile, source, archive and activity filters.
+    # CROSS JOIN keeps SQLite looking up those roots by primary key. The reverse
+    # plan scanned every first-place match for each session on common prefixes.
     sql = f"""
         WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY},
         candidates AS (
@@ -586,7 +588,7 @@ def _metadata(conn: sqlite3.Connection, q: SessionQuery, *, identifiers: bool) -
             SELECT *, row_number() OVER (PARTITION BY root ORDER BY priority DESC, segment) AS place FROM candidates),
         c AS (
             SELECT r.id, h.label, h.priority, COALESCE(ca.at, {lineage.freshest('r')}, 0.0) AS at
-            FROM ranked h JOIN sessions r ON r.id = h.root LEFT JOIN lineage_chain_activity ca ON ca.root = r.id
+            FROM ranked h CROSS JOIN sessions r ON r.id = h.root LEFT JOIN lineage_chain_activity ca ON ca.root = r.id
             WHERE h.place = 1 AND {root_sql})
         SELECT c.id, c.priority, c.at, c.label FROM c WHERE {late_sql}
     """

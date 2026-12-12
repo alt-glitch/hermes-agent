@@ -1,9 +1,11 @@
 /** A real shared home, OS preferences and renderer drag events. */
 import { Database } from 'bun:sqlite'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, test } from 'bun:test'
+import { field, isJsonArray, parseJson } from '@hermes/wire'
 import { guard } from './conversation.e2e.test'
-import { World } from './world'
+import { until, World } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -99,6 +101,25 @@ for (const shell of ['classic', 'portal'] as const) {
       await first.waitFor(
         figuresVisible + " && !document.querySelector('.session-card-preview')",
         'the selected row details',
+      )
+      // The renderer updates optimistically and serializes preference writes.
+      // Require the last toggle on disk before guard kills the whole app.
+      await until(
+        async () => {
+          const saved = field(parseJson(readFileSync(join(w.home, 'ui-preferences.json'), 'utf8')), 'values')
+          const raw = field(saved, 'hermes.desktop.sidebarRowMeta')
+          const details = typeof raw === 'string' ? parseJson(raw) : null
+          return field(saved, 'hermes.desktop.sidebarCardRows') === 'true' &&
+            isJsonArray(details) &&
+            details.includes('tokens') &&
+            details.includes('cost') &&
+            !details.includes('updated') &&
+            !details.includes('preview')
+            ? true
+            : null
+        },
+        10000,
+        'the saved card and figures settings',
       )
     })
     const reopened = await w.launch()

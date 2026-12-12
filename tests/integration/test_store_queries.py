@@ -176,6 +176,22 @@ def test_discovery_expands_to_substrings_when_an_id_and_a_title_also_match(db: D
     assert _ids(db, SessionQuery(text="fix", sort="activity")) == ["one"]
 
 
+def test_discovery_full_identifier_page_advances_to_title_only_results(db: Database) -> None:
+    for name in ("ticket", "ticket-next", "one", "two", "three"):
+        _create(db, name, 100, "unrelated body")
+    _raw(db, "UPDATE sessions SET title = 'Ticket ' || id")
+    q = SessionQuery(text="ticket", sort="discovery", limit=2)
+    first = db.read(lambda conn: query(conn, q))
+    assert [row.session.id for row in first.rows] == ["ticket", "ticket-next"]
+    assert first.next is not None
+    second = db.read(lambda conn: query(conn, replace(q, after=first.next)))
+    assert [row.session.id for row in second.rows] == ["two", "three"]
+    assert second.next is not None
+    last = db.read(lambda conn: query(conn, replace(q, after=second.next)))
+    assert [row.session.id for row in last.rows] == ["one"]
+    assert last.next is None
+
+
 def test_a_conversation_filter_reads_every_segment(db: Database) -> None:
     """`main` 76b55a4679 (the message floor counted only the compression root, so a conversation whose later
     segments held the messages was filtered out): a conversation-level filter holds when any segment has the fact."""
