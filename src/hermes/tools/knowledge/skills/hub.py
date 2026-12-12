@@ -17,7 +17,7 @@ from typing import Any
 
 from hermes.core.fs import FileLock, write_json
 from hermes.core.home import Home
-from hermes.tools.knowledge.skills import edits, guard, hub_sources, manage, records
+from hermes.tools.knowledge.skills import edits, guard, hub_sources, records, writes
 from hermes.tools.knowledge.skills.catalog import load_catalog
 from hermes.tools.knowledge.skills.hub_sources import Package, contained, install_dir, relative_path
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -85,7 +85,7 @@ def _locked(home: Home, settings: SkillSettings, name: str) -> Generator[dict[st
     hub = contained(local, ".hub")
     hub.mkdir(parents=True, exist_ok=True)
     with (FileLock(contained(hub, "install.lock"), timeout=600), FileLock.beside(local / MANIFEST, timeout=120),
-          manage._locked(edits.Skills(settings, home.root, home.profile.name, scan=False), [name])):
+          writes.locked(edits.Skills(settings, home.root, home.profile.name, scan=False), [name])):
         yield _state(local)
 
 
@@ -162,7 +162,7 @@ def uninstall(home: Home, settings: SkillSettings, name: str, revision: str | No
             md = contained(target, "SKILL.md")
             if not md.is_file():
                 raise Conflict("The install path no longer holds this skill.")
-            if revision is not None and manage.document(md)[1] != revision:
+            if revision is not None and writes.document(md)[1] != revision:
                 raise Conflict("The installed skill changed. Reopen the skill and review its changes.")
             backup = _backup(local, name)
             _move(local, state, target, backup)

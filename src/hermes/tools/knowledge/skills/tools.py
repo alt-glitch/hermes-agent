@@ -134,8 +134,10 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
     entry = _locate(catalog, settings, ctx.platform, name, alt)
     if isinstance(entry, str):
         return entry
+    viewed = ctx.state.reviewed_skills
+    revisions: set[str] = set()
     try:
-        content = view.read_text(entry.path)
+        content = view.read_text(entry.path, revisions if viewed is not None and not file_path else None)
     except OSError as e:
         return view.fail(f"Failed to read skill '{name}': {e}")
     view.warn_if_suspicious(name, entry.path, content, [root.path for root in catalog.roots])
@@ -148,7 +150,14 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
         return view.fail(f"Skill '{entry.name}' is disabled. Enable it with `hermes skills` or inspect the files "
                          "directly on disk.")
     if file_path:
-        return view.serve_file(entry.skill_dir, file_path, name)
+        return view.serve_file(entry.skill_dir, file_path, name, viewed)
+    if viewed is not None:
+        # A review reads the source it may edit. Neither execute inline shell nor install dependencies.
+        result = view.dumps({"success": True, "name": entry.name, "description": _clip(manifest.description),
+                             "content": content, "skill_dir": str(entry.skill_dir),
+                             "linked_files": view.linked_files(entry.skill_dir) or None})
+        viewed.update(revisions)
+        return result
     if entry.root.plugin:
         plugin = entry.root.plugin
         others = sorted(e.name for e in catalog.loadable() if e.root.plugin == plugin and e.name != entry.name
@@ -175,7 +184,9 @@ def skill_view(args: Mapping[str, Any], ctx: ToolContext) -> str:
     parsed = json.loads(result)
     if not parsed.get("success"):
         return result
-    if (stub := usage.repeat_view_stub(ctx.state, str(name), file_path, parsed, result)) is not None:
+    if (ctx.state.reviewed_skills is None
+            and (stub := usage.repeat_view_stub(ctx.state, str(name), file_path, parsed, result)) is not None):
         return stub
+    ctx.check_profile()
     usage.record_view(Path(ctx.home.path) / "skills", str(parsed.get("name") or name))
     return result

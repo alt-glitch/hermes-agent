@@ -16,7 +16,7 @@ from hermes.core.fs import atomic_write
 from hermes.tools.files.patch import _FUZZY, _closest
 from hermes.tools.files.patch import replace as replace_text
 from hermes.tools.files.write import line_ending, with_ending
-from hermes.tools.knowledge.skills import guard, lint
+from hermes.tools.knowledge.skills import guard, lint, writes
 from hermes.tools.knowledge.skills import records as records
 from hermes.tools.knowledge.skills.catalog import Ambiguous, iter_skill_files, load_catalog
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest
@@ -53,6 +53,7 @@ class Skills:
     root: Path                         # the Hermes root that holds every profile
     profile: str
     scan: bool                         # skills.guard_agent_created
+    batch_revisions: set[str] | None = None  # Exact bytes a later patch may build on in this batch only.
 
     @property
     def local(self) -> Path:
@@ -238,8 +239,11 @@ def _write(skills: Skills, skill_dir: Path, target: Path, content: str) -> Resul
             skills.settings.desc_limit)):
         return refuse(err)
     target.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(target, content.encode("utf-8", "surrogateescape"), mode=None if original is not None else 0o644)
+    data = content.encode("utf-8", "surrogateescape")
+    atomic_write(target, data, mode=None if original is not None else 0o644)
     if not skills.scan or (blocked := guard.blocked(skill_dir)) is None:
+        if skills.batch_revisions is not None:
+            skills.batch_revisions.add(writes.revision(target, data))
         return None
     if original is not None:
         atomic_write(target, original)

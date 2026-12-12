@@ -197,6 +197,9 @@ class ConversationState:
     profile_owner: ProfileOwner | None = None
     """The profile directory attached to this conversation before its first turn."""
 
+    reviewed_skills: set[str] | None = None
+    """Revisions loaded by this autonomous review. None for foreground tools."""
+
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)
 

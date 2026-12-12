@@ -18,10 +18,10 @@ from hermes.tools.knowledge.skills import (
     edits,
     hub,
     load_catalog,
-    manage,
     records,
     sync,
     usage,
+    writes,
 )
 from hermes.tools.knowledge.skills.catalog import read_record
 from hermes.tools.knowledge.skills.hub_sources import contained
@@ -183,7 +183,7 @@ def _locked(home: Home, settings: SkillSettings, name: str) -> Generator[edits.S
         raise ValueError("Invalid skill name")
     contained(home.path, "skills/.usage.json")
     skills = edits.Skills(settings, home.root, home.profile.name, scan=False)
-    with manage._locked(skills, [name]):
+    with writes.locked(skills, [name]):
         yield skills
 
 

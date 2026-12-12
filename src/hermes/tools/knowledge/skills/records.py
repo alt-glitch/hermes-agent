@@ -64,12 +64,12 @@ def _mutate(skills_dir: Path, name: str, change: Any) -> None:
         logger.debug("skill usage update for %s failed: %s", name, e)
 
 
-def record_created(skills_dir: Path, name: str) -> None:
+def record_created(skills_dir: Path, name: str, *, agent_created: bool = False) -> None:
     """A foreground create is a new logical skill taught by the user: `created_by: "learn"`, never the
     curator's `"agent"` opt-in."""
     def reset(record: dict[str, Any], _data: dict[str, Any]) -> None:
         record.clear()
-        record.update(usage._empty_record(), created_by="learn")
+        record.update(usage._empty_record(), created_by="agent" if agent_created else "learn")
     _mutate(skills_dir, name, reset)
 
 

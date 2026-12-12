@@ -15,6 +15,7 @@ from hermes.core.paths import is_within
 from hermes.tools.exec.environment import grant
 from hermes.tools.exec.grants import permitted
 from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.knowledge.skills.writes import document
 from hermes.tools.questions.types import Secret, SecretReply
 from hermes.tools.registry.types import Provisioner, ToolContext
 
@@ -47,9 +48,13 @@ def fail(error: str, **extra: Any) -> str:
     return dumps({"success": False, "error": error, **extra})
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, reviewed: set[str] | None = None) -> str:
     """utf-8-sig with replacement: a user's SKILL.md may carry a BOM or stray bytes, and the result
     must not depend on the host locale."""
+    if reviewed is not None:
+        text, revision = document(path, errors="replace")
+        reviewed.add(revision)
+        return text.replace("\r\n", "\n").replace("\r", "\n")
     return path.read_text(encoding="utf-8-sig", errors="replace")
 
 
@@ -90,7 +95,7 @@ def _available_files(skill_dir: Path) -> dict[str, list[str]]:
     return {k: groups[k] for k in (*SUPPORT_DIRS, "other") if k in groups}
 
 
-def serve_file(skill_dir: Path, file_path: str, label: str) -> str:
+def serve_file(skill_dir: Path, file_path: str, label: str, reviewed: set[str] | None = None) -> str:
     """One linked file of a skill, contained in its directory."""
     hint = {"hint": "Use a relative path within the skill directory"}
     if ".." in Path(file_path).parts:
@@ -106,7 +111,7 @@ def serve_file(skill_dir: Path, file_path: str, label: str) -> str:
         return fail(f"File '{file_path}' not found in skill '{label}'.", available_files=_available_files(skill_dir),
                     hint="Use one of the available file paths listed above")
     try:
-        content = read_text(target)
+        content = read_text(target, reviewed)
     except UnicodeDecodeError:
         return dumps({"success": True, "name": label, "file": file_path, "is_binary": True,
                       "content": f"[Binary file: {target.name}, size: {target.stat().st_size} bytes]"})

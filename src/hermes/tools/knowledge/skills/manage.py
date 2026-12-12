@@ -5,23 +5,23 @@ Per op, in order: the user's lock, the `skills.write_approval` gate (stage inste
 argument shape, the name, then the edit under the skill's lock, then what it leaves for others (usage
 record, audit ledger). `replay` applies a staged write once the user approved it."""
 
-import hashlib
 import json
 import os
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from hermes.core.fs import FileLock
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import batch as batch
 from hermes.tools.knowledge.skills import edits as edit
 from hermes.tools.knowledge.skills import records as records
-from hermes.tools.knowledge.skills import usage
+from hermes.tools.knowledge.skills import review, usage
 from hermes.tools.knowledge.skills.catalog import SkillEntry
 from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.knowledge.skills.writes import document as document
+from hermes.tools.knowledge.skills.writes import locked as _locked
 from hermes.tools.registry.types import ToolContext
 
 ACTIONS = ("create", "edit", "patch", "delete", "write_file", "remove_file")
@@ -49,37 +49,8 @@ def _skills(ctx: ToolContext) -> edit.Skills:
 # --- locks ---------------------------------------------------------------------------------------
 
 
-@contextmanager
-def _locked(skills: edit.Skills, names: Sequence[str], *, targets_too: bool = True) -> Generator[None]:
-    """Every name's lock, then every existing skill's real-path lock (profiles that share one skill
-    through a symlink serialize on it), each set in one sorted order so batches never deadlock. An op
-    inside a batch re-enters its name lock only: the batch already holds the target locks."""
-    by_name = {skills.local / ".locks" / f"{_digest(Path(n).name)}.lock" for n in names}
-    targets = set()
-    for name in names if targets_too else ():
-        if (found := skills.find(name)) is not None:
-            real = os.path.normcase(os.path.realpath(found))
-            targets.add(skills.root / "skills" / ".locks" / "targets" / f"{_digest(real)}.lock")
-    with ExitStack() as stack:
-        for path in [*sorted(by_name), *sorted(targets)]:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            stack.enter_context(FileLock(path, timeout=None))
-        yield
-
-
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
-
-
 class Changed(Exception):
     """The skill no longer resolves to the file the user reviewed."""
-
-
-def document(path: Path) -> tuple[str, str]:
-    """The editor text and a revision bound to the original bytes and resolved location."""
-    data = path.read_bytes()
-    revision = hashlib.sha256(os.fsencode(path.resolve()) + b"\0" + data).hexdigest()
-    return data.decode("utf-8-sig"), revision
 
 
 def edit_document(home: Home, settings: SkillSettings, entry: SkillEntry, revision: str, content: str) -> None:
@@ -168,6 +139,8 @@ def _act(skills: edit.Skills, action: str, name: str, a: Mapping[str, Any]) -> d
 
 def _staged(ctx: ToolContext, payload: Mapping[str, Any], gist: str) -> str:
     home = Path(os.fspath(ctx.home))
+    if ctx.state.reviewed_skills is not None:
+        payload = {**payload, "_reviewed": sorted(ctx.state.reviewed_skills)}
     pending_id = records.stage(home, payload, gist)
     return _dumps({"success": True, "staged": True, "pending_id": pending_id, "gist": gist,
                    "message": records.staged_message(home, ctx.platform, ctx.environ)})
@@ -177,6 +150,9 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
             in_batch: bool = False) -> str:
     if (refusal := _lock_refusal(skills, name, action)) is not None:
         return _dumps(refusal)
+    viewed = ctx.state.reviewed_skills
+    if (refusal := review.check(skills, action, name, a, viewed)) is not None:
+        return _dumps(refusal)
     if gate and action in ACTIONS and records.approval_on(ctx.config):
         payload = {"action": action, "name": name, **{k: a[k] for k in _FLAT if a[k] is not None}}
         return _staged(ctx, payload, records.gist(action, name, a))
@@ -185,10 +161,15 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
     if (err := edit.name_error(name if action == "create" or not name else Path(name).name)) is not None:
         return _dumps(edit.refuse(err))
     home = Path(os.fspath(ctx.home))
-    with _locked(skills, [name], targets_too=not in_batch):
+    archive = viewed is not None and action == "delete"
+    names = [name, str(a["absorbed_into"]).strip()] if archive else [name]
+    with _locked(skills, names, targets_too=not in_batch):
+        ctx.check_profile()
+        if (refusal := review.check(skills, action, name, a, viewed)) is not None:
+            return _dumps(refusal)
         ledger = records.ledger_on(ctx.config)
         before = records.snapshot(home, skills.find(name)) if ledger else []
-        result = _act(skills, action, name, a)
+        result = review.archive(ctx, skills, name, names[1]) if archive else _act(skills, action, name, a)
         if isinstance(result, dict) and result.get("success"):
             _record(ctx, skills, action, name, a, before if ledger else None)
     return result if isinstance(result, str) else _dumps(result)
@@ -198,9 +179,10 @@ def _record(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
             before: list[dict[str, str]] | None) -> None:
     """The audit row and the usage record of a change that landed (telemetry: never fails the call)."""
     home = Path(os.fspath(ctx.home))
+    autonomous = ctx.state.reviewed_skills is not None
     if before is not None:
         evidence: dict[str, Any] = (
-            {"absorbed_into": a["absorbed_into"], "archived": False} if action == "delete" else {})
+            {"absorbed_into": a["absorbed_into"], "archived": autonomous} if action == "delete" else {})
         evidence.update({k: v for k, v in (("session_id", ctx.session_id), ("file_path", a["file_path"])) if v})
         try:
             after = records.snapshot(home, skills.find(name))
@@ -208,9 +190,10 @@ def _record(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
             after = []
         records.append_ledger(home, action, name, before, after, evidence)
     if action == "create":
-        records.record_created(skills.local, name)
+        records.record_created(skills.local, name, agent_created=autonomous)
     elif action == "delete":
-        records.forget(skills.local, name)
+        if not autonomous:
+            records.forget(skills.local, name)
     elif action in ACTIONS:
         records.record_patch(skills.local, name)
 
@@ -238,16 +221,26 @@ def _batch(ctx: ToolContext, skills: edit.Skills, ops: Any, default_name: str | 
         None if (r := _lock_refusal(skills, n, act)) is None else _dumps(r)))
     if isinstance(names, str):
         return names if names.startswith("{") else _error(names)
+    if ctx.state.reviewed_skills is not None:
+        for op, name in zip(ops, names, strict=True):
+            if (refusal := review.check(skills, op["action"], name, op, ctx.state.reviewed_skills)) is not None:
+                return _dumps(refusal)
     if gate and records.approval_on(ctx.config):
         acts = ", ".join(op["action"] for op in ops)
-        return _staged(ctx, {"action": "batch", "operations": ops},
+        staged = [{**op, "name": name} for op, name in zip(ops, names, strict=True)]
+        return _staged(ctx, {"action": "batch", "operations": staged},
                        f"batch({len(ops)} ops: {acts}) on {', '.join(sorted(set(names)))}")
+    if (viewed := ctx.state.reviewed_skills) is not None:
+        skills = replace(skills, batch_revisions=set(viewed))
+        ctx = replace(ctx, state=replace(ctx.state, reviewed_skills=skills.batch_revisions))
     with _locked(skills, names):
+        ctx.check_profile()
         return batch.run(ops, names, skills, ctx.environ.get("TMPDIR") or None,
                          lambda op: _single(ctx, skills, str(op.get("action", "")), op["name"], _flat(op), False, True))
 
 
 def _apply(args: Mapping[str, Any], ctx: ToolContext, gate: bool) -> str:
+    ctx.check_profile()
     skills = _skills(ctx)
     if args.get("operations") is not None:
         return _batch(ctx, skills, args["operations"], args.get("name") or None, gate)
@@ -260,6 +253,11 @@ def skill_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
 
 def replay(payload: Mapping[str, Any], ctx: ToolContext) -> str:
     """Apply a write staged under `pending/skills/` that the user approved: the same path, minus the gate."""
+    if "_reviewed" in payload:
+        revisions = payload["_reviewed"]
+        if not isinstance(revisions, list) or any(not isinstance(v, str) for v in revisions):
+            return _error("Invalid skill review revisions.")
+        ctx = replace(ctx, state=replace(ctx.state, reviewed_skills=set(revisions)))
     if payload.get("action") == "batch":
         return _apply({"operations": payload.get("operations")}, ctx, gate=False)
     return _apply(payload, ctx, gate=False)

@@ -80,7 +80,8 @@ def run(snapshot: Sequence[Mapping[str, Any]], plan: Plan, *, surface: ToolSurfa
     head = tuple(snapshot)
     rows = Transcript("")              # formats the fork's rows exactly as the parent's are sent
     rows.append_user(UserMessage.typed(plan.prompt()))
-    context = replace(tools, cancel=cancel, state=ConversationState(), ask=None, delegate=None, mutations=None)
+    state = ConversationState(profile_owner=tools.state.profile_owner, reviewed_skills=set())
+    context = replace(tools, cancel=cancel, state=state, ask=None, delegate=None, mutations=None)
     spent = 0
     for _ in range(MAX_REQUESTS):
         if cancel.is_set or (plan.budget is not None and spent >= plan.budget):
