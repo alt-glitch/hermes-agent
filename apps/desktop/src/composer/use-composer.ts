@@ -142,16 +142,18 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       }
       const paths = words === undefined ? contextPaths(sent) : []
       const destination = (skill || paths.length > 0) && mode === 'steer' ? 'queue' : mode
-      void onSend(line, files, destination, clear, skill, paths).then(
-        ok => {
-          if (!ok) buffer.restore(sent, files)
-          return undefined
-        },
-        (error: unknown) => {
-          preparing.current = false
-          toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
-        },
-      )
+      void onSend({
+        text: line,
+        attachments: files,
+        skill,
+        contextPaths: paths,
+        ...(destination === null ? {} : { mode: destination }),
+        prepared: clear,
+        restore: () => buffer.restore(sent, files),
+      }).catch((error: unknown) => {
+        preparing.current = false
+        toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+      })
     }
     const command = commandOf(completion.commands, line)
     const catalog = slashCommands(profile, cwd)

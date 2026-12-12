@@ -5,7 +5,7 @@
  * Enter is lost.
  */
 
-import type { Attachment, BusyMode, SessionId } from '@hermes/wire'
+import type { SessionId } from '@hermes/wire'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { useChatTab } from '../app/chat-profile'
@@ -15,22 +15,17 @@ import { useScheduledResult } from '../inbox/context'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import { useReadReceipt } from '../sessions/read-receipt'
-import type { LiveSession } from '../session/live'
+import type { LiveSession, Outgoing } from '../session/live'
 import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
 import { ActivityStack } from './activity'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
-/** Send the text and files (how, while a turn runs); resolves false when it was refused (both stay). */
-export type Send = (
-  text: string,
-  attachments: readonly Attachment[],
-  mode: BusyMode | null,
-  prepared: () => void,
-  skill?: boolean,
-  contextPaths?: readonly string[],
-) => Promise<boolean>
+type Send = (
+  prompt: Pick<Outgoing, 'text' | 'attachments' | 'mode' | 'skill' | 'contextPaths'> &
+    Required<Pick<Outgoing, 'prepared' | 'restore'>>,
+) => Promise<void>
 
 /** What a shell's composer is given: how to send and stop, and the chat it sends into. */
 export interface ComposerProps {
@@ -72,20 +67,13 @@ export const useLive = (profile: string | null, session: SessionId | null): Live
   return session !== null && live === conversations.peek(profile, session) ? live : null
 }
 
-/** Send from a composer into `live`; false when the server refused. */
 const sender =
   (live: LiveSession, create: boolean): Send =>
-  async (text, attachments, mode, prepared, skill, contextPaths) => {
-    const receipt = await live.send({
-      text,
-      attachments,
-      prepared,
-      ...(skill ? { skill } : {}),
-      ...(contextPaths ? { contextPaths } : {}),
-      ...(mode === null ? {} : { mode }),
+  async prompt => {
+    await live.send({
+      ...prompt,
       ...(create ? { create: { source: 'desktop', cwd: live.initialCwd } } : {}),
     })
-    return !('refused' in receipt) || receipt.unconfirmed === true
   }
 
 export const NewChat = ({
@@ -108,10 +96,7 @@ export const NewChat = ({
     else navigate({ kind: 'session', session: live.id, owner })
     return live
   }
-  const onSend: Send = async (text, attachments, _mode, prepared, skill, contextPaths) => {
-    const live = await start()
-    return sender(live, true)(text, attachments, null, prepared, skill, contextPaths)
-  }
+  const onSend: Send = async prompt => sender(await start(), true)(prompt)
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
     const live = await start()

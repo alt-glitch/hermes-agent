@@ -87,6 +87,8 @@ export interface LiveSession {
 export interface Outgoing {
   /** Composer sends clear the original draft only after the journal write succeeds. */
   readonly prepared?: () => void
+  /** False if the original editor has gone away and cannot accept the draft. */
+  readonly restore?: () => boolean | void
   readonly text: string
   readonly widget?: WidgetOrigin
   readonly attachments: readonly Attachment[]
@@ -151,7 +153,6 @@ export const openSession = (
   },
 ): LiveSession => {
   const store = createStore<Transcript>(emptyTranscript(id))
-  const recovery = recoverSends(options.kv, { owner: options.owner, sessionId: id }, store)
   const activity = createStore<Activity>({ processes: [], delegations: [] })
   const work = new SessionActivity(id, activity.set)
   let known = options.fresh !== true
@@ -187,6 +188,8 @@ export const openSession = (
   const report = (error: unknown): void => {
     store.update(t => notify(t, { id: newRequestId(), level: 'error', text: reason(error) }))
   }
+
+  const recovery = recoverSends(options.kv, { owner: options.owner, sessionId: id }, store, report)
 
   const start = async (): Promise<void> => {
     let followed = false
@@ -234,28 +237,38 @@ export const openSession = (
 
   const deliver = async (
     { input, attachments, at }: InterruptedSend,
-    retry = false,
+    restore?: Outgoing['restore'],
   ): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }> => {
     const { request, text, widget } = input
     store.update(t => draw(t, { request, text, attachments, at, ...(widget && { widget: widget.identity }) }))
+    let receipt: Receipt
     try {
-      const receipt = await client.call('turn.send', input)
+      receipt = await client.call('turn.send', input)
       if (receipt.request !== request) throw new Error('The receipt names a different prompt.')
-      store.update(t => admit(t, request))
-      known = true
-      recovery.settle(request, false)
-      return receipt
     } catch (error) {
       store.update(t => refuse(t, request))
       const message = reason(error)
       store.update(t => notify(t, { id: request, level: 'error', text: message }))
       const uncertain =
-        !(error instanceof RpcError) || error.kind === 'disconnected' || error.kind === 'bad_response'
-      // Only the original composer can restore a refused draft. Later attempts
-      // retain their recovery row so they never overwrite a newer draft.
-      recovery.settle(request, uncertain || retry)
+        !(error instanceof RpcError) ||
+        ['disconnected', 'bad_response', 'internal', 'protocol'].includes(error.kind)
+      // A rejected initial send can retire only after its draft has been
+      // restored. A retry has no editor and must leave the later draft alone.
+      let restored = false
+      if (!uncertain && restore) {
+        try {
+          restored = restore() !== false
+        } catch (failure) {
+          report(failure)
+        }
+      }
+      recovery.settle(request, !restored)
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }
+    known = true
+    store.update(t => admit(t, request))
+    recovery.settle(request, false)
+    return receipt
   }
 
   const send = async (prompt: Outgoing) => {
@@ -280,7 +293,7 @@ export const openSession = (
       },
     }
     if (prompt.prepared) recovery.prepare(entry, prompt.prepared)
-    return deliver(entry)
+    return deliver(entry, prompt.restore)
   }
 
   /** `sessions.rewind`, again while the server still says the stopped turn holds the session. */
@@ -314,7 +327,7 @@ export const openSession = (
     retry: async request => {
       if (closed) return
       const entry = recovery.claim(request)
-      if (entry) await deliver(entry, true)
+      if (entry) await deliver(entry)
     },
     send,
     rerun: async (from, prompt) => {

@@ -31,7 +31,7 @@ async function pane(
 ) {
   const client = new WireClient({ client: 'desktop' })
   const kv = storage.view(name)
-  let outcome: 'lost' | 'accepted' | 'refused' = 'lost'
+  let outcome: 'lost' | 'accepted' | 'refused' | 'internal' = 'lost'
   const sent: Send[] = []
   const io = lineTransport(raw => {
     const message = parseJson(raw)
@@ -57,12 +57,16 @@ async function pane(
         const input = decode('Send', field(message, 'params'))
         sent.push(input)
         if (outcome === 'lost') return io.end()
-        if (outcome === 'refused')
+        if (outcome === 'refused' || outcome === 'internal')
           return io.push(
             JSON.stringify({
               jsonrpc: '2.0',
               id: request,
-              error: { code: -32602, message: 'Refused', data: { kind: 'invalid_params' } },
+              error: {
+                code: -32602,
+                message: 'Refused',
+                data: { kind: outcome === 'internal' ? 'internal' : 'invalid_params' },
+              },
             }) + '\n',
           )
         return answer({ request: input.request, status: 'done', duplicate: true, turn: null })
@@ -79,6 +83,10 @@ async function pane(
     live,
     sent,
     connect,
+    event: (seq: number, event: unknown) => {
+      const params = { session: id, seq, epoch: 'epoch', event }
+      io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params }) + '\n')
+    },
     outcome: (next: typeof outcome) => {
       outcome = next
     },
@@ -127,7 +135,13 @@ test('a refusal retires only the original pending record, damaged journal keys n
   const storage = sharedStorage()
   const first = await pane(storage, 'a')
   first.outcome('refused')
-  const refusal = await first.live.send({ ...prompt, prepared: () => undefined })
+  const refusal = await first.live.send({
+    ...prompt,
+    prepared: () => undefined,
+    restore: () => {
+      expect(storage.data.size).toBe(1)
+    },
+  })
   expect(refusal).toEqual({ refused: 'Refused' })
   expect(storage.data.size).toBe(0)
   first.outcome('lost')
@@ -154,4 +168,110 @@ test('a refusal retires only the original pending record, damaged journal keys n
   expect(next.sent).toEqual([])
   expect([...storage.data.keys()]).toEqual([wrong])
   next.live.close()
+})
+
+test('an abandoned preparation and a failed journal write both leave the prompt unsent', async () => {
+  const storage = sharedStorage()
+  const original = await pane(storage, 'first')
+  await expect(
+    original.live.send({
+      ...prompt,
+      prepared: () => {
+        throw new Error('Draft changed')
+      },
+    }),
+  ).rejects.toThrow('Draft changed')
+  expect(original.sent).toEqual([])
+  expect(storage.data.size).toBe(0)
+  original.live.close()
+  const full = await pane(storage, 'quota')
+  const set = storage.data.set
+  let cleared = false
+  try {
+    storage.data.set = () => {
+      throw new Error('Quota exhausted')
+    }
+    await expect(
+      full.live.send({
+        ...prompt,
+        prepared: () => {
+          cleared = true
+        },
+      }),
+    ).rejects.toThrow('Quota exhausted')
+  } finally {
+    storage.data.set = set
+  }
+  expect(cleared).toBe(false)
+  expect(full.sent).toEqual([])
+  full.live.close()
+})
+
+test('a late queue confirmation withdraws Retry without sending and invalidates stale controls in another window', async () => {
+  const storage = sharedStorage()
+  const lost = await pane(storage, 'lost')
+  await lost.live.send({ ...prompt, prepared: () => undefined })
+  const request = lost.sent[0]?.request
+  if (!request) throw new Error('No request')
+  lost.live.close()
+  const first = await pane(storage, 'first')
+  const second = await pane(storage, 'second')
+  expect(first.live.recovery.get()).toHaveLength(1)
+  expect(second.live.recovery.get()).toHaveLength(1)
+  first.event(0, { kind: 'reset', state: null })
+  first.event(1, {
+    kind: 'queue.changed',
+    queue: [{ request, text: prompt.text, mode: 'queue', attachments: files }],
+  })
+  expect(first.live.recovery.get()).toEqual([])
+  expect(storage.data.size).toBe(0)
+  await second.live.retry(request)
+  expect(second.live.recovery.get()).toEqual([])
+  expect(second.sent).toEqual([])
+  first.live.close()
+  second.live.close()
+})
+
+test('an uncertain internal error never restores a fresh draft, and a failed refusal restore keeps the record', async () => {
+  const storage = sharedStorage()
+  const app = await pane(storage, 'window')
+  let restores = 0
+  const restore = () => {
+    expect(storage.data.size).toBe(1)
+    restores++
+    throw new Error('No space for the draft')
+  }
+  app.outcome('internal')
+  const result = await app.live.send({ ...prompt, prepared: () => undefined, restore })
+  expect(result).toMatchObject({ unconfirmed: true })
+  expect(restores).toBe(0)
+  if ('refused' in result) {
+    const first = app.sent[0]
+    if (!first) throw new Error('Missing request')
+    app.live.dismiss(first.request)
+  }
+  app.outcome('refused')
+  await app.live.send({ ...prompt, prepared: () => undefined, restore })
+  expect(restores).toBe(1)
+  expect(app.live.recovery.get()).toHaveLength(1)
+  expect(storage.data.size).toBe(1)
+  app.live.close()
+})
+
+test('journal cleanup failure cannot reverse a verified receipt', async () => {
+  const storage = sharedStorage()
+  const app = await pane(storage, 'window')
+  app.outcome('accepted')
+  const remove = storage.data.delete
+  try {
+    storage.data.delete = () => {
+      throw new Error('Storage unavailable')
+    }
+    const result = await app.live.send({ ...prompt, prepared: () => undefined })
+    expect(result).toMatchObject({ status: 'done', duplicate: true })
+    expect(app.live.recovery.get()).toEqual([])
+  } finally {
+    storage.data.delete = remove
+    app.live.close()
+  }
 })

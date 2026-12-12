@@ -22,7 +22,12 @@ export interface InterruptedSend {
   readonly at: number
 }
 
-export function recoverSends(kv: KeyValue, ref: SessionRef, transcript: ReadStore<Transcript>) {
+export function recoverSends(
+  kv: KeyValue,
+  ref: SessionRef,
+  transcript: ReadStore<Transcript>,
+  report: (error: unknown) => void,
+) {
   const scope = refKey(ref)
   const prefix = 'hermes.desktop.send.v1:' + scope + '/'
   const key = (request: RequestId) => prefix + encodeURIComponent(request)
@@ -64,8 +69,14 @@ export function recoverSends(kv: KeyValue, ref: SessionRef, transcript: ReadStor
   }
   const dismiss = (request: RequestId) => {
     if (active.has(request)) return
-    kv.remove(key(request))
     pending.update(rows => rows.filter(row => row.input.request !== request))
+    try {
+      kv.remove(key(request))
+    } catch (error) {
+      // The server already owns an admitted prompt. Storage failure cannot
+      // make it a refusal, even if cleanup must wait for the next launch.
+      report(error)
+    }
   }
   const reconcile = () => {
     for (const { input } of pending.get()) if (confirmed(input.request)) dismiss(input.request)

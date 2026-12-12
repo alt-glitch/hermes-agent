@@ -159,19 +159,22 @@ export const HudComposer = ({
       setTyped('')
       attachments.clear()
     }
-    void onSend(outgoing, files, mode, clear).then(
-      sent => {
-        if (!sent && (element.textContent ?? '') === '') {
-          element.textContent = outgoing
-          setTyped(outgoing)
-        }
-        return undefined
+    void onSend({
+      text: outgoing,
+      attachments: files,
+      ...(mode === null ? {} : { mode }),
+      prepared: clear,
+      restore: () => {
+        // A detached HUD or a newer draft cannot take the rejected prompt.
+        if (!element.isConnected || element.textContent || files.length) return false
+        element.textContent = outgoing
+        setTyped(outgoing)
+        return true
       },
-      (error: unknown) => {
-        preparing.current = false
-        toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
-      },
-    )
+    }).catch((error: unknown) => {
+      preparing.current = false
+      toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+    })
   }
   const stopShown = busy && !payload
   const edit = (words: string): void => {
