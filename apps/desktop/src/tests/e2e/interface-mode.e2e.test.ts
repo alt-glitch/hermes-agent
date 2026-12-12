@@ -112,3 +112,60 @@ test('portal: a migrated rail remembers the last expanded width after folding an
     await second.screenshot(w.dir + '/rail-reopened.png')
   })
 }, 120000)
+
+test('portal: the bracket shortcut folds the rail without taking typed text or changing compact preferences', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'rail-shortcut', async () => {
+    const handle = "document.querySelector('.portal-nav-resize-handle')"
+    const composer = "document.querySelector('[data-composer-input]')"
+    const bracket = async () => {
+      const base = { key: '[', code: 'BracketLeft', windowsVirtualKeyCode: 219 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyDown', text: '[', ...base })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+    }
+    const resize = (size: number) =>
+      app.page.call('Emulation.setDeviceMetricsOverride', {
+        width: size,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+    await width(app, 200)
+    await app.eval(`${composer}.focus()`)
+    await bracket()
+    await app.waitFor(`${composer}.textContent === '['`, 'a typed bracket')
+    await width(app, 200)
+    await app.eval(`${handle}.focus()`)
+    await bracket()
+    await width(app, 80)
+    expect(await app.eval(`${handle}.getAttribute('aria-valuetext')`)).toBe('Collapsed')
+    await app.press('ArrowRight')
+    await width(app, 200)
+    await app.press('ArrowRight')
+    await width(app, 208)
+    await bracket()
+    await width(app, 80)
+    await bracket()
+    await width(app, 208)
+    expect(await app.eval(`${handle}.getAttribute('aria-valuetext')`)).toBe('Expanded, 208 pixels wide')
+    const editor = { key: '|', code: 'Backslash', modifiers: 10, windowsVirtualKeyCode: 220 }
+    await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...editor })
+    await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...editor })
+    const button = "document.querySelector('.app-dialog .app-dialog-button')"
+    await app.waitFor(`!!${button}`, 'the layout editor')
+    await app.eval(`${button}.focus()`)
+    await bracket()
+    await app.press('Escape')
+    await app.waitFor(`!${button}`, 'the closed layout editor')
+    await width(app, 208)
+    await resize(400)
+    await app.waitFor("!!document.querySelector('[data-slot=portal-compact-nav-toggle]')", 'the compact menu')
+    await app.eval('document.activeElement.blur()')
+    await bracket()
+    await resize(1280)
+    await width(app, 208)
+    expect(await app.eval(`${composer}.textContent`)).toBe('[')
+  })
+}, 120_000)

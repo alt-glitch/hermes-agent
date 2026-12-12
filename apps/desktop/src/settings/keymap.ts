@@ -89,7 +89,7 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   bind('view', 'view.toggleRightSidebar', ['Mod', 'J']),
   bind('view', 'view.toggleStatusbar', ['Mod', 'Shift', 'S']),
   bind('view', 'view.toggleTabStrip', ['Mod', 'Alt', 'T']),
-  bind('view', 'view.toggleProfileRail'),
+  bind('view', 'view.toggleProfileRail', ['[']),
   bind('view', 'view.toggleSimpleMode'),
   bind('view', 'view.toggleReview', ['Mod', 'G']),
   bind('view', 'view.showFiles'),

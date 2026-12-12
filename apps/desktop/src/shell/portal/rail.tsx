@@ -133,6 +133,13 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
         <button
           aria-expanded={sheet ? undefined : !collapsed}
           aria-label={sheet ? t.t('titlebar.search') : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={
+            sheet
+              ? t.t('titlebar.searchTitle')
+              : collapsed
+                ? t.t('titlebar.showSidebar')
+                : t.t('titlebar.hideSidebar')
+          }
           className="portal-nav-wing-badge"
           onClick={() => (sheet ? context.togglePalette() : toggleRail(services))}
           type="button"
@@ -186,6 +193,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
         aria-valuemax={MAX_WIDTH}
         aria-valuemin={FOLDED}
         aria-valuenow={width}
+        aria-valuetext={collapsed ? 'Collapsed' : `Expanded, ${width} pixels wide`}
         className="portal-nav-resize-handle"
         hidden={sheet}
         role="separator"
@@ -232,7 +240,11 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
           }
         }}
       />
-      <span aria-live="polite" className="sr-only" />
+      {!sheet && (
+        <span aria-live="polite" className="sr-only">
+          {expanded ? 'Sidebar expanded' : 'Sidebar collapsed'}
+        </span>
+      )}
     </nav>
   )
 }

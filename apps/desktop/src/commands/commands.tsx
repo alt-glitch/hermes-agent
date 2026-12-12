@@ -143,13 +143,26 @@ export const useCommands = (): CommandLayer => {
   return layer
 }
 
+// Printable keys belong to the focused control. Portal's [ shortcut also works
+// from buttons and splitters, but never inside an editor or another open surface.
+const keepForControl = (event: KeyboardEvent, chord: Chord): boolean => {
+  if (!typesInFields(chord)) return false
+  if (chord.length !== 1 || chord[0] !== '[') return event.target !== document.body
+  const { target } = event
+  if (event.key !== '[' || !(target instanceof HTMLElement) || target.isContentEditable) return true
+  if (target.closest('input,textarea,select,[role=textbox],.workspace-xterm')) return true
+  return !!document.querySelector(
+    '[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[aria-modal=true]',
+  )
+}
+
 const useKeyboard = (layer: CommandLayer, services: Services): void => {
   useEffect(() => {
     const platform = services.bridge.boot.platform
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       const chord = chordOfPress(event, platform)
-      if (chord === null) return
+      if (chord === null || keepForControl(event, chord)) return
       // Readline control letters (history, clear, EOF, word erase…) belong to
       // xterm. Shifted commands and the terminal toggle still work here.
       if (
@@ -162,9 +175,6 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
         event.target.closest('.workspace-xterm')
       )
         return
-      // A chord that types or presses (`/`, `Shift+X`, Enter) belongs to whatever has the
-      // keyboard (a field, a button); it runs a command only when nothing does.
-      if (typesInFields(chord) && event.target !== globalThis.document.body) return
       const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
       const actions = actionsPressedBy(chord, user).filter(action => RUNS[action] !== undefined)
       // Number keys overlap in the shipped map. Explicit bindings win, followed
@@ -173,6 +183,12 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
         actions.find(action => Object.hasOwn(user, action)) ??
         actions.find(action => action.startsWith('view.tabSlot.') && services.workspace.layout.tabs.get()) ??
         actions[0]
+      if (
+        id === 'view.toggleProfileRail' &&
+        (services.workspace.layout.viewport.get() === 'compact' ||
+          document.querySelector('.portal-nav-resize-handle:active'))
+      )
+        return
       if (id === undefined) {
         if (
           chord.length === 2 &&
