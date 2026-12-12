@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { dropFile } from './flows.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
 
 let world: World | null = null
@@ -706,3 +707,31 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
     await server.stop(true)
   }
 }, 120_000)
+
+test('portal: save original attachment bytes after the source changes and a local delivery larger than a preview', async () => {
+  const name = 'result.bin'
+  const w = await World.create(dir => [{ text: 'Result ready.\nMEDIA:' + join(dir, name) }])
+  world = w
+  const original = Buffer.alloc(16 * 1024 * 1024 + 17, 95)
+  writeFileSync(join(w.dir, name), original)
+  const source = join(w.dir, 'notes.txt')
+  writeFileSync(source, 'staged')
+  const app = await w.launch({ entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+  await guard(w, app, 'staged-export', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'active chat')
+    await dropFile(app, source)
+    writeFileSync(source, 'replaced')
+    await sendPrompt(app, 'Send the result')
+    const download = '.inline-delivery button:has(.codicon-desktop-download)'
+    await app.waitFor(`!!document.querySelector('${download}')`, 'download action')
+    await app.click(download)
+    const target = join(w.userData, name)
+    await until(async () => existsSync(target) || null, 10000, 'local export')
+    expect(readFileSync(target).equals(original)).toBe(true)
+    await app.click('button.prompt-attachment')
+    await app.click('.library-actions button:has(.codicon-desktop-download)')
+    const staged = join(w.userData, 'notes.txt')
+    await until(async () => existsSync(staged) || null, 10000, 'attachment export')
+    expect(readFileSync(staged, 'utf8')).toBe('staged')
+  })
+})
