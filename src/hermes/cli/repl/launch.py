@@ -16,13 +16,14 @@ from string import Template
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import Context, NotBuilt
+from hermes.cli.repl.directory import pinned
 
 if TYPE_CHECKING:
     from hermes.agent import SessionOptions
     from hermes.core.ids import SessionId
 
-# Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
-_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
+# Flags that select another program around the chat (the terminal UI, a profiler).
+_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev",
                  "cpu_profile": "--cpu-profile",
                  "base_url": "--base-url", "api_key": "--api-key",
                  "run_budget": "--run-budget"}
@@ -107,7 +108,7 @@ def parse(ctx: Context) -> Launch:
     return Launch(mode=mode, query=query, resume=getattr(args, "resume", None),
                   continue_name=getattr(args, "continue_last", False) or False,
                   create_if_missing=bool(getattr(args, "create_if_missing", False)), images=images,
-                  no_restore_cwd=bool(getattr(args, "in_dir", None) or getattr(args, "no_restore_cwd", False)),
+                  no_restore_cwd=pinned(args),
                   options=replace(chosen, oneshot=True, stream_deltas=streaming) if single else chosen)
 
 
@@ -267,17 +268,10 @@ def _by_name(reader: Any, name: str) -> str | None:
 
 
 def _latest(reader: Any, cwd: Path) -> str | None:
+    from hermes.core.worktrees import workspace
     from hermes.store.sessions import SessionFilter
 
     listed = reader.list_conversations(SessionFilter(sources=_CHAT_SOURCES), -1)
-    workspace = _workspace(cwd)
-    here = next((item.id for item in listed if item.workspace == workspace), None)
+    folder = str(workspace(cwd))
+    here = next((item.id for item in listed if item.workspace == folder), None)
     return here or (listed[0].id if listed else None)
-
-
-def _workspace(cwd: Path) -> str:
-    """The git repo root holding *cwd*, else *cwd* itself."""
-    for folder in (cwd, *cwd.parents):
-        if (folder / ".git").exists():
-            return str(folder)
-    return str(cwd)

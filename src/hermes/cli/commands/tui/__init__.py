@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
 from hermes.cli.gateway_demand import ensure_behind
+from hermes.cli.repl import directory
 from hermes.cli.repl.launch import options
 
 if TYPE_CHECKING:
@@ -36,11 +37,12 @@ _TRUE = ("1", "true", "yes", "on")
 _UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
 # Flags main hands to the UI's session that this UI and its backend do not take yet.
 _NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
-                "provider": "--provider", "tui_native": "--native", "worktree": "--worktree",
+                "provider": "--provider", "tui_native": "--native",
                 "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
                 "cpu_profile": "--cpu-profile", "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
-_HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
+_HANDOFFS = ("HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
+             "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
              "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_TUI_MAX_TURNS", "HERMES_TUI_CHECKPOINTS",
              "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO")
 
@@ -96,7 +98,7 @@ def main(ctx: Context) -> int:
                          "The prebuilt TUI has no source code to hot-reload.\n"
                          "Unset HERMES_TUI_DIR (e.g. `unset HERMES_TUI_DIR`) to use --dev from a checkout.\n")
         return 1
-    if (in_dir := getattr(args, "in_dir", None)) and not enter(in_dir):
+    if (in_dir := getattr(args, "in_dir", None)) and not directory.enter(in_dir):
         return 1
     go, session = _session(ctx)
     if not go:
@@ -108,6 +110,12 @@ def main(ctx: Context) -> int:
                              "--provider openrouter --model anthropic/claude-sonnet-4\n")
             return 1
         raise NotBuilt("hermes --tui --safe-mode")
+    if getattr(args, "worktree", False):
+        try:
+            ctx = directory.isolate(ctx)
+        except (OSError, ValueError) as error:
+            print(f"Failed to create the session worktree: {error}", file=sys.stderr)
+            return 1
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
 
@@ -117,20 +125,6 @@ def _bypass(environ: Mapping[str, str], args: Any) -> bool:
         return True
     return any(environ.get(name, "").strip().lower() in _TRUE
                for name in ("HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"))
-
-
-def enter(in_dir: str) -> bool:
-    """`--in DIR`: the launch starts there, and `latest`/`-c` look for DIR's sessions."""
-    target = os.path.abspath(os.path.expanduser(in_dir))
-    if not os.path.isdir(target):
-        print(f"Error: --in directory not found: {in_dir}")
-        return False
-    try:
-        os.chdir(target)
-    except OSError as error:
-        print(f"Error: cannot enter --in directory {in_dir}: {error}")
-        return False
-    return True
 
 
 def _session(ctx: Context) -> tuple[bool, str | None]:
@@ -167,7 +161,7 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
             return True, asked  # main opens it anyway; the UI says it is not found
     if found is None:
         return False, None
-    if not (getattr(args, "no_restore_cwd", False) or getattr(args, "in_dir", None)):
+    if not directory.pinned(args):
         sessions.restore_cwd(ctx.home.path, found)
     return True, found
 
@@ -205,6 +199,8 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
         env["TERMINAL_CWD"] = cwd
     if session:
         env["HERMES_TUI_RESUME"] = session
+        if directory.pinned(ctx.args):
+            env["HERMES_TUI_RESUME_CWD"] = cwd
     env.update(_creation_options(ctx))
     return env
 

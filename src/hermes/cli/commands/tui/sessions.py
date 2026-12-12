@@ -76,12 +76,13 @@ def epilogue(home: Home, environ: Mapping[str, str], session_id: str | None) -> 
 
 
 def latest_tui(home: Path, cwd: Path) -> str | None:
+    from hermes.core.worktrees import workspace
     from hermes.store.sessions import SessionFilter
 
     def newest(reader: SessionReader) -> str | None:
         listed = reader.list_conversations(SessionFilter(sources=("tui",)), -1)
-        workspace = _workspace(cwd)
-        here = next((item.id for item in listed if item.workspace == workspace), None)
+        folder = str(workspace(cwd))
+        here = next((item.id for item in listed if item.workspace == folder), None)
         return here or (listed[0].id if listed else None)
 
     return _with_reader(home, newest)
@@ -154,11 +155,3 @@ def _query[T](home: Path, query: Callable[[sqlite3.Connection], T]) -> T | None:
         return db.read(query)
     finally:
         db.close()
-
-
-def _workspace(cwd: Path) -> str:
-    """The git repo root holding *cwd*, else *cwd* itself (how sessions record their place)."""
-    for folder in (cwd, *cwd.parents):
-        if (folder / ".git").exists():
-            return str(folder)
-    return str(cwd)

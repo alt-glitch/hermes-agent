@@ -5,7 +5,7 @@
  */
 
 import { createInterface } from 'node:readline'
-import { newRequestId, newSessionId, type Event, type SessionId } from '@hermes/wire'
+import { newRequestId, newSessionId, parseId, type Event, type SessionId } from '@hermes/wire'
 import type { Launch } from '../launch'
 import { sanitize } from '../text/sanitize'
 import { toolPreview } from '../transcript/layout'
@@ -88,6 +88,20 @@ export class LinePrinter {
   }
 }
 
+async function open(launch: Launch, backend: Backend): Promise<SessionId> {
+  const target = launch.resume
+  if (target === null) return newSessionId()
+  if (target === 'latest') {
+    const page = await backend.client.call('sessions.list', { limit: 1 })
+    const newest = page.sessions[0]
+    if (newest === undefined) throw new Error('No previous session found to resume.')
+    return newest.id
+  }
+  const session = parseId('SessionId', target)
+  if (session === null) throw new Error(`no session ${target}`)
+  return (await backend.client.call('sessions.get', { session })).id
+}
+
 export async function runLines(
   launch: Launch,
   backend: Backend,
@@ -110,7 +124,14 @@ export async function runLines(
     process.stderr.write(`hermes: the backend did not start (${c.s === 'failed' ? c.reason : c.s})\n`)
     return 1
   }
-  const session: SessionId = newSessionId()
+  let session: SessionId
+  try {
+    session = await open(launch, backend)
+  } catch (error) {
+    process.stderr.write(`hermes: ${sanitize(error instanceof Error ? error.message : String(error))}\n`)
+    backend.stop()
+    return 1
+  }
   const printer = new LinePrinter(out.write)
   const unfollow = await backend.client.follow(session, e => printer.event(e))
   const rl = createInterface({ input: out.input, terminal: false })

@@ -300,9 +300,13 @@ class AgentEngine:
             elif status is not inbox.State.CONTINUED:
                 raise ValueError("This scheduled run is read-only.")
             source = "desktop"
-        detached = source == "desktop" and not row.cwd
+        cwd = self.home.path if source == "desktop" and not row.cwd else None
+        # The launcher's --in/-w/--no-restore-cwd applies only to the conversation it named.
+        # A later /resume in the same terminal keeps that other conversation's own workspace.
+        if key == self.environ.get("HERMES_TUI_RESUME") and (pinned := self.environ.get("HERMES_TUI_RESUME_CWD")):
+            cwd = Path(pinned)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 cwd=self.home.path if detached else None, adopt=adopt,
+                                 cwd=cwd, adopt=adopt,
                                  options=SessionOptions(source=source, platform=self._platform(source)))
         if adopt is not None:
             choice = session.route.model, session.route.provider

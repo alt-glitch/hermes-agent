@@ -5,6 +5,7 @@ __all__ = [
     "completion",
     "consent",
     "conversation",
+    "directory",
     "display",
     "host",
     "launch",

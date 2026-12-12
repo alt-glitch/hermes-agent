@@ -22,6 +22,7 @@ def main(ctx: Context) -> int:
 
 def _chat(ctx: Context, stream: Stream | None = None) -> int:
     from hermes.cli.commands import tui
+    from hermes.cli.repl import directory
 
     if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
             and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
@@ -31,7 +32,7 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
     if tui.wanted(ctx):
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):
-        if not tui.enter(in_dir):
+        if not directory.enter(in_dir):
             if stream:
                 stream.error = f"Cannot enter --in directory: {in_dir}"
             return 1
@@ -53,9 +54,17 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
             stream.error = refusal
         sys.stderr.write(refusal + "\n")
         return 1
+    if launch.mode is Mode.REPL and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise NotBuilt("hermes (the chat REPL) without a terminal")
+    if getattr(ctx.args, "worktree", False) and not conversation.missing:
+        try:
+            conversation.environ = directory.isolate(ctx).environ
+        except (OSError, ValueError) as error:
+            if stream:
+                stream.error = str(error)
+            print(f"Failed to create the session worktree: {error}", file=sys.stderr)
+            return 1
     if launch.mode is Mode.REPL:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            raise NotBuilt("hermes (the chat REPL) without a terminal")
         from hermes.cli.repl import app
 
         return app.run(conversation, launch)
