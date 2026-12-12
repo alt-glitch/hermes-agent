@@ -119,14 +119,20 @@ class Identity:
             def install(document: dict[str, object]) -> None:
                 providers = as_object(document.get("providers"))
                 current = as_object(providers.get("nous")) if providers else None
-                if not current or not free_tier.is_guest(current) or current.get("anon_token") != source:
+                if (not current or not free_tier.is_guest(current) or current.get("anon_token") != source
+                        or _portal(current, self.environ) != portal):
                     raise Unavailable("The account changed during setup. Try connecting again.")
                 updated: dict[str, object] = dict(current)
                 free_tier.apply_exchange(updated, exchanged, self.environ, epoch_seconds(time.time()))
                 assert providers is not None
                 providers["nous"] = to_json(updated)
 
-            store.transact(install)
+            # An exchange refreshes a login. Keep borrowed claims in the
+            # lender's store, just as for the paid account refresh above.
+            with store.lock():
+                if store.read().borrows("nous") != snapshot.borrows("nous"):
+                    raise Unavailable("The account changed during setup. Try connecting again.")
+                store.holder("nous").transact(install)
             return Access(portal, Secret(str(exchanged["access_token"])))
         except (RefreshError, free_tier.Refused, OSError, ValueError) as exc:
             raise Unavailable("Could not refresh the Nous account. Check authentication and try again.") from exc

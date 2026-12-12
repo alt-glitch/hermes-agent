@@ -68,4 +68,6 @@ def access(store: AuthStore, selected: Credential, config: Mapping[str, object],
                 raise free_tier.Refused(free_tier.SERVER_ERROR)
             return Secret(bearer)
 
-        return store.transact(save)
+        # A cached bearer belongs beside the original claim. Installing the
+        # updated login locally would turn a loan into a copy of that claim.
+        return store.holder("nous").transact(save)

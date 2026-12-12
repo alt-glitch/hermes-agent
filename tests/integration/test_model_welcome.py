@@ -176,3 +176,59 @@ def test_moving_the_portal_does_not_send_a_borrowed_claim_to_another_account_ser
         caller.complete(CHAT)
     assert root.path.read_bytes() == before
     assert not store.path.exists()
+
+
+@pytest.mark.parametrize("service", ["inference", "connectors"])
+def test_a_refresh_of_a_borrowed_guest_does_not_make_it_the_borrowers_own(
+        tmp_path: Path, service: str) -> None:
+    from hermes.model.credentials.connectors import Identity
+
+    root = _store(tmp_path)
+    profile = tmp_path / "profiles/desk"
+    profile.mkdir(parents=True)
+    store = AuthStore.at(profile)
+    profile_data = b'{"version":1,"providers":{"other":{"api_key":"synthetic"}}}'
+    store.path.write_bytes(profile_data)
+    assert store.read().borrows("nous")
+    token = _token(4, f"{service}:invoke")
+    seen: list[str] = []
+
+    def post(request: TokenRequest) -> TokenReply:
+        body = json.loads(request.body)
+        assert request.url == PORTAL + "/api/anonymous/token" and body["token"] == "anon_scripted"
+        seen.append(body["purpose"])
+        return _reply(token)
+
+    def send(route: Route, *args: object, **kwargs: object) -> AssistantTurn:
+        assert route.api_key.reveal() == token
+        return AssistantTurn("ok", (), Finish.STOP)
+
+    for active in (store, root):
+        if service == "inference":
+            route = resolve(RouteRequest(), ENV, auth=active.read())
+            with closing(Caller(route, ENV, store=active, post=post, send=send)) as caller:
+                caller.complete(CHAT)
+        else:
+            assert Identity(active.path.parent, ENV, "cli").access(post=post).token.reveal() == token
+        assert store.path.read_bytes() == profile_data
+        assert store.read().borrows("nous")
+    assert seen == [service]
+    assert token in root.path.read_text()
+
+
+def test_connector_exchange_refuses_an_ownership_change(tmp_path: Path) -> None:
+    from hermes.model.credentials.connectors import Identity, Unavailable
+
+    root = _store(tmp_path)
+    before = root.path.read_bytes()
+    profile = tmp_path / "profiles/desk"
+    profile.mkdir(parents=True)
+
+    def post(request: TokenRequest) -> TokenReply:
+        # Another process gave the profile its own store while the exchange was in flight.
+        (profile / "auth.json").write_bytes(before)
+        return _reply(_token(5, "connectors:invoke"))
+
+    with pytest.raises(Unavailable, match="account changed"):
+        Identity(profile, ENV, "cli").access(post=post)
+    assert (profile / "auth.json").read_bytes() == before == root.path.read_bytes()
