@@ -19,10 +19,13 @@ from Home Assistant's recorder (probe the live schema, never trust a counter alo
 """
 
 import datetime
+import enum
 import os
 import shutil
 import sqlite3
+import tempfile
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,14 +64,18 @@ class Ledger:
         conn.execute(f"INSERT OR REPLACE INTO {self.table} (key, value) VALUES (?, ?)", (self.prefix + step, value))
 
 
+class NoBackup(enum.Enum):
+    NOT_REQUESTED = enum.auto()
+    NO_ROOM = enum.auto()
+
+
 @dataclass(frozen=True, slots=True)
 class UpgradeReport:
     path: Path
     applied: tuple[str, ...]         # step names, in the order they ran
-    backup: Path | None              # the copy taken before the first change
+    backup: Path | NoBackup
     from_version: int | None
     to_version: int | None
-    no_room: bool = False            # a copy was due but the disk had no room for it
 
     @property
     def changed(self) -> bool:
@@ -77,8 +84,8 @@ class UpgradeReport:
     def summary(self) -> str:
         """One line for the user."""
         versions = f"schema {self.from_version} -> {self.to_version}, " if self.from_version != self.to_version else ""
-        saved = f"; the file as it was is saved at {self.backup}" if self.backup else ""
-        if self.no_room:
+        saved = f"; the file as it was is saved at {self.backup}" if isinstance(self.backup, Path) else ""
+        if self.backup is NoBackup.NO_ROOM:
             saved = "; no copy was kept: the disk has no room for one"
         return f"Upgraded {self.path.name} ({versions}{len(self.applied)} steps){saved}"
 
@@ -121,14 +128,18 @@ def backup(path: Path, conn: sqlite3.Connection, backup_dir: Path, label: str) -
     if shutil.disk_usage(backup_dir).free < size + _BACKUP_HEADROOM:
         return None
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-    target = backup_dir / f"{path.name}.before-{label}.{stamp}"
-    partial = target.with_name(target.name + ".partial")
-    copy = sqlite3.connect(partial)
+    # A retry can arrive in the same second. Give each snapshot a private, unique
+    # file and publish it only after SQLite has closed it.
+    fd, name = tempfile.mkstemp(dir=backup_dir, prefix=f"{path.name}.before-{label}.{stamp}.", suffix=".partial")
+    os.close(fd)
+    partial = Path(name)
+    target = partial.with_suffix("")
     try:
-        conn.backup(copy)
+        with closing(sqlite3.connect(partial)) as copy:
+            conn.backup(copy)
+        partial.replace(target)
     finally:
-        copy.close()
-    os.replace(partial, target)
+        partial.unlink(missing_ok=True)
     return target
 
 
@@ -141,7 +152,7 @@ def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Co
     try:
         start = _check_version(path, conn, plan)
         if not due(conn, plan.steps):
-            return UpgradeReport(path, (), None, start, start)
+            return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
         with FileLock(f"{path}.upgrade.lock", timeout=None):
             return _upgrade_locked(path, conn, plan, backup_dir)
     finally:
@@ -152,7 +163,7 @@ def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Co
 def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir: Path | None) -> UpgradeReport:
     start = _check_version(path, conn, plan)  # again: another process may have upgraded while we waited
     if not due(conn, plan.steps):
-        return UpgradeReport(path, (), None, start, start)
+        return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
     label = "upgrade" if start is None else f"upgrade-from-{start}"
     copy = backup(path, conn, backup_dir, label) if backup_dir is not None else None
     applied: list[str] = []
@@ -169,8 +180,8 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
                     break
     finally:
         conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
-    no_room = backup_dir is not None and copy is None
-    return UpgradeReport(path, tuple(applied), copy, start, plan.version(conn), no_room)
+    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM
+    return UpgradeReport(path, tuple(applied), copy or skipped, start, plan.version(conn))
 
 
 def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:

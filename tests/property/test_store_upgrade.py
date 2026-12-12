@@ -23,8 +23,10 @@ import contextlib
 import hashlib
 import json
 import multiprocessing
+import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 from pathlib import Path
 
@@ -33,7 +35,7 @@ from hypothesis import strategies as st
 from tests.property.lineage_overlay import add_overlay, created_by_previous_build, main_schema
 
 from hermes.store import state_upgrade
-from hermes.store.migrate import Plan, Step, upgrade
+from hermes.store.migrate import Plan, Step, backup, upgrade
 from hermes.store.sessions import open_state, open_state_reader
 
 SETTINGS = settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -44,6 +46,27 @@ MARKERS = ["_branched_from", "_delegate_from", "_reset_from", "_chat_adopted"]
 # Which file: `main`'s own, one an overlay build created (stamped 35 or 36), one it upgraded.
 KINDS = ["main", "created-35", "created-36", "upgraded-35", "upgraded-36"]
 DEAD = ("lineage_root_id", "lineage_activity_at")  # the overlay's columns: kept, read by nobody
+
+
+def test_rapid_upgrade_retries_keep_each_private_snapshot(tmp_path: Path) -> None:
+    path, copies = tmp_path / "history.db", tmp_path / "backups"
+    snapshots = []
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=wal")
+        conn.execute("CREATE TABLE history(message TEXT)")
+        for text in ("first", "second", "third"):
+            conn.execute("INSERT INTO history VALUES (?)", (text,))
+            snapshot = backup(path, conn, copies, "upgrade")
+            assert snapshot is not None
+            snapshots.append(snapshot)
+
+    assert len(set(snapshots)) == len(snapshots)
+    assert set(copies.iterdir()) == set(snapshots)
+    for count, snapshot in enumerate(snapshots, 1):
+        if os.name == "posix":
+            assert stat.S_IMODE(snapshot.stat().st_mode) & 0o077 == 0
+        with contextlib.closing(sqlite3.connect(snapshot)) as reader:
+            assert reader.execute("SELECT COUNT(*) FROM history").fetchone() == (count,)
 
 
 def main_file(path: Path) -> None:
