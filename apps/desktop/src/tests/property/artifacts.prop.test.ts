@@ -486,3 +486,23 @@ test('Library inspects a dormant profile through the serving gateway and keeps i
   lost.abort()
   expect(available(output, monitored)).toBe(false)
 })
+
+test('a passive local preview checks the listed host again at the serving gateway', async () => {
+  const active = row('local', 'work')
+  const item = { ...active, reader: 'a' }
+  const calls: unknown[] = []
+  const backends = await connected((method, params) => {
+    calls.push({ method, params })
+    return { mime: 'text/plain', data: btoa('work') }
+  }, 'local')
+  expect(localPath(item)).toBeNull()
+  expect(localPath(active)).toBe(active.value)
+  expect(served(item)).toBe(true)
+  await readRemote(backends, item, true)
+  expect(calls).toEqual([
+    {
+      method: 'sessions.read_artifact',
+      params: { profile: 'work', session: 'chat', message, identity: '1', source: 'host', thumbnail: true },
+    },
+  ])
+})

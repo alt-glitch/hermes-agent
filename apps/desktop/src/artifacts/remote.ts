@@ -2,13 +2,11 @@
  * desktop sends a message reference back, never a local filesystem request. */
 import type { ArtifactFile } from '@hermes/wire'
 import type { Backends } from '../app/backends'
-import type { LibraryItem } from './library'
+import { localHost, type LibraryItem } from './library'
 
 type Delivery = Pick<LibraryItem, 'value' | 'chat' | 'identity' | 'message' | 'source' | 'reader'>
 
-export const served = (item: Delivery) =>
-  (item.source !== 'host' || item.chat.owner.connection !== 'local') &&
-  !/^(?:https?:|data:)/i.test(item.value)
+export const served = (item: Delivery) => !localHost(item) && !/^(?:https?:|data:)/i.test(item.value)
 
 export const readRemote = async (
   backends: Backends,

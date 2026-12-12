@@ -361,5 +361,13 @@ def test_passive_library_uses_the_named_history_and_never_inherits_the_serving_t
         assert after.keys() - before.keys() <= {peer / "state.db-shm", peer / "state.db-wal"}
         assert not after.get(peer / "state.db-wal")
         assert {path: after[path] for path in before} == before
+
+        (peer / "config.yaml").write_text("terminal:\n  backend: local\n")
+        rows = {row["label"]: row for row in client.ok("sessions.artifacts", query)["items"]}
+        local_preview = photo("private.md")
+        assert local_preview["source"] == "host"
+        assert base64.b64decode(client.ok(read, local_preview)["data"]) == b"host only"
+        (peer / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        assert client.fails(read, local_preview) == "conflict"
     finally:
         client.close()

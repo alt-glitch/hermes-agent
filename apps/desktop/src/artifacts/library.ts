@@ -235,14 +235,16 @@ export const createLibrary = (backends: Backends) => {
 
 export const isUpload = (item: Pick<LibraryItem, 'identity'>) => item.identity.startsWith('upload:')
 
+// A dormant profile has no live terminal here. Keep even a listed host
+// file behind the serving gateway's fresh source and path checks.
+export const localHost = (item: Pick<LibraryItem, 'reader' | 'chat' | 'source'>) =>
+  item.source === 'host' &&
+  item.chat.owner.connection === 'local' &&
+  (item.reader === undefined || item.reader === item.chat.owner.profile)
+
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
-  if (
-    item.source !== 'host' ||
-    item.chat.owner.connection !== 'local' ||
-    /^(?:https?:|data:|\\\\|\/\/)/i.test(value)
-  )
-    return null
+  if (!localHost(item) || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
   if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
   return value
 }
