@@ -5,7 +5,7 @@
  */
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -489,4 +489,54 @@ test('a skill credential reaches the profile without appearing on screen or in p
   expect(history).not.toContain(value)
   expect(shown).toContain('*'.repeat(value.length))
   expect(shown + after).not.toContain(value)
+}, 60000)
+
+test('an OpenTUI restart offers an unconfirmed input only to its own chat and waits for Alt+K', async () => {
+  const world = await makeWorld('term-recover', [{ text: 'First answer.' }, { text: 'Recovered text.' }], '')
+  worlds.push(world)
+  const active = join(world.root, 'active.json')
+  const launch = launchFor('new', world, [], [100, 30], { HERMES_TUI_ACTIVE_SESSION_FILE: active })
+  const initial = new Pty({ ...launch, argv: NEW })
+  ptys.push(initial)
+  await waitFor(initial, '● ')
+  await type(initial, 'store a chat\r')
+  await waitFor(initial, 'First answer.')
+  const { session_id: sid } = JSON.parse(readFileSync(active, 'utf8')) as { session_id: string }
+  await initial.stop()
+  ptys.pop()
+  const dir = join(world.home, 'tui-pending-inputs')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const record = (storedSid: string, words: string) => {
+    const submissionId = crypto.randomUUID()
+    const file = join(dir, submissionId + '.json')
+    writeFileSync(
+      file,
+      JSON.stringify({
+        submissionId,
+        destination: { sid: storedSid, storedSid, profileHome: world.home },
+        display: words,
+        text: words,
+        preparedText: words,
+        createdAt: Date.now(),
+        attempted: true,
+      }),
+      { mode: 0o600 },
+    )
+    return file
+  }
+  const mine = record(sid, 'waiting for review')
+  const other = record('other-session', 'another chat')
+  const resume = new Pty({ ...launch, argv: [...NEW, '--resume', sid] })
+  ptys.push(resume)
+  const screen = await waitFor(resume, '[unconfirmed · Alt+K retry] waiting for review')
+  expect(screen).not.toContain('another chat')
+  expect(screen).not.toContain('Recovered text.')
+  await type(resume, 'next draft')
+  resume.write('\x1bk')
+  const recovered = await waitFor(resume, 'Recovered text.')
+  expect(recovered.split('❯ waiting for review').length - 1).toBe(1)
+  expect(recovered).toContain('next draft')
+  expect(recovered).not.toContain('Alt+K')
+  expect(existsSync(mine)).toBe(false)
+  expect(existsSync(other)).toBe(true)
 }, 60000)

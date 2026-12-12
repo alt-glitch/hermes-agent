@@ -1,0 +1,282 @@
+/** Drive actual OpenTUI key handling through the wire while one reply is withheld. */
+import { afterEach, expect, test } from 'bun:test'
+import {
+  existsSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { field, lineTransport, newRequestId, parseJson, type Json } from '@hermes/wire'
+import { parseLaunch } from '../../src/launch'
+import { TerminalApp } from '../../src/run/app'
+import { NIGHT } from '../../src/views/palette'
+import { Backend } from '../../src/wire/backend'
+
+const homes: string[] = []
+afterEach(() => {
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
+})
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const attachment = { id: newRequestId(), name: 'diagram.png', mime: 'image/png', size: 51 }
+
+async function start(edit: (text: string) => Promise<string | null> = async () => null) {
+  const home = mkdtempSync(join(tmpdir(), 'hermes-test-input-'))
+  homes.push(home)
+  const dir = join(home, 'tui-pending-inputs')
+  const launch = parseLaunch({ HERMES_HOME: home }, [], '/work', '1')
+  const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
+  const calls: Json[] = []
+  const held: Array<(result: Json) => void> = []
+  let session: Json = null
+  let frame = ''
+  let seq = 0
+  const io = lineTransport(raw => {
+    const r = parseJson(raw)
+    const method = field(r, 'method')
+    const params = field(r, 'params')
+    const reply = (result: Json) =>
+      io.push(JSON.stringify({ jsonrpc: '2.0', id: field(r, 'id'), result }) + '\n')
+    if (method === 'hello')
+      return reply({ protocol: 1, home, profile: 'default', epoch: 'epoch', pid: 1, server_version: 'test' })
+    if (method === 'session.follow') {
+      session = field(params, 'session') ?? null
+      return reply({ epoch: 'epoch', head: 0 })
+    }
+    if (method === 'session.unfollow') return reply({ ok: true })
+    if (method === 'commands.list') return reply({ commands: [] })
+    if (['turn.send', 'turn.unqueue', 'attachments.add_path'].includes(String(method))) {
+      if (params === undefined) throw new Error('no params')
+      calls.push(params)
+      held.push(reply)
+      return
+    }
+    io.push(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: field(r, 'id'),
+        error: { code: -32601, message: 'unsupported', data: { kind: 'method_not_found' } },
+      }) + '\n',
+    )
+  })
+  const app = new TerminalApp(
+    launch,
+    backend,
+    { theme: NIGHT, density: 'compact', toolLines: 3, status: 'line' },
+    () => ({ cols: 100, rows: 30 }),
+    s => {
+      frame = s.rows.map(row => row.map(p => p.text).join('')).join('\n')
+    },
+    () => {},
+    { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
+  )
+  const emit = (event: Json) =>
+    io.push(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'event',
+        params: { session, epoch: 'epoch', seq: ++seq, event },
+      }) + '\n',
+    )
+  const attach = async () => {
+    const hello = await backend.client.attach(io.transport)
+    app.connectionChanged({ s: 'ready', hello })
+    emit({ kind: 'reset', state: null })
+    await tick()
+  }
+  await attach()
+  const files = () => (existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith('.json')) : [])
+  const journal = () => files().map(n => parseJson(readFileSync(join(dir, n), 'utf8')))
+  const reply = async (result: Json) => {
+    const finish = held.shift()
+    if (!finish) throw new Error('No pending call')
+    finish(result)
+    await tick()
+  }
+  const key = (name: string, alt = false) =>
+    app.key({ name, alt, text: alt ? '' : name, ctrl: false, shift: false })
+  const send = (text: string) => {
+    app.paste(text)
+    key('return')
+  }
+  const reconnect = async () => {
+    io.end()
+    app.connectionChanged({ s: 'lost', code: 1 })
+    held.length = 0
+    await tick()
+    await attach()
+  }
+  return { home, app, session, emit, key, send, calls, dir, journal, reply, reconnect, frame: () => frame }
+}
+
+test('unwritable input journal leaves the OpenTUI draft editable without contacting the model', async () => {
+  const t = await start()
+  writeFileSync(t.dir, 'occupied')
+  t.send('preserve this draft')
+  await tick()
+  expect(t.calls).toHaveLength(0)
+  expect(t.frame()).toContain('preserve this draft')
+  expect(t.frame()).toContain('not saved')
+})
+
+test('a lost send receipt keeps text and file ids together and requires one deliberate retry', async () => {
+  const t = await start()
+  t.app.paste('/work/diagram.png')
+  await t.reply(attachment)
+  t.send('view attached')
+  const params = t.calls.at(-1)
+  if (params === undefined) throw new Error('Missing send')
+  const request = field(params, 'request')
+  expect(field(params, 'attachments')).toEqual([attachment.id])
+  expect(t.journal()).toHaveLength(1)
+  await t.reconnect()
+  expect(t.frame()).toContain('Alt+K')
+  t.app.paste('new draft')
+  t.key('k', true)
+  t.key('k', true)
+  await tick()
+  expect(t.calls).toEqual([{ path: '/work/diagram.png' }, params, params])
+  await t.reply({ request: request ?? null, status: 'done', turn: null, duplicate: true })
+  expect(t.journal()).toHaveLength(0)
+  expect(t.frame()).toContain('new draft')
+  expect(t.frame()).not.toContain('Alt+K')
+})
+
+test('an attachment reply cannot land in a newly opened chat', async () => {
+  const t = await start()
+  t.app.paste('/work/diagram.png')
+  t.send('/new')
+  await tick()
+  await t.reply(attachment)
+  expect(t.frame()).not.toContain('diagram.png')
+  t.send('without files')
+  expect(field(t.calls.at(-1), 'session')).not.toBe(t.session)
+  expect(field(t.calls.at(-1), 'attachments')).toBeUndefined()
+})
+
+test('an outstanding withdrawal cannot insert its text in a newly opened chat', async () => {
+  const t = await start()
+  const old = { request: newRequestId(), text: 'old words', mode: 'queue', attachments: [] }
+  t.emit({ kind: 'queue.changed', queue: [old] })
+  t.key('up')
+  t.send('/new')
+  await tick()
+  await t.reply({ removed: true })
+  expect(t.frame()).not.toContain('old words')
+  expect(t.journal().map(input => field(input, 'text'))).toEqual(['old words'])
+})
+
+test('a withdrawal restores attachment ownership along with text', async () => {
+  const t = await start()
+  const old = { request: newRequestId(), text: 'take this back', mode: 'queue', attachments: [attachment] }
+  t.emit({ kind: 'queue.changed', queue: [old] })
+  t.key('up')
+  await t.reply({ removed: true })
+  expect(t.frame()).toContain('take this back')
+  expect(t.frame()).toContain('diagram.png')
+  t.key('return')
+  expect(field(t.calls.at(-1), 'attachments')).toEqual([attachment.id])
+})
+
+test('a delayed editor result cannot overwrite another chat', async () => {
+  const edited = Promise.withResolvers<string>()
+  const t = await start(() => edited.promise)
+  t.app.key({ name: 'g', ctrl: true, alt: false, shift: false, text: '' })
+  t.send('/new')
+  t.app.paste('other draft')
+  edited.resolve('saved text')
+  await tick()
+  expect(t.frame()).toContain('other draft')
+  expect(t.frame()).not.toContain('saved text')
+})
+
+test('a mismatched send receipt cannot remove pending text', async () => {
+  const t = await start()
+  t.send('mine')
+  await t.reply({ request: newRequestId(), status: 'done', turn: null, duplicate: true })
+  expect(t.journal().map(input => field(input, 'text'))).toEqual(['mine'])
+  expect(t.frame()).toContain('Alt+K')
+})
+
+test('a prompt waits for a pending image without sending a partial message', async () => {
+  const t = await start()
+  t.app.paste('/work/diagram.png')
+  t.send('with image')
+  expect(t.calls).toHaveLength(1)
+  expect(t.frame()).toContain('with image')
+  await t.reply(attachment)
+  expect(t.calls).toHaveLength(1)
+  t.key('return')
+  expect(field(t.calls.at(-1), 'attachments')).toEqual([attachment.id])
+})
+
+test('a misplaced or ambiguous record never becomes a fresh text retry', async () => {
+  const t = await start()
+  mkdirSync(t.dir)
+  const destination = { sid: t.session, profileHome: t.home }
+  for (const extra of [
+    { destination: { ...destination, profileHome: '/other' } },
+    { destination: { ...destination, profile: 'different' } },
+    { attachments: [{ path: '/work/legacy.png', mime: 'image/png' }] },
+    { legacyAttempted: true },
+    { controlMethod: 'turn.steer' },
+    { replaces: 12 },
+    { preparedText: { value: 'no' } },
+  ]) {
+    const submissionId = newRequestId()
+    writeFileSync(
+      join(t.dir, submissionId + '.json'),
+      JSON.stringify({
+        submissionId,
+        destination,
+        text: 'private draft',
+        display: 'private draft',
+        ...extra,
+      }),
+    )
+  }
+  await t.reconnect()
+  expect(t.frame()).toContain('Invalid pending input')
+  expect(t.frame()).not.toContain('private draft')
+  t.key('k', true)
+  await tick()
+  expect(t.calls).toEqual([])
+  expect(t.journal()).toHaveLength(7)
+})
+
+test('a linked journal cannot receive private drafts', async () => {
+  const t = await start()
+  const elsewhere = join(t.home, 'other')
+  mkdirSync(elsewhere)
+  symlinkSync(elsewhere, t.dir, 'junction')
+  t.send('private message')
+  await tick()
+  expect(t.calls).toEqual([])
+  expect(readdirSync(elsewhere)).toEqual([])
+  expect(t.frame()).toContain('private message')
+})
+
+test('a directory handoff cannot cause an earlier receipt to remove a new owner’s record', async () => {
+  const t = await start()
+  t.send('waiting')
+  const input = t.journal()[0]
+  const request = field(input, 'submissionId')
+  if (typeof request !== 'string') throw new Error('Missing request')
+  const old = t.home + '-before'
+  renameSync(t.home, old)
+  homes.push(old)
+  mkdirSync(t.dir, { recursive: true })
+  const record = join(t.dir, request + '.json')
+  writeFileSync(record, 'new owner')
+  await t.reply({ request, status: 'started', turn: null, duplicate: false })
+  expect(readFileSync(record, 'utf8')).toBe('new owner')
+  t.send('cannot deliver')
+  await tick()
+  expect(t.calls).toHaveLength(1)
+})

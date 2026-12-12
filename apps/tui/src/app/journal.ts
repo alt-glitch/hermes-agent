@@ -16,6 +16,8 @@ import { randomUUID } from 'node:crypto'
 import {
   closeSync,
   fsyncSync,
+  lstatSync,
+  statSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -24,8 +26,17 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
-import { field, isId, parseId, parseJson, type Json, type RequestId, type SessionId } from '@hermes/wire'
+import { join, resolve } from 'node:path'
+import {
+  field,
+  isId,
+  parseId,
+  parseJson,
+  type AttachmentId,
+  type Json,
+  type RequestId,
+  type SessionId,
+} from '@hermes/wire'
 import { errnoCode } from '../errors'
 
 export interface PendingInput {
@@ -39,6 +50,7 @@ export interface PendingInput {
   readonly createdAt: number
   /** A queued input edited in place: the request it replaces (see `app.ts` reload). */
   readonly replaces: RequestId | null
+  readonly attachments?: readonly AttachmentId[]
 }
 
 const NAME = /^[0-9a-f-]{36}\.json$/
@@ -46,12 +58,36 @@ const NAME = /^[0-9a-f-]{36}\.json$/
 export class Journal {
   readonly dir: string
   private lastCreated = 0
+  private owner: string | undefined
+  private directory: string | undefined
 
   constructor(
-    home: string,
+    readonly home: string,
     private readonly now: () => number = Date.now,
+    private readonly profile?: () => string | undefined,
   ) {
     this.dir = join(home, 'tui-pending-inputs')
+    try {
+      this.check()
+    } catch {
+      // An unavailable home still allows startup. Recheck before any operation.
+    }
+  }
+
+  /** A late reply must never remove another profile's pending request after a handoff. */
+  private check(create = false): void {
+    if (create && !this.owner) mkdirSync(this.home, { recursive: true, mode: 0o700 })
+    const root = statSync(this.home, { bigint: true })
+    const owner = root.dev + ':' + root.ino
+    if (!root.isDirectory() || (this.owner && this.owner !== owner))
+      throw new Error('Profile directory changed')
+    this.owner = owner
+    if (create && !this.directory) mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    const dir = lstatSync(this.dir, { bigint: true })
+    const directory = dir.dev + ':' + dir.ino
+    if (!dir.isDirectory() || (this.directory && this.directory !== directory))
+      throw new Error('Unsafe pending input directory')
+    this.directory = directory
   }
 
   /** A strictly increasing stamp: records load in the order they were made. */
@@ -62,18 +98,25 @@ export class Journal {
 
   /** Durable before it returns; throws when it could not be written (the caller keeps the draft). */
   save(input: PendingInput, home: string): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    if (home !== this.home) throw new Error('Wrong profile for pending input')
+    this.check(true)
     const path = join(this.dir, `${input.request}.json`)
     const temporary = `${path}.${randomUUID()}.tmp`
     const record = {
       submissionId: input.request,
-      destination: { sid: input.session, storedSid: input.session, profileHome: home },
+      destination: {
+        sid: input.session,
+        storedSid: input.session,
+        profileHome: home,
+        profile: this.profile?.(),
+      },
       display: input.display,
       text: input.text,
       preparedText: input.prepared ?? undefined,
       createdAt: input.createdAt,
       attempted: true,
       replaces: input.replaces,
+      attachments: input.attachments,
     }
     const fd = openSync(temporary, 'wx', 0o600)
     try {
@@ -83,9 +126,15 @@ export class Journal {
       } finally {
         closeSync(fd)
       }
+      this.check()
       renameSync(temporary, path)
     } catch (error) {
-      rmSync(temporary, { force: true })
+      try {
+        this.check()
+        rmSync(temporary, { force: true })
+      } catch {
+        // Leave cleanup to the original owner if the profile changed.
+      }
       throw error
     }
     this.sync()
@@ -93,6 +142,7 @@ export class Journal {
 
   remove(request: RequestId): void {
     try {
+      this.check()
       rmSync(join(this.dir, `${request}.json`), { force: true })
       this.sync()
     } catch {
@@ -104,6 +154,7 @@ export class Journal {
   load(session: SessionId): { inputs: PendingInput[]; invalid: string[] } {
     let names: string[]
     try {
+      this.check()
       names = readdirSync(this.dir)
     } catch {
       return { inputs: [], invalid: [] }
@@ -113,13 +164,19 @@ export class Journal {
     for (const name of names.filter(n => NAME.test(n))) {
       let text: string
       try {
-        text = readFileSync(join(this.dir, name), 'utf8')
+        const path = join(this.dir, name)
+        const info = lstatSync(path)
+        if (!info.isFile() || info.nlink !== 1) {
+          invalid.push(name)
+          continue
+        }
+        text = readFileSync(path, 'utf8')
       } catch (error) {
         // Gone meanwhile: another client confirmed it.
         if (errnoCode(error) !== 'ENOENT') invalid.push(name)
         continue
       }
-      const input = parseRecord(parseJson(text), name)
+      const input = parseRecord(parseJson(text), name, this.home, this.profile?.())
       if (input === null) invalid.push(name)
       else if (input.session === session) inputs.push(input)
     }
@@ -138,21 +195,50 @@ export class Journal {
 }
 
 /** A record as main or this client wrote it; null when it is not one. */
-export function parseRecord(raw: Json | undefined, name: string): PendingInput | null {
+export function parseRecord(
+  raw: Json | undefined,
+  name: string,
+  home: string,
+  profile?: string,
+): PendingInput | null {
   const request = field(raw, 'submissionId')
   const text = field(raw, 'text')
   const display = field(raw, 'display')
   const owner = field(raw, 'ownerDestination') ?? field(raw, 'destination')
   const session = field(owner, 'storedSid') ?? field(owner, 'sid')
+  const root = field(owner, 'profileHome')
+  if (typeof root !== 'string' || !root || resolve(root) !== resolve(home)) return null
+  const declared = field(owner, 'profile')
+  if (declared !== undefined && declared !== profile) return null
+  // An attempted legacy operation has no canonical delivery receipt. Never turn
+  // a control action or an ambiguous submission into a fresh user message.
+  if (field(raw, 'legacyAttempted') || field(raw, 'controlMethod')) return null
+  const ids = field(raw, 'attachments')
+  const attachments: AttachmentId[] = []
+  if (ids !== undefined) {
+    if (!Array.isArray(ids)) return null
+    for (const id of ids) {
+      if (typeof id !== 'string' || !isId('AttachmentId', id)) return null
+      attachments.push(id)
+    }
+  }
   const createdAt = field(raw, 'createdAt')
   const replaces = field(raw, 'replaces')
   const prepared = field(raw, 'preparedText')
+  if (
+    replaces !== undefined &&
+    replaces !== null &&
+    (typeof replaces !== 'string' || !isId('RequestId', replaces))
+  )
+    return null
+  if (prepared !== undefined && prepared !== null && typeof prepared !== 'string') return null
   if (typeof request !== 'string' || `${request}.json` !== name || !isId('RequestId', request)) return null
   if (typeof text !== 'string' || typeof display !== 'string' || typeof session !== 'string') return null
   if (!isId('SessionId', session)) return null
   return {
     request,
     session,
+    ...(attachments.length ? { attachments } : {}),
     text,
     display,
     prepared: typeof prepared === 'string' ? prepared : null,

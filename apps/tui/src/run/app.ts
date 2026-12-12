@@ -11,14 +11,13 @@ import {
   newRequestId,
   parseId,
   type Answer,
-  type Attachment,
   type Command,
   type Event,
-  type MessageId,
   type NewSession,
   type SessionId,
 } from '@hermes/wire'
-import { Draft } from '../model/composer'
+import { ChatInputs } from './inputs'
+import { Journal } from '../app/journal'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
@@ -51,7 +50,20 @@ export class TerminalApp {
 
   private session: SessionState
   private viewport: Viewport
-  private readonly draft = new Draft()
+  private readonly journal: Journal
+  private readonly drafts = new Map<SessionId, ChatInputs>()
+  private get inputs(): ChatInputs {
+    const id = this.session.id
+    const existing = this.drafts.get(id)
+    if (existing) return existing
+    const inputs = new ChatInputs(id, this.journal, this.backend.client)
+    this.drafts.set(id, inputs)
+    return inputs
+  }
+
+  private get draft() {
+    return this.inputs.draft
+  }
   private readonly secret = new SecretEntry()
   private readonly history: History
   private overlay: Overlay | null = null
@@ -70,11 +82,6 @@ export class TerminalApp {
   private everReady = false
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
-  /** `@path` completions for the token being typed: the token they answer, and the entries. */
-  private files: { readonly token: string; readonly items: readonly string[] } | null = null
-  /** Images attached to the next message (`attachments.add_path`), in the order added. */
-  private attached: Attachment[] = []
-
   constructor(
     private readonly launch: Launch,
     private readonly backend: Backend,
@@ -94,6 +101,7 @@ export class TerminalApp {
   ) {
     this.session = new SessionState(newLocalSessionId())
     this.viewport = this.makeViewport()
+    this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
 
@@ -162,6 +170,7 @@ export class TerminalApp {
     if (this.launch.resume !== null && !this.stored) await this.open(this.launch.resume)
     if (this.unfollow === null)
       this.unfollow = await client.follow(this.session.id, e => this.onEvent(e)).catch(() => null)
+    this.inputs.reload(this.session)
     const [commands, info] = await Promise.all([
       client.call('commands.list').catch(() => null),
       client.call('session.info', { session: this.session.id, create: this.create() }).catch(() => null),
@@ -191,12 +200,14 @@ export class TerminalApp {
     this.unfollow?.()
     this.unfollow = null
     this.secret.focus(null)
+    this.history.reset()
     this.session = new SessionState(id)
     this.session.info = info
     this.session.page(page.messages, page.more, false)
     this.viewport = this.makeViewport()
     this.stored = true
     this.unfollow = await client.follow(id, e => this.onEvent(e)).catch(() => null)
+    this.inputs.reload(this.session)
     void this.updateWork(this.session.work.reset(client))
     this.recordActive(id)
     this.render()
@@ -293,14 +304,7 @@ export class TerminalApp {
 
   /** An image file on this machine attached to the next message. */
   private async attach(path: string): Promise<void> {
-    const a = await this.backend.client.call('attachments.add_path', { path }).catch((error: unknown) => {
-      this.note(
-        'warning',
-        `could not attach ${path}: ${error instanceof Error ? error.message : String(error)}`,
-      )
-      return null
-    })
-    if (a !== null) this.attached = [...this.attached, a]
+    await this.inputs.attach(path)
     this.render()
   }
 
@@ -310,6 +314,10 @@ export class TerminalApp {
       return this.render()
     }
     if (this.overlay !== null) return this.overlayKey(k)
+    if (k.alt && k.name === 'k' && this.inputs.reminder) {
+      void this.inputs.send(this.create(), true).then(() => this.render())
+      return
+    }
     const prompt = this.session.prompts[0]
     if (prompt !== undefined && this.draft.empty && this.promptKey(prompt.id, k)) return
     const { rows } = this.size()
@@ -363,7 +371,7 @@ export class TerminalApp {
         case 'o':
           return this.cycleDetails()
         case 'g':
-          void this.editDraft()
+          void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
           return
         case 'y':
           this.draft.redo()
@@ -392,8 +400,8 @@ export class TerminalApp {
         this.draft.insert('\n')
         break
       case 'tab': {
-        const files = this.fileChoices()
-        const token = this.atToken()
+        const files = this.inputs.fileChoices()
+        const token = this.inputs.atToken()
         const pick = files[this.completion % Math.max(1, files.length)]
         if (pick !== undefined && token !== null) {
           const text = this.draft.text()
@@ -416,14 +424,15 @@ export class TerminalApp {
           this.history.add(this.draft.text())
           this.draft.clear()
         } else if (!busy && this.draft.empty && this.stored) {
-          if (twice) void this.editPrevious()
+          if (twice) void this.inputs.editPrevious(this.session).then(() => this.render())
           else this.note('info', 'esc again to edit your last message')
         }
         this.lastEsc = twice ? 0 : now
         break
       }
       case 'backspace':
-        if (this.draft.empty && this.attached.length > 0) this.attached = this.attached.slice(0, -1)
+        if (this.draft.empty && this.inputs.attached.length > 0)
+          this.inputs.attached = this.inputs.attached.slice(0, -1)
         else this.draft.backspace()
         void this.refreshFiles()
         break
@@ -439,8 +448,8 @@ export class TerminalApp {
         else this.draft.right()
         break
       case 'up':
-        if (this.fileChoices().length > 0) {
-          const n = this.fileChoices().length
+        if (this.inputs.fileChoices().length > 0) {
+          const n = this.inputs.fileChoices().length
           this.completion = (this.completion + n - 1) % n
         } else if (matches.length > 0)
           this.completion = (this.completion + matches.length - 1) % matches.length
@@ -449,7 +458,8 @@ export class TerminalApp {
         else this.draft.vertical(-1)
         break
       case 'down':
-        if (this.fileChoices().length > 0) this.completion = (this.completion + 1) % this.fileChoices().length
+        if (this.inputs.fileChoices().length > 0)
+          this.completion = (this.completion + 1) % this.inputs.fileChoices().length
         else if (matches.length > 0) this.completion = (this.completion + 1) % matches.length
         else if (this.draft.onLastLine()) this.recall(1)
         else this.draft.vertical(1)
@@ -491,67 +501,20 @@ export class TerminalApp {
     this.render()
   }
 
-  private async editDraft(): Promise<void> {
-    const text = await this.chrome.edit(this.draft.text())
-    if (text !== null) this.draft.set(text.replace(/\n+$/, ''))
-    else this.note('warning', 'the editor did not finish: set $VISUAL or $EDITOR')
-    this.render()
-  }
-
-  /** Esc Esc on an empty composer: the last message you sent, and everything after it, leaves the
-   * conversation and comes back into the composer to edit (`sessions.rewind`). */
-  private async editPrevious(): Promise<void> {
-    const store = this.session.store
-    let through: MessageId | undefined
-    for (let i = store.count - 1; i >= 0 && through === undefined; i--) {
-      const id = store.idAt(i)
-      if (id !== undefined && store.body(id)?.role === 'user') through = id
-    }
-    if (through === undefined) return
-    const r = await this.backend.client
-      .call('sessions.rewind', { session: this.session.id, through })
-      .catch(() => null)
-    if (r === null) this.note('warning', 'could not take the last message back')
-    else if (this.draft.empty) this.draft.set(r.text)
-    this.render()
-  }
-
-  /** The `@` token at the end of the draft (`@src/he`), or null. */
-  private atToken(): string | null {
-    const m = /(?:^|\s)(@[^\s]*)$/.exec(this.draft.text())
-    return m?.[1] ?? null
-  }
-
-  /** Ask the server for entries under the `@` token being typed (once per token). */
   private async refreshFiles(): Promise<void> {
-    const token = this.atToken()
-    if (token === null) {
-      this.files = null
-      return
+    const inputs = this.inputs
+    if ((await inputs.refreshFiles(this.launch.cwd)) && inputs === this.inputs) {
+      this.completion = 0
+      this.render()
     }
-    if (this.files?.token === token) return
-    const r = await this.backend.client
-      .call('files.complete', { prefix: token.slice(1), cwd: this.launch.cwd, limit: 8 })
-      .catch(() => null)
-    if (this.atToken() !== token) return
-    this.files = { token, items: r?.items ?? [] }
-    this.completion = 0
-    this.render()
-  }
-
-  private fileChoices(): readonly string[] {
-    const token = this.atToken()
-    return token !== null && this.files?.token === token ? this.files.items : []
   }
 
   /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
   private async unqueueLast(): Promise<void> {
     const last = this.session.queue.at(-1)
     if (last === undefined) return
-    const r = await this.backend.client
-      .call('turn.unqueue', { session: this.session.id, request: last.request })
-      .catch(() => null)
-    if (r?.removed === true && this.draft.empty) this.draft.set(last.text)
+    const current = this.session
+    await this.inputs.takeBack(last, () => current === this.session)
     this.render()
   }
 
@@ -601,32 +564,19 @@ export class TerminalApp {
   private async submit(): Promise<void> {
     const text = this.draft.text()
     if (text.trim() === '') return
-    this.draft.clear()
     this.noticesFrom = this.session.notices.length
     this.history.add(text)
     this.viewport.toBottom()
-    if (text.startsWith('/')) return this.command(text)
-    // a prompt that may answer a clarify question in words
+    if (text.startsWith('/')) {
+      this.draft.clear()
+      return this.command(text)
+    }
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
-    if (clarify !== undefined && clarify.kind === 'clarify' && clarify.questions[0] !== undefined)
+    if (clarify?.kind === 'clarify' && clarify.questions[0] !== undefined) {
+      this.draft.clear()
       return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
-    const sending = this.attached
-    this.attached = []
-    await this.backend.client
-      .call('turn.send', {
-        session: this.session.id,
-        request: newRequestId(),
-        text,
-        ...(sending.length > 0 ? { attachments: sending.map(a => a.id) } : {}),
-        mode: 'queue',
-        create: this.create(),
-      })
-      .catch((error: unknown) => {
-        this.session.notices = [
-          ...this.session.notices,
-          { level: 'error', text: error instanceof Error ? error.message : String(error) },
-        ]
-      })
+    }
+    await this.inputs.send(this.create())
     this.render()
   }
 
@@ -651,6 +601,7 @@ export class TerminalApp {
       case 'clear':
         this.unfollow?.()
         this.unfollow = null
+        this.history.reset()
         this.session = new SessionState(newLocalSessionId())
         this.viewport = this.makeViewport()
         this.stored = false
@@ -779,6 +730,7 @@ export class TerminalApp {
           : undefined
     const editor = o?.kind === 'work' ? o.panel.editor : undefined
     const draft = editor ?? this.draft
+    const { error, reminder } = this.inputs
     const s = screen({
       cols,
       rows,
@@ -794,8 +746,8 @@ export class TerminalApp {
       completions:
         editor || this.secret.active
           ? []
-          : this.fileChoices().length > 0
-            ? this.fileChoices().map(f => ({
+          : this.inputs.fileChoices().length > 0
+            ? this.inputs.fileChoices().map(f => ({
                 name: `@${f}`,
                 description: f.endsWith('/') ? 'directory' : '',
               }))
@@ -809,9 +761,11 @@ export class TerminalApp {
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: [
         ...this.session.notices.slice(this.noticesFrom).slice(-3),
+        ...(error ? [{ level: 'error' as const, text: error }] : []),
+        ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
         ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
       ],
-      attachments: this.attached.map(
+      attachments: this.inputs.attached.map(
         a =>
           `${a.name} · ${a.size >= 1024 * 1024 ? `${(a.size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(a.size / 1024)} KB`}`,
       ),

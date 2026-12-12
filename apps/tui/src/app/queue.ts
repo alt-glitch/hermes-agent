@@ -5,7 +5,14 @@
  * and delete, Alt+K retry, `/queue`, `/busy`, `!cmd` and `{!cmd}`.
  */
 
-import { newRequestId, type BusyMode, type QueuedInput, type RequestId, type SessionId } from '@hermes/wire'
+import {
+  newRequestId,
+  type AttachmentId,
+  type BusyMode,
+  type QueuedInput,
+  type RequestId,
+  type SessionId,
+} from '@hermes/wire'
 import { busy } from '../model/turn'
 import { editInPlace, InputQueue, Outbox, type QueuePort } from '../model/queue'
 import type { App } from './app'
@@ -39,7 +46,7 @@ export class Inputs {
   private sentQueued: QueuedInput[] = []
 
   constructor(private readonly app: App) {
-    this.journal = new Journal(app.launch.home)
+    this.journal = new Journal(app.launch.home, Date.now, () => app.backend.client.hello?.profile)
   }
 
   // ---- sending -----------------------------------------------------------------------------------
@@ -119,7 +126,7 @@ export class Inputs {
         app.render()
         await this.outbox.run(() => {
           if (hello !== app.backend.client.hello) throw new Error('Connection changed before submission')
-          return this.send(input.session, input.request, text, this.mode)
+          return this.send(input.session, input.request, text, this.mode, input.attachments)
         })
       },
       confirmed: () => {
@@ -162,15 +169,23 @@ export class Inputs {
     return prepared
   }
 
-  private async send(session: SessionId, request: RequestId, text: string, mode: BusyMode): Promise<void> {
+  private async send(
+    session: SessionId,
+    request: RequestId,
+    text: string,
+    mode: BusyMode,
+    attachments?: readonly AttachmentId[],
+  ): Promise<void> {
     const receipt = await this.app.backend.client.call('turn.send', {
       session,
       request,
       text,
       mode,
+      ...(attachments ? { attachments } : {}),
       create: this.app.create(),
     })
-    if (this.app.session !== session) return
+    if (receipt.request !== request) throw new Error('Receipt belongs to another submission')
+    if (this.app.session !== session || attachments?.length) return
     if (receipt.status === 'redirected') {
       this.app.transcript.redirected(request, receipt.turn)
       this.app.render()
@@ -215,6 +230,8 @@ export class Inputs {
     }
     try {
       if (this.pending.has(selected) && this.queue.unconfirmed.some(u => u.request === selected)) {
+        if (this.pending.get(selected)?.attachments?.length)
+          throw new Error('Cannot edit messages with attachments. Your draft is kept.')
         // Only retire the original after the new request has a durable record.
         const steps = this.steps(change, [], false)
         await deliver(this.journal, app.launch.home, change, {
