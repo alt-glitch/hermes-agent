@@ -20,7 +20,6 @@ allow = [
 # Modules whose strings name modules on purpose: the registry rows that a lazy seam above loads.
 allow = [
     "hermes.gateway.platforms",                      # PlatformSpec.factory, loaded by PlatformSpec.load
-    "hermes.cli.table.kanban",                      # CommandSpec.handler rows resolved by cli.entry._call
 ]
 
 [broad_except]
