@@ -45,6 +45,15 @@ export const NavigationSheet = ({ compact }: { readonly compact: boolean }) => {
         <Dialog.Content
           className="portal-navigation-sheet"
           aria-describedby={undefined}
+          onEscapeKeyDown={event => {
+            // Radix listens during capture. Let the inline field clear or cancel first.
+            if (
+              event.isComposing ||
+              (event.target instanceof HTMLInputElement &&
+                event.target.matches('.portal-chat-search input, .portal-project-rename'))
+            )
+              event.preventDefault()
+          }}
           onClick={event => {
             // Selecting the current chat (including an unsent draft) doesn't change the route.
             if (

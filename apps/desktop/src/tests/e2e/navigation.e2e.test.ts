@@ -117,3 +117,46 @@ test('portal: compact navigation preserves the agent, project, draft and docked 
     w.close()
   }
 }, 120_000)
+
+test('portal: narrow chat search handles Escape before dismissing navigation', async () => {
+  const w = await World.create([])
+  try {
+    const app = await w.launch()
+    await guard(w, app, 'narrow-chat-search', async () => {
+      const input = "document.querySelector('.portal-chat-search input')"
+      const key = { key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers: 10 }
+      await app.waitFor(`!!${composer}`, 'the composer')
+      for (const width of [768, 400]) {
+        await resize(app, width)
+        const toggle = width === 400 ? compact : "document.querySelector('[data-slot=portal-sidebar-toggle]')"
+        await app.waitFor(
+          `!!${toggle} && !document.querySelector('.portal-chats-panel')`,
+          'the resized navigation',
+        )
+        await app.eval(`${composer}.focus()`)
+        await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+        await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+        await app.waitFor(`!!${sheet} && document.activeElement === ${input}`, 'Ctrl+Shift+F focuses search')
+        await app.type('needle')
+        await app.waitFor(`${input}?.value === 'needle'`, 'a filter')
+        await app.press('Escape')
+        await app.waitFor(
+          `${input}?.value === '' && document.activeElement === ${input}`,
+          'Escape clears search',
+        )
+        await app.press('Escape')
+        await app.waitFor(
+          `!${input} && document.activeElement?.matches('[data-open-chat-search]')`,
+          'Escape returns to search toggle',
+        )
+        await app.press('Escape')
+        await app.waitFor(
+          `!${sheet} && document.activeElement === ${composer}`,
+          'Escape returns to the composer',
+        )
+      }
+    })
+  } finally {
+    w.close()
+  }
+}, 120_000)
