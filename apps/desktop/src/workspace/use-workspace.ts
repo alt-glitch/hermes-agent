@@ -33,8 +33,8 @@ export const useWorkspace = () => {
   const draft = chosen === undefined ? defaultDir : chosen
   const cwd = session === null ? draft : ((header ?? listed)?.cwd ?? live?.initialCwd ?? null)
 
-  const change = async (next?: ProjectFolder): Promise<void> => {
-    if (busy || (!local && (!remote || !next))) return
+  const change = async (next?: Pick<ProjectFolder, 'path'>): Promise<boolean> => {
+    if (busy || (!local && (!remote || !next))) return false
     try {
       const folder = next
         ? next.path
@@ -45,7 +45,8 @@ export const useWorkspace = () => {
               title: t.t('rightSidebar.changeCwdTitle'),
             })
           )[0]?.path
-      if (!folder || folder === cwd) return
+      if (!folder || workspace.tabs.active.get() !== tab) return false
+      if (folder === cwd) return true
       if (session === null) {
         workspace.tabs.chooseFolder(
           tab,
@@ -53,14 +54,17 @@ export const useWorkspace = () => {
         )
       } else {
         const client = await backends.client(profile)
+        if (workspace.tabs.active.get() !== tab) return false
         await client.call('sessions.update', { session, cwd: folder })
       }
+      return true
     } catch (reason) {
       toasts.show({
         kind: 'error',
         title: t.t('rightSidebar.changeCwdTitle'),
         message: reason instanceof Error ? reason.message : String(reason),
       })
+      return false
     }
   }
 

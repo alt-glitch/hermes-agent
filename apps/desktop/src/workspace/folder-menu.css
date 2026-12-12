@@ -13,3 +13,54 @@
   max-width: min(360px, 70vw);
   overscroll-behavior: contain;
 }
+
+.remote-picker {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.remote-picker header,
+.remote-picker-entries button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.remote-picker header > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+  text-align: start;
+}
+.remote-picker header button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+.remote-picker-entries {
+  min-height: 96px;
+  max-height: min(35vh, 320px);
+  padding: 4px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 6px;
+  overflow-y: auto;
+}
+.remote-picker-entries button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+  padding-inline: 8px;
+}
+.remote-picker-entries p {
+  padding: 12px;
+  font-size: 13px;
+  color: var(--ui-text-tertiary);
+}
+.remote-picker :is(header, .remote-picker-entries) button:enabled:hover {
+  background: var(--ui-control-active-background);
+  border-radius: 4px;
+}

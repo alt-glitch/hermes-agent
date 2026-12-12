@@ -1,5 +1,6 @@
 import { DropdownMenu } from 'radix-ui'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { RemoteFolderPicker } from './remote-picker'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -11,7 +12,14 @@ import '../menus/menu.css'
 import './folder-menu.css'
 
 export const FolderMenu = ({ className }: { readonly className: string }) => {
+  const { workspace } = useServices()
+  const tab = useStore(workspace.tabs.active)
+  return <FolderOptions className={className} key={tab.key} />
+}
+
+const FolderOptions = ({ className }: { readonly className: string }) => {
   const { workspace, t, bridge } = useServices()
+  const [picking, setPicking] = useState(false)
   const { profile, local, remote, busy, cwd, change, home, live } = useWorkspace()
   const connected = local || remote
   const list = workspace.projectsFor(profile)
@@ -146,6 +154,12 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
               {t.t('rightSidebar.changeCwdTitle')}
             </DropdownMenu.Item>
           )}
+          {remote && (
+            <DropdownMenu.Item className="menu-item" disabled={busy} onSelect={() => setPicking(true)}>
+              <Codicon className="menu-icon" name="folder-opened" />
+              {t.t('rightSidebar.remotePickerTitle')}
+            </DropdownMenu.Item>
+          )}
           {cwd && (
             <DropdownMenu.Item
               className="menu-item"
@@ -169,6 +183,15 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
+      {picking && remote && !busy && (
+        <RemoteFolderPicker
+          profile={profile}
+          session={live?.id ?? null}
+          cwd={cwd}
+          close={() => setPicking(false)}
+          choose={change}
+        />
+      )}
     </DropdownMenu.Root>
   )
 }

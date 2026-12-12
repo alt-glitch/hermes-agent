@@ -780,3 +780,68 @@ test('portal: choose projects on a remote gateway before first send and between 
     )
   })
 }, 120_000)
+
+test('portal: browse and create a working folder on the gateway without a local dialog', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const read = { tool_calls: [{ name: 'terminal', arguments: { command: 'cat marker.txt' } }] }
+  const remote = await World.create([read, { text: 'Gateway marker read.' }], { aux: 'Folder test' })
+  worlds.push(remote)
+  const root = join(remote.dir, 'Project files')
+  const created = join(root, 'New notes')
+  mkdirSync(root)
+  mkdirSync(join(root, 'Existing'))
+  mkdirSync(join(local.dir, 'Device only'))
+  symlinkSync(join(local.dir, 'Device only'), join(remote.dir, 'Private alias'))
+  useLab(local, launchGateway(remote))
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  const path = "document.querySelector('.remote-picker header > span')?.title"
+  const picker = '.remote-picker'
+  const entries = '.remote-picker-entries'
+  const input = picker + ' input'
+  await guard(local, app, 'gateway-folder-picker', async () => {
+    await app.waitFor(chip + "==='Home'", 'remote draft')
+    await chooseProject(app, 'Choose remote folder')
+    await app.waitFor(path + '===' + JSON.stringify(remote.dir), 'gateway home')
+    expect(await app.text(entries)).not.toContain('Device only')
+    expect(await app.text(entries)).not.toContain('Private alias')
+    await click(app, entries, 'Project files')
+    await app.waitFor(path + '===' + JSON.stringify(root), 'remote parent')
+    await click(app, picker, 'New folder')
+    await app.waitFor(`document.activeElement.matches('${input}')`, 'focus name')
+    await app.type('Existing')
+    await app.press('Enter')
+    await app.waitFor(
+      "document.querySelector('.remote-picker [role=alert]')?.innerText.includes('already taken')",
+      'duplicate refused',
+    )
+    expect(await app.eval(`document.querySelector('${input}').value`)).toBe('Existing')
+    await app.eval(`document.querySelector('${input}').select()`)
+    await app.type('New notes')
+    await app.press('Enter')
+    await app.waitFor(path + '===' + JSON.stringify(created), 'new remote directory')
+    expect(existsSync(created)).toBe(true)
+    expect(existsSync(join(local.dir, 'Project files', 'New notes'))).toBe(false)
+    await app.screenshot(join(local.dir, 'gateway-folder-picker.png'))
+    await click(app, picker, 'Select folder')
+    await app.waitFor(chip + '===' + JSON.stringify(created), 'draft folder selected')
+    writeFileSync(join(created, 'marker.txt'), 'gateway notes marker')
+    await sendPrompt(app, 'Read the working directory marker.')
+    await app.waitFor(
+      "document.body.innerText.includes('Gateway marker read.') && !document.querySelector('[aria-label=Stop]')",
+      'remote tool read',
+    )
+    expect(JSON.stringify(remote.requests())).toContain('gateway notes marker')
+    const route = await app.eval<string>('location.hash')
+    await chooseProject(app, 'Choose remote folder')
+    await app.waitFor(path + '===' + JSON.stringify(created), 'session working directory')
+    await app.click('.remote-picker button:has(.codicon-arrow-up)')
+    await app.waitFor(path + '===' + JSON.stringify(root), 'navigate up')
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('.remote-picker')", 'closed without selecting')
+    expect(await app.eval(chip)).toBe(created)
+    expect(await app.eval<string>('location.hash')).toBe(route)
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
