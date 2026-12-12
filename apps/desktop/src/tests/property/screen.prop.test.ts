@@ -221,3 +221,36 @@ test('a paste is ordered with keys, refused for observers, and cannot survive a 
     panel.close()
   }
 })
+
+test('a sidebar lookup neither dials idle profiles nor borrows a secure connection after a reconnect', async () => {
+  const secure = gateway('work', async () => frame('work'))
+  const plain = gateway('work', async () => frame('other'), false)
+  const dials: (string | null)[] = []
+  const backends = await createBackends(async name => {
+    dials.push(name)
+    return dials.length === 1 ? secure : plain
+  }, 'test')
+  expect(backends.screenAttachment('idle')).toBeUndefined()
+  expect(backends.attached('idle').get()).toBe(false)
+  expect(backends.screenAttachment('work')?.client).toBe(await backends.client('work'))
+  expect(dials).toEqual([null])
+  expect(secure.calls).toEqual(['hello'])
+  await backends.reconnect('work')
+  expect(backends.attached('work').get()).toBe(true)
+  expect(backends.screenAttachment('work')).toBeUndefined()
+  expect(plain.calls).toEqual(['hello'])
+  expect(dials).toEqual([null, 'work'])
+})
+
+test('a new secure handshake drops old sidebar authority even if the wire and server epoch are reused', async () => {
+  const first = gateway('work', async () => frame('work'))
+  const next = gateway('work', async () => frame('again'))
+  const backends = await createBackends(async profile => (profile ? next : first), 'test')
+  const previous = backends.screenAttachment('work')
+  expect(previous).toBeDefined()
+  await backends.reconnect('work')
+  const current = backends.screenAttachment('work')
+  expect(current?.client).toBe(previous?.client)
+  expect(current?.sequence).not.toBe(previous?.sequence)
+  expect(next.calls).toEqual(['hello'])
+})

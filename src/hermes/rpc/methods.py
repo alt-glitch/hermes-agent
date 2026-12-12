@@ -1142,6 +1142,8 @@ DISPLAY_STATUS = Method("display.status", Empty, dt.DisplayStatus, "Inspect the 
 DISPLAY_START = Method("display.start", Empty, dt.DisplayStatus, "Start a private display.", Lane.WRITE)
 DISPLAY_STOP = Method("display.stop", dt.DisplayChange, dt.DisplayStatus, "Stop this display.", Lane.WRITE)
 DISPLAY_FRAME = Method("display.frame", Empty, dt.DisplayFrame, "Observe this agent's Screen.")
+DISPLAY_THUMBNAIL = Method("display.thumbnail", dt.DisplayChange, dt.DisplayFrame,
+                           "Preview this generation while the agent controls it.")
 DISPLAY_DETACH = Method("display.detach", Empty, Ok, "Close the viewer and release control.", Lane.WRITE)
 DISPLAY_ACQUIRE = Method("display.lease.acquire", dt.DisplayChange, dt.DisplayStatus,
                          "Take control of this display.", Lane.WRITE)
@@ -2092,7 +2094,7 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
-    DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_DETACH,
+    DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
     GROUPS_RENAME, GROUPS_LOG,

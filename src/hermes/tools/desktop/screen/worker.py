@@ -121,9 +121,11 @@ def _run(display: str) -> None:
         line = sys.stdin.readline()
         if not line:
             break
-        if line == "frame\n":
+        if line in ("frame\n", "thumbnail\n"):
             # An explicit xdisplay disables Pillow's OS screenshot fallbacks.
             picture = ImageGrab.grab(xdisplay=display)
+            if line == "thumbnail\n":
+                picture.thumbnail((320, 240))
             buffer = io.BytesIO()
             picture.save(buffer, format="JPEG", quality=82)
             print(base64.b64encode(buffer.getvalue()).decode("ascii"), flush=True)

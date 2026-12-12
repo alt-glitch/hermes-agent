@@ -4121,6 +4121,8 @@ export interface Methods {
   "display.stop": { params: DisplayChange; result: DisplayStatus };
   /** Observe this agent's Screen. */
   "display.frame": { params: Empty; result: DisplayFrame };
+  /** Preview this generation while the agent controls it. */
+  "display.thumbnail": { params: DisplayChange; result: DisplayFrame };
   /** Close the viewer and release control. */
   "display.detach": { params: Empty; result: Ok };
   /** Take control of this display. */
@@ -4905,6 +4907,12 @@ export const METHODS: { readonly [M in MethodName]: { readonly params: TypeName;
   },
   "display.frame": {
     "params": "Empty",
+    "result": "DisplayFrame",
+    "lane": "read",
+    "emits": []
+  },
+  "display.thumbnail": {
+    "params": "DisplayChange",
     "result": "DisplayFrame",
     "lane": "read",
     "emits": []

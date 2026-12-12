@@ -433,3 +433,37 @@ except TclError:
     pass
 """
         subprocess.run([sys.executable, "-I", "-c", empty], env=env, check=True, timeout=5)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_thumbnail_cannot_acquire_a_lease_extend_idle_or_follow_a_handoff(tmp_path: Path) -> None:
+    from PIL import Image
+
+    with closing(assembly.start(Home.at(tmp_path))) as app:
+        viewer, sidebar = _desktop(app), _desktop(app)
+        stopped = DisplayChange(generation=display.status(viewer, Empty()).generation)
+        assert display.thumbnail(sidebar, stopped).jpeg is None
+        running = DisplayChange(generation=display.start(viewer, Empty()).generation)
+        private = app.services.screen
+        assert private and private.process
+        deadline = private._last
+        with pytest.raises(Fail, match="authenticated gateway"):
+            display.thumbnail(_desktop(app, local=False), running)
+        picture = display.thumbnail(sidebar, running)
+        assert picture.jpeg and picture.status.control == "agent"
+        with Image.open(io.BytesIO(base64.b64decode(picture.jpeg, validate=True))) as image:
+            assert image.width <= 320 and image.height <= 240 and image.format == "JPEG"
+        assert private._last == deadline
+        assert private.viewers == {viewer.connection}
+        with pytest.raises(Fail, match="Screen changed"):
+            display.acquire(sidebar, running)
+        lease = DisplayChange(generation=display.acquire(viewer, running).generation)
+        assert display.thumbnail(viewer, lease).jpeg is None
+        assert display.thumbnail(sidebar, running).jpeg is None
+        assert display.thumbnail(sidebar, lease).jpeg is None
+        resumed = DisplayChange(generation=display.release(viewer, lease).generation)
+        assert display.thumbnail(sidebar, running).jpeg is None
+        assert display.thumbnail(sidebar, resumed).jpeg
+        display.detach(viewer, Empty())
+        assert display.thumbnail(sidebar, resumed).jpeg is None
+        assert private.process is None

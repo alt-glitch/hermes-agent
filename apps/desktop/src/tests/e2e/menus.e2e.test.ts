@@ -844,8 +844,24 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
     expect(await window.eval(`!!${picture}`)).toBe(false)
     await window.click('.screen-panel .workspace-empty button')
     await window.waitFor(`${active} && ${has('Take over')}`, 'authenticated private frame')
+    const preview = '.portal-agent-screen [aria-haspopup=dialog]'
+    await window.waitFor(`!!document.querySelector('${preview}')`, 'a live Screen under the agent')
+    await window.eval(`document.querySelector('${preview}').focus()`)
+    expect(await window.eval("!!document.querySelector('.portal-screen-preview')")).toBe(false)
+    await window.press('Enter')
+    await window.waitFor(
+      "document.querySelector('.portal-screen-preview img')?.naturalWidth===320",
+      'private thumbnail on request',
+    )
+    await window.screenshot(join(w.dir, 'agent-screen-preview.png'))
+    await window.press('Escape')
+    await window.waitFor("!document.querySelector('.portal-screen-preview')", 'preview dismissed')
     await window.click('.screen-toolbar button:first-child')
     await window.waitFor(`${active} && ${has('Hand back')}`, 'took control')
+    await window.waitFor(
+      `!document.querySelector('${preview}') && document.querySelector('.portal-agent-screen')?.innerText.includes('You')`,
+      'private while held',
+    )
     await window.eval(`${picture}.focus()`)
     await window.press('Enter')
     await window.eval("window.hermes.send('clipboard.writeText',{text:'synthetic-screen-text'})")
@@ -868,6 +884,7 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
     await window.waitFor(`${active} && ${has('Take over')}`, 'handed back')
     await window.click('.screen-toolbar button:last-child')
     await window.waitFor(has('Screen is off'), 'screen stopped')
+    expect(await window.eval("!!document.querySelector('.portal-agent-screen')")).toBe(false)
     await window.click('.screen-panel .workspace-heading button:last-child')
     await window.waitFor("!document.querySelector('.screen-panel')", 'viewer closed')
     await openMenu(window, trigger, 'agent after closing screen')

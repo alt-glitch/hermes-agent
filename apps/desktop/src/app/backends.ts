@@ -19,6 +19,9 @@ export type Dial = (
   readonly terminal?: WindowTarget
 }>
 
+/** A reconnect can reuse a WireClient. Its old status and private preview must expire. */
+type ScreenAttachment = { readonly client: WireClient; readonly sequence: number }
+
 export interface Backends {
   readonly terminal?: WindowTarget
   readonly connection: string
@@ -29,6 +32,8 @@ export interface Backends {
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
   screenAllowed(client: WireClient): boolean
+  /** Inspect only a secure session already attached by this window. Never dial. */
+  screenAttachment(profile: string): ScreenAttachment | undefined
   reconnect(profile: string): Promise<void>
   restart(profile: string): Promise<void>
 }
@@ -53,7 +58,8 @@ export const createBackends = async (
   const first = await dial(null)
   const connection = first.connection ?? 'local'
   const connected = createStore(false)
-  const screenClients = new WeakSet<WireClient>()
+  const screenClients = new Map<string, ScreenAttachment>()
+  let sequence = 0
   const links = new Map([[first.profile, connected]])
   const attached = (profile: string) => {
     let link = links.get(profile)
@@ -67,19 +73,23 @@ export const createBackends = async (
   const open = async (profile: string | null) => {
     const online = profile === null ? connected : attached(profile)
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
+    const revoke = () => {
+      const key = profile ?? endpoint.profile
+      if (screenClients.get(key)?.client === client) screenClients.delete(key)
+    }
     let lost = false
     const accept = async (next: typeof first, expected: string) => {
       if ((next.connection ?? 'local') !== connection) {
         next.transport.close()
         throw new Error('The active gateway has changed.')
       }
-      screenClients.delete(client)
+      revoke()
       online.set(false)
       lost = false
       const hello = await client.attach(next.transport, expected)
       // A transport can disappear between the hello response and subscription recovery.
       if (lost) throw new Error('The gateway disconnected during startup.')
-      if (next.screenSecure) screenClients.add(client)
+      if (next.screenSecure) screenClients.set(hello.profile, { client, sequence: ++sequence })
       online.set(true)
       return hello
     }
@@ -100,7 +110,7 @@ export const createBackends = async (
       version,
       onDisconnect: () => {
         lost = true
-        screenClients.delete(client)
+        revoke()
         if (online.get() && pending === null) retry(500)
         online.set(false)
       },
@@ -146,7 +156,8 @@ export const createBackends = async (
     attached,
     home: () => home,
     client: async profile => (await server(profile)).client,
-    screenAllowed: client => screenClients.has(client),
+    screenAllowed: client => !!client.hello && screenClients.get(client.hello.profile)?.client === client,
+    screenAttachment: profile => screenClients.get(profile),
     reconnect: async profile => (await server(profile)).attach(false),
     restart: async profile => (await server(profile)).attach(true),
   }

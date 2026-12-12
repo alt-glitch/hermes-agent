@@ -26,6 +26,7 @@ import {
   showSection,
 } from '../../sessions/agent-list'
 import { AgentSections } from './agent-sections'
+import { AgentScreen } from './agent-screen'
 import { useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
@@ -364,6 +365,7 @@ const AgentGroup = ({
       </div>
       {(!searching || !empty || search.more) && (searching || !folded) && (
         <div className="portal-agent-chats">
+          {!searching && <AgentScreen profile={profile} />}
           {orderedProjects.map(({ project, members, projectOrder }) => (
             <ProjectRow
               key={project.id}

@@ -1,0 +1,43 @@
+.portal-agent-screen,
+.portal-agent-screen > button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.portal-agent-screen > button {
+  height: 36px;
+  border-radius: 6px;
+  gap: 8px;
+  padding-inline: 8px;
+  color: var(--portal-sidebar-chat-ink);
+}
+.portal-agent-screen > button:first-child {
+  flex: 1;
+}
+.portal-agent-screen > button:hover {
+  background: var(--portal-sidebar-action);
+}
+.portal-agent-screen > button > span,
+.portal-agent-screen small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-agent-screen small {
+  margin-inline-start: auto;
+  color: var(--portal-text-brand);
+}
+.portal-screen-preview {
+  z-index: 50;
+  padding: 6px;
+  border: 1px solid var(--portal-stroke-divider);
+  border-radius: var(--portal-sidebar-popover-radius);
+  background: var(--portal-surface-floating);
+  box-shadow: var(--portal-shadow-floating);
+}
+.portal-screen-preview img {
+  display: block;
+  max-width: min(320px, calc(100vw - 36px));
+  max-height: min(240px, calc(100vh - 36px));
+  border-radius: 6px;
+}

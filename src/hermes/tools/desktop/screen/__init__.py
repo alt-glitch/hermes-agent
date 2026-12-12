@@ -195,7 +195,8 @@ class Display:
     def send(self, command: str) -> str:
         if not self.process:
             raise DisplayError("Start Screen first.")
-        self._last = time.monotonic()
+        if command != "thumbnail":
+            self._last = time.monotonic()
         try:
             return self.process.send(command)
         except (OSError, DisplayError):

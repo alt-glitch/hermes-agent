@@ -22,6 +22,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.DISPLAY_STATUS)(status)
     handlers.add(m.DISPLAY_START)(start)
     handlers.add(m.DISPLAY_FRAME)(frame)
+    handlers.add(m.DISPLAY_THUMBNAIL)(thumbnail)
     handlers.add(m.DISPLAY_STOP)(stop)
     handlers.add(m.DISPLAY_ACQUIRE)(acquire)
     handlers.add(m.DISPLAY_RELEASE)(release)
@@ -87,6 +88,16 @@ def frame(call: Call[Services], params: m.Empty) -> dt.DisplayFrame:
             display.viewers.add(call.connection)
             if current.control != "other":
                 jpeg = display.send("frame")
+        return dt.DisplayFrame(status=current, jpeg=jpeg)
+
+
+def thumbnail(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayFrame:
+    """A sidebar preview never joins the viewers or shows a human-controlled display."""
+    with _access(call) as display:
+        current = _status(display, call.connection)
+        jpeg = None
+        if current.running and current.control == "agent" and current.generation == params.generation:
+            jpeg = display.send("thumbnail")
         return dt.DisplayFrame(status=current, jpeg=jpeg)
 
 
