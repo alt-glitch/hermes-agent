@@ -134,6 +134,7 @@ export const openSession = (
   id: SessionId,
   options: {
     readonly clock: () => number
+    readonly answered?: (turn: TurnId) => void
     readonly fresh?: boolean
     readonly cwd?: string | null
     readonly project?: string | null
@@ -183,6 +184,19 @@ export const openSession = (
       if (frame.event.kind === 'reset' && followed && known) void work.reset(client).catch(report)
       const before = store.get()
       store.update(t => receive(t, frame))
+      const event = frame.event
+      if (
+        followed &&
+        !closed &&
+        event.kind === 'turn.finished' &&
+        event.outcome === 'answered' &&
+        !event.error &&
+        before.turn?.id === event.turn &&
+        !before.ended.has(event.turn) &&
+        store.get().ended.has(event.turn)
+      ) {
+        options.answered?.(event.turn)
+      }
       // A reset or a stored row the stream named but did not carry: read what is missing.
       if (frame.event.kind === 'reset' || paging(store.get()).next?.before !== paging(before).next?.before)
         void refill().catch(() => undefined)

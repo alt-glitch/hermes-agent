@@ -5,6 +5,7 @@
  */
 
 import { IconBell } from '@tabler/icons-react'
+import { useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
@@ -12,7 +13,7 @@ import { Button, Card, Disclosure, Section } from '../blocks'
 import { Choice, Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
-import type { PageViewProps } from './views'
+import { playSound, soundId, sounds, SOUND_KEY } from '../../notify/sounds'
 
 import {
   ALERTS_KEY,
@@ -24,15 +25,6 @@ import {
   type Alerts,
   type Kind,
 } from '../../notify/preferences'
-
-const SOUND_KEY = 'hermes.desktop.completionSoundVariantId'
-
-/** Main's completion-sound presets, by its English names (not in the catalog). */
-const SOUNDS = [
-  ['two-note', 'Two-note comfort'],
-  ['soft-chime', 'Soft chime'],
-  ['bell', 'Bell'],
-] as const
 
 const useAlerts = (): [Alerts, (change: Alerts) => void] => {
   const { prefs, writePrefs, kv } = useServices()
@@ -48,11 +40,13 @@ const AlertRows = ({ kinds }: { readonly kinds: readonly Kind[] }) => {
   const enable = t.t('settings.notifications.enableAll')
   return (
     <>
-      <SettingRow
-        control={<Toggle checked={all} label={enable} onChange={on => set({ all: on })} />}
-        description={t.t('settings.notifications.enableAllDesc')}
-        label={enable}
-      />
+      {kinds === COMMON && (
+        <SettingRow
+          control={<Toggle checked={all} label={enable} onChange={on => set({ all: on })} />}
+          description={t.t('settings.notifications.enableAllDesc')}
+          label={enable}
+        />
+      )}
       {kinds.map(kind => {
         const label = t.t(`settings.notifications.kinds.${kind}.label`)
         return (
@@ -78,7 +72,9 @@ const AlertRows = ({ kinds }: { readonly kinds: readonly Kind[] }) => {
 const SoundRows = () => {
   const { t } = useServices()
   const [muted, setMuted] = usePrefFlag(MUTED_KEY, false)
-  const [sound, setSound] = usePrefText(SOUND_KEY, 'two-note')
+  const [raw, setSound] = usePrefText(SOUND_KEY, '1')
+  const sound = soundId(raw)
+  const title = t.t('features.settingsPages.notifications.completionSound')
   const mute = t.t('settings.notifications.muteSoundsTitle')
   return (
     <>
@@ -90,16 +86,14 @@ const SoundRows = () => {
       <SettingRow
         control={
           <>
-            <Choice
-              onChange={setSound}
-              options={SOUNDS.map(([value, label]) => ({ value, label }))}
-              value={sound}
-            />
-            <Button>{t.t('settings.notifications.completionSoundPreview')}</Button>
+            <Choice onChange={setSound} options={sounds} label={title} value={String(sound)} />
+            <Button disabled={sound === 0} onClick={() => void playSound(sound)}>
+              {t.t('settings.notifications.completionSoundPreview')}
+            </Button>
           </>
         }
         description={t.t('settings.notifications.completionSoundDesc')}
-        label={t.t('features.settingsPages.notifications.completionSound')}
+        label={title}
       />
     </>
   )
@@ -117,61 +111,63 @@ const PhonePresenceRow = () => {
   )
 }
 
-export const NotificationsPage = ({ shell, page }: PageViewProps) => {
-  const { t, bridge } = useServices()
-  if (shell === 'portal') {
-    const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
-    return (
-      <div className="s-stack">
-        <Section aside={saved} title={t.t('settings.subpages.notificationAlerts')}>
-          <Card>
-            <AlertRows kinds={COMMON} />
-          </Card>
-        </Section>
-        <Section title={t.t('settings.subpages.notificationSounds')}>
-          <Card>
-            <SoundRows />
-          </Card>
-          <Disclosure
-            count={MORE.length + 1}
-            description={t.t('features.settingsPages.notifications.advancedDesc')}
-            title={t.t('settings.sections.advanced')}
-          >
-            <AlertRows kinds={MORE} />
-            <PhonePresenceRow />
-          </Disclosure>
-        </Section>
-      </div>
-    )
-  }
-  if (page === 'sounds')
-    return (
-      <div className="sc-rows">
-        <SoundRows />
-      </div>
-    )
+const TestNotification = () => {
+  const { t, bridge, prefs } = useServices()
+  const [sent, setSent] = useState<boolean | null>(null)
   const test = () =>
     void bridge
       .invoke('notify.show', {
         id: `test-${Date.now()}`,
         title: t.t('settings.notifications.testTitle'),
         body: t.t('settings.notifications.testBody'),
+        silent: prefs.get()[MUTED_KEY] === 'true',
       })
-      .catch(() => undefined)
+      .then(setSent, () => setSent(false))
   return (
-    <div>
-      <p className="s-note s-lead">{t.t('settings.notifications.intro')}</p>
-      <div className="sc-rows" data-flush>
-        <AlertRows kinds={[...COMMON, ...MORE]} />
-        <PhonePresenceRow />
-      </div>
-      <div className="s-toolbar s-toolbar-start s-after-rows">
-        <button className="s-button" onClick={test} type="button">
-          <IconBell size={14} />
+    <SettingRow
+      label={t.t('settings.notifications.title')}
+      description={t.t('settings.notifications.focusedHint')}
+      status={
+        sent === null ? null : (
+          <span role="status">
+            {t.t(sent ? 'settings.notifications.testSent' : 'settings.notifications.testUnsupported')}
+          </span>
+        )
+      }
+      control={
+        <Button onClick={test}>
+          <IconBell aria-hidden size={14} />
           {t.t('settings.notifications.test')}
-        </button>
-      </div>
-      <p className="s-note">{t.t('settings.notifications.focusedHint')}</p>
+        </Button>
+      }
+    />
+  )
+}
+
+export const NotificationsPage = () => {
+  const { t } = useServices()
+  const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
+  return (
+    <div className="s-stack">
+      <Section aside={saved} title={t.t('settings.subpages.notificationAlerts')}>
+        <Card>
+          <AlertRows kinds={COMMON} />
+        </Card>
+      </Section>
+      <Section title={t.t('settings.subpages.notificationSounds')}>
+        <Card>
+          <SoundRows />
+        </Card>
+        <Disclosure
+          count={MORE.length + 2}
+          description={t.t('features.settingsPages.notifications.advancedDesc')}
+          title={t.t('settings.sections.advanced')}
+        >
+          <AlertRows kinds={MORE} />
+          <PhonePresenceRow />
+          <TestNotification />
+        </Disclosure>
+      </Section>
     </div>
   )
 }

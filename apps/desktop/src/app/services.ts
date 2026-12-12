@@ -23,6 +23,7 @@ import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-ki
 import { AUTO_SPEAK } from '../voice/options'
 import { createVoice, type Voice } from '../voice/conversation'
 import { createPlayback, type Playback } from '../voice/playback'
+import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
 import type { IncomingInstall } from './deep-links'
@@ -235,6 +236,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
 
   const conversations = createConversations(backends, {
     clock: deps.clock,
+    answered: turn => chime(completionSound(window.prefs.get()), turn),
     listChanged: profile => void sessions(profile).load(profile),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })

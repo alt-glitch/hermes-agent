@@ -32,6 +32,7 @@ export const createConversations = (
   backends: Backends,
   deps: {
     readonly clock: () => number
+    readonly answered: (turn: string) => void
     readonly listChanged: (profile: string) => void
     readonly turnStarted: (profile: string, cwd: string) => (() => void) | undefined
   },
@@ -77,7 +78,13 @@ export const createConversations = (
     const client = await backends.client(owner)
     const again = open.get(key)
     if (again !== undefined) return again
-    const live = openSession(client, session, { clock: deps.clock, fresh, cwd, project })
+    const live = openSession(client, session, {
+      clock: deps.clock,
+      fresh,
+      cwd,
+      project,
+      answered: deps.answered,
+    })
     open.set(key, live)
     let running: string | undefined
     let finish: (() => void) | undefined

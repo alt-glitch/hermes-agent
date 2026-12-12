@@ -345,7 +345,7 @@ const AddKey = ({
   )
 }
 
-const KeyList = ({ page }: Pick<PageViewProps, 'page'>) => {
+const KeyList = ({ page }: PageViewProps) => {
   const { t } = useServices()
   const [secrets, save, status] = useSecrets()
   if (status !== null) return status
