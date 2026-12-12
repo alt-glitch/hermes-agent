@@ -89,3 +89,75 @@ def test_context_edits_keep_legacy_model_and_provider_switch_clears_endpoint_ali
         assert not client.ok("config.get")["values"]["model"].get("context_length")
     finally:
         client.close()
+
+
+def test_fallbacks_keep_private_routes_through_reorder_and_refuse_stale_indexes(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("""fallback_providers:
+  - {provider: same, model: same, api_key: sample-first}
+  - {provider: same, model: same, api_key: sample-second, extra_headers: {Authorization: sample-header}}
+  - {provider: openai, model: same, base_url: http://127.0.0.1:9, key_env: SAMPLE_KEY, api_mode: chat_completions}
+  - legacy/string
+timezone: UTC
+""")
+    client = Client(tmp_path)
+    try:
+        view = client.ok("config.get")
+        assert "sample-" not in json.dumps(view)
+        assert "sample-" not in json.dumps(
+            client.ok("config.get", {"keys": ["fallback_providers.1.extra_headers.Authorization"]})
+        )
+        edit = {
+            "revision": view["revision"],
+            "entries": [
+                {"original": 1},
+                {"original": 0},
+                {"original": 2, "choice": {"provider": "openai", "model": "next"}},
+                {"original": 3},
+                {"choice": {"provider": "new", "model": "added"}},
+            ],
+        }
+        original = path.read_bytes()
+        for entries in [
+            [{"original": 1}, {"original": 1}],
+            [{"original": -1}],
+            [{"original": 4}],
+            [{}],
+            [{"original": 2, "choice": {"provider": "other", "model": " "}}],
+        ]:
+            assert client.fails("models.fallbacks", {**edit, "entries": entries}) == "invalid_params"
+            assert path.read_bytes() == original
+        reply = client.ok("models.fallbacks", edit)
+        assert reply["revision"] == client.ok("config.get")["revision"]
+        saved = ConfigStore(tmp_path).document().get(("fallback_providers",))
+        assert [saved[index]["api_key"] for index in (0, 1)] == ["sample-second", "sample-first"]
+        assert saved[0]["extra_headers"] == {"Authorization": "sample-header"}
+        assert saved[2] == {
+            "provider": "openai",
+            "model": "next",
+            "base_url": "http://127.0.0.1:9",
+            "key_env": "SAMPLE_KEY",
+            "api_mode": "chat_completions",
+        }
+        assert saved[3:] == ["legacy/string", {"provider": "new", "model": "added"}]
+        current = path.read_bytes()
+        assert client.fails("models.fallbacks", edit) == "conflict"
+        assert path.read_bytes() == current
+    finally:
+        client.close()
+
+    client = Client(tmp_path)
+    try:
+        change = {"provider": "other", "model": "different"}
+        client.ok(
+            "models.fallbacks",
+            {
+                "revision": reply["revision"],
+                "entries": [{"original": 0, "choice": change}, {"original": 2, "choice": change}],
+            },
+        )
+        stored = ConfigStore(tmp_path).document()
+        assert stored.get(("fallback_providers",)) == [change, change]
+        assert stored.get(("timezone",)) == "UTC"
+    finally:
+        client.close()

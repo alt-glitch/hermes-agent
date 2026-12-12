@@ -588,6 +588,29 @@ MODELS_PRESET = Method("models.preset", UpdatePreset, Ok, "Edit one named Mixtur
                       Lane.WRITE, (ev.ConfigChanged,))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FallbackEdit:
+    original: int | None = None
+    """Zero-based index in the stored list. Omit for a new fallback."""
+    choice: ModelChoice | None = None
+    """A complete replacement. Omit to move the original without editing it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateFallbacks:
+    revision: str
+    entries: tuple[FallbackEdit, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SavedConfig:
+    revision: str
+
+
+MODELS_FALLBACKS = Method("models.fallbacks", UpdateFallbacks, SavedConfig,
+                          "Edit or reorder the profile's fallback models.", Lane.WRITE, (ev.ConfigChanged,))
+
+
 # The profile's installed pet gallery.
 
 
@@ -1816,7 +1839,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
-    MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET,
+    MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,

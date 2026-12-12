@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
 # Leaf names that hold a credential wherever they appear, beyond what the schema declares.
+_HEADER_BLOCKS = frozenset({"headers", "default_headers", "extra_headers"})
 _SECRET_SUFFIXES = ("_key", "_token", "_secret", "password")
 
 
@@ -97,6 +98,10 @@ def environ(home: Home | None = None) -> dict[str, str]:
 def is_secret(path: tuple[str, ...]) -> bool:
     """The schema decides for the keys it knows; under user-named blocks (MCP server env, custom
     headers) a credential-shaped leaf name is treated as a secret too."""
+    # Header names are arbitrary, including provider-specific credential headers.
+    # A dotted-key lookup must redact these just like a whole-tree read.
+    if _HEADER_BLOCKS.intersection(path):
+        return True
     known = schema.field(path)
     if known is not None:
         return known.secret

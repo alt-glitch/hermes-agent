@@ -1,4 +1,4 @@
-"""Edits to named MoA presets preserve provider-specific fields without echoing private data."""
+"""Edits to fallback routes and named MoA presets preserve provider-specific fields without echoing private data."""
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MODELS_PRESET)(update)
+    handlers.add(m.MODELS_FALLBACKS)(fallbacks)
 
 
 def _slot(previous: object, slot: m.PresetSlot) -> dict[str, Any]:
@@ -82,3 +83,38 @@ def update(call: Call[Services], params: m.UpdatePreset) -> m.Ok:
     config_files.write(call.services.home, change, params.revision)
     config_files.changed(call.services, "moa")
     return m.Ok()
+
+
+def fallbacks(call: Call[Services], params: m.UpdateFallbacks) -> m.SavedConfig:
+    """Apply the user's two selections to the original, unredacted rows under the config lock."""
+    def change(doc: Document) -> None:
+        stored = doc.data.get("fallback_providers")
+        previous = stored if isinstance(stored, list) else [] if stored is None else [stored]
+        seen: set[int] = set()
+        rows: list[object] = []
+        for entry in params.entries:
+            index = entry.original
+            if index is not None:
+                if not 0 <= index < len(previous) or index in seen:
+                    raise Fail("invalid_params", "Each original fallback index must exist and appear only once.")
+                seen.add(index)
+            choice = entry.choice
+            if choice is None:
+                if index is None:
+                    raise Fail("invalid_params", "Choose a provider and a model for a new fallback.")
+                rows.append(previous[index])
+                continue
+            provider, model = choice.provider.strip(), choice.model.strip()
+            if not provider or not model:
+                raise Fail("invalid_params", "Choose both a provider and a model.")
+            old = previous[index] if index is not None else None
+            # The model may change on a pinned local gateway. Keep its private route
+            # in that case, but never transfer it to a different provider.
+            row = dict(old) if isinstance(old, Mapping) and old.get("provider") == provider else {}
+            row.update(provider=provider, model=model)
+            rows.append(row)
+        doc.set(("fallback_providers",), rows)
+
+    saved = config_files.write(call.services.home, change, params.revision)
+    config_files.changed(call.services, "fallback_providers")
+    return m.SavedConfig(revision=saved.revision)
