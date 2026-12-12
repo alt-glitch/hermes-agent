@@ -94,9 +94,12 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     `auth` the home's `auth.json` as read (pooled keys, logins). Raises `RouteError` before any request
     when the provider is unknown or underspecified."""
     table = table or catalog()
-    named = find_named(request.config, request.provider, frozenset(table.providers))
+    # A URL on the bare custom route is an explicit destination. A provider
+    # whose name happens to be "custom" must not redirect that request.
+    direct = request.provider.strip().lower() == "custom" and bool(request.base_url)
+    named = None if direct else find_named(request.config, request.provider, frozenset(table.providers))
     if named is not None:
-        request = _as_custom(request, named, environ, auth)
+        request, named = _as_custom(request, named, environ, auth)
     row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
@@ -142,7 +145,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
 
 
 def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str, str],
-               auth: AuthSnapshot | None) -> RouteRequest:
+               auth: AuthSnapshot | None) -> tuple[RouteRequest, NamedEndpoint | None]:
     """A named endpoint as the `custom` request it stands for. Its key, in `main`'s order: one given
     with the request, a row of the entry's own pool, its `api_key`, its `key_env` variable; an entry
     that declares a credential which resolves to nothing sends the keyless placeholder, never a key
@@ -166,8 +169,10 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
         own = {name.lower() for name, _ in headers}
         headers = tuple(h for h in named.headers if h[0].lower() not in own) + headers
     key = next((c.strip() for c in candidates if usable_secret(c)), "") or (NO_KEY if named.declares_key else "")
-    return dataclasses.replace(request, provider="custom", base_url=request.base_url or named.base_url, api_key=key,
-                               model=request.model or named.model, headers=headers)
+    routed = dataclasses.replace(request, provider="custom", base_url=request.base_url or named.base_url, api_key=key,
+                                 model=request.model or named.model, headers=headers)
+    # Extra request fields can contain credentials just like the endpoint's headers.
+    return routed, named if target.origin == origin else None
 
 
 def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,

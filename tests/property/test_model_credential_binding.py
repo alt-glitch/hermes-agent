@@ -73,3 +73,23 @@ def test_custom_endpoint_override_leaves_keys_and_headers_on_their_original_orig
     assert ("X-Lab-Key", "secret") in route(OWN + "/").headers
     assert route(OVERRIDE).api_key.reveal() == NO_KEY
     assert ("X-Lab-Key", "secret") not in route(OVERRIDE).headers
+
+
+def test_an_explicit_custom_url_keeps_its_credentials_and_body_separate_from_a_named_relay() -> None:
+    from hermes.model.routing import RouteRequest, resolve
+
+    entry = {"api": OWN, "api_key": "relay-token", "extra_headers": {"X-Relay": "relay-secret"},
+             "extra_body": {"relay": "relay-private"}}
+    config = {"providers": {"custom": entry}}
+    named = resolve(RouteRequest(provider="custom", model="x", config=config), {})
+    assert named.endpoint == Endpoint.parse(OWN)
+    assert named.api_key.reveal() == "relay-token"
+    assert ("X-Relay", "relay-secret") in named.headers and named.quirks.body["relay"] == "relay-private"
+    for provider in ("custom", "custom:custom"):
+        direct = resolve(RouteRequest(provider=provider, model="x", base_url=OVERRIDE, config=config,
+                                      api_key="direct-token", headers=(("X-Direct", "direct-secret"),)), {})
+        assert direct.endpoint == Endpoint.parse(OVERRIDE)
+        assert direct.api_key.reveal() == "direct-token"
+        assert ("X-Direct", "direct-secret") in direct.headers
+        assert ("X-Relay", "relay-secret") not in direct.headers
+        assert "relay" not in direct.quirks.body
