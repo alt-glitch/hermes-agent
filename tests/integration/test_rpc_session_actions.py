@@ -335,7 +335,9 @@ def test_branch_refuses_a_taken_name_and_never_inherits_a_schedule(tmp_path: Pat
     with closing(open_state(tmp_path)) as db:
         config, tools = db.read(lambda c: c.execute(
             "SELECT model_config,tool_names FROM sessions WHERE id = 'copy'").fetchone())
-        assert json.loads(config) == {"_branched_from": "scheduled"} and tools is None
+        boundary = db.read(lambda c: c.execute(
+            "SELECT MAX(id) FROM messages WHERE session_id = 'copy'").fetchone()[0])
+        assert json.loads(config) == {"_branched_from": "scheduled", "_fork_after_row_id": boundary} and tools is None
 
 
 def test_uploads_survive_a_fork_and_preflight_before_an_edit(tmp_path: Path) -> None:
@@ -448,3 +450,27 @@ def test_sidebar_reads_an_incomplete_project_store_without_migrating_it(tmp_path
         assert client.ok("projects.sessions", {**scope, "id": "p1"})["sessions"] == []
         assert path.read_bytes() == before
         assert not (peer / "state.db").exists()
+
+
+def test_branch_row_keeps_the_first_new_prompt_and_explicit_title_after_restart(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    fork = {"session": "alternative"}
+    with closing(Client(tmp_path)) as client:
+        child = client.ok("sessions.branch", {**TIP, "request": "fork", "new_session": fork["session"]})
+        assert child["first_branch_message"] is None and child["title_source"] == "derived"
+    with closing(open_state(tmp_path)) as db:
+        store = SessionStore(db)
+        store.append(fork["session"], MessageRecord("user", "Branch opening", 5))
+        store.append(fork["session"], MessageRecord("user", "Branch followup", 6))
+    with closing(Client(tmp_path)) as client:
+        row = client.ok("sessions.get", fork)
+        assert row["first_branch_message"] == "Branch opening"
+        assert row["title"] == child["title"] and row["preview"] == "start here"
+        client.ok("sessions.update", {**fork, "title": "Branch #4"})
+    with closing(Client(tmp_path)) as client:
+        rows = {r["id"]: r for r in client.ok("sessions.list")["sessions"]}
+        assert rows["alternative"]["title_source"] == "user"
+        assert rows["alternative"]["title"] == "Branch #4"
+        assert rows["alternative"]["first_branch_message"] == "Branch opening"
+        assert rows["original1"]["first_branch_message"] is None

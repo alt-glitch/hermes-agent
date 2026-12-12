@@ -107,6 +107,7 @@ class SessionRow:
     project: str | None = None
     branch_parent: str | None = None    # visible conversation the user forked
     reasoning: str | None = None
+    first_branch_message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +202,16 @@ def fts_query(text: str) -> str:
     return " ".join('"' + token.replace('"', '""') + '"' for token in text.split())
 
 
+_PREVIEW = f"""SELECT substr(ltrim({text_sql("m.content")}, char(32, 9, 10, 13)), 1, {PREVIEW_SOURCE_CHARS})
+    FROM messages m WHERE m.session_id = r.id AND m.role = 'user' AND m.content IS NOT NULL
+    AND {DISCOVERABLE_MESSAGE} AND m._compressed_summary = 0"""
+
+# Fork copies can have timestamps later than the first new prompt. Only older homes
+# without a copy boundary need to use the conversation start time as a fallback.
+_FORK_BOUNDARY = """CASE WHEN json_valid(r.model_config) THEN
+    CASE WHEN json_type(r.model_config, '$._fork_after_row_id') = 'integer'
+    THEN json_extract(r.model_config, '$._fork_after_row_id') END END"""
+
 # `{page}` yields (id, ord) of the roots to show; agg reads only those lineages.
 _ROWS_SQL = f"""
 WITH RECURSIVE page(id, ord) AS MATERIALIZED ({{page}}),
@@ -212,9 +223,7 @@ agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity)
     FROM lineage_members lm JOIN sessions m ON m.id = lm.id GROUP BY lm.root)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
        COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
-       (SELECT substr(ltrim({text_sql("m.content")}, char(32, 9, 10, 13)), 1, {PREVIEW_SOURCE_CHARS}) FROM messages m
-        WHERE m.session_id = r.id AND m.role = 'user' AND m.content IS NOT NULL AND {DISCOVERABLE_MESSAGE}
-          AND m._compressed_summary = 0 ORDER BY m.timestamp, m.id LIMIT 1),
+       ({_PREVIEW} ORDER BY m.timestamp, m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
        COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
@@ -222,7 +231,10 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
                 length(tip.system_prompt)),
        COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0),
        tip.project_id, {lineage.branch_parent("r")},
-       CASE WHEN instr(tip.model_config, '"_reasoning"') > 0 THEN tip.model_config END
+       CASE WHEN instr(tip.model_config, '"_reasoning"') > 0 THEN tip.model_config END,
+       CASE WHEN r.parent_session_id IS NOT NULL AND instr(r.model_config, '"_branched_from"') > 0 THEN
+            CASE WHEN {_FORK_BOUNDARY} >= 0 THEN ({_PREVIEW} AND m.id > {_FORK_BOUNDARY} ORDER BY m.id LIMIT 1)
+            ELSE ({_PREVIEW} AND m.timestamp >= r.started_at - 0.001 ORDER BY m.timestamp, m.id LIMIT 1) END END
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -245,11 +257,12 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars,
-     unread, project, branch_parent, config) = row
+     unread, project, branch_parent, config, branch_start) = row
     return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
                       cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project, branch_parent,
-                      pinned_effort(decode_metadata(config) or {}, model, provider) if config else None)
+                      pinned_effort(decode_metadata(config) or {}, model, provider) if config else None,
+                      (_preview(branch_start) or None) if branch_parent else None)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
@@ -544,7 +557,9 @@ class Catalog:
             conn.execute(
                 "UPDATE sessions SET message_count = ?, tool_call_count = (SELECT COALESCE(SUM(CASE WHEN"
                 " json_valid(tool_calls) THEN json_array_length(tool_calls) ELSE 0 END), 0) FROM messages"
-                " WHERE session_id = ?) WHERE id = ?", (copied, new_id, new_id))
+                " WHERE session_id = ?), model_config = json_set(model_config, '$._fork_after_row_id',"
+                " (SELECT COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?)) WHERE id = ?",
+                (copied, new_id, new_id, new_id))
             return _row(conn, new_id)
 
         return self.db.write(change)

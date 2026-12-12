@@ -48,6 +48,7 @@ def session_of(row: SessionRow) -> Session:
         unread=row.unread, project=row.project,
         parent=session_ref(row.branch_parent) if row.branch_parent else None, cwd=row.cwd, ended=row.ended,
         system_prompt_chars=row.system_prompt_chars, reasoning=level,
+        title_source=row.title_source, first_branch_message=row.first_branch_message,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
                     api_calls=row.api_calls, cost_usd=row.cost_usd))

@@ -102,6 +102,10 @@ class Session:
     """A manually assigned project id, empty for an explicit detach, null for automatic folder matching."""
     parent: SessionId | None = None
     """The session this one was branched from."""
+    title_source: str | None = None
+    """How the current title was assigned. An explicit user title takes precedence over a branch preview."""
+    first_branch_message: str | None = None
+    """Start of the first visible user prompt after the copied history, if this is a branch."""
     cwd: str | None = None
     usage: Usage = field(default_factory=Usage)
     ended: bool = False

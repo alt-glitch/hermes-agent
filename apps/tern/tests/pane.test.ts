@@ -133,6 +133,8 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
           cwd: home,
           ended: false,
           system_prompt_chars: null,
+          title_source: null,
+          first_branch_message: null,
           reasoning: field(params, 'reasoning') ?? null,
           usage: {
             input_tokens: 4,

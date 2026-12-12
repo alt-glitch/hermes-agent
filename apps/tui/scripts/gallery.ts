@@ -380,6 +380,8 @@ function row(
       archived: false,
       ended: false,
       system_prompt_chars: null,
+      title_source: null,
+      first_branch_message: null,
       reasoning: null,
       ...fields,
     },

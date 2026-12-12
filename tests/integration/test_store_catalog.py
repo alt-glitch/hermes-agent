@@ -260,7 +260,7 @@ def test_branch_copies_through_a_message_and_retries_to_the_same_branch(db: Data
                                                                   for m in source[:3]]
     assert not {m.uid for m in copied} & {m.uid for m in source}
     config = db.read(lambda conn: conn.execute("SELECT model_config FROM sessions WHERE id = 'b1'").fetchone()[0])
-    assert json.loads(config) == {"_branched_from": "c2"}
+    assert json.loads(config) == {"_branched_from": "c2", "_fork_after_row_id": copied[-1].rowid}
 
     assert catalog.branch("c2", new_id="b1", through=None, title=None, now=901.0) == branch
     assert len(catalog.messages("b1", before=None, limit=10)[0]) == 3
@@ -345,3 +345,58 @@ def test_branch_at_displayed_boundary_before_after_and_across_in_place_compactio
     with pytest.raises(KeyError):
         catalog.branch("src", new_id="bad", through="summary", title=None, now=8)
     assert catalog.get("bad") is None
+
+
+def test_branch_prompt_survives_restamped_history_compaction_and_restart(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    with closing(open_state(tmp_path)) as db:
+        _create(db, "base", 200, "inherited question")
+        catalog = Catalog(db)
+        child = catalog.branch("base", new_id="fork", through=None, title=None, now=100)
+        assert child.first_branch_message is None
+        store = SessionStore(db)
+        store.append("fork", MessageRecord("user", "private seed", 101))
+        _raw(db, "UPDATE messages SET display_kind = 'hidden' WHERE content = 'private seed'")
+        store.append("fork", MessageRecord("user", "summary", 102))
+        _raw(db, "UPDATE messages SET _compressed_summary = 1 WHERE content = 'summary'")
+        store.append("fork", MessageRecord("user", "first\n new prompt", 90))
+        _raw(db, "UPDATE messages SET active = 0, compacted = 1 WHERE timestamp = 90")
+        store.append("fork", MessageRecord("user", "later question", 55))
+        grandchild = catalog.branch("fork", new_id="again", through=None, title="Chosen", now=300)
+        assert grandchild.first_branch_message is None
+        store.append("again", MessageRecord("user", "different direction", 301))
+    with closing(open_state(tmp_path)) as db:
+        by_id = {row.id: row for row in _page(db, 10)[0]}
+        assert by_id["base"].first_branch_message is None
+        assert by_id["fork"].first_branch_message == "first new prompt"
+        assert by_id["again"].first_branch_message == "different direction"
+        assert (by_id["again"].title, by_id["again"].title_source) == ("Chosen", "user")
+        catalog = Catalog(db)
+        assert catalog.get("fork") == by_id["fork"]
+        _raw(db, "UPDATE messages SET compacted = 0 WHERE timestamp = 90")
+        updated = catalog.get("fork")
+        assert updated and updated.first_branch_message == "later question"
+
+
+def test_legacy_branch_prompt_uses_creation_time_when_no_boundary_was_stored(db: Database) -> None:
+    _create(db, "base", 1)
+    catalog = Catalog(db)
+    catalog.branch("base", new_id="legacy", through=None, title=None, now=10)
+    SessionStore(db).append("legacy", MessageRecord("user", "new question", 11))
+    for config in ('{"_branched_from":"base"}', '{"_branched_from":"base","_fork_after_row_id":false}'):
+        _raw(db, "UPDATE sessions SET model_config = ? WHERE id = 'legacy'", (config,))
+        row = catalog.get("legacy")
+        assert row and row.first_branch_message == "new question"
+
+
+def test_empty_branch_can_have_a_prompt_before_its_creation_time(db: Database) -> None:
+    _raw(db, "INSERT INTO sessions(id,source,started_at) VALUES('blank','desktop',1)")
+    catalog = Catalog(db)
+    fork = catalog.branch("blank", new_id="branch", through=None, title=None, now=10)
+    assert fork.first_branch_message is None and fork.message_count == 0
+    config = db.read(lambda conn: conn.execute("SELECT model_config FROM sessions WHERE id = 'branch'").fetchone()[0])
+    assert json.loads(config) == {"_branched_from": "blank", "_fork_after_row_id": 0}
+    SessionStore(db).append("branch", MessageRecord("user", "new history", 3))
+    row = catalog.get("branch")
+    assert row and row.first_branch_message == "new history"
