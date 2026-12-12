@@ -300,7 +300,7 @@ class Host:
                                       peers=self._peer, launch=launch, inherited=self.environ)
                 from hermes.gateway.process.maintenance import serve as serve_maintenance
 
-                running.start_task("maintenance", serve_maintenance(home, environ))
+                running.start_task("maintenance", serve_maintenance(running.runtime, environ))
                 from hermes.gateway.process.kanban import notify
 
                 owner = name == self.launch.profile.name
