@@ -14,7 +14,7 @@ import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch, type SearchRow } from '../../sessions/search'
-import { branchGroups, type BranchGroup } from '../../sessions/branches'
+import { branchGroups, branchLabel, collapsedBranches, type BranchGroup } from '../../sessions/branches'
 import { HiddenAgents } from './hidden-agents'
 import {
   agentKey,
@@ -94,7 +94,9 @@ const ChatRow = ({
   const context = useRowMenu()
   const announce = useContext(Announce)
   const stored = sessionTitle(session)
-  const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
+  const title =
+    branchLabel(session, parent) ??
+    (session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored))
   // HADESK-284 in main: the list announces a chat that starts waiting on the user, once.
   const previous = useRef(live.state)
   useEffect(() => {
@@ -197,10 +199,7 @@ const BranchRows = ({
   const selected = useStore(route, r =>
     r.kind === 'session' && (r.owner?.profile ?? backends.home()) === profile ? r.session : null,
   )
-  const visible =
-    expanded || searching || branches.findIndex(row => row.session.id === selected) >= 2
-      ? branches
-      : branches.slice(0, 2)
+  const visible = expanded || searching ? branches : collapsedBranches(branches, selected)
   const count = branches.length - visible.length
   return (
     <>

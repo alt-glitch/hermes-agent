@@ -1,11 +1,37 @@
 /** A sidebar page comes from one gateway and may mix profiles with identical ids. */
-import type { SessionId } from '@hermes/wire'
+import type { Session, SessionId } from '@hermes/wire'
 import type { ProfileSession } from './every-profile'
 
 export interface BranchGroup {
   readonly item: ProfileSession
   readonly branches: readonly ProfileSession[]
 }
+
+/** A fork initially shares its parent's preview. Its first separate question makes
+ * the row distinguishable, but a title chosen by the user always takes priority. */
+export const branchLabel = (session: Session, parent?: Session) => {
+  if (!session.parent) return null
+  const title = session.title?.trim()
+  if (title && session.title_source === 'user') return null
+  const preview = session.preview.trim()
+  const prompt =
+    session.first_branch_message?.trim() || (parent && preview !== parent.preview.trim() ? preview : null)
+  if (!prompt) return null
+  if (!title || session.title_source === 'derived') return prompt
+  // Older homes can carry generated titles without provenance.
+  const base = parent?.title?.trim().toLowerCase()
+  const name = title.toLowerCase()
+  if (base && (name === base || name === base + ' fork' || name.replace(/\s+#\d+$/, '') === base))
+    return prompt
+  return /^(?:branch(?:\s*#\d+)?$|(?:draft|entwurf|brouillon|borrador|черновик|下書き|草稿|مسودة)\s*[:：])/i.test(
+    title,
+  )
+    ? prompt
+    : null
+}
+
+export const collapsedBranches = (rows: readonly ProfileSession[], selected: SessionId | null) =>
+  rows.filter(({ session }, index) => index < 2 || session.id === selected)
 
 /** Key each group by its first hit so it takes that hit's place in date/ranking order. While
  * searching, a loaded parent can give context to the match without bringing in its siblings. */

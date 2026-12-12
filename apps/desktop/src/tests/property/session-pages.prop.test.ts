@@ -19,7 +19,7 @@ import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { figures } from '../../sessions/card'
 import { divisions } from '../../sessions/grouped'
-import { branchGroups } from '../../sessions/branches'
+import { branchGroups, branchLabel, collapsedBranches } from '../../sessions/branches'
 import { DEFAULT_VIEW, readView, showsState, viewSettings } from '../../sessions/view'
 import { holds } from './support/holds'
 import { sessionAt } from './support/server-model'
@@ -291,4 +291,37 @@ test('listing another agent’s current chats, archives and folders never dials 
     ['projects.list', 'scout'],
   ])
   for (const list of [current, archive, projects]) expect(list.state.get().status).toBe('ready')
+})
+
+test('only the selected overflow branch joins the two most recent branches', () => {
+  const branches = [2, 3, 4, 5, 6].map(id => fork(id, 1))
+  expect(collapsedBranches(branches, null)).toEqual(branches.slice(0, 2))
+  expect(collapsedBranches(branches, chat(3).id)).toEqual(branches.slice(0, 2))
+  expect(collapsedBranches(branches, chat(5).id)).toEqual([fork(2, 1), fork(3, 1), fork(5, 1)])
+})
+
+test('a saved question distinguishes a fork until a user or model supplies a distinct name', () => {
+  const parent = { ...chat(1), title: 'Plan', preview: 'Shared question' }
+  const branch = {
+    ...fork(2, 1).session,
+    title: 'Plan #2',
+    title_source: 'derived',
+    preview: parent.preview,
+    first_branch_message: 'Choose a different route',
+  }
+  expect(branchLabel(branch, parent)).toBe(branch.first_branch_message)
+  expect(branchLabel({ ...branch, title_source: 'user' }, parent)).toBeNull()
+  expect(branchLabel({ ...branch, title_source: 'llm', title: 'Alternative' }, parent)).toBeNull()
+  expect(branchLabel({ ...branch, title_source: null }, parent)).toBe(branch.first_branch_message)
+  expect(branchLabel({ ...branch, first_branch_message: null }, parent)).toBeNull()
+  const legacy = {
+    ...branch,
+    title: '草稿：1',
+    title_source: null,
+    first_branch_message: null,
+    preview: 'Explore',
+  }
+  expect(branchLabel(legacy, parent)).toBe('Explore')
+  expect(branchLabel(legacy)).toBeNull()
+  expect(branchLabel({ ...legacy, parent: null }, parent)).toBeNull()
 })

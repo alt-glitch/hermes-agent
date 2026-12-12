@@ -874,3 +874,42 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
     await window.waitFor(`${auto}?.ariaChecked==='true'`, 'saved auto-open')
   })
 }, 120_000)
+
+test('portal: the first prompt after a fork names its row until explicitly renamed', async () => {
+  // Leave the generated fork title intact. A distinct auxiliary model title would win.
+  const w = await World.create([{ text: 'Shared answer.' }, { text: 'Branch answer.' }], { aux: '' })
+  world = w
+  w.seed('Compare file formats')
+  const selected = "document.querySelector('.portal-chat-row[data-selected=true] .portal-chat-row-main')"
+  const first = await w.launch()
+  await guard(w, first, 'branch-name', async () => {
+    const trigger = "document.querySelector('.portal-chat-row-actions')"
+    await openMenu(first, trigger, 'the parent')
+    await pick(first, 'menuitem', 'Branch')
+    await first.waitFor(
+      "!!document.querySelector('[data-selected=true] .session-branch') && " + has('Shared answer.'),
+      'the inherited transcript',
+    )
+    await sendPrompt(first, 'Explore Parquet instead')
+    await first.waitFor(has('Branch answer.'), 'the new reply')
+    await first.waitFor(`${selected}?.innerText.trim()==='Explore Parquet instead'`, 'the first new prompt')
+    await first.screenshot(join(w.dir, 'branch-prompt.png'))
+    await openMenu(
+      first,
+      "document.querySelector('[data-selected=true] .portal-chat-row-actions')",
+      'the branch',
+    )
+    await pick(first, 'menuitem', 'Rename…')
+    await first.waitFor("document.activeElement?.classList.contains('app-dialog-input')", 'the name field')
+    await first.type('Branch #42')
+    await first.press('Enter')
+    await first.waitFor(`${selected}?.innerText.trim()==='Branch #42'`, 'the chosen title')
+  })
+  const second = await w.launch()
+  await guard(w, second, 'branch-after-restart', async () => {
+    await second.waitFor(
+      "document.querySelector('.session-branch + .portal-chat-row-main')?.innerText.trim()==='Branch #42'",
+      'the saved title on restart',
+    )
+  })
+}, 120_000)
