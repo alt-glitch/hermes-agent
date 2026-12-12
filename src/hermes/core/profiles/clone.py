@@ -15,6 +15,7 @@ handled by the caller's credential filter. Even a full clone does not stage unfi
 """
 
 import enum
+import ntpath
 import os
 import re
 import shutil
@@ -52,6 +53,18 @@ _UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
 _CORE_MEMORY = frozenset({"", "builtin", "built-in", "core", "default", "local", "none"})
 
 
+# A hand-edited memory.provider is a name, not authority to copy other home or application data.
+_RESERVED_MEMORY = frozenset(PROFILE_DIRS) | _CORE_MEMORY | _INSTALL | _HISTORY | {
+    "a2a_conversations", "attachments", "audio_cache", "cache", "channel_directory", "config", "desktop",
+    "discord_threads", "facts", "gateway_voice_mode", "google_chat_bot_id", "google_chat_thread_counts",
+    "import-sync", "installs", "kanban", "knowledge", "locks", "matrix_threads", "modal_snapshots",
+    "models_dev_cache", "package", "package-lock", "pastes", "pending", "pets", "platforms", "plugins",
+    "preferences", "profile", "profiles_run_elsewhere", "sandboxes", "scripts", "shell-hooks-allowlist",
+    "skill-bundles", "slack-manifest", "state", "tmp", "todo", "tools", "ui-preferences",
+    "vercel_sandbox_snapshots",
+}
+
+
 class CloneMode(enum.Enum):
     CLONE = "clone"  # the identity: config, keys, SOUL.md, skills, memories
     CLONE_ALL = "clone-all"  # the whole home but its history
@@ -65,7 +78,6 @@ class Refusal(enum.Enum):
     UNREADABLE_CONFIG = "a config.yaml this build cannot read"
     SOURCE_LOGINS = "logins and vaults of the source"  # CLONE_ALL
     PLUGIN_PATH = "unsafe plugins directory or installer lock"
-    MEMORY_PROVIDER = "a memory provider"  # CLONE
     COPIES_LOGINS = "copying logins"
     NEEDS_EFFECTS = "a config.yaml that needs more than a migration"  # CLONE
 
@@ -182,11 +194,6 @@ def _refusal(prepared: Prepared) -> Refusal | None:
         if request.copy_logins is None and any(os.path.lexists(source / held)
                                                for held in ("auth.json", ".anthropic_oauth.json")):
             return Refusal.SOURCE_LOGINS
-    else:
-        memory = prepared.config.get("memory")
-        provider = memory.get("provider") if isinstance(memory, dict) else None
-        if isinstance(provider, str) and provider.strip().lower() not in _CORE_MEMORY:
-            return Refusal.MEMORY_PROVIDER
     auth_home = source if (source / "auth.json").exists() else root
     shared = not request.isolated_auth and _same(auth_home, root)
     if not shared and (auth_home / "auth.json").is_file() and request.copy_logins is None:
@@ -208,6 +215,11 @@ def build(staging: Path, prepared: Prepared) -> bool:
             _copy_everything(source, staging, is_root=_same(source, request.launch.root))
         else:
             _copy_identity(source, staging, sync_imports=request.sync_imports)
+            provider = memory_provider(prepared.config)
+            if provider != memory_provider(_tree(staging / "config.yaml")):
+                raise CloneRefused(Refusal.SOURCE_CHANGED, source)
+            if provider:
+                _copy_memory(source, staging, provider)
     if not request.keep_channels:
         _write_if_changed(staging / ".env", channels.strip_env(_read(staging / ".env"), prepared.running))
         if whole:
@@ -274,6 +286,43 @@ def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
         shutil.copytree(plugins, staging / "plugins", symlinks=True, ignore=skip)
     for relative in ("memories/MEMORY.md", "memories/USER.md", *(("import-sync.json",) if sync_imports else ())):
         _copy_file(source, staging, relative)
+
+
+def memory_provider(config: Tree) -> str | None:
+    """The selected external provider owns <name>/ and <name>.json, never another home store."""
+    memory = config.get("memory")
+    provider = memory.get("provider") if isinstance(memory, dict) else None
+    name = provider.strip() if isinstance(provider, str) else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", name) or name.endswith(".") or ntpath.isreserved(name):
+        return None
+    key = name.casefold()
+    if (key in _RESERVED_MEMORY or private.reserved_memory_path(key)
+            or _GATEWAY_STORES.fullmatch(f"{key}.json")):
+        return None
+    return name
+
+
+def _copy_memory(source: Path, staging: Path, name: str) -> None:
+    """Copy only the active provider's own settings. Never execute a provider or follow a link."""
+    def copy(path: Path, target: Path, *, root: bool = False) -> None:
+        info = path.lstat()
+        if path.is_junction() or private.shared_login(path.name):
+            return
+        if stat.S_ISDIR(info.st_mode) and (not root or path.name == name):
+            target.mkdir(mode=0o700)
+            for item in path.iterdir():
+                copy(item, target / item.name)
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and (not root or path.name != name):
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(path, flags), "rb") as src:
+                if not os.path.samestat(info, os.fstat(src.fileno())):
+                    raise CloneRefused(Refusal.SOURCE_CHANGED, source)
+                with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+    for entry in (name, f"{name}.json"):
+        if os.path.lexists(source / entry):
+            copy(source / entry, staging / entry, root=True)
 
 
 def _copy_file(source: Path, staging: Path, relative: str) -> None:

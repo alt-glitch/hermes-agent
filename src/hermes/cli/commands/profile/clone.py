@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 _WORDS = {
     cloning.Refusal.UNREADABLE_CONFIG: "a config.yaml this build cannot read",
     cloning.Refusal.SOURCE_LOGINS: "logins and vaults of the source",
-    cloning.Refusal.MEMORY_PROVIDER: "a memory provider",
     cloning.Refusal.COPIES_LOGINS: "copying logins",
     cloning.Refusal.NEEDS_EFFECTS: "a config.yaml that needs more than a migration",
 }
@@ -101,6 +100,9 @@ def lines(ctx: Context, source: Source, path: Path) -> list[str]:
             plugins = []
         if plugins:
             out.append(f"Cloned installed plugins too: {', '.join(plugins)}.")
+        provider = cloning.memory_provider(source.prepared.config)
+        if provider and ((path / provider).is_dir() or (path / f"{provider}.json").is_file()):
+            out.append(f"Cloned memory provider config ({provider}) too.")
     if args.sync_imports:
         out.append(f"Import sources carried over — `hermes -p {raw} import-agent --sync` keeps pulling the same "
                    "Claude Code / Codex trees.")

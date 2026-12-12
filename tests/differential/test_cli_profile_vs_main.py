@@ -1282,6 +1282,18 @@ CLONE = {
         ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
                                                   ["profile", "create", "work", "--clone"]),
+    "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
+                                     ["profile", "create", "work", "--clone"]),
+
+    "--clone carries only the selected memory provider": (
+        home_where(home_with(root_config="memory:\n  provider: hindsight\n"),
+                   files("h", {"hindsight/config.json": '{"bank_id":"demo"}', "mem0.json": '{"inactive":true}'}),
+                   modes({"h/hindsight": 0o700, "h/hindsight/config.json": 0o644})),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone keeps an active flat memory config private": (
+        home_where(home_with(root_config="memory:\n  provider: honcho\n"),
+                   files("h", {"honcho.json": '{"account":"local"}', "mem0.json": '{"inactive":true}'})),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
     "--clone of plugins": (home_where(home_with(), files("h", {"plugins/p/plugin.yaml": "name: p\n"})),
                            ["profile", "create", "work", "--clone"]),
     "--clone-from carries plugin revision without pending installer directories": (
@@ -1404,8 +1416,6 @@ def test_profile_clone_all_of_logins_matches_original_except_for_private_mode(tm
 CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
     "--clone-all of a vault": (home_where(home_with(), files("h", {"vault/x": "v"})),
                                ["profile", "create", "work", "--clone-all"]),
-    "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
-                                     ["profile", "create", "work", "--clone"]),
 
 }
 

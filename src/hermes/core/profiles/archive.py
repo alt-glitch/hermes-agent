@@ -10,7 +10,6 @@ new profile through `ProfileStore.create`.
 import json
 import os
 import posixpath
-import re
 import shutil
 import stat
 import tarfile
@@ -46,30 +45,8 @@ _DEFAULT_ROOT_KEEP = frozenset({
 })
 _NPM_FILES = frozenset({"package.json", "package-lock.json"})  # left out of a default export at any depth
 _RUNTIME_ROOT = frozenset({"installs", "tools", "cache"})  # managed runtimes: per machine, never carried
-_OS_CREDENTIALS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud", ".envrc")
 # Dropped wherever they sit (a skill copied from a home carries its `.ssh`), matched on trailing parts.
-_ANYWHERE = tuple(tuple(store.split("/")) for store in ("auth.json", ".env", "bot-desktop", *_OS_CREDENTIALS))
-# A named profile's credential stores and recovery copies, relative to its home, matched case-folded
-# as the path or any ancestor of it.
-_PRIVATE = tuple(tuple(store.casefold().split("/")) for store in (
-    "auth.json", "auth/google_oauth.json", ".env", ".op.env", "npmrc", ".anthropic_oauth.json", "google_token.json",
-    "google_oauth_pending.json", "google_client_secret.json", "google_chat_user_tokens",
-    "google_chat_user_client_secret.json", "google_chat_user_oauth_pending.json", "google_chat_user_token.json",
-    "google_chat_user_oauth_pending", "slack_tokens.json", "honcho.json", "mem0.json", "webhook_subscriptions.json",
-    "teams_pipeline_store.json", "mcp-tokens", "vault", "pairing", "platforms/pairing", "whatsapp/session",
-    "platforms/whatsapp/session", "matrix/store", "platforms/matrix/store", "backend_migration", "browser-profile",
-    "browser_auth", "bot-desktop", "webapp", "browser-profiles", "browser_profiles", "feishu_comment_pairing.json",
-    "bws_cache.json", "bws_cache.enc.json", "op_cache.json", "photon-sidecar.json", "cache/bws_cache.json",
-    "cache/bws_cache.enc.json", "cache/op_cache.json", "runtime/photon-sidecar.json",
-    "workspace/meetings/node_token.json", "weixin/accounts", ".copilot_jwt.json", "proxy", "chrome-debug", "home",
-    "backups", "state-snapshots", "backend_migration.json", "gateway-connections.json",
-    "gateway-connection-tokens.json", *_OS_CREDENTIALS,
-))
-# Copies writers leave beside a store at the home's top. A hand-named `config.yaml.<note>` is the
-# user's and ships (scrubbed); only the writers' own backup names are left out.
-_STORE_COPY = re.compile(
-    r"auth\.json\..+|\.env\.bak.*|gateway-connections?(?:-tokens)?\.json\..+"
-    r"|config\.yaml\.(?:bak-\d{8}t\d{6}z(?:\.\d+)?|bak\.\d+|corrupt\..*|bak-pre-migrate-.*)")
+_ANYWHERE = tuple(tuple(store.split("/")) for store in ("auth.json", ".env", "bot-desktop", *private.OS_CREDENTIALS))
 _UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
 
 # Text files whose secret-shaped strings are masked in the staged copy; binaries are left alone.
@@ -176,19 +153,12 @@ def _credentials_anywhere(directory: str | os.PathLike[str], entries: list[str])
             if entry == store[-1] and where[len(where) + 1 - len(store):] == store[:-1]}
 
 
-def _is_private(parts: tuple[str, ...]) -> bool:
-    folded = tuple(part.casefold() for part in parts)
-    if len(folded) == 1 and _STORE_COPY.fullmatch(folded[0]):
-        return True
-    return any(folded[:len(store)] == store for store in _PRIVATE)
-
-
 def _named_skip(home: Path) -> Callable[[str, list[str]], set[str]]:
     def skip(directory: str | os.PathLike[str], entries: list[str]) -> set[str]:
         skipped = _uncopyable(directory, entries) | _credentials_anywhere(directory, entries)
         skipped.update(private.runtime(home, Path(directory), entries))
         where = Path(directory).relative_to(home).parts
-        skipped.update(entry for entry in entries if _is_private((*where, entry)))
+        skipped.update(entry for entry in entries if private.credential_store((*where, entry)))
         if Path(directory) == home:
             skipped.update(_RUNTIME_ROOT.intersection(entries))
         return skipped
