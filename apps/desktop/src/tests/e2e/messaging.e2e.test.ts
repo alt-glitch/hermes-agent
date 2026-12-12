@@ -1,4 +1,4 @@
-/** Manage a named profile from both Messaging routes. Only Loopback is ever enabled. */
+/** Manage a named profile from both Messaging routes. External services use test-owned loopback fixtures. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -127,3 +127,121 @@ for (const shell of ['classic', 'portal'] as const) {
     140_000,
   )
 }
+
+test('Telegram QR setup cancels, reviews owners and restarts the selected profile on the local test Bot API', async () => {
+  world = await World.create([])
+  const home = world.home
+  const token = '98765432:' + 'z'.repeat(34)
+  let invited = 0
+  let polled = 0
+  let connected = false
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request) {
+      const path = new URL(request.url).pathname
+      if (path === '/v1/telegram/pairings' && request.method === 'POST') {
+        invited++
+        return Response.json({
+          pairing_id: 'local-' + invited,
+          poll_token: 'private-poll',
+          expires_at: new Date(Date.now() + 120000).toISOString(),
+          deep_link: 'https://t.me/newbot/LocalFixture/quiet_bot',
+          suggested_username: 'quiet_bot',
+        })
+      }
+      if (
+        path === '/v1/telegram/pairings/local-2' &&
+        request.headers.get('authorization') === 'Bearer private-poll'
+      ) {
+        if (++polled === 1) return Response.json({ status: 'waiting' })
+        return Response.json({ status: 'ready', token, owner_user_id: 123, bot_username: 'quiet_bot' })
+      }
+      if (path === '/bot' + token + '/getMe') {
+        connected = true
+        return Response.json({ ok: true, result: { id: 98765432, username: 'quiet_bot', is_bot: true } })
+      }
+      if (path === '/bot' + token + '/getUpdates') {
+        await Bun.sleep(150)
+        return Response.json({ ok: true, result: [] })
+      }
+      return Response.json({ ok: true, result: true })
+    },
+  })
+  try {
+    const local = 'http://127.0.0.1:' + server.port
+    const env = {
+      HOME: world.dir,
+      USERPROFILE: world.dir,
+      TELEGRAM_ONBOARDING_URL: local,
+      TELEGRAM_BASE_URL: local,
+      TELEGRAM_PROXY: local,
+      NO_PROXY: '127.0.0.1,localhost',
+    }
+    expect(
+      spawnSync(HERMES, ['profile', 'create', 'work'], {
+        cwd: world.dir,
+        env: { ...process.env, ...env, HERMES_HOME: home },
+        timeout: 30000,
+      }).status,
+    ).toBe(0)
+    const profile = join(home, 'profiles', 'work')
+    const secrets = join(profile, '.env')
+    writeFileSync(join(profile, 'config.yaml'), 'telegram:\n  enabled: false\n  base_url: ' + local + '\n')
+    writeFileSync(
+      secrets,
+      'TELEGRAM_ONBOARDING_URL=' +
+        local +
+        '\nTELEGRAM_BASE_URL=' +
+        local +
+        '\nTELEGRAM_PROXY=' +
+        local +
+        '\n',
+    )
+    const app = await world.launch({ env })
+    await guard(world, app, 'telegram-qr', async () => {
+      await app.waitFor("!!document.querySelector('[data-composer-input]')", 'chat')
+      await app.eval("location.hash='#/connections?tab=messaging&agentProfile=work&platform=telegram'")
+      const box = '.msg-telegram'
+      await click(app, box, 'Create with QR')
+      await app.waitFor(
+        "document.querySelector('.msg-qr path')?.getAttribute('d').length>200",
+        'a rendered QR code',
+      )
+      await click(app, box, 'Cancel')
+      await click(app, box, 'Create with QR')
+      await app.waitFor("document.querySelector('.msg-telegram input')?.value==='123'", 'the detected owner')
+      expect(await app.text(box)).toContain('quiet_bot')
+      expect(await app.eval<string>("document.querySelector('.msg-telegram').outerHTML")).not.toContain(
+        'private-poll',
+      )
+      expect(readFileSync(secrets, 'utf8')).not.toContain(token)
+      await click(app, box, 'Add')
+      const second = '.msg-telegram input[aria-label$=" 2"]'
+      await type(app, second, 'invalid')
+      await click(app, box, 'Save and restart')
+      await app.waitFor(
+        "document.querySelector('.msg-telegram [role=alert]')?.innerText.includes('numeric')",
+        'invalid ID',
+      )
+      await type(app, second, '456')
+      await click(app, box, 'Save and restart')
+      await app.waitFor(
+        "document.querySelector('.msg-editor [role=switch]')?.ariaChecked==='true' && document.querySelector('.msg-telegram').innerText.includes('Create with QR') && !document.querySelector('.msg-editor .msg-notice')",
+        'selected gateway restarted',
+        75000,
+      )
+      expect(connected).toBe(true)
+      expect(invited).toBe(2)
+      expect(polled).toBe(2)
+      expect(readFileSync(secrets, 'utf8')).toContain(token)
+      expect(readFileSync(secrets, 'utf8')).toContain('123,456')
+      expect(readFileSync(join(home, '.env'), 'utf8')).not.toContain(token)
+      expect(await app.eval<string>("document.querySelector('.msg-editor').outerHTML")).not.toContain(token)
+    })
+  } finally {
+    world.close()
+    world = undefined
+    server.stop(true)
+  }
+}, 120000)

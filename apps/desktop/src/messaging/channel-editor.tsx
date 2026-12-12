@@ -6,6 +6,7 @@ import { Toggle } from '../settings/controls'
 import { Button } from '../ui/button'
 import { Access, Restart } from './access'
 import { changes, entries, fieldCopy, type Draft } from './channels'
+import { TelegramSetup } from './telegram-setup'
 import type { Channels } from './use-channels'
 
 interface FieldProps {
@@ -100,6 +101,7 @@ export const ChannelEditor = ({ channel, data }: EditorProps) => {
   const { t, toasts, bridge } = useServices()
   const [draft, setDraft] = useState<{ base: MessagingChannel; values: Draft } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pairing, setPairing] = useState(false)
   const [error, setError] = useState('')
   const [clear, setClear] = useState<{ field: ChannelField; revision: string } | null>(null)
   const base = draft?.base ?? channel
@@ -135,13 +137,21 @@ export const ChannelEditor = ({ channel, data }: EditorProps) => {
         <b>{t.t(row.enabled ? 'messaging.enabled' : 'messaging.disabled')}</b>
         <Toggle
           checked={row.enabled}
-          disabled={busy || !!edits.length || (!!row.blocked && !row.enabled)}
+          disabled={busy || pairing || !!edits.length || (!!row.blocked && !row.enabled)}
           label={t.t(row.enabled ? 'messaging.disableAria' : 'messaging.enableAria', { name: row.label })}
           onChange={enabled => void change({ enabled })}
         />
       </div>
       {(row.blocked || live?.detail) && <div role="alert">{row.blocked || live?.detail}</div>}
-      {row.restart_required && <Restart data={data} />}
+      {!pairing && row.restart_required && <Restart data={data} />}
+      {row.platform === 'telegram' && (
+        <TelegramSetup
+          data={data}
+          channel={row}
+          editing={setPairing}
+          blocked={busy || !!row.blocked || edits.length > 0}
+        />
+      )}
       {guide && (
         <div>
           <Button
@@ -160,7 +170,7 @@ export const ChannelEditor = ({ channel, data }: EditorProps) => {
         </div>
       )}
       <Access data={data} platform={row.platform} />
-      <fieldset className="msg-fields" disabled={busy}>
+      <fieldset className="msg-fields" disabled={busy || pairing}>
         {row.fields.map(field => (
           <Field
             key={field.name}
