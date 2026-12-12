@@ -291,10 +291,6 @@ function Stage-prerequisites {
 }
 
 function Stage-repository {
-    foreach ($name in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR') {
-        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
-    }
-    $env:GIT_CEILING_DIRECTORIES = [IO.Path]::GetDirectoryName($InstallDir)
     $gitDir = Join-Path $InstallDir '.git'
     if (([IO.Directory]::Exists($gitDir) -or [IO.File]::Exists($gitDir)) -and -not (Get-GitText rev-parse --verify -q HEAD)) {
         $aside = "$InstallDir.broken-$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))"
@@ -370,19 +366,24 @@ function Get-MoveReceipt {
     return $text
 }
 
+function New-ReceiptFile([string]$File, [string]$Value) {
+    $part = "$File.$([Guid]::NewGuid())"
+    $stream = [IO.File]::Open($part, [IO.FileMode]::CreateNew)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Value)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    return $part
+}
+
 function Save-MoveReceipt([string]$Before, [string]$OldBranch, [string]$After, [string]$NewBranch) {
     if (-not $Before -or -not $After) { Fail 'cannot identify the checkout move' }
     if ($Before -ceq $After -and $OldBranch -ceq $NewBranch) { return }
     $prior = Get-MoveReceipt
     $file = Join-Path $InstallDir '.hermes\install-rollback'
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
-    $part = "$file.$([Guid]::NewGuid())"
-    $stream = [IO.File]::Open($part, [IO.FileMode]::CreateNew)
-    try {
-        $bytes = [Text.Encoding]::UTF8.GetBytes("v2 $Before $OldBranch $After $NewBranch`n")
-        $stream.Write($bytes, 0, $bytes.Length)
-        $stream.Flush($true)
-    } finally { $stream.Dispose() }
+    $part = New-ReceiptFile $file "v2 $Before $OldBranch $After $NewBranch`n"
     if ((Get-MoveReceipt) -cne $prior) { Fail 'another installer changed the rollback file' }
     if ($prior) { [IO.File]::Replace($part, $file, $null) }
     else { [IO.File]::Move($part, $file) }
@@ -537,16 +538,22 @@ function Stage-gateway {
 }
 
 function Stage-complete {
-    $commitNow = Get-GitText rev-parse HEAD
+    $commitNow = Get-GitText rev-parse --verify HEAD
+    if (-not $commitNow) { Fail 'cannot identify the installed checkout' }
     $marker = Join-Path $InstallDir '.hermes-bootstrap-complete'
-    $current = if ([IO.File]::Exists($marker)) { [IO.File]::ReadAllText($marker) } else { '' }
-    # Read by Hermes-Setup and the desktop app; rewritten only when the install changed.
-    if ($commitNow -and -not ($current.Contains("`"pinnedCommit`": `"$commitNow`"") -and $current.Contains("`"pinnedBranch`": `"$Branch`""))) {
+    $item = Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        Fail "expected a regular file at $marker"
+    }
+    $current = if ($item) { [IO.File]::ReadAllText($marker) } else { '' }
+    $branchJson = ConvertTo-Json -InputObject $Branch -Compress
+    # Read by Hermes-Setup and the desktop app. Never remove the previous marker before publication.
+    if (-not ($current.Contains("`"pinnedCommit`": `"$commitNow`"") -and $current.Contains("`"pinnedBranch`": $branchJson"))) {
         $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-        $text = "{`n  `"schemaVersion`": 1,`n  `"pinnedCommit`": `"$commitNow`",`n  `"pinnedBranch`": `"$Branch`",`n  `"completedAt`": `"$stamp`"`n}`n"
-        [IO.File]::WriteAllText("$marker.tmp", $text)
-        if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
-        [IO.File]::Move("$marker.tmp", $marker)
+        $text = "{`n  `"schemaVersion`": 1,`n  `"pinnedCommit`": `"$commitNow`",`n  `"pinnedBranch`": $branchJson,`n  `"completedAt`": `"$stamp`"`n}`n"
+        $part = New-ReceiptFile $marker $text
+        if ($item) { [IO.File]::Replace($part, $marker, $null) }
+        else { [IO.File]::Move($part, $marker) }
     }
     if ($Channel) {
         & (Get-Hermes) update --set-channel $Channel | Out-Host
@@ -559,6 +566,15 @@ function Invoke-Stage([string]$Name) {
     $script:Reason = ''
     $skipped = $false
     $ok = $true
+    # A hook can invoke any one of these stages in isolation. Restore the
+    # caller's Git context after each invocation, including under irm | iex.
+    $context = @{}
+    foreach ($key in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+            'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES') {
+        $context[$key] = [Environment]::GetEnvironmentVariable($key)
+        Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+    }
+    $env:GIT_CEILING_DIRECTORIES = [IO.Path]::GetDirectoryName($InstallDir)
     try {
         if (-not $Titles.ContainsKey($Name)) { Fail "unknown stage: $Name" }
         $choice = $InstallGatewayService -or $NoGatewayService
@@ -572,6 +588,11 @@ function Invoke-Stage([string]$Name) {
         $ok = $false
         if (-not $script:Reason) { $script:Reason = "$($_.Exception.Message)" }
         Write-Host "$script:No $script:Reason"
+    } finally {
+        foreach ($key in $context.Keys) {
+            if ($null -eq $context[$key]) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($key, $context[$key]) }
+        }
     }
     if ($Json) {
         $frame = [ordered]@{ ok = $ok; stage = $Name; skipped = $skipped }

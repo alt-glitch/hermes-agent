@@ -64,9 +64,15 @@ exit $LASTEXITCODE
 def test_powershell_dependency_failure_preserves_later_commits(tmp_path: Path, interrupted: bool) -> None:
     source, checkout = tmp_path / "source", tmp_path / "checkout"
 
+    clean = dict(os.environ)
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
+                "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES"):
+        clean.pop(key, None)
+
     def git(repo: Path, *args: str) -> str:
-        return subprocess.run(["git.exe", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                              cwd=repo, capture_output=True, text=True, check=True, timeout=15).stdout.strip()
+        cmd = ["git.exe", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+        return subprocess.run(cmd, cwd=repo, env=clean, capture_output=True, text=True, check=True,
+                              timeout=15).stdout.strip()
 
     lock = source / "src/pm/lock.json"
     lock.parent.mkdir(parents=True)
@@ -78,9 +84,10 @@ def test_powershell_dependency_failure_preserves_later_commits(tmp_path: Path, i
     git(tmp_path, "clone", "-q", str(source), str(checkout))
     original = git(checkout, "rev-parse", "HEAD")
     git(source, "commit", "-qm", "update", "--allow-empty")
-    env = dict(os.environ, HERMES_HOME=str(tmp_path / "profile"), HERMES_INSTALL_DIR=str(checkout),
+    env = dict(clean, HERMES_HOME=str(tmp_path / "profile"), HERMES_INSTALL_DIR=str(checkout),
                HERMES_RUNTIME_DIR=str(tmp_path / "store"), HERMES_INSTALL_SYSTEM_PYTHON="0",
-               HERMES_REPO_URL=str(source), HERMES_INSTALL_CHANNEL="main")
+               HERMES_REPO_URL=str(source), HERMES_INSTALL_CHANNEL="",
+               GIT_DIR=str(source / ".git"), GIT_WORK_TREE=str(source))
     script = Path(__file__).resolve().parents[2] / "packaging/install.ps1"
 
     def stage(name: str) -> int:
@@ -92,6 +99,14 @@ def test_powershell_dependency_failure_preserves_later_commits(tmp_path: Path, i
     if interrupted:
         git(checkout, "commit", "-qm", "user work", "--allow-empty")
         original = git(checkout, "rev-parse", "HEAD")
+    expected = git(source, "rev-parse", "HEAD")
+    marker = checkout / ".hermes-bootstrap-complete"
+    neighbor = marker.with_suffix(".tmp")
+    neighbor.write_text("unfinished job")
+    assert stage("complete") == 0
+    assert json.loads(marker.read_bytes())["pinnedCommit"] == git(checkout, "rev-parse", "HEAD")
+    assert neighbor.read_text() == "unfinished job"
     assert stage("python-deps") == 1
+    assert git(source, "rev-parse", "HEAD") == expected
     assert git(checkout, "rev-parse", "HEAD") == original
     assert git(checkout, "branch", "--show-current") == "main"
