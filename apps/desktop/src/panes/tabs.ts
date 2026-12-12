@@ -107,6 +107,15 @@ export const createChatTabs = (
   )
   const closed: { tab: ChatTab; index: number; pane: number }[] = []
   const confirming = createStore<readonly ChatTab[]>([])
+  const reviewUnsaved = createStore(false)
+  const unsaved = createStore<
+    readonly {
+      id: string
+      profile: string
+      buffer: ComposerBuffer
+      shown: ReturnType<ComposerBuffer['state']['get']>
+    }[]
+  >([])
   const target = (profile: string, session: SessionId): SessionRoute => ({
     kind: 'session',
     session,
@@ -124,12 +133,18 @@ export const createChatTabs = (
       current.kind === 'session'
         ? refKey({ owner: who, sessionId: current.session })
         : 'fresh:' + ownerKey(who) + '/' + draft
+    const buffer = createBuffer(drafts, key)
+    buffer.unsaved.subscribe(() => {
+      const rest = unsaved.get().filter(item => item.buffer !== buffer)
+      if (buffer.unsaved.get()) rest.push({ id: key, profile, buffer, shown: buffer.state.get() })
+      unsaved.set(rest)
+    })
     return {
       key,
       draftId: draft,
       route: current,
       profile,
-      buffer: createBuffer(drafts, key),
+      buffer,
       reveal: createStore<MessageId | null>(null),
       folder: createStore<string | null | undefined>(folder),
       project,
@@ -244,7 +259,8 @@ export const createChatTabs = (
     const from = state.get().active
     const previous = from.selected
     // A sidebar click may replace a chat but must never discard an unsent fresh draft.
-    if (previous.route.kind === 'new-chat' && !blank(previous)) return append(from, tab)
+    if (previous.buffer.unsaved.get() || (previous.route.kind === 'new-chat' && !blank(previous)))
+      return append(from, tab)
     replace(from, {
       tabs: from.tabs.map(item => (item === previous ? tab : item)),
       selected: tab,
@@ -256,6 +272,7 @@ export const createChatTabs = (
     const { draft, files: attachments } = tab.buffer.state.get()
     return (
       tab.route.kind === 'new-chat' &&
+      !tab.buffer.unsaved.get() &&
       isEmptyDraft(draft) &&
       !attachments.length &&
       !tab.buffer.uploads.state.get().length &&
@@ -344,6 +361,10 @@ export const createChatTabs = (
     if (focused && route.get().kind === 'new-chat') front()
   }
   const close = (tabs: readonly ChatTab[] = [active.get()], confirmed = false) => {
+    if (tabs.some(tab => tab.buffer.unsaved.get())) {
+      reviewUnsaved.set(true)
+      return
+    }
     if (
       !confirmed &&
       tabs.some(tab => tab.route.kind === 'session' && running(tab.profile, tab.route.session))
@@ -501,6 +522,8 @@ export const createChatTabs = (
     files,
     panels,
     confirming,
+    reviewUnsaved,
+    unsaved,
     newChat,
     startIn,
     chooseFolder,

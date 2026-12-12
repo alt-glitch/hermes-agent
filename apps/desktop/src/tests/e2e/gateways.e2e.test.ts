@@ -18,6 +18,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
 import { alive, eventually, script } from '../../../tests/integration/fixtures/workspace'
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { unsavedChat, draftDecision } from './chat-tabs.e2e.test'
 import { dropFile, dragFile } from './flows.e2e.test'
 import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -1200,3 +1201,36 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
     expect(existsSync(join(local.home, 'profiles', 'work'))).toBe(false)
   })
 }, 120_000)
+
+test('portal: switching away from a remote gateway fences a draft that failed to save', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  useLab(local, launchGateway(remote))
+  const app = await local.launch()
+  await guard(local, app, 'remote-unsaved-exit', async () => {
+    await unsavedChat(app, 'Only for the old gateway')
+    await app.eval("void window.hermes.invoke('connections.select',{id:'local'})")
+    await app.waitFor(
+      "document.querySelector('.app-dialog')?.textContent.includes('Only for the old gateway') && !document.querySelector('[data-composer-input]')",
+      'only the previous draft review remains',
+      5000,
+    )
+    expect(await app.text('.app-dialog')).not.toContain('Keep editing')
+    await app.eval('window.storageFull=false')
+    await draftDecision(app, 'Save all')
+    await app.waitFor(
+      "document.querySelector('[data-composer-input]')?.innerText.trim()===''",
+      'the new gateway has no foreign draft',
+    )
+    expect(await app.eval("window.hermes.invoke('connections.list')")).toMatchObject({ active: 'local' })
+    await app.eval("void window.hermes.invoke('connections.select',{id:'lab'})")
+    await app.waitFor(
+      "document.querySelector('[data-composer-input]')?.innerText.trim()==='Only for the old gateway'",
+      'the saved draft returns on the original gateway',
+    )
+    expect(local.requests()).toHaveLength(0)
+    expect(remote.requests()).toHaveLength(0)
+  })
+})

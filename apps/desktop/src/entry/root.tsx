@@ -21,7 +21,7 @@ import { BootRoot } from '../boot/boot'
 import { runBoot } from '../boot/driver'
 import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
-import type { ReadStore } from '../core/store'
+import { createStore, type ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
 import { paintAppearance } from '../profiles/skins'
 import { applyPresentation } from '../settings/presentation'
@@ -61,13 +61,24 @@ const ProfileFont = () => {
 
 /** Hand the services down with the current translator, so a language or shell switch re-renders
  *  every view in place (nothing remounts, focus stays where it was). */
-const Provide = ({ services }: { readonly services: Services }) => {
+const Provide = ({
+  services,
+  switching,
+}: {
+  readonly services: Services
+  readonly switching: ReadStore<boolean>
+}) => {
+  const leaving = useStore(switching)
   const t = useStore(services.translator)
   return (
     <ServicesContext value={t === services.t ? services : { ...services, t }}>
-      <ProfileFont />
-      <App />
-      <FileExitGuard />
+      {!leaving && (
+        <>
+          <ProfileFont />
+          <App />
+        </>
+      )}
+      <FileExitGuard switching={switching} />
     </ServicesContext>
   )
 }
@@ -81,7 +92,11 @@ const WithIconShell = ({
   readonly children: ReactNode
 }) => <IconShell.Provider value={useStore(look, current => current.shell)}>{children}</IconShell.Provider>
 
-export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> => {
+export const mount = async (
+  element: HTMLElement,
+  deps: AppDeps,
+  switching: ReadStore<boolean> = createStore(false),
+): Promise<void> => {
   const basics = await createWindow(deps)
   const root = document.documentElement
   const paint = (): void => {
@@ -107,7 +122,7 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
     <StrictMode>
       <WithIconShell look={basics.look}>
         <BootRoot
-          app={services => <Provide services={services} />}
+          app={services => <Provide services={services} switching={switching} />}
           basics={basics}
           boot={boot}
           remote={back => <RemoteSetup bridge={basics.bridge} onBack={back} t={basics.t} />}

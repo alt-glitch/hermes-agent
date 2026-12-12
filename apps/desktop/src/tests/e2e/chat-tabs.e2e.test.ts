@@ -236,3 +236,63 @@ test('portal: search overflowing chat tabs, close a result and restore a draft',
     await app.waitFor(`${content}==='Last'`, 'reopened draft from the group')
   })
 }, 120_000)
+
+export const unsavedChat = async (app: AppWindow, text: string) => {
+  await app.waitFor(`!!document.querySelector('${box}')`, 'chat editor')
+  await app.eval(`(() => {
+    const set=Storage.prototype.setItem
+    window.storageFull=true
+    Storage.prototype.setItem=function(key,value) {
+      if (window.storageFull && key.startsWith('hermes.desktop.draft.v1:'))
+        throw new DOMException('Full', 'QuotaExceededError')
+      return set.call(this,key,value)
+    }
+    document.querySelector('${box}').focus()
+  })()`)
+  await app.type(text)
+  await app.waitFor("!!document.querySelector('.composer-unsaved')", 'unsaved chat alert')
+}
+
+export const draftDecision = async (app: AppWindow, label: string) => {
+  await app.eval(
+    `Array.from(document.querySelectorAll('.app-dialog button')).find(el=>el.textContent.trim()===${JSON.stringify(label)}).click()`,
+  )
+}
+
+test('portal: a tab, reload and quit all protect unsaved chat text', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'chat-unsaved-exit', async () => {
+    await unsavedChat(app, 'Words waiting to save')
+    const dialog = "document.querySelector('.app-dialog')"
+    const review = () =>
+      app.waitFor(dialog + "?.textContent.includes('Words waiting to save')", 'review unsaved prompt', 5000)
+    await chord(app, 'w')
+    await review()
+    await draftDecision(app, 'Keep editing')
+    await app.waitFor(`!${dialog} && ${content}==='Words waiting to save'`, 'kept unsaved text')
+    await app.eval('location.reload()')
+    await review()
+    await draftDecision(app, 'Save all')
+    await app.waitFor(`!!${dialog}?.querySelector('[role=alert]')`, 'save failed without closing')
+    await draftDecision(app, 'Keep editing')
+    await app.waitFor(`!${dialog}`, 'return to the draft')
+    await app.eval("window.hermes.send('app.quit')")
+    await review()
+    await app.eval('window.storageFull=false')
+    await draftDecision(app, 'Save all')
+    await app.waitFor(
+      `!${dialog} && !document.querySelector('.composer-unsaved') && ${content}==='Words waiting to save'`,
+      'the save succeeded',
+    )
+    await app.eval('window.storageFull=true')
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type(' plus more')
+    await chord(app, 'w')
+    await review()
+    await draftDecision(app, 'Discard changes')
+    await app.waitFor(`!${dialog} && ${content}==='Words waiting to save'`, 'discard only unsaved changes')
+    expect(w.requests()).toHaveLength(0)
+  })
+})

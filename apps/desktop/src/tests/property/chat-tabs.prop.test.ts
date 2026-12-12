@@ -622,3 +622,30 @@ test('a gateway draft accepts only a folder owned by the selected remote profile
   expect(tabs.active.get().folder.get()).toBe('/remote')
   expect(tabs.active.get().project).toBe('other-id')
 })
+
+test('failed chat saves retain the original tab and discard requires the reviewed version', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup({
+    ...kv,
+    set: (key, value) => {
+      if (key.startsWith('hermes.desktop.draft.v1:')) throw new Error('Full')
+      kv.set(key, value)
+    },
+  })
+  tabs.open(session(newSessionId()))
+  const tab = tabs.active.get()
+  tab.buffer.edit(text('initial'))
+  const earlier = tabs.unsaved.get()[0]
+  if (!earlier) throw new Error('Expected unsaved chat')
+  tabs.open(session(newSessionId()), undefined, true)
+  expect(tabs.state.get().active.tabs).toContain(tab)
+  tabs.close([tab])
+  expect(tabs.reviewUnsaved.get()).toBe(true)
+  expect(tabs.state.get().active.tabs).toContain(tab)
+  tab.buffer.edit(text('later'))
+  tab.buffer.discardUnsaved(earlier.shown)
+  expect(tab.buffer.state.get().draft).toEqual(text('later'))
+  tab.buffer.discardUnsaved(tab.buffer.state.get())
+  expect(tabs.unsaved.get()).toEqual([])
+  expect(tab.buffer.state.get().draft).toEqual(emptyDraft)
+})

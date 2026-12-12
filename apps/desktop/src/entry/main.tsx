@@ -3,6 +3,8 @@
 import { isProfileId } from '@hermes/desktop-ipc'
 import { dialWebSocket } from '@hermes/wire'
 
+import type { AppDeps } from '../app/services'
+import { createStore } from '../core/store'
 import { secureScreenSocket } from '../app/backends'
 import { BackendUnavailable } from '../boot/driver'
 import { browserKeyValue } from '../core/kv'
@@ -15,6 +17,7 @@ const root = document.getElementById('root')
 if (root !== null) {
   // Each renderer owns the clients, stream cursors and drafts for one gateway. On a real
   // switch reopen the window on that gateway's own tabs, never replay the previous hash.
+  const switching = createStore(false)
   let generation: number | null = null
   bridge.on('connections.changed', view => {
     if (generation !== null && view.generation !== generation) {
@@ -24,11 +27,12 @@ if (root !== null) {
         bridge.send('hud.close')
         return
       }
+      switching.set(true)
       window.history.replaceState(null, '', '#/')
       window.location.reload()
     }
   })
-  void mount(root, {
+  const deps: AppDeps = {
     bridge,
     kv: browserKeyValue(window.localStorage, window),
     location: hashLocation(window),
@@ -65,5 +69,6 @@ if (root !== null) {
         })
       }
     },
-  })
+  }
+  void mount(root, deps, switching)
 }
