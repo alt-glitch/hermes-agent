@@ -4,12 +4,12 @@ from collections.abc import Mapping
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
-from hermes.core.units import seconds
+from hermes.core.units import Seconds, seconds
 
 
 def ask(
     home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
-    max_tokens: int, timeout: int,
+    max_tokens: int, timeout: Seconds,
 ) -> str:
     from hermes.model import (
         AuthStore,

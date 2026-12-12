@@ -2,37 +2,47 @@
 
 import json
 from dataclasses import asdict
-from typing import Any
+from typing import TypedDict
 
+from hermes.core.ids import task_id
 from hermes.store.kanban import KanbanStore, Task, TaskRun, TaskStatus
 from hermes.store.kanban_writes import BoardWriter
 
-_SUMMARY = (
-    "id",
-    "title",
-    "assignee",
-    "status",
-    "priority",
-    "tenant",
-    "workspace_kind",
-    "workspace_path",
-    "project_id",
-    "created_by",
-    "created_at",
-    "started_at",
-    "completed_at",
-    "current_run_id",
-    "model_override",
-    "provider_override",
-)
+
+class Summary(TypedDict):
+    id: str
+    title: str
+    assignee: str | None
+    status: str
+    priority: int
+    tenant: str | None
+    workspace_kind: str
+    workspace_path: str | None
+    project_id: str | None
+    created_by: str | None
+    created_at: int | None
+    started_at: int | None
+    completed_at: int | None
+    current_run_id: int | None
+    model_override: str | None
+    provider_override: str | None
+    parents: list[str]
+    children: list[str]
+    parent_count: int
+    child_count: int
 
 
-def summary(store: KanbanStore, task: Task) -> dict[str, Any]:
+def summary(store: KanbanStore, task: Task) -> Summary:
     links = store.links()
     parents = [link.parent_id for link in links if link.child_id == task.id]
     children = [link.child_id for link in links if link.parent_id == task.id]
     return {
-        **{key: getattr(task, key) for key in _SUMMARY},
+        "id": task.id, "title": task.title, "assignee": task.assignee, "status": task.status,
+        "priority": task.priority, "tenant": task.tenant, "workspace_kind": task.workspace_kind,
+        "workspace_path": task.workspace_path, "project_id": task.project_id, "created_by": task.created_by,
+        "created_at": task.created_at, "started_at": task.started_at, "completed_at": task.completed_at,
+        "current_run_id": task.current_run_id, "model_override": task.model_override,
+        "provider_override": task.provider_override,
         "parents": parents,
         "children": children,
         "parent_count": len(parents),
@@ -85,17 +95,16 @@ def brief(store: KanbanStore, task: Task) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def detail(store: KanbanStore, task: Task) -> dict[str, Any]:
-    from hermes.core.ids import task_id
-
+def detail(store: KanbanStore, task: Task) -> dict[str, object]:
     row = summary(store, task)
     fields = ("id", "profile", "status", "outcome", "summary", "error", "metadata", "started_at", "ended_at")
     open_parents = BoardWriter(store.db).open_parents(task_id(task.id))
     return {
         "task": {
-            key: getattr(task, key)
-            for key in (*_SUMMARY, "body", "result", "completion_contract", "last_failure_error")
-            if key != "project_id"
+            **{key: value for key, value in row.items()
+               if key not in {"project_id", "parents", "children", "parent_count", "child_count"}},
+            "body": task.body, "result": task.result, "completion_contract": task.completion_contract,
+            "last_failure_error": task.last_failure_error,
         },
         "parents": row["parents"],
         "children": row["children"],

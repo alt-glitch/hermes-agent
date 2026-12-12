@@ -6,12 +6,12 @@ import subprocess
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
 from urllib.parse import quote
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import Home, ProfileId, ProfileState
 from hermes.core.ids import task_id
+from hermes.core.json import JsonArray, JsonObject, JsonValue, parse_json
 from hermes.core.units import epoch_seconds
 from hermes.kanban.launch import _HOST
 from hermes.kanban.tasks import _PR
@@ -64,8 +64,8 @@ def _environment(home: Home, env: Mapping[str, str], assignee: str | None) -> di
 class _Github:
     env: Mapping[str, str]
 
-    def read(self, path: str, *, query: str | None = None, pages: bool = False) -> Any:
-        command = ["gh", "api", path, "--hostname", "github.com"]
+    def read(self, endpoint: str, *, query: str | None = None, pages: bool = False) -> JsonValue:
+        command = ["gh", "api", endpoint, "--hostname", "github.com"]
         if query:
             command += ["-f", "query=" + query]
         if pages:
@@ -84,22 +84,50 @@ class _Github:
             if result.returncode == 4 or re.search(r"HTTP 40[134]\b", result.stderr):
                 raise _Denied("the assigned profile cannot read this repository")
             raise ValueError("gh API request failed")
-        value = json.loads(result.stdout)
+        value = parse_json(result.stdout)
         if isinstance(value, dict) and value.get("errors"):
             raise ValueError("incomplete GitHub response")
         return value
 
 
-def _classify(run: dict[str, Any], sha: str) -> str:
+def _object(value: JsonValue) -> JsonObject:
+    if not isinstance(value, dict):
+        raise ValueError("expected an object in GitHub evidence")
+    return value
+
+
+def _array(value: JsonValue) -> JsonArray:
+    if not isinstance(value, list):
+        raise ValueError("expected an array in GitHub evidence")
+    return value
+
+
+def _text(value: JsonValue) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("expected text in GitHub evidence")
+    return value
+
+
+def _id(value: JsonValue) -> int:
+    if type(value) is not int:
+        raise ValueError("expected an integer id in GitHub evidence")
+    return value
+
+
+def _required(item: JsonObject, app: JsonValue) -> tuple[str, int | None]:
+    return _text(item["context"]), _id(app) if app is not None else None
+
+
+def _classify(run: JsonObject, sha: str) -> str:
     if run.get("head_sha", run.get("sha")) != sha:
         return "stale"
     if "conclusion" in run and run.get("status") != "completed":
         return "pending"
     value = run.get("conclusion", run.get("state"))
-    return value if value in ("success", "failure", "pending") else "infra"
+    return value if isinstance(value, str) and value in ("success", "failure", "pending") else "infra"
 
 
-def _evaluate(api: _Github, repo: str, number: str, receipt: dict[str, Any]) -> None:
+def _evaluate(api: _Github, repo: str, number: str, receipt: dict[str, object]) -> None:
     owner, name = repo.split("/")
     if owner in (".", "..") or name in (".", ".."):
         raise ValueError("invalid repository")
@@ -108,48 +136,52 @@ def _evaluate(api: _Github, repo: str, number: str, receipt: dict[str, Any]) -> 
         f"pullRequest(number:{number}) {{ headRefOid baseRefName state "
         "baseRef { branchProtectionRule { requiredStatusChecks { context app { databaseId } } } } } } }"
     )
-    repository = api.read("graphql", query=query)["data"]["repository"]
+    result = _object(api.read("graphql", query=query))
+    repository = _object(result["data"])["repository"]
     if repository is None:
         raise _Denied("repository inaccessible")
-    pr = repository["pullRequest"]
-    sha, branch = pr["headRefOid"], pr["baseRefName"]
+    pr = _object(_object(repository)["pullRequest"])
+    sha, branch = _text(pr["headRefOid"]), _text(pr["baseRefName"])
     receipt["head_sha"] = sha
     if not re.fullmatch("[a-f0-9]{40}", sha) or pr["state"] not in ("OPEN", "MERGED"):
         raise ValueError("PR closed or head missing")
-    protection = (pr.get("baseRef") or {}).get("branchProtectionRule") or {}
-    required = {
-        (item["context"], (item.get("app") or {}).get("databaseId"))
-        for item in protection.get("requiredStatusChecks", [])
-    }
-    for page in api.read(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100", pages=True):
-        for rule in page:
+    protection = _object(_object(pr.get("baseRef") or {}).get("branchProtectionRule") or {})
+    required = set()
+    for raw in _array(protection.get("requiredStatusChecks", [])):
+        item = _object(raw)
+        required.add(_required(item, _object(item.get("app") or {}).get("databaseId")))
+    rules = api.read(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100", pages=True)
+    for page in _array(rules):
+        for raw in _array(page):
+            rule = _object(raw)
             if rule["type"] == "required_status_checks":
-                required.update(
-                    (item["context"], item.get("integration_id"))
-                    for item in rule["parameters"]["required_status_checks"]
-                )
+                for check in _array(_object(rule["parameters"])["required_status_checks"]):
+                    item = _object(check)
+                    required.add(_required(item, item.get("integration_id")))
     receipt["required"] = [{"context": context, "app_id": app} for context, app in sorted(required, key=str)]
     if not required:
         receipt["detail"] = "This repository declares no required checks."
         return
     commit = f"repos/{repo}/commits/{sha}"
-    pages = api.read(f"{commit}/check-runs?per_page=100&filter=latest", pages=True)
-    runs = [item for page in pages for item in page["check_runs"]]
-    if len({item["id"] for item in runs}) != pages[0]["total_count"]:
+    pages = _array(api.read(f"{commit}/check-runs?per_page=100&filter=latest", pages=True))
+    runs = [_object(item) for page in pages for item in _array(_object(page)["check_runs"])]
+    if len({_id(item["id"]) for item in runs}) != _id(_object(pages[0])["total_count"]):
         raise ValueError("incomplete check-run pages")
-    statuses = [
-        {**item, "sha": sha} for page in api.read(f"{commit}/statuses?per_page=100", pages=True) for item in page
+    statuses: list[JsonObject] = [
+        {**_object(item), "sha": sha} for page in _array(api.read(f"{commit}/statuses?per_page=100", pages=True))
+        for item in _array(page)
     ]
-    checks = receipt["checks"]
+    checks: list[dict[str, object]] = []
+    receipt["checks"] = checks
     for context, app in sorted(required, key=str):
         pinned = app not in (None, -1)
         selected = [
             item
             for item in runs
-            if item["name"] == context and (not pinned or (item.get("app") or {}).get("id") == app)
+            if item["name"] == context and (not pinned or _object(item.get("app") or {}).get("id") == app)
         ]
         latest = max(
-            (item for item in statuses if item["context"] == context), key=lambda item: item["id"], default=None
+            (item for item in statuses if item["context"] == context), key=lambda item: _id(item["id"]), default=None
         )
         if latest and not pinned:
             selected.append(latest)
@@ -179,10 +211,10 @@ def _evaluate(api: _Github, repo: str, number: str, receipt: dict[str, Any]) -> 
                     conclusion=item.get("conclusion", item.get("state")),
                 )
             )
-    final = api.read(f"repos/{repo}/pulls/{number}")
+    final = _object(api.read(f"repos/{repo}/pulls/{number}"))
     if (
-        final["head"]["sha"] != sha
-        or final["base"]["ref"] != branch
+        _object(final["head"])["sha"] != sha
+        or _object(final["base"])["ref"] != branch
         or (final["state"] == "closed" and not final.get("merged"))
     ):
         receipt.update(classification="stale", detail="PR head or base changed during verification.")
@@ -210,7 +242,7 @@ def prepare(
         )
         task = replace(task, completion_contract=contract)
     bound = _PR.fullmatch(contract)
-    receipt: dict[str, Any] = dict(
+    receipt: dict[str, object] = dict(
         ok=False,
         classification="missing",
         head_sha=None,

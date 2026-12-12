@@ -34,9 +34,9 @@ def _profiles(config: Config) -> frozenset[str] | None:
     raw = config.user.get("kanban", {})
     if not isinstance(raw, Mapping):
         return frozenset()
-    if "dispatch_profiles" not in raw and config.get("kanban.dispatch_profiles") is None:
+    names = config.view(KanbanSection).dispatch_profiles
+    if "dispatch_profiles" not in raw and names is None:
         return None
-    names = config.get("kanban.dispatch_profiles")
     if isinstance(names, str):
         names = [part for part in names.split(",") if part.strip()]
     if not isinstance(names, (list, tuple)):
@@ -129,7 +129,7 @@ class Runner:
                         store, writer, Local(), spawner, claimer(), failure_limit=failures, pause=self.gate
                     )
                     cap, pressure = _pressure()
-                    maximum = maximum if maximum is not None else _positive(config.get("kanban.max_spawn"))
+                    maximum = maximum if maximum is not None else _positive(settings.unknown.get("max_spawn"))
                     if pressure is not None:
                         allowed = len(store.tasks(status=TaskStatus.RUNNING)) + (1 if pressure == "elevated" else 0)
                         maximum = min(allowed, maximum) if maximum is not None else allowed
@@ -145,7 +145,7 @@ class Runner:
                         spawns=Cap(maximum),
                         profiles=_profiles(config),
                         installed=frozenset(installed),
-                        default_assignee=settings.default_assignee.strip().lower() or None,
+                        default_assignee=settings.default_assignee.strip().lower(),
                         review=settings.review_dispatch,
                         stale_seconds=settings.dispatch_stale_timeout_seconds,
                         reconcile_orphans=settings.reconcile_orphans,

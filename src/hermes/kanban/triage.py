@@ -10,8 +10,9 @@ from typing import Protocol
 
 from hermes.core.config import yaml
 from hermes.core.config.store import Config, ConfigStore, Unreadable
+from hermes.core.config.views import KanbanSection
 from hermes.core.home import Home, ProfileId
-from hermes.core.units import epoch_seconds
+from hermes.core.units import Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import Boards
 from hermes.store import StoreError
 from hermes.store.kanban import Task, open_board
@@ -62,7 +63,7 @@ class Ask(Protocol):
 
     def __call__(
         self, home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
-        max_tokens: int, timeout: int,
+        max_tokens: int, timeout: Seconds,
     ) -> str: ...
 
 
@@ -150,16 +151,17 @@ class Triage:
         files = ConfigStore(self.home.path)
         env = {**self.boards.environ, **files.env().resolve(self.boards.environ)}
         config = files.load(lookup=env.get)
+        settings = config.view(KanbanSection)
         profiles = _roster(self.home) if decompose else {}
 
-        def fallback(key: str) -> str:
-            for value in (config.get(f"kanban.{key}"), task.assignee, self.home.profile.name):
+        def fallback(profile: str) -> str:
+            for value in (profile, task.assignee, self.home.profile.name):
                 name = (_text(value) or "").strip().lower()
                 if name in profiles:
                     return name
             return "default"
 
-        default = fallback("default_assignee")
+        default = fallback(settings.default_assignee)
         prompt: dict[str, object] = {
             "task_id": task.id, "title": task.title[:400], "body": (task.body or "(no body)")[:4000],
         }
@@ -172,9 +174,9 @@ class Triage:
         raw = self.ask(
             self.home, env, config, slot="kanban_decomposer" if decompose else "triage_specifier",
             system=_DECOMPOSE if decompose else _SPEC, user=json.dumps(prompt, ensure_ascii=False),
-            max_tokens=4000 if decompose else tokens, timeout=180 if decompose else 120,
+            max_tokens=4000 if decompose else tokens, timeout=seconds(180 if decompose else 120),
         )
         return _parse(
-            raw, decompose=decompose, design=fallback("orchestrator_profile"), default=default, profiles=profiles,
-            task=task, promote=bool(config.get("kanban.auto_promote_children", True)),
+            raw, decompose=decompose, design=fallback(settings.orchestrator_profile), default=default,
+            profiles=profiles, task=task, promote=bool(settings.unknown.get("auto_promote_children", True)),
         )

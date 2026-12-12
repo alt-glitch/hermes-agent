@@ -3,9 +3,9 @@
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any
 
 from hermes.core.config.store import Config
+from hermes.core.config.views import AuxiliarySection, KanbanSection, ModelSection
 from hermes.kanban.workers import host_prefix, still_running
 from hermes.store.kanban import Task, TaskEvent, TaskRun
 
@@ -52,7 +52,7 @@ def _number(value: object, default: float) -> float:
     return parsed if math.isfinite(parsed) and parsed >= 0 else default
 
 
-def _payload(event: TaskEvent) -> dict[str, Any]:
+def _payload(event: TaskEvent) -> dict[str, object]:
     return event.payload if isinstance(event.payload, dict) else {}
 
 
@@ -63,22 +63,20 @@ def _age(elapsed: int, threshold: float) -> tuple[str, str]:
 
 
 def _explicit(config: Config, slot: str) -> bool:
-    provider = str(config.get(f"{slot}.provider") or "").strip().lower()
-    return provider not in ("", "auto") or any(
-        str(config.get(f"{slot}.{name}") or "").strip() for name in ("model", "base_url", "api_key")
+    auxiliary = config.view(AuxiliarySection)
+    route = auxiliary.kanban_decomposer if slot == "auxiliary.kanban_decomposer" else auxiliary.triage_specifier
+    return route.provider.strip().lower() not in ("", "auto") or bool(
+        route.model.strip() or route.base_url.strip() or route.api_key
     )
 
 
 def _triage(task: Task, config: Config, now: int) -> Iterable[Finding]:
-    auto = bool(config.get("kanban.auto_decompose", True))
+    auto = config.view(KanbanSection).auto_decompose
     primary, alternate = "auxiliary.kanban_decomposer", "auxiliary.triage_specifier"
     if not auto:
         primary, alternate = alternate, primary
-    model = config.get("model")
-    visible = (
-        config.get("model.provider") and any(config.get(f"model.{k}") for k in ("default", "model", "name"))
-        if isinstance(model, dict) else model
-    )
+    model = config.view(ModelSection)
+    visible = model.provider and (model.default or model.unknown.get("model") or model.unknown.get("name"))
     if visible or _explicit(config, primary):
         return
     actions = [_cli(f"Configure {primary}", f"config set {primary}.provider auto", True)]
@@ -123,7 +121,7 @@ def _references(task: Task, events: list[TaskEvent]) -> Iterable[Finding]:
 
 
 def _failures(
-    task: Task, events: list[TaskEvent], runs: list[TaskRun], now: int, settings: dict[str, Any], limit: int,
+    task: Task, events: list[TaskEvent], runs: list[TaskRun], now: int, settings: dict[str, object], limit: int,
 ) -> Iterable[Finding]:
     if task.status in {"done", "archived", "running"}:
         return
@@ -177,7 +175,7 @@ def _failures(
 
 
 def _blocked(
-    task: Task, events: list[TaskEvent], now: int, cfg: dict[str, Any], children: list[Task],
+    task: Task, events: list[TaskEvent], now: int, cfg: dict[str, object], children: list[Task],
 ) -> Iterable[Finding]:
     latest = next((e for e in reversed(events) if e.kind == "blocked"), None)
     if task.status == "blocked" and latest:
@@ -229,7 +227,7 @@ def _blocked(
 
 
 def _running(
-    task: Task, events: list[TaskEvent], now: int, cfg: dict[str, Any], parents: list[Task],
+    task: Task, events: list[TaskEvent], now: int, cfg: dict[str, object], parents: list[Task],
 ) -> Iterable[Finding]:
     pending = [{"id": p.id, "status": p.status} for p in parents if p.status not in {"done", "archived"}]
     if pending:
@@ -254,7 +252,8 @@ def _running(
             data = _payload(event)
             pid = data.get("pid")
             if isinstance(pid, int) and 0 < pid < 2**31:
-                receipts.append((pid, data.get("started_at")))
+                stamp = data.get("started_at")
+                receipts.append((pid, stamp if isinstance(stamp, str) else None))
     if any(still_running(pid, stamp) for pid, stamp in receipts if pid):
         return
     age, severity = _age(now - expires, grace)
@@ -274,9 +273,10 @@ def inspect(
     task: Task, events: list[TaskEvent], runs: list[TaskRun], parents: list[Task], children: list[Task],
     now: int, *, config: Config | None = None, severity: str | None = None,
 ) -> list[Finding]:
-    settings = config.get("kanban.diagnostics") if config else {}
-    cfg = settings if isinstance(settings, dict) else {}
-    limit = int(_number(config.get("kanban.failure_limit") if config else None, 2)) or 2
+    section = config.view(KanbanSection) if config else None
+    settings = section.unknown.get("diagnostics") if section else None
+    cfg: dict[str, object] = dict(settings) if isinstance(settings, dict) else {}
+    limit = int(_number(section.failure_limit if section else None, 2)) or 2
     findings = list(_references(task, events))
     if config and task.status == "triage":
         findings.extend(_triage(task, config, now))

@@ -4,7 +4,7 @@ import mimetypes
 import os
 import re
 from collections.abc import Generator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from hermes.core.ids import task_id
@@ -58,8 +58,6 @@ def stage(folder: Path, name: str, data: bytes, mime: str | None, author: str) -
 @contextmanager
 def preserve(folder: Path, workspace: Path | None, paths: list[str], author: str) -> Generator[list[Upload]]:
     """Only copy declared files inside managed scratch space. Other workspace paths remain references."""
-    from contextlib import ExitStack
-
     staged: list[Upload] = []
     with ExitStack() as rollback:
         if workspace is not None:
