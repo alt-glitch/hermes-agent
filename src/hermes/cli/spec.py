@@ -137,7 +137,9 @@ class CommandSpec(NamedTuple):
     `defaults`: values the handler finds in its namespace without a flag. `flags` (root only):
     a root option's dest -> the handler that runs when it is set and no command is given.
     `config_free`: the command runs while `--ignore-user-config`/`--safe-mode` is on (it changes no
-    settings); a tuple names the options that, when given, make it change settings after all."""
+    settings); a tuple names the options that, when given, make it change settings after all.
+    `migrate_config`: whether to run the profile upgrade before dispatch. A dry run that promises
+    to leave the file exactly as found must inspect the existing settings as they are."""
 
     path: tuple[str, ...]
     aliases: tuple[str, ...] = ()
@@ -149,6 +151,7 @@ class CommandSpec(NamedTuple):
     defaults: Mapping[str, object] = _EMPTY
     flags: Mapping[str, str] = MappingProxyType({})
     config_free: bool | tuple[str, ...] = False
+    migrate_config: bool = True
 
     @property
     def arguments(self) -> tuple[Arg | Sub, ...]:
@@ -191,13 +194,13 @@ def handlers(module: LiteralString) -> Callable[[LiteralString], LiteralString]:
 def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] | type[Args] = (), groups: tuple[bool, ...] = (),
       defaults: Mapping[str, object] | None = None, aliases: tuple[str, ...] = (),
       help: str | Home | None = None, handler: str | None = None, flags: Mapping[str, str] | None = None,
-      config_free: bool | tuple[str, ...] = False, **parser: object) -> CommandSpec:
+      config_free: bool | tuple[str, ...] = False, migrate_config: bool = True, **parser: object) -> CommandSpec:
     """A `CommandSpec`, with the parser keywords given flat."""
     unknown = set(parser) - _PARSER_KEYS
     if unknown:
         raise TypeError(f"{path}: not parser keywords: {sorted(unknown)}")
     return CommandSpec(path, aliases, help, arguments, handler, MappingProxyType(parser), groups,
-                       MappingProxyType(defaults or {}), MappingProxyType(flags or {}), config_free)
+                       MappingProxyType(defaults or {}), MappingProxyType(flags or {}), config_free, migrate_config)
 
 
 def A(*flags: str, mutex: int = 0, **options: object) -> Arg:

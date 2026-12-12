@@ -302,12 +302,12 @@ def unavailable(p: TerminalPolicy, environ: Mapping[str, str], packages: Package
     return unknown_backend(p.backend) if spec is None else spec.check(p, environ, packages, which)
 
 
-def isolated(config: Config, environ: Mapping[str, str]) -> bool:
+def isolated(config: Config, environ: Mapping[str, str], *, backend: str | None = None) -> bool:
     """True when commands cannot touch this host: a container or cloud sandbox without host bind
     mounts. A policy that does not parse is not isolated."""
     try:
         p = policy(config, environ)
     except PolicyError:
         return False
-    spec = BACKENDS.get(p.backend)
+    spec = BACKENDS.get(backend if backend is not None else p.backend)
     return spec is not None and spec.isolated(p)

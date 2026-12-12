@@ -14,6 +14,7 @@ and the grants. The order is main's and nothing reorders it:
 import enum
 import fnmatch
 from dataclasses import dataclass
+from typing import Literal, NamedTuple
 
 from hermes.tools.approval import detect
 from hermes.tools.approval import texts as text
@@ -63,35 +64,54 @@ LOCAL_VIEWERS = frozenset({"cli", "tui", "desktop", "acp"})
 def decide(request: Request, policy: Policy, session_keys: frozenset[str], *, platform: str = "cli") -> Decision:
     if request.kind is Kind.CODE:
         return _decide_code(policy, session_keys, platform)
-    command = request.text
-    if request.isolated:
-        return _deny_rule(command, policy) or Allow()
+    return assess(request.text, policy, session_keys, isolated=request.isolated).decision
+
+
+class Assessment(NamedTuple):
+    """The first decisive guard and its evidence, shared by the live gate and the CLI preview."""
+
+    decision: Decision
+    source: Literal["isolated", "hardline", "sudo", "deny", "unreadable", "incomplete", "bypass",
+                    "allowlist", "unattended", "granted", "clear", "prompt"]
+    rule: str = ""
+
+
+def assess(command: str, policy: Policy, session_keys: frozenset[str], *, isolated: bool) -> Assessment:
+    if isolated:
+        return _deny_rule(command, policy) or Assessment(Allow(), "isolated")
     scan = detect.scan(command, protected=policy.protected, context=policy.context)
     if floor := _floor(command, scan, policy):
         return floor
     unread = not scan.complete
     if policy.yolo or policy.mode is Mode.OFF:
-        return _unread_block(text.NO_REVIEWER_BYPASS) if unread else Allow()
+        if unread:
+            return Assessment(_unread_block(text.NO_REVIEWER_BYPASS), "incomplete", text.SCAN_INCOMPLETE)
+        return Assessment(Allow(), "bypass")
     if not unread and (rule := allowlist_entry(command, policy.allowlist)) is not None:
         findings = _findings(scan)
-        return Allow(_note([(k, "allowlist", rule) for k in findings], "; ".join(findings)) if findings else None)
+        note = _note([(k, "allowlist", rule) for k in findings], "; ".join(findings)) if findings else None
+        return Assessment(Allow(note), "allowlist", rule)
     if not policy.human:
-        return _unattended(scan, policy, unread)
+        return Assessment(_unattended(scan, policy, unread), "unattended")
     findings = _findings(scan)
     scopes = {key: scope(key, policy, session_keys) for key in findings}
     pending = tuple(key for key in findings if scopes[key] is None)
     if not pending:
-        return Allow(_note([(k, scopes[k] or "", "") for k in findings], "; ".join(findings)) if findings else None)
-    return Ask(pending, "; ".join(pending), one_shot=text.SCAN_INCOMPLETE in pending,
-               smart=policy.mode is Mode.SMART and not unread and text.SCAN_INCOMPLETE not in pending)
+        if not findings:
+            return Assessment(Allow(), "clear")
+        note = _note([(k, scopes[k] or "", "") for k in findings], "; ".join(findings))
+        return Assessment(Allow(note), "granted")
+    ask = Ask(pending, "; ".join(pending), one_shot=text.SCAN_INCOMPLETE in pending,
+              smart=policy.mode is Mode.SMART and not unread and text.SCAN_INCOMPLETE not in pending)
+    return Assessment(ask, "prompt", ask.description)
 
 
-def _floor(command: str, scan: detect.Scan, policy: Policy) -> Block | None:
+def _floor(command: str, scan: detect.Scan, policy: Policy) -> Assessment | None:
     if (hit := scan.hardline) is not None:
-        return Block(_hardline_message(hit.key), hardline=True)
+        return Assessment(Block(_hardline_message(hit.key), hardline=True), "hardline", hit.key)
     if not policy.sudo_password and detect.sudo_reads_stdin(command, context=policy.context):
-        return Block(text.SUDO_STDIN.format(description="sudo password piped via stdin (sudo -S) "
-                                            "without SUDO_PASSWORD configured"))
+        rule = "sudo password piped via stdin (sudo -S) without SUDO_PASSWORD configured"
+        return Assessment(Block(text.SUDO_STDIN.format(description=rule)), "sudo", rule)
     return _deny_rule(command, policy)
 
 
@@ -102,15 +122,18 @@ def _hardline_message(description: str) -> str:
     return message
 
 
-def _deny_rule(command: str, policy: Policy) -> Block | None:
+def _deny_rule(command: str, policy: Policy) -> Assessment | None:
     """`approvals.deny`: case-insensitive globs over the command and each command it runs."""
+    if not policy.deny_readable:
+        rule = "approvals.deny rules could not be read (config.yaml is unreadable or invalid)"
+        return Assessment(Block(f"BLOCKED: {rule}. Check the file with `hermes config check`."), "unreadable", rule)
     if not policy.deny:
         return None
     candidates = {command.lower().strip(),
                   *(c.lower().strip() for c in detect.commands(command, context=policy.context))}
     for pattern in policy.deny:
         if any(fnmatch.fnmatchcase(c, pattern.lower()) for c in candidates):
-            return Block(text.USER_DENY.format(pattern=pattern))
+            return Assessment(Block(text.USER_DENY.format(pattern=pattern)), "deny", pattern)
     return None
 
 

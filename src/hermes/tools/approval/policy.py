@@ -72,18 +72,24 @@ class Policy:
     breaker: int = 3                           # consecutive guardian denials before the hard stop
     protected: tuple[tuple[str, str], ...] = ()  # Hermes's own runtime (path, label): deleting it is a floor
     context: Context = field(default_factory=Context)  # home, Hermes home and cwd the shell sees
+    deny_readable: bool = True
 
     @classmethod
     def read(cls, config: Config, environ: Mapping[str, str], *, platform: str, oneshot: bool,
              yolo: bool = False, human: bool = False, hermes_home: str = "", cwd: str = "") -> Policy:
-        approvals = config.get("approvals") or {}
-        if not isinstance(approvals, Mapping):
-            approvals = {}
+        raw = config.get("approvals", {})
+        approvals = raw if isinstance(raw, Mapping) else {}
+        deny = approvals.get("deny", ())
+        if deny is None:
+            deny = ()
+        readable = (isinstance(raw, Mapping) and isinstance(deny, (list, tuple))
+                    and all(isinstance(g, str) for g in deny))
         timeout = parse_int(approvals.get("timeout"), 300)
         return cls(
             mode=parse_mode(approvals.get("mode", "manual")),
             timeout=min(max(timeout, 0), MAX_TIMEOUT_S),
-            deny=tuple(g.strip() for g in approvals.get("deny") or () if isinstance(g, str) and g.strip()),
+            deny=tuple(g.strip() for g in deny if g.strip()) if readable else (),
+            deny_readable=readable,
             allowlist=read_allowlist(config.get("command_allowlist")),
             yolo=yolo or parse_bool(environ.get("HERMES_YOLO_MODE"), False),
             sudo_password=bool(environ.get("SUDO_PASSWORD")),

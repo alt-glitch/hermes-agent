@@ -112,7 +112,7 @@ def _dispatch(invocation: Invocation, home: Home, environ: Mapping[str, str],
     if handler is None:
         return _not_built(what)
     ignored = user_config_ignored(namespace, environ)
-    if not ignored:
+    if not ignored and spec.migrate_config:
         from hermes.services.config_upgrade import on_start
 
         on_start(home, environ)

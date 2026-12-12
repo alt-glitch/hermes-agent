@@ -12,15 +12,45 @@ never run through the agent.
 - `display`: `visible`, the copy of a command a person is shown (invisible characters spelled out).
 """
 
-from hermes.tools.approval.decide import Allow, Ask, Block, Decision, Kind, Request, allowlist_entry, decide
+from hermes.tools.approval.decide import (
+    Allow,
+    Ask,
+    Assessment,
+    Block,
+    Decision,
+    Kind,
+    Request,
+    allowlist_entry,
+    assess,
+    decide,
+)
 from hermes.tools.approval.display import visible
 from hermes.tools.approval.gate import TRANSITIONS, Event, Stage, Verdict, blocked_summary, check
 from hermes.tools.approval.policy import Mode, Policy, Unattended, parse_mode
 from hermes.tools.registry.types import Guardian
 
 __all__ = [
-    "TRANSITIONS", "Allow", "Ask", "Block", "Decision", "Event", "Guardian", "Kind", "Mode", "Policy", "Request",
-    "Stage", "Unattended", "Verdict", "allowlist_entry", "blocked_summary", "check", "decide", "parse_mode",
+    "TRANSITIONS",
+    "Allow",
+    "Ask",
+    "Assessment",
+    "Block",
+    "Decision",
+    "Event",
+    "Guardian",
+    "Kind",
+    "Mode",
+    "Policy",
+    "Request",
+    "Stage",
+    "Unattended",
+    "Verdict",
+    "allowlist_entry",
+    "assess",
+    "blocked_summary",
+    "check",
+    "decide",
+    "parse_mode",
     "visible",
 ]
 
