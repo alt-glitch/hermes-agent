@@ -94,6 +94,40 @@ run(
   w => w.seed('What was stored?'),
 )
 
+test('portal: the context meter shows the measured turn after restart and clears on a new chat', async () => {
+  const w = await World.create([{ text: 'A measured response.' }], { aux: 'Measured chat' })
+  world = w
+  appendFileSync(join(w.home, 'config.yaml'), '  context_length: 64000\n')
+  const meter = '[aria-label="Context usage"]'
+  const panel = '[data-slot="context-usage-panel"]'
+  const reading = `document.querySelector('${meter}')?.innerText.trim() === '15/64K'`
+  const first = await w.launch()
+  await guard(w, first, 'usage-live', async () => {
+    await sendPrompt(first, 'Check this reading')
+    await first.waitFor(has('A measured response.'), 'the measured reply')
+    await first.waitFor(reading, 'measured context, distinct from the local estimate')
+    await first.click(meter)
+    await first.waitFor(`!!document.querySelector('${panel}') && ${has('15 / 64K Tokens')}`, 'usage panel')
+    expect(await first.eval(has('Tool definitions'))).toBe(true)
+    expect(await first.eval(has('Provider reading'))).toBe(true)
+    expect(await first.eval(has('Estimated by category'))).toBe(true)
+    expect(await first.eval(has('Conversation'))).toBe(true)
+    await first.screenshot(join(w.dir, 'context-panel.png'))
+    await first.press('Escape')
+    await first.waitFor(`!document.querySelector('${panel}')`, 'dismissed with Escape')
+  })
+  const second = await w.launch()
+  await guard(w, second, 'usage-resume', async () => {
+    await openRow(second, 'Measured chat')
+    await second.waitFor(reading, 'same provider reading after reconnect')
+    await second.click(meter)
+    await second.waitFor(`!!document.querySelector('${panel}')`, 'reopened after restart')
+    await second.press('Escape')
+    await second.click('.portal-new-chat-main')
+    await second.waitFor(`!document.querySelector('${meter}')`, 'no stale reading on a new chat')
+  })
+}, 120_000)
+
 test(`portal: resume after the app restarts`, async () => {
   const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })
   world = w

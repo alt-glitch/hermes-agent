@@ -6038,6 +6038,10 @@
           "toggle": "System resources"
         },
         "contextUsagePanel": {
+          "measured": "قياس المزوّد",
+          "mixed": "قياس المزوّد مع تقدير",
+          "estimated": "تقدير محلي",
+          "costs": "تقدير حسب الفئة",
           "categories": {
             "conversation": "Conversation",
             "mcp": "MCP",

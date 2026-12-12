@@ -6054,6 +6054,10 @@
           "toggle": "System resources"
         },
         "contextUsagePanel": {
+          "measured": "Provider reading",
+          "mixed": "Provider reading + estimate",
+          "estimated": "Local estimate",
+          "costs": "Estimated by category",
           "categories": {
             "conversation": "Conversation",
             "mcp": "MCP",

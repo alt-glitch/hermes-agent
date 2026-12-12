@@ -6056,6 +6056,10 @@
           "toggle": "系统资源"
         },
         "contextUsagePanel": {
+          "measured": "服务商计量",
+          "mixed": "服务商计量与估算",
+          "estimated": "本地估算",
+          "costs": "分类估算",
           "categories": {
             "conversation": "对话",
             "mcp": "MCP",

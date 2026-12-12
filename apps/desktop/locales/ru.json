@@ -6054,6 +6054,10 @@
           "toggle": "System resources"
         },
         "contextUsagePanel": {
+          "measured": "Данные провайдера",
+          "mixed": "Данные провайдера и оценка",
+          "estimated": "Локальная оценка",
+          "costs": "Оценки по категориям",
           "categories": {
             "conversation": "Диалог",
             "mcp": "MCP",

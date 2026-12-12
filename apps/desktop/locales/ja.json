@@ -6056,6 +6056,10 @@
           "toggle": "システムリソース"
         },
         "contextUsagePanel": {
+          "measured": "プロバイダーの計測値",
+          "mixed": "プロバイダーの計測値と推定値",
+          "estimated": "ローカル推定値",
+          "costs": "カテゴリ別の推定値",
           "categories": {
             "conversation": "会話",
             "mcp": "MCP",

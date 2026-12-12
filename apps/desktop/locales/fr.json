@@ -6060,6 +6060,10 @@
           "toggle": "Ressources système"
         },
         "contextUsagePanel": {
+          "measured": "Mesure du fournisseur",
+          "mixed": "Mesure du fournisseur + estimation",
+          "estimated": "Estimation locale",
+          "costs": "Estimations par catégorie",
           "categories": {
             "conversation": "Conversation",
             "mcp": "MCP",

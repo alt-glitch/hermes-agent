@@ -7,6 +7,7 @@ import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
 import { useStore } from '../../core/react'
 import { Codicon } from '../../ui/icon'
+import { ContextMeter } from './context-meter'
 import './status-bar.css'
 
 const APPROVAL_MODES: Readonly<Record<string, string>> = {
@@ -40,6 +41,7 @@ export const StatusBar = () => {
         </ApprovalMenu>
       </div>
       <span aria-live="polite" className="sr-only" role="status" />
+      {open && <ContextMeter />}
       <PluginStatus />
       <VersionButton className="portal-status-chip portal-status-version" />
       <button
