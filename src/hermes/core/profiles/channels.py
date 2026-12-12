@@ -12,10 +12,10 @@ source to ask, treats every such key as a channel key.
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from hermes.core.config.env import EnvFile
+from hermes.core.config.env import EnvFile
+from hermes.core.home import home_key
+from hermes.core.profiles.ownership import marker
 
 _OWNERS = (
     ("MSGRAPH_WEBHOOK_", "msgraph_webhook"), ("WECOM_CALLBACK_", "wecom_callback"),
@@ -90,8 +90,6 @@ def _records(doc: EnvFile) -> Iterator[tuple[str | None, str]]:
 
 def strip_env(raw: bytes, running: frozenset[str] | None = None) -> bytes:
     """Keep the original bytes when no channels are present. Rewritten files use LF as in main."""
-    from hermes.core.config.env import EnvFile
-
     doc = EnvFile.parse(raw)
     kept, dropped = [], False
     for key, text in _records(doc):
@@ -106,8 +104,6 @@ def strip_env(raw: bytes, running: frozenset[str] | None = None) -> bytes:
 
 
 def env_keys(raw: bytes) -> Iterator[str]:
-    from hermes.core.config.env import EnvFile
-
     for key, _ in _records(EnvFile.parse(raw)):
         if key is not None:
             yield key
@@ -130,9 +126,8 @@ _GLOBAL_PREFIXES = ("HERMES_KANBAN_", "HERMES_TELEGRAM_", "TERMINAL_")
 
 def values(raw: bytes, home: Path, launch: Path, environ: Mapping[str, str]) -> dict[str, str]:
     """Resolve the home's own assignments for bot detection, without changing the file being copied."""
-    from hermes.core.config.env import EnvFile
-    from hermes.core.home import home_key
-
+    if marker(home):
+        return {}
     if home_key(str(home)) != home_key(str(launch)):
         environ = {k: v for k, v in environ.items() if k in _GLOBAL or k.startswith(_GLOBAL_PREFIXES)}
         environ["HERMES_HOME"] = str(home)

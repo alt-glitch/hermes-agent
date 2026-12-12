@@ -22,12 +22,13 @@ from hermes.cli.commands.profile.names import Refused, initialize_home, write_me
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core import liveness
-from hermes.core.profiles import channels, names
+from hermes.core.profiles import names
 from hermes.core.profiles.clone import (
     PLACEHOLDER_ENV,
     PROFILE_DIRS,
     CloneRefused,
     copy_accounts,
+    mirror_launch_env,
     source_identity,
 )
 
@@ -69,7 +70,7 @@ def create_profile(ctx: Context) -> int:
 
         def build(staging: Path) -> None:
             _build(staging, ctx, seed or None, made)
-            if identity is not None and not os.path.samestat(identity, source_identity(launch)):
+            if identity is not None and identity != source_identity(launch):
                 raise ValueError("The source profile changed during creation. Try again.")
 
         store.create(profile, build)
@@ -151,8 +152,6 @@ def _not_built_anywhere(ctx: Context) -> None:
         raise NotBuilt("hermes profile create (through the gateway serving this terminal)")
     if any(active and active.by_main for active in map(listing.gateway, {launch, root})):
         raise NotBuilt("hermes profile create (with a running gateway)")
-    if (root / "profiles_run_elsewhere").exists():
-        raise NotBuilt("hermes profile create (plugins of the launch profile)")
 
 
 def _lock_held(home: Path) -> bool:
@@ -191,12 +190,12 @@ def _copy_logins(ctx: Context, made: _Made, source: Path, staging: Path, *, incl
 
 
 def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made) -> None:
-    args, launch = ctx.args, ctx.home.path
+    args = ctx.args
     for part in PROFILE_DIRS:
         (staging / part).mkdir(parents=True, exist_ok=True)
     if seed is not None:
         _write_config(staging / "config.yaml", seed)
-    made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
+    made.env_copied = not args.no_credentials and mirror_launch_env(staging, ctx.home)
     if not made.env_copied:
         write_private(staging / ".env", PLACEHOLDER_ENV)
     if not args.no_credentials:
@@ -244,22 +243,6 @@ def write_private_bytes(path: Path, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
         handle.write(data)
-
-
-def _copy_env(source: Path, target: Path) -> bool:
-    """The launch `.env` without its messaging-channel lines, when it assigns anything."""
-    from hermes.core.config.env import EnvFile
-
-    try:
-        raw = source.read_bytes()
-    except OSError:
-        return False
-    if not any(a.value is not None for a in EnvFile.parse(raw).assignments):
-        return False
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(channels.strip_env(raw))
-    return True
 
 
 def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:

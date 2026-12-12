@@ -24,14 +24,15 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from hermes.core.home import Home, ProfileState
+from hermes.core import liveness
+from hermes.core.config import layers, migrations, schema, yaml
+from hermes.core.config.env import EnvFile
+from hermes.core.fs import FileLock, LockTimeout, write_secret
+from hermes.core.home import Home, ProfileState, initialize
 from hermes.core.profiles import channels, private
 from hermes.core.profiles.channels import Tree
-
-if TYPE_CHECKING:
-    from hermes.core.config import yaml
+from hermes.core.profiles.ownership import FOLDER, Marker, marker
 
 # What a created profile starts with, fresh or cloned: these folders, made at the umask ...
 PROFILE_DIRS = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
@@ -46,7 +47,7 @@ _HISTORY = frozenset({"state.db", "state.db-wal", "state.db-shm", "sessions", "b
                       "checkpoints", "cron", "webapp", "backend_migration", "backend_migration.json"})
 # ... and from the default home only: the installation and what lives beside the profile.
 _INSTALL = frozenset({"hermes-agent", ".worktrees", "profiles", "bin", "node_modules", ".hermes-runtime", "node",
-                      "models", "runtimes", "portal-recovery", "lost+found"})
+                      "models", "runtimes", "portal-recovery", "lost+found", FOLDER})
 _GATEWAY_STORES = re.compile(r"gateway-connections?(?:-tokens)?\.json(?:\..+)?")
 _LOGIN_STORES = re.compile(r"(?:auth|\.anthropic_oauth)\.json(?:\..+)?")
 _UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
@@ -59,7 +60,7 @@ _RESERVED_MEMORY = frozenset(PROFILE_DIRS) | _CORE_MEMORY | _INSTALL | _HISTORY 
     "discord_threads", "facts", "gateway_voice_mode", "google_chat_bot_id", "google_chat_thread_counts",
     "import-sync", "installs", "kanban", "knowledge", "locks", "matrix_threads", "modal_snapshots",
     "models_dev_cache", "package", "package-lock", "pastes", "pending", "pets", "platforms", "plugins",
-    "preferences", "profile", "profiles_run_elsewhere", "sandboxes", "scripts", "shell-hooks-allowlist",
+    "preferences", "profile", "sandboxes", "scripts", "shell-hooks-allowlist",
     "skill-bundles", "slack-manifest", "state", "tmp", "todo", "tools", "ui-preferences",
     "vercel_sandbox_snapshots",
 }
@@ -105,25 +106,34 @@ class CloneRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceIdentity:
+    """Backend handoff and directory replacement both invalidate staged credentials."""
+
+    device: int
+    inode: int
+    owner: Marker | None
+
+
+@dataclass(frozen=True, slots=True)
 class Prepared:
     """A request whose source was read and every refusal decided; `build` only writes."""
 
     request: CloneRequest
-    config: Tree  # the source's config.yaml ({} when absent or unreadable)
+    config: Tree  # the source's config.yaml ({} when absent)
     env: bytes  # the source's `.env` (b"" when absent)
     running: frozenset[str]  # the shared-prefix platforms the source runs
     launch_config: Tree
     source_state: ProfileState
-    source_stat: os.stat_result
-    launch_stat: os.stat_result
+    source_identity: SourceIdentity
+    launch_identity: SourceIdentity
 
     def check_source(self) -> None:
         """The same directory names must still refer to the homes that supplied the settings."""
         request = self.request
         current = source_identity(request.source, expected=self.source_state)
-        if not os.path.samestat(current, self.source_stat):
+        if current != self.source_identity:
             raise CloneRefused(Refusal.SOURCE_CHANGED, request.source.path)
-        if request.launch != request.source and not os.path.samestat(source_identity(request.launch), self.launch_stat):
+        if request.launch != request.source and source_identity(request.launch) != self.launch_identity:
             raise CloneRefused(Refusal.SOURCE_CHANGED, request.launch.path)
 
     def channels_left(self) -> list[str]:
@@ -136,8 +146,6 @@ class Prepared:
 def _voice(launch: Tree, *, new_file: bool) -> dict[str, object]:
     """Keep raw ${KEY} references and leave wake-word enrollment with its profile.
     The original writer omits pins equal to defaults when merging into an existing file."""
-    from hermes.core.config import layers, schema
-
     voice = {key: launch[key] for key in ("stt", "tts", "voice") if launch.get(key)}
     return voice if new_file or not voice else layers.rebase(schema.defaults(), voice, {})
 
@@ -148,13 +156,11 @@ def seed_sections(launch: Tree) -> dict[str, object]:
     return {**({"model": model} if model else {}), **_voice(launch, new_file=not model)}
 
 
-def source_identity(home: Home, *, expected: ProfileState = ProfileState.LIVE) -> os.stat_result:
-    from hermes.core import liveness
-
+def source_identity(home: Home, *, expected: ProfileState = ProfileState.LIVE) -> SourceIdentity:
     try:
         info = home.path.stat()
         if stat.S_ISDIR(info.st_mode) and not liveness.changing(home) and home.store.state(home.profile) is expected:
-            return info
+            return SourceIdentity(info.st_dev, info.st_ino, marker(home))
     except OSError:
         pass
     raise CloneRefused(Refusal.SOURCE_CHANGED, home.path)
@@ -173,7 +179,8 @@ def prepare(request: CloneRequest, environ: Mapping[str, str] | None = None) -> 
     launch_identity = identity if request.launch == request.source else source_identity(request.launch)
     env = _read(source / ".env")
     config = _tree(source / "config.yaml")
-    launch = config if _same(request.launch.path, source) else _tree(request.launch.path / "config.yaml")
+    launch = config if _same(request.launch.path, source) else _tree(
+        request.launch.path / "config.yaml", optional=True)
     values = channels.values(env, source, request.launch.path, environ or {})
     prepared = Prepared(request, config, env, channels.running(config, values), launch,
                         state, identity, launch_identity)
@@ -186,8 +193,6 @@ def prepare(request: CloneRequest, environ: Mapping[str, str] | None = None) -> 
 def _refusal(prepared: Prepared) -> Refusal | None:
     request, source = prepared.request, prepared.request.source.path
     root = request.launch.root
-    if (source / "config.yaml").exists() and not prepared.config and _read(source / "config.yaml").strip():
-        return Refusal.UNREADABLE_CONFIG
     if request.mode is CloneMode.CLONE_ALL:
         if os.path.lexists(source / "vault"):
             return Refusal.SOURCE_LOGINS
@@ -205,7 +210,7 @@ def _refusal(prepared: Prepared) -> Refusal | None:
 # --- the build ---------------------------------------------------------------------------------------
 
 
-def build(staging: Path, prepared: Prepared) -> bool:
+def build(staging: Path, prepared: Prepared, *, comments: Callable[[], str] | None = None) -> bool:
     """Fill *staging* with the clone. True when its `.env` took the launch profile's keys."""
     prepared.check_source()
     request, source = prepared.request, prepared.request.source.path
@@ -225,7 +230,7 @@ def build(staging: Path, prepared: Prepared) -> bool:
         if whole:
             for entry in channels.state_entries(staging):
                 _remove(entry)
-    _finish(staging, prepared)
+    _finish(staging, prepared, comments)
     if request.copy_logins is not None:
         own_store = whole and os.path.lexists(source / "auth.json")
         copy_accounts(request.source, staging, request.copy_logins, isolated=request.isolated_auth or own_store)
@@ -237,8 +242,6 @@ def build(staging: Path, prepared: Prepared) -> bool:
 @contextmanager
 def _stable_plugins(source: Path) -> Generator[None]:
     """Copy an installed revision with its matching provenance, without creating a source lock file."""
-    from hermes.core.fs import FileLock, LockTimeout
-
     # Install, update and remove lock beside plugins/ before changing the tree or its records.
     plugins = source / "plugins"
     if plugins.is_symlink() or plugins.is_junction():
@@ -330,8 +333,6 @@ def _copy_file(source: Path, staging: Path, relative: str) -> None:
         return
     (staging / relative).parent.mkdir(parents=True, exist_ok=True)
     if relative == ".env":
-        from hermes.core.fs import write_secret
-
         if not (source / relative).is_file():
             raise ValueError("Expected a regular .env file.")
         write_secret(staging / relative, (source / relative).read_bytes())
@@ -399,15 +400,18 @@ def _remove(entry: Path) -> None:
         shutil.rmtree(entry, ignore_errors=True)
 
 
-def _finish(staging: Path, prepared: Prepared) -> None:
-    from hermes.core.home import initialize
-
+def _finish(staging: Path, prepared: Prepared, comments: Callable[[], str] | None) -> None:
     request = prepared.request
     if not os.path.lexists(staging / ".env"):
         _write_private(staging / ".env", PLACEHOLDER_ENV.encode("utf-8"))
     config = staging / "config.yaml"
     if config.is_file() or _voice(prepared.launch_config, new_file=True):
-        text, _, migrated = _configured(prepared, _read(config).decode("utf-8", errors="replace"))
+        current = _read(config).decode("utf-8", errors="replace")
+        text, _, migrated = _configured(prepared, current)
+        if migrated and not current.strip() and comments is not None:
+            doc = yaml.Document(text)
+            doc.append_comments(comments())
+            text = doc.text
         if not config.is_file():
             _write_private(config, text.encode("utf-8"))
         else:
@@ -424,13 +428,11 @@ def _configured(prepared: Prepared, current: str, *, dry_run: bool = False) -> t
     """The clone's config.yaml text and data, and whether a migration changed it: *current* with the
     multiplexer's flag (CLONE) and the channels (unless kept) taken out, no per-install update
     channels, and (CLONE) migrated to the current schema."""
-    from hermes.core.config import yaml
-
     request = prepared.request
     try:
         doc = yaml.Document(current)
     except yaml.YamlError:
-        return current, {}, False
+        raise CloneRefused(Refusal.UNREADABLE_CONFIG, request.source.path) from None
     if request.mode is CloneMode.CLONE:
         _drop(doc, [("multiplex_profiles",), ("gateway", "multiplex_profiles")])
     if not request.keep_channels:
@@ -438,6 +440,9 @@ def _configured(prepared: Prepared, current: str, *, dry_run: bool = False) -> t
     update = doc.data.get("update")
     if isinstance(update, dict) and "installs" in update:
         doc.delete(("update", "installs")) if len(update) > 1 else doc.delete(("update",))
+    if request.mode is CloneMode.CLONE and not doc.data:
+        # An existing empty file gets a fresh version stamp. A missing file stays absent.
+        doc = yaml.Document("")
     migrated = request.mode is CloneMode.CLONE and _migrate(doc, current, prepared, dry_run=dry_run)
     # Preserve the source's choices, including an explicit empty section.
     for key, value in _voice(prepared.launch_config, new_file=not current).items():
@@ -461,10 +466,6 @@ def _drop(doc: yaml.Document, paths: list[tuple[str, ...]]) -> None:
 
 def _migrate(doc: yaml.Document, text: str, prepared: Prepared, *, dry_run: bool) -> bool:
     """Migrate *doc* in place; whether the migration wrote."""
-    from hermes.core.config import migrations, schema
-
-    if not doc.data:
-        return False
     migrated = migrations.migrate(doc.data, migrations.Context(defaults=schema.defaults(), home_label="",
                                                                config_text=text))
     if migrated.effects or (migrated.refusal and dry_run):
@@ -487,8 +488,8 @@ def copy_accounts(source: Home, staging: Path, copy_logins: Callable[[Path, Path
 
 def mirror_launch_env(staging: Path, home: Home, *, keep_channels: bool = False) -> bool:
     """A clone whose `.env` assigns nothing takes the launch profile's keys (its bots left out)."""
-    from hermes.core.config.env import EnvFile
-
+    if marker(home):
+        return False
     launch = _read(home.path / ".env")
     mine = EnvFile.parse(_read(staging / ".env")).assignments
     theirs = EnvFile.parse(launch).assignments
@@ -508,13 +509,15 @@ def _read(path: Path) -> bytes:
         return b""
 
 
-def _tree(path: Path) -> Tree:
-    from hermes.core.config import yaml
-
+def _tree(path: Path, *, optional: bool = False) -> Tree:
     try:
         return yaml.parse(path.read_bytes().decode("utf-8-sig"))
-    except (OSError, UnicodeDecodeError, yaml.YamlError):
+    except FileNotFoundError:
         return {}
+    except (OSError, UnicodeDecodeError, yaml.YamlError):
+        if optional:  # An unrelated launcher's unreadable settings supply no defaults.
+            return {}
+        raise CloneRefused(Refusal.UNREADABLE_CONFIG, path.parent) from None
 
 
 def _write_private(path: Path, data: bytes) -> None:

@@ -1338,6 +1338,12 @@ CLONE = {
     "--clone-all, loose modes": (home_where(home_with(), files("h", {".env": "A=1\n", "skills/s/SKILL.md": "s"}),
                                             modes({"h/config.yaml": 0o666, "h/.env": 0o644, "h/skills": 0o775})),
                                  ["profile", "create", "work", "--clone-all", "--no-alias"]),
+    "--clone of a zero-byte config": (home_with(root_config=""), ["profile", "create", "work", "--clone"]),
+    "--clone-all of an empty mapping": (home_with(root_config="{}\n"), ["profile", "create", "work", "--clone-all"]),
+    "--clone leaves an empty mapping after dropping multiplex":
+        (home_with(root_config="gateway:\n  multiplex_profiles: true\n"), ["profile", "create", "work", "--clone"]),
+    "--clone of an empty mapping": (home_with(root_config="{}\n"), ["profile", "create", "work", "--clone"]),
+    "--clone of a comment-only config": (home_with(root_config="# blank\n"), ["profile", "create", "work", "--clone"]),
     "--clone of a home with no config": (lambda case: write(case / "h" / ".env", "A=1\n"),
                                          ["profile", "create", "work", "--clone", "--no-alias"]),
     "--clone, email run as a channel": (
@@ -1476,3 +1482,29 @@ def test_clone_resolves_channel_activity_without_expanding_copied_files(
     copied = changes["h/profiles/work/.env"][2]
     expected = raw if keep or not running else raw.replace("HASS_TOKEN=${T}\n", "")
     assert copied == expected.encode()
+
+
+@pytest.mark.parametrize(("marked", "source", "expected"), [
+    ("work", True, b"OPENAI_API_KEY=cloned\n"),
+    ("work", False, b"OPENAI_API_KEY=launch\n"),
+    ("coder", True, b"OPENAI_API_KEY=cloned\n"),
+    ("default", False, None),
+    ("default", True, b"OPENAI_API_KEY=cloned\n"),
+    ("other", False, b"OPENAI_API_KEY=launch\n"),
+])
+def test_create_respects_marked_home_keys(tmp_path: Path, marked: str, source: bool, expected: bytes | None) -> None:
+    prepare = home_where(home_with("coder"), files("h", {
+        ".env": "OPENAI_API_KEY=launch\n", "profiles/coder/.env": "OPENAI_API_KEY=cloned\n",
+        f"profiles_run_elsewhere/{marked}.json": '{"plugin":"remote"}',
+    }))
+    argv = ["profile", "create", "work", "--no-alias"]
+    if source:
+        argv.extend(["--clone-from", "coder"])
+    out, entries = both(tmp_path, prepare, argv, normalize=without_main_internals,
+                        copies=("h/profiles/coder", "h/profiles/work") if source else None)
+    assert out[2] == 0
+    raw = entries["h/profiles/work/.env"][2]
+    if expected is not None:
+        assert raw == expected
+    else:
+        assert b"OPENAI_API_KEY" not in raw

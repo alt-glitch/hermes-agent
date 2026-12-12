@@ -119,7 +119,9 @@ def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
             fs.atomic_write(soul, params.soul)
         _edit_meta(staging, m.UpdateProfile(name=profile.name, description=params.description or None,
                                             display_name=params.display_name or None))
-        if identity is not None and not os.path.samestat(identity, clone.source_identity(home)):
+        if prepared is not None:
+            prepared.check_source()
+        elif identity != clone.source_identity(home):
             raise clone.CloneRefused(clone.Refusal.SOURCE_CHANGED, home.path)
 
     home.store.create(profile, build)

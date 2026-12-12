@@ -13,6 +13,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.endpoint import Endpoint
 from hermes.core.home import Home
 from hermes.core.profiles import clone
+from hermes.core.profiles.ownership import marker
 from hermes.model import custom_endpoints
 from hermes.model.provider_table import catalog
 from hermes.model.routing import NO_KEY, wire_model
@@ -58,11 +59,17 @@ def _endpoint(source: Mapping[str, object], provider: str, lookup: layers.Lookup
     return {}, frozenset()
 
 
+def _launch_lookup(home: Home, environ: Mapping[str, str]) -> layers.Lookup:
+    if marker(home):
+        return environ.get
+    return {**environ, **ConfigStore(home.path).env().resolve(environ)}.get
+
+
 def fresh(home: Home, source: Mapping[str, object], environ: Mapping[str, str]) -> dict[str, object]:
     seed = clone.seed_sections(source)
     model = seed.get("model")
     if isinstance(model, dict) and model.get("provider") and ("providers" in source or "custom_providers" in source):
-        lookup = {**environ, **ConfigStore(home.path).env().resolve(environ)}.get
+        lookup = _launch_lookup(home, environ)
         provider = layers.expand(model["provider"], lookup)
         if isinstance(provider, str):
             selected, _ = _endpoint(source, provider, lookup)
@@ -152,7 +159,7 @@ def _merge(destination: dict[str, object], selected: dict[str, object], claims: 
 def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, str],
                 comments: Callable[[], str] | None = None) -> tuple[bool, bool]:
     """Fill a missing model after cloning. Return whether launch keys and model were inherited."""
-    copied = clone.build(staging, prepared)
+    copied = clone.build(staging, prepared, comments=comments)
     source = layers.canonical_model(dict(prepared.launch_config)).get("model")
     if not isinstance(source, dict) or not source.get("provider") or not source.get("default"):
         return copied, False
@@ -163,8 +170,7 @@ def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, s
     if isinstance(current, str) or (isinstance(current, dict) and current.get("provider") and current.get("default")):
         return copied, False
 
-    launch = ConfigStore(prepared.request.launch.path)
-    lookup = {**environ, **launch.env().resolve(environ)}.get
+    lookup = _launch_lookup(prepared.request.launch, environ)
     provider = str(layers.expand(source["provider"], lookup))
     model = str(layers.expand(source["default"], lookup))
     selected, claims = _endpoint(prepared.launch_config, provider, lookup, inherit=True)
@@ -172,8 +178,10 @@ def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, s
     if row and not claims:
         model = wire_model(row.models, model, provider)
 
-    dotenv = store.env()
-    local = {**environ, **dotenv.resolve(environ)}.get
+    # Explicit copies may carry another backend's bytes but the host must not
+    # resolve those assignments to choose a route or bind a credential.
+    dotenv = store.env() if copied or not prepared.source_identity.owner else None
+    local = {**environ, **dotenv.resolve(environ)}.get if dotenv is not None else environ.get
     existing = dict(current) if isinstance(current, dict) else {}
     if not _same_route(existing.get("base_url"), source.get("base_url"), local):
         for key in _BOUND:
@@ -185,7 +193,7 @@ def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, s
     existing.update({k: v for k, v in source.items() if k not in _BOUND and k not in ("default", "provider")})
     if claims:
         # Process-only aliases can resolve differently when this profile starts on its own.
-        keys = dotenv.local_values()
+        keys = dotenv.local_values() if dotenv is not None else {}
         key = _bind_endpoint(selected, provider, lookup, keys.get, {} if copied else keys)
         if key is not None:
             existing["api_key"] = key

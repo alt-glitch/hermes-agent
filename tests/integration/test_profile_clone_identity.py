@@ -179,3 +179,102 @@ def test_clone_aborts_instead_of_copying_another_plugin_root_or_an_active_instal
     assert error.value.reason is expected
     assert not home.store.home(target).path.exists()
     assert marker.read_text() == "keep me"
+
+
+@pytest.mark.parametrize("changed", ["source", "launch"])
+def test_backend_handoff_during_copy_aborts_before_publication(tmp_path: Path, changed: str) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    source = Home.at(tmp_path / "profiles" / "source")
+    launch = Home.at(tmp_path / "profiles" / "launch")
+    for home in (source, launch):
+        home.path.mkdir(parents=True)
+        (home.path / "config.yaml").write_text("model: local\n")
+    (source.path / "auth.json").write_text("{}")
+    (launch.path / ".env").write_text("OPENAI_API_KEY=fixture\n")
+
+    def transfer(auth: Path, staging: Path) -> None:
+        _mark(tmp_path, changed)
+
+    prepared = clone.prepare(clone.CloneRequest(source=source, launch=launch, copy_logins=transfer, soul="new"))
+
+    def build(staging: Path) -> None:
+        clone.build(staging, prepared)
+
+    with pytest.raises(clone.CloneRefused) as error:
+        source.store.create(ProfileId.parse("copied"), build)
+    assert error.value.reason is clone.Refusal.SOURCE_CHANGED
+    assert not (tmp_path / "profiles/copied").exists()
+
+
+def test_host_ownership_registry_does_not_follow_a_whole_home_copy(tmp_path: Path) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    home = Home.at(tmp_path)
+    (tmp_path / "config.yaml").write_text("model: local\n")
+    original = _mark(tmp_path, "other")
+    request = clone.CloneRequest(source=home, launch=home, mode=clone.CloneMode.CLONE_ALL, soul="new")
+    prepared = clone.prepare(request)
+
+    def build(staging: Path) -> None:
+        clone.build(staging, prepared)
+
+    home.store.create(ProfileId.parse("copied"), build)
+    assert original.is_file()
+    assert not (tmp_path / "profiles/copied/profiles_run_elsewhere").exists()
+
+
+def test_rpc_never_mirrors_a_remote_launchers_keys(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from tests.integration.test_profile_ownership import _mark
+    from tests.integration.test_rpc_settings import Client
+
+    (tmp_path / "config.yaml").write_text("model: local\n")
+    (tmp_path / ".env").write_text("OPENAI_API_KEY=private-launch\n")
+    with closing(Client(tmp_path)) as client:
+        _mark(tmp_path, "default")
+        client.ok("profiles.create", {"name": "local", "share_auth": True})
+    assert b"private-launch" not in (tmp_path / "profiles/local/.env").read_bytes()
+
+
+def test_marked_clone_source_cannot_supply_bot_detection_or_model_lookups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.core.config.env import EnvFile
+    from hermes.model.profile_seed import build_clone
+
+    launch = Home.at(tmp_path)
+    source = Home.at(tmp_path / "profiles" / "source")
+    source.path.mkdir(parents=True)
+    (source.path / "config.yaml").write_text("{}\n")
+    (launch.path / "config.yaml").write_text("model: {provider: openai, default: synthetic}\n")
+    (source.path / ".env").write_text("OPENAI_API_KEY=private-source\n")
+    _mark(tmp_path, "source")
+    resolve = EnvFile.resolve
+
+    def observe(self: EnvFile, environ: dict[str, str]) -> dict[str, str]:
+        assert "private-source" not in self.text
+        return resolve(self, environ)
+
+    monkeypatch.setattr(EnvFile, "resolve", observe)
+    prepared = clone.prepare(clone.CloneRequest(source=source, launch=launch, soul="new"))
+
+    def build(staging: Path) -> None:
+        build_clone(staging, prepared, {})
+
+    source.store.create(ProfileId.parse("copied"), build)
+    assert (tmp_path / "profiles/copied/.env").read_text() == "OPENAI_API_KEY=private-source\n"
+
+
+@pytest.mark.parametrize("content", [b"model: [", b"\x80", b"- invalid\n"])
+def test_malformed_source_configuration_cannot_be_mistaken_for_an_empty_mapping(
+    tmp_path: Path, content: bytes,
+) -> None:
+    home = Home.at(tmp_path)
+    (home.path / "config.yaml").write_bytes(content)
+    with pytest.raises(clone.CloneRefused) as error:
+        clone.prepare(clone.CloneRequest(source=home, launch=home, soul="new"))
+    assert error.value.reason is clone.Refusal.UNREADABLE_CONFIG
