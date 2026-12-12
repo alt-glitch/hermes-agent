@@ -219,3 +219,31 @@ def test_a_config_the_store_creates_is_owner_only_and_an_existing_one_keeps_its_
     subprocess.run([sys.executable, "-c", WRITE_MODES, str(tmp_path)], check=True, timeout=60)
     modes = {name: (tmp_path / name / "config.yaml").stat().st_mode & 0o777 for name in ("fresh", "kept")}
     assert modes == {"fresh": 0o600, "kept": 0o640}
+
+
+@pytest.mark.parametrize("broken", ["broken: &a [*a]", "broken: &a {nested: *a}"])
+def test_a_recursive_alias_never_replaces_the_recovery_copy(tmp_path: Path, broken: str) -> None:
+    store = ConfigStore(tmp_path)
+    original = b"rules: &rules [one, two]\ncopy: *rules\n"
+    store.config_path.write_bytes(original)
+    assert store.load(lookup={}.get, keep_good=True).get("copy") == ["one", "two"]
+    store.config_path.write_text(broken)
+    with pytest.raises(Unreadable):
+        store.load(lookup={}.get, keep_good=True)
+    with pytest.raises(Unreadable):
+        store.set(("other",), True)
+    assert store.config_path.read_text() == broken
+    assert [p.read_bytes() for p in tmp_path.glob("backups/config/config.yaml.good.*")] == [original]
+
+
+def test_expansion_and_cache_use_one_snapshot_per_source(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    store.config_path.write_text('first: "${COLOR}"\nsecond: "${env:COLOR}"\n')
+    managed = {"third": "${COLOR}"}
+    user_colors = iter(("red", "blue", "green"))
+    managed_colors = iter(("white", "black"))
+    loaded = store.load(lookup=lambda _: next(user_colors), managed=managed,
+                        managed_lookup=lambda _: next(managed_colors))
+    assert (loaded.get("first"), loaded.get("second"), loaded.get("third")) == ("red", "red", "white")
+    again = store.load(lookup={"COLOR": "red"}.get, managed=managed, managed_lookup={"COLOR": "white"}.get)
+    assert again.get("second") == "red" and again.get("third") == "white"

@@ -8,7 +8,6 @@ environment lookup, so a profile's config never reads another profile's environm
 import logging
 import re
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any
 
 from hermes.core.config import schema
 
@@ -20,7 +19,7 @@ Lookup = Callable[[str], "str | None"]
 _USER_MAP_REPLACES = (("moa", "presets"),)
 
 
-def merge(base: dict[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
+def merge(base: dict[str, object], over: Mapping[str, object]) -> dict[str, object]:
     """``over`` on top of ``base``: mapping over mapping recurses, ``None`` over a mapping is
     ignored (an empty ``terminal:`` line), anything else replaces."""
     out = dict(base)
@@ -33,7 +32,7 @@ def merge(base: dict[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _section(tree: Mapping[str, Any], key: str) -> dict[str, Any]:
+def _section(tree: Mapping[str, object], key: str) -> dict[str, object]:
     value = tree.get(key)
     if isinstance(value, dict):
         return dict(value)
@@ -43,7 +42,7 @@ def _section(tree: Mapping[str, Any], key: str) -> dict[str, Any]:
     return {}
 
 
-def relocate_max_turns(tree: dict[str, Any]) -> dict[str, Any]:
+def relocate_max_turns(tree: dict[str, object]) -> dict[str, object]:
     """A root ``max_turns`` (older layout) moves to ``agent.max_turns`` unless that is set."""
     if "agent" not in tree and "max_turns" not in tree:
         return tree
@@ -55,7 +54,7 @@ def relocate_max_turns(tree: dict[str, Any]) -> dict[str, Any]:
     return tree
 
 
-def canonical_model(tree: dict[str, Any]) -> dict[str, Any]:
+def canonical_model(tree: dict[str, object]) -> dict[str, object]:
     """The ``model`` section's canon: root ``provider``/``base_url``/``context_length`` move under
     ``model`` (never overriding), ``api_base`` is ``base_url``, a mapping-valued model id is
     flattened (its provider fills an empty or ``auto`` one), the id key is ``default``
@@ -69,7 +68,9 @@ def canonical_model(tree: dict[str, Any]) -> dict[str, Any]:
     if not needs_work and not any(tree.get(k) for k in ("provider", "base_url", "context_length", "api_base")):
         return tree
     tree = dict(tree)
-    model = dict(model_in) if isinstance(model_in, dict) else {"default": model_in} if model_in else {}
+    model: dict[str, object] = dict(model_in) if isinstance(model_in, dict) else {}
+    if model_in and not isinstance(model_in, dict):
+        model["default"] = model_in
     tree["model"] = model
     for key in ("default", "model", "name"):
         nested = model.get(key)
@@ -102,7 +103,7 @@ def canonical_model(tree: dict[str, Any]) -> dict[str, Any]:
     return tree
 
 
-def canonical(tree: dict[str, Any]) -> dict[str, Any]:
+def canonical(tree: dict[str, object]) -> dict[str, object]:
     """The load/save normalization every reader and writer sees."""
     return canonical_model(relocate_max_turns(tree))
 
@@ -146,19 +147,23 @@ def _expand_text(text: str, lookup: Lookup) -> str:
     return _REF.sub(one, text)
 
 
-def expand(value: Any, lookup: Lookup) -> Any:
+def _expand_map(tree: Mapping[str, object], lookup: Lookup) -> dict[str, object]:
+    return {k: expand(v, lookup) for k, v in tree.items()}
+
+
+def expand(value: object, lookup: Lookup) -> object:
     """``value`` with every ``${VAR}`` / ``${env:VAR}`` in its strings replaced by ``lookup``;
     an unset variable or another source stays verbatim. Keys are never expanded."""
     if isinstance(value, str):
         return _expand_text(value, lookup) if "${" in value else value
     if isinstance(value, dict):
-        return {k: expand(v, lookup) for k, v in value.items()}
+        return _expand_map(value, lookup)
     if isinstance(value, list):
         return [expand(v, lookup) for v in value]
     return value
 
 
-def refs(value: Any) -> Iterator[str]:
+def refs(value: object) -> Iterator[str]:
     """Every environment variable name ``expand`` would read for ``value``."""
     if isinstance(value, str):
         for body in _REF.findall(value):
@@ -176,7 +181,7 @@ def refs(value: Any) -> Iterator[str]:
 # --- the pipeline ------------------------------------------------------------------------------
 
 
-def overlay(tree: dict[str, Any], managed: Mapping[str, Any], lookup: Lookup) -> dict[str, Any]:
+def overlay(tree: dict[str, object], managed: Mapping[str, object], lookup: Lookup) -> dict[str, object]:
     """The managed layer on top: its values expand against ``lookup`` (the process environment,
     so a user's ``${VAR}`` cannot shadow a managed literal) and win at the leaf. A bare managed
     ``model: x`` is ``model.default``; a bare user model is promoted when the managed model is a
@@ -188,29 +193,30 @@ def overlay(tree: dict[str, Any], managed: Mapping[str, Any], lookup: Lookup) ->
         pinned["model"] = {"default": pinned["model"]}
     if isinstance(tree.get("model"), str) and isinstance(pinned.get("model"), dict):
         tree = {**tree, "model": {"default": tree["model"]}}
-    return merge(tree, expand(pinned, lookup))
+    return merge(tree, _expand_map(pinned, lookup))
 
 
-def user_layer(user: Mapping[str, Any]) -> dict[str, Any]:
+def user_layer(user: Mapping[str, object]) -> dict[str, object]:
     """Defaults with the user's tree merged on top, before expansion."""
     tree = merge(schema.defaults(), relocate_max_turns(dict(user)))
     for path in _USER_MAP_REPLACES:
         section, key = path
         given = user.get(section)
-        if isinstance(given, dict) and isinstance(given.get(key), dict) and isinstance(tree.get(section), dict):
-            tree[section] = {**tree[section], key: given[key]}
+        current = tree.get(section)
+        if isinstance(given, dict) and isinstance(given.get(key), dict) and isinstance(current, dict):
+            tree[section] = {**current, key: given[key]}
     return canonical(tree)
 
 
-def effective(user: Mapping[str, Any], *, lookup: Lookup, managed: Mapping[str, Any] | None = None,
-              managed_lookup: Lookup | None = None) -> dict[str, Any]:
+def effective(user: Mapping[str, object], *, lookup: Lookup, managed: Mapping[str, object] | None = None,
+              managed_lookup: Lookup | None = None) -> dict[str, object]:
     """The config every reader sees."""
-    return overlay(expand(user_layer(user), lookup), managed or {}, managed_lookup or lookup)
+    return overlay(_expand_map(user_layer(user), lookup), managed or {}, managed_lookup or lookup)
 
 
-def get(tree: Mapping[str, Any], *keys: str, default: Any = None) -> Any:
+def get(tree: Mapping[str, object], *keys: str, default: object = None) -> object:
     """``tree[k1][k2]...``, or ``default`` when any step is missing (an explicit ``None`` is returned)."""
-    node: Any = tree
+    node: object = tree
     for key in keys:
         if not isinstance(node, Mapping) or key not in node:
             return default
@@ -218,7 +224,7 @@ def get(tree: Mapping[str, Any], *keys: str, default: Any = None) -> Any:
     return node
 
 
-def rebase(base: Mapping[str, Any], new: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+def rebase(base: Mapping[str, object], new: Mapping[str, object], current: Mapping[str, object]) -> dict[str, object]:
     """``current`` with the edits that turned ``base`` into ``new`` (a writer's edit of what it
     read) applied, so whatever another writer changed since ``base`` survives; where both changed
     a leaf, ``new`` wins. Mappings merge key by key (a section both writers created holds both
@@ -228,7 +234,8 @@ def rebase(base: Mapping[str, Any], new: Mapping[str, Any], current: Mapping[str
     for key, value in new.items():
         old = base.get(key, _ABSENT)
         if isinstance(value, Mapping) and (old is _ABSENT or isinstance(old, Mapping)):
-            here, prior = out.get(key, _ABSENT), ({} if old is _ABSENT else old)
+            here = out.get(key)
+            prior = old if isinstance(old, Mapping) else {}
             if isinstance(here, Mapping):
                 out[key] = rebase(prior, value, here)
             elif old is _ABSENT:
@@ -243,6 +250,6 @@ def rebase(base: Mapping[str, Any], new: Mapping[str, Any], current: Mapping[str
 _ABSENT = object()
 
 
-def _same(a: Any, b: Any) -> bool:
+def _same(a: object, b: object) -> bool:
     return type(a) is type(b) and a == b
 

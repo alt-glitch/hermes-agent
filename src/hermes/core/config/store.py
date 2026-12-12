@@ -94,7 +94,7 @@ def _decode(path: Path, raw: bytes) -> str:
         raise Unreadable(path, error) from error
 
 
-_PARSED: dict[str, tuple[bytes, Any]] = {}
+_PARSED: dict[Path, tuple[bytes, dict[str, object]]] = {}
 
 
 def read_tree(path: Path) -> dict[str, Any]:
@@ -110,7 +110,7 @@ def _read_tree(path: Path) -> tuple[bytes, dict[str, Any]]:
         raise
     except OSError as error:
         raise Unreadable(path, error) from error
-    key = str(path)
+    key = path.absolute()
     with _CACHE_GUARD:
         hit = _PARSED.get(key)
     if hit is not None and hit[0] == raw:
@@ -122,7 +122,10 @@ def _read_tree(path: Path) -> tuple[bytes, dict[str, Any]]:
     with _CACHE_GUARD:
         _PARSED[key] = (raw, data)
     return raw, data
-_EFFECTIVE: dict[str, tuple[Any, Config]] = {}
+
+
+type _Signature = tuple[bytes, str, dict[str, str | None], dict[str, str | None]]
+_EFFECTIVE: dict[Path, tuple[_Signature, Config]] = {}
 _CACHE_GUARD = threading.Lock()
 
 
@@ -193,15 +196,19 @@ class ConfigStore:
         of their ``${VAR}`` references read has changed."""
         raw, user = self._user(keep_good=keep_good)
         managed = managed or {}
-        signature = (raw, repr(managed), tuple((n, lookup(n)) for n in sorted(set(layers.refs(user)))),
-                     tuple((n, (managed_lookup or lookup)(n)) for n in sorted(set(layers.refs(managed)))))
-        key = str(self.config_path)
+        # The cache key and the values it describes must come from the same read.
+        names, pinned = set(layers.refs(user)), set(layers.refs(managed))
+        if managed_lookup is None:
+            names.update(pinned)
+        values = {name: lookup(name) for name in sorted(names)}
+        policy = values if managed_lookup is None else {name: managed_lookup(name) for name in sorted(pinned)}
+        signature = (raw, repr(managed), values, policy)
+        key = self.config_path.absolute()
         with _CACHE_GUARD:
             hit = _EFFECTIVE.get(key)
         if hit is not None and hit[0] == signature:
             return hit[1]
-        config = Config(layers.effective(user, lookup=lookup, managed=managed,
-                                         managed_lookup=managed_lookup), user)
+        config = Config(layers.effective(user, lookup=values.get, managed=managed, managed_lookup=policy.get), user)
         with _CACHE_GUARD:
             _EFFECTIVE[key] = (signature, config)
         return config

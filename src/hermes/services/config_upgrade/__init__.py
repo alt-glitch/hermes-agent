@@ -14,9 +14,8 @@ settings, pm's store, the left-core features the home used).
 import logging
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
 
 from hermes.core.config import migrations, schema, upgrade
 from hermes.core.config.store import ConfigStore, Unreadable
@@ -63,13 +62,14 @@ def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> 
         log.info("config upgrade: %s", notice.strip())
 
 
-def context(home: Home, environ: Mapping[str, str], raw: Mapping[str, Any], text: str) -> migrations.Context:
+def context(home: Home, environ: Mapping[str, str], raw: Mapping[str, object], text: str) -> migrations.Context:
     """What the ladder's steps read besides the document, for ``home`` as the launch home."""
     dotenv = ConfigStore(home.path).env().raw
     return migrations.Context(
         defaults=schema.defaults(), home_label=_shown(home.path, environ), user_plugins=_user_plugins(home.path),
-        toolset_keys=_toolset_keys(), agent_browser_env=_browser_env(dotenv, environ),
-        cwd=os.getcwd(), user_home=environ.get("HOME") or str(Path.home()), pm_store_roots=_pm_roots(environ),
+        toolset_keys=_toolset_keys(),
+        browser=migrations.BrowserEnvironment(_browser_env(dotenv, environ), Path.cwd(),
+                                              Path(environ.get("HOME") or Path.home()), _pm_roots(environ)),
         core_use=_core_use(raw, dotenv, environ), config_text=text, mcp_check=_mcp_check)
 
 
@@ -109,7 +109,7 @@ def _toolset_keys() -> frozenset[str]:
     return table.configurable_keys | table.plugin_keys
 
 
-def _mcp_check(name: Any, entry: Mapping[str, Any]) -> list[str]:
+def _mcp_check(name: object, entry: Mapping[str, object]) -> list[str]:
     from hermes.tools.mcp import screen
 
     return screen(str(name), entry)
@@ -132,7 +132,7 @@ def _pm_roots(environ: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(sorted({os.path.realpath(layout.store), os.path.realpath(layout.root / "tools")}))
 
 
-def _core_use(raw: Mapping[str, Any], dotenv: Mapping[str, str],
+def _core_use(raw: Mapping[str, object], dotenv: Mapping[str, str],
               environ: Mapping[str, str]) -> dict[int, tuple[str, ...]]:
     """The features that left core at v52 and v55 this home ran: their plugin is marked in
     ``_left_core_used`` so ``main`` (the way back) installs it once instead of only naming it."""
@@ -150,7 +150,7 @@ def _core_use(raw: Mapping[str, Any], dotenv: Mapping[str, str],
     return used
 
 
-def _camofox_in_use(raw: Mapping[str, Any], env: Any) -> bool:
+def _camofox_in_use(raw: Mapping[str, object], env: Callable[[str], str]) -> bool:
     """Core selected Camofox when no CDP endpoint won, no stored selection named another backend,
     and CAMOFOX_URL was set; a leftover ``browser.camofox`` block never selected it."""
     browser = raw.get("browser") if isinstance(raw.get("browser"), dict) else {}
@@ -171,7 +171,8 @@ _LABS_55 = (
 )
 
 
-def _platform_in_use(raw: Mapping[str, Any], platform: str, creds: tuple[tuple[str, ...], ...], env: Any) -> bool:
+def _platform_in_use(raw: Mapping[str, object], platform: str, creds: tuple[tuple[str, ...], ...],
+                     env: Callable[[str], str]) -> bool:
     """Core ran the platform: not disabled as a plugin, and its block on or a credential set present
     (an explicit ``enabled: false`` vetoes the credentials)."""
     plugins = raw.get("plugins") if isinstance(raw.get("plugins"), dict) else {}

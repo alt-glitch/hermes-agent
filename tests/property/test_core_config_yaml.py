@@ -420,3 +420,8 @@ def test_deleting_from_a_flow_mapping_keeps_it_one(mapping, data):
     first = doc.text.splitlines()[0]
     assert first.startswith("top: {") and first.endswith("}  # mine")
     assert doc.text.splitlines()[1:] == ["next: 1"]
+
+
+def test_numeric_anchor_is_typed_at_each_use() -> None:
+    for text in ("version: &n 3.10\nmodel: {default: *n}\n", "model: {default: &n 3.10}\nversion: *n\n"):
+        assert parse(text) == {"version": 3.1, "model": {"default": "3.10"}}

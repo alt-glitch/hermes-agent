@@ -22,11 +22,13 @@ import copy
 import json
 import os
 import re
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlparse
 
+from hermes.core import paths
 from hermes.core.config.migration_table import (
     AGENT_BROWSER_ENV_KEYS,
     API_MODE_ALIASES,
@@ -63,13 +65,32 @@ from hermes.core.config.migration_table import (
 )
 
 __all__ = [
-    "CONFIG_VERSION", "LADDER", "SUPPORT_FLOOR", "ClearEnv", "Context", "Effect", "MakeDir", "Migrated",
-    "RemoveEnvIfEquals", "Step", "StripSoulProtocol", "agent_browser_pending", "migrate",
+    "CONFIG_VERSION", "LADDER", "SUPPORT_FLOOR", "BrowserEnvironment", "ClearEnv", "Context", "Effect", "MakeDir",
+    "Migrated", "RemoveEnvIfEquals", "Step", "StripSoulProtocol", "agent_browser_pending", "migrate",
 ]
 
 CONFIG_VERSION: Final = 57
 
 Doc = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserEnvironment:
+    """The old browser launcher's environment and path anchors, captured together for v52."""
+
+    env: Mapping[str, str] = field(default_factory=dict)
+    cwd: Path = Path(".")
+    user_home: Path | None = None
+    pm_store_roots: tuple[str, ...] = ()
+
+    def pending(self, settings: Mapping[str, object]) -> Iterator[tuple[str, str, str, object]]:
+        """The same moves for migration previews and writes, in declaration order."""
+        for name, key in AGENT_BROWSER_ENV_KEYS:
+            value = self.env.get(name, "").strip()
+            if value and not _browser_decided(key, settings.get(key)):
+                new = _browser_value(key, value, self)
+                if new is not None:
+                    yield name, key, value, new
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,11 +102,7 @@ class Context:
     user_plugins: tuple[str, ...] = ()  # v21: each <home>/plugins/<dir> with a plugin.yaml/.yml, by dir
     # name: the manifest's ``name`` or else the dir name
     toolset_keys: frozenset[str] = frozenset()  # v45: configurable toolset keys plus plugin toolset keys
-    agent_browser_env: Mapping[str, str] = field(default_factory=dict)  # v52: AGENT_BROWSER_* as the home
-    # set them: its .env layers, then the process env when the home is the launch home
-    cwd: str = ""  # v52: anchors a relative AGENT_BROWSER_PROFILE
-    user_home: str = ""  # v52: what a leading ~ means
-    pm_store_roots: tuple[str, ...] = ()  # v52: pm's store roots, resolved
+    browser: BrowserEnvironment = field(default_factory=BrowserEnvironment)
     core_use: Mapping[int, tuple[str, ...]] = field(default_factory=dict)  # v52, v55: plugin of every
     # left-core row with that ``left_at`` the home uses (``left_core_migration.feature_in_use``)
     config_text: str | None = None  # v54: config.yaml's text when the config is a local file
@@ -677,13 +694,13 @@ def _v46_mcp_disabled(doc: Doc, ctx: Context, log: _Log) -> None:
     log.say(f"  ✓ Turned off MCP servers the profile editor had marked disabled: {names}.")
 
 
-def _expand_home(value: str, home: str) -> str:
+def _expand_home(value: str, home: Path | None) -> str:
     if home and value[:1] == "~" and (len(value) == 1 or value[1] in "/\\"):
-        return (home.rstrip("/\\") + value[1:]) or "/"
+        return (str(home).rstrip("/\\") + value[1:]) or "/"
     return value
 
 
-def _browser_value(key: str, value: str, ctx: Context) -> object:
+def _browser_value(key: str, value: str, ctx: BrowserEnvironment) -> object:
     """The browser.<key> value an AGENT_BROWSER_* value meant, or None when it carries nothing."""
     lowered = value.lower()
     if key == "chromium_args":
@@ -697,10 +714,7 @@ def _browser_value(key: str, value: str, ctx: Context) -> object:
     if key == "executable_path":
         # pm exported its own Chromium here; that is the default now, and a copied versioned store
         # path would break at the next Chromium bump.
-        resolved = os.path.normpath(absolute)
-        inside = any(os.path.commonpath([resolved, os.path.normpath(root)]) == os.path.normpath(root)
-                     for root in ctx.pm_store_roots if os.path.isabs(root) and os.path.isabs(resolved))
-        return None if inside else value
+        return None if any(paths.contains(root, absolute) for root in ctx.pm_store_roots) else value
     if key == "user_data_dir" and not os.path.isabs(path):
         # agent-browser resolved a relative profile against Hermes's cwd; browser.user_data_dir
         # anchors relative paths at the home, so pin the directory the logins are in now.
@@ -733,13 +747,8 @@ def agent_browser_pending(raw: Mapping[str, Any], ctx: Context) -> bool:
     """Whether the home's AGENT_BROWSER_* settings would still move into ``raw``'s ``browser`` section
     (the v52 move). An unstamped or missing config.yaml never reaches v52 by its stamp, and nothing
     reads those settings any more, so such a home is migrated anyway (main's c225308275)."""
-    browser = raw.get("browser") if isinstance(raw.get("browser"), dict) else {}
-    assert isinstance(browser, dict)
-    for name, key in AGENT_BROWSER_ENV_KEYS:
-        value = (ctx.agent_browser_env.get(name) or "").strip()
-        if value and not _browser_decided(key, browser.get(key)) and _browser_value(key, value, ctx) is not None:
-            return True
-    return False
+    browser = raw.get("browser")
+    return any(ctx.browser.pending(browser if isinstance(browser, dict) else {}))
 
 
 def _capitalized(note: str) -> str:
@@ -771,13 +780,7 @@ def _v52_browser(doc: Doc, ctx: Context, log: _Log) -> None:
         del browser["extension_control"]
         added.append("removed browser.extension_control")
     moved = []
-    for name, key in AGENT_BROWSER_ENV_KEYS:
-        value = (ctx.agent_browser_env.get(name) or "").strip()
-        if not value or _browser_decided(key, browser.get(key)):
-            continue
-        new = _browser_value(key, value, ctx)
-        if new is None:
-            continue
+    for name, key, value, new in ctx.browser.pending(browser):
         browser[key] = new
         moved.append(f"{name} → browser.{key}")
         if key == "user_data_dir" and new != value:

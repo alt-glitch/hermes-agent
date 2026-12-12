@@ -13,12 +13,13 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.core.config.migrations import CONFIG_VERSION, Context, Migrated, migrate
+from hermes.core.config.migrations import CONFIG_VERSION, BrowserEnvironment, Context, Migrated, migrate
 
 SETTINGS = settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 MISSING = object()
@@ -305,7 +306,7 @@ def cases(draw: Any) -> tuple[Case, Context]:  # one fragment per step, in ladde
     ctx = Context(
         defaults=defaults, home_label="~/.hermes", user_plugins=tuple(draw(st.lists(st.sampled_from(["foo", "baz"])))),
         toolset_keys=draw(st.frozensets(st.sampled_from(["web", "terminal", "connections"]))),
-        agent_browser_env=draw(BROWSER_ENV), cwd="/work", user_home="/home/u", pm_store_roots=("/pm/store",),
+        browser=BrowserEnvironment(draw(BROWSER_ENV), Path("/work"), Path("/home/u"), ("/pm/store",)),
         core_use={52: tuple(draw(st.lists(st.just("camofox"), max_size=1))),
                   55: tuple(draw(st.lists(st.sampled_from(["dingtalk", "wecom"]), max_size=2)))},
         config_text=text, mcp_check=suspicious)

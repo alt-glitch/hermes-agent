@@ -448,3 +448,13 @@ The 15 bounded models matched their expected verdicts with
   The original guard in agent/insights.py:225 missed the separate longest
   session calculation at line 377. Three failing cases now pass with
   all 15 integration and original comparison checks.
+
+- Config loading resolves each environment variable once per source so a
+  cache hit reproduces the configuration the first caller saw. Resolve
+  numeric YAML aliases at each scalar use to preserve model names such as
+  3.10. Reject a reference to an unfinished collection before saving a
+  recovery copy, while allowing completed anchors. This protects the
+  fallback in main hermes_cli/config.py:1966. The migration preview and
+  writer also share the browser environment and path rules for v52.
+  Four regressions reproduced. 293 checks passed and five explicit
+  config migrate cases still returned exit 69.

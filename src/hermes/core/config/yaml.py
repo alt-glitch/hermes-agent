@@ -21,6 +21,7 @@ from typing import Any
 from hermes.core.config.schema import Kind, kind
 
 MISSING: Any = object()
+_BUILDING = object()
 Path = tuple[str, ...]
 
 _MAP = "tag:yaml.org,2002:map"
@@ -91,37 +92,41 @@ def _text_kind(path: Path) -> bool:
     return kind(path) is Kind.TEXT
 
 
-def _construct(node: Any, path: Path, loader: Any, memo: dict[int, Any]) -> Any:
-    if id(node) in memo:
-        return memo[id(node)]
-    from ruamel.yaml.nodes import MappingNode, SequenceNode
+def _construct(node: Any, path: Path, loader: Any, memo: dict[int, object]) -> object:
+    from ruamel.yaml.nodes import MappingNode, ScalarNode
 
+    if isinstance(node, ScalarNode):
+        # A numeric anchor can be a number here and a model ID at another use.
+        if not node.style and node.tag in (_INT, _FLOAT) and _text_kind(path):
+            return node.value
+        try:
+            return loader.construct_object(node, deep=True)
+        except (ValueError, OverflowError):
+            return node.value  # resolved as a number or date it is not (`._`, `2024-13-45`)
+
+    if id(node) in memo:
+        found = memo[id(node)]
+        if found is _BUILDING:
+            raise YamlError(f"recursive alias at line {node.start_mark.line + 1}")
+        return found
+    # Reuse completed anchors, but a reference to an ancestor is not a config tree.
+    memo[id(node)] = _BUILDING
     if isinstance(node, MappingNode):
         loader.flatten_mapping(node)
-        out: dict[str, Any] = {}
-        memo[id(node)] = out
+        out: dict[str, object] = {}
         for key_node, value_node in node.value:
-            key = _key_text(key_node, loader, memo)
+            key = _key_text(key_node)
             if key in out:
                 raise YamlError(f"duplicate key {key!r} at line {key_node.start_mark.line + 1}")
             out[key] = _construct(value_node, (*path, key), loader, memo)
+        memo[id(node)] = out
         return out
-    if isinstance(node, SequenceNode):
-        items: list[Any] = []
-        memo[id(node)] = items
-        items.extend(_construct(v, (*path, str(i)), loader, memo) for i, v in enumerate(node.value))
-        return items
-    if not node.style and node.tag in (_INT, _FLOAT) and _text_kind(path):
-        return node.value
-    try:
-        value = loader.construct_object(node, deep=True)
-    except (ValueError, OverflowError):
-        value = node.value  # resolved as a number or date it is not (`._`, `2024-13-45`): text
-    memo[id(node)] = value
-    return value
+    items = [_construct(v, (*path, str(i)), loader, memo) for i, v in enumerate(node.value)]
+    memo[id(node)] = items
+    return items
 
 
-def _key_text(node: Any, loader: Any, memo: dict[int, Any]) -> str:
+def _key_text(node: Any) -> str:
     from ruamel.yaml.nodes import ScalarNode
 
     if isinstance(node, ScalarNode):
@@ -138,9 +143,10 @@ def parse(text: str) -> dict[str, Any]:
     try:
         if node is None:
             return {}
-        if node.tag != _MAP:
-            raise NotAMapping(node.tag.rsplit(":", 1)[-1], _construct(node, (), loader, {}))
-        return _construct(node, (), loader, {})
+        value = _construct(node, (), loader, {})
+        if node.tag != _MAP or not isinstance(value, dict):
+            raise NotAMapping(node.tag.rsplit(":", 1)[-1], value)
+        return value
     except RuamelError as exc:
         raise YamlError(str(exc)) from exc
     finally:
@@ -343,7 +349,7 @@ class Document:
                 and self._block_items(path) is not None):
             # Item by item, so the comments on the items that stay survive.
             for i in range(len(current) - 1, len(value) - 1, -1):
-                self._edit_items(path, current[:i], lambda: self._splice_drop_item(path, i))
+                self._edit_items(path, current[:i], lambda i=i: self._splice_drop_item(path, i))
                 current = current[:i]
             for i, item in enumerate(value[:len(current)]):
                 self.set((*path, str(i)), item)
