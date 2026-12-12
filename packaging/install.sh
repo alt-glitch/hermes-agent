@@ -141,14 +141,20 @@ data_root() {
 }
 store_dir() { printf '%s\n' "${HERMES_RUNTIME_DIR:-$(data_root)/tools}"; }
 
-# fetch_pinned URL SHA256 MIRROR_FILE: the verified file, in pm's own download cache
-# (<store>/.downloads/<sha256>, where a file under its final name is complete), so pm reuses it.
+check_pin() {
+    case "$1" in *[!0-9a-f]*) fail "invalid sha256 pin" ;; esac
+    [ "${#1}" -eq 64 ] || fail "invalid sha256 pin"
+}
+
+# fetch_pinned URL SHA256 MIRROR_FILE: verify even a cache hit before unpacking a bootstrap runtime.
 fetch_pinned() {
+    check_pin "$2"
     downloads="$(store_dir)/.downloads"
     FETCHED="$downloads/$2"
-    [ -f "$FETCHED" ] && return 0
+    if [ -L "$FETCHED" ] || [ -d "$FETCHED" ]; then fail "expected a regular file at $FETCHED"; fi
+    if [ -f "$FETCHED" ] && [ "$(sha256_of "$FETCHED")" = "$2" ]; then return 0; fi
     mkdir -p "$downloads" || fail "cannot create $downloads"
-    part="$downloads/.$2.installer-$$"
+    part=$(mktemp "$downloads/.$2.installer-XXXXXXXX") || fail "cannot create a download in $downloads"
     mirror=""
     if [ -f "$3" ]; then
         mirror="$(json_get "$3" origin)/$(json_get "$3" prefix)$2"
@@ -196,6 +202,7 @@ bootstrap_python() {
     url=$(json_get "$lock" "packages/python/artifacts/$target/url")
     sha=$(json_get "$lock" "packages/python/artifacts/$target/sha256")
     [ -n "$url" ] && [ -n "$sha" ] || fail "src/pm/lock.json pins no Python for $target"
+    check_pin "$sha"
     dest="$(data_root)/cache/bootstrap/python-$(printf '%.12s' "$sha")"
     if ! python_ok "$dest/python/bin/python3"; then
         fetch_pinned "$url" "$sha" "$1/src/pm/artifact-mirror.json"

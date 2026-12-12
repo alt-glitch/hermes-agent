@@ -99,18 +99,32 @@ function Get-DataRoot {
 function Get-Store { if ($env:HERMES_RUNTIME_DIR) { $env:HERMES_RUNTIME_DIR } else { Join-Path (Get-DataRoot) 'tools' } }
 
 # The verified file in pm's own download cache (<store>\.downloads\<sha256>), so pm reuses it.
+function Assert-Pin([string]$Sha256) {
+    if ($Sha256 -cnotmatch '\A[0-9a-f]{64}\z') { Fail 'invalid sha256 pin' }
+}
+
 function Save-Pinned([string]$Url, [string]$Sha256) {
+    Assert-Pin $Sha256
     $downloads = Join-Path (Get-Store) '.downloads'
     $final = Join-Path $downloads $Sha256
-    if ([IO.File]::Exists($final)) { return $final }
+    if ([IO.File]::Exists($final)) {
+        if ([IO.File]::GetAttributes($final) -band [IO.FileAttributes]::ReparsePoint) {
+            Fail "expected a regular file at $final"
+        }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $final).Hash -eq $Sha256) { return $final }
+    }
     [void][IO.Directory]::CreateDirectory($downloads)
-    $part = Join-Path $downloads ".$Sha256.installer-$PID"
+    $part = Join-Path $downloads ".$Sha256.installer-$([Guid]::NewGuid())"
     foreach ($source in @($Url, "$script:MirrorPrefix$Sha256")) {
         Say "Downloading $source"
         try {
             Invoke-WebRequest -UseBasicParsing -Uri $source -OutFile $part -ErrorAction Stop
             $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $part).Hash.ToLowerInvariant()
-            if ($got -eq $Sha256) { [IO.File]::Move($part, $final); return $final }
+            if ($got -eq $Sha256) {
+                if ([IO.File]::Exists($final)) { [IO.File]::Replace($part, $final, $null) }
+                else { [IO.File]::Move($part, $final) }
+                return $final
+            }
             Warn "sha256 mismatch from ${source}: got $got, pinned $Sha256"
         } catch { Warn "download failed: $($_.Exception.Message)" }
         if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
@@ -181,6 +195,7 @@ function Get-BootstrapPython([string]$Checkout) {
     $target = Get-Target
     $pin = (Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json).packages.python.artifacts.$target
     if (-not $pin) { Fail "src\pm\lock.json pins no Python for $target" }
+    Assert-Pin $pin.sha256
     $dest = Join-Path (Get-DataRoot) ("cache\bootstrap\python-" + $pin.sha256.Substring(0, 12))
     $exe = Join-Path $dest 'python\python.exe'
     if (-not (Test-Python $exe)) {

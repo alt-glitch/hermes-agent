@@ -1,8 +1,8 @@
 """Downloads, verified before they are kept.
 
 A download lands in `<store>/.downloads/<sha256>.part`, resumes from where a killed run stopped,
-and is renamed to `<sha256>` only after its bytes hash to the pin: a file under its final name is
-complete by construction (PM-07), and two installers fetching the same artifact serialize on its
+and is renamed to `<sha256>` only after its bytes hash to the pin (PM-07). Before unpacking
+again we recheck the cached bytes. Installers fetching the same artifact serialize on its
 lock and converge on one file. When the upstream URL fails, the same bytes are fetched from the
 mirror named in `artifact-mirror.json` (`<origin>/<prefix><sha256>`).
 """
@@ -10,11 +10,13 @@ mirror named in `artifact-mirror.json` (`<origin>/<prefix><sha256>`).
 import hashlib
 import json
 import os
+import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from pm.disk.fs import locked, retry_held
+from pm.artifacts.lockfile import SHA256_DIGEST
+from pm.disk.fs import hash_file, locked, retry_held
 
 if TYPE_CHECKING:
     import ssl
@@ -76,16 +78,21 @@ def mirror_url(sha256: str, mirror_file: Path) -> str | None:
 def fetch(url: str, sha256: str, downloads: Path, *, mirror: str | None = None,
           progress: Progress | None = None) -> Path:
     """The verified file for *sha256*, downloading it when it is not already here."""
+    if not SHA256_DIGEST.fullmatch(sha256):
+        raise DownloadError("invalid sha256 pin")
     final = downloads / sha256
-    if final.is_file():
-        return final
     downloads.mkdir(parents=True, exist_ok=True)
     with locked(downloads / f"{sha256}.lock"):
-        if final.is_file():
-            return final  # another installer finished it while this one waited
         import urllib.error
 
         errors = []
+        if not final.is_symlink() and final.is_file():
+            try:
+                if hash_file(final) == sha256:
+                    return final
+                errors.append(f"{final}: cached sha256 mismatch")
+            except OSError as error:
+                errors.append(f"{final}: {error}")
         for candidate in (url, mirror):
             if candidate is None:
                 continue
@@ -98,39 +105,52 @@ def fetch(url: str, sha256: str, downloads: Path, *, mirror: str | None = None,
 
 
 def _download(url: str, sha256: str, final: Path, progress: Progress | None) -> None:
-    part = final.with_name(final.name + ".part")
-    digest = hashlib.sha256()
-    offset = part.stat().st_size if part.is_file() else 0
-    if offset:
-        with part.open("rb") as handle:
-            while chunk := handle.read(_CHUNK):
-                digest.update(chunk)
     import urllib.error
 
+    part = final.with_name(final.name + ".part")
     try:
-        response = open_url(url, offset=offset)
-    except urllib.error.HTTPError as error:
-        if error.code != 416 or not offset:
-            raise
-        response = None  # the partial file is already whole
-    if response is not None:
-        with response:
-            if offset and response.status != 206:  # the server ignored the range: start over
-                offset, digest = 0, hashlib.sha256()
-            total = offset + int(response.headers.get("Content-Length") or 0)
-            with part.open("ab" if offset else "wb") as sink:
+        prior = part.lstat()
+    except FileNotFoundError:
+        prior = None
+    if prior and (not stat.S_ISREG(prior.st_mode) or prior.st_nlink != 1):
+        part.unlink()  # never truncate or append to the target of a link
+        prior = None
+    with part.open("r+b" if prior else "x+b") as sink:
+        opened = os.fstat(sink.fileno())
+        if opened.st_nlink != 1 or (prior and not os.path.samestat(prior, opened)):
+            raise DownloadError("partial download changed while opening")
+        offset = sink.seek(0, os.SEEK_END)
+        try:
+            response = open_url(url, offset=offset)
+        except urllib.error.HTTPError as error:
+            if error.code != 416 or not offset:
+                raise
+            response = None  # the partial file is already whole
+        if response is not None:
+            with response:
+                if offset and response.status != 206:  # the server ignored the range: start over
+                    sink.seek(0)
+                    sink.truncate()
+                    offset = 0
+                try:
+                    total = offset + int(response.headers.get("Content-Length") or 0)
+                except ValueError:
+                    raise DownloadError("invalid download size") from None
                 done = offset
                 while chunk := response.read(_CHUNK):
                     sink.write(chunk)
-                    digest.update(chunk)
                     done += len(chunk)
                     if progress is not None:
                         progress(done, total)
                 sink.flush()
                 os.fsync(sink.fileno())
-    if digest.hexdigest() != sha256:
+        sink.seek(0)
+        digest = hashlib.file_digest(sink, "sha256").hexdigest()
+        if not os.path.samestat(opened, part.lstat()):
+            raise DownloadError("partial download changed while receiving")
+    if digest != sha256:
         part.unlink(missing_ok=True)  # never resume from bytes that do not hash to the pin
-        raise DownloadError(f"sha256 mismatch: got {digest.hexdigest()}, pinned {sha256}")
+        raise DownloadError(f"sha256 mismatch: got {digest}, pinned {sha256}")
     retry_held(lambda: os.replace(part, final))
 
 

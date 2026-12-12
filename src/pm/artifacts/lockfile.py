@@ -19,7 +19,7 @@ from pm.disk.fs import atomic_write, decode_json, locked
 
 SCHEMA: Final = 1
 ANY: Final = "any"
-_SHA256: Final = re.compile(r"[0-9a-f]{64}")
+SHA256_DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _URL: Final = re.compile(r"(https?|file)://[^\s\\]+|docker://[^\s\\]+")
 
 
@@ -42,7 +42,7 @@ class Artifact:
         if sha is None:
             if not url.startswith("docker://"):
                 raise LockError(f"{where}: {url} has no sha256")
-        elif not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+        elif not isinstance(sha, str) or not SHA256_DIGEST.fullmatch(sha):
             raise LockError(f"{where}: sha256 must be 64 lowercase hex digits, not {sha!r}")
         return cls(url, sha)
 

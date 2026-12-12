@@ -96,6 +96,62 @@ def upstream() -> Iterator[Upstream]:
     server.httpd.shutdown()
 
 
+def test_download_repairs_changed_cache_bytes_and_then_works_offline(tmp_path: Path, upstream: Upstream) -> None:
+    from pm.artifacts.download import fetch
+
+    data = b"pinned package"
+    artifact = upstream.serve("cached.tar.gz", data)
+    cached = tmp_path / artifact["sha256"]
+    cached.write_bytes(b"changed bytes!")
+    hits = len(upstream.hits)
+    assert fetch(artifact["url"], cached.name, tmp_path).read_bytes() == data
+    assert fetch(artifact["url"], cached.name, tmp_path) == cached
+    assert upstream.hits[hits:] == ["/cached.tar.gz"]
+
+
+def test_download_rejects_a_non_digest_before_opening_paths(tmp_path: Path) -> None:
+    from pm.artifacts.download import DownloadError, fetch
+
+    source = tmp_path / "upstream"
+    source.write_bytes(b"not a pin")
+    with pytest.raises(DownloadError, match="invalid sha256"):
+        fetch(source.as_uri(), "../old", tmp_path / "downloads")
+    assert not (tmp_path / "old.lock").exists()
+
+
+def test_download_checks_the_bytes_it_is_about_to_publish(tmp_path: Path, upstream: Upstream) -> None:
+    from pm.artifacts.download import DownloadError, fetch
+
+    artifact = upstream.serve("changed.tar.gz", b"x" * (1 << 20))
+    final = tmp_path / artifact["sha256"]
+
+    def change(_done: int, _total: int) -> None:
+        with final.with_suffix(".part").open("r+b") as part:
+            part.write(b"!")
+
+    with pytest.raises(DownloadError, match="sha256 mismatch"):
+        fetch(artifact["url"], final.name, tmp_path, progress=change)
+    assert not final.exists()
+
+
+@pytest.mark.parametrize("link", ["symbolic", "hard"])
+def test_download_never_resumes_into_another_file(tmp_path: Path, upstream: Upstream, link: str) -> None:
+    from pm.artifacts.download import fetch
+
+    artifact = upstream.serve("pinned.tar.gz", b"pinned")
+    other = tmp_path / "user-file"
+    other.write_bytes(b"unrelated")
+    part = tmp_path / (artifact["sha256"] + ".part")
+    if link == "symbolic":
+        part.symlink_to(other)
+    else:
+        part.hardlink_to(other)
+    final = fetch(artifact["url"], artifact["sha256"], tmp_path)
+    assert other.read_bytes() == b"unrelated"
+    assert not final.is_symlink()
+    assert final.read_bytes() == b"pinned"
+
+
 def lock_for(upstream: Upstream, versions: dict[str, str] | None = None) -> dict:
     versions = {"node": "26.0.0", "npm": "12.0.0", "pnpm": "12.0.0", "ripgrep": "15.0.0", "ffmpeg": "9.0.0",
                 "cua-driver": "0.5.0", "chromium": "1254+158.0.1.0", **(versions or {})}

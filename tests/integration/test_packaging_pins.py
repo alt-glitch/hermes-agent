@@ -7,6 +7,7 @@ there is a checkout to read, so it embeds the git pins between generated markers
 equal the lock. On a mismatch the test prints the block to paste.
 """
 
+import hashlib
 import json
 import re
 import shutil
@@ -59,3 +60,40 @@ def test_install_sh_reads_every_pin_as_json_does() -> None:
                             env={"PATH": "/usr/bin:/bin", "LOCK": str(LOCK)},
                             capture_output=True, text=True, check=True)
     assert result.stdout.splitlines() == [value for _, value in rows]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+def test_bootstrap_rechecks_a_cached_archive_before_extracting_it(tmp_path: Path) -> None:
+    source = tmp_path / "upstream"
+    source.write_bytes(b"verified")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    cached = tmp_path / "tools" / ".downloads" / digest
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"modified")
+    script = """
+        HERMES_INSTALL_LIB=1 . "$1"
+        download() { cp "$1" "$2"; }
+        fetch_pinned "$2" "$3" ""
+    """
+
+    def fetch() -> None:
+        subprocess.run(["sh", "-c", script, "sh", str(INSTALL_SH), str(source), digest],
+                       env={"PATH": "/usr/bin:/bin", "HERMES_HOME": str(tmp_path)}, check=True)
+
+    fetch()
+    assert cached.read_bytes() == b"verified"
+    source.unlink()
+    fetch()
+    assert cached.read_bytes() == b"verified"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+def test_bootstrap_rejects_a_non_digest_before_using_it_as_a_path(tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    (tools / ".downloads").mkdir(parents=True)
+    (tools / "old").write_bytes(b"old")
+    script = 'HERMES_INSTALL_LIB=1 . "$1"; fetch_pinned unused ../old ""'
+    result = subprocess.run(["sh", "-c", script, "sh", str(INSTALL_SH)],
+                            env={"PATH": "/usr/bin:/bin", "HERMES_HOME": str(tmp_path)}, capture_output=True)
+    assert result.returncode != 0
+    assert b"sha256" in result.stderr
