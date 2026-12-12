@@ -27,6 +27,7 @@ export interface RunOptions {
   readonly env: NodeJS.ProcessEnv
   readonly timeoutMs: number
   readonly maxBytes: number
+  readonly input?: string
 }
 
 const KILL_GRACE_MS = 2000
@@ -51,7 +52,7 @@ export async function run(
     cwd: options.cwd,
     env: options.env,
     group: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     windowsHide: true,
   })
   const { process: proc } = child
@@ -72,6 +73,14 @@ export async function run(
   }
   proc.stdout?.on('data', collect(out))
   proc.stderr?.on('data', collect(err))
+  if (options.input !== undefined) {
+    // A failed read can exit before consuming a large listing. Discard
+    // partial results, including EPIPE when the process has already exited.
+    proc.stdin?.on('error', () => {
+      cut = true
+    })
+    proc.stdin?.end(options.input)
+  }
   const drained = Promise.all([closed(proc.stdout), closed(proc.stderr)])
   const deadline = setTimeout(stop, options.timeoutMs)
   const code = await proc.exited
@@ -150,6 +159,7 @@ export class Git {
     args: readonly string[],
     env: NodeJS.ProcessEnv,
     timeoutMs: number,
+    input?: string,
   ): Promise<Ran> {
     return run(
       this.#deps.children,
@@ -161,6 +171,7 @@ export class Git {
         env,
         timeoutMs,
         maxBytes: MAX_BYTES,
+        ...(input === undefined ? {} : { input }),
       },
     )
   }
@@ -217,13 +228,24 @@ export class Git {
   }
 
   /** An automatic read, with the repository's programs pinned off; null when it cannot be made safe or fails to start. */
-  async read(cwd: string, args: readonly string[], timeoutMs = READ_TIMEOUT_MS): Promise<Ran | null> {
+  async read(
+    cwd: string,
+    args: readonly string[],
+    timeoutMs = READ_TIMEOUT_MS,
+    input?: string,
+  ): Promise<Ran | null> {
     try {
       if (!(await this.#supported(cwd))) return null
-      const base = this.#env({ GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_LITERAL_PATHSPECS: '1' })
+      // check-ignore rejects literal pathspec mode. Its caller prefixes every
+      // directory entry with ./ so even a leading colon is ordinary text.
+      const base = this.#env({
+        GIT_OPTIONAL_LOCKS: '0',
+        GIT_NO_LAZY_FETCH: '1',
+        GIT_LITERAL_PATHSPECS: args[0] === 'check-ignore' ? '0' : '1',
+      })
       const pins = await this.#pins(cwd, base)
       if (pins === null) return null
-      return await this.#run(cwd, READ, args, { ...base, ...pins }, timeoutMs)
+      return await this.#run(cwd, READ, args, { ...base, ...pins }, timeoutMs, input)
     } catch {
       return null
     }

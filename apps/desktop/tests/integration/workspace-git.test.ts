@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
+import { FileOps } from '../../main/workspace/fs.ts'
 import {
   addWorktree,
   branches,
@@ -55,6 +56,59 @@ function repository(name: string): string {
   sh(repo, 'commit', '-q', '-m', 'first')
   return repo
 }
+
+describe('project tree ignores', () => {
+  const files = new FileOps({ home: dir, dataUrlMaxMb: () => 16, trash: async () => undefined })
+  const names = async (cwd: string, showIgnored: boolean, runner = git) => {
+    const result = await files.list(cwd, { git: runner, showIgnored })
+    if (!result.ok) throw new Error(result.error.message)
+    return result.value.map(entry => entry.name)
+  }
+  test('one project can reveal ignored output while dependency trees stay hidden', async () => {
+    const root = repository('ignored output')
+    for (const name of ['node_modules', 'dist', 'coverage', 'out', 'vendor', 'env'])
+      mkdirSync(join(root, name))
+    const hidden = process.platform === 'win32' ? ['log.txt'] : ['log.txt', ':name.txt', 'line\nbreak.txt']
+    for (const name of hidden) writeFileSync(join(root, name), 'log')
+    writeFileSync(join(root, '.gitignore'), '*.txt\n!a.txt\n!b.txt\n')
+    const normal = await names(root, false)
+    expect(normal.toSorted()).toEqual(['.gitignore', 'a.txt', 'b.txt'])
+    const shown = await names(root, true)
+    expect(shown.toSorted()).toEqual([...normal, ...hidden, 'coverage', 'out', 'vendor', 'env'].toSorted())
+    writeFileSync(join(root, '.gitignore'), '')
+    expect(await names(root, false)).toContain('log.txt')
+    const unfiltered = await files.list(root)
+    expect(unfiltered.ok && unfiltered.value.map(entry => entry.name)).toContain('vendor')
+  })
+  test('ignored nested repositories and linked worktree roots remain accessible', async () => {
+    const root = repository('nested ignores')
+    writeFileSync(join(root, '.gitignore'), 'dev/*\n!dev/README.md\n')
+    const dev = join(root, 'dev')
+    const nested = repository('nested ignores/dev/own')
+    mkdirSync(join(dev, 'linked'))
+    writeFileSync(join(dev, 'linked', '.git'), 'gitdir: ../.git/worktrees/linked')
+    mkdirSync(join(dev, 'scratch'))
+    writeFileSync(join(dev, 'README.md'), 'kept')
+    writeFileSync(join(nested, '.gitignore'), '*.local\n')
+    writeFileSync(join(nested, 'ignored.local'), 'local')
+    expect((await names(dev, false)).toSorted()).toEqual(['README.md', 'linked', 'own'])
+    expect((await names(nested, false)).toSorted()).toEqual(['.gitignore', 'a.txt', 'b.txt'])
+    expect(await names(nested, true)).toContain('ignored.local')
+    sh(join(dev, 'scratch'), 'init', '-q')
+    expect(await names(dev, false)).toContain('scratch')
+  })
+  test('a failed Git check leaves the project browsable and does not start repository programs', async () => {
+    const root = repository('no ignores')
+    const marker = join(root, 'fsmonitor-called')
+    sh(root, 'config', 'core.fsmonitor', script(join(root, 'probe'), 'touch fsmonitor-called'))
+    writeFileSync(join(root, '.gitignore'), '*.tmp\n')
+    writeFileSync(join(root, 'output.tmp'), '')
+    expect(await names(root, false)).not.toContain('output.tmp')
+    expect(existsSync(marker)).toBe(false)
+    const unavailable = new Git({ children, env: () => env, git: join(root, 'missing-git'), gh: 'gh' })
+    expect(await names(root, false, unavailable)).toContain('output.tmp')
+  })
+})
 
 describe('status, changes and diffs', () => {
   const repo = repository('status')

@@ -12,7 +12,7 @@
 
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import type { Readable } from 'node:stream'
+import type { Readable, Writable } from 'node:stream'
 
 /** The part of a running process the registry needs. */
 export interface Process {
@@ -20,6 +20,7 @@ export interface Process {
   kill(signal: 'SIGTERM' | 'SIGKILL'): void
   /** Resolves once, when the process has exited (with its code, or null when a signal ended it). */
   readonly exited: Promise<number | null>
+  readonly stdin?: Writable | null
   readonly stdout?: Readable | null
   readonly stderr?: Readable | null
 }
@@ -155,6 +156,7 @@ export const nodeSpawner: Spawner = (command, args, { group = false, ...options 
       child.kill(signal)
     },
     exited,
+    stdin: child.stdin,
     stdout: child.stdout,
     stderr: child.stderr,
   }

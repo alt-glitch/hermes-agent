@@ -176,6 +176,7 @@ for (const shell of ['portal', 'classic'] as const) {
 
 const fileButton = (name: string) =>
   `[...document.querySelectorAll('.workspace-entry')].find(e=>e.textContent.trim()===${JSON.stringify(name)})`
+const fileListed = (name: string) => '!!(' + fileButton(name) + ')'
 const previewButton = (name: string) =>
   `[...document.querySelectorAll('.workspace-preview button')].find(e=>e.textContent.trim()===${JSON.stringify(name)})`
 const pressButton = async (app: AppWindow, button: string) => {
@@ -252,6 +253,53 @@ const gitProject = (w: World, name: string) => {
 }
 
 for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace tree reveals ignored files per project including expanded subfolders`, async () => {
+    const w = await World.create([])
+    world = w
+    const first = gitProject(w, 'Filtered project')
+    const second = gitProject(w, 'Other tree')
+    for (const { root } of [first, second]) {
+      mkdirSync(join(root, 'notes'))
+      mkdirSync(join(root, 'out'))
+      mkdirSync(join(root, 'node_modules'))
+      writeFileSync(join(root, '.gitignore'), '*.log\n')
+      writeFileSync(join(root, 'build.log'), 'build')
+      writeFileSync(join(root, 'notes', 'debug.log'), 'debug')
+      writeFileSync(join(root, 'notes', 'doc.md'), '# Instructions')
+    }
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const show = 'button[aria-label="Show gitignored files"]'
+    const hide = 'button[aria-label="Hide gitignored files"]'
+    await guard(w, app, 'ignored-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Filtered project')
+      await folderShown(app, first.root)
+      await app.click('button[aria-label="Show right sidebar"]')
+      await pressButton(app, fileButton('notes'))
+      await app.waitFor(fileListed('doc.md'), 'loaded subfolder')
+      for (const name of ['out', 'build.log', 'debug.log'])
+        expect(await app.eval(fileListed(name))).toBe(false)
+      await app.click(show)
+      for (const name of ['out', 'build.log', 'debug.log'])
+        await app.waitFor(fileListed(name), 'show ' + name)
+      expect(await app.eval(fileListed('node_modules'))).toBe(false)
+      await choose(app, 'Other tree')
+      await folderShown(app, second.root)
+      await app.waitFor(fileListed('marker.txt'), 'fresh tree')
+      expect(await app.eval(fileListed('build.log'))).toBe(false)
+      await choose(app, 'Filtered project')
+      await folderShown(app, first.root)
+      await app.waitFor(fileListed('build.log'), 'saved project preference')
+      await app.click(hide)
+      await app.waitFor('!' + fileListed('build.log'), 'ignored again')
+      writeFileSync(join(first.root, '.gitignore'), '')
+      await app.waitFor(fileListed('build.log'), 'live ignore rules')
+      expect(await app.eval(fileListed('out'))).toBe(false)
+    })
+  }, 120_000)
+
   test(`${shell}: workspace review stages one file, checks its diff and commits only that selection`, async () => {
     const w = await World.create([])
     world = w

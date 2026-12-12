@@ -4,7 +4,7 @@
 import type { Bridge } from '@hermes/desktop-ipc'
 import type { Project } from '@hermes/wire'
 import { projectLists } from './projects'
-import { samePath } from './project'
+import { createFilePreferences, samePath } from './project'
 
 import type { Backends } from '../app/backends'
 import type { KeyValue } from '../core/kv'
@@ -52,6 +52,7 @@ export const createWorkspace = (
     reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
     fileDrag: createFileDrag(local),
+    filePreferences: createFilePreferences(local ? saved.kv : undefined),
     layout,
     sidebar: layout.side,
     defaultDir: defaultDir.state,

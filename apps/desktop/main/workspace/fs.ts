@@ -11,6 +11,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
 import { entryPath, lexical, resolvePath } from './paths.ts'
 import { errnoCode, errorMessage } from '../errors.ts'
+import type { Git } from './git/run.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
 
@@ -30,6 +31,51 @@ const HIDDEN = new Set([
   'target',
   'venv',
 ])
+
+// Project trees also omit OS and tool caches, even when revealing ignored files.
+const TREE_HIDDEN = new Set([
+  ...HIDDEN,
+  'bower_components',
+  '.mypy_cache',
+  '.pytest_cache',
+  '.ruff_cache',
+  '.tox',
+  '.gradle',
+  '.idea',
+  'Pods',
+  '.nuxt',
+  '.svelte-kit',
+  '.output',
+  '.parcel-cache',
+  '.terraform',
+  '.expo',
+  '.angular',
+  '.DS_Store',
+  'Thumbs.db',
+])
+const REVEALABLE = new Set(['env', 'vendor', 'out', 'coverage'])
+
+/** Ask Git once per opened folder. It resolves nested .gitignore rules and
+ * negations in the nearest repository, including linked worktrees. A missing
+ * Git or a failed check leaves the project browsable. */
+const filterIgnored = async (git: Git, cwd: string, entries: DirEntry[]) => {
+  const input = entries.map(entry => './' + entry.name + '\0').join('')
+  const result = await git.read(cwd, ['check-ignore', '--no-index', '--stdin', '-z'], undefined, input)
+  if (!result || result.cut || result.code !== 0 || !result.stdout.endsWith('\0')) return entries
+  const ignored = new Set(result.stdout.split('\0'))
+  const visible = await Promise.all(
+    entries.map(async entry => {
+      if (!ignored.has('./' + entry.name)) return true
+      // A nested repository is real work even when its parent ignores it.
+      if (entry.kind !== 'directory') return false
+      return stat(join(cwd, entry.name, '.git')).then(
+        info => info.isDirectory() || info.isFile(),
+        () => false,
+      )
+    }),
+  )
+  return entries.filter((_, index) => visible[index])
+}
 
 const MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png',
@@ -116,11 +162,14 @@ export class FileOps {
     this.#deps = deps
   }
 
-  list(input: string): Promise<FsResult<readonly DirEntry[]>> {
+  list(input: string, tree?: { git: Git; showIgnored: boolean }): Promise<FsResult<readonly DirEntry[]>> {
     return attempt(async () => {
       const { path, shown } = await resolvePath(input, this.#deps.home)
       if (!(await stat(path)).isDirectory()) throw new Refusal('not-a-directory', 'That is not a folder.')
-      const dirents = (await readdir(path, { withFileTypes: true })).filter(d => !HIDDEN.has(d.name))
+      const excluded = tree ? TREE_HIDDEN : HIDDEN
+      const dirents = (await readdir(path, { withFileTypes: true })).filter(
+        d => !excluded.has(d.name) && (!tree || tree.showIgnored || !REVEALABLE.has(d.name)),
+      )
       const entries = await Promise.all(
         dirents.map(async (dirent): Promise<DirEntry> => {
           let kind: DirEntry['kind'] = dirent.isDirectory() ? 'directory' : dirent.isFile() ? 'file' : 'other'
@@ -131,7 +180,11 @@ export class FileOps {
           return { name: dirent.name, path: join(shown, dirent.name), kind }
         }),
       )
-      return entries.toSorted(
+      const visible =
+        tree && !tree.showIgnored && entries.length && (await this.gitRoot(path))
+          ? await filterIgnored(tree.git, path, entries)
+          : entries
+      return visible.toSorted(
         (a, b) =>
           Number(b.kind === 'directory') - Number(a.kind === 'directory') || a.name.localeCompare(b.name),
       )

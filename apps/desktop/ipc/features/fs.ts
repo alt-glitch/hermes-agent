@@ -82,7 +82,11 @@ export const previewDocument = (html: string): string =>
   html
 
 export const fsChannels = {
-  'fs.list': invoke(s.object({ path }), out<FsResult<readonly DirEntry[]>>()),
+  /** A project tree chooses its ignore policy. Other callers read the directory as usual. */
+  'fs.list': invoke(
+    s.object({ path, showIgnored: s.optional(s.boolean) }),
+    out<FsResult<readonly DirEntry[]>>(),
+  ),
   /** The nearest folder at or above `path` holding `.git`, or null. */
   'fs.gitRoot': invoke(s.object({ path }), out<string | null>()),
   'fs.readText': invoke(s.object({ path }), out<FsResult<TextPreview>>()),

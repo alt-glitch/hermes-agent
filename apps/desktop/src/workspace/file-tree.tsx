@@ -12,6 +12,8 @@ import { watchPath, unwrap } from './watch'
 import { leaf } from './state'
 import { addReference, FILE_DRAG, relativePath } from './file-refs'
 import { FilePreview } from './preview'
+import { directoryKey } from './project'
+import { useStore } from '../core/react'
 
 interface FileAction {
   readonly kind: 'rename' | 'trash'
@@ -121,10 +123,12 @@ const FolderRead = ({
   path,
   update,
   rev,
+  showIgnored,
 }: {
   readonly path: string
   readonly update: (path: string, value: Folder) => void
   readonly rev: number
+  readonly showIgnored: boolean
 }) => {
   const { bridge } = useServices()
   useEffect(() => {
@@ -132,7 +136,7 @@ const FolderRead = ({
     const load = async () => {
       const attempt = ++revision
       try {
-        const entries = unwrap(await bridge.invoke('fs.list', { path }))
+        const entries = unwrap(await bridge.invoke('fs.list', { path, showIgnored }))
         if (attempt === revision) update(path, { kind: 'loaded', entries })
       } catch (error) {
         if (attempt === revision)
@@ -144,7 +148,7 @@ const FolderRead = ({
       revision++
       stop()
     }
-  }, [bridge, path, update, rev])
+  }, [bridge, path, update, rev, showIgnored])
   return null
 }
 
@@ -227,9 +231,11 @@ const FileDialog = ({
 export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly profile: string }) => {
   const {
     t,
-    workspace: { edits },
+    workspace: { edits, filePreferences },
     toasts,
   } = useServices()
+  const showIgnored = useStore(filePreferences.roots, roots => roots.has(directoryKey(cwd)))
+  const visibilityLabel = t.t(showIgnored ? 'rightSidebar.hideIgnored' : 'rightSidebar.showIgnored')
   const [contents, setContents] = useState<ReadonlyMap<string, Folder>>(new Map())
   const [rev, refresh] = useState(0)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([cwd]))
@@ -278,6 +284,15 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
         <span title={cwd}>{leaf(cwd)}</span>
         <button
           type="button"
+          aria-label={visibilityLabel}
+          title={visibilityLabel}
+          aria-pressed={showIgnored}
+          onClick={() => filePreferences.set(cwd, !showIgnored)}
+        >
+          <Codicon name={showIgnored ? 'eye' : 'eye-closed'} />
+        </button>
+        <button
+          type="button"
           aria-label={t.t('rightSidebar.collapseAll')}
           onClick={() => tree.current?.closeAll()}
         >
@@ -292,7 +307,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
         </button>
       </header>
       {Array.from(opened, path => (
-        <FolderRead key={path} path={path} rev={rev} update={update} />
+        <FolderRead key={path} path={path} rev={rev} showIgnored={showIgnored} update={update} />
       ))}
       {failures.map((error, index) => (
         <p key={index} role="alert">

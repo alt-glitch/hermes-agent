@@ -128,7 +128,8 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   const repo = (path: string): Promise<string> => canonical(path, home)
 
   const handlers: WorkspaceFeatures['handlers'] = {
-    'fs.list': ({ path }) => files.list(path),
+    'fs.list': ({ path, showIgnored }) =>
+      files.list(path, showIgnored === undefined ? undefined : { git, showIgnored }),
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
     'fs.readText': ({ path }) => files.readText(path),
     'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
