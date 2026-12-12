@@ -11,8 +11,18 @@ summarizer's request (`null` when none was made) and the rows `compress` returne
 import json
 import os
 import sys
+import time
+from itertools import count
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+
+def archive_clock(step: int) -> Mock:
+    """Only the archive writer's UTC filename clock. Advance per read for rollover tests."""
+    seconds = count(1_788_000_000, step)
+    clock = Mock(wraps=time)
+    clock.gmtime.side_effect = lambda: time.gmtime(next(seconds))
+    return clock
 
 
 def main() -> None:
@@ -20,6 +30,7 @@ def main() -> None:
     os.environ["HERMES_HOME"] = spec["home"]
     sys.path.insert(0, spec["checkout"])
     import agent.context_compressor as cc
+    import tools.results as results
 
     out = []
     for case in spec["cases"]:
@@ -39,7 +50,8 @@ def main() -> None:
             return spec["summary"]
 
         with patch.object(cc.ContextCompressor, "_call_summary_llm", summarize), \
-                patch.object(cc, "_today_for_prompt", lambda: spec["today"]):
+                patch.object(cc, "_today_for_prompt", lambda: spec["today"]), \
+                patch.object(results, "time", archive_clock(spec["archive_step"])):
             rows = compressor.compress([dict(r) for r in case["rows"]], current_tokens=10**6,
                                        focus_topic=case.get("focus"))
         kept = ("role", "content", "api_content", "tool_calls", "tool_call_id")

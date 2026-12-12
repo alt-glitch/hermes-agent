@@ -21,9 +21,11 @@ picture attached on the turn that compacts (priced at main's 1,500 tokens in the
 Rows `main` reaches only through long or unusual conversations go through `main`'s
 `ContextCompressor.compress` in-process instead (`main_compressor.py`, `main`'s interpreter) and
 through `compaction.compact`, on the same rows: the summarizer's request and the rows returned
-must be equal.
+must be equal. Archive naming alone uses the same fixed clock on both sides, so filenames,
+suffixes, file contents and order can be compared exactly. A separate case advances that clock.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -32,17 +34,20 @@ import sqlite3
 import subprocess
 from pathlib import Path
 from typing import cast
+from unittest.mock import patch
 
 import pytest
 from tests.differential import oneshot
 from tests.differential.intended import as_intended
+from tests.differential.main_compressor import archive_clock
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
-from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, texts
+from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, stubs, texts
 from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 from hermes.core.home import Home
+from hermes.core.ids import session_id
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -140,9 +145,13 @@ def test_archive_comparison_preserves_membership_and_checks_original_order() -> 
         _ARCHIVE_LIST.sub(_archive_order, second + first)
 
 
+def _display_home(home: Path) -> str:
+    resolved = home.resolve()
+    return "~/" + resolved.relative_to(Path.home()).as_posix() if resolved.is_relative_to(Path.home()) else str(home)
+
+
 def normalized(log: Path, home: Path, work: Path) -> list[dict]:
-    shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
-        else str(home)
+    shown = _display_home(home)
 
     def clean(text: str) -> str:
         # The anchor index quotes archive paths without their leading `~/` (or `/`, outside the user's home).
@@ -204,13 +213,13 @@ TODAY = "2026-01-02"
 
 
 def compressed_by_main(root: Path, cases: list[dict], window: int, summary: str,
-                       trigger: int | None = None) -> list[dict]:
+                       trigger: int | None = None, *, archive_step: int = 0) -> list[dict]:
     """Each case's rows through `main`'s compressor: `{"requests": [...], "rows": [...]}`."""
     home = root / "main" / "home"
     home.mkdir(parents=True)
     spec = root / "main" / "spec.json"
     spec.write_text(json.dumps({"checkout": str(CHECKOUT), "home": str(home), "context_length": window,
-                                "threshold_tokens": trigger,
+                                "threshold_tokens": trigger, "archive_step": archive_step,
                                 "session_id": "sid-rows", "today": TODAY, "summary": summary, "cases": cases}))
     env = dict(os.environ, BENCH_HOME=str(home), BENCH_CWD=str(root / "main"), TZ="UTC")
     done = subprocess.run([str(oneshot.BSH), str(MAIN_PYTHON), str(Path(__file__).with_name("main_compressor.py")),
@@ -220,11 +229,10 @@ def compressed_by_main(root: Path, cases: list[dict], window: int, summary: str,
 
 
 def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str,
-                     trigger: int | None = None) -> list[dict]:
+                     trigger: int | None = None, *, archive_step: int = 0) -> list[dict]:
     home = root / "ours" / "home"
     home.mkdir(parents=True)
-    shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
-        else str(home)
+    shown = _display_home(home)
     policy = CompactionPolicy.from_config(Config({"model": {"context_length": window},
                                                   "compression": {"threshold_tokens": trigger}}))
     out = []
@@ -232,7 +240,9 @@ def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str,
         sent: list[list[dict]] = []
         summarize = recorder(sent, summary, case.get("fail"))
         rows = [ours_shaped(row) for row in case["rows"]]
-        result = compact(read(rows), policy, Place(home, shown, "sid-rows", TODAY), summarize, focus=case.get("focus"))
+        with patch.object(stubs, "time", archive_clock(archive_step)):
+            result = compact(read(rows), policy, Place(home, shown, session_id("sid-rows"), TODAY), summarize,
+                             focus=case.get("focus"))
         kept = ("role", "content", "tool_calls", "tool_call_id")
         out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in
                                                        (rows_of(result.rows) if result.rows else rows)]})
@@ -269,17 +279,16 @@ def main_call(call_id: str, name: str, arguments: dict) -> dict:
 
 
 def rows_normalized(found: list[dict], home: Path) -> list[dict]:
-    """Paths and stamps made comparable; the rows as the rewrite holds them."""
+    """Remove only the test directories. Keep timestamps and collision suffixes intact."""
     for case in found:
         case["rows"] = [ours_shaped(row) for row in case["rows"]]
-    shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
-        else str(home)
+    shown = _display_home(home)
 
     def tree(node: object) -> object:
         if isinstance(node, str):
             for raw in (shown, str(home.resolve()), shown.removeprefix("~/"), str(home.resolve()).lstrip("/")):
                 node = node.replace(raw, "$HOME")
-            return re.sub(r"\d{8}T\d{6}Z", "$STAMP", node)
+            return node
         if isinstance(node, list):
             return [tree(item) for item in node]
         if isinstance(node, dict):
@@ -287,6 +296,40 @@ def rows_normalized(found: list[dict], home: Path) -> list[dict]:
         return node
 
     return cast(list[dict], tree(found))
+
+
+def _archives(home: Path) -> dict[str, tuple[int, str]]:
+    """A second archive of a screenshot can point to the first. Replace only that home prefix."""
+    folder = home / "cache" / "pruned"
+    if not folder.exists():
+        return {}
+    shown = _display_home(home)
+    prefix = f"full result: {shown}/cache/pruned/".encode()
+    pointer = re.compile(re.escape(prefix) + rb"(sid-rows_[\w.-]+\.(?:json|txt))")
+    entries = {}
+    for path in folder.iterdir():
+        raw = path.read_bytes()
+        for match in pointer.finditer(raw):
+            target = folder / match[1].decode()
+            assert target != path and target.is_file()
+        data = pointer.sub(rb"full result: $HOME/cache/pruned/\1", raw)
+        entries[path.name] = len(raw), hashlib.sha256(data).hexdigest()
+    return entries
+
+
+def test_archive_files_detect_missing_duplicates_and_same_size_substitutions(tmp_path: Path) -> None:
+    folder = tmp_path / "cache" / "pruned"
+    folder.mkdir(parents=True)
+    first = folder / "sid-rows_20261212T042748Z_terminal_aaaaaaaa.txt"
+    second = folder / "sid-rows_20261212T042748Z_terminal_aaaaaaaa_1.txt"
+    first.write_bytes(b"first")
+    one = _archives(tmp_path)
+    second.write_bytes(b"first")
+    pair = _archives(tmp_path)
+    assert pair == {first.name: one[first.name], second.name: one[first.name]}
+    assert one != pair
+    second.write_bytes(b"other")
+    assert _archives(tmp_path) != pair
 
 
 def terminal_turn(i: int, rng: random.Random, lines: int) -> list[dict]:
@@ -445,6 +488,36 @@ def pictures_through() -> list[dict]:
             asked("And this one?", 2, 40_000), {"role": "assistant", "content": "A pie chart."}]
 
 
+@pytest.mark.parametrize(("writer", "side"), [(compressed_by_main, "main"), (compressed_by_us, "ours")])
+def test_archive_rollover_keeps_every_original_reachable(tmp_path: Path, writer, side: str) -> None:
+    """Main reads UTC for each file, the rewrite once per compaction. Repeated calls must keep
+    both the original and the later archive of its stub whichever naming scheme is used."""
+    (result,) = writer(tmp_path, [{"rows": pictures_through()}], 64_000, SUMMARY, archive_step=1)
+    folder = tmp_path / side / "home" / "cache" / "pruned"
+    listed = re.findall(r"\$HOME/cache/pruned/(sid-rows_[\w.-]+\.json)", json.dumps(result["rows"]))
+    assert len(listed) == 9
+    assert listed == sorted(listed)
+    originals = []
+    for name in listed:
+        archived = folder / name
+        assert archived.is_file()
+        if "_browser_vision_" in name:
+            pointer = json.loads(archived.read_bytes())[-1]["text"]
+            original = Path(pointer.removeprefix("full result: ")).expanduser()
+            assert original.parent.resolve() == folder.resolve()
+            originals.append(original)
+    assert sorted(listed + [p.name for p in originals]) == sorted(p.name for p in folder.iterdir())
+    assert sorted(p.read_bytes() for p in originals) == sorted(
+        json.dumps(screenshot_round(f"v{k}", 10 + k, 8_000)[1]["content"]).encode() for k in range(4)
+    )
+    stamps = set()
+    for path in folder.iterdir():
+        stamp = _STAMP.search(path.name)
+        assert stamp is not None
+        stamps.add(stamp[0])
+    assert len(stamps) == (13 if side == "main" else 1)
+
+
 @pytest.mark.parametrize(("rows", "window", "sign", "fail"), [
     pytest.param(sampled_rows, 400_000, "chars elided — recover via session_search", None, id="sampled-runs"),
     pytest.param(previous_over_cap, 64_000, "[summary input truncated: omitted", None,
@@ -461,6 +534,7 @@ def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign
     cases = [{"rows": rows(), "fail": fail}]
     theirs = compressed_by_main(tmp_path, cases, window, SUMMARY)
     ours = compressed_by_us(tmp_path, cases, window, SUMMARY)
+    assert _archives(tmp_path / "ours" / "home") == _archives(tmp_path / "main" / "home")
     for mine, main in zip(ours, theirs, strict=True):
         assert len(mine["requests"]) == len(main["requests"]) == 1
         assert sign in json.dumps(main, ensure_ascii=False)
