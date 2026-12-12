@@ -62,6 +62,20 @@ def test_display_checks_authentication_transport_and_sandbox_placement(tmp_path:
         assert not display.status(local, Empty()).running
 
 
+@pytest.mark.parametrize("tool", ["browser_exec", "computer_use"])
+def test_unopened_screen_never_substitutes_a_host_for_the_terminal_sandbox(tmp_path: Path, tool: str) -> None:
+    ctx = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={"DISPLAY": ":wrong", "TERMINAL_ENV": "docker"},
+                      config=Config({}), session_id="private", platform="desktop", state=ConversationState())
+    with pytest.raises(DisplayError, match="inside the sandbox"), agent_action(ctx, tool):
+        pytest.fail("an unopened screen ignored the terminal sandbox")
+    selected = replace(ctx, config=Config({"bot_desktop": {"placement": "gateway"}}))
+    with agent_action(selected, tool) as explicit:
+        assert explicit is selected
+    configured = replace(ctx, environ={}, config=Config({"terminal": {"backend": "ssh"}}))
+    with pytest.raises(DisplayError, match="inside the sandbox"), agent_action(configured, tool):
+        pytest.fail("an unopened screen ignored the configured SSH backend")
+
+
 def test_profile_grant_cannot_jump_to_a_replacement_during_handshake(tmp_path: Path) -> None:
     async def exercise(first: assembly.App, replacement: assembly.App) -> None:
         ready = asyncio.get_running_loop().create_future()
@@ -222,3 +236,40 @@ def test_worker_death_releases_the_display_and_invalidates_the_lease(tmp_path: P
         assert restarted.running and restarted.generation != held.generation
         with pytest.raises(Fail, match="Screen changed"):
             display.stop(caller, DisplayChange(generation=held.generation))
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not all(map(shutil.which, ("Xvfb", "xmessage", "cua-driver"))),
+                    reason="needs a private X server, X client and cua-driver")
+def test_computer_tool_discovers_the_private_window_and_obeys_takeover(tmp_path: Path) -> None:
+    from hermes.model import ToolCall
+    from hermes.tools import SurfaceContext, build_surface
+    from hermes.tools.registry import dispatch
+    from hermes.tools.registry.types import Status
+
+    home = Home.at(tmp_path)
+    (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "DISPLAY": ":not-the-users-display"}
+    ctx = ToolContext(home, tmp_path, environ, Config({}), "private", "desktop", ConversationState())
+    surface = build_surface(SurfaceContext("desktop", "gpt-5", "openai", False, ctx.config, ctx.environ,
+                                           enabled_toolsets=("computer_use",), assume_available=True))
+    capture = ToolCall("1", "computer_use", json.dumps({"action": "list_windows"}))
+    with closing(assembly.start(home)) as app, closing(ctx.state):
+        viewer = _desktop(app)
+        started = display.start(viewer, Empty())
+        assert app.services.screen and app.services.screen.process
+        process = app.services.screen.process
+        with subprocess.Popen(["xmessage", "-title", "Private test", "-timeout", "15", "Private window"],
+                              env=process.environment, stderr=subprocess.DEVNULL) as window:
+            try:
+                deadline = time.monotonic() + 8
+                while True:
+                    result = dispatch.run(capture, surface, ctx)
+                    if "Xmessage" in result.content:
+                        break
+                    assert time.monotonic() < deadline, result
+                    time.sleep(0.1)
+                display.acquire(viewer, DisplayChange(generation=started.generation))
+                result = dispatch.run(capture, surface, ctx)
+                assert result.status is Status.DENIED and "viewer controls" in result.content
+            finally:
+                window.terminate()

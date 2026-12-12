@@ -50,12 +50,18 @@ def _available() -> int | None:
 
 
 def _placement(config: Config, environ: Mapping[str, str]) -> None:
+    from hermes.tools.exec import PolicyError, policy
+
     placement = str(config.get("bot_desktop.placement", "auto")).strip().lower()
-    backend = str(config.get("terminal.backend", "local")).strip().lower()
-    override = environ.get("TERMINAL_ENV", "").strip().lower()
     if placement not in {"gateway", "auto", "terminal"}:
         raise DisplayError("Choose auto, terminal or gateway for Screen placement.")
-    if placement != "gateway" and (backend != "local" or override not in {"", "local"}):
+    if placement == "gateway":
+        return
+    try:
+        backend = policy(config, environ).backend
+    except PolicyError:
+        raise DisplayError("Check terminal configuration before selecting the Screen host.") from None
+    if backend != "local":
         raise DisplayError("This terminal sandbox cannot host Screen here. Its desktop must run inside the sandbox.")
 
 
@@ -167,6 +173,9 @@ class Display:
 @contextmanager
 def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
     """A driver started on one display must never silently migrate to another."""
+    # Resolve policy before considering liveness. A stopped Screen cannot make the
+    # user's terminal boundary disappear.
+    _placement(ctx.config, ctx.environ)
     with _registry:
         screen = _active.get(ctx.home.key)
     if not screen:
@@ -178,7 +187,6 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
         screen.reap()
         if screen.human is not None or screen.process is None:
             raise DisplayError("A viewer controls Screen or the screen is closing. Wait for hand-back.")
-        _placement(ctx.config, ctx.environ)
         process = screen.process
         target = str(process.root)
         if tool == "computer_use" and ctx.environ.get("HERMES_CUA_DRIVER_CMD"):
