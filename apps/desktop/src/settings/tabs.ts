@@ -34,7 +34,6 @@ export const SETTINGS_TABS = [
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
-/** `home` is the portal's landing list; the classic shell has none and opens on the model page. */
 export type SettingsView = SettingsTab | 'home'
 
 const TAB_SET: ReadonlySet<string> = new Set(SETTINGS_TABS)
@@ -58,14 +57,11 @@ export interface SettingsPlace {
   readonly page: string | null
 }
 
-export const parsePlace = (
-  query: Readonly<Record<string, string>>,
-  shell: 'portal' | 'classic',
-): SettingsPlace => {
+export const parsePlace = (query: Readonly<Record<string, string>>): SettingsPlace => {
   const raw = query['tab'] ?? ''
   const tab = ALIASES[raw] ?? (TAB_SET.has(raw) ? (raw as SettingsTab) : null)
   if (tab !== null) return { view: tab, page: query[pageParam(tab)] ?? query['page'] ?? null }
-  return { view: shell === 'portal' ? 'home' : 'config:model', page: null }
+  return { view: 'home', page: null }
 }
 
 export const settingsRoute = (view: SettingsView, page?: string | null): Route => {

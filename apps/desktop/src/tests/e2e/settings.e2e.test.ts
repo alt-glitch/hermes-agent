@@ -141,6 +141,16 @@ test('portal: the auto-archive period chosen in Chats & History is saved to the 
       await third.waitFor<string>(`document.querySelector('${PERIOD}')?.innerText.trim()`, 'disabled period'),
     ).toBe('Never')
     expect(config()).toMatch(/auto_archive_days:\s*7\b/)
+    await choose(third, PERIOD, 'Custom')
+    await third.waitFor("!!document.querySelector('input.s-number')", 'custom archive period')
+    await third.eval("document.querySelector('input.s-number').select()")
+    await third.type('19')
+    await third.press('Enter')
+    await third.waitFor(
+      `document.querySelector('${PERIOD}')?.innerText.trim() === "After 19 days"`,
+      'custom period selected',
+    )
+    await until(() => /auto_archive_days:\s*19\b/.test(config()) || null, 15_000, 'custom period saved')
   })
 }, 180_000)
 
@@ -168,5 +178,33 @@ test('portal: Settings home searches settings and keeps the agent link after dis
     expect(await second.eval("!!document.querySelector('.sp-banner')")).toBe(false)
     await second.click('.sp-agent-link')
     await second.waitFor("location.hash.includes('profiles')", 'agent settings')
+  })
+}, 180_000)
+
+test('portal: a Command Center link opens searchable chat management in Chats & History', async () => {
+  world.seed('Inventory of umbrellas')
+  const window = await world.launch()
+  await run(window, 'settings-history', async () => {
+    await window.eval('location.hash = "#/command-center?section=sessions"')
+    await window.waitFor(
+      "document.querySelector('.s-history-session-open')?.innerText.includes('Inventory of umbrellas')",
+      'saved chat',
+    )
+    await window.click('.s-history-session-tools [aria-label="Pin chat"]')
+    await window.waitFor(
+      `!!document.querySelector('.s-history-session-tools [aria-label="Unpin chat"]')`,
+      'chat pinned',
+    )
+    await window.click('.s-history input')
+    await window.type('missing-umbrella-stand')
+    await window.waitFor("!document.querySelector('.s-history-session-open')", 'search hides unmatched chats')
+    await window.eval("document.querySelector('.s-history input').select()")
+    await window.type('umbrellas')
+    await window.waitFor("!!document.querySelector('.s-history-session-open')", 'search finds saved chat')
+    await window.click('.s-history-session-open')
+    await window.waitFor(
+      "!location.hash.includes('command-center') && document.body.innerText.includes('Hello from the fake model.')",
+      'saved chat open',
+    )
   })
 }, 180_000)

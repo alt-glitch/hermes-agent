@@ -1,0 +1,45 @@
+.s-history {
+  padding: 16px 24px;
+}
+.s-history .s-input {
+  width: 100%;
+}
+.s-history-sessions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.s-history-session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.s-history-session-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
+
+.s-history-session-title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.s-history-session-tools {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+
+.s-history-session:hover .s-history-session-tools,
+.s-history-session:focus-within .s-history-session-tools {
+  opacity: 1;
+}

@@ -6,31 +6,23 @@ import { RELEASES_URL } from '../../updates/updates'
 import { useInventory } from '../../capabilities/inventory'
 import { Plugins } from '../../capabilities/plugins'
 import type { Session, WireClient } from '@hermes/wire'
-import {
-  IconArchive,
-  IconCloudUpload,
-  IconDownload,
-  IconExternalLink,
-  IconFolderOpen,
-  IconRefresh,
-  IconRestore,
-  IconTrash,
-} from '@tabler/icons-react'
+import { IconArchive, IconCloudUpload, IconRestore, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, Section } from '../blocks'
 import { ConfirmDialog } from '../../menus/dialogs'
-import { Choice, NumberBox, Toggle } from '../controls'
+import { Choice, NumberBox } from '../controls'
 import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo, useScopedConfig } from '../scope'
 import { Operations } from '../maintenance'
 import { CloudTransfer } from '../cloud-transfer'
+import { History } from './history'
 import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
-export const AboutPage = ({ shell }: PageViewProps) => {
+export const AboutPage = () => {
   const { t, bridge, updates } = useServices()
   const status = useStore(updates.status)
   const description = updateLine(status, t)
@@ -46,72 +38,40 @@ export const AboutPage = ({ shell }: PageViewProps) => {
         })
       : null
   const open = () => void bridge.invoke('shell.openExternal', { url: RELEASES_URL }).catch(() => undefined)
-  if (shell === 'portal')
-    return (
-      <Section title={t.t('features.settingsPages.version')}>
-        <Card>
-          <SettingRow
-            control={
-              <>
-                <Button onClick={check}>{t.t('features.settingsPages.about.checkForUpdates')}</Button>
-                <Button onClick={open}>{t.t('features.settingsPages.about.whatsNew')}</Button>
-              </>
-            }
-            description={[t.t('updates.version', { value: version }), description, checked]
-              .filter(Boolean)
-              .join(' · ')}
-            label={t.t('features.settingsPages.about.app')}
-          />
-        </Card>
-      </Section>
-    )
   return (
-    <div className="s-about">
-      <h2>Hermes</h2>
-      <p className="s-note">{t.t('updates.version', { value: version })}</p>
-      <div className="s-about-card">
-        <div className="s-about-head">
-          <IconDownload size={14} />
-          <span>{t.t('settings.about.updates')}</span>
-          <IconRefresh className="s-hidden-icon" size={14} />
-        </div>
-        <p>{description}</p>
-        {checked && <p className="s-note">{checked}</p>}
-        <div className="s-about-actions">
-          <button className="s-button" onClick={check} type="button">
-            <IconRefresh size={14} />
-            {t.t('updates.checkNow')}
-          </button>
-          <a className="s-link" href={RELEASES_URL} onClick={event => (event.preventDefault(), open())}>
-            <IconExternalLink size={14} />
-            {t.t('updates.releaseNotes')}
-          </a>
-        </div>
-      </div>
-      <dl className="s-facts">
-        <dt>{t.t('features.settingsPages.version')}</dt>
-        <dd>{`v${version}`}</dd>
-      </dl>
-    </div>
+    <Section title={t.t('features.settingsPages.version')}>
+      <Card>
+        <SettingRow
+          control={
+            <>
+              <Button onClick={check}>{t.t('features.settingsPages.about.checkForUpdates')}</Button>
+              <Button onClick={open}>{t.t('features.settingsPages.about.whatsNew')}</Button>
+            </>
+          }
+          description={[t.t('updates.version', { value: version }), description, checked]
+            .filter(Boolean)
+            .join(' · ')}
+          label={t.t('features.settingsPages.about.app')}
+        />
+      </Card>
+    </Section>
   )
 }
 
-export const BackupPage = ({ shell }: PageViewProps) => {
+export const BackupPage = () => {
   const { t } = useServices()
-  const hide = shell === 'portal'
   return (
     <div>
-      {shell === 'classic' && <p className="s-note s-lead">{t.t('settings.backup.intro')}</p>}
       <section className="s-backup">
         <div className="s-backup-head">
-          <IconArchive aria-hidden={hide} size={16} />
+          <IconArchive aria-hidden size={16} />
           <span>{t.t('settings.backup.backupTitle')}</span>
         </div>
         <Operations backupOnly />
       </section>
       <section className="s-backup">
         <div className="s-backup-head">
-          <IconCloudUpload aria-hidden={hide} size={16} />
+          <IconCloudUpload aria-hidden size={16} />
           <span>{t.t('settings.backup.transferTitle')}</span>
         </div>
         <p className="s-backup-help" data-lead>
@@ -222,62 +182,45 @@ const useAutoArchive = () => {
 const AutoArchivePeriod = () => {
   const { t } = useServices()
   const archive = useAutoArchive()
+  const [custom, setCustom] = useState(false)
   const periods = [...new Set([...ARCHIVE_PERIODS, archive.days])].toSorted((a, b) => a - b)
   return (
     <SettingRow
       control={
-        <Choice
-          label={t.t('features.settingsPages.archiveChats.period')}
-          onChange={value =>
-            value === 'off' ? archive.save(false, archive.days) : archive.save(true, Number(value))
-          }
-          options={[
-            { value: 'off', label: t.t('features.settingsPages.archiveChats.off') },
-            ...periods.map(days => ({
-              value: String(days),
-              label: t.t('features.settingsPages.archiveChats.afterDays', { days }),
-            })),
-          ]}
-          value={archive.enabled ? String(archive.days) : 'off'}
-        />
+        <span className="s-inline">
+          {custom && (
+            <NumberBox
+              label={t.t('settings.sessions.autoArchiveDaysUnit')}
+              placeholder=""
+              value={archive.days}
+              onCommit={next => {
+                if (next !== null && next > 0) archive.save(true, Math.max(1, Math.round(next)))
+                setCustom(false)
+              }}
+            />
+          )}
+          <Choice
+            label={t.t('features.settingsPages.archiveChats.period')}
+            onChange={value => {
+              setCustom(value === 'custom')
+              if (value !== 'custom')
+                archive.save(value !== 'off', value === 'off' ? archive.days : Number(value))
+            }}
+            options={[
+              { value: 'off', label: t.t('features.settingsPages.archiveChats.off') },
+              ...periods.map(days => ({
+                value: String(days),
+                label: t.t('features.settingsPages.archiveChats.afterDays', { days }),
+              })),
+              { value: 'custom', label: t.t('settings.nav.keysCustom') },
+            ]}
+            value={custom ? 'custom' : archive.enabled ? String(archive.days) : 'off'}
+          />
+        </span>
       }
       description={t.t('settings.sessions.autoArchiveDesc')}
       label={t.t('settings.sessions.autoArchiveTitle')}
     />
-  )
-}
-
-const AutoArchiveSwitch = () => {
-  const { t } = useServices()
-  const archive = useAutoArchive()
-  const label = t.t('settings.sessions.autoArchiveTitle')
-  const daysLabel = t.t('settings.sessions.autoArchiveDaysLabel')
-  return (
-    <>
-      <SettingRow
-        control={
-          <Toggle checked={archive.enabled} label={label} onChange={on => archive.save(on, archive.days)} />
-        }
-        description={t.t('settings.sessions.autoArchiveDesc')}
-        label={label}
-      />
-      {archive.enabled && (
-        <SettingRow
-          control={
-            <span className="s-inline">
-              <NumberBox
-                label={daysLabel}
-                onCommit={next => archive.save(true, Math.max(1, Math.round(next ?? 1)))}
-                placeholder=""
-                value={archive.days}
-              />
-              <span className="s-note">{t.t('settings.sessions.autoArchiveDaysUnit')}</span>
-            </span>
-          }
-          label={daysLabel}
-        />
-      )}
-    </>
   )
 }
 
@@ -341,67 +284,46 @@ const ArchivedList = ({
   )
 }
 
-export const SessionsPage = ({ shell, page }: PageViewProps) => {
+export const SessionsPage = ({ page }: PageViewProps) => {
   const { t, backends, settings } = useServices()
   const [archived, changed] = useArchived()
   const home = backends.home()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(page === 'archived')
   // Archiving is the window's own agent's setting (main reads the active profile, not a scope).
   useEffect(() => settings.open(home), [settings, home])
   const ready = useConfigReady(home)
-  if (shell === 'portal')
-    return (
-      <div className="s-stack">
-        <Section title={t.t('features.settingsPages.archive')}>
-          <Card>
-            {ready && <AutoArchivePeriod />}
-            <SettingRow
-              control={
-                <Button onClick={() => setOpen(value => !value)}>
-                  {t.t(
-                    open
-                      ? 'features.settingsPages.archiveChats.hide'
-                      : 'features.settingsPages.archiveChats.view',
-                  )}
-                </Button>
-              }
-              description={t.t('features.settingsPages.archiveChats.archivedDesc')}
-              label={t.t('features.settingsPages.archiveChats.archived')}
-            />
-            {open && <ArchivedList changed={changed} sessions={archived} />}
-          </Card>
-        </Section>
-        <Section title={t.t('features.settingsPages.newSessions')}>
-          <Card>
-            <ProjectDirRow compact />
-          </Card>
-        </Section>
-      </div>
-    )
-  if (page === 'default-directory')
-    return (
-      <div className="s-stack">
-        <div className="s-section-head">
-          <span className="s-block-title">
-            <IconFolderOpen size={14} /> {t.t('settings.sessions.defaultDirTitle')}
-          </span>
-          <p>{t.t('settings.sessions.defaultDirDesc')}</p>
-        </div>
-        <ProjectDirRow compact={false} />
-      </div>
-    )
   return (
     <div className="s-stack">
-      {ready && <AutoArchiveSwitch />}
-      <div className="s-archive">
-        <div className="s-archive-head">
-          <IconArchive size={14} />
-          <span>{t.t('settings.sessions.archivedTitle')}</span>{' '}
-          <span className="s-note">{archived.length}</span>
-        </div>
-        <p className="s-note">{t.t('settings.sessions.archivedIntro')}</p>
-        <ArchivedList changed={changed} sessions={archived} />
-      </div>
+      <details key={page} className="s-disclosure" open={page === 'history'}>
+        <summary>{t.t('commandCenter.sections.sessions')}</summary>
+        <Card>
+          <History />
+        </Card>
+      </details>
+      <Section title={t.t('features.settingsPages.archive')}>
+        <Card>
+          {ready && <AutoArchivePeriod />}
+          <SettingRow
+            control={
+              <Button onClick={() => setOpen(value => !value)}>
+                {t.t(
+                  open
+                    ? 'features.settingsPages.archiveChats.hide'
+                    : 'features.settingsPages.archiveChats.view',
+                )}
+              </Button>
+            }
+            description={t.t('features.settingsPages.archiveChats.archivedDesc')}
+            label={t.t('features.settingsPages.archiveChats.archived')}
+          />
+          {open && <ArchivedList changed={changed} sessions={archived} />}
+        </Card>
+      </Section>
+      <Section title={t.t('features.settingsPages.newSessions')}>
+        <Card>
+          <ProjectDirRow />
+        </Card>
+      </Section>
     </div>
   )
 }

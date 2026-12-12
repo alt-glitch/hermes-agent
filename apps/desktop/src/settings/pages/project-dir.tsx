@@ -77,8 +77,7 @@ export const useProjectDir = (): {
   }
 }
 
-/** The row; `compact` is the portal's (the title stays the setting's name). */
-export const ProjectDirRow = ({ compact }: { readonly compact: boolean }) => {
+export const ProjectDirRow = () => {
   const { t } = useServices()
   const project = useProjectDir()
   const dir = project.state.kind === 'ready' ? project.state.dir : null
@@ -89,7 +88,7 @@ export const ProjectDirRow = ({ compact }: { readonly compact: boolean }) => {
         control={
           <span className="s-inline">
             <Button disabled={project.busy} onClick={() => void project.choose()}>
-              <IconFolderOpen aria-hidden={compact} size={14} />
+              <IconFolderOpen aria-hidden size={14} />
               {t.t(dir === null ? 'settings.sessions.choose' : 'settings.sessions.change')}
             </Button>
             {dir !== null && (
@@ -100,7 +99,7 @@ export const ProjectDirRow = ({ compact }: { readonly compact: boolean }) => {
           </span>
         }
         description={dir ?? t.t('settings.sessions.defaultsTo', { label: fallback })}
-        label={compact ? t.t('settings.sessions.defaultDirTitle') : (dir ?? t.t('settings.sessions.notSet'))}
+        label={t.t('settings.sessions.defaultDirTitle')}
       />
       {project.failure !== null && (
         <p className="s-error" role="alert">
