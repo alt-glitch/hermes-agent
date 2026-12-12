@@ -1,8 +1,9 @@
-"""web_search, web_extract."""
+"""web_search, web_extract, and x_search (its own `x_search` toolset, on xAI's Responses API)."""
 
 from typing import Any
 
 from hermes.core.scalars import parse_bool
+from hermes.tools import xai_access
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import availability
 
@@ -45,6 +46,10 @@ def web_available(ctx: SurfaceContext) -> bool:
     return any(_backend_available(ctx, name, web) for name in names) or _keyless_ready(ctx, web)
 
 
+def x_search_available(ctx: SurfaceContext) -> bool:
+    return xai_access.present(ctx.environ, availability.home_path(ctx))
+
+
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("web_search", "web", s["web_search"], handler="hermes.tools.web:web_search",
@@ -53,4 +58,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("web_extract", "web", s["web_extract"], handler="hermes.tools.web:web_extract",
                  available=f"{_M}:web_available", parallel_safe=True,
                  max_result_chars=100_000),
+        ToolSpec("x_search", "x_search", s["x_search"], handler="hermes.tools.web:x_search",
+                 available=x_search_available, parallel_safe=True),
     )

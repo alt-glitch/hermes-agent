@@ -1,9 +1,10 @@
 """Media tools and the speech features beside them.
 
 - `image`: image_generate.
+- `video`: video_generate and xAI's edit and extend tools.
 - `tts`: the text_to_speech tool, the spoken-text cleaner, and the voice plumbing speech shares
   (command providers, the OpenAI audio endpoint, ffmpeg).
 - `stt`: `transcribe`, the voice-message transcription the CLI and gateway call (not a model tool).
 """
 
-__all__ = ["image", "stt", "tts", "vision"]
+__all__ = ["image", "imagine", "stt", "tts", "video", "vision"]

@@ -12,11 +12,12 @@ check of size and type (magic bytes, never the name).
 import base64
 import logging
 import re
-import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.scalars import parse_float
+from hermes.core.units import ByteCount, Seconds, byte_count, seconds
 from hermes.tools.files.paths import expand, read_block_error
 from hermes.tools.files.paths import resolve as resolve_path
 from hermes.tools.net import Blocked, Http, HttpError, TooLarge, UrlPolicy, WebsitePolicy
@@ -25,7 +26,7 @@ from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
 
-MAX_INGEST = 50 * 1024 * 1024
+MAX_INGEST = byte_count(50 * 1024 * 1024)
 MAX_HOST_READ = 250 * 1024 * 1024
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://")
 _MEDIA_DIRS = ("cache", "images", "image_cache", "audio_cache", "video_cache", "temp_vision_images",
@@ -120,7 +121,8 @@ def _retryable(error: Exception) -> bool:
         isinstance(error, OSError) and not isinstance(error, Blocked))
 
 
-def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
+def download(url: str, ctx: ToolContext, *, attempts: int = 3, accept: str = _ACCEPT,
+             max_bytes: ByteCount = MAX_INGEST, timeout: Seconds | None = None, label: str = "Image") -> bytes:
     policy = UrlPolicy.from_settings(ctx.config, ctx.environ)
     website = WebsitePolicy.load(ctx.config.user, ctx.home.path)
     if policy.refusal(url) is not None:
@@ -132,12 +134,12 @@ def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
         if (hop_block := website.check(hop)) is not None:
             raise SourceError(hop_block.message)
 
-    http = Http(ctx.environ, policy=policy, cancel=ctx.cancel, timeout=_download_timeout(ctx))
+    http = Http(ctx.environ, policy=policy, cancel=ctx.cancel, timeout=timeout or _download_timeout(ctx))
     for attempt in range(attempts):
         try:
-            return http.get(url, headers={"Accept": _ACCEPT}, max_bytes=MAX_INGEST, gate=gate).body
+            return http.get(url, headers={"Accept": accept}, max_bytes=max_bytes, gate=gate).body
         except TooLarge as error:
-            raise SourceError(f"Image too large (max {error.limit} bytes)") from error
+            raise SourceError(f"{label} too large (max {error.limit} bytes)") from error
         except SourceError:
             raise
         except Exception as error:
@@ -145,19 +147,46 @@ def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
                 if isinstance(error, HttpError):
                     raise ValueError(error.described()) from error
                 raise
-            logger.warning("Image download failed (attempt %s/%s): %s", attempt + 1, attempts, str(error)[:50])
-            time.sleep(2 ** (attempt + 1))
-    raise SourceError("image download did not run")
+            logger.warning("%s download failed (attempt %s/%s): %s", label, attempt + 1, attempts, str(error)[:50])
+            ctx.cancel.wait(seconds(2 ** (attempt + 1)))
+            ctx.cancel.check()
+    raise SourceError(f"{label.lower()} download did not run")
 
 
-def _media_roots(ctx: ToolContext) -> list[Path]:
+def media_roots(ctx: ToolContext) -> list[Path]:
     return [(ctx.home.path / sub).resolve() for sub in _MEDIA_DIRS]
 
 
+_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'"})
+
+
+def _match_key(name: str) -> str:
+    """A file name with its invisible variants collapsed: NFC, every Unicode space as U+0020, curly single
+    quotes as `'`."""
+    out = unicodedata.normalize("NFC", name).translate(_QUOTES)
+    return "".join(" " if unicodedata.category(ch) == "Zs" else ch for ch in out)
+
+
+def on_disk(path: Path) -> Path:
+    """*path*, or the one file beside it whose name differs only invisibly: a model retyping a name it was shown
+    (macOS puts U+202F before AM/PM in screenshot names) types the plain spelling and can never see why it
+    misses (main 273e913b40). Twins are not guessed between. The caller's confinement and read refusals
+    still apply to the result."""
+    if path.exists():
+        return path
+    key = _match_key(path.name)
+    try:
+        matches = [c for c in path.parent.iterdir() if c.name != path.name and _match_key(c.name) == key
+                   and c.is_file()]
+    except OSError:
+        return path
+    return matches[0].resolve() if len(matches) == 1 else path
+
+
 def _read_file(raw: str, src: str, ctx: ToolContext) -> bytes:
-    path, resolved = Path(expand(raw, ctx)), resolve_path(raw, ctx)
+    path, resolved = Path(expand(raw, ctx)), on_disk(resolve_path(raw, ctx))
     local = availability.terminal_backend(ctx).lower() in ("local", "")
-    if not local and not any(resolved.is_relative_to(root) for root in _media_roots(ctx)):
+    if not local and not any(resolved.is_relative_to(root) for root in media_roots(ctx)):
         raise SourceError(f"'{path}' is not reachable inside the sandbox and no active sandbox session is available "
                           "to read it")
     if not resolved.is_file():

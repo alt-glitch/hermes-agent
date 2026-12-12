@@ -10,11 +10,11 @@ and the data-file readers. Nothing here imports a handler module.
     terminal        terminal, process_manage
     code_execution  execute_code
     browser         browser_cdp, browser_dialog, browser_exec, browser_vault
-    vision          vision_analyze
+    vision          vision_analyze, video_analyze
     computer_use    computer_use
-    web             web_search, web_extract
+    web             web_search, web_extract, x_search
     skills          skills_list, skill_view, skill_manage
-    media           image_generate, text_to_speech
+    media           image_generate, text_to_speech, video_generate, xai_video_edit, xai_video_extend
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
     desktop         the desktop app's tools (desktop_ui, project, catalog, onboarding toolsets)
@@ -35,6 +35,7 @@ __all__ += [
     "media",
     "skills",
     "terminal",
+    "video_capabilities",
     "vision",
     "web",
 ]

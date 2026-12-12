@@ -1,10 +1,8 @@
 """xAI web search: Grok's server-side `web_search` tool on the Responses API, asked for a JSON object
 so its rows match every other vendor's. Falls back to `url_citation` annotations, then `citations`.
 
-Credentials: the xAI login in `auth.json` (`providers.xai-oauth.tokens.access_token`, else a pooled
-`credential_pool.xai-oauth` entry), else `XAI_API_KEY`; the base URL honours `HERMES_XAI_BASE_URL` /
-`XAI_BASE_URL`. A 401 on a login token is not refreshed here: refreshing belongs to the model layer's
-credential store, so the error names the 401.
+The model layer owns credential selection and refresh. The REST API accepts the xAI login and the
+metered API key. Only the latter reliably returns citations for X Search (main #88040).
 """
 
 import json
@@ -14,6 +12,9 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+from hermes.model import AuthStore
+from hermes.model.credentials import RefreshError, refresh
+from hermes.tools import xai_access
 from hermes.tools.net import Http, HttpError
 from hermes.tools.web import shapes as shp
 from hermes.tools.web.settings import WebSettings
@@ -26,46 +27,51 @@ _JSON_BLOCK = re.compile(r"\{[\s\S]*\}", re.MULTILINE)
 _NO_CREDS = "No xAI credentials found. Run `hermes auth` to sign in with xAI Grok OAuth, or set XAI_API_KEY."
 
 
-def _login_token(s: WebSettings) -> str:
-    try:
-        store = json.loads((s.home / "auth.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return ""
-    if not isinstance(store, dict):
-        return ""
-    tokens = ((store.get("providers") or {}).get("xai-oauth") or {}).get("tokens") or {}
-    if token := str(tokens.get("access_token") or "").strip() if isinstance(tokens, dict) else "":
-        return token
-    pool = (store.get("credential_pool") or {}).get("xai-oauth")
-    entries = [e for e in pool if isinstance(e, dict)] if isinstance(pool, list) else []
-    return next((str(e.get("access_token")).strip() for e in entries if str(e.get("access_token") or "").strip()), "")
+def _base(s: WebSettings) -> str:
+    """Only HTTPS x.ai origins can receive REST credentials. The Grok CLI proxy is for chat."""
+    override = (s.env("HERMES_XAI_BASE_URL") or s.env("XAI_BASE_URL")).rstrip("/")
+    if override:
+        try:
+            parts = urlsplit(override)
+            host = parts.hostname or ""
+            if (parts.scheme == "https" and "@" not in parts.netloc and "\\" not in override
+                    and parts.port in (None, 443) and (host == "x.ai" or host.endswith(".x.ai"))):
+                return override
+        except ValueError:
+            pass
+        logger.warning("Ignoring invalid xAI base URL override; using %s/v1", DEFAULT_BASE)
+    return f"{DEFAULT_BASE}/v1"
 
 
-def _pinned(url: str) -> bool:
-    """An override may only move the bearer within xAI's own origins (https, `x.ai`, `*.x.ai`, or
-    the Grok CLI proxy): a tampered variable must not send the key elsewhere."""
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return False
-    host = (parts.hostname or "").lower()
-    return (parts.scheme == "https" and "@" not in parts.netloc and port in (None, 443)
-            and (host == "x.ai" or host.endswith(".x.ai") or host == "cli-chat-proxy.grok.com"))
+def _credentials(s: WebSettings, *, metered: bool) -> tuple[str, str, str]:
+    base = _base(s)
+    found = xai_access.select(s.home, s.environ, metered=metered)
+    if found is None:
+        return "", base, "xai"
+    if found.refresh_due and found.grant is not None:
+        try:
+            fresh = refresh(AuthStore.at(s.home), found.grant)
+            return fresh.access_token, base, found.provider
+        except RefreshError:
+            # A stale subscription must not disable a separately configured API key.
+            fallback = xai_access.select(s.home, s.environ, metered=True)
+            if fallback is None or fallback.provider != "xai":
+                return "", base, found.provider
+            found = fallback
+    return found.secret.reveal(), base, found.provider
 
 
 def credentials(s: WebSettings) -> tuple[str, str]:
-    """(bearer, base URL ending in /v1)."""
-    key = _login_token(s) or s.env("XAI_API_KEY")
-    override = (s.env("HERMES_XAI_BASE_URL") or s.env("XAI_BASE_URL")).rstrip("/")
-    if override and not _pinned(override):
-        logger.warning("Ignoring xAI base URL override outside x.ai; using %s/v1", DEFAULT_BASE)
-        override = ""
-    return key, override or f"{DEFAULT_BASE}/v1"
+    bearer, base, _ = _credentials(s, metered=False)
+    return bearer, base
+
+
+def metered_credentials(s: WebSettings) -> tuple[str, str, str]:
+    return _credentials(s, metered=True)
 
 
 def available(s: WebSettings) -> bool:
-    return bool(s.env("XAI_API_KEY") or _login_token(s))
+    return xai_access.present(s.environ, s.home)
 
 
 def _domains(value: Any) -> list[str]:

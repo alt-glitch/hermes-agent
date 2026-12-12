@@ -70,6 +70,7 @@ def _files(root: Path) -> dict[str, str]:
     (root / "pic.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>')
     (root / ".env").write_text("OPENAI_API_KEY=sk-secret\n")
     (root / "notes.txt").write_text("not an image")
+    (root / "Screenshot 10.15.42\u202fAM.png").write_bytes(_png())
     return {"dir": str(root)}
 
 
@@ -88,6 +89,8 @@ def _cases(stand: StandIn, files: Path) -> list[dict[str, Any]]:
          "args": {"image_url": f"{stand.url}/img/red.png", "question": "q"}},
         {"name": "http-404", "config": "security:\n  allow_private_urls: true\n",
          "args": {"image_url": f"{stand.url}/img/missing.png", "question": "q"}},
+        {"name": "invisible-spelling", "args": {"image_url": str(files / "Screenshot 10.15.42 AM.png"),
+                                                "question": "q"}},
         {"name": "missing-file", "args": {"image_url": str(files / "nope.png"), "question": "q"}},
         {"name": "not-image", "args": {"image_url": str(files / "notes.txt"), "question": "q"}},
         {"name": "svg", "args": {"image_url": str(files / "pic.svg"), "question": "q"}},
@@ -139,7 +142,7 @@ INTENDED = {
                      "quotes the provider's own error message; the guidance sentence the model reads is the same.",
 }
 NAMES = ["data-url", "file", "file-uri", "bmp-normalized", "region", "bad-region", "http-private", "http-allowed",
-         "http-404", "missing-file", "not-image", "svg", "env-file", "ftp", "billing-error"]
+         "http-404", "invisible-spelling", "missing-file", "not-image", "svg", "env-file", "ftp", "billing-error"]
 
 
 @pytest.mark.parametrize("name", NAMES)

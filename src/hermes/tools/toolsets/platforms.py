@@ -15,12 +15,12 @@ which also drops any toolset whose every tool it strips.
 """
 
 import ast
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.tools import xai_access
 from hermes.tools.toolsets.table import Table
 
 LEGACY_COMPOSITES: Mapping[str, tuple[str, ...]] = {"hermes": ("hermes-cli", "hermes-api-server")}
@@ -36,27 +36,10 @@ class Facts:
 
     @classmethod
     def read(cls, home: Path, environ: Mapping[str, str]) -> Facts:
-        """Offline: `XAI_API_KEY`, else an xAI login in the profile's `auth.json`."""
-        if (environ.get("XAI_API_KEY") or "").strip():
-            return cls(xai_credentials=True)
-        try:
-            store = json.loads((home / "auth.json").read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            return cls()
-        if not isinstance(store, dict):
-            return cls()
-        state = (store.get("providers") or {}).get("xai-oauth")
-        pool = (store.get("credential_pool") or {}).get("xai-oauth")
-        states = [state, *(pool if isinstance(pool, list) else ())]
-        return cls(xai_credentials=any(_tokens(s) for s in states))
+        return cls(xai_credentials=xai_access.present(environ, home))
 
 
 NO_FACTS = Facts()
-
-
-def _tokens(state: Any) -> bool:
-    tokens = state.get("tokens", state) if isinstance(state, dict) else None
-    return isinstance(tokens, dict) and all(str(tokens.get(k) or "").strip() for k in ("access_token", "refresh_token"))
 
 
 def saved_list(value: Any) -> list[str] | None:

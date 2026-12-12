@@ -1,16 +1,18 @@
-"""image_generate, text_to_speech."""
+"""image_generate, text_to_speech, and video generation (video_generate, xai_video_edit, xai_video_extend)."""
 
 import copy
 from typing import Any
 
+from hermes.tools import xai_access
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability
 
 _M = "hermes.tools.specs.media"
+_V = "hermes.tools.specs.video_capabilities"   # video_generate's backend, availability and render
 
 
 # image_gen.provider -> credentials any one of which makes it callable
-_IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "xai": ("XAI_API_KEY",), "deepinfra": ("DEEPINFRA_API_KEY",),
+_IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "deepinfra": ("DEEPINFRA_API_KEY",),
                "meta-ai": ("MODEL_API_KEY", "META_API_KEY", "META_MODEL_API_KEY")}
 
 
@@ -21,9 +23,10 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
 
     section = availability.section(ctx, "image_gen")
     provider = Selection.read(section).provider
+    if provider == "xai":
+        return xai_access.present(ctx.environ, availability.home_path(ctx))
     if provider in _IMAGE_KEYS:
-        return any(availability.env(ctx, key) for key in _IMAGE_KEYS[provider]) or (
-            provider == "xai" and _auth_token(ctx, "xai-oauth"))
+        return any(availability.env(ctx, key) for key in _IMAGE_KEYS[provider])
     if provider not in (None, "fal", "nous"):
         return False
     return bool(availability.env(ctx, "FAL_KEY")) or _auth_token(ctx, "nous")  # the FAL gateway needs a Nous login
@@ -125,4 +128,10 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
                  available=f"{_M}:tts_available",
                  render=f"{_M}:render_text_to_speech"),
+        ToolSpec("video_generate", "video_gen", s["video_generate"], handler="hermes.tools.media.video:video_generate",
+                 available=f"{_V}:generation_available", render=f"{_V}:render_schema"),
+        ToolSpec("xai_video_edit", "video_gen", s["xai_video_edit"], handler="hermes.tools.media.video:xai_video_edit",
+                 available=f"{_V}:xai_tools_available"),
+        ToolSpec("xai_video_extend", "video_gen", s["xai_video_extend"],
+                 handler="hermes.tools.media.video:xai_video_extend", available=f"{_V}:xai_tools_available"),
     )

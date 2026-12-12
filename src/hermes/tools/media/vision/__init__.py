@@ -9,5 +9,6 @@
 
 from hermes.tools.media.vision.handler import analyze, side_model, vision_analyze
 from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, reserve
+from hermes.tools.media.vision.video import video_analyze
 
-__all__ = ["MAX_SIDE", "analyze", "embed", "reserve", "side_model", "vision_analyze"]
+__all__ = ["MAX_SIDE", "analyze", "embed", "reserve", "side_model", "video_analyze", "vision_analyze"]

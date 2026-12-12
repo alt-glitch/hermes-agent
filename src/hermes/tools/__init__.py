@@ -103,4 +103,5 @@ __all__ += [
     "specs",
     "toolsets",
     "web",
+    "xai_access",
 ]
