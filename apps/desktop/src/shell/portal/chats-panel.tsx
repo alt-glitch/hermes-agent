@@ -137,7 +137,7 @@ const AgentGroup = ({
   readonly now: number
   readonly query: string
 }) => {
-  const { t } = useServices()
+  const { t, profiles } = useServices()
   const { bots, newChat } = useCommands()
   const opening = useStore(bots.opening, name => name === profile)
   const [folded, setFolded] = useState(false)
@@ -145,7 +145,11 @@ const AgentGroup = ({
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
   const sessions = searching ? search.rows : listed.filter(session => !session.pinned)
-  const name = agentName(profile)
+  const display = useStore(
+    profiles.state,
+    state => state.value?.profiles.find(p => p.name === profile)?.display_name,
+  )
+  const name = display || agentName(profile)
   const count = searching ? search.rows.length : listed.length
   const empty = count === 0 && (searching || !openDraft)
   if (searching && empty && !search.more) return null
@@ -237,7 +241,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const home = backends.home()
   const pinned = usePinned(profiles.map(profile => profile.name))
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const { newChat, draftProfile } = useCommands()
+  const { bots, newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
   const split = useRef<HTMLDivElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -374,7 +378,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               <button
                 aria-label={`New agent: ${machine}`}
                 className="portal-icon-button"
-                onClick={() => services.navigate({ kind: 'page', page: 'profiles', query: {} })}
+                onClick={bots.startCreation}
                 type="button"
               >
                 <Codicon name="add" />

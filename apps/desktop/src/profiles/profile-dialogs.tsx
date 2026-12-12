@@ -1,17 +1,16 @@
 /**
  * Create and rename a profile. Each dialog stays open while its write runs and closes only when the
  * server took it; a refusal keeps what the user typed and shows the server's words.
- *
- * Waiting on the wire: cloning (`profiles.create{clone_from}` answers `unsupported`, cli lead) and an
- * initial SOUL.md (no field on `profiles.create`, rpc) are drawn disabled; naming the default
- * profile (a display name, main's rename of `default`) has no verb (rpc).
  */
 
+import type { CreateProfile, Profile } from '@hermes/wire'
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
+import { NONE } from '../core/store'
 import { DialogFrame } from '../menus/dialogs'
-import { isValidProfileName } from './label'
+import { isValidProfileName, profileLabel } from './label'
 import './profiles.css'
 
 /** A name as main's field takes it: lowercase, spaces become hyphens, nothing else kept. */
@@ -24,28 +23,116 @@ const slug = (value: string): string =>
 const message = (error: unknown, fallback: string): string =>
   error instanceof Error && error.message.trim() !== '' ? error.message : fallback
 
+const IdentityFields = ({ profile, busy }: { readonly profile?: Profile; readonly busy: boolean }) => {
+  const { t } = useServices()
+  return (
+    <>
+      <label className="profile-field">
+        <span className="profile-field-label">{t.t('profiles.displayNameLabel')}</span>
+        <input
+          className="app-dialog-input"
+          defaultValue={profile?.display_name ?? ''}
+          disabled={busy}
+          name="display_name"
+        />
+      </label>
+      <label className="profile-field">
+        <span className="profile-field-label">{t.t('settings.personalities.description')}</span>
+        <input
+          className="app-dialog-input"
+          defaultValue={profile?.description ?? ''}
+          disabled={busy}
+          name="description"
+        />
+      </label>
+    </>
+  )
+}
+
+const identity = (form: HTMLFormElement) => {
+  const data = new FormData(form)
+  return {
+    display_name: String(data.get('display_name') ?? '').trim(),
+    description: String(data.get('description') ?? '').trim(),
+  }
+}
+
+/** Editing the display name leaves the directory, history and other settings intact. */
+export const ProfileIdentity = ({ profile }: { readonly profile: Profile }) => {
+  const { backends, profiles, t, toasts } = useServices()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (busy) return
+    const fields = identity(event.currentTarget)
+    setBusy(true)
+    setError(null)
+    try {
+      const client = await backends.client()
+      const saved = await client.call('profiles.update', {
+        name: profile.name,
+        ...(fields.display_name === (profile.display_name ?? '')
+          ? {}
+          : { display_name: fields.display_name }),
+        ...(fields.description === (profile.description ?? '') ? {} : { description: fields.description }),
+      })
+      await profiles.load(backends.home())
+      toasts.show({ kind: 'success', title: t.t('messaging.saved'), message: profileLabel(saved) })
+    } catch (failure) {
+      setError(message(failure, t.t('profiles.failedRename')))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="profile-identity-form" onSubmit={event => void save(event)}>
+      <IdentityFields profile={profile} busy={busy} />
+      {error !== null && (
+        <p className="app-dialog-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="app-dialog-footer">
+        <button className="app-dialog-button" disabled={busy} type="submit">
+          {t.t('common.save')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 export const CreateProfileDialog = ({
   open,
   onOpenChange,
   onCreate,
+  initialCloneFrom,
+  showIdentity = false,
 }: {
+  readonly initialCloneFrom?: string | undefined
+  readonly showIdentity?: boolean
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   /** Creates the profile; resolves when the server has it. */
-  readonly onCreate: (name: string) => Promise<void>
+  readonly onCreate: (params: CreateProfile) => Promise<void>
 }) => {
-  const { t } = useServices()
+  const { t, profiles } = useServices()
+  const options = useStore(profiles.state, state => state.value?.profiles ?? NONE)
+  const [cloneFrom, setCloneFrom] = useState(initialCloneFrom ?? '')
+  const [soul, setSoul] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     if (!open) return
     setName('')
+    setCloneFrom(initialCloneFrom ?? '')
+    setSoul('')
     setError(null)
-  }, [open])
+  }, [open, initialCloneFrom])
   const trimmed = name.trim()
   const invalid = trimmed !== '' && !isValidProfileName(trimmed)
-  const submit = async (event: FormEvent): Promise<void> => {
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (busy) return
     if (trimmed === '' || invalid) {
@@ -59,7 +146,12 @@ export const CreateProfileDialog = ({
     setBusy(true)
     setError(null)
     try {
-      await onCreate(trimmed)
+      await onCreate({
+        name: trimmed,
+        ...(showIdentity ? identity(event.currentTarget) : {}),
+        ...(cloneFrom ? { clone_from: cloneFrom } : {}),
+        ...(soul.trim() ? { soul } : {}),
+      })
       onOpenChange(false)
     } catch (failure) {
       setError(message(failure, t.t('profiles.failedCreate')))
@@ -79,6 +171,7 @@ export const CreateProfileDialog = ({
           <span className="profile-field-label">{t.t('profiles.nameLabel')}</span>
           <input
             aria-invalid={invalid}
+            name="name"
             autoFocus
             className="app-dialog-input"
             disabled={busy}
@@ -90,10 +183,22 @@ export const CreateProfileDialog = ({
             {t.t('profiles.nameHint')}
           </span>
         </label>
+        {showIdentity && <IdentityFields busy={busy} />}
         <label className="profile-field">
           <span className="profile-field-label">{t.t('profiles.cloneFrom')}</span>
-          <select className="app-dialog-input" disabled value="">
+          <select
+            className="app-dialog-input"
+            name="clone_from"
+            disabled={busy}
+            value={cloneFrom}
+            onChange={event => setCloneFrom(event.currentTarget.value)}
+          >
             <option value="">{t.t('profiles.cloneFromNone')}</option>
+            {options.map(profile => (
+              <option key={profile.name} value={profile.name}>
+                {profileLabel(profile)}
+              </option>
+            ))}
           </select>
           <span className="profile-field-hint">{t.t('profiles.cloneFromDesc')}</span>
         </label>
@@ -103,8 +208,13 @@ export const CreateProfileDialog = ({
           </span>
           <textarea
             className="app-dialog-input profile-soul-input"
-            disabled
-            placeholder={t.t('profiles.soulPlaceholder', { mode: t.t('profiles.soulPlaceholderEmpty') })}
+            name="soul"
+            disabled={busy}
+            value={soul}
+            onChange={event => setSoul(event.currentTarget.value)}
+            placeholder={t.t('profiles.soulPlaceholder', {
+              mode: t.t(cloneFrom ? 'profiles.soulPlaceholderCloned' : 'profiles.soulPlaceholderEmpty'),
+            })}
           />
         </label>
         {error !== null && (
@@ -137,9 +247,11 @@ export const CreateProfileDialog = ({
 
 export const RenameProfileDialog = ({
   current,
+  importReason,
   onOpenChange,
   onRename,
 }: {
+  readonly importReason?: string
   /** The profile being renamed; null: closed. */
   readonly current: string | null
   readonly onOpenChange: (open: boolean) => void
@@ -173,10 +285,12 @@ export const RenameProfileDialog = ({
   }
   return (
     <DialogFrame
-      description={`${t.t('profiles.renameDescPrefix')}~/.local/bin${t.t('profiles.renameDescSuffix')}`}
+      description={
+        importReason ?? `${t.t('profiles.renameDescPrefix')}~/.local/bin${t.t('profiles.renameDescSuffix')}`
+      }
       onOpenChange={next => !busy && onOpenChange(next)}
       open={current !== null}
-      title={t.t('profiles.renameTitle')}
+      title={t.t(importReason ? 'profiles.importProfile' : 'profiles.renameTitle')}
     >
       <form className="profile-form" onSubmit={event => void submit(event)}>
         <label className="profile-field">
@@ -213,7 +327,7 @@ export const RenameProfileDialog = ({
             disabled={busy || invalid || unchanged || trimmed === ''}
             type="submit"
           >
-            {busy ? t.t('profiles.renaming') : t.t('profiles.rename')}
+            {busy ? t.t('profiles.saving') : t.t(importReason ? 'profiles.importProfile' : 'profiles.rename')}
           </button>
         </div>
       </form>

@@ -43,8 +43,8 @@ const textDraft = (words: string): Draft => insertText(emptyDraft, 0, words)
 
 export const useComposer = (props: ComposerProps, attachments: Attachments): ComposerState => {
   const { onSend, onCommand, onStop, busy, card, live } = props
-  const { newChatDraft } = useServices()
-  const { newChat } = useCommands()
+  const { newChatDraft, t, toasts } = useServices()
+  const { newChat, context } = useCommands()
   const editor = useRef<EditorHandle>(null)
   const anchor = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
@@ -87,7 +87,19 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     show(emptyDraft)
     if (command !== null) {
       if (clientAction(command) === 'new') newChat()
-      else void onCommand(line)
+      else if (command.name === 'backup') {
+        const [, action, profile] = line.split(/\s+/)
+        switch (action?.toLowerCase()) {
+          case 'import':
+            void context.transfer.pickImport()
+            break
+          case 'export':
+            void context.transfer.pickExport(profile)
+            break
+          default:
+            toasts.show({ kind: 'info', message: t.t('promptNotices.desktopCommands.backupUsage') })
+        }
+      } else void onCommand(line)
       return
     }
     attachments.clear()

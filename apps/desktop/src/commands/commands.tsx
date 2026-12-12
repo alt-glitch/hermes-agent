@@ -7,6 +7,8 @@
 import type { Session, SessionId } from '@hermes/wire'
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
 
+import { createProfileTransfer } from '../profiles/transfer'
+import { RenameProfileDialog } from '../profiles/profile-dialogs'
 import { createBotChats, type BotChats } from '../bots/chats'
 import type { Route } from '../app/routes'
 import { useServices, type Services } from '../app/services'
@@ -91,6 +93,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     )
   }
   const context: CommandContext = {
+    transfer: createProfileTransfer(services, newChat),
     services,
     newChat: () => newChat(),
     focusComposer,
@@ -237,10 +240,22 @@ export const Commands = ({ children }: { readonly children: ReactNode }) => {
   const services = useServices()
   const layer = useMemo(() => createCommandLayer(services), [services])
   useKeyboard(layer, services)
+  const transfer = layer.context.transfer
+  const pending = useStore(transfer.pending)
   return (
     <Layer value={layer}>
       {children}
       <PaletteHost layer={layer} />
+      {pending !== null && (
+        <RenameProfileDialog
+          current=""
+          importReason={pending.reason}
+          onOpenChange={open => {
+            if (!open) transfer.pending.set(null)
+          }}
+          onRename={(_from, to) => transfer.install(pending.archive, to)}
+        />
+      )}
     </Layer>
   )
 }

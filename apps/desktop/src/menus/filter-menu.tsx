@@ -9,6 +9,7 @@
 import { DropdownMenu } from 'radix-ui'
 import type { ReactNode } from 'react'
 
+import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { MessageKey } from '../i18n/types'
@@ -75,6 +76,7 @@ export const FilterMenu = ({
   readonly className: string
   readonly children: ReactNode
 }) => {
+  const { run } = useCommands()
   const { t, sessionView, navigate } = useServices()
   const view = useStore(sessionView)
   const toggleStatus = (state: RowState): void =>
@@ -174,11 +176,11 @@ export const FilterMenu = ({
             <Sub label={t.t('sidebar.filter.profile')}>
               <DropdownMenu.Item
                 className="menu-item"
-                onSelect={() => navigate({ kind: 'page', page: 'profiles', query: {} })}
+                onSelect={() => navigate({ kind: 'page', page: 'profiles', query: { create: '1' } })}
               >
                 <span className="menu-label">{t.t('profiles.newProfile')}</span>
               </DropdownMenu.Item>
-              <DropdownMenu.Item className="menu-item" disabled>
+              <DropdownMenu.Item className="menu-item" onSelect={() => run('profile.import')}>
                 <span className="menu-label">{t.t('profiles.importProfile')}</span>
               </DropdownMenu.Item>
             </Sub>

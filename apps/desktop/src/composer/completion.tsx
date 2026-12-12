@@ -29,7 +29,7 @@ import { createResource } from '../core/latest'
 import { Codicon } from '../ui/icon'
 import { asksPaths, atRows, refText, type AtRow } from './at'
 import type { Chip, Draft, Segment } from './draft'
-import { slashRows, type SlashRow } from './slash'
+import { desktopCommands, slashRows, type SlashRow } from './slash'
 import { findTrigger, sameTrigger, type Trigger } from './trigger'
 import './completion.css'
 
@@ -106,7 +106,8 @@ export const useCompletion = (input: {
   const trigger = found !== null && sameTrigger(found, dismissed) ? null : found
 
   const commandsResource = slashCommands(profile)
-  const commands = useStore(commandsResource.state, s => s.value?.commands ?? NO_COMMANDS)
+  const server = useStore(commandsResource.state, s => s.value?.commands ?? NO_COMMANDS)
+  const commands = useMemo(() => desktopCommands(server), [server])
   const commandsStatus = useStore(commandsResource.state, s => s.status)
   const wantsCommands = trigger?.kind === 'slash'
   useEffect(() => {
@@ -141,7 +142,7 @@ export const useCompletion = (input: {
   }, [t, trigger, commands, pathState, pathScope])
   const loading =
     trigger?.kind === 'slash'
-      ? commandsStatus !== 'ready' && commands.length === 0
+      ? commandsStatus !== 'ready' && server.length === 0
       : pathScope !== null && pathState.status === 'loading'
 
   const [active, setActive] = useState(0)

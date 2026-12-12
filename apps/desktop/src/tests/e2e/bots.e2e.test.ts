@@ -54,3 +54,62 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+const fill = async (window: AppWindow, selector: string, value: string) => {
+  const field = 'document.querySelector(' + JSON.stringify(selector) + ')'
+  await window.waitFor('!!' + field, selector)
+  await window.eval(field + '.focus()')
+  await window.eval(field + '.select()')
+  await window.type(value)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: create a named agent, receive only one introduction and reopen its Bot Chat`, async () => {
+    const w = await World.create([{ text: 'I am a field researcher.' }, { text: 'Still here.' }], {
+      aux: 'Field notes',
+    })
+    world = w
+    const prefs = shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {}
+    const first = await w.launch({ prefs })
+    let route = ''
+    await guard(w, first, 'create-agent-' + shell, async () => {
+      if (shell === 'classic') await click(first, '.classic-sidebar-tab:nth-child(2)')
+      await click(
+        first,
+        shell === 'classic' ? '.bot-create' : '.portal-machine-header button[aria-label^="New agent"]',
+      )
+      await fill(first, '.profile-form [name="name"]', 'fieldwork')
+      await fill(first, '.profile-form [name="display_name"]', 'Scout')
+      await fill(first, '.profile-form [name="description"]', 'Classify soil samples')
+      await click(first, '.profile-form .app-dialog-button[data-variant="primary"]')
+      await first.waitFor(
+        "document.body.innerText.includes('I am a field researcher.') || !!document.querySelector('.app-dialog-error')",
+        'agent introduction',
+      )
+      expect(await first.text('.app-dialog-error')).toBeNull()
+      route = await first.eval<string>('location.hash')
+      expect(route).toContain('profile=fieldwork')
+      await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the introduction to finish')
+      expect(w.requests().filter(request => request.body['tools'])).toHaveLength(1)
+      expect(JSON.stringify(w.requests()[0]?.body)).toContain('Classify soil samples')
+    })
+    const second = await w.launch({ prefs })
+    await guard(w, second, 'reopen-agent-' + shell, async () => {
+      if (shell === 'classic') await click(second, '.classic-sidebar-tab:nth-child(2)')
+      await click(
+        second,
+        shell === 'classic'
+          ? '.bot-row-open[aria-label="Scout"]'
+          : '.portal-agent-card-main[aria-label="Scout"]',
+      )
+      await second.waitFor(
+        "document.body.innerText.includes('I am a field researcher.')",
+        'the original introduction',
+      )
+      expect(await second.eval<string>('location.hash')).toBe(route)
+      await sendPrompt(second, shell, 'Checking in')
+      await second.waitFor("document.body.innerText.includes('Still here.')", 'the second answer')
+      expect(w.requests().filter(request => request.body['tools'])).toHaveLength(2)
+    })
+  }, 120_000)
+}

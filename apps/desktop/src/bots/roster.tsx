@@ -54,6 +54,13 @@ const BotRow = ({ profile }: { readonly profile: Profile }) => {
         </span>
       </button>
       <button
+        aria-label={t.t('plugins.hermesBots.bot.editTitle') + ': ' + label}
+        onClick={() => bots.edit(name)}
+        type="button"
+      >
+        <Codicon name="edit" />
+      </button>
+      <button
         aria-label={t.t('plugins.hermesBots.bot.newChatWith') + ': ' + label}
         onClick={() => newChat(name)}
         type="button"
@@ -66,11 +73,20 @@ const BotRow = ({ profile }: { readonly profile: Profile }) => {
 
 export const BotRoster = () => {
   const { profiles, navigate, t } = useServices()
+  const { bots } = useCommands()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   return (
     <div className="bot-roster" role="tabpanel" aria-label={t.t('common.bots')}>
       <div className="bot-roster-toolbar">
         <span>{t.t('plugins.hermesBots.roster.title')}</span>
+        <button
+          className="bot-create"
+          aria-label={t.t('plugins.hermesBots.bot.newTitle')}
+          onClick={bots.startCreation}
+          type="button"
+        >
+          <Codicon name="add" />
+        </button>
         <button
           aria-label={t.t('profiles.title')}
           onClick={() => navigate({ kind: 'page', page: 'profiles', query: {} })}

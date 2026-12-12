@@ -253,3 +253,22 @@
   font-weight: 600;
   color: var(--color-primary);
 }
+
+.profile-identity-form {
+  display: grid;
+  gap: 12px;
+}
+
+.app-dialog:has(.profile-identity-form, .profile-form) {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.app-dialog .profile-soul-editor {
+  min-height: 120px;
+}
+
+.profile-soul-actions {
+  align-items: center;
+  gap: 12px;
+}

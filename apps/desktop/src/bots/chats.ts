@@ -1,7 +1,7 @@
 /** A roster row always resolves the profile's permanent chat on that backend.
  * The preview is only for display. A slow open loses navigation to a later click.
  */
-import type { BotChat } from '@hermes/wire'
+import type { BotChat, CreateProfile } from '@hermes/wire'
 
 import type { Services } from '../app/services'
 import { createResource, type Resource } from '../core/latest'
@@ -12,6 +12,9 @@ export interface BotChats {
   readonly opening: ReadStore<string | null>
   preview(profile: string): Resource<BotChat>
   open(profile: string): Promise<void>
+  startCreation(): void
+  edit(profile: string): void
+  create(params: CreateProfile): Promise<void>
 }
 
 export const createBotChats = (services: Services): BotChats => {
@@ -29,7 +32,7 @@ export const createBotChats = (services: Services): BotChats => {
     return card
   }
 
-  const open = async (profile: string): Promise<void> => {
+  const open = async (profile: string, introduce = false): Promise<void> => {
     const mine = ++intent
     const before = route.get()
     const current = () => intent === mine && route.get() === before
@@ -45,7 +48,12 @@ export const createBotChats = (services: Services): BotChats => {
       void services.sessions(profile).load(profile)
       const chat = await conversations.open(profile, session.id)
       await chat.ready
-      if (current()) openChat(services, { profile, session: session.id })
+      if (!current()) return
+      openChat(services, { profile, session: session.id })
+      if (introduce && result.created) {
+        const sent = await chat.send({ text: t.t('plugins.hermesBots.bot.kickoff'), attachments: [] })
+        if ('refused' in sent) toasts.show({ kind: 'error', message: sent.refused })
+      }
     } catch (error) {
       if (current()) {
         toasts.show({
@@ -58,5 +66,36 @@ export const createBotChats = (services: Services): BotChats => {
       if (intent === mine) opening.set(null)
     }
   }
-  return { opening, preview, open }
+  const create = async (params: CreateProfile): Promise<void> => {
+    const before = route.get()
+    const client = await backends.client()
+    const profile = await client.call('profiles.create', { ...params, soul: identity(params) })
+    // Once published, an open failure belongs to the chat. Retrying creation would collide.
+    await services.profiles.load(backends.home())
+    if (route.get() === before) await open(profile.name, true)
+  }
+  const show = (query: Record<string, string>) => services.navigate({ kind: 'page', page: 'profiles', query })
+  return {
+    opening,
+    preview,
+    open,
+    create,
+    startCreation: () => show({ create: 'bot', clone: backends.home() }),
+    edit: profile => show({ edit: profile }),
+  }
+}
+
+/** A custom SOUL is authoritative. A clone without one needs its own identity. */
+const identity = ({ name, display_name, description, soul }: CreateProfile): string => {
+  if (soul?.trim()) return soul
+  const label = display_name?.trim() || name
+  const lines = ['# ' + label, '']
+  if (display_name?.trim()) lines.push('**Role:** ' + label)
+  if (description?.trim()) lines.push('**Mission:** ' + description.trim())
+  lines.push(
+    '',
+    'You are ' + label + ', a persistent named agent (profile `' + name + '`) on this machine.',
+    'You keep your own memory, skills, and conversation history across sessions.',
+  )
+  return lines.join('\n')
 }

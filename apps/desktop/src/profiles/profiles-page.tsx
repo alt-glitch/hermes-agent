@@ -3,19 +3,17 @@
  * folder, model, skills, SOUL.md; create, rename, delete, set as default). Portal: the Agents
  * directory (every agent as a card, Create agent). Both work on `profiles.*` and re-read the list
  * the whole window shares after every write, so the sidebar's profile rail follows.
- *
- * Waiting on the wire (drawn disabled): SOUL.md read and write (rpc), the default profile's display
- * name (rpc), profile import (rpc), Bot Mode's agent sections (not built).
  */
 
-import type { Profile } from '@hermes/wire'
+import type { CreateProfile, Profile } from '@hermes/wire'
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { useStore } from '../core/react'
-import { ConfirmDialog } from '../menus/dialogs'
+import { useCommands } from '../commands/commands'
+import { ConfirmDialog, DialogFrame } from '../menus/dialogs'
 import type { MenuEntry } from '../menus/menu'
 import { OverlayFrame } from '../overlay/frame'
 import {
@@ -30,12 +28,13 @@ import {
   PanelListRow,
   PanelMeta,
   PanelPill,
-  PanelSectionLabel,
   type PageOutcome,
 } from '../overlay/panel'
 import { usePageRead } from '../overlay/read'
 import { Codicon } from '../ui/icon'
-import { CreateProfileDialog, RenameProfileDialog } from './profile-dialogs'
+import { profileTint } from './appearance'
+import { SoulEditor } from './soul-editor'
+import { CreateProfileDialog, ProfileIdentity, RenameProfileDialog } from './profile-dialogs'
 import { DEFAULT_PROFILE, displayPath, profileColor, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
@@ -43,6 +42,7 @@ import { AgentOrb } from '../ui/agent-orb'
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
   const { t, backends, profiles } = useServices()
+  const { context } = useCommands()
   const [outcome, setOutcome] = useState<PageOutcome | null>(null)
   const reload = () => profiles.load(backends.home())
   const run = async (write: () => Promise<unknown>, done: string, failed: string, detail: string) => {
@@ -59,12 +59,13 @@ const useProfileActions = () => {
   const home = () => backends.client()
   return {
     outcome,
-    create: (name: string) =>
+    transfer: context.transfer,
+    create: (params: CreateProfile) =>
       run(
-        async () => (await home()).call('profiles.create', { name }),
+        async () => (await home()).call('profiles.create', params),
         t.t('profiles.created'),
         t.t('profiles.failedCreate'),
-        name,
+        params.name,
       ),
     rename: (name: string, to: string) =>
       run(
@@ -95,20 +96,53 @@ const useProfileDialogs = (
   actions: ReturnType<typeof useProfileActions>,
   onDone: (name: string | null) => void = () => undefined,
 ) => {
-  const { t } = useServices()
-  const [creating, setCreating] = useState(false)
+  const { t, profiles, route, navigate, backends } = useServices()
+  const { bots } = useCommands()
+  const query = useStore(route, value => (value.kind === 'page' ? value.query : null))
+  const bot = query?.['create'] === 'bot'
+  const editing = useStore(profiles.state, state =>
+    state.value?.profiles.find(p => p.name === query?.['edit']),
+  )
+  const close = () => navigate({ kind: 'page', page: 'profiles', query: {} })
+  const edit = (profile: Profile) =>
+    navigate({ kind: 'page', page: 'profiles', query: { edit: profile.name } })
+  const create = () => navigate({ kind: 'page', page: 'profiles', query: { create: '1' } })
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Profile | null>(null)
   const dialogs = (
     <>
       <CreateProfileDialog
-        onCreate={async name => {
-          await actions.create(name)
-          onDone(name)
+        initialCloneFrom={query?.['clone'] ?? (bot ? backends.home() : undefined)}
+        showIdentity={bot || t.shell === 'portal'}
+        onCreate={async params => {
+          if (bot) return bots.create(params)
+          await actions.create(params)
+          onDone(params.name)
         }}
-        onOpenChange={setCreating}
-        open={creating}
+        onOpenChange={open => {
+          if (!open && route.get().kind === 'page') close()
+        }}
+        open={query?.['create'] !== undefined}
       />
+      {editing !== undefined && (
+        <DialogFrame
+          open
+          title={profileLabel(editing)}
+          onOpenChange={open => {
+            if (!open) close()
+          }}
+        >
+          <div key={editing.name}>
+            <ProfileIdentity profile={editing} />
+            <SoulEditor name={editing.name} />
+            <div className="app-dialog-footer">
+              <button type="button" className="app-dialog-button" onClick={close}>
+                {t.t('common.close')}
+              </button>
+            </div>
+          </div>
+        </DialogFrame>
+      )}
       <RenameProfileDialog
         current={renaming}
         onOpenChange={open => !open && setRenaming(null)}
@@ -137,7 +171,7 @@ const useProfileDialogs = (
       />
     </>
   )
-  return { dialogs, create: () => setCreating(true), rename: setRenaming, remove: setDeleting }
+  return { dialogs, create, edit, rename: setRenaming, remove: setDeleting }
 }
 
 /** A profile's actions, as its row menu (classic) and its card's menu (portal) list them. */
@@ -160,9 +194,21 @@ const profileMenu = (
     key: 'rename',
     label: t.t('profiles.renameMenu'),
     icon: 'edit',
-    // The default profile keeps its folder; main names it instead (no verb yet).
-    disabled: profile.name === DEFAULT_PROFILE,
-    onSelect: () => dialogs.rename(profile.name),
+    onSelect: () => (profile.name === DEFAULT_PROFILE ? dialogs.edit(profile) : dialogs.rename(profile.name)),
+  },
+  {
+    kind: 'item',
+    key: 'identity',
+    label: t.t('profiles.editSoul'),
+    icon: 'file',
+    onSelect: () => dialogs.edit(profile),
+  },
+  {
+    kind: 'item',
+    key: 'export',
+    label: t.t('profiles.exportProfile'),
+    icon: 'export',
+    onSelect: () => void actions.transfer.pickExport(profile.name),
   },
   ...(profile.name === DEFAULT_PROFILE
     ? []
@@ -186,7 +232,8 @@ export const ProfilesPage = () => {
 }
 
 const ProfileGlyph = ({ profile }: { readonly profile: Profile }) => {
-  const color = profileColor(profile.name)
+  const { prefs } = useServices()
+  const color = useStore(prefs, values => profileTint(values, profile.name)) ?? profileColor(profile.name)
   if (color === null)
     return (
       <span aria-hidden className="profile-glyph" data-default>
@@ -325,40 +372,11 @@ const ProfileDetail = ({
           ]}
         />
       </header>
-      <SoulSection />
+      <SoulEditor name={profile.name} />
     </PanelDetail>
   )
 }
 
-/** SOUL.md: the wire cannot read or write it yet, so the editor is empty and its save waits. */
-const SoulSection = () => {
-  const { t } = useServices()
-  return (
-    <section className="profile-soul">
-      <div className="profile-soul-head">
-        <PanelSectionLabel>SOUL.md</PanelSectionLabel>
-        <p>{t.t('profiles.soulDesc')}</p>
-      </div>
-      <div className="profile-soul-editor">
-        <textarea autoFocus className="profile-soul-text" readOnly spellCheck={false} />
-      </div>
-      <div className="profile-soul-actions">
-        <button className="panel-action" data-primary disabled type="button">
-          <svg aria-hidden={false} fill="none" height="14" role="img" viewBox="0 0 24 24" width="14">
-            <path
-              d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3z M8 3v5h7V3 M8 21v-7h8v7"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-          </svg>
-          {t.t('profiles.saveSoul')}
-        </button>
-      </div>
-    </section>
-  )
-}
-
-/** The portal's Agents page: every agent as a card that opens its settings. */
 const AgentDirectory = () => {
   const { t, profiles, navigate } = useServices()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
@@ -375,7 +393,11 @@ const AgentDirectory = () => {
                 <Codicon name="new-folder" />
                 {t.t('features.agentDirectory.addSection')}
               </button>
-              <button className="agent-directory-button" disabled type="button">
+              <button
+                className="agent-directory-button"
+                onClick={() => void actions.transfer.pickImport()}
+                type="button"
+              >
                 <Codicon name="cloud-download" />
                 {t.t('features.agentDirectory.importAgent')}
               </button>

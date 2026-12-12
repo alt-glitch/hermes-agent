@@ -5,6 +5,7 @@
  * `paletteGroups` lists the palette's rows per shell in main's order and words.
  */
 
+import type { ProfileTransfer } from '../profiles/transfer'
 import {
   IconActivity,
   IconAdjustmentsHorizontal,
@@ -72,6 +73,7 @@ export type PalettePage = 'root' | 'settings'
 
 /** What a command reaches: the window's services and the two acts the command layer owns. */
 export interface CommandContext {
+  readonly transfer: ProfileTransfer
   readonly services: Services
   /** Start an empty chat and put the keyboard in its composer. */
   newChat(): void
@@ -91,6 +93,8 @@ const flip = (ctx: CommandContext, store: 'statusBarOpen' | 'chatsOpen'): void =
 
 /** What each command does. A palette row with no entry here is listed as main lists it and only closes the palette. */
 export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
+  'profile.export': ctx => void ctx.transfer.pickExport(),
+  'profile.import': ctx => void ctx.transfer.pickImport(),
   'session.new': ctx => ctx.newChat(),
   'session.newWindow': ctx =>
     void ctx.services.bridge.invoke('window.openInstance', {}).catch(() => undefined),

@@ -8,6 +8,7 @@ import type { ProfileId } from '@hermes/desktop-ipc'
 import { DropdownMenu } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 
+import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
 
@@ -34,24 +35,27 @@ const item = (key: string, label: string, icon: string, extra: Partial<ItemEntry
 })
 
 export const AgentMenu = ({ profile, label, className, first, last, children }: AgentMenuProps) => {
+  const { bots, context } = useCommands()
   const { t, bridge, navigate } = useServices()
   const [autoOpen, setAutoOpen] = useState(false)
   const [notify, setNotify] = useState(false)
   const entries: readonly MenuEntry[] = [
     item('manage', t.t('features.hiddenAgent.manageAgent'), 'person', {
-      onSelect: () => navigate({ kind: 'page', page: 'profiles', query: { profile } }),
+      onSelect: () => navigate({ kind: 'page', page: 'profiles', query: { edit: profile } }),
     }),
     item('project', t.t('sidebar.projects.newButton'), 'new-folder'),
     item('window', t.t('sidebar.row.newWindow'), 'empty-window', {
       onSelect: () =>
         void bridge.invoke('window.openInstance', { profile: profile as ProfileId }).catch(() => undefined),
     }),
-    item('export', t.t('profiles.exportProfile'), 'export'),
+    item('export', t.t('profiles.exportProfile'), 'export', {
+      onSelect: () => void context.transfer.pickExport(profile),
+    }),
     { kind: 'separator', key: 's1' },
     item('tab', t.t('sidebar.row.openInNewTab'), 'browser'),
     item('recent', 'Open recent session', 'history', { disabled: true }),
     item('pin', t.t('plugins.hermesBots.bot.pinToTop'), 'pinned'),
-    item('edit', t.t('plugins.hermesBots.bot.editMenu'), 'edit'),
+    item('edit', t.t('plugins.hermesBots.bot.editMenu'), 'edit', { onSelect: () => bots.edit(profile) }),
     item('groups', t.t('plugins.hermesBots.bot.manageGroups'), 'organization'),
     item('section', t.t('plugins.hermesBots.sections.moveTo'), 'move', { more: true }),
     { kind: 'separator', key: 's2' },

@@ -7,6 +7,7 @@ import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
 
+import { profileTint } from '../../profiles/appearance'
 import { BotRoster } from '../../bots/roster'
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
@@ -232,7 +233,9 @@ const ProfileRail = ({
   readonly selected: string | null
   readonly onSelect: (profile: string | null) => void
 }) => {
-  const { t, profiles, backends, navigate } = useServices()
+  const { t, profiles, backends, navigate, prefs } = useServices()
+  const { run } = useCommands()
+  const colors = useStore(prefs)
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const others = list.filter(profile => profile.name !== backends.home())
   return (
@@ -252,6 +255,7 @@ const ProfileRail = ({
           aria-pressed={selected === profile.name}
           className="classic-profile-chip"
           key={profile.name}
+          style={{ color: profileTint(colors, profile.name) ?? undefined }}
           onClick={() => onSelect(profile.name)}
           type="button"
         >
@@ -263,16 +267,15 @@ const ProfileRail = ({
       <button
         aria-label={t.t('profiles.newProfile')}
         className="classic-section-tool"
-        onClick={() => navigate({ kind: 'page', page: 'profiles', query: {} })}
+        onClick={() => navigate({ kind: 'page', page: 'profiles', query: { create: '1' } })}
         type="button"
       >
         <Codicon name="add" />
       </button>
-      {/* Importing a profile archive and connecting a gateway are not built yet: drawn disabled. */}
       <button
         aria-label={t.t('profiles.importProfile')}
         className="classic-section-tool"
-        disabled
+        onClick={() => run('profile.import')}
         type="button"
       >
         <Codicon name="cloud-download" />
@@ -302,7 +305,9 @@ export const ClassicSidebar = () => {
   const { newChat } = useCommands()
   const { t, clock } = services
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string | null>(null)
+  const chat = useStore(services.chat)
+  const draft = useStore(services.workspace.draftProfile)
+  const selected = chat.kind === 'session' ? (chat.owner?.profile ?? null) : draft
   const [bots, setBots] = useState(false)
   // "All profiles" lists the window's own agent's chats (one list per server today).
   const shownProfile = selected ?? services.backends.home()
@@ -393,7 +398,7 @@ export const ClassicSidebar = () => {
           ) : (
             <Results now={clock()} profile={shownProfile} query={query} />
           )}
-          <ProfileRail onSelect={setSelected} selected={selected} />
+          <ProfileRail onSelect={newChat} selected={selected} />
         </>
       )}
     </div>
