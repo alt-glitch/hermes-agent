@@ -1,0 +1,75 @@
+.workspace-panel button[aria-pressed='true'],
+.review-file button[aria-expanded='true'] {
+  color: var(--ui-text-primary);
+  background: var(--ui-control-active-background);
+}
+.workspace-panel button:disabled {
+  opacity: 0.55;
+}
+.workspace-heading select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.review-files {
+  overflow: auto;
+  flex: 1;
+  min-height: 60px;
+  padding: 4px;
+}
+.review-file,
+.review-commit > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.review-file button:first-child {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.review-file button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-file b {
+  color: var(--ui-green);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.review-file b:last-child {
+  color: var(--ui-red);
+}
+.review-diff {
+  flex: 2;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  white-space: pre;
+}
+.review-commit {
+  padding: 8px;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  container-type: inline-size;
+}
+.review-commit > div {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.review-commit > div > span {
+  margin-right: auto;
+}
+.review-commit textarea {
+  resize: vertical;
+  width: 100%;
+  padding: 6px;
+  max-height: 20vh;
+  color: var(--ui-text-primary);
+  background: var(--ui-bg-editor);
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 6px;
+}
+.review-commit button {
+  border: 1px solid var(--ui-stroke-secondary);
+}

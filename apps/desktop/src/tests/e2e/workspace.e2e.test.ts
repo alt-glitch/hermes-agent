@@ -204,3 +204,90 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace review stages one file, checks its diff and commits only that selection`, async () => {
+    const w = await World.create([])
+    world = w
+    const root = project(w, 'Git project')
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', args, {
+        cwd: root,
+        env: { PATH: process.env['PATH'], HOME: w.dir, GIT_CONFIG_NOSYSTEM: '1' },
+        encoding: 'utf8',
+      })
+      if (result.status !== 0) throw new Error(result.stderr)
+      return result.stdout.trim()
+    }
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'Desktop Test')
+    git('config', 'user.email', 'test@localhost')
+    git('add', 'marker.txt')
+    git('commit', '-qm', 'first')
+    git('branch', 'other')
+    writeFileSync(join(root, 'marker.txt'), 'replacement\n')
+    writeFileSync(join(root, 'more.txt'), 'other\n')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'review-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Git project')
+      await folderShown(app, root)
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        // oxlint-disable-next-line no-await-in-loop -- one chord
+        await app.page.call('Input.dispatchKeyEvent', {
+          type,
+          key: 'g',
+          code: 'KeyG',
+          modifiers: 2,
+          windowsVirtualKeyCode: 71,
+        })
+      }
+      const row = '.review-file:has([title="marker.txt"])'
+      const button = (label: string) => `document.querySelector('${row} [aria-label="${label}"]')`
+      await pressButton(app, `document.querySelector('${row} [title="marker.txt"]')`)
+      await app.waitFor(
+        "document.querySelector('.review-diff')?.textContent.includes('+replacement')",
+        'new line',
+      )
+      await pressButton(app, button('Stage'))
+      await pressButton(app, button('Unstage'))
+      await pressButton(app, button('Stage'))
+      await app.waitFor(`!!${button('Unstage')}`, 'restaged')
+      await app.waitFor("!!document.querySelector('.review-commit textarea:enabled')", 'commit enabled')
+      await app.eval("document.querySelector('.review-commit textarea').focus()")
+      await app.type('changed one')
+      await pressButton(
+        app,
+        `[...document.querySelectorAll('.review-commit button')].find(e=>e.textContent==='Commit')`,
+      )
+      await app.waitFor(
+        `!document.querySelector('${row}') && !!document.querySelector('.review-file [title="more.txt"]')`,
+        'committed selected file',
+      )
+      expect(git('log', '-1', '--format=%s')).toBe('changed one')
+      expect(git('status', '--short')).toBe('?? more.txt')
+      await pressButton(app, `document.querySelector('.review-file [aria-label="Revert"]')`)
+      await pressButton(
+        app,
+        `[...document.querySelectorAll('.app-dialog button')].find(e=>e.textContent==='Revert')`,
+      )
+      await app.waitFor(
+        "document.querySelector('.review-files')?.textContent.includes('No changes')",
+        'clean',
+      )
+      expect(git('status', '--short')).toBe('')
+      await app.eval(
+        `{const select=document.querySelector('.workspace-heading select'); select.value='other';select.dispatchEvent(new Event('change',{bubbles:true}))}`,
+      )
+      await app.waitFor(
+        "document.querySelector('.workspace-heading select')?.value==='other'",
+        'branch switch',
+      )
+      expect(git('branch', '--show-current')).toBe('other')
+      await app.click('.workspace-panel [aria-label="File system"]')
+      await app.waitFor("!!document.querySelector('.workspace-tree')", 'back to files')
+    })
+  }, 120_000)
+}

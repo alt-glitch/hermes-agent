@@ -121,6 +121,8 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
   'workspace.openFolder': ctx => void openProject(ctx.services, ctx.newChat),
   'view.toggleRightSidebar': ctx => ctx.services.workspace.sidebar.update(panel => (panel ? null : 'files')),
+  'view.toggleReview': ctx =>
+    ctx.services.workspace.sidebar.update(panel => (panel === 'review' ? null : 'review')),
   'view.showFiles': ctx => ctx.services.workspace.sidebar.set('files'),
   'view.showTerminal': ctx => terminalAction(ctx.services, 'toggle'),
   'view.newTerminal': ctx => terminalAction(ctx.services, 'new'),

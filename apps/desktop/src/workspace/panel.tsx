@@ -8,6 +8,7 @@ import { useWorkspace } from './use-workspace'
 import { openProject } from './project'
 import './panel.css'
 
+const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
 const FileTree = lazy(async () => ({ default: (await import('./file-tree')).FileTree }))
 
 export const WorkspaceToggle = ({ className }: { readonly className: string }) => {
@@ -35,6 +36,7 @@ const Body = () => {
   const services = useServices()
   const { workspace, t, kv } = services
   const { profile, cwd, local } = useWorkspace()
+  const review = useStore(workspace.sidebar) === 'review'
   const { newChat, run } = useCommands()
   const [width, setWidth] = useState(() => bounded(Number(kv.get(WIDTH_KEY)) || 320))
   const resize = (next: number) => {
@@ -65,7 +67,17 @@ const Body = () => {
         }}
       />
       <header className="workspace-heading">
-        <span>{t.t('rightSidebar.files')}</span>
+        <span>{t.t(review ? 'statusStack.coding.review' : 'rightSidebar.files')}</span>
+        {local && cwd && (
+          <button
+            type="button"
+            title={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
+            aria-label={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
+            onClick={() => workspace.sidebar.set(review ? 'files' : 'review')}
+          >
+            <Codicon name={review ? 'files' : 'source-control'} />
+          </button>
+        )}
         {local && (
           <button
             type="button"
@@ -94,7 +106,11 @@ const Body = () => {
         <p>{t.t('fileMenu.revealUnavailable')}</p>
       ) : cwd ? (
         <Suspense fallback={t.t('rightSidebar.loadingTree')}>
-          <FileTree key={profile + '\0' + cwd} cwd={cwd} profile={profile} />
+          {review ? (
+            <GitReview key={profile + '\0' + cwd} cwd={cwd} />
+          ) : (
+            <FileTree key={profile + '\0' + cwd} cwd={cwd} profile={profile} />
+          )}
         </Suspense>
       ) : (
         <div className="workspace-empty">
