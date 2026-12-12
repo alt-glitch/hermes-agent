@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class ToolsList(Args):
@@ -19,9 +19,11 @@ class ToolsEnable(Args):
     platform: Annotated[str, A('--platform', default='cli', help='Platform to apply to (default: cli)')]
 
 
+_tools = handlers('hermes.cli.commands.tools')
+
 NODES = (
     C(('tools',),
-      handler='hermes.cli.commands.tools:main',
+      handler=_tools('main'),
       help='Configure which tools are enabled per platform',
       description="Enable, disable, or list tools for CLI, Telegram, Discord, etc.\n\nBuilt-in toolsets use plain names (e.g. web, memory).\nMCP tools use server:tool notation (e.g. github:create_issue).\n\nRun 'hermes tools' with no subcommand for the interactive configuration UI.",
       arguments=(
@@ -29,22 +31,22 @@ NODES = (
         S(dest='tools_action'),
     )),
     C(('tools', 'list'),
-      handler='hermes.cli.commands.tools:list_toolsets',
+      handler=_tools('list_toolsets'),
       help='Show all tools and their enabled/disabled status',
       arguments=ToolsList,
     ),
     C(('tools', 'disable'),
-      handler='hermes.cli.commands.tools:disable',
+      handler=_tools('disable'),
       help='Disable toolsets or MCP tools',
       arguments=ToolsDisable,
     ),
     C(('tools', 'enable'),
-      handler='hermes.cli.commands.tools:enable',
+      handler=_tools('enable'),
       help='Enable toolsets or MCP tools',
       arguments=ToolsEnable,
     ),
     C(('tools', 'post-setup'),
-      handler='hermes.cli.commands.tools:post_setup',
+      handler=_tools('post_setup'),
       help="Run a provider's post-setup install hook (npm/pip/binary)",
       description='Run the install/bootstrap hook a tool backend declares — the\nsame step `hermes tools` runs after you pick a provider that\nneeds extra dependencies (browser Chromium, Lightpanda, cua-driver,\nKittenTTS/Piper, ddgs, xAI, Codex). Stable,\nnon-interactive target the dashboard spawns to drive backend\nsetup. Keys: chromium, lightpanda, cua_driver, kittentts,\npiper, ddgs, xai_grok, openai_codex.',
       arguments=(

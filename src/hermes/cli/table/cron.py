@@ -1,10 +1,12 @@
 """`hermes cron`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import SUPPRESS, A, C, S, T
+from hermes.cli.spec import SUPPRESS, A, C, S, T, handlers
+
+_cron = handlers('hermes.cli.commands.cron')
 
 NODES = (
     C(('cron',),
-      handler='hermes.cli.commands.cron:main',
+      handler=_cron('main'),
       help='Cron job management',
       description='Manage scheduled tasks',
       arguments=(
@@ -12,13 +14,13 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('cron', 'list'),
-      handler='hermes.cli.commands.cron:cron_list',
+      handler=_cron('cron_list'),
       help='List scheduled jobs',
       arguments=(
         A('--all', action='store_true', help='Include disabled and completed jobs'),
     )),
     C(('cron', 'create'),
-      handler='hermes.cli.commands.cron:cron_create',
+      handler=_cron('cron_create'),
       aliases=('add',),
       help='Create a scheduled job',
       arguments=(
@@ -49,7 +51,7 @@ NODES = (
         A('--paused-reason', help='Auditable reason; requires --paused.'),
     )),
     C(('cron', 'edit'),
-      handler='hermes.cli.commands.cron:cron_edit',
+      handler=_cron('cron_edit'),
       help='Edit an existing scheduled job',
       groups=(False, ),
       arguments=(
@@ -86,13 +88,13 @@ NODES = (
         A('--grace-minutes', help='Catch-up window override in minutes (0-1440). 0 = never catch up. Pass empty string to restore the computed window.'),
     )),
     C(('cron', 'pause'),
-      handler='hermes.cli.commands.cron:cron_pause',
+      handler=_cron('cron_pause'),
       help='Pause a scheduled job',
       arguments=(
         A('job_id', help='Job ID to pause'),
     )),
     C(('cron', 'resume'),
-      handler='hermes.cli.commands.cron:cron_resume',
+      handler=_cron('cron_resume'),
       help='Resume a paused job',
       arguments=(
         A('job_id', help='Job ID to resume'),
@@ -100,31 +102,31 @@ NODES = (
         A('--run-now', action='store_true', help='Re-arm to run now'),
     )),
     C(('cron', 'run'),
-      handler='hermes.cli.commands.cron:cron_run',
+      handler=_cron('cron_run'),
       help='Run a job on the next scheduler tick',
       arguments=(
         A('job_id', help='Job ID to trigger'),
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('cron', 'cancel'),
-      handler='hermes.cli.commands.cron:cron_cancel',
+      handler=_cron('cron_cancel'),
       help="Stop a job's live run (its schedule is untouched)",
       arguments=(
         A('job_id', help='Job ID whose in-flight run to stop'),
         A('--reason', help='Optional note recorded with the cancelled run'),
     )),
     C(('cron', 'remove'),
-      handler='hermes.cli.commands.cron:cron_remove',
+      handler=_cron('cron_remove'),
       aliases=('rm', 'delete'),
       help='Remove a scheduled job',
       arguments=(
         A('job_id', help='Job ID to remove'),
     )),
     C(('cron', 'status'),
-      handler='hermes.cli.commands.cron:cron_status',
+      handler=_cron('cron_status'),
       help='Check if cron scheduler is running'),
     C(('cron', 'runs'),
-      handler='hermes.cli.commands.cron:cron_runs',
+      handler=_cron('cron_runs'),
       aliases=('history',),
       help='Show durable execution attempts',
       arguments=(
@@ -132,7 +134,7 @@ NODES = (
         A('--limit', default=20, type=int, help='Rows to show (1-500)'),
     )),
     C(('cron', 'incidents'),
-      handler='hermes.cli.commands.cron:cron_incidents',
+      handler=_cron('cron_incidents'),
       help='List or acknowledge durable cron failure incidents',
       arguments=(
         A('--state', choices=['detected', 'alerted', 'resolved', 'closed'], help='Filter incidents by lifecycle state'),
@@ -140,7 +142,7 @@ NODES = (
         A('incident_id', nargs='?', help='Incident ID to acknowledge (ack)'),
     )),
     C(('cron', 'notepad'),
-      handler='hermes.cli.commands.cron:cron_notepad',
+      handler=_cron('cron_notepad'),
       help="Read/write a job's durable notepad (persistent KV across runs)",
       arguments=(
         A('job_id', help='Job ID the notepad belongs to'),
@@ -149,10 +151,10 @@ NODES = (
         A('value', nargs='?', help='Value to store (set)'),
     )),
     C(('cron', 'doctor'),
-      handler='hermes.cli.commands.cron:cron_doctor',
+      handler=_cron('cron_doctor'),
       help='Check scheduled jobs for common health issues'),
     C(('cron', 'tick'),
-      handler='hermes.cli.commands.cron:cron_tick',
+      handler=_cron('cron_tick'),
       help='Run due jobs once and exit',
       arguments=(
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),

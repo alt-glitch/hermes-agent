@@ -35,6 +35,25 @@ def run(args: list[str], home: Path, **extra: str) -> subprocess.CompletedProces
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
 
 
+def test_all_command_tables_load_without_importing_any_handler(tmp_path: Path) -> None:
+    # In a fresh interpreter even an indirect import of a handler is visible.
+    inspect = """
+import sys
+from hermes.cli import parser, table
+
+specs = [table.ROOT]
+for command in table.COMMANDS:
+    specs.extend(parser.module_nodes(command.module).values())
+modules = {target.partition(':')[0] for spec in specs
+           for target in (spec.handler, *spec.flags.values()) if target}
+print(*sorted(modules.intersection(sys.modules)))
+"""
+    result = subprocess.run([sys.executable, "-I", "-c", inspect], env=clean_env(HERMES_HOME=str(tmp_path)),
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert not result.stdout.strip()
+
+
 @pytest.fixture
 def capture_home():
     """A home spelled like the capture harness's (help text wraps by its length)."""

@@ -2,15 +2,17 @@
 
 from hermes.cli.spec import A, C, S
 
+_AUTH = 'hermes.cli.commands.auth:auth'
+
 NODES = (
     C(('auth',),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Manage pooled provider credentials',
       arguments=(
         S(dest='auth_action'),
     )),
     C(('auth', 'add'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Add a pooled credential',
       arguments=(
         A('provider', help='Provider id (for example: anthropic, openai-codex, openrouter)'),
@@ -30,27 +32,27 @@ NODES = (
         A('--ca-bundle', help='Custom CA bundle for OAuth login'),
     )),
     C(('auth', 'list'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='List pooled credentials',
       arguments=(
         A('provider', nargs='?', help='Optional provider filter'),
     )),
     C(('auth', 'remove'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Remove a pooled credential by index, id, or label',
       arguments=(
         A('provider', help='Provider id'),
         A('target', help='Credential index, entry id, or exact label'),
     )),
     C(('auth', 'reset'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help="Clear exhaustion status for a provider's credentials (all, or one target)",
       arguments=(
         A('provider', help='Provider id'),
         A('target', nargs='?', help='Optional credential index, entry id, or exact label; clears every credential when omitted'),
     )),
     C(('auth', 'priority'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Move a pooled credential to a priority (0 = tried first under fill_first)',
       arguments=(
         A('provider', help='Provider id'),
@@ -58,34 +60,34 @@ NODES = (
         A('priority', type=int, help='New priority; others are renumbered'),
     )),
     C(('auth', 'refresh'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help="Refresh a pooled OAuth credential's tokens and clear its cooldown",
       arguments=(
         A('provider', help='Provider id'),
         A('target', nargs='?', help='Credential index, entry id, or exact label (required when the pool holds more than one)'),
     )),
     C(('auth', 'status'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Show auth status for a provider',
       arguments=(
         A('provider', help='Provider id'),
     )),
     C(('auth', 'logout'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Log out a provider and clear stored auth state',
       arguments=(
         A('provider', help='Provider id'),
         A('--sub', help='Target account subject ID (for multi-account providers)'),
     )),
     C(('auth', 'disconnect'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Revoke provider account access and clear local credentials',
       arguments=(
         A('provider', help='Provider id'),
         A('--sub', help='Target account subject ID (for multi-account providers)'),
     )),
     C(('auth', 'upgrade'),
-      handler='hermes.cli.commands.auth:auth',
+      handler=_AUTH,
       help='Sign in with a Nous account, keeping your connectors',
       arguments=(
         A('--no-browser', action='store_true', help='Do not auto-open a browser for sign-in'),

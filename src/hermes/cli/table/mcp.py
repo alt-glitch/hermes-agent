@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class Add(Args):
@@ -57,6 +57,8 @@ class Disable(Args):
     name: Annotated[str, A('name', help='Server name to disable')]
 
 
+_detail = handlers('hermes.cli.commands.mcp.detail')
+
 NODES = (
     C(('mcp',),
       help='Manage MCP server connections',
@@ -72,7 +74,7 @@ NODES = (
     C(('mcp', 'remove'),
       aliases=('rm',),
       help='Remove an MCP server',
-      handler='hermes.cli.commands.mcp.detail:remove',
+      handler=_detail('remove'),
       arguments=Remove),
     C(('mcp', 'list'),
       aliases=('ls',),
@@ -81,11 +83,11 @@ NODES = (
       arguments=List),
     C(('mcp', 'get'),
       help='Show details for an MCP server',
-      handler='hermes.cli.commands.mcp.detail:get',
+      handler=_detail('get'),
       arguments=Get),
     C(('mcp', 'test'),
       help='Probe an MCP server connection (alias for `get --probe`)',
-      handler='hermes.cli.commands.mcp.detail:test',
+      handler=_detail('test'),
       arguments=Test),
     C(('mcp', 'configure'),
       aliases=('config',),
@@ -99,14 +101,14 @@ NODES = (
       arguments=Login),
     C(('mcp', 'logout'),
       help='Clear stored OAuth tokens without removing config',
-      handler='hermes.cli.commands.mcp.detail:logout',
+      handler=_detail('logout'),
       arguments=Logout),
     C(('mcp', 'enable'),
       help='Enable a configured or plugin MCP server',
-      handler='hermes.cli.commands.mcp.detail:enable',
+      handler=_detail('enable'),
       arguments=Enable),
     C(('mcp', 'disable'),
       help='Disable a configured or plugin MCP server',
-      handler='hermes.cli.commands.mcp.detail:disable',
+      handler=_detail('disable'),
       arguments=Disable),
 )

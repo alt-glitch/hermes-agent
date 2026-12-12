@@ -1,6 +1,8 @@
 """`hermes profile`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from hermes.cli.spec import A, C, S, handlers
+
+_manage = handlers('hermes.cli.commands.profile.manage')
 
 NODES = (
     C(('profile',),
@@ -13,7 +15,7 @@ NODES = (
       handler='hermes.cli.commands.profile:list_profiles',
       help='List all profiles'),
     C(('profile', 'use'),
-      handler='hermes.cli.commands.profile.manage:use_profile',
+      handler=_manage('use_profile'),
       help='Set sticky default profile',
       arguments=(
         A('profile_name', help="Profile name (or 'default')"),
@@ -35,14 +37,14 @@ NODES = (
         A('--description', help='One- or two-sentence description of what this profile is good at. Used by the kanban decomposer to route tasks based on role instead of profile name alone. Skip and add later via `hermes profile describe`.'),
     )),
     C(('profile', 'delete'),
-      handler='hermes.cli.commands.profile.manage:delete_profile',
+      handler=_manage('delete_profile'),
       help='Delete a profile',
       arguments=(
         A('profile_name', help='Profile to delete'),
         A('-y', '--yes', action='store_true', help='Skip confirmation prompt'),
     )),
     C(('profile', 'describe'),
-      handler='hermes.cli.commands.profile.manage:describe_profile',
+      handler=_manage('describe_profile'),
       help="Read or set a profile's description (used by the kanban orchestrator)",
       arguments=(
         A('profile_name', nargs='?', help='Profile to describe (omit + use --all --auto to sweep)'),
@@ -52,13 +54,13 @@ NODES = (
         A('--all', action='store_true', help='With --auto, run on every profile missing a description', dest='all_missing'),
     )),
     C(('profile', 'show'),
-      handler='hermes.cli.commands.profile.manage:show_profile',
+      handler=_manage('show_profile'),
       help='Show profile details',
       arguments=(
         A('profile_name', help='Profile to show'),
     )),
     C(('profile', 'alias'),
-      handler='hermes.cli.commands.profile.manage:alias_profile',
+      handler=_manage('alias_profile'),
       help='Manage wrapper scripts',
       arguments=(
         A('profile_name', help='Profile name'),
@@ -66,7 +68,7 @@ NODES = (
         A('--name', help='Custom alias name (default: profile name)', metavar='NAME', dest='alias_name'),
     )),
     C(('profile', 'rename'),
-      handler='hermes.cli.commands.profile.manage:rename_profile',
+      handler=_manage('rename_profile'),
       help="Rename a profile ('default': sets a display name; id unchanged)",
       arguments=(
         A('old_name', help='Current profile name'),

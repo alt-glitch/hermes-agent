@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class ConfigGet(Args):
@@ -21,10 +21,13 @@ class ConfigUnset(Args):
     key: Annotated[str | None, A('key', nargs='?', help='Configuration key to remove')]
 
 
+_config = handlers('hermes.cli.commands.config')
+_write = handlers('hermes.cli.commands.config.write')
+
 NODES = (
     C(('config',),
       config_free=True,
-      handler='hermes.cli.commands.config:show',
+      handler=_config('show'),
       help='View and edit configuration',
       description='Manage Hermes Agent configuration',
       arguments=(
@@ -32,22 +35,22 @@ NODES = (
     )),
     C(('config', 'show'),
       config_free=True,
-      handler='hermes.cli.commands.config:show',
+      handler=_config('show'),
       help='Show current configuration'),
     C(('config', 'edit'),
-      handler='hermes.cli.commands.config.write:edit',
+      handler=_write('edit'),
       help='Open config file in editor'),
     C(('config', 'get'),
       config_free=True,
-      handler='hermes.cli.commands.config:get',
+      handler=_config('get'),
       help='Print a resolved configuration value',
       arguments=ConfigGet),
     C(('config', 'set'),
-      handler='hermes.cli.commands.config.write:set_value',
+      handler=_write('set_value'),
       help='Set a configuration value',
       arguments=ConfigSet),
     C(('config', 'unset'),
-      handler='hermes.cli.commands.config.write:unset_value',
+      handler=_write('unset_value'),
       help='Remove a configuration value',
       arguments=ConfigUnset),
     C(('config', 'path'),

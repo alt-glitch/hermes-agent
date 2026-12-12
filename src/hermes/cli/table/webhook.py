@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class Subscribe(Args):
@@ -31,30 +31,32 @@ class Probe(Args):
     payload: Annotated[str, A('--payload', default='', help='JSON payload to send (default: test payload)')]
 
 
+_webhook = handlers('hermes.cli.commands.webhook')
+
 NODES = (
     C(('webhook',),
-      handler='hermes.cli.commands.webhook:usage',
+      handler=_webhook('usage'),
       help='Manage dynamic webhook subscriptions',
       description='Create, list, and remove webhook subscriptions for event-driven agent activation',
       arguments=(
         S(dest='webhook_action'),
     )),
     C(('webhook', 'subscribe'),
-      handler='hermes.cli.commands.webhook:subscribe_route',
+      handler=_webhook('subscribe_route'),
       aliases=('add',),
       help='Create a webhook subscription',
       arguments=Subscribe),
     C(('webhook', 'list'),
       aliases=('ls',),
       help='List all dynamic subscriptions',
-      handler='hermes.cli.commands.webhook:list_routes'),
+      handler=_webhook('list_routes')),
     C(('webhook', 'remove'),
-      handler='hermes.cli.commands.webhook:remove_route',
+      handler=_webhook('remove_route'),
       aliases=('rm',),
       help='Remove a subscription',
       arguments=Remove),
     C(('webhook', 'test'),
-      handler='hermes.cli.commands.webhook:test_route',
+      handler=_webhook('test_route'),
       help='Send a test POST to a webhook route',
       arguments=Probe),
 )

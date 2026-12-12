@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class Test(Args):
@@ -16,21 +16,23 @@ class Revoke(Args):
 
 
 
+_hooks = handlers('hermes.cli.commands.hooks')
+
 NODES = (
     C(('hooks',),
       help='Inspect and manage shell-script hooks',
       description='Inspect shell-script hooks declared in ~/.hermes/config.yaml, test them against synthetic payloads, and manage the first-use consent allowlist at ~/.hermes/shell-hooks-allowlist.json.',
-      handler='hermes.cli.commands.hooks:usage', arguments=(S(dest='hooks_action'),)),
+      handler=_hooks('usage'), arguments=(S(dest='hooks_action'),)),
     C(('hooks', 'list'),
-      aliases=('ls',), handler='hermes.cli.commands.hooks:listing',
+      aliases=('ls',), handler=_hooks('listing'),
       help='List configured hooks with matcher, timeout, and consent status'),
     C(('hooks', 'test'),
       help='Fire every hook matching <event> against a synthetic payload',
-      handler='hermes.cli.commands.hooks:test', arguments=Test),
+      handler=_hooks('test'), arguments=Test),
     C(('hooks', 'revoke'),
       aliases=('remove', 'rm'),
       help="Remove a command's allowlist entries (a running gateway drops it within about 30 seconds)",
-      handler='hermes.cli.commands.hooks:revoke', arguments=Revoke),
-    C(('hooks', 'doctor'), handler='hermes.cli.commands.hooks:doctor',
+      handler=_hooks('revoke'), arguments=Revoke),
+    C(('hooks', 'doctor'), handler=_hooks('doctor'),
       help='Check each configured hook: exec bit, allowlist, mtime drift, JSON validity, and synthetic run timing'),
 )

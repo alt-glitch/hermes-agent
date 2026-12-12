@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class Accounts(Args):
@@ -28,32 +28,34 @@ class Disconnect(Args):
     alias: Annotated[str | None, A('--alias', help='Name or label of the account to remove')]
     yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip the confirmation prompt')]
 
+_connectors = handlers('hermes.cli.commands.connectors')
+
 NODES = (
     C(('connectors',),
       help='Manage hosted app connectors and their accounts',
       description='List, connect, rename and remove the app accounts Hermes uses through Nous Portal.',
-      handler='hermes.cli.commands.connectors:list_apps',
+      handler=_connectors('list_apps'),
       arguments=(
         S(dest='connectors_action'),
     )),
     C(('connectors', 'list'),
       aliases=('ls',),
       help='Show every connector and whether it is connected',
-      handler='hermes.cli.commands.connectors:list_apps'),
+      handler=_connectors('list_apps')),
     C(('connectors', 'accounts'),
       help='Show connected accounts',
-      handler='hermes.cli.commands.connectors:accounts',
+      handler=_connectors('accounts'),
       arguments=Accounts),
     C(('connectors', 'connect'),
       help='Connect an app account in your browser',
-      handler='hermes.cli.commands.connectors:connect',
+      handler=_connectors('connect'),
       arguments=Connect),
     C(('connectors', 'rename'),
       help='Rename an account',
-      handler='hermes.cli.commands.connectors:rename',
+      handler=_connectors('rename'),
       arguments=Rename),
     C(('connectors', 'disconnect'),
       help='Remove an account',
-      handler='hermes.cli.commands.connectors:disconnect',
+      handler=_connectors('disconnect'),
       arguments=Disconnect),
 )

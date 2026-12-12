@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class List(Args):
@@ -26,19 +26,21 @@ class Restore(Args):
     repo: Annotated[str | None, A('--repo', help='Repo root (default: current repo)')]
 
 
+_worktree = handlers('hermes.cli.commands.worktree')
+
 NODES = (
     C(('worktree',),
       help='Audit and reclaim accumulated git worktrees and merged branches',
       description='Audit, reclaim and restore the .worktrees/ trees Hermes sessions accumulate. Idle trees with uncommitted changes or unpushed commits are archived to refs/hermes/archive/<tree> before removal (worktrees.archive_dirty); `restore` brings one back. In-use trees are never touched. See: https://hermes-agent.nousresearch.com/docs/user-guide/git-worktrees',
-      handler='hermes.cli.commands.worktree:overview', arguments=(S(dest='worktree_action'),)),
+      handler=_worktree('overview'), arguments=(S(dest='worktree_action'),)),
     C(('worktree', 'list'),
       aliases=('ls', 'audit'),
       help='Classify every tree: age, size, verdict, reason (default action)',
-      handler='hermes.cli.commands.worktree:listing', arguments=List),
+      handler=_worktree('listing'), arguments=List),
     C(('worktree', 'prune'),
       help='Remove safe trees and delete fully-merged local branches',
-      handler='hermes.cli.commands.worktree:prune', arguments=Prune),
+      handler=_worktree('prune'), arguments=Prune),
     C(('worktree', 'restore'),
       help='Recreate an archived worktree (tracked, staged and untracked files)',
-      handler='hermes.cli.commands.worktree:restore', arguments=Restore),
+      handler=_worktree('restore'), arguments=Restore),
 )

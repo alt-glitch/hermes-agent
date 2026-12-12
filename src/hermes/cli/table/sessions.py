@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from hermes.cli.spec import A, Args, C, S, T
+from hermes.cli.spec import A, Args, C, S, T, handlers
 
 
 class SessionsList(Args):
@@ -77,10 +77,12 @@ class SessionsPinned(Args):
     json: Annotated[bool, A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)')]
 
 
+_sessions = handlers('hermes.cli.commands.sessions')
+
 NODES = (
     C(('sessions',),
       config_free=True,
-      handler='hermes.cli.commands.sessions:main',
+      handler=_sessions('main'),
       help='Manage session history (list, rename, export, prune, delete)',
       description='View and manage the SQLite session store; with no subcommand, pick a recent conversation to resume (prints the list when not on a terminal)',
       arguments=(
@@ -88,16 +90,16 @@ NODES = (
     )),
     C(('sessions', 'list'),
       config_free=True,
-      handler='hermes.cli.commands.sessions:list_sessions',
+      handler=_sessions('list_sessions'),
       help='List recent sessions',
       arguments=SessionsList),
     C(('sessions', 'export'),
       config_free=True,
-      handler='hermes.cli.commands.sessions:export',
+      handler=_sessions('export'),
       help='Export sessions to JSONL, Markdown, or QMD',
       arguments=SessionsExport),
     C(('sessions', 'delete'),
-      handler='hermes.cli.commands.sessions:delete',
+      handler=_sessions('delete'),
       help='Delete a specific session',
       arguments=SessionsDelete),
     C(('sessions', 'prune'),
@@ -241,10 +243,10 @@ NODES = (
     )),
     C(('sessions', 'stats'),
       config_free=True,
-      handler='hermes.cli.commands.sessions:stats',
+      handler=_sessions('stats'),
       help='Show session store statistics'),
     C(('sessions', 'rename'),
-      handler='hermes.cli.commands.sessions:rename',
+      handler=_sessions('rename'),
       help="Set or change a session's title",
       arguments=SessionsRename),
     C(('sessions', 'discard'),
@@ -262,17 +264,17 @@ NODES = (
         A('--dry-run', action='store_true', help='Only count what would be adopted'),
     )),
     C(('sessions', 'pin'),
-      handler='hermes.cli.commands.sessions:pin',
+      handler=_sessions('pin'),
       help='Pin session(s) — durable keep flag, exempt from auto-archive',
       description="Set the durable 'keep' flag on one or more sessions. Pinned sessions are exempt from the sessions.auto_archive stale sweep and always appear in listings. The same flag drives the Desktop sidebar's Pinned section — pin from either surface, both see it.",
       arguments=SessionsPin),
     C(('sessions', 'unpin'),
-      handler='hermes.cli.commands.sessions:unpin',
+      handler=_sessions('unpin'),
       help='Remove the pin (durable keep flag) from session(s)',
       arguments=SessionsUnpin),
     C(('sessions', 'pinned'),
       config_free=True,
-      handler='hermes.cli.commands.sessions:pinned',
+      handler=_sessions('pinned'),
       help='List pinned sessions',
       arguments=SessionsPinned),
     C(('sessions', 'retitle-skills'),

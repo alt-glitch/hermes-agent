@@ -13,9 +13,9 @@ The types are named tuples: a table module builds dozens of rows when it is impo
 named tuple is the cheapest immutable record Python has.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import Final, NamedTuple, Self
+from typing import Final, LiteralString, NamedTuple, Self
 
 SUPPRESS: Final = "==SUPPRESS=="  # equal to argparse.SUPPRESS; the builder swaps in argparse's object
 _EMPTY: Final[Mapping[str, object]] = MappingProxyType({})
@@ -174,6 +174,18 @@ class TopRow(NamedTuple):
 _PARSER_KEYS: Final = frozenset({"prog", "usage", "description", "epilog", "formatter", "prefix_chars",
                                  "fromfile_prefix_chars", "argument_default", "conflict_handler",
                                  "add_help", "allow_abbrev", "exit_on_error", "suggest_on_error", "color"})
+
+
+def handlers(module: LiteralString) -> Callable[[LiteralString], LiteralString]:
+    """Name the commands a module serves without loading it during help or completion.
+
+    Keep the full reference on each row for dispatch and for tools that inspect the table.
+    Only `entry._call` imports the selected module.
+    """
+    def bind(name: LiteralString) -> LiteralString:
+        return f"{module}:{name}"
+
+    return bind
 
 
 def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] | type[Args] = (), groups: tuple[bool, ...] = (),
