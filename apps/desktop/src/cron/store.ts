@@ -41,9 +41,8 @@ export interface CronPage {
   /** Create (`id: null`) or update a job; resolves with the server's job, rejects with its words. */
   save(job: SaveCronJob): Promise<CronJob>
   setEnabled(job: CronJob, enabled: boolean): Promise<void>
-  remove(job: CronJob): Promise<void>
   /** Run now: the server queues it for the home's scheduler. */
-  run(job: CronJob): Promise<void>
+  run(job: CronJob, mode?: 'resume'): Promise<void>
   stop(job: CronJob, execution: string): Promise<void>
 }
 
@@ -251,20 +250,13 @@ export const createCronPage = (deps: {
         enabled ? t.t('cron.resumed') : t.t('cron.paused'),
         t.t('cron.failedUpdate'),
       ),
-    remove: job =>
-      write(
-        job,
-        client => client.call('cron.delete', reference(job)),
-        t.t('cron.deleted'),
-        t.t('cron.failedDelete'),
-      ),
-    run: async job => {
+    run: async (job, mode) => {
       const stamp = jobs.state.get().value?.options?.find(item => item.id === job.id)?.queued_at
       if (busy.get().has(job.id) || triggering.get().has(job.id) || queued(stamp)) return
       triggering.update(ids => new Set(ids).add(job.id))
       mark(job.id, true)
       try {
-        await (await deps.client()).call('cron.run', reference(job))
+        await (await deps.client()).call('cron.run', { ...reference(job), resume: mode === 'resume' })
         const message: PageOutcome = { tone: 'success', title: t.t('cron.queuedRun'), detail: jobTitle(job) }
         pending.set(job.id, { job, accepted: Date.now() / 1000, message })
         outcome.set(message)

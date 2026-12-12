@@ -8340,6 +8340,7 @@
           "change": "Ändern",
           "view": "Ansehen",
           "delete": "Löschen",
+          "resumeAndRun": "Fortsetzen und ausführen",
           "runRoutine": "Routine ausführen",
           "runNowHint": "Jetzt einmal ausführen. Der Zeitplan bleibt gleich.",
           "viewError": "Fehler ansehen",

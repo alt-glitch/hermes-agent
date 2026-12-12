@@ -8336,6 +8336,7 @@
           "change": "變更",
           "view": "查看",
           "delete": "刪除",
+          "resumeAndRun": "恢復並執行",
           "runRoutine": "執行例行任務",
           "runNowHint": "立即執行一次。時間安排維持不變。",
           "viewError": "查看錯誤",

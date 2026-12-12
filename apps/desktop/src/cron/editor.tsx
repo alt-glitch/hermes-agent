@@ -112,8 +112,7 @@ export const CronEditor = ({
 }) => {
   const [chosen, choose] = useState<CronPage | null>(null)
   const page = target.mode === 'create' ? (chosen ?? initial) : initial
-  const { t, workspace, look } = useServices()
-  const shell = useStore(look, state => state.shell)
+  const { t, workspace } = useServices()
   const [draft, setDraft] = useState<Draft>(() => draftFor(target))
   const templates = useStore(page.templates.state)
   const blueprint = templates.value?.blueprints.find(row => row.key === draft.template)
@@ -283,7 +282,7 @@ export const CronEditor = ({
         )}
         {!editing && templates.status === 'failed' && (
           <button type="button" className="panel-action" onClick={() => void page.loadTemplates()}>
-            {t.t('common.retry')}
+            {t.t('features.routines.templatesFailed')} {t.t('common.retry')}
           </button>
         )}
         {form ? (
@@ -444,7 +443,7 @@ export const CronEditor = ({
           <button className="app-dialog-button" disabled={busy} onClick={onClose} type="button">
             {t.t('common.cancel')}
           </button>
-          {!editing && shell === 'portal' && (
+          {!editing && (
             <button
               className="app-dialog-button cron-chat"
               disabled={busy}

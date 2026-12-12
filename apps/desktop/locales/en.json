@@ -8334,6 +8334,7 @@
           "change": "Change",
           "view": "View",
           "delete": "Delete",
+          "resumeAndRun": "Resume and run",
           "runRoutine": "Run routine",
           "runNowHint": "Run once now. Your schedule stays the same.",
           "viewError": "View error",

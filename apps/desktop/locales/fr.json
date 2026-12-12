@@ -8340,6 +8340,7 @@
           "change": "Modifier",
           "view": "Voir",
           "delete": "Supprimer",
+          "resumeAndRun": "Reprendre et exécuter",
           "runRoutine": "Exécuter la routine",
           "runNowHint": "Exécuter une fois maintenant. L’horaire ne change pas.",
           "viewError": "Voir l’erreur",

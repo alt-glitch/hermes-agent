@@ -8336,6 +8336,7 @@
           "change": "変更",
           "view": "表示",
           "delete": "削除",
+          "resumeAndRun": "再開して実行",
           "runRoutine": "ルーティンを実行",
           "runNowHint": "今すぐ1回実行します。スケジュールは変わりません。",
           "viewError": "エラーを表示",

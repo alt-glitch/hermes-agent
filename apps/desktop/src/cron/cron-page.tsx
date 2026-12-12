@@ -1,14 +1,7 @@
-/**
- * `#/cron`: scheduled jobs. Classic: Scheduled jobs (the job list with blueprints under it beside
- * the selected job: schedule, last and next run, delivery, prompt; Pause or Resume, Trigger now,
- * Edit, Delete). Portal: Routines (one card per job with the same actions). Both read `cron.list`
- * and write with `cron.save`, `cron.delete` and `cron.run`; what each write came to is shown in
- * main's words.
- *
- * The execution ledger supplies run history and the identity Stop targets.
- */
+/** Routines group scheduled jobs by status across this machine's agents. */
 
 import { parseId, type CronJob, type CronJobId } from '@hermes/wire'
+import { DropdownMenu } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
@@ -18,25 +11,10 @@ import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
-import type { MenuEntry } from '../menus/menu'
+import { MenuEntries, MenuSurface } from '../menus/menu'
 import { useRefreshShortcut } from '../overlay/refresh'
 import { OverlayFrame } from '../overlay/frame'
-import {
-  EmptyState,
-  Outcome,
-  PageHeader,
-  PanelAction,
-  PanelAddButton,
-  PanelBody,
-  PanelDetail,
-  PanelEmpty,
-  PanelHeader,
-  PanelList,
-  PanelListRow,
-  PanelMeta,
-  PanelPill,
-  PanelSectionLabel,
-} from '../overlay/panel'
+import { EmptyState, Outcome, PageHeader, PanelAction, PanelMeta, PanelPill } from '../overlay/panel'
 import { Codicon } from '../ui/icon'
 import { CronEditor, type EditorTarget, type RoutineOwner } from './editor'
 import { History } from './history'
@@ -45,7 +23,6 @@ import {
   STATE_LABEL,
   STATE_TONE,
   formatRunTime,
-  jobState,
   jobTitle,
   routineGroups,
   routineSchedule,
@@ -76,26 +53,20 @@ const OwnedCronPage = ({
   target,
   creating,
 }: Omit<JobsProps, 'page'> & { readonly profile: string }) => {
-  const { look, backends, t } = useServices()
+  const { backends, t } = useServices()
   const page = useMemo(
     () => createCronPage({ client: () => backends.client(profile), t, profile }),
     [backends, profile, t],
   )
   useEffect(() => page.watch(), [page])
-  const shell = useStore(look, value => value.shell)
-  return shell === 'portal' ? (
-    <Routines page={page} target={target} creating={creating} />
-  ) : (
-    <ScheduledJobs page={page} target={target} creating={creating} />
-  )
+  return <Routines page={page} target={target} creating={creating} />
 }
 
-/** The dialogs both shells share: the editor and the delete question. */
 const useJobDialogs = (
   page: CronPageState,
   creating: boolean,
-  remove?: (owner: CronPageState, job: CronJob, revision: string) => Promise<void>,
-  owners: readonly RoutineOwner[] = NONE,
+  remove: (owner: CronPageState, job: CronJob, revision: string) => Promise<void>,
+  owners: readonly RoutineOwner[],
 ) => {
   const { t } = useServices()
   const [editor, edit] = useState<{ target: EditorTarget; owner: CronPageState }>({
@@ -132,7 +103,7 @@ const useJobDialogs = (
         onConfirm={async () => {
           if (!deleting) return
           const { owner, job, revision } = deleting
-          await (remove ? remove(owner, job, revision) : owner.remove(job))
+          await remove(owner, job, revision)
         }}
         onOpenChange={open => !open && setDeleting(null)}
         open={deleting !== null}
@@ -151,6 +122,8 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
   const sending = useStore(page.triggering, ids => ids.has(job.id))
   const waiting = !current && (sending || queued(saved?.queued_at))
   const paused = !job.enabled
+  // Polling may refresh the row while the operator is reviewing this menu.
+  const [reviewed, review] = useState<CronJob | null>(null)
   return (
     <div className="cron-actions">
       {current?.execution && (
@@ -179,6 +152,31 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
       >
         {t.t(waiting ? 'cron.queuedRun' : 'cron.triggerNow')}
       </PanelAction>
+      {paused && !saved?.spent && (
+        <DropdownMenu.Root onOpenChange={open => review(open ? job : null)}>
+          <DropdownMenu.Trigger
+            className="routines-icon cron-run-options"
+            aria-label={t.t('cron.actionsTitle')}
+            disabled={busy || !!current || waiting}
+          >
+            <Codicon name="chevron-down" />
+          </DropdownMenu.Trigger>
+          <MenuSurface className="cron-run-menu" align="end">
+            <MenuEntries
+              entries={[
+                {
+                  kind: 'item',
+                  key: 'resume',
+                  label: t.t('features.routines.actions.resumeAndRun'),
+                  icon: 'play',
+                  disabled: busy || !!current || waiting,
+                  onSelect: () => reviewed && void page.run(reviewed, 'resume'),
+                },
+              ]}
+            />
+          </MenuSurface>
+        </DropdownMenu.Root>
+      )}
     </div>
   )
 }
@@ -234,164 +232,6 @@ interface JobsProps {
   readonly creating: boolean
 }
 
-const ScheduledJobs = ({ page, target, creating }: JobsProps) => {
-  const { t } = useServices()
-  const state = useStore(page.jobs.state)
-  const outcome = useStore(page.outcome)
-  const jobs = state.value?.jobs ?? NONE
-  useRefreshShortcut(() => void page.reload())
-  const { dialogs, setEditor, setDeleting } = useJobDialogs(page, creating)
-  const [selected, setSelected] = useState<CronJobId | null>(target)
-  const [query, setQuery] = useState('')
-  const needle = query.trim().toLowerCase()
-  const matches = (text: string): boolean => text.toLowerCase().includes(needle)
-  const visible = jobs.filter(
-    job => needle === '' || matches(job.name) || matches(job.prompt) || matches(job.schedule),
-  )
-  const catalog = useStore(page.templates.state)
-  const blueprints = (catalog.value?.blueprints ?? NONE).filter(
-    item => needle === '' || matches(item.title) || matches(item.description),
-  )
-  const current = visible.find(job => job.id === selected) ?? visible[0] ?? null
-  const create = () => setEditor({ mode: 'create', blueprint: null })
-
-  const menu = (job: CronJob): MenuEntry[] => [
-    {
-      kind: 'item',
-      key: 'edit',
-      label: t.t('cron.edit'),
-      icon: 'edit',
-      onSelect: () => setEditor({ mode: 'edit', job }),
-    },
-    {
-      kind: 'item',
-      key: 'delete',
-      label: t.t('common.delete'),
-      icon: 'trash',
-      tone: 'danger',
-      onSelect: () => setDeleting(job),
-    },
-  ]
-
-  const body =
-    state.value === null && state.status !== 'failed' ? (
-      <PanelEmpty icon="loading" title={t.t('cron.loading')} />
-    ) : state.value === null ? (
-      <PanelEmpty
-        action={
-          <button className="panel-action" data-primary onClick={() => void page.reload()} type="button">
-            {t.t('common.retry')}
-          </button>
-        }
-        icon="error"
-        title={t.t('cron.failedLoad')}
-      />
-    ) : (
-      <PanelBody>
-        <PanelList search={{ label: t.t('cron.search'), value: query, onChange: setQuery }}>
-          {visible.map(job => (
-            <PanelListRow
-              active={current?.id === job.id}
-              key={job.id}
-              lead={<span aria-hidden className="cron-dot" data-state={jobState(job)} />}
-              menu={menu(job)}
-              menuLabel={t.t('cron.manage')}
-              onSelect={() => setSelected(job.id)}
-              title={jobTitle(job)}
-            />
-          ))}
-          {visible.length === 0 && (
-            <p className="cron-list-empty">
-              {needle === '' ? t.t('cron.emptyTitleNew') : t.t('cron.emptyTitleSearch')}
-            </p>
-          )}
-          <PanelAddButton label={t.t('cron.newCron')} onClick={create} />
-          {catalog.status === 'failed' && (
-            <button className="panel-action" type="button" onClick={() => void page.loadTemplates()}>
-              {t.t('features.routines.templatesFailed')} {t.t('common.retry')}
-            </button>
-          )}
-          {blueprints.length > 0 && (
-            <>
-              <div className="cron-blueprints-label">
-                <PanelSectionLabel>{t.t('cron.blueprints.tab')}</PanelSectionLabel>
-              </div>
-              {blueprints.map(item => (
-                <PanelListRow
-                  active={false}
-                  key={item.key}
-                  lead={<Codicon className="cron-blueprint-icon" name="rocket" />}
-                  onSelect={() => setEditor({ mode: 'create', blueprint: item.key })}
-                  title={item.plugin ? `${item.title} · ${item.plugin}` : item.title}
-                />
-              ))}
-            </>
-          )}
-        </PanelList>
-        {current === null ? (
-          needle !== '' ? (
-            <PanelEmpty description={t.t('cron.emptyDescSearch')} icon="search" />
-          ) : (
-            <PanelEmpty
-              action={
-                jobs.length === 0 ? (
-                  <button className="panel-action" data-primary onClick={create} type="button">
-                    {t.t('cron.newCron')}
-                  </button>
-                ) : undefined
-              }
-              description={t.t('cron.emptyDescNew')}
-              icon="watch"
-              title={jobs.length === 0 ? t.t('cron.emptyTitleNew') : undefined}
-            />
-          )
-        ) : (
-          <PanelDetail>
-            <Outcome outcome={outcome} />
-            <header className="cron-detail-header">
-              <div className="cron-detail-title">
-                <div className="cron-detail-name">
-                  <h3>{jobTitle(current)}</h3>
-                  <PanelPill tone={STATE_TONE[jobState(current)]}>
-                    {t.t(STATE_LABEL[jobState(current)])}
-                  </PanelPill>
-                </div>
-                <JobActions job={current} page={page} />
-              </div>
-              <JobFacts page={page} job={current} />
-            </header>
-            {current.prompt !== '' && (
-              <section className="cron-prompt-section">
-                <PanelSectionLabel>{t.t('cron.promptLabel')}</PanelSectionLabel>
-                <pre className="cron-prompt-block">{current.prompt}</pre>
-              </section>
-            )}
-            <History page={page} id={current.id} key={current.id} expanded />
-          </PanelDetail>
-        )}
-      </PanelBody>
-    )
-
-  return (
-    <OverlayFrame closeLabel={t.t('cron.close')}>
-      <div className="panel">
-        <PanelHeader subtitle={t.t('cron.count', { count: jobs.length })} title={t.t('cron.title')} />
-        {state.status === 'failed' && state.value && (
-          <div className="routines-deleted" role="alert">
-            <span>{t.t('cron.failedLoad')}</span>
-            <button type="button" onClick={() => void page.reload()}>
-              {t.t('common.retry')}
-            </button>
-          </div>
-        )}
-        {current === null && <Outcome outcome={outcome} />}
-        {body}
-      </div>
-      {dialogs}
-    </OverlayFrame>
-  )
-}
-
 /** Portal combines the machine's agents by state. Job IDs are local to one
  * owner, including while a neighbouring card is active during Undo. */
 const routineKey = (page: CronPageState, id: CronJobId) => page.profile + '\0' + id
@@ -406,7 +246,6 @@ const Routines = ({ page, target, creating }: JobsProps) => {
   const [query, setQuery] = useState('')
   const { banner, hold } = useRemoval()
   const count = snapshots.reduce((sum, item) => sum + (item.state.value?.jobs.length ?? 0), 0)
-  const searching = count >= 9 || owners.length > 1
   const when = (job: CronJob) => routineSchedule(job, t)
   const now = Date.now()
   const all = snapshots.map(({ page: owner, state, label }) => ({
@@ -415,7 +254,7 @@ const Routines = ({ page, target, creating }: JobsProps) => {
     buckets: routineGroups(
       state.value?.jobs ?? NONE,
       state.value?.options ?? NONE,
-      searching && !selected ? query : '',
+      selected ? '' : query,
       now,
       label + ' ' + owner.profile,
       when,
@@ -575,16 +414,14 @@ const Routines = ({ page, target, creating }: JobsProps) => {
           )
         ) : (
           <div className="routines-list">
-            {searching && (
-              <input
-                type="search"
-                className="cron-input"
-                aria-label={t.t('features.routines.search')}
-                placeholder={t.t('features.routines.search')}
-                value={query}
-                onChange={event => setQuery(event.target.value)}
-              />
-            )}
+            <input
+              type="search"
+              className="cron-input"
+              aria-label={t.t('features.routines.search')}
+              placeholder={t.t('features.routines.search')}
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+            />
             {!ordered.length && <p>{t.t('features.routines.noMatchesDescription')}</p>}
             {groups.map(
               ({ group, rows }) =>
