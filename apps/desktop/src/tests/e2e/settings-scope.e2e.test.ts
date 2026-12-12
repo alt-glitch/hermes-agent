@@ -23,7 +23,9 @@ for (const shell of ['classic', 'portal'] as const) {
       }
       writeFileSync(join(directory(count), 'profile.yaml'), 'display_name: Research Analyst\n')
       const home = join(world.home, 'config.yaml')
-      const original = readFileSync(home, 'utf8')
+      // Seed the launch migration so a byte comparison covers only the settings edit.
+      const original = readFileSync(home, 'utf8') + 'gateway:\n  multiplex_profiles: true\n'
+      writeFileSync(home, original)
       const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
       const window = await world.launch({ prefs, env: { HOME: world.dir } })
       await window.eval('location.hash="#/settings?tab=config:chat&agentProfile=agent-01&connection=local"')

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
 
+import { field, parseJson } from '@hermes/wire'
 import { guard } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -356,8 +357,11 @@ for (const shell of ['classic', 'portal']) {
           env: { ...process.env, HERMES_HOME: w.home },
           encoding: 'utf8',
         })
-      const create = (name: string): string =>
-        JSON.parse(cli('create', name, '--assignee', 'default', '--json')).id
+      const create = (name: string): string => {
+        const id = field(parseJson(cli('create', name, '--assignee', 'default', '--json')), 'id')
+        if (typeof id !== 'string' || !id) throw new Error('The CLI did not return a Kanban task ID')
+        return id
+      }
       const old = create('Prior work')
       cli('complete', old, '--summary', 'Already checked')
       const next = create('Current work')
