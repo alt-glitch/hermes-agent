@@ -78,15 +78,15 @@ def report_checkpoints(old: str, new: str, migrated: int, errors: int) -> None:
               f"{errors} project(s). Retry with:\n    hermes profile migrate-identity {old} {new}", file=sys.stderr)
 
 
-def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path) -> bool:
+def migrate_renamed(ctx: Context, old: str, new: str, old_dir: Path, new_dir: Path) -> bool:
     """Move the renamed profile's identity: checkpoint projects, then the root's and its own `state.db`."""
     from hermes.agent.checkpoints import CheckpointStore
     from hermes.store import StoreError, open_existing_state, rekey_profile
 
-    migrated, errors = CheckpointStore(new_dir / "checkpoints", os.environ).move_profile(old_dir)
+    migrated, errors = CheckpointStore(new_dir / "checkpoints", ctx.environ).move_profile(old_dir)
     report_checkpoints(old, new, migrated, errors)
     success = not errors
-    for home in (root, new_dir):
+    for home in (ctx.home.root, new_dir):
         try:
             db = open_existing_state(home)
             if db is None:
@@ -156,7 +156,7 @@ def migrate_identity(ctx: Context) -> int:
             liveness.wait_for_release(target)
             if store.state(new) is not ProfileState.LIVE or not os.path.samestat(identity, target.path.lstat()):
                 raise Refused("Error: The profile was moved or replaced.")
-            success = migrate_renamed(ctx.home.root, old.name, new.name, source.path, target.path)
+            success = migrate_renamed(ctx, old.name, new.name, source.path, target.path)
     except Refused as refused:
         return refused.report()
     except (ValueError, OSError, liveness.ProfileBusy) as error:

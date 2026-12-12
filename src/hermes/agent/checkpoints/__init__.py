@@ -17,6 +17,7 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from hermes.agent.checkpoints.maintenance import (
@@ -48,13 +49,11 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 
-def move_profile(target: Home, previous: Path) -> tuple[int, int]:
+def move_profile(target: Home, previous: Path, *, environ: Mapping[str, str]) -> tuple[int, int]:
     """Move the checkpoint keys of an agent whose home was just renamed."""
-    import os
-
     from hermes.agent.checkpoints.store import CheckpointStore
 
-    return CheckpointStore.of(target, os.environ).move_profile(previous)
+    return CheckpointStore.of(target, environ).move_profile(previous)
 
 
 _LAZY: dict[str, tuple[str, str]] = {

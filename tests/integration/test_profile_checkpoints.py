@@ -4,6 +4,8 @@ import os
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 from hermes.agent.checkpoints import CheckpointStore
 from hermes.core.home import Home, ProfileId
 from hermes.rpc import assembly, methods
@@ -97,3 +99,35 @@ def test_divergent_checkpoint_history_is_preserved_on_both_sides(tmp_path: Path)
     assert store.move_profile(old) == (0, 1)
     assert all(path.read_bytes() == data for path, data in before.items())
     assert {entry["workdir"] for entry in store.projects()} == {str(workspace), str(moved)}
+
+
+def test_profile_rename_and_repair_keep_checkpoint_git_in_the_invoking_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from hermes.cli.argv import scan
+    from hermes.cli.commands.profile import identity, manage
+    from hermes.cli.context import Context
+
+    home = Home.at(tmp_path / "root")
+    home.path.mkdir()
+    account = tmp_path / "account"
+    account.mkdir()
+    home.store.create(ProfileId.parse("lab"), lambda folder: (folder / "config.yaml").touch())
+    args = SimpleNamespace(profile_action="rename", old_name="lab", new_name="renamed")
+    env = {"HOME": str(account), "PATH": os.defpath, "HERMES_CHECKPOINT_TIMEOUT": "21"}
+    invocation = scan(["profile", "rename", "lab", "renamed"])
+    ctx = Context(invocation, home, env, args)
+    observed = []
+
+    def moved(store: CheckpointStore, previous: Path) -> tuple[int, int]:
+        environment = store.git.environ
+        observed.append((environment.get("HOME"), store.git.timeout, "UNRELATED_PROFILE_VALUE" in environment))
+        return 0, 0
+
+    monkeypatch.setenv("UNRELATED_PROFILE_VALUE", "outside")
+    monkeypatch.setattr(CheckpointStore, "move_profile", moved)
+    assert manage.rename_profile(ctx) == 0
+    assert identity.migrate_identity(ctx) == 0
+    assert observed == [(str(account), 21, False)] * 2

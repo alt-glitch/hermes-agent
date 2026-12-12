@@ -10,6 +10,7 @@ import sqlite3
 import tarfile
 from collections.abc import Generator
 from contextlib import closing, contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -206,7 +207,8 @@ def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     try:
         target = home.store.home(new)
         with _release_profile(call, home.store.home(old)), liveness.change_lock(target), _route_store(call) as routes:
-            profile_moves.rename(home.store, old, target, routes, checkpoints.move_profile)
+            move = partial(checkpoints.move_profile, environ=config_files.environ())
+            profile_moves.rename(home.store, old, target, routes, move)
     except ProfileMissing:
         raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
     except ProfileExists as error:

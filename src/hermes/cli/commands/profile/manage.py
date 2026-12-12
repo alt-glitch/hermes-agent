@@ -6,13 +6,16 @@ import contextlib
 import os
 import sqlite3
 import sys
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.profile import identity
 from hermes.cli.commands.profile.names import Refused, initialize_home, read_meta, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
+from hermes.core import fs, liveness, paths
 from hermes.core import home as homes
-from hermes.core import liveness
+from hermes.core.config import yaml
 from hermes.core.config.store import Unreadable
 from hermes.core.profiles import names
 from hermes.tools.knowledge import profiles as descriptions
@@ -48,13 +51,7 @@ def use_profile(ctx: Context) -> int:
 
 def model_of(home: Path) -> tuple[str | None, str | None]:
     """(model, provider) as config.yaml writes them; (None, None) when unreadable."""
-    from hermes.core.config import yaml
-
-    try:
-        tree = yaml.parse((home / "config.yaml").read_bytes().decode("utf-8-sig"))
-    except (OSError, UnicodeDecodeError, yaml.YamlError):
-        return None, None
-    value = tree.get("model")
+    value = _config_of(home).get("model")
     if isinstance(value, str):
         return value or None, None
     if isinstance(value, dict):
@@ -66,8 +63,6 @@ def model_of(home: Path) -> tuple[str | None, str | None]:
 def distribution_of(home: Path) -> tuple[Any, Any, Any]:
     if not (home / "distribution.yaml").is_file():
         return None, None, None
-    from hermes.core.config import yaml
-
     try:
         data = yaml.parse((home / "distribution.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -107,7 +102,6 @@ def _hosted(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with a gateway service)")
     if _backends(profile, home):
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with running backends)")
-    from hermes.cli.commands.profile import identity as identity
 
     # A delete settles the root's file only: the profile's own goes with its directory.
     identity.check_stores(ctx.args.profile_action, ctx.home.root,
@@ -119,8 +113,6 @@ def _hosted(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
 
 
 def _config_of(home: Path) -> Mapping[str, Any]:
-    from hermes.core.config import yaml
-
     try:
         return yaml.parse((home / "config.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -128,8 +120,6 @@ def _config_of(home: Path) -> Mapping[str, Any]:
 
 
 def _gateway_unit(environ: Mapping[str, str], profile: homes.ProfileId) -> bool:
-    from hermes.core import paths
-
     config = environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(config) if config else Path(paths.user_home(environ) or os.path.expanduser("~")) / ".config"
     units = [base / "systemd" / "user" / f"hermes-gateway-{profile.name}.service"]
@@ -224,7 +214,6 @@ def _refuse_pending_move(store: homes.ProfileStore, *profiles: homes.ProfileId) 
 def _released(home: homes.Home, expected: os.stat_result) -> Generator[Database | None]:
     """A live host owns the shared routing index. Hold the name until both
     the directory and that index have been handed over."""
-    from hermes.core import fs
     from hermes.store import StoreError, open_existing_state
 
     try:
@@ -263,7 +252,6 @@ def delete_profile(ctx: Context) -> int:
     sticky, settled = store.read_sticky(), [True]
 
     def prepare(_home: homes.Home) -> None:
-        from hermes.cli.commands.profile import identity as identity
 
         if sticky is not None and names.canonical(sticky) == profile.name:
             print("✓ Active profile reset to default")
@@ -518,7 +506,8 @@ def rename_profile(ctx: Context) -> int:
 
             destination = store.home(new)
             with _released(store.home(old), selected) as routes, liveness.change_lock(destination):
-                moved = profile_moves.rename(store, old, destination, routes, checkpoints.move_profile)
+                move = partial(checkpoints.move_profile, environ=ctx.environ)
+                moved = profile_moves.rename(store, old, destination, routes, move)
         else:
             store.rename(old, new)
     except Refused as refused:
@@ -533,10 +522,9 @@ def rename_profile(ctx: Context) -> int:
     _move_wrapper(ctx, old, new)
     if sticky is not None and names.canonical(sticky) == old.name:
         print(f"✓ Active profile updated: {new}")
-    from hermes.cli.commands.profile import identity as identity
 
     if moved is None:
-        identity.migrate_renamed(ctx.home.root, old.name, new.name, source, target)
+        identity.migrate_renamed(ctx, old.name, new.name, source, target)
     else:
         identity.report_checkpoints(old.name, new.name, *moved)
     print(f"\nProfile renamed: {args.old_name} → {args.new_name}\nPath: {target}\n")

@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from importlib import metadata
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,7 @@ from hermes.core.delegation import Delegation
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
 from hermes.rpc import methods
+from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
@@ -104,7 +106,6 @@ class Modules:
 
     def _sync_skills(self) -> None:
         from hermes.core.config.store import ConfigStore
-        from hermes.rpc.handlers import config_files
         from hermes.tools import sync_bundled_skills
 
         environ = config_files.environ(self.home)
@@ -151,7 +152,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
     profile_owner = ProfileOwner.bind(home.path)
-    profile_moves.recover(home, state, checkpoints.move_profile)
+    profile_moves.recover(home, state, partial(checkpoints.move_profile, environ=config_files.environ()))
     catalog, modules = Catalog(state), Modules(home)
     streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
     def notice(key: SessionId, text: str) -> None:
