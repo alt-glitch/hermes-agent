@@ -23,6 +23,7 @@ import {
 } from '@hermes/wire'
 import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
+import { SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { Prompts } from '../model/prompts'
@@ -178,7 +179,11 @@ export class App {
   private readonly inline: InlineWriter | null
   private scheduled = false
   private ticker: ReturnType<typeof setInterval> | null = null
-  private unfollow: (() => void) | null = null
+  readonly stream = new SessionStream(message => {
+    this.status = 'error…'
+    this.transcript.note('error', message)
+    this.render()
+  })
   private exiting = false
 
   constructor(
@@ -267,10 +272,9 @@ export class App {
       else this.useSession(newSessionId())
     }
     const session = this.session
-    if (session !== null && this.unfollow === null) {
-      this.unfollow = await client.follow(session, event => this.onEvent(event)).catch(() => null)
-    }
+    if (session === null || !(await this.stream.select(client, session, event => this.onEvent(event)))) return
     await Promise.all([this.loadFacts(), this.loadCommands()])
+    if (session !== this.session || this.exiting) return
     this.inputs.reload(request => this.delivered(request))
     this.status = 'ready'
     this.checkDisk()
@@ -637,7 +641,7 @@ export class App {
     if (this.exiting) return
     this.exiting = true
     if (this.ticker !== null) clearInterval(this.ticker)
-    this.unfollow?.()
+    this.stream.clear()
     this.reports.close(userQuit)
     if (this.inline !== null) this.term.write(this.inline.finish())
     this.term.leave()
@@ -686,8 +690,7 @@ export class App {
     this.transcript.clear()
     this.prompts.clear()
     this.secret.focus(null)
-    this.unfollow?.()
-    this.unfollow = null
+    this.stream.clear()
     this.turn = { p: 'idle' }
     this.facts.title = null
     this.facts.usage = null
@@ -704,8 +707,7 @@ export class App {
     this.transcript.clear()
     this.prompts.clear()
     this.secret.focus(null)
-    this.unfollow?.()
-    this.unfollow = null
+    this.stream.clear()
     this.session = null
     await this.openStored(id)
     await this.boot()

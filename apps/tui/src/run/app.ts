@@ -18,6 +18,7 @@ import {
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
 import { Journal } from '../app/journal'
+import { SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
@@ -70,7 +71,7 @@ export class TerminalApp {
   private commands: readonly Command[] = []
   private completion = 0
   private connection: Connection = { s: 'starting' }
-  private unfollow: (() => void) | null = null
+  private readonly stream = new SessionStream(() => this.render())
   private stored = false
   private model = ''
   private fetching = false
@@ -134,7 +135,7 @@ export class TerminalApp {
   stop(): void {
     this.stopped = true
     if (this.timer !== null) clearInterval(this.timer)
-    this.unfollow?.()
+    this.stream.clear()
   }
 
   connectionChanged(c: Connection): void {
@@ -168,13 +169,14 @@ export class TerminalApp {
   private async boot(): Promise<void> {
     const client = this.backend.client
     if (this.launch.resume !== null && !this.stored) await this.open(this.launch.resume)
-    if (this.unfollow === null)
-      this.unfollow = await client.follow(this.session.id, e => this.onEvent(e)).catch(() => null)
+    const session = this.session
+    if (this.stopped || !(await this.stream.select(client, session.id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
     const [commands, info] = await Promise.all([
       client.call('commands.list').catch(() => null),
       client.call('session.info', { session: this.session.id, create: this.create() }).catch(() => null),
     ])
+    if (session !== this.session || this.stopped) return
     if (commands !== null) this.commands = commands.commands
     if (info !== null) this.model = info.model
     this.render()
@@ -189,6 +191,7 @@ export class TerminalApp {
   /** Open a stored session: its newest page, then follow its stream. */
   private async open(target: string): Promise<void> {
     const client = this.backend.client
+    const source = this.session
     let id: SessionId | null
     if (target === 'latest') id = (await client.call('sessions.list', { limit: 1 })).sessions[0]?.id ?? null
     else id = parseId('SessionId', target)
@@ -197,8 +200,8 @@ export class TerminalApp {
       client.call('sessions.get', { session: id }),
       client.call('sessions.messages', { session: id, limit: PAGE }),
     ])
-    this.unfollow?.()
-    this.unfollow = null
+    if (this.stopped || this.session !== source) return
+    this.stream.clear()
     this.secret.focus(null)
     this.history.reset()
     this.session = new SessionState(id)
@@ -206,7 +209,7 @@ export class TerminalApp {
     this.session.page(page.messages, page.more, false)
     this.viewport = this.makeViewport()
     this.stored = true
-    this.unfollow = await client.follow(id, e => this.onEvent(e)).catch(() => null)
+    if (!(await this.stream.select(client, id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
     void this.updateWork(this.session.work.reset(client))
     this.recordActive(id)
@@ -234,7 +237,7 @@ export class TerminalApp {
   }
 
   private onEvent(e: Event): void {
-    if (e.kind === 'reset' && this.unfollow !== null && this.stored)
+    if (e.kind === 'reset' && this.stream.subscribed && this.stored)
       void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
     this.secret.focus(this.session.prompts[0])
@@ -256,7 +259,8 @@ export class TerminalApp {
   }
 
   private async older(): Promise<void> {
-    const before = this.session.oldest()
+    const session = this.session
+    const before = session.oldest()
     if (this.fetching || before === undefined || !this.session.store.more) return
     this.fetching = true
     try {
@@ -265,7 +269,8 @@ export class TerminalApp {
         before,
         limit: PAGE,
       })
-      this.session.page(page.messages, page.more, true)
+      if (session !== this.session) return
+      session.page(page.messages, page.more, true)
     } finally {
       this.fetching = false
     }
@@ -315,6 +320,7 @@ export class TerminalApp {
     }
     if (this.overlay !== null) return this.overlayKey(k)
     if (k.alt && k.name === 'k' && this.inputs.reminder) {
+      if (this.stream.problem) return
       void this.inputs.send(this.create(), true).then(() => this.render())
       return
     }
@@ -563,7 +569,19 @@ export class TerminalApp {
 
   private async submit(): Promise<void> {
     const text = this.draft.text()
-    if (text.trim() === '') return
+    if (text.trim() === '' || (this.stream.problem && !text.startsWith('/'))) return
+    const pending = this.stream.pending
+    if (pending && !text.startsWith('/')) {
+      const session = this.session
+      if (
+        !(await pending) ||
+        session !== this.session ||
+        this.stopped ||
+        this.draft.text() !== text ||
+        session.prompts.length
+      )
+        return
+    }
     this.noticesFrom = this.session.notices.length
     this.history.add(text)
     this.viewport.toBottom()
@@ -599,15 +617,13 @@ export class TerminalApp {
         break
       case 'new':
       case 'clear':
-        this.unfollow?.()
-        this.unfollow = null
+        this.stream.clear()
+        this.secret.focus(null)
         this.history.reset()
         this.session = new SessionState(newLocalSessionId())
         this.viewport = this.makeViewport()
         this.stored = false
-        this.unfollow = await this.backend.client
-          .follow(this.session.id, e => this.onEvent(e))
-          .catch(() => null)
+        await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
         return this.render()
       case 'copy': {
         const n = Number(line.trim().split(/\s+/)[1] ?? '1')
@@ -761,6 +777,7 @@ export class TerminalApp {
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: [
         ...this.session.notices.slice(this.noticesFrom).slice(-3),
+        ...(this.stream.problem ? [{ level: 'error' as const, text: this.stream.problem }] : []),
         ...(error ? [{ level: 'error' as const, text: error }] : []),
         ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
         ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),

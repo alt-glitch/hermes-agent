@@ -37,6 +37,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   let session: Json = null
   let frame = ''
   let seq = 0
+  const subscriptions = { deny: false, hold: false, left: [] as Json[], current: () => session }
   const io = lineTransport(raw => {
     const r = parseJson(raw)
     const method = field(r, 'method')
@@ -47,9 +48,25 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       return reply({ protocol: 1, home, profile: 'default', epoch: 'epoch', pid: 1, server_version: 'test' })
     if (method === 'session.follow') {
       session = field(params, 'session') ?? null
+      if (subscriptions.deny)
+        return io.push(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: field(r, 'id'),
+            error: { code: -32602, message: 'rejected', data: { kind: 'invalid_params' } },
+          }) + '\n',
+        )
+      if (subscriptions.hold) {
+        subscriptions.hold = false
+        held.push(reply)
+        return
+      }
       return reply({ epoch: 'epoch', head: 0 })
     }
-    if (method === 'session.unfollow') return reply({ ok: true })
+    if (method === 'session.unfollow') {
+      subscriptions.left.push(field(params, 'session') ?? null)
+      return reply({ ok: true })
+    }
     if (method === 'commands.list') return reply({ commands: [] })
     if (['turn.send', 'turn.unqueue', 'attachments.add_path'].includes(String(method))) {
       if (params === undefined) throw new Error('no params')
@@ -76,12 +93,12 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     () => {},
     { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
   )
-  const emit = (event: Json) =>
+  const emit = (event: Json, owner: Json = session) =>
     io.push(
       JSON.stringify({
         jsonrpc: '2.0',
         method: 'event',
-        params: { session, epoch: 'epoch', seq: ++seq, event },
+        params: { session: owner, epoch: 'epoch', seq: ++seq, event },
       }) + '\n',
     )
   const attach = async () => {
@@ -112,7 +129,21 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     await tick()
     await attach()
   }
-  return { home, app, session, emit, key, send, calls, dir, journal, reply, reconnect, frame: () => frame }
+  return {
+    home,
+    subscriptions,
+    app,
+    session,
+    emit,
+    key,
+    send,
+    calls,
+    dir,
+    journal,
+    reply,
+    reconnect,
+    frame: () => frame,
+  }
 }
 
 test('unwritable input journal leaves the OpenTUI draft editable without contacting the model', async () => {
@@ -279,4 +310,71 @@ test('a directory handoff cannot cause an earlier receipt to remove a new ownerâ
   t.send('cannot deliver')
   await tick()
   expect(t.calls).toHaveLength(1)
+})
+
+test('after rapid navigation a delayed subscription cannot show a private prompt in the next chat', async () => {
+  const t = await start()
+  t.subscriptions.hold = true
+  t.send('/new')
+  const old = t.subscriptions.current()
+  t.send('/new')
+  const newest = t.subscriptions.current()
+  await tick()
+  expect(old).not.toBe(newest)
+  t.emit({ kind: 'reset', state: null }, old)
+  t.emit(
+    {
+      kind: 'prompt.opened',
+      prompt: {
+        kind: 'secret',
+        id: newRequestId(),
+        turn: newRequestId(),
+        call: null,
+        name: 'OLD',
+        description: 'Previous chat only',
+      },
+    },
+    old,
+  )
+  expect(t.frame()).not.toContain('Previous chat only')
+  await t.reply({ epoch: 'epoch', head: 0 })
+  expect(t.subscriptions.left).toEqual([t.session, old])
+  t.emit({ kind: 'reset', state: null })
+  t.emit({
+    kind: 'queue.changed',
+    queue: [{ request: newRequestId(), text: 'current queue', mode: 'queue', attachments: [] }],
+  })
+  expect(t.frame()).toContain('current queue')
+  t.app.stop()
+  expect(t.subscriptions.left).toEqual([t.session, old, newest])
+})
+
+test('a refused stream keeps the draft and never sends into a chat it cannot display', async () => {
+  const t = await start()
+  t.subscriptions.deny = true
+  t.send('/new')
+  await tick()
+  t.send('pending draft')
+  await tick()
+  expect(t.frame()).toContain('pending draft')
+  expect(t.frame()).toContain('Cannot follow this chat')
+  expect(t.calls).toHaveLength(0)
+  t.subscriptions.deny = false
+  await t.reconnect()
+  expect(t.frame()).toContain('pending draft')
+  t.key('return')
+  expect(t.calls.map(c => field(c, 'text'))).toEqual(['pending draft'])
+})
+
+test('Enter cannot dispatch before an outstanding registration is accepted', async () => {
+  const t = await start()
+  t.subscriptions.hold = true
+  t.send('/new')
+  t.send('draft during registration')
+  await tick()
+  expect(t.calls).toHaveLength(0)
+  expect(t.frame()).toContain('draft during registration')
+  await t.reply({ epoch: 'epoch', head: 0 })
+  await tick()
+  expect(t.calls.map(c => field(c, 'text'))).toEqual(['draft during registration'])
 })

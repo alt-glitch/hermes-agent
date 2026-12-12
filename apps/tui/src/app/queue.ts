@@ -53,6 +53,7 @@ export class Inputs {
 
   /** The composer's message: journaled before the composer clears, then sent. */
   async submit(text: string, display: string | null, pastes: readonly string[]): Promise<void> {
+    if (this.app.stream.problem) return
     const app = this.app
     const session = app.session
     if (session === null) {
@@ -61,6 +62,12 @@ export class Inputs {
         'Hermes is still starting; your message was not sent. Try again in a moment.',
       )
       return
+    }
+    const awaiting = app.stream.pending
+    if (awaiting) {
+      const before = app.draft.text()
+      if (!(await awaiting) || app.session !== session || app.currentPrompt() || app.draft.text() !== before)
+        return
     }
     const input: PendingInput = {
       request: newRequestId(),
@@ -82,6 +89,7 @@ export class Inputs {
 
   /** Alt+K (and Ctrl+K, a double Enter when idle): send the first unconfirmed input again. */
   retry(): void {
+    if (this.app.stream.problem) return
     const first = this.queue.unconfirmed[0]
     const input = first === undefined ? undefined : this.pending.get(first.request)
     if (input === undefined) return
@@ -211,6 +219,7 @@ export class Inputs {
 
   /** Enter while a row is selected: the edited text takes that row's place. */
   async commitEdit(text: string): Promise<void> {
+    if (this.app.stream.problem) return
     const app = this.app
     const selected = this.queue.editing
     const session = app.session
