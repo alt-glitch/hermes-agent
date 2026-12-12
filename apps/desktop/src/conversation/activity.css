@@ -1,0 +1,59 @@
+.activity-stack {
+  margin: 0 auto 6px;
+  width: min(46rem, calc(100% - 32px));
+  max-height: 25vh;
+  overflow: auto;
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.activity-stack summary {
+  cursor: pointer;
+}
+.activity-stack > summary {
+  padding: 5px 0;
+  font-weight: 500;
+}
+.activity-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-top: 1px solid var(--ui-stroke-tertiary);
+}
+.activity-row details {
+  flex: 1;
+  min-width: 0;
+}
+.activity-row summary {
+  display: flex;
+  padding: 6px 0;
+  gap: 10px;
+  align-items: baseline;
+}
+.activity-row summary::before {
+  content: '▸';
+}
+.activity-row details[open] summary::before {
+  content: '▾';
+}
+.activity-row summary > :first-child {
+  color: var(--ui-text-primary);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-row pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10rem;
+  overflow: auto;
+  margin: 3px 0 8px 16px;
+}
+.activity-row button {
+  color: var(--ui-accent);
+  cursor: pointer;
+}
+.activity-row button:hover {
+  text-decoration: underline;
+}

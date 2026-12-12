@@ -15,6 +15,7 @@ import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
+import { ActivityStack } from './activity'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
@@ -58,7 +59,8 @@ export const useLive = (profile: string | null, session: SessionId | null): Live
       current = false
     }
   }, [conversations, profile, session])
-  return live?.id === session ? live : null
+  // Profiles may have chats with identical ids. Never render the previous owner's session while opening.
+  return session !== null && live === conversations.peek(profile, session) ? live : null
 }
 
 /** Send from a composer into `live`; false when the server refused. */
@@ -131,6 +133,7 @@ const SessionChat = ({
   return (
     <>
       <Thread density={density} header={header} live={live} />
+      <ActivityStack key={live.id} live={live} />
       {composer({
         onSend: sender(live, !stored),
         onCommand,

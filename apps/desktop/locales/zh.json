@@ -5223,6 +5223,15 @@
       }
     },
     "statusStack": {
+      "lost": "连接已断开",
+      "signal": "信号 {signal}",
+      "timeout": "超时",
+      "stopped": {
+        "user": "你已停止",
+        "model": "模型已停止",
+        "session_close": "会话已关闭",
+        "shutdown": "服务器已停止"
+      },
       "hideStack": "隐藏状态面板",
       "showStack": "显示状态面板",
       "agents": "代理",

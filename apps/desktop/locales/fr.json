@@ -5227,6 +5227,15 @@
       }
     },
     "statusStack": {
+      "lost": "Connexion perdue",
+      "signal": "Signal {signal}",
+      "timeout": "Délai dépassé",
+      "stopped": {
+        "user": "Arrêté par vous",
+        "model": "Arrêté par le modèle",
+        "session_close": "Session fermée",
+        "shutdown": "Serveur arrêté"
+      },
       "hideStack": "Masquer la pile d’état",
       "showStack": "Afficher la pile d’état",
       "agents": "Agents",

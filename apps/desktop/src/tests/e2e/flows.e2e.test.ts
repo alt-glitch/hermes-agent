@@ -475,3 +475,73 @@ for (const shell of SHELLS) {
     })
   }, 120_000)
 }
+
+const checkBackgroundWork = async (window: AppWindow) => {
+  await window.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the finished job')
+  await window.waitFor(`!!document.querySelector('[data-process-state="signalled"]')`, 'the stopped job')
+  await window.waitFor(`!!document.querySelector('[data-child-state="succeeded"]')`, 'the child answer')
+  await window.click('[data-process-state="exited"] summary')
+  await window.click('[data-child-state="succeeded"] summary')
+  const rows = await window.eval<string[]>(
+    `[...document.querySelectorAll('[data-process-state], [data-child-state]')].map(row => row.innerText)`,
+  )
+  expect(rows).toHaveLength(3)
+  expect(rows.join(' ')).toContain('exit 3')
+  expect(rows.join(' ')).toContain('Stopped by you')
+  expect(rows.join(' ')).toContain('Count files in the project')
+  expect(rows.join(' ')).toContain('There are 3 files.')
+  expect(
+    await window.eval(`document.querySelector('[data-process-state="exited"] pre')?.innerText.trim()`),
+  ).toBe('short-output')
+}
+
+for (const shell of SHELLS) {
+  test(`${shell}: stop a background job and open a delegated chat after restart`, async () => {
+    const title = 'Check the project'
+    const w = await World.create(
+      [
+        {
+          tool_calls: [
+            {
+              name: 'terminal',
+              arguments: { command: 'echo short-output; sleep 0.3; exit 3', background: true },
+            },
+            { name: 'terminal', arguments: { command: 'sleep 60', background: true } },
+            { name: 'delegate_task', arguments: { goal: 'Count files in the project' } },
+          ],
+        },
+        // The parent and the child race for the next two requests.
+        { text: 'There are 3 files.' },
+        { text: 'There are 3 files.' },
+        { text: 'Finished the count.' },
+      ],
+      { aux: title },
+    )
+    world = w
+    const first = await w.launch({ prefs: prefs(shell) })
+    await guard(w, first, `jobs-live-${shell}`, async () => {
+      await sendPrompt(first, shell, 'Start two jobs and delegate the count.')
+      const stop = '[data-process-state="running"] button[aria-label="Stop"]'
+      await first.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the short job to end')
+      await first.waitFor(`!!document.querySelector('${stop}')`, 'the long job to start')
+      await first.click(stop)
+      await checkBackgroundWork(first)
+      await first.screenshot(`${w.dir}/jobs-${shell}.png`)
+    })
+    process.kill(w.backendPid(), 'SIGKILL')
+    const second = await w.launch({ prefs: prefs(shell) })
+    await guard(w, second, `jobs-restored-${shell}`, async () => {
+      await openRow(second, title)
+      await checkBackgroundWork(second)
+      const parent = await second.eval<string>('location.hash')
+      await second.click('[data-child-state="succeeded"] button')
+      await second.waitFor(`location.hash !== ${JSON.stringify(parent)}`, 'the child route')
+      await second.waitFor(
+        `document.querySelector('.response-text')?.innerText.includes('There are 3 files.')`,
+        'the child transcript',
+      )
+      await second.waitFor(`!document.querySelector('[data-process-state]')`, 'the parent jobs to leave')
+      expect(await second.eval(has('Start two jobs and delegate the count.'))).toBe(false)
+    })
+  }, 120_000)
+}

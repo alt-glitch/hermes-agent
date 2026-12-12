@@ -5227,6 +5227,15 @@
       }
     },
     "statusStack": {
+      "lost": "Verbindung verloren",
+      "signal": "Signal {signal}",
+      "timeout": "Zeitüberschreitung",
+      "stopped": {
+        "user": "Von dir gestoppt",
+        "model": "Vom Modell gestoppt",
+        "session_close": "Sitzung geschlossen",
+        "shutdown": "Server gestoppt"
+      },
       "hideStack": "Statusstapel ausblenden",
       "showStack": "Statusstapel anzeigen",
       "agents": "Agents",

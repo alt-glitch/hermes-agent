@@ -289,3 +289,12 @@ The 15 bounded models matched their expected verdicts with
   Thirteen focused checks cover follow-ups, joined children, stopping and
   credential masking. Crash recovery before a child records its end still
   needs separate coverage in this view.
+- Desktop draws the conversation's jobs above the composer, following the
+  original chat/composer/status-stack. SessionActivity in the wire client
+  keeps live changes ahead of late list replies and discards responses
+  from an older connection. The new Electron scenario timed out waiting
+  for the finished process before this change. Both layouts now show the
+  output, exit code, stop source, elapsed time and child transcript after
+  restarting both app and server. Eight Electron workflows passed with
+  scripted providers. The local check passed 156 desktop and 73 terminal
+  tests after exporting process history through tools.exec.

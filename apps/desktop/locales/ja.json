@@ -5223,6 +5223,15 @@
       }
     },
     "statusStack": {
+      "lost": "接続が切れました",
+      "signal": "シグナル {signal}",
+      "timeout": "タイムアウト",
+      "stopped": {
+        "user": "ユーザーが停止",
+        "model": "モデルが停止",
+        "session_close": "セッション終了",
+        "shutdown": "サーバー停止"
+      },
       "hideStack": "ステータススタックを隠す",
       "showStack": "ステータススタックを表示",
       "agents": "エージェント",

@@ -5205,6 +5205,15 @@
       }
     },
     "statusStack": {
+      "lost": "انقطع الاتصال",
+      "signal": "إشارة {signal}",
+      "timeout": "انتهت المهلة",
+      "stopped": {
+        "user": "أوقفته أنت",
+        "model": "أوقفه النموذج",
+        "session_close": "أُغلقت الجلسة",
+        "shutdown": "توقف الخادم"
+      },
       "hideStack": "إخفاء لوحة الحالة",
       "showStack": "إظهار لوحة الحالة",
       "agents": "الوكلاء",

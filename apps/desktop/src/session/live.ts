@@ -16,6 +16,9 @@
 
 import {
   RpcError,
+  SessionActivity,
+  type Activity,
+  type ProcId,
   newRequestId,
   newSessionId,
   type Attachment,
@@ -38,6 +41,8 @@ import { paging, status } from '../transcript/view'
 export interface LiveSession {
   readonly id: SessionId
   readonly transcript: ReadStore<Transcript>
+  readonly activity: ReadStore<Activity>
+  stopProcess(process: ProcId): Promise<void>
   /** Resolves once the stream is followed and the newest page is read. */
   readonly ready: Promise<void>
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string }>
@@ -109,6 +114,9 @@ export const openSession = (
   options: { readonly clock: () => number; readonly fresh?: boolean },
 ): LiveSession => {
   const store = createStore<Transcript>(emptyTranscript(id))
+  const activity = createStore<Activity>({ processes: [], delegations: [] })
+  const work = new SessionActivity(id, activity.set)
+  let known = options.fresh !== true
   let closed = false
   let unfollow: (() => void) | null = null
   let reading: Promise<void> | null = null
@@ -138,22 +146,31 @@ export const openSession = (
     return reading
   }
 
+  const report = (error: unknown): void => {
+    store.update(t => notify(t, { id: newRequestId(), level: 'error', text: reason(error) }))
+  }
+
   const start = async (): Promise<void> => {
+    let followed = false
     unfollow = await client.follow(id, (_event, frame) => {
+      work.receive(frame.event)
+      if (frame.event.kind === 'reset' && followed && known) void work.reset(client).catch(report)
       const before = store.get()
       store.update(t => receive(t, frame))
       // A reset or a stored row the stream named but did not carry: read what is missing.
       if (frame.event.kind === 'reset' || paging(store.get()).next?.before !== paging(before).next?.before)
         void refill().catch(() => undefined)
     })
-    if (closed) unfollow()
+    if (closed) return unfollow()
+    followed = true
     // A chat the server does not have yet has no history to read.
-    if (options.fresh !== true) await refill()
+    if (known) {
+      void work.reset(client).catch(report)
+      await refill()
+    }
   }
 
   const ready = start()
-  // A new chat exists on the server once a send created it; a command before that runs without it.
-  let known = options.fresh !== true
 
   const send = async (prompt: Outgoing): Promise<Receipt | { readonly refused: string }> => {
     const request = newRequestId()
@@ -195,6 +212,8 @@ export const openSession = (
   return {
     id,
     transcript: store,
+    activity,
+    stopProcess: process => work.stop(client, process).catch(report),
     ready,
     send,
     rerun: async (from, prompt) => {

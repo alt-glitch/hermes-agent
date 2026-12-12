@@ -5221,6 +5221,15 @@
       }
     },
     "statusStack": {
+      "lost": "Connection lost",
+      "signal": "Signal {signal}",
+      "timeout": "Timed out",
+      "stopped": {
+        "user": "Stopped by you",
+        "model": "Stopped by model",
+        "session_close": "Session closed",
+        "shutdown": "Server stopped"
+      },
       "hideStack": "Hide status stack",
       "showStack": "Show status stack",
       "agents": "Agents",
