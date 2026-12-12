@@ -110,3 +110,39 @@ def test_powershell_dependency_failure_preserves_later_commits(tmp_path: Path, i
     assert git(source, "rev-parse", "HEAD") == expected
     assert git(checkout, "rev-parse", "HEAD") == original
     assert git(checkout, "branch", "--show-current") == "main"
+
+
+@pytest.mark.parametrize(("stage", "options"), [
+    ("command", ["-IncludeDesktop"]), ("products", ["-IncludeDesktop"]), ("desktop", []), ("command", []),
+])
+def test_powershell_source_desktop_selection(tmp_path: Path, stage: str, options: list[str]) -> None:
+    # Replace only the registry publisher in the disposable script, never alter the user's PATH.
+    original = Path(__file__).resolve().parents[2] / "packaging/install.ps1"
+    source = original.read_text(encoding="ascii")
+    start = source.index("function Publish-HermesCommand(")
+    stop = source.index("function Get-Hermes ", start)
+    stub = """function Publish-HermesCommand([string]$bin) {
+    [IO.File]::WriteAllText((Join-Path $InstallDir 'published'), $bin)
+}
+"""
+    script = tmp_path / "install.ps1"
+    isolated = source[:start] + stub + source[stop:]
+    assert "[Microsoft.Win32.Registry]" not in isolated
+    script.write_text(isolated, encoding="ascii")
+    checkout = tmp_path / "app source"
+    launcher = checkout / ".hermes/bin/hermes.cmd"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("@echo off\necho %* > invoked\nexit /b %OUTCOME%\n")
+    if stage == "command" and not options:
+        (checkout / "apps/desktop/release/win-arm64-unpacked").mkdir(parents=True)
+    for code in ("42", "0"):
+        env = dict(os.environ, HERMES_HOME=str(tmp_path / "profile"), HERMES_INSTALL_DIR=str(checkout),
+                   HERMES_INSTALL_CHANNEL="", OUTCOME=code)
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                 str(script), "-Stage", stage, "-Json", *options],
+                                env=env, cwd=tmp_path, timeout=30, capture_output=True, text=True)
+        assert result.returncode == (1 if code == "42" else 0), (result.stdout, result.stderr)
+        frame = json.loads(result.stdout.strip().splitlines()[-1])
+        assert frame["stage"] == stage and frame["ok"] == (code == "0")
+        assert (checkout / "invoked").read_text().strip() == "desktop --build-only"
+        assert (checkout / "published").exists() == (code == "0")

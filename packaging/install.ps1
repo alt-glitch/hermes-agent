@@ -15,6 +15,7 @@
 #   -Branch NAME, -Commit SHA, -InstallDir PATH, -HermesHome PATH
 #   -SkipBrowser           leave Chromium out, now and on later updates (`hermes pm install chromium`)
 #   -SkipComputerUse       leave cua-driver out (`hermes pm install cua-driver`)
+#   -IncludeDesktop       build Hermes Desktop from source (automatic on repair of an existing app)
 #   -NonInteractive        skip the stages that ask questions. Alias: -SkipSetup
 #   -InstallGatewayService | -NoGatewayService
 #   -PrintPython           print a Python that can run pm for -InstallDir, downloading it if needed
@@ -494,10 +495,33 @@ function Stage-config {
     Done "config prepared in $HermesHome"
 }
 
-# The user PATH is read and written raw, so %VARIABLE% entries stay unexpanded.
-function Stage-command {
+function Test-DesktopPresent {
+    $release = Join-Path $InstallDir 'apps\desktop\release'
+    foreach ($folder in 'win-unpacked', 'win-ia32-unpacked', 'win-arm64-unpacked',
+            'linux-unpacked', 'linux-arm64-unpacked', 'mac', 'mac-arm64') {
+        if ([IO.Directory]::Exists((Join-Path $release $folder)) -or
+                [IO.Directory]::Exists((Join-Path $release ".previous\$folder"))) { return $true }
+    }
+    return $false
+}
+
+function Stage-command([switch]$ForceDesktop) {
     $bin = Join-Path $InstallDir '.hermes\bin'
-    if (-not [IO.File]::Exists((Join-Path $bin 'hermes.cmd'))) { Fail "$bin\hermes.cmd is missing; run the python-deps stage first" }
+    $launcher = Get-Hermes
+    if (-not [IO.File]::Exists($launcher)) { Fail "$launcher is missing; run the python-deps stage first" }
+    if ($ForceDesktop -or $IncludeDesktop -or (Test-DesktopPresent)) {
+        Say "Preparing Hermes Desktop"
+        Push-Location -LiteralPath $InstallDir -ErrorAction Stop
+        try {
+            & $launcher desktop --build-only | Out-Host
+            if ($LASTEXITCODE -ne 0) { Fail "Hermes Desktop build failed (exit $LASTEXITCODE)" }
+        } finally { Pop-Location }
+    }
+    Publish-HermesCommand $bin
+}
+
+# The user PATH is read and written raw, so %VARIABLE% entries stay unexpanded.
+function Publish-HermesCommand([string]$bin) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
         $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
@@ -576,13 +600,17 @@ function Invoke-Stage([string]$Name) {
     }
     $env:GIT_CEILING_DIRECTORIES = [IO.Path]::GetDirectoryName($InstallDir)
     try {
-        if (-not $Titles.ContainsKey($Name)) { Fail "unknown stage: $Name" }
         $choice = $InstallGatewayService -or $NoGatewayService
         if ($NonInteractive -and ($Name -eq 'setup' -or ($Name -eq 'gateway' -and -not $choice))) {
             $skipped = $true
             $script:Reason = 'needs user input'
-        } else {
+        } elseif ($Name -in 'desktop', 'products') {
+            # External callers can still select the old combined stage or force a Desktop build.
+            Stage-command -ForceDesktop:($Name -eq 'desktop')
+        } elseif ($Titles.ContainsKey($Name)) {
             $null = & "Stage-$Name"
+        } else {
+            Fail "unknown stage: $Name"
         }
     } catch {
         $ok = $false
@@ -611,7 +639,6 @@ function Invoke-Main {
     $env:HERMES_HOME = $HermesHome
     $env:UV_NO_CONFIG = '1'
     $script:RepoUrl = if ($env:HERMES_REPO_URL) { $env:HERMES_REPO_URL } else { 'https://github.com/NousResearch/hermes-agent.git' }
-    if ($IncludeDesktop) { Warn '-IncludeDesktop: building the desktop app from source is not part of this installer' }
     if ($ProtocolVersion) { [Console]::Out.WriteLine('1'); return 0 }
     if ($ShowResolvedPaths) {
         $paths = [ordered]@{ HermesHome = $HermesHome; InstallDir = $InstallDir; Store = (Get-Store); Bin = (Join-Path $InstallDir '.hermes\bin') }

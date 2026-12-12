@@ -21,6 +21,7 @@
 #   --skip-browser         leave the browser (Chromium) out, now and on later updates; undo with
 #                          `hermes pm install chromium`. Alias: --no-playwright
 #   --skip-computer-use    leave the computer-use driver out; undo with `hermes pm install cua-driver`
+#   --include-desktop     build Hermes Desktop from source (also done on a repair of an existing app)
 #   --non-interactive      skip the stages that ask questions (setup, gateway). Alias: --skip-setup
 #   --install-gateway-service | --no-gateway-service
 #                          run the gateway at login (best effort), or record that you do not want it
@@ -580,10 +581,22 @@ add_path_line() { # RC LINE
     ok "added ~/.local/bin to PATH in $1"
 }
 
+desktop_present() {
+    for folder in linux-unpacked linux-arm64-unpacked mac mac-arm64 win-unpacked win-ia32-unpacked win-arm64-unpacked; do
+        [ -d "$INSTALL_DIR/apps/desktop/release/$folder" ] && return 0
+        [ -d "$INSTALL_DIR/apps/desktop/release/.previous/$folder" ] && return 0
+    done
+    return 1
+}
+
 stage_command() {
     launcher="$INSTALL_DIR/.hermes/bin/hermes"
     # python-deps ran it; a launcher that is not there means that stage did not finish.
     [ -f "$launcher" ] && [ -x "$launcher" ] || fail "$launcher is missing; run the python-deps stage first"
+    if [ "$INCLUDE_DESKTOP" = true ] || desktop_present; then
+        say "Preparing Hermes Desktop"
+        (cd "$INSTALL_DIR" && "$launcher" desktop --build-only </dev/null) || fail "Hermes Desktop build failed"
+    fi
     if [ -n "${TERMUX_VERSION:-}" ]; then bin="$PREFIX/bin"; else bin="$HOME/.local/bin"; fi
     if [ "$(readlink "$bin/hermes" 2>/dev/null)" != "$launcher" ]; then
         mkdir -p "$bin" || fail "cannot create $bin"
@@ -683,6 +696,10 @@ run_stage() (
     STAGE=$1 STAGE_REASON="" STAGE_SKIPPED=false
     trap 'stage_end $?' EXIT
     case "$STAGE" in
+        # Older callers request the combined products stage or force a Desktop build.
+        # Keep both dispatchable without adding another build to the manifest.
+        products) stage_command; exit $? ;;
+        desktop) INCLUDE_DESKTOP=true; stage_command; exit $? ;;
         setup | gateway)
             # Hermes-Setup runs with --non-interactive; an explicit service choice needs no input.
             if [ "$NON_INTERACTIVE" = true ] && { [ "$STAGE" = setup ] || [ -z "$GATEWAY_SERVICE" ]; }; then
@@ -705,7 +722,7 @@ main() {
     REPO_URL=${HERMES_REPO_URL:-https://github.com/NousResearch/hermes-agent.git}
     BRANCH=main COMMIT="" CHANNEL=${HERMES_INSTALL_CHANNEL:-} HERMES_HOME=${HERMES_HOME:-$HOME/.hermes}
     INSTALL_DIR=${HERMES_INSTALL_DIR:-} STAGE="" ACTION=install JSON=false NON_INTERACTIVE=false
-    GATEWAY_SERVICE="" SKIP_BROWSER=false SKIP_COMPUTER_USE=false
+    GATEWAY_SERVICE="" SKIP_BROWSER=false SKIP_COMPUTER_USE=false INCLUDE_DESKTOP=false
     while [ $# -gt 0 ]; do
         case "$1" in
             --branch | -Branch | --commit | -Commit | --channel | -Channel | --dir | -InstallDir \
@@ -728,8 +745,7 @@ main() {
             --skip-computer-use | -SkipComputerUse) SKIP_COMPUTER_USE=true ;;
             --install-gateway-service | -InstallGatewayService) GATEWAY_SERVICE=install ;;
             --no-gateway-service | -NoGatewayService) GATEWAY_SERVICE=decline ;;
-            --include-desktop | -IncludeDesktop)
-                warn "--include-desktop: building the desktop app from source is not part of this installer" ;;
+            --include-desktop | -IncludeDesktop) INCLUDE_DESKTOP=true ;;
             --verbose | -Verbose) ;;
             -h | --help) usage; exit 0 ;;
             *) printf 'unknown option: %s (see --help)\n' "$1" >&2; exit 2 ;;

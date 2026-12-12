@@ -23,6 +23,11 @@ the code, and put the `hermes` command where users look for it.
   (or `-Stage NAME -Json`) runs one and ends with `{"ok":...,"stage":...,"skipped":...,"reason":...}`.
   Hermes-Setup drives both scripts this way; `install.sh` accepts the PowerShell spellings.
   Stages: prerequisites, repository, config, python-deps, command, setup, gateway, complete.
+- **Desktop from source.** Use `--include-desktop` or `-IncludeDesktop` for a new install. The
+  command stage also refreshes an existing Desktop build on repair. It runs the installed
+  `hermes desktop --build-only` without opening a window. Make Bun, pnpm and Node available
+  for builds. Older callers can select `products` for the command stage or `desktop` to request
+  a Desktop build. Only the command stage appears in the manifest.
 - **Converging.** A second run downloads nothing, rebuilds nothing, relinks nothing and rewrites
   `.hermes-bootstrap-complete` only when the commit changed.
 - **Never half-installed.** The clone lands beside its destination and is renamed into place.
@@ -46,7 +51,6 @@ the code, and put the `hermes` command where users look for it.
   old install or a staged clone, so there is nothing for them to record or repair.
 - No stash or hard reset of a checkout with local changes or a diverged branch: the installer
   leaves its code alone and says so; `hermes update` owns those moves.
-- `--include-desktop` / `-IncludeDesktop` are accepted and ignored until the desktop app exists in this tree.
 - The image has no `/usr/bin/tini` shim, no build toolchain and no separately built SQLite: the
   payload's Python carries its own SQLite, and lazy installs are off in the image.
 - The Nix modules have no OCI container mode, MCP-server or plugin options; `settings` covers
