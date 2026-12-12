@@ -23,6 +23,7 @@ type S = string
 const failureKind = fc.constantFrom<BackendFailure['kind']>(
   'not-installed',
   'start-failed',
+  'disk-full',
   'timeout',
   'unreachable',
   'cloud-down',

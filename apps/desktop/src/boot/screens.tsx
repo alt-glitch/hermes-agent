@@ -8,7 +8,7 @@ import type { Translator } from '../i18n/load'
 import { Codicon } from '../ui/icon'
 import { Button } from './button'
 import { GatewayRecovery } from './gateway-recovery'
-import { explain, isRemote } from './cause'
+import { causeOf, explain, isRemote } from './cause'
 import wing from './images/wing-engraved.png'
 import './boot.css'
 
@@ -88,6 +88,7 @@ const actionsFor = (
     }
   }
   if (isRemote(failure)) return { actions: [retry], hint: t.t('boot.failure.remoteFailureHint') }
+  if (causeOf(failure) === 'diskFull') return { actions: [retry], hint: t.t('notifications.errors.diskFull') }
   // A packaged app's runtime is part of the app: only reinstalling the app repairs it.
   if (bridge.boot.packaged) return { actions: [retry], hint: '' }
   return {

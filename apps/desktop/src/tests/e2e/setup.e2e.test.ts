@@ -123,6 +123,29 @@ test('a backend that will not start: the cause, then Retry once it can', async (
   })
 }, 120_000)
 
+test('a full disk calls for space and Retry without reinstalling Hermes', async () => {
+  world = await World.create([])
+  const fixed = join(world.dir, 'freed-space')
+  const window = await world.launch({
+    env: {
+      HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes-flaky.sh'),
+      SETUP_HERMES: HERMES,
+      SETUP_FIXED: fixed,
+      SETUP_FULL: '1',
+    },
+  })
+  await inspect(window, 'disk-full', async () => {
+    await window.waitFor(shows("Hermes couldn't start"), 'the failure screen')
+    expect(await window.eval(shows('The disk is full, so Hermes could not start.'))).toBe(true)
+    expect(await window.eval(shows('free some space, then try again'))).toBe(true)
+    expect(await window.eval(shows('Repair install'))).toBe(false)
+    await window.screenshot(`${world?.dir}/disk-full.png`)
+    writeFileSync(fixed, '')
+    await press(window, 'Retry')
+    await window.waitFor('!!document.querySelector(".portal-shell")', 'the app after freeing space', 60_000)
+  })
+}, 120_000)
+
 // The Portal rail also has “Connections” and “Connected” behind the setup card.
 const connectEndpoint = async (window: AppWindow): Promise<void> => {
   await window.waitFor(

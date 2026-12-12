@@ -95,6 +95,7 @@ export interface BackendFailure {
   readonly kind:
     | 'not-installed'
     | 'start-failed'
+    | 'disk-full'
     | 'timeout'
     | 'unreachable'
     | 'unauthorized'

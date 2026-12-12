@@ -15,9 +15,11 @@ subprotocols to offer, the ticket in the second) and `ticket`: one credential, v
 handshake within 30 s, minted by the server for the holder of its token (`GET /api/ticket`).
 """
 
+import errno
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -167,8 +169,21 @@ def _changed() -> dict[str, Any]:
     return _failed("inaccessible", "owner_changed", "The gateway changed during connection. Try again.")
 
 
+def _disk_full() -> dict[str, Any]:
+    return _failed("inaccessible", "disk_full", "The profile disk is full. Free some space and retry.")
+
+
 def _ensure(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, Any]:
     """The live record (with its token), or a failed verdict."""
+    try:
+        return _locate(home, timeout, start=start)
+    except OSError as error:
+        if errno.errorcode.get(error.errno) in {"ENOSPC", "EDQUOT"}:
+            return _disk_full()
+        raise
+
+
+def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, Any]:
     if owner := marker(home):
         return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
     try:
@@ -198,6 +213,13 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
             if current is not None:
                 return current
             if code is not None and code != 0:
+                # A full disk can prevent the child from reporting even its own
+                # error. Never send a private or stale log tail to an attaching client.
+                try:
+                    if shutil.disk_usage(home.path).free == 0:
+                        return _disk_full()
+                except OSError:
+                    pass
                 return _failed("inaccessible", "exited",
                                f"the server exited with {child.returncode}; see {home.path / 'logs' / 'rpc.log'}")
             time.sleep(0.05)

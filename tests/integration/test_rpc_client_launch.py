@@ -1,8 +1,11 @@
 """A shared gateway uses its profile, and each client's choices stay on its own new session."""
 
+import errno
 import os
+import shutil
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +18,34 @@ from hermes.rpc.transport import daemon
 from hermes.rpc.types import ModelChoice, SessionId
 from hermes.store.catalog import Catalog
 from hermes.store.sessions import open_state
+
+
+def test_failed_gateway_start_reports_storage_exhaustion_without_log_contents(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/rpc.log").write_text("unrelated stale failure. private ticket. ENOSPC")
+    child = SimpleNamespace(poll=lambda: 120, returncode=120)
+    with patch.object(daemon, "_spawn", return_value=child), patch.object(shutil, "disk_usage") as usage:
+        usage.return_value.free = 0
+        full = daemon.attach(home, start=True)
+        usage.return_value.free = 1024
+        ordinary = daemon.ensure(home)
+        usage.side_effect = PermissionError
+        unreadable = daemon.ensure(home)
+    assert full["reason_code"] == "disk_full"
+    assert "disk is full" in full["detail"]
+    assert full["endpoint"] is None and full["state"] == "inaccessible"
+    assert ordinary["reason_code"] == unreadable["reason_code"] == "exited"
+    assert "private ticket" not in repr((full, ordinary, unreadable))
+
+
+@pytest.mark.parametrize("failure", [errno.ENOSPC, errno.EDQUOT])
+def test_endpoint_creation_without_space_returns_a_recoverable_verdict(tmp_path: Path, failure: int) -> None:
+    home = Home.at(tmp_path)
+    with patch.object(daemon, "_prepare_endpoint", side_effect=OSError(failure, "private details")):
+        result = daemon.ensure(home)
+    assert result["state"] == "inaccessible" and result["reason_code"] == "disk_full"
+    assert "private details" not in result["detail"]
 
 
 def test_client_cannot_set_shared_gateway_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

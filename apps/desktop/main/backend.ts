@@ -101,6 +101,7 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
     }
     const detail =
       typeof record['detail'] === 'string' ? record['detail'] : 'The Hermes backend did not start.'
+    if (record['reason_code'] === 'disk_full') return { kind: 'disk-full', message: detail, retryable: true }
     return startFailed(detail)
   }
   const endpoint = s.isRecord(record['endpoint']) ? record['endpoint'] : {}

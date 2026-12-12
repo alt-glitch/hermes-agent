@@ -23,6 +23,7 @@ const SIGNS: readonly (readonly [Cause, RegExp])[] = [
 ]
 
 export const causeOf = (failure: BackendFailure): Cause | null => {
+  if (failure.kind === 'disk-full') return 'diskFull'
   if (failure.kind === 'timeout') return 'timedOut'
   return SIGNS.find(([, sign]) => sign.test(failure.message))?.[0] ?? null
 }
