@@ -31,6 +31,18 @@ from hermes.core.profiles.ownership import marker
 START_TIMEOUT = 30.0
 EXIT_CODES = {"ready": 0, "starting": 5, "inaccessible": 7}
 
+# An attach can start the shared gateway. Choices for one client travel with NewSession,
+# including tool consent. They must not change the gateway's other chats or scheduled jobs.
+_CLIENT_LAUNCH_ENV = frozenset({
+    "HERMES_MODEL", "HERMES_INFERENCE_MODEL", "HERMES_INFERENCE_PROVIDER", "HERMES_CWD", "TERMINAL_CWD",
+    "HERMES_YOLO", "HERMES_YOLO_MODE", "HERMES_ACCEPT_HOOKS", "HERMES_IGNORE_RULES", "HERMES_KANBAN_BOARD",
+    "HERMES_TUI_PROVIDER", "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_TUI_MAX_TURNS",
+    "HERMES_TUI_CHECKPOINTS", "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_CLIENT_ENV",
+    "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO", "HERMES_TUI_RESUME",
+    "HERMES_TUI_RESUME_CWD", "HERMES_TUI_ACTIVE_SESSION_FILE", "HERMES_TUI_OWNER_PID",
+    "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY", "OSC7577_TOKEN",
+})
+
 
 def _prepare_endpoint(home: Home) -> Path:
     """Neither a reconnecting client nor a late server may recreate a retired profile."""
@@ -140,11 +152,14 @@ def _failed(state: str, reason: str, detail: str) -> dict[str, Any]:
 
 def _spawn(home: Home) -> subprocess.Popen[bytes]:
     logs = home.mkdir("logs")
-    environ = {**os.environ, "HERMES_HOME": str(home.path)}
+    environ = {key: value for key, value in os.environ.items() if key not in _CLIENT_LAUNCH_ENV}
+    environ["HERMES_HOME"] = str(home.path)
     # The gateway that serves this profile: it serves this WebSocket beside the messaging
     # platforms, so the desktop and a chat platform share one process, one busy owner and one
     # queue per session. For a named profile that is the root's gateway, serving every profile.
-    argv = [sys.executable, "-m", "hermes.gateway", "--ensure"]
+    # The caller already resolved the requested profile. In particular an explicit default
+    # must not follow the terminal's sticky active_profile again in the child.
+    argv = [sys.executable, "-m", "hermes.gateway", "--ensure", f"--profile={home.profile.name}"]
     with (logs / "rpc.log").open("ab") as log:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environ,
                                 cwd=str(home.path), start_new_session=True,
