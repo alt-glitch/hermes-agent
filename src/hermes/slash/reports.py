@@ -94,7 +94,7 @@ def status(call: Call) -> Reply:
             lines.append(t("cli.shared.label_value", label=label, value=value))
     lines += [f"Created: {created.strftime(_STAMP)}", f"Last Activity: {last.strftime(_STAMP)}",
               f"Tokens: {tokens:,}", f"Agent Running: {'Yes' if host.busy else 'No'}"]
-    return Reply.say(*lines)
+    return Reply.say(*lines, word_wrap=True)
 
 
 def _shown(call: Call) -> str:

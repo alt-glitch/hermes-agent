@@ -88,10 +88,10 @@ class Reply:
 
     @classmethod
     def say(cls, *lines: str | Line, tone: Tone = Tone.PLAIN, effect: Effect = Effect.NONE,
-            payload: str = "") -> Reply:
+            payload: str = "", word_wrap: bool = False) -> Reply:
         """One line per argument; a str becomes one span in *tone*."""
         return cls(tuple(((Span(line, tone),) if line else ()) if isinstance(line, str) else line
-                         for line in lines), effect, payload)
+                         for line in lines), effect, payload, word_wrap=word_wrap)
 
     @classmethod
     def indented(cls, *lines: str, tone: Tone = Tone.PLAIN, effect: Effect = Effect.NONE, payload: str = "") -> Reply:
