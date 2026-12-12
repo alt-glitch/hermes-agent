@@ -101,15 +101,24 @@ def _selection(match: SessionMatch, policy: Archive | Prune) -> tuple[str, list[
         selected AS (SELECT id FROM eligible WHERE id NOT IN (SELECT id FROM survivors))""", params
 
 
+def _message_size(conn: sqlite3.Connection) -> str:
+    columns = [name.replace('"', '""') for _, name, kind, *_ in conn.execute("PRAGMA table_info(messages)")
+               if kind.upper() in ("TEXT", "BLOB", "")]
+    return " + ".join(f'COALESCE(LENGTH(CAST(m."{name}" AS BLOB)), 0)' for name in columns) or "0"
+
+
+def total_bytes(conn: sqlite3.Connection) -> int:
+    """Full message scan for a low-disk estimate, cached separately from the eligible subset."""
+    return conn.execute(f"SELECT COALESCE(sum({_message_size(conn)}), 0) FROM messages m").fetchone()[0]
+
+
 def estimate(conn: sqlite3.Connection, match: SessionMatch) -> Estimate:
     """Measure message text and blobs in SQLite, without loading any transcripts."""
     sql, args = _selection(match, Prune())
-    columns = [name.replace('"', '""') for _, name, kind, *_ in conn.execute("PRAGMA table_info(messages)")
-               if kind.upper() in ("TEXT", "BLOB", "")]
-    size = " + ".join(f'COALESCE(LENGTH(CAST(m."{name}" AS BLOB)), 0)' for name in columns) or "0"
     counts = conn.execute(sql + f"""
         SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM selected),
-               COALESCE(sum({size}), 0) FROM selected t JOIN messages m ON m.session_id = t.id""", args).fetchone()
+               COALESCE(sum({_message_size(conn)}), 0)
+        FROM selected t JOIN messages m ON m.session_id = t.id""", args).fetchone()
     return Estimate(*counts)
 
 

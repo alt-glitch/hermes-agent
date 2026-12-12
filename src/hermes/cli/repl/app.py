@@ -119,9 +119,9 @@ class Repl:
     def run(self) -> int:
         """Print the banner and draw the prompt first; a new session opens behind it (Session.open
         reads the prompt's files and probes the toolchain), and the first message waits for it."""
-        from hermes.cli.repl.consent import offer_before_chat
+        from hermes.cli.repl import consent, retention
 
-        offer_before_chat(self.conversation, query=self.launch.query)
+        consent.offer_before_chat(self.conversation, query=self.launch.query)
         session = self.conversation.open(ask=_on_screen) if self.conversation.resumed else None
         if session is not None:
             self._adopt(session)
@@ -133,6 +133,7 @@ class Repl:
         model = session.route.model if session else self.conversation.model
         self.view.write(self.view.banner(self.conversation, model=model, session_id=self.session_id,
                                          surface=session.surface if session else None))
+        retention.offer_before_chat(self.conversation, query=self.launch.query)
         if session is not None:
             self._show_resumed(session)
         from hermes.plugins import previous_api_notice
