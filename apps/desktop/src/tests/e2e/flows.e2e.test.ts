@@ -128,6 +128,95 @@ test('portal: the context meter shows the measured turn after restart and clears
   })
 }, 120_000)
 
+const thousands = (value: string) => {
+  const match = /~([\d.]+)K/.exec(value)
+  if (!match) throw new Error('Expected a local estimate in thousands, got ' + value)
+  return Number(match[1])
+}
+
+test('portal: context meter confirms once, refreshes and keeps earlier messages after compaction', async () => {
+  const w = await World.create([{ text: 'Opening answer' }], { aux: '## Goal\nKeep the notes.' })
+  world = w
+  seedTimeline(w)
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run("UPDATE messages SET content=content||? WHERE role='assistant' AND id BETWEEN 6 AND 36", [
+      ' details'.repeat(700),
+    ])
+  } finally {
+    db.close()
+  }
+  const before = w.requests().length
+  const app = await w.launch()
+  await guard(w, app, 'context-compact', async () => {
+    await openRow(app, 'Earliest question')
+    const reading = `document.querySelector('[aria-label="Context usage"]')?.innerText`
+    const dialog = `document.querySelector('.app-dialog')`
+    await app.waitFor(`!!${reading}`, 'context before compression')
+    const used = await app.eval<string>(reading)
+    const local = `document.querySelector('.portal-usage-source + .portal-usage-source span:last-child')?.textContent`
+    const ask = async () => {
+      await press(app, 'Context usage')
+      await app.waitFor(has('Provider reading + estimate'), 'opening turn plus the seeded rows')
+      const estimate = await app.eval<string>(local)
+      await press(app, 'Compact conversation')
+      await app.waitFor(`${dialog}?.innerText.includes('Earliest question')`, 'confirmation names the chat')
+      expect(await app.eval(`!!document.querySelector('[data-slot="context-usage-panel"]')`)).toBe(false)
+      return estimate
+    }
+    const original = await ask()
+    await app.press('Escape')
+    await app.waitFor(`!${dialog}`, 'cancelled without sending')
+    expect(w.requests().length).toBe(before)
+    expect(await ask()).toBe(original)
+    await app.click('.app-dialog-footer button:last-child')
+    await app.waitFor(`!${dialog} && !!${reading} && ${reading} !== ${JSON.stringify(used)}`, 'new reading')
+    // The provider measured the opening turn only. Compare like-for-like local totals.
+    await press(app, 'Context usage')
+    await app.waitFor(has('Local estimate'), 'retired provider measurement')
+    const estimated = await app.eval<string>(local)
+    expect(thousands(estimated)).toBeLessThan(thousands(original))
+    expect(thousands(await app.eval<string>(reading))).toBe(thousands(estimated))
+    await app.press('Escape')
+    await app.waitFor(has('Reply 62'), 'recent reply still visible')
+    expect(
+      w
+        .requests()
+        .slice(before)
+        .filter(r => r.body['messages']),
+    ).toHaveLength(1)
+    await app.screenshot(join(w.dir, 'context-compacted.png'))
+  })
+  const saved = new Database(join(w.home, 'state.db'), { readonly: true })
+  try {
+    expect(
+      saved.query('SELECT count(*) AS n FROM messages WHERE active=1 AND _compressed_summary=1').get(),
+    ).toEqual({ n: 1 })
+    expect(
+      saved.query("SELECT content FROM messages WHERE compacted=1 AND message_uid='question-4'").get(),
+    ).toEqual({ content: 'Question 4' })
+    expect(
+      saved.query("SELECT content FROM messages WHERE active=1 AND message_uid='question-10'").get(),
+    ).toEqual({ content: 'Question 10' })
+  } finally {
+    saved.close()
+  }
+  const resumed = await w.launch()
+  await guard(w, resumed, 'context-resumed', async () => {
+    await openRow(resumed, 'Earliest question')
+    const prompts = "[...document.querySelectorAll('.prompt-text')].map(e => e.innerText)"
+    await resumed.waitFor(`${prompts}.length === 25`, 'recent questions')
+    await resumed.click('.timeline-tick[aria-label="Show earlier messages"]')
+    await resumed.waitFor(`${prompts}.length === 50`, 'previous page')
+    await resumed.click('.thread-earlier button')
+    await resumed.waitFor(`!document.querySelector('.thread-earlier')`, 'oldest page')
+    expect(await resumed.eval<string[]>(prompts)).toEqual([
+      'Earliest question',
+      ...Array.from({ length: 62 }, (_, n) => 'Question ' + (n + 1)),
+    ])
+  })
+}, 120_000)
+
 test(`portal: resume after the app restarts`, async () => {
   const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })
   world = w

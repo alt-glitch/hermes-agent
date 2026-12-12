@@ -6075,6 +6075,7 @@
             "hint": "Summarize older context to make room. Continue in this same conversation.",
             "question": "Compress this chat into a summary?",
             "questionNamed": "Compress “{title}” into a summary?",
+            "unchanged": "No smaller summary was available. The conversation is unchanged.",
             "working": "Compacting…"
           },
           "empty": "No context data yet",

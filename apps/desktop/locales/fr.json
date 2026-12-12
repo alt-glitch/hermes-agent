@@ -6081,6 +6081,7 @@
             "hint": "Résumez le contexte ancien pour libérer de la place. Continuez dans cette même conversation.",
             "question": "Compacter cette conversation en un résumé ?",
             "questionNamed": "Compacter « {title} » en un résumé ?",
+            "unchanged": "Aucun résumé plus court disponible. La conversation reste inchangée.",
             "working": "Compaction…"
           },
           "empty": "Aucune donnée de contexte pour le moment",
