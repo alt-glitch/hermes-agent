@@ -2,6 +2,7 @@
 import { isJsonObject, type Json, type ModelCatalog } from '@hermes/wire'
 import { useState } from 'react'
 import { useServices } from '../../app/services'
+import { useStore } from '../../core/react'
 import { Button, Card, Section } from '../blocks'
 import { Choice, Toggle } from '../controls'
 import { FieldRow, useConfigValue } from '../fields'
@@ -22,6 +23,18 @@ const slot = (value: Json | undefined, original: number | null = null): Slot => 
 const valid = ({ provider, model }: Slot) =>
   !!provider.trim() && provider.trim().toLowerCase() !== 'moa' && !!model.trim()
 
+// This is the provider connection state, not a prediction about the slot.
+// A saved model can remain visible after its provider loses credentials.
+const disconnected = (catalog: ModelCatalog | null, provider: string) => {
+  const id = provider.trim().toLowerCase()
+  if (!id || id === 'custom') return false
+  const row = catalog?.providers.find(item =>
+    [item.id, item.name, ...item.aliases].some(name => name.toLowerCase() === id),
+  )
+  if (!row || row.configured || row.credential?.state === 'cooling') return false
+  return row.auth_type === 'api_key' || row.auth_type.startsWith('oauth')
+}
+
 const Preset = ({
   name,
   saved,
@@ -37,15 +50,19 @@ const Preset = ({
   readonly current: string
   readonly pick: (next: string) => void
 }) => {
-  const { t } = useServices()
+  const { t, look, navigate, backends, settings } = useServices()
+  const portal = useStore(look, value => value.shell === 'portal')
+  const profile = useStore(settings.scope)
   const source = isJsonObject(saved) ? saved : {}
   const input = source['reference_models']
   const { busy, failed, commit } = useRouteSave()
   const [enabled, setEnabled] = useState(source['enabled'] !== false)
-  const [references, setReferences] = useState<readonly Slot[]>(() =>
-    Array.isArray(input) ? input.map((item, i) => slot(item, i)) : [slot(undefined)],
-  )
+  const original = Array.isArray(input) ? input.map((item, i) => slot(item, i)) : [slot(undefined)]
+  const [references, setReferences] = useState<readonly Slot[]>(original)
   const [aggregator, setAggregator] = useState(() => slot(source['aggregator']))
+  const dirty =
+    enabled !== (source['enabled'] !== false) ||
+    JSON.stringify([references, aggregator]) !== JSON.stringify([original, slot(source['aggregator'])])
   const [create, setCreate] = useState('')
   const [remove, setRemove] = useState(false)
   const save = async (action: 'save' | 'default' | 'create' | 'delete') => {
@@ -63,9 +80,33 @@ const Preset = ({
       }),
     )
     if (done) pick(action === 'delete' ? '' : next)
+    return done
   }
   const disabled =
     busy || !valid(aggregator) || !references.some(item => item.enabled) || !references.every(valid)
+  const openProviders = async () => {
+    if (dirty && !(await save('save'))) return
+    navigate({
+      kind: 'page',
+      page: 'settings',
+      query: { tab: 'providers', agentProfile: profile, connection: backends.connection },
+    })
+  }
+  const status = (provider: string) =>
+    portal && disconnected(catalog, provider) ? (
+      <>
+        <span className="s-pill">{t.t('settings.model.moaNotConnected')}</span>{' '}
+        <button
+          type="button"
+          className="s-text-button"
+          disabled={busy || (dirty && disabled)}
+          onClick={() => void openProviders()}
+        >
+          {dirty && t.t('common.apply') + ' · '}
+          {t.t('settings.model.moaOpenProviders')}
+        </button>
+      </>
+    ) : null
   const update = (index: number, row: Slot) =>
     setReferences(references.map((item, i) => (i === index ? row : item)))
   const title = t.t('settings.model.moaEnabled')
@@ -85,6 +126,7 @@ const Preset = ({
               <SettingRow
                 label={label}
                 description={t.t('settings.model.moaReferenceHint')}
+                status={status(value.provider)}
                 control={
                   <div className="s-route-inputs">
                     <Toggle
@@ -121,7 +163,12 @@ const Preset = ({
           </Button>
         </div>
         <div className="s-route" data-aggregator>
-          <SettingRow label={actor} description={t.t('settings.model.moaAggregatorBilled')} control={null} />
+          <SettingRow
+            label={actor}
+            status={status(aggregator.provider)}
+            description={t.t('settings.model.moaAggregatorBilled')}
+            control={null}
+          />
           <RouteFields
             preset
             value={aggregator}
@@ -177,7 +224,7 @@ const Preset = ({
 
 export const Mixture = () => {
   const { t } = useServices()
-  const [catalog] = useScopeCatalog()
+  const [catalog] = useScopeCatalog('fresh')
   const { value } = useConfigValue('moa.presets')
   const presets = isJsonObject(value) ? value : {}
   const names = Object.keys(presets)

@@ -1,6 +1,6 @@
 /** A saved route belongs to its profile. Switching away from a direct endpoint drops its key. */
 import { expect, test } from 'bun:test'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { World, until, type AppWindow } from './world'
 
@@ -151,3 +151,61 @@ for (const shell of ['classic', 'portal'] as const) {
     }
   }, 120_000)
 }
+
+test('portal: mixture provider status follows the selected agent through a saved edit', async () => {
+  const world = await World.create([{ text: 'unused' }])
+  try {
+    const directory = join(world.home, 'profiles', 'research')
+    mkdirSync(directory, { recursive: true })
+    const config = join(directory, 'config.yaml')
+    const read = () => readFileSync(config, 'utf8')
+    const seeded = `moa:
+  presets:
+    default:
+      enabled: true
+      reference_models:
+        - {provider: CLAUDE, model: manual}
+        - {provider: custom, model: local}
+        - {provider: bedrock, model: sdk}
+        - {provider: unknown, model: plugin}
+        - {provider: OpenRouter, model: connected}
+      aggregator: {provider: deepseek, model: main}
+`
+    writeFileSync(config, seeded)
+    writeFileSync(join(directory, '.env'), 'OPENROUTER_API_KEY=synthetic-fixture\n')
+    const window = await world.launch({
+      prefs: { 'hermes.desktop.agentShell.v1': 'true' },
+      env: { HOME: world.dir },
+    })
+    const page = 'location.hash="#/settings?tab=config:model&page=moa&agentProfile=research&connection=local"'
+    await window.eval(page)
+    const links = '.s-preset .s-text-button'
+    await window.waitFor(
+      `document.querySelectorAll('${links}').length===2`,
+      'only connectable providers without credentials',
+    )
+    expect(await window.text('.s-preset [data-ref="0"]')).toContain('Not connected')
+    expect(await window.text('.s-preset [data-aggregator]')).toContain('Open Providers')
+    expect(read()).toBe(seeded)
+    await window.click('.s-preset [role=switch]')
+    await window.waitFor(
+      `document.querySelector('${links}')?.innerText.includes('Apply')`,
+      'save pending edits before leaving',
+    )
+    await window.click(links)
+    await window.waitFor(
+      `location.hash.includes('tab=providers') && document.querySelector('[data-scope-loud]')?.innerText.includes('research')`,
+      'the same agent’s providers',
+    )
+    expect(read()).toContain('enabled: false')
+    expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).not.toContain('reference_models')
+    await window.eval('history.back()')
+    await window.waitFor(
+      `document.querySelector('.s-preset [role=switch]')?.getAttribute('aria-checked')==='false'`,
+      'Back to the saved preset',
+    )
+    window.close()
+  } finally {
+    world.close()
+  }
+}, 120_000)

@@ -11,26 +11,6 @@ import providerKeys from '../provider-keys.json' with { type: 'json' }
 import { SignIn } from '../provider-login'
 import { settingsRoute } from '../tabs'
 
-/** Exceptions to the PROVIDER_API_KEY convention in hermes.model's providers.toml. */
-const KEY_NAMES: Readonly<Record<string, string>> = {
-  lmstudio: 'LM_API_KEY',
-  'openai-api': 'OPENAI_API_KEY',
-  alibaba: 'DASHSCOPE_API_KEY',
-  'alibaba-cn': 'DASHSCOPE_API_KEY',
-  'tencent-tokenhub': 'TOKENHUB_API_KEY',
-  'tencent-tokenplan': 'TOKENPLAN_API_KEY',
-  huggingface: 'HF_TOKEN',
-  zai: 'GLM_API_KEY',
-  'kimi-coding': 'KIMI_API_KEY',
-  'kimi-coding-cn': 'KIMI_CN_API_KEY',
-  'ollama-cloud': 'OLLAMA_API_KEY',
-  arcee: 'ARCEEAI_API_KEY',
-  'commandcode-anthropic': 'COMMANDCODE_API_KEY',
-  'meta-ai': 'MODEL_API_KEY',
-  'nebius-token-factory': 'NEBIUS_API_KEY',
-  router: 'RAMP_ROUTER_API_KEY',
-}
-
 const Connect = ({
   provider,
   profile,
@@ -48,7 +28,7 @@ const Connect = ({
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const name = KEY_NAMES[provider.id] ?? provider.id.toUpperCase().replaceAll('-', '_') + '_API_KEY'
+  const name = provider.key_env
   const group = providerKeys.find(row => row.key === name)
   const account = accounts?.find(item => item.id === provider.id)
 
@@ -115,7 +95,7 @@ const Connect = ({
               if (!busy && key.trim()) void refresh(key.trim())
             }}
           >
-            {group && (
+            {name && (
               <>
                 <input
                   type="password"
@@ -128,7 +108,7 @@ const Connect = ({
                   disabled={busy}
                   onChange={event => setKey(event.target.value)}
                 />
-                {group.docsUrl && (
+                {group?.docsUrl && (
                   <button
                     type="button"
                     className="s-text-button"
@@ -147,7 +127,7 @@ const Connect = ({
               <Button disabled={busy} onClick={close}>
                 {t.t('common.cancel')}
               </Button>
-              {group ? (
+              {name ? (
                 <button
                   className="app-dialog-button"
                   data-variant="primary"
