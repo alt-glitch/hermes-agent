@@ -51,3 +51,18 @@ test('closing the menu during a write leaves the saved profile visible on the ne
   expect(settings.config('beta').state.get().value).toBeNull()
   expect(config.state.get().value).toEqual({ values: snapshot.values, revision: 'next', auxiliaryPins: {} })
 })
+
+test('archive period and enabled state are one revision-checked write and roll back together', async () => {
+  const client = new WireClient({ client: 'settings-test' })
+  const settings = createSettingsStore({ home: 'alpha', client: async () => client })
+  settings.config('alpha').push('alpha', { revision: 'before', values: {}, auxiliaryPins: {} })
+  const call = spyOn(client, 'call')
+  call.mockRejectedValueOnce(new Error('blocked'))
+  const changes = { 'sessions.auto_archive': true, 'sessions.auto_archive_days': 19 }
+  const writing = settings.writeBatch('alpha', changes)
+  expect(settings.pending.get().size).toBe(2)
+  expect(await writing).toEqual({ status: 'failed', message: 'blocked' })
+  expect(call).toHaveBeenCalledTimes(1)
+  expect(call).toHaveBeenCalledWith('config.set', { changes, revision: 'before' })
+  expect(settings.pending.get().size).toBe(0)
+})

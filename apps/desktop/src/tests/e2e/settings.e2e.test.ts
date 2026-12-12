@@ -1,5 +1,5 @@
 /** Changes to agent settings and machine preferences survive real Electron relaunches. */
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -7,11 +7,11 @@ import { until, World, type AppWindow } from './world'
 
 let world: World
 
-beforeAll(async () => {
+beforeEach(async () => {
   world = await World.create([{ text: 'Hello from the fake model.' }])
 })
 
-afterAll(() => world?.close())
+afterEach(() => world?.close())
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 
@@ -195,7 +195,7 @@ test('portal: a Command Center link opens searchable chat management in Chats & 
       `!!document.querySelector('.s-history-session-tools [aria-label="Unpin chat"]')`,
       'chat pinned',
     )
-    await window.click('.s-history input')
+    await window.eval("document.querySelector('.s-history input').focus()")
     await window.type('missing-umbrella-stand')
     await window.waitFor("!document.querySelector('.s-history-session-open')", 'search hides unmatched chats')
     await window.eval("document.querySelector('.s-history input').select()")
@@ -218,6 +218,7 @@ test('portal: Advanced and Shortcuts search across sections and reveal fixed sho
       await window.eval(`document.querySelector('${field}').select()`)
       await window.type(query)
     }
+    await window.waitFor("!!document.querySelector('.portal-shell')", 'Portal ready', 60000)
     await window.eval('location.hash = "#/settings?tab=config:advanced"')
     await search('docker image')
     await window.waitFor(

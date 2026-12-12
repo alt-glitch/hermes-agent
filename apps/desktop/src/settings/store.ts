@@ -4,7 +4,7 @@
  *
  * Config belongs to the server. A value shown is the server's (or the schema default when the
  * server's config lacks the key), overlaid by the user's own unconfirmed edit so a switch moves
- * the moment it is clicked. A write sends one key with the revision it was made against; a
+ * the moment it is clicked. A write sends a change set with the revision it was made against; a
  * conflict (another window or the CLI wrote meanwhile) re-reads and applies the same edit to what
  * is there now, so an edit never overwrites a change it did not see, and never vanishes either.
  * A write that fails drops the overlay: the control falls back to what the server holds and the
@@ -38,6 +38,7 @@ export interface SettingsStore {
   open(profile: string): void
   /** Each caller gets its own outcome, even if another edit completes in the same tick. */
   write(profile: string, key: string, value: Json): Promise<WriteResult>
+  writeBatch(profile: string, changes: Readonly<Record<string, Json>>): Promise<WriteResult>
 }
 
 /** A dotted key's value in a nested config; `undefined` when a step is missing. */
@@ -77,20 +78,12 @@ export const createSettingsStore = (deps: {
     const result = await (await deps.client(deps.home)).call('config.schema')
     return new Map(result.fields.map(field => [field.key, field]))
   })
-  const setPending = (id: string, value: Json | undefined): void =>
-    pending.update(current => {
-      const next = new Map(current)
-      if (value === undefined) next.delete(id)
-      else next.set(id, value)
-      return next
-    })
-
-  const send = async (profile: string, key: string, value: Json): Promise<void> => {
+  const send = async (profile: string, changes: Readonly<Record<string, Json>>): Promise<void> => {
     const client = await deps.client(profile)
     const resource = config(profile)
     const attempt = () =>
       client.call('config.set', {
-        changes: { [key]: value },
+        changes,
         revision: resource.state.get().value?.revision ?? null,
       })
     try {
@@ -100,6 +93,24 @@ export const createSettingsStore = (deps: {
       if (!(error instanceof RpcError) || error.kind !== 'conflict') throw error
       await resource.load(profile)
       await attempt()
+    }
+  }
+
+  const writeBatch: SettingsStore['writeBatch'] = async (profile, changes) => {
+    const edits = Object.entries(changes).map(([key, value]) => [pendingKey(profile, key), value] as const)
+    pending.update(current => new Map([...current, ...edits]))
+    try {
+      await send(profile, changes)
+      await config(profile).load(profile)
+      return { status: 'saved' }
+    } catch (error) {
+      return { status: 'failed', message: error instanceof Error ? error.message : String(error) }
+    } finally {
+      pending.update(current => {
+        const next = new Map(current)
+        for (const [id, value] of edits) if (current.get(id) === value) next.delete(id)
+        return next
+      })
     }
   }
 
@@ -113,18 +124,7 @@ export const createSettingsStore = (deps: {
       const resource = config(profile)
       if (resource.state.get().status === 'idle') void resource.load(profile)
     },
-    write: async (profile, key, value) => {
-      const id = pendingKey(profile, key)
-      setPending(id, value)
-      try {
-        await send(profile, key, value)
-        await config(profile).load(profile)
-        return { status: 'saved' }
-      } catch (error) {
-        return { status: 'failed', message: error instanceof Error ? error.message : String(error) }
-      } finally {
-        if (pending.get().get(id) === value) setPending(id, undefined)
-      }
-    },
+    writeBatch,
+    write: (profile, key, value) => writeBatch(profile, { [key]: value }),
   }
 }

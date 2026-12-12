@@ -165,7 +165,7 @@ const ARCHIVE_DEFAULT_DAYS = 3
 
 /** `sessions.auto_archive` and `sessions.auto_archive_days`, read and written as one setting. */
 const useAutoArchive = () => {
-  const { backends } = useServices()
+  const { backends, settings, toasts } = useServices()
   const enabled = useConfigValue('sessions.auto_archive', backends.home())
   const days = useConfigValue('sessions.auto_archive_days', backends.home())
   const stored = typeof days.value === 'number' && days.value > 0 ? Math.round(days.value) : null
@@ -173,8 +173,12 @@ const useAutoArchive = () => {
     enabled: enabled.value === true,
     days: stored ?? ARCHIVE_DEFAULT_DAYS,
     save: (on: boolean, period: number) => {
-      if (on !== (enabled.value === true)) enabled.set(on)
-      if (period !== stored) days.set(period)
+      const changes = on
+        ? { 'sessions.auto_archive': true, 'sessions.auto_archive_days': period }
+        : { 'sessions.auto_archive': false }
+      void settings
+        .writeBatch(backends.home(), changes)
+        .then(result => result.status === 'failed' && toasts.show({ kind: 'error', message: result.message }))
     },
   }
 }
@@ -296,9 +300,7 @@ export const SessionsPage = ({ page }: PageViewProps) => {
     <div className="s-stack">
       <details key={page} className="s-disclosure" open={page === 'history'}>
         <summary>{t.t('commandCenter.sections.sessions')}</summary>
-        <Card>
-          <History />
-        </Card>
+        <History />
       </details>
       <Section title={t.t('features.settingsPages.archive')}>
         <Card>
