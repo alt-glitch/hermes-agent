@@ -1622,6 +1622,9 @@ UNSEEDED = {
     "model.api_mode": F("", "Wire protocol override: chat_completions | anthropic_messages | "
                         "codex_responses.", kind=Kind.TEXT),
     "model.context_length": F(None, "Context window override in tokens.", kind=Kind.INT),
+    "model.openai_runtime": F("", "Who runs turns: auto (Hermes' own loop) | codex_app_server (main's Codex "
+                              "app-server runtime: not available in this version; turns run on Hermes' own loop).",
+                              kind=Kind.TEXT),
     "model.aliases": F({}, "Short names for model ids."),
     "model_aliases": F({}, "Short names for model ids (root form)."),
     "custom_providers": F([], "OpenAI-compatible endpoints (legacy list form of providers)."),

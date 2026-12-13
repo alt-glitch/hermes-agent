@@ -14,6 +14,7 @@ import json
 import string
 from typing import Any
 
+import pytest
 from hermes_plugin import ApiVersion, ManifestError, Ref, parse_manifest
 from hermes_plugin._internal.manifest import parse_mapping
 from hypothesis import example, given, settings
@@ -166,3 +167,34 @@ def test_every_planted_mistake_is_reported_at_its_key(data: dict[str, Any], plan
     for name in planted:
         where = MISTAKES[name][1]
         assert any(where in line for line in reported), (name, reported)
+
+
+HTTP_HEAD = '[plugin]\nid = "phone"\nname = "Phone"\nversion = "1.0"\napi = "{api}"\n'
+SEGMENTS = st.lists(st.from_regex(r"[a-z][a-z0-9_]{0,6}", fullmatch=True), min_size=1, max_size=4)
+
+
+def _http(api: str, *rows: tuple[str, str]) -> str:
+    return HTTP_HEAD.format(api=api) + "".join(
+        f'[[http]]\nmethod = "{method}"\npath = "{path}"\nhandler = "routes:h{i}"\n' for i, (method, path) in
+        enumerate(rows))
+
+
+@given(SEGMENTS, st.lists(st.booleans(), min_size=4, max_size=4), st.sampled_from(["get", "POST", "Delete"]))
+@settings(max_examples=100, deadline=None)
+def test_http_routes_need_api_1_5_and_differ_by_method_and_shape(parts: list[str], named: list[bool],
+                                                                  method: str) -> None:
+    path = "/" + "/".join("{" + p + "}" if named[i] else p for i, p in enumerate(parts))
+    manifest = parse_manifest(_http("1.5", (method, path)))
+    assert [(r.method, r.path, str(r.handler)) for r in manifest.http] == [(method.upper(), path, "routes:h0")]
+    with pytest.raises(ManifestError, match=r'requires api = "1\.5"'):
+        parse_manifest(_http("1.4", (method, path)))
+    renamed = "/" + "/".join("{x" + p + "}" if named[i] else p for i, p in enumerate(parts))
+    if renamed != path:   # the same shape under other segment names is the same route
+        with pytest.raises(ManifestError, match="http"):
+            parse_manifest(_http("1.5", (method, path), (method, renamed)))
+    other = "PUT" if method.upper() != "PUT" else "PATCH"
+    assert len(parse_manifest(_http("1.5", (method, path), (other, path))).http) == 2
+    with pytest.raises(ManifestError, match=r"http\[0\]\.method"):
+        parse_manifest(_http("1.5", ("TRACE", path)))
+    with pytest.raises(ManifestError, match=r"http\[0\]\.path"):
+        parse_manifest(_http("1.5", (method, path.lstrip("/"))))

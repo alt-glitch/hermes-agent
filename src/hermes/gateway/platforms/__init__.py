@@ -5,6 +5,8 @@ Each adapter lives in its own module and is imported only when its platform is c
 speaks the Bot API over HTTPS with the standard library.
 """
 
+from dataclasses import dataclass
+
 from hermes.gateway.adapter import PlatformSpec
 
 SPECS: tuple[PlatformSpec, ...] = (
@@ -85,7 +87,38 @@ SPECS: tuple[PlatformSpec, ...] = (
 
 BY_NAME = {spec.name: spec for spec in SPECS}
 
-__all__ = ["BY_NAME", "SPECS"]
+
+@dataclass(frozen=True, slots=True)
+class LeftOut:
+    """A chat platform `main` served through an official plugin that this version does not ship (operator,
+    SPEC-v1 section 6 item 9). Its slot stays: a profile configured for it (`platforms.<name>` in config.yaml,
+    or *env*, the variables `main`'s plugin required) is told in the log and in `hermes gateway status`, its
+    settings stay where they are, and a ported plugin of the same name takes the slot (`PlatformSpec`)."""
+
+    name: str
+    label: str
+    env_prefix: str
+    env: tuple[str, ...]
+
+    def notice(self) -> str:
+        return (f"{self.label} is not available in this version of Hermes: messages sent to it are not answered "
+                f"here. Its settings (platforms.{self.name} in config.yaml, {self.env_prefix}_* in .env) are kept.")
+
+
+LEFT_OUT: tuple[LeftOut, ...] = (
+    LeftOut("feishu", "Feishu / Lark", "FEISHU", ("FEISHU_APP_ID", "FEISHU_APP_SECRET")),
+    LeftOut("qqbot", "QQ Bot", "QQ", ("QQ_APP_ID", "QQ_CLIENT_SECRET")),
+    LeftOut("weixin", "Weixin / WeChat", "WEIXIN", ("WEIXIN_ACCOUNT_ID", "WEIXIN_TOKEN")),
+    LeftOut("xchat", "X Chat", "XCHAT", ("XCHAT_ACCESS_TOKEN",)),
+)
+
+TEAMS_PIPELINE = "teams-pipeline"
+TEAMS_PIPELINE_NOTICE = (
+    "The Teams meeting pipeline (plugin teams-pipeline) is not available in this version of Hermes: Microsoft Graph "
+    "notifications are acknowledged and dropped, as the previous Hermes did when the pipeline could not run, "
+    "instead of reaching the agent. Its settings and stored jobs are kept.")
+
+__all__ = ["BY_NAME", "LEFT_OUT", "SPECS", "TEAMS_PIPELINE", "TEAMS_PIPELINE_NOTICE", "LeftOut"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [

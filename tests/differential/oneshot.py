@@ -37,9 +37,11 @@ def run(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[d
 
 def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[dict]], config: str = "",
            prepare: Callable[[Path], None] | None = None, args: tuple[str, ...] = (),
-           *, clock: Path | None = None) -> tuple[int, str, list[dict]]:
+           *, clock: Path | None = None, configured: Callable[[Path, int], None] | None = None,
+           ) -> tuple[int, str, list[dict]]:
     """`run` with extra *args* after the prompt (`$HOME_DIR` and `$WORK` expand to the side's home and
-    working directory), returning the exit code too."""
+    working directory), returning the exit code too. *configured* gets the home and the scripted provider's
+    port once the home's config is written (a second profile that needs the same endpoint)."""
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
@@ -57,6 +59,8 @@ def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, lis
                                           f"  base_url: http://127.0.0.1:{port}/v1\n"
                                           + config.replace("$PORT", str(port)))
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        if configured is not None:
+            configured(home, port)
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
         argv = [str(BSH), str(MAIN_BIN)] if side == "main" else [str(Path(sys.executable).parent / "hermes")]

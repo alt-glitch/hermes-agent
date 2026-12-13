@@ -163,6 +163,7 @@ class Runtime:
     restart: Callable[[ChatRef], None] | None = None
     recovered: asyncio.Event = field(default_factory=asyncio.Event)
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
+    cwd: str | None = None             # where a new conversation runs (`config.chat_cwd`; None: the engine's)
     hooks: Hooks = field(default_factory=Hooks)   # the profile's `<home>/hooks` (`gateway.hooks`)
     # `gateway.profile_routes` (set by `process.host`): which served runtime runs a message this one's bot got
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
@@ -509,7 +510,7 @@ class Runtime:
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform), skill=skill,
+                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
             try:
