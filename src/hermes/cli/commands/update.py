@@ -104,7 +104,7 @@ def main(ctx: Context) -> int:
         argv=tuple(sys.argv[1:]),
         snapshot=_snapshot(args, home),
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
-        maintenance=lambda _say: _migrate_profiles(home),
+        maintenance=lambda _say: migrate_profiles(home),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -169,17 +169,23 @@ def _profiles(root: Path) -> list[str]:
     return ["default", *names]
 
 
-def _migrate_profiles(home: Home) -> None:
+def migrate_profiles(home: Home) -> None:
     """`main`'s post-update maintenance (`_migrate_relay_exporter_env`): every profile's legacy Relay
     exporter variables, which Relay stopped reading, turned into its `relay-plugins.toml`; the notice names
     each migrated profile and says to restart the gateway, which the update then does."""
     from hermes.cli.commands.migrate.relay import report
+    from hermes.core.config.store import Unreadable
     from hermes.core.home import ProfileId
     from hermes.services.migrate import relay
 
     store = home.store
-    report([relay.migrate(path) for path in (store.home(ProfileId.DEFAULT).path,
-                                             *(store.home(p).path for p in store.profiles()))])
+    outcomes: list[relay.Outcome] = []
+    for path in (store.home(ProfileId.DEFAULT).path, *(store.home(p).path for p in store.profiles())):
+        try:
+            outcomes.append(relay.migrate(path))
+        except (Unreadable, OSError, ValueError) as error:  # one profile's files never stop the others
+            print(f"  ⚠ Relay exporter migration skipped for {path}: {error}")
+    report(outcomes)
 
 
 def _updates(home: Home) -> dict[str, JsonValue]:
