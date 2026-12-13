@@ -8,6 +8,7 @@ import { owner, ownerKey } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createStore, type Store } from '../core/store'
 import { samePath } from './project'
+import { MAX_REVIVE_CHARS } from './terminal-revive'
 
 interface ProcessTab {
   readonly live: LiveSession
@@ -22,6 +23,9 @@ interface ShellDetails {
 
 export interface TerminalTab {
   readonly process?: ProcessTab
+  /** The screens a user shell last showed (main's revive buffer), written back above it on the next
+   * launch. Empty for a job monitor and for a shell that never ran a command. */
+  readonly revive: Store<string>
   focus?: () => void
   shortcut?: (command: 'close-tab' | 'reload') => boolean
   read?: (start?: number, count?: number) => JsonObject
@@ -54,22 +58,28 @@ const snapshot = s.object({
       cwd: s.nullable(s.string({ min: 1, max: 4096 })),
       name: s.string(),
       shell: s.string(),
+      revive: s.optional(s.string({ max: MAX_REVIVE_CHARS })),
     }),
   ),
 })
 
-/** Only the main local window saves user-created tabs. No process IDs,
- * shell input, job monitors or raw terminal output enter localStorage. */
+/** Only the main local window saves user-created tabs. No process IDs, shell input or job monitors
+ * enter localStorage; a user shell's last screens do, capped and cleaned as main keeps them
+ * (terminal-revive.ts), so a relaunch shows the history above the fresh shell. */
 export const createTerminals = (saved?: SavedTerminals) => {
   let serial = 0
   const key = saved ? 'hermes.desktop.terminals.v1:' + ownerKey(owner('local', saved.home)) : ''
-  const make = (profile: string, info: ShellDetails, process?: ProcessTab): TerminalTab => {
+  const make = (profile: string, info: ShellDetails, process?: ProcessTab, history = ''): TerminalTab => {
     const details = createStore(info)
-    const tab = { id: ++serial, profile, details, ...(process ? { process } : {}) }
-    if (saved && !process)
-      details.subscribe(() => {
+    const revive = createStore(process ? '' : history)
+    const tab = { id: ++serial, profile, details, revive, ...(process ? { process } : {}) }
+    if (saved && !process) {
+      const save = () => {
         if (state.get().tabs.includes(tab)) persist()
-      })
+      }
+      details.subscribe(save)
+      revive.subscribe(save)
+    }
     return tab
   }
   let pending: s.Infer<typeof snapshot>['tabs'] = []
@@ -81,8 +91,8 @@ export const createTerminals = (saved?: SavedTerminals) => {
     const result = s.parseJsonText(snapshot, raw)
     if (!result.ok) return empty
     if (saved.awaitingRoster) pending = result.value.tabs.filter(tab => !saved.profiles.has(tab.profile))
-    const entries = result.value.tabs.map(({ profile, cwd, name, shell }) =>
-      saved.profiles.has(profile) ? make(profile, { cwd, name, shell }) : null,
+    const entries = result.value.tabs.map(({ profile, cwd, name, shell, revive }) =>
+      saved.profiles.has(profile) ? make(profile, { cwd, name, shell }, undefined, revive) : null,
     )
     const tabs = entries.filter(item => item !== null)
     return { ...empty, tabs, current: entries[result.value.selected] ?? tabs[0] ?? null }
@@ -98,9 +108,10 @@ export const createTerminals = (saved?: SavedTerminals) => {
       JSON.stringify({
         selected: current ? Math.max(0, users.indexOf(current)) : 0,
         tabs: [
-          ...users.map(({ profile, details }) => {
+          ...users.map(({ profile, details, revive }) => {
             const { cwd, name, shell } = details.get()
-            return { profile, cwd, name, shell }
+            const history = revive.get()
+            return history ? { profile, cwd, name, shell, revive: history } : { profile, cwd, name, shell }
           }),
           ...pending,
         ],
@@ -113,7 +124,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
     if (!saved || !pending.length) return
     const rows = pending
       .filter(tab => saved.profiles.has(tab.profile))
-      .map(({ profile, ...details }) => make(profile, details))
+      .map(({ profile, revive, ...details }) => make(profile, details, undefined, revive))
     pending = []
     state.update(old => ({ ...old, tabs: [...old.tabs, ...rows], current: old.current ?? rows[0] ?? null }))
   }
