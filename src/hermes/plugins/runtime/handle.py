@@ -90,6 +90,7 @@ class PluginHandle:
                  backends: Backends | None = None) -> None:
         self._home, self._manifest, self._root, self._environ = home, manifest, root, environ
         self._backends = backends
+        self._state: object = None
         self._user_config, self._dotenv = user_config, dotenv
         self._emit, self._complete = emit, complete
         self._closers: list[Callable[[], None]] = []
@@ -292,6 +293,14 @@ class PluginHandle:
         from hermes.plugins.runtime.facts import profiles
 
         return profiles(self._home)
+
+    @property
+    def state(self) -> object:
+        return self._state
+
+    def adopt(self, state: object) -> None:
+        """Keep what the plugin's `setup` returned (the activation calls this once, after setup)."""
+        self._state = state
 
     @property
     def backends(self) -> Backends:

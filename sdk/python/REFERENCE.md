@@ -9,12 +9,15 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   a backend that is missing or cannot run fails closed. `Route` fields mean what the `delegation.*` keys mean;
   `profile` runs the child as that Hermes profile.
 - **`[[backend]]` keys** checked per family: `summary`, `check` (`check(plugin) -> str | None`, 2 s), `doctor`,
-  `setup`, `prompt`, `route_keys`. Terminal and browser-page families follow in this version.
+  `setup`, `route_keys`. Terminal and browser-page families follow in this version.
 - **`plugin.backends`**: `list(family)`, `selected(family)`, `select(family, name, *, session_id, apply_now)`,
   `section(family)`, `config(name)` and `update_config(name, change)` for the plugin's own backends' blocks
   (comment-preserving; refused on a managed install).
 - **`plugin.models`** (`providers()`, `models(provider)`, `efforts(provider, model)`, `known(provider)`),
   **`plugin.profiles()`**, **`plugin.redact_value(value)`** (masks credential-named keys as `hermes config show`).
+- **Settings**: `strict` (a bad stored value raises `SettingError` when read), `config` (a fallback location in
+  config.yaml), `env_first`. **`plugin.cache_dir(kind)`**, **`plugin.state`** (what `setup` returned),
+  **`ToolCall.surface`**, **`SessionFacts.cron_job`**.
 - **`CommandCall.surface`** and **`CommandCall.ask_choice(title, choices)`** (None where nothing can ask: answer
   with text then); **`CliContext.ui`** (`choose`, `checklist`, `ask`, `confirm`; None without a terminal).
 
@@ -51,7 +54,7 @@ plugin directory (`tools.music:play` is `tools/music.py`'s `play`).
 | `api` | `1` or `"1.N"`, required | the plugin API version the plugin needs |
 | `description`, `author`, `license`, `homepage` | string | |
 | `tags` | list of strings | |
-| `setup` | `module:function` | `setup(plugin)`, once per profile per process, before first use |
+| `setup` | `module:function` | `setup(plugin)`, once per profile per process, before first use; (1.6) what it returns is `plugin.state` |
 | `python` | list of exact pins | `"httpx==0.28.1"` (extras and markers allowed); the environment must satisfy them at enable |
 | `secrets` | list of names or `{name, description, url, required}` | read with `plugin.secret(name)` |
 | `auth` (1.1) | list of names | sign-in state the plugin keeps in Hermes' credential store (`auth.json` `providers.<name>`); read and replace it with `plugin.auth_state(name)` / `plugin.set_auth_state(name, state)`; a name of Hermes' own providers is refused |
