@@ -380,10 +380,14 @@ def test_goal_verbs_answer_as_mains_terminal_ui(sides: Any) -> None:
              "/goal clear", "/goal clear")
     found = run(sides, ("hello",), lines, config="goals:\n  max_turns: 1\n")
     assert found[2][1][0].startswith("⊙ Goal set (1-turn budget): write a haiku about the sea")
-    for line, theirs, ours in found:
+    for line, theirs, ours in found[:4]:
         if theirs[2]:
             theirs = (theirs[0], theirs[1], None)
         assert ours == theirs, line
+    # main's standalone server does not always persist the first clear (its goals module drops a write while
+    # its store cache warms, hermes_cli/goals.py `_warn_dropped_write`; seen in 2 of 4 runs), so its second
+    # answer varies between "No active goal." and "✓ Goal cleared." again. Ours stores every clear.
+    assert found[4][2] == ("No active goal.", None, None)
 
 
 def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
