@@ -121,6 +121,19 @@ def test_the_host_itself_never_runs_for_another_profile(server: Any) -> None:
     assert sorted(path.name for path in other.iterdir()) == ["config.yaml"]
 
 
+def test_a_sticky_profile_never_redirects_a_slash_command(server: Any) -> None:
+    """`hermes profile use other` writes `<root>/active_profile`; a bare `hermes` under the root follows it, but the
+    server's commands run for the server's own profile."""
+    _app, home = server
+    other = home / "profiles" / "other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text("model:\n  default: fake-model\n")
+    (home / "active_profile").write_text("other\n")
+    assert dispatch("/curator pause", _host(server), TABLE).plain() == "curator: paused"
+    assert sorted(path.name for path in other.iterdir()) == ["config.yaml"]
+    assert (home / "skills" / ".curator_state").is_file()
+
+
 @pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch",
                                   "/kanban daemon --force", "/kanban daemon --interval 5 --fo"])
 def test_a_following_board_verb_is_refused_instead_of_never_answering(server: Any, line: str) -> None:

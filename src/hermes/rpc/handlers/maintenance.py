@@ -60,8 +60,12 @@ PERFORM_TIMEOUT = seconds(180)
 def perform(home: Home, *args: str, timeout: Seconds = PERFORM_TIMEOUT, worker: bool = False,
             session: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """`hermes <args>` for *home*'s profile with no input, its output and errors together. *session*: the
-    `HERMES_SESSION_*` values of the conversation that asked (a chat's slash command)."""
-    command = (["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli"])
+    `HERMES_SESSION_*` values of the conversation that asked (a chat's slash command).
+
+    A root-shaped home is pinned with `-p default`: a bare `hermes` under the root follows `<root>/active_profile`
+    (`hermes profile use`), which would run the command for another profile (a profile's own home ignores it)."""
+    pin = ["-p", "default"] if home.profile.is_default else []
+    command = ["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli", *pin]
     env = {**os.environ, **(session or {}), "HERMES_HOME": str(home.path), "NO_COLOR": "1",
            "HERMES_NO_UPDATE_CHECK": "1"}
     return subprocess.run([sys.executable, "-I", *command, *args], env=env, check=False,
