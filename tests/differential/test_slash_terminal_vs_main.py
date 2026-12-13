@@ -136,7 +136,12 @@ class Side:
             on = (reply.get("result") or {}).get("value") == "1"
             return reply if "error" in reply else {"result": {"output": "yolo on" if on else "yolo off"}}
         if self.server.main:
-            return self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
+            reply = self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
+            if "use command.dispatch" in (reply.get("error") or {}).get("message", ""):
+                # its client sends what slash.exec hands back to `command.dispatch` (ui-tui createSlashHandler)
+                reply = self.server.call("command.dispatch", {"session_id": self.session, "name": word.lstrip("/"),
+                                                              "arg": arg})
+            return reply
         return self.server.call("commands.run", {"session": self.session, "request": f"c{self.count}", "line": line})
 
     def compressed(self, focus: str) -> dict[str, Any]:
@@ -653,3 +658,26 @@ def test_cron_answers_as_mains_terminal_ui(sides: Any) -> None:
               if _jobs(ours[0]) != _jobs(theirs[0]) or ours[1:] != theirs[1:]]
     assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
                                     for line, theirs, ours in differ)
+
+
+BACKUP_LINES = ("/backup", "/backup bogus", "/backup snapshot", "/backup snapshot create first", "/backup snapshot ls",
+                "/backup snapshot prune x", "/backup snapshot prune 5", "/backup snapshot restore 1",
+                "/backup snapshot rewind", "/backup snapshot bogus", "/backup export -o", "/backup import",
+                "/backup import --name", "/backup import /nonexistent/shared.tar.gz")
+
+
+def _snapshots(text: str) -> str:
+    """Snapshot ids carry the clock; each home holds different state files, so the count and size columns differ."""
+    text = re.sub(r"\d{8}-\d{6}", "$STAMP", text)
+    return re.sub(r"(\$STAMP-first)\s+\d+\s+[\d.]+ (B|KB|MB)", r"\1 N SIZE", text)
+
+
+def test_backup_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/backup`: main's classic CLI form (snapshot list, create, prune; export and import usage and refusals), with
+    `snapshot restore` refused as main's terminal UI refuses it."""
+    found = run(sides, ("hello",), BACKUP_LINES)
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _snapshots(ours[0]) != _snapshots(theirs[0]) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)
+    assert "first" in found[4][1][0]
