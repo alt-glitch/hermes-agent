@@ -126,8 +126,7 @@ TARGETS: dict[str, Target] = {
     # The new terminal UI (bare `hermes`); ready when the status line's dot turns solid, i.e. the backend answered.
     "terminal": Target(
         argv=("{hermes}",), open_args=("--resume", "{session}"), ready="\u25cf ".encode(),
-        ui_comm="node", sessions="\x18", tick_bytes=64,
-        unsupported={"search": "search within one session is not built (wire W1); the switcher searches across"}),
+        ui_comm="node", sessions="\x18", tick_bytes=64, search="\x06{text}"),  # Ctrl+F: find in the session
     # main's bare `hermes`: the classic prompt_toolkit REPL (`cli.py`).
     "main-repl": MAIN_REPL,
     # main's `hermes --tui`: the Ink TUI (`ui-tui/`), built from a copy (`--main-tui-dir`).
@@ -724,6 +723,9 @@ def warm(name: str, plan: Plan) -> Path:
     conn = sqlite3.connect(out / "state.db")
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
+    # main's first start provisions its default plugins into <home>/cache/uv (gigabytes, failed offline anyway);
+    # no timed run reads it, and every run would copy it.
+    shutil.rmtree(out / "cache" / "uv", ignore_errors=True)
     for path in sorted(out.rglob("*"), reverse=True):
         transient = path.suffix in (".pid", ".sock", ".lock") or path.name in ("state.db-wal", "state.db-shm")
         if path.is_symlink() or not (path.is_file() or path.is_dir()) or (path.is_file() and transient):
