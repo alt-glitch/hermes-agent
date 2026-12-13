@@ -11,11 +11,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.core import units
+from hermes.core import home, units
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model.credentials import AuthSnapshot, Binding, RowStatus, credential_for
 from hermes.model.custom_endpoints import NamedEndpoint
 from hermes.model.custom_endpoints import find as find_named
+from hermes.model.local.server import LLAMACPP_ALIASES, Runtime
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.reasoning import Reasoning, parse_reasoning
 from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
@@ -101,6 +102,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     `auth` the home's `auth.json` as read (pooled keys, logins). Raises `RouteError` before any request
     when the provider is unknown or underspecified."""
     table = table or catalog()
+    request = _managed_local(request)
     # A URL on the bare custom route is an explicit destination. A provider
     # whose name happens to be "custom" must not redirect that request.
     direct = request.provider.strip().lower() == "custom" and bool(request.base_url)
@@ -196,6 +198,17 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
                                  model=request.model or named.model, headers=headers)
     # Extra request fields can contain credentials just like the endpoint's headers.
     return routed, named if target.origin == origin else None
+
+
+def _managed_local(request: RouteRequest) -> RouteRequest:
+    """`provider: llamacpp` with no URL is the llama-server Hermes manages, found through its `server.json`
+    (`main`'s `local_runtime/endpoint.py`); with none running the request is left as it is."""
+    if request.base_url or request.provider.strip().lower() not in LLAMACPP_ALIASES:
+        return request
+    managed = Runtime(home.current().root).live()
+    if managed is None:
+        return request
+    return dataclasses.replace(request, base_url=managed.base_url, api_key=managed.api_key, local_runtime=True)
 
 
 def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,

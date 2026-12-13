@@ -44,6 +44,8 @@ _READ_TIMEOUT: Final = seconds(3)
 _UNLOAD_TIMEOUT: Final = seconds(120)
 _CREDENTIAL_MARKERS: Final = ("_API_KEY", "_TOKEN", "_SECRET", "PASSWORD", "_CREDENTIALS")
 RESIDENT: Final = frozenset({"loaded", "ready"})
+LLAMACPP_ALIASES: Final = frozenset({"llamacpp", "llama.cpp", "llama-cpp"})
+"""The provider names that mean the managed server (`main`'s `endpoint.LLAMACPP_ALIASES`)."""
 
 
 class ServerError(Exception):

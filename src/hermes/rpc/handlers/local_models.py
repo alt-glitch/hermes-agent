@@ -18,6 +18,7 @@ from hermes.model.local.catalog import LocalModelId, local_model_id
 from hermes.model.local.engine import Engines
 from hermes.model.local.hardware import Hardware
 from hermes.model.local.jobs import JobView, LocalJobId
+from hermes.model.local.server import LLAMACPP_ALIASES
 from hermes.model.local.service import (
     CatalogRow,
     ErrorKind,
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.rpc.assembly import Services
 
-_LOCAL_PROVIDERS = frozenset({"llamacpp", "llama.cpp", "llama-cpp"})
 _FAILS: Final[Mapping[ErrorKind, m.ErrorKind]] = {
     "not_found": "not_found", "conflict": "conflict", "invalid": "invalid_params", "unavailable": "unsupported"}
 
@@ -90,7 +90,7 @@ class ProfileSettings:
         def change(doc: Document) -> None:
             current = layers.canonical_model(dict(doc.data)).get("model")
             previous = current.get("provider") if isinstance(current, dict) else None
-            if previous not in _LOCAL_PROVIDERS:
+            if previous not in LLAMACPP_ALIASES:
                 endpoints.clear_model_route(doc, clear_context=False)
             doc.set(("model", "default"), model_id)
             doc.set(("model", "provider"), "llamacpp")
@@ -100,7 +100,8 @@ class ProfileSettings:
 
     def active_model(self) -> LocalModelId | None:
         section = layers.canonical_model(self._merged()).get("model")
-        if not isinstance(section, dict) or str(section.get("provider") or "").strip().lower() not in _LOCAL_PROVIDERS:
+        provider = str(section.get("provider") or "").strip().lower() if isinstance(section, dict) else ""
+        if not isinstance(section, dict) or provider not in LLAMACPP_ALIASES:
             return None
         name = str(section.get("default") or section.get("name") or "").strip()
         return LocalModelId(name) if name else None

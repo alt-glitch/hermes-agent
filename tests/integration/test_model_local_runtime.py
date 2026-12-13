@@ -18,11 +18,14 @@ import psutil
 import pytest
 from tests.integration.local_models_rig import DISCRETE, FixedProbe, Gate, Rig, open_rig
 
+from hermes.core import home
+from hermes.core.home import Home
 from hermes.model.local import catalog, fit
 from hermes.model.local.catalog import Catalog, LocalModelId
 from hermes.model.local.jobs import LocalJobId, measure
 from hermes.model.local.server import ServerRecord
 from hermes.model.local.service import LocalModels, LocalModelsError
+from hermes.model.routing import RouteError, RouteRequest, resolve
 
 GIB = 1 << 30
 
@@ -303,3 +306,18 @@ def test_a_catalog_of_another_schema_is_ignored(rig: Rig) -> None:
         assert [e.id for e in models.catalog.entries] == [newer["models"][0]["id"]]
     finally:
         models.close()
+
+
+def test_a_llamacpp_turn_routes_to_the_managed_server(rig: Rig) -> None:
+    request = RouteRequest(provider="llamacpp", model="tiny-Q4_K_M")
+    with home.bind(Home.at(rig.root)):
+        with pytest.raises(RouteError):
+            resolve(request, {})
+        rig.wait(rig.models.install_runtime(None)[0])
+        rig.wait(rig.models.download(LocalModelId("tiny")).job_id)
+        assert rig.models.ensure_server()
+        endpoint = rig.models.endpoint()
+        assert endpoint is not None
+        route = resolve(request, {})
+    assert route.local_runtime and route.model == "tiny-Q4_K_M"
+    assert str(route.endpoint).rstrip("/") == endpoint.base_url and route.api_key.reveal() == endpoint.api_key
