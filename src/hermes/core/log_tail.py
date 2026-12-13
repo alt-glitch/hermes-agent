@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
 from hermes.core.home import Home
+from hermes.core.units import ByteCount
 
 FILES = {
     "agent": "agent.log",
@@ -41,29 +42,68 @@ SMALL = 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
-class Filters:
-    level: str | None = None
-    session: str | None = None
-    since: datetime | None = None
-    components: tuple[str, ...] | None = None
+class MinLevel:
+    """Records at *level* (a key of `LEVELS`) or above; a line naming no level passes."""
 
-    @property
-    def active(self) -> bool:
-        return any(v is not None for v in (self.level, self.session, self.since, self.components))
+    level: str
+
+    def passes(self, line: str) -> bool:
+        found = _LEVEL.search(line)
+        return found is None or LEVELS[found.group(1)] >= LEVELS[self.level]
+
+
+@dataclass(frozen=True, slots=True)
+class Since:
+    """Records stamped at *since* or later; a line without a stamp passes."""
+
+    since: datetime
 
     def passes(self, line: str) -> bool:
         stamp = _stamp(line)
-        if self.since is not None and stamp is not None and stamp < self.since:
-            return False
-        level = _LEVEL.search(line)
-        if self.level is not None and level is not None and LEVELS[level.group(1)] < LEVELS[self.level]:
-            return False
-        if self.session is not None and self.session not in line:
-            return False
-        if self.components is None:
-            return True
+        return stamp is None or stamp >= self.since
+
+
+@dataclass(frozen=True, slots=True)
+class Mentions:
+    """Lines containing *text* (`--session`)."""
+
+    text: str
+
+    def passes(self, line: str) -> bool:
+        return self.text in line
+
+
+@dataclass(frozen=True, slots=True)
+class Components:
+    """Lines whose logger name (without `hermes_agent.`) starts with one of *prefixes*."""
+
+    prefixes: tuple[str, ...]
+
+    def passes(self, line: str) -> bool:
         logger = _LOGGER.search(line)
-        return logger is not None and logger.group(1).removeprefix("hermes_agent.").startswith(self.components)
+        return logger is not None and logger.group(1).removeprefix("hermes_agent.").startswith(self.prefixes)
+
+
+type Clause = MinLevel | Since | Mentions | Components
+
+
+@dataclass(frozen=True, slots=True)
+class Filters:
+    """Every clause must pass; no clause keeps every line."""
+
+    clauses: tuple[Clause, ...] = ()
+
+    @property
+    def active(self) -> bool:
+        return bool(self.clauses)
+
+    @property
+    def needs_record(self) -> bool:
+        """A clause that decides on a stamp or a level, which an unstamped line takes from its record."""
+        return any(isinstance(clause, (MinLevel, Since)) for clause in self.clauses)
+
+    def passes(self, line: str) -> bool:
+        return all(clause.passes(line) for clause in self.clauses)
 
 
 def _stamp(line: str) -> datetime | None:
@@ -87,7 +127,7 @@ class Records:
         if _stamp(line) is not None:
             self.carry = self.filters.passes(line)
         elif self.carry is None:
-            return self.filters.since is None and self.filters.level is None and self.filters.passes(line)
+            return not self.filters.needs_record and self.filters.passes(line)
         return bool(self.carry)
 
 
@@ -136,7 +176,7 @@ def tail(path: Path, count: int, filters: Filters) -> list[str]:
 
 def read_tail(handle: BinaryIO, count: int, filters: Filters) -> list[str]:
     """Read a single snapshot, leaving the stream at its end for --follow."""
-    size = os.fstat(handle.fileno()).st_size
+    size = ByteCount(os.fstat(handle.fileno()).st_size)
     if not size:
         return []
     limit = max(count * 20, 2000) if filters.active else count
@@ -148,7 +188,7 @@ def read_tail(handle: BinaryIO, count: int, filters: Filters) -> list[str]:
     return [line for line in lines if keep(line)][-count:]
 
 
-def _last_lines(handle: BinaryIO, size: int, count: int) -> list[str]:
+def _last_lines(handle: BinaryIO, size: ByteCount, count: int) -> list[str]:
     """The last *count* lines. Read a file over 1 MB backwards in growing chunks."""
     if size <= SMALL:
         text = handle.read(size).decode("utf-8-sig", errors="replace")

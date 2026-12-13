@@ -194,7 +194,7 @@ def test_comments_need_a_body_an_author_and_a_task(board: Board) -> None:
 
 def test_assigning_a_new_profile_starts_a_fresh_failure_streak(board: Board) -> None:
     w = board.writer
-    task, claim = board.claimed()
+    task, _claim = board.claimed()
     with pytest.raises(MoveRefused):
         w.assign(task, "w2", T0)  # it runs under its claim
     w.fail(task, "crashed", "boom", T0, limit=5)
@@ -305,7 +305,7 @@ def test_a_dependency_block_waits_for_its_parent_or_becomes_a_question(board: Bo
 
 def test_an_untyped_breaker_block_is_classified_in_place(board: Board) -> None:
     w = board.writer
-    task, claim = board.claimed(max_retries=1)
+    task, _claim = board.claimed(max_retries=1)
     assert w.fail(task, "crashed", "boom", T0) == "blocked"
     assert w.block_by_hand(task, "why", None, T0) is False  # no kind given: nothing to classify
     assert w.block_by_hand(task, "why", "capability", T0) is True
@@ -319,7 +319,7 @@ def test_an_untyped_breaker_block_is_classified_in_place(board: Board) -> None:
 
 def test_blocking_a_running_task_ends_its_run(board: Board) -> None:
     w = board.writer
-    task, claim = board.claimed()
+    task, _claim = board.claimed()
     assert w.block_by_hand(task, "stuck", "transient", T0) is True
     [run] = board.store.runs(task)
     assert (run.status, run.summary, run.ended_at) == ("blocked", "stuck", int(T0))
@@ -428,7 +428,7 @@ def test_moving_by_hand_follows_mains_matrix(board: Board) -> None:
 def test_archiving_ends_a_run_and_only_an_archived_task_is_deleted(board: Board) -> None:
     w = board.writer
     assert w.archive(TaskId("t_nope"), T0) is False
-    task, claim = board.claimed()
+    task, _claim = board.claimed()
     other = w.create("o", T0, parents=[task])
     w.comment(task, "ann", "hi", T0)
     assert w.delete_archived(task, T0) is False  # archive first
@@ -546,10 +546,10 @@ def test_a_holder_blocks_its_task(board: Board) -> None:
 
 def test_the_sweep_ends_expired_claims_and_the_breaker_trips(board: Board) -> None:
     w = board.writer
-    task, claim = board.claimed()
+    task, _claim = board.claimed()
     fresh, held = board.claimed("fresh")
     w.renew(held, T0, ttl=Seconds(10_000))
-    late = EpochSeconds(int(T0) + int(15 * 60))
+    late = EpochSeconds(int(T0) + (15 * 60))
     assert w.expire(late) == [task]
     assert board.status(task) == "ready"
     assert board.status(fresh) == "running"

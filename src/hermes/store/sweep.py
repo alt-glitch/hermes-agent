@@ -17,6 +17,7 @@ from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_float
+from hermes.core.units import Seconds
 from hermes.store import holders, lineage, retention, retirement
 from hermes.store.db import StoreError
 from hermes.store.maintenance import StoreFile
@@ -37,7 +38,7 @@ class Sweep:
     vacuumed: bool = False
 
 
-def _due(conn: sqlite3.Connection, key: str, now: float, interval: int) -> bool:
+def _due(conn: sqlite3.Connection, key: str, now: float, interval: Seconds) -> bool:
     row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
     return row is None or now - parse_float(row[0], 0) >= interval
 
@@ -70,7 +71,7 @@ def _orphans(conn: sqlite3.Connection, now: float, days: int) -> tuple[list[Sess
 
 def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: float) -> Sweep:
     settings = policy.settings
-    interval = settings.min_interval_hours * 3600
+    interval = Seconds(settings.min_interval_hours * 3600)
     busy = partial(holders.busy, owner.path)
     removed: tuple[SessionId, ...] = ()
     closed = archived = 0
@@ -101,7 +102,7 @@ def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: f
 
 
 def _vacuum(conn: sqlite3.Connection, target: StoreFile, settings: SessionsSection, now: float) -> bool:
-    if not _due(conn, "last_vacuum", now, settings.min_vacuum_interval_days * _DAY):
+    if not _due(conn, "last_vacuum", now, Seconds(settings.min_vacuum_interval_days * _DAY)):
         return False
     pages = conn.execute("PRAGMA page_count").fetchone()[0]
     free = conn.execute("PRAGMA freelist_count").fetchone()[0]

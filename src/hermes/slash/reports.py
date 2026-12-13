@@ -5,6 +5,8 @@ when the chat started, the context the last request used); the stored row says t
 created and last activity, the tokens and calls summed over the conversation's lineage).
 """
 
+import sqlite3
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -49,7 +51,6 @@ class Reports(Host, Protocol):
 
 def _row(call: Call[Host]) -> SessionRow | None:
     """The stored conversation, or None before its first message."""
-    import sqlite3
 
     from hermes.store import StoreError
     from hermes.store.catalog import Catalog
@@ -183,7 +184,6 @@ def usage(call: Call[Reports]) -> Reply:
     row, facts = _row(call), call.host.facts()
     if row is None or not row.api_calls:
         return Reply.say(t("cli.usage.no_api_calls"))
-    import time
 
     prompt = row.input_tokens + row.cache_read_tokens
     lines = [f"  {t('cli.usage.header_session')}", f"  {'─' * 40}"]

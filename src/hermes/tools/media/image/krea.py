@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from hermes.core import units
 from hermes.model import Cancel, Cancelled
@@ -29,7 +29,6 @@ from hermes.tools.registry.types import ToolContext
 logger = logging.getLogger(__name__)
 
 BASE = "https://api.krea.ai"
-DEFAULT = "krea-2-medium"
 PROMPT_REQUIRED = "Prompt is required and must be a non-empty string"
 NO_KEY = ("KREA_API_KEY not set. Run `hermes tools` → Image Generation → Krea to configure, get a key at "
           "https://www.krea.ai/settings/api-tokens, or sign in to a Nous account with the managed Krea gateway "
@@ -51,7 +50,10 @@ class Model:
     edits: bool         # Krea 3: the pictures are edited, not copied for their look
 
 
-MODELS = {
+type KreaModel = Literal["krea-3", "krea-2-medium", "krea-2-large", "krea-2-medium-turbo"]
+
+DEFAULT: KreaModel = "krea-2-medium"
+MODELS: dict[KreaModel, Model] = {
     "krea-3": Model("/generate/image/krea/krea-3", True),
     "krea-2-medium": Model("/generate/image/krea/krea-2/medium", False),
     "krea-2-large": Model("/generate/image/krea/krea-2/large", False),
@@ -97,13 +99,17 @@ def _section(ctx: ToolContext) -> Mapping[str, Any]:
     return found if isinstance(found, Mapping) else {}
 
 
-def model_for(ctx: ToolContext, explicit: str | None) -> str:
+def model_for(ctx: ToolContext, explicit: str | None) -> KreaModel:
     image_gen = ctx.config.get("image_gen")
     top = image_gen.get("model") if isinstance(image_gen, Mapping) else None
     for candidate in (explicit, ctx.environ.get("KREA_IMAGE_MODEL"), _section(ctx).get("model"), top):
-        if isinstance(candidate, str) and candidate.strip() in MODELS:
-            return candidate.strip()
+        if isinstance(candidate, str) and (known := _known(candidate.strip())) is not None:
+            return known
     return DEFAULT
+
+
+def _known(name: str) -> KreaModel | None:
+    return next((model for model in MODELS if model == name), None)
 
 
 def generate(ctx: ToolContext, r: Request, account: Account | None, endpoints: Endpoints = DIRECT,
@@ -122,7 +128,7 @@ def generate(ctx: ToolContext, r: Request, account: Account | None, endpoints: E
         return out
 
 
-def _run(ctx: ToolContext, r: Request, account: Account, model_id: str, endpoints: Endpoints,
+def _run(ctx: ToolContext, r: Request, account: Account, model_id: KreaModel, endpoints: Endpoints,
          clock: Clock) -> dict[str, Any]:
     model = MODELS[model_id]
     body = _edit_body(ctx, r) if model.edits else _style_body(ctx, r)
@@ -223,7 +229,7 @@ def _vendor_message(error: HttpError) -> str:
     return error.text()[:300]
 
 
-def _submit(ctx: ToolContext, account: Account, url: str, body: dict[str, Any], model_id: str) -> str:
+def _submit(ctx: ToolContext, account: Account, url: str, body: dict[str, Any], model_id: KreaModel) -> str:
     """The job id. A failure is fallback-eligible only when no job can exist: nothing answered, or the
     gateway's 429 (documented as "no job was created")."""
     try:

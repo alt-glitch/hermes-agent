@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 from hermes.agent import Session, SessionOptions
 from hermes.agent.review.runner import CANCEL_WAIT
@@ -22,9 +23,8 @@ MEMORY_ONLY = "memory:\n  nudge_interval: 1\nskills:\n  creation_nudge_interval:
 
 
 def _settle(timeout: float = 30.0) -> None:
-    deadline = time.monotonic() + timeout
-    while any(t.name == "bg-review" for t in threading.enumerate()) and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: not any(t.name == "bg-review" for t in threading.enumerate()), timeout=timeout,
+          why="the background review never ended")
 
 
 class Rig:

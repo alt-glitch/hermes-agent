@@ -8,6 +8,7 @@ otherwise the unknown-command lines. A registered command runs its handler in th
 offer says where it runs instead.
 """
 
+import difflib
 from collections.abc import Mapping
 
 from hermes.slash.registry import SlashCommand, Surface, normalize, registry
@@ -142,7 +143,6 @@ def _expand(typed: str, args: str, host: Host, extra: set[str]) -> SlashCommand 
     if len(matches) > 1:
         return Reply(((Span(t("cli.command.ambiguous", command=typed), Tone.ACCENT),),
                       (Span(t("cli.command.did_you_mean_many", candidates=", ".join(matches)), Tone.DIM),)))
-    import difflib
 
     close = difflib.get_close_matches(typed, sorted(known), n=1, cutoff=0.6)
     hint = " " + t("cli.command.did_you_mean_one", suggestion=close[0]) if close else ""

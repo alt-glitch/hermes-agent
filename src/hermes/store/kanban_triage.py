@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from typing import assert_never
 
 from hermes.core.ids import TaskId, new_task_id, task_id
 from hermes.core.units import EpochSeconds
@@ -21,12 +22,24 @@ class Child:
 
 
 @dataclass(frozen=True)
-class Plan:
+class Specify:
+    """Rewrite the task itself; a field left None (or "") keeps what the task has."""
+
     title: str | None
     body: str | None
-    assignee: str | None
-    children: tuple[Child, ...] = ()
+    assignee: str = ""
+
+
+@dataclass(frozen=True)
+class Decompose:
+    """Split the task into *children*; the root waits on them under *assignee*."""
+
+    assignee: str
+    children: tuple[Child, ...]
     promote: bool = True
+
+
+type Plan = Specify | Decompose
 
 
 def _note(tx: _Tx, task: TaskId, actor: str, text: str) -> None:
@@ -34,7 +47,7 @@ def _note(tx: _Tx, task: TaskId, actor: str, text: str) -> None:
                     (task, actor, text, tx.now))
 
 
-def _specify(tx: _Tx, root: TaskId, plan: Plan, author: str) -> None:
+def _specify(tx: _Tx, root: TaskId, plan: Specify, author: str) -> None:
     existing = tx.row(root)
     fields = {"title": plan.title, "body": plan.body, "assignee": plan.assignee}
     updates = {k: v for k, v in fields.items() if v and v != existing[k]}
@@ -46,7 +59,7 @@ def _specify(tx: _Tx, root: TaskId, plan: Plan, author: str) -> None:
     _settle(tx, root)
 
 
-def _expand(tx: _Tx, root: TaskId, plan: Plan, author: str) -> list[TaskId]:
+def _expand(tx: _Tx, root: TaskId, plan: Decompose, author: str) -> list[TaskId]:
     task = tx.row(root)
     if tx.conn.execute("SELECT 1 FROM task_events WHERE kind='decomposed' AND task_id=?", (root,)).fetchone():
         raise KanbanRefused("task already decomposed or moved out of triage")
@@ -86,7 +99,7 @@ def _expand(tx: _Tx, root: TaskId, plan: Plan, author: str) -> list[TaskId]:
 def apply(board: KanbanStore, task: Task, plan: Plan, author: str, now: EpochSeconds) -> list[TaskId]:
     """The model call happened without locks. Reject an edit to the task it read, even a title change."""
     root = task_id(task.id)
-    if plan.children:
+    if isinstance(plan, Decompose) and plan.children:
         dependencies = {index: child.parents for index, child in enumerate(plan.children)}
         if any(parent not in dependencies for child in plan.children for parent in child.parents):
             raise KanbanRefused("DB rejected graph: invalid parent index")
@@ -101,9 +114,16 @@ def apply(board: KanbanStore, task: Task, plan: Plan, author: str, now: EpochSec
             raise KanbanRefused("task moved out of triage before promotion")
         if any(row[k] != getattr(task, k) for k in ("title", "body", "workspace_kind", "workspace_path", "tenant")):
             raise KanbanRefused("task changed while its triage plan was being prepared")
-        if plan.children:
-            return _expand(tx, root, plan, author)
-        _specify(tx, root, plan, author)
-        return []
+        match plan:
+            case Decompose() if plan.children:
+                return _expand(tx, root, plan, author)
+            case Decompose():
+                _specify(tx, root, Specify(None, None, plan.assignee), author)
+                return []
+            case Specify():
+                _specify(tx, root, plan, author)
+                return []
+            case _:
+                assert_never(plan)
 
     return BoardWriter(board.db, expected=task)._write(now, change)

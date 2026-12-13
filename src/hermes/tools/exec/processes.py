@@ -15,6 +15,7 @@ ended exactly once (`Completion`), and announced to the agent as `Notice`s.
 import codecs
 import collections
 import contextlib
+import json
 import os
 import select
 import threading
@@ -546,7 +547,6 @@ def _now() -> EpochSeconds:
 
 
 def fs_json(value: Any) -> str:
-    import json
 
     return json.dumps(value, ensure_ascii=False, indent=2)
 

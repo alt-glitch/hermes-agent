@@ -24,7 +24,7 @@ from hermes.rpc.handlers import (
     providers,
     vault,
 )
-from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
 from hermes.slash import model as switches
@@ -130,7 +130,7 @@ def models_plan(call: Call[Services], params: m.ModelCommand) -> m.ModelPlan:
         if not provider or not any(p.id == provider for p in available.providers):
             raise Fail("invalid_params", "Supply --provider with a configured provider.", path="$.args")
         if request.reasoning:
-            effort.require(provider, request.target, request.reasoning, "$.args")
+            effort.require(provider, request.target, request.reasoning, ParamPath("$.args"))
         choice = ModelChoice(model=request.target, provider=provider)
     elif request.reasoning:
         raise Fail("invalid_params", "Choose a model with --reasoning.", path="$.args")
@@ -148,7 +148,7 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
         raise Fail("not_found", f"provider {choice.provider!r} is not offered here", path="$.choice.provider")
 
     if params.reasoning:
-        effort.require(choice.provider, choice.model, params.reasoning, "$.reasoning")
+        effort.require(choice.provider, choice.model, params.reasoning, ParamPath("$.reasoning"))
 
     def change(doc: Document) -> None:
         current = layers.canonical_model(dict(doc.data)).get("model")

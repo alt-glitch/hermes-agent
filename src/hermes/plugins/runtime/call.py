@@ -63,7 +63,7 @@ def call(fn: Callable[..., Any], *args: Any, deadline: float | None = None, stuc
     return _with_deadline(fn, args, deadline, stuck, name, cancelled)
 
 
-def _invoke(fn: Callable[..., Any], args: tuple[Any, ...], *, inline: bool) -> Any:
+def _invoke[R](fn: Callable[..., R], args: tuple[object, ...], *, inline: bool) -> R | Failed:
     try:
         return fn(*args)
     except BaseException as error:
@@ -80,7 +80,7 @@ def _invoke(fn: Callable[..., Any], args: tuple[Any, ...], *, inline: bool) -> A
         return Failed(reason, error=error)
 
 
-def call_in_worker(fn: Callable[..., Any], *args: Any) -> Any:
+def call_in_worker[R](fn: Callable[..., R], *args: object) -> R | Failed:
     """An existing deadline worker owns this call. Only the waiting user thread receives Ctrl-C."""
     return _invoke(fn, args, inline=False)
 

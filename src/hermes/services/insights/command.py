@@ -6,6 +6,8 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.core.config.layers import effective
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.services.insights import render, report
 from hermes.services.insights.pricing import PriceBook
 from hermes.store import usage as history
@@ -40,8 +42,6 @@ def generate(home: Path, days: int, source: str | None, *, now: float | None = N
 
 
 def _strings(home: Path, environ: Mapping[str, str]) -> Strings:
-    from hermes.core.config.layers import effective
-    from hermes.core.config.store import ConfigStore, Unreadable
     from hermes.core.i18n import Strings
 
     try:

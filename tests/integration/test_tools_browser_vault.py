@@ -15,7 +15,7 @@ import pytest
 from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
 from hermes.tools.browser import browser_exec, browser_vault
-from hermes.tools.browser.vault.store import VaultStore, totp
+from hermes.tools.browser.vault.store import Identifier, VaultStore, totp
 from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
 from hermes.tools.registry.types import ToolContext
 
@@ -114,7 +114,7 @@ def test_save_login_asks_and_tells_no_answer_from_a_decline(tmp_path: Path, site
         assert saved["success"] and saved["identifier_type"] == "email" and saved["fill"]["filled_fields"] == 2
         assert all(isinstance(q, Secret) for q in seen)
         (item,) = VaultStore(ctx.home.path).items()
-        assert (item.label, item.origin, item.identifier) == ("Mine", site, "me@example.com")
+        assert (item.label, item.origin, item.identifier) == ("Mine", site, Identifier("me@example.com", "email"))
         assert VaultStore(ctx.home.path).snapshot()[item.id][1] == {"password": PASSWORD}
         assert json.loads(browser_vault({"action": "save_login"}, replace(ctx, ask=None)))["error_type"] == \
             "prompt_unavailable"

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from hermes.cli import install
 from hermes.core import fs
+from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -165,7 +166,6 @@ def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str
     """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
     / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
     from hermes.core.config.store import ConfigStore
-    from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
 
     try:
         updates = ConfigStore(home.path).user().get("updates") or {}

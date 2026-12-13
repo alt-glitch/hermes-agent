@@ -1,7 +1,9 @@
 """browser_cdp, browser_dialog, browser_exec, browser_vault."""
 
+from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.core.scalars import parse_bool
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability, fragments
@@ -84,7 +86,7 @@ def render_browser_vault(fn: dict[str, Any], rctx: RenderContext) -> dict[str, A
     return {**fn, "description": fn.get("description", "").replace(hint, "`fill_input` inside browser_exec")}
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("browser_cdp", "browser-cdp", s["browser_cdp"], handler=f"{_H}:browser_cdp",
                  available=f"{_M}:browser_cdp_available", render=f"{_M}:render_browser_cdp"),

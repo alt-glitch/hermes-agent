@@ -1,6 +1,8 @@
 """The `setup` and `model` rows' handlers: argv to a `Request`, the run drawn on this terminal."""
 
+import getpass
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from hermes.services.setup import terminal
@@ -97,8 +99,6 @@ def terminal_sign_in(home: Path, environ: Mapping[str, str]) -> Callable[[SignIn
     stores the login as `main` does); a failure comes back in `main`'s words, naming the step's command."""
 
     def run(ask: SignIn) -> Answer:
-        import getpass
-        from pathlib import Path
 
         from hermes.model import AuthStore, SignInOptions, SignInSources, sign_in
         from hermes.model.credentials.login import Console

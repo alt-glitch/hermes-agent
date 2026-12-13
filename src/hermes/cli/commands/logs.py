@@ -12,7 +12,22 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.log_tail import FILES, LEVELS, ROOT_LOGS, SMALL, Filters, Records, open_log, path_of, read_tail
+from hermes.core.log_tail import (
+    FILES,
+    LEVELS,
+    ROOT_LOGS,
+    SMALL,
+    Clause,
+    Components,
+    Filters,
+    Mentions,
+    MinLevel,
+    Records,
+    Since,
+    open_log,
+    path_of,
+    read_tail,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -46,7 +61,7 @@ def main(ctx: Context[Logs]) -> int:
     described = [
         f"{label}={value}"
         for label, value in (
-            ("level>", filters.level),
+            ("level>", args.level and args.level.upper()),
             ("session", args.session),
             ("component", args.component),
             ("since", args.since),
@@ -76,17 +91,20 @@ def main(ctx: Context[Logs]) -> int:
 
 
 def _filters(args: Logs) -> tuple[Filters, str | None]:
-    since = None
+    clauses: list[Clause] = []
     if args.since:
         match = re.match(r"^(\d+)\s*([smhd])$", args.since.strip().lower())
         if match is None:
             return Filters(), f"Invalid --since value: {args.since!r}. Use format like '1h', '30m', '2d'."
         unit = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}[match.group(2)]
-        since = datetime.now() - timedelta(**{unit: int(match.group(1))})
+        clauses.append(Since(datetime.now() - timedelta(**{unit: int(match.group(1))})))
     level = args.level.upper() if args.level else None
     if level is not None and level not in LEVELS:
         return Filters(), f"Invalid --level: {args.level!r}. Use DEBUG, INFO, WARNING, ERROR, or CRITICAL."
-    components = None
+    if level is not None:
+        clauses.append(MinLevel(level))
+    if args.session is not None:
+        clauses.append(Mentions(args.session))
     if args.component:
         from hermes.core.log import COMPONENT_PREFIXES
 
@@ -95,8 +113,8 @@ def _filters(args: Logs) -> tuple[Filters, str | None]:
             return Filters(), (
                 f"Unknown component: {args.component!r}. Available: {', '.join(sorted(COMPONENT_PREFIXES))}"
             )
-        components = tuple(COMPONENT_PREFIXES[wanted])
-    return Filters(level, args.session, since, components), None
+        clauses.append(Components(tuple(COMPONENT_PREFIXES[wanted])))
+    return Filters(tuple(clauses)), None
 
 
 def _follow(stream: BinaryIO, keep: Records) -> None:
