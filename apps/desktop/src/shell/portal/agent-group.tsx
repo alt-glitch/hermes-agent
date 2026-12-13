@@ -223,6 +223,9 @@ export const AgentGroup = ({
           </Button>
         )}
       </div>
+      {/* main: an agent's live Screen is a row that stands without chats, so it shows on an agent
+          with nothing else under it. */}
+      {empty && !searching && !folded && <AgentScreen profile={profile} alone />}
       {!empty && (searching || !folded) && (
         <div className="portal-agent-body-clip portal-agent-chats">
           {/* main's screen row stands before the chats list, a list of its own that shows without chats. */}

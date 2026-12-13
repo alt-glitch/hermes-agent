@@ -10,22 +10,29 @@ import './agent-screen.css'
 
 /** Observe an existing secure transport only. No peer startup, viewer registration
  * or pictures while listing agents. An open viewer already knows the live status. */
-export const AgentScreen = ({ profile }: { profile: string }) => {
+/** `alone`: the agent has nothing else under its card, so the row brings the agent's body with it. */
+export const AgentScreen = ({
+  profile,
+  alone = false,
+}: {
+  readonly profile: string
+  readonly alone?: boolean
+}) => {
   const { backends, workspace } = useServices()
   const attachment = useStore(backends.attached(profile), () => backends.screenAttachment(profile))
   const view = useStore(workspace.screen.view, current => (current?.profile === profile ? current : null))
   if (!attachment) return null
   const { client, sequence } = attachment
-  if (!view) return <ObservedScreen key={sequence} profile={profile} client={client} />
+  if (!view) return <ObservedScreen key={sequence} profile={profile} client={client} alone={alone} />
   const status = view.frame?.status
   return status?.running ? (
-    <ScreenRow key={status.generation} profile={profile} client={client} status={status} />
+    <ScreenRow key={status.generation} profile={profile} client={client} status={status} alone={alone} />
   ) : null
 }
 
-type Props = { readonly profile: string; readonly client: WireClient }
+type Props = { readonly profile: string; readonly client: WireClient; readonly alone: boolean }
 
-const ObservedScreen = ({ profile, client }: Props) => {
+const ObservedScreen = ({ profile, client, alone }: Props) => {
   const { conversations } = useServices()
   const working = useStore(conversations.statuses(profile), states => states.size > 0)
   const [status, setStatus] = useState<DisplayStatus | null>(null)
@@ -47,11 +54,11 @@ const ObservedScreen = ({ profile, client }: Props) => {
     }
   }, [client, working])
   return status?.running ? (
-    <ScreenRow key={status.generation} profile={profile} client={client} status={status} />
+    <ScreenRow key={status.generation} profile={profile} client={client} status={status} alone={alone} />
   ) : null
 }
 
-const ScreenRow = ({ profile, client, status }: Props & { readonly status: DisplayStatus }) => {
+const ScreenRow = ({ profile, client, status, alone }: Props & { readonly status: DisplayStatus }) => {
   const services = useServices()
   const { t } = services
   const container = usePortalContainer()
@@ -70,7 +77,7 @@ const ScreenRow = ({ profile, client, status }: Props & { readonly status: Displ
     setPreview(false)
     openScreen(services, profile)
   }
-  return (
+  const list = (
     // main's screen list (portal-agent-screen.tsx): a list of its own before the agent's chats.
     <div className="portal-agent-sessions portal-agent-screen">
       <div className="portal-agent-screen-row">
@@ -100,6 +107,7 @@ const ScreenRow = ({ profile, client, status }: Props & { readonly status: Displ
       </div>
     </div>
   )
+  return alone ? <div className="portal-agent-body-clip portal-agent-chats">{list}</div> : list
 }
 
 const Preview = ({
