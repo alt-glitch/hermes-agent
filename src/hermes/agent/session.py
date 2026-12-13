@@ -999,3 +999,10 @@ def _serialized(sink: EventSink) -> EventSink:
             sink(event)
 
     return emit
+
+
+def profile_title(home: Home, environ: Mapping[str, str], text: str) -> tuple[str, Source] | None:
+    """The title model's title for *text* in profile *home*, outside any session (`hermes sessions retitle-skills`):
+    the profile's configured model as the main route, its `title_generation` side route. None when titling is
+    off or the reply is not a title; raises `ModelError` and `RouteError`."""
+    return _open.profile_title(home, environ, SessionOptions(), text)

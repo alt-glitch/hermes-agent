@@ -176,6 +176,11 @@ class SessionsAdopt(Args):
     dry_run: Annotated[bool, A('--dry-run', action='store_true', help='Only count what would be adopted')]
 
 
+class SessionsRetitleSkills(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Write the new titles (default: dry run)')]
+    limit: Annotated[int, A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)')]
+
+
 class SessionsRepairPrompts(Args):
     apply: Annotated[bool, A('--apply', action='store_true', help='Clear the verified prompts (default: report only)')]
     json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation')]
@@ -324,12 +329,10 @@ NODES = (
       help='List pinned sessions',
       arguments=SessionsPinned),
     C(('sessions', 'retitle-skills'),
+      handler=_maintenance('retitle_skills'),
       help="Re-title sessions whose auto-title came from a /skill's own text",
       description='Sessions opened with a /skill were auto-titled from the expanded message, which embeds the whole skill body — so the title describes the SKILL, not the request. This regenerates those titles from what the user actually typed. Lists what it would change unless --apply is passed.',
-      arguments=(
-        A('--apply', action='store_true', help='Write the new titles (default: dry run)'),
-        A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)'),
-    )),
+      arguments=SessionsRetitleSkills),
     C(('sessions', 'browse'),
       config_free=True,
       handler=_browse('main'),

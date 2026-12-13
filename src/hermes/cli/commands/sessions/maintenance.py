@@ -1,6 +1,7 @@
 """Local session index maintenance, `state.db` repair and legacy tool-call marker cleanup."""
 
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.agent import profile_title
 from hermes.agent.prompt import stored as prompt_stored
 from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.cli.commands.sessions import _with_store, with_reader
@@ -16,9 +18,11 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import DatabaseSection
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, JsonValue
-from hermes.store import StoreError, holders, lineage, maintenance, prompt_refresh, recovery
+from hermes.model import ModelError, RouteError
+from hermes.store import StoreError, holders, lineage, maintenance, prompt_refresh, recovery, skill_turns
 from hermes.store import repair as state_repair
-from hermes.store.sessions import upgrade_state
+from hermes.store.sessions import TitleRefused, upgrade_state
+from hermes.store.titles import next_title_in_lineage
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -30,11 +34,13 @@ if TYPE_CHECKING:
         SessionsRefreshPrompts,
         SessionsRepair,
         SessionsRepairPrompts,
+        SessionsRetitleSkills,
         SessionsSetJournalMode,
     )
     from hermes.store.sessions import SessionStore
 
 _MIB = 1024 ** 2
+log = logging.getLogger(__name__)
 
 
 def optimize(ctx: Context[SessionsOptimize]) -> int:
@@ -481,3 +487,55 @@ def repair_prompts(ctx: Context[SessionsRepairPrompts]) -> int:
         return 0
 
     return _with_store(ctx, "repair-prompts", run)
+
+
+def retitle_skills(ctx: Context[SessionsRetitleSkills]) -> int:
+    """`main`'s repair of titles a `/skill` turn's expanded body produced: each is titled again from what the user
+    typed (dry run unless --apply); an answer that is not a title never replaces one; a taken title is numbered."""
+    args = ctx.args
+    limit = max(1, args.limit or 200)
+
+    def generate(typed: str) -> str | None:
+        try:
+            made = profile_title(ctx.home, ctx.environ, typed) if typed.strip() else None
+        except (ModelError, RouteError) as error:
+            log.warning("retitle-skills: title generation failed: %s", error)
+            return None
+        return made[0] if made else None
+
+    def run(store: SessionStore) -> int:
+        candidates = store.db.read(lambda conn: skill_turns.scaffolded_sessions(conn, limit))
+        if not candidates:
+            print("No sessions were titled from a /skill invocation.")
+            return 0
+        print(f"{len(candidates)} session(s) opened with a /skill"
+              f"{'' if args.apply else ' (dry run — pass --apply to write)'}:")
+        changed = 0
+        for row in candidates:
+            new = generate(skill_turns.describe(row.content) or "")
+            if not new or new == row.title:
+                continue
+            if not new[0].isalnum():   # the side model answered instead of titling: never worse than before
+                print(f"  {row.session_id}\n    kept {row.title!r} — got {new!r}")
+                continue
+            print(f"  {row.session_id}\n    {row.title!r}\n    → {new!r}")
+            changed += 1
+            if not args.apply:
+                continue
+            try:
+                store.rename(row.session_id, new)
+            except TitleRefused:   # taken: numbered as the live auto-titler numbers (base #2, #3, ...)
+                numbered = store.db.read(lambda conn: next_title_in_lineage(conn, new))
+                try:
+                    store.rename(row.session_id, numbered)
+                    print(f"    (renamed to {numbered!r} — title was taken)")
+                except TitleRefused as error:
+                    print(f"    skipped: {error}")
+                    changed -= 1
+        if not changed:
+            print("  every title already reflects the user's request.")
+        elif args.apply:
+            print(f"✓ Re-titled {changed} session(s).")
+        return 0
+
+    return _with_store(ctx, "retitle-skills", run)
