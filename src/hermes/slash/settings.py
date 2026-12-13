@@ -7,6 +7,8 @@ for the chat only, as in main."""
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from hermes.agent.prompt import personality
+from hermes.core.config.store import Config
 from hermes.core.config.views import ApprovalsSection
 from hermes.slash.config import current, save
 from hermes.slash.dispatch import not_built
@@ -234,3 +236,44 @@ def yolo_app(call: Call[Bypasses]) -> Reply:
     if state is None:
         return Reply.say("no active session for /yolo", tone=Tone.ERROR)
     return Reply.say("yolo on" if state else "yolo off")
+
+
+# --- /personality -----------------------------------------------------------------------------------
+
+class Personas(Host, Protocol):
+    def use_personality(self, name: str) -> None:
+        """Apply personality *name* ("" for none) to the open conversation from its next request."""
+        ...
+
+
+def _preview(definition: object, width: int = 50) -> str:
+    """`main`'s `describe_personality`: a description, else the prompt, on one line, cut at *width*."""
+    text = (definition.get("description") or str(definition.get("system_prompt", ""))
+            if isinstance(definition, Mapping) else str(definition))
+    text = text.strip().replace("\n", " ")
+    return text[:width] + ("..." if len(text) > width else "")
+
+
+def personality_chat(call: Call[Personas]) -> Reply:
+    """`/personality [name]` in a chat (`main`'s gateway `_handle_personality_command`): bare, the list
+    with the active one marked; a name (or none) is saved as `display.personality` and used from the
+    next message."""
+    t, host, wanted = call.host.strings, call.host, call.args.strip()
+    config = Config(dict(host.config))
+    known = personality.available(config)
+    if not wanted:
+        active = personality.canonical(current(host, ("display", "personality"), ""))
+        lines = [t("gateway.personality.header"), t("gateway.personality.none_option")]
+        lines += [t("gateway.personality.item", name=f"{name}{' ✓' if name == active else ''}", preview=_preview(text))
+                  for name, text in known.items()]
+        return Reply.say(*"\n".join([*lines, t("gateway.personality.usage")]).splitlines())
+    try:
+        name, _prompt = personality.resolve(wanted, config)
+    except personality.UnknownPersonality:
+        names = "`none`, " + ", ".join(f"`{n}`" for n in known)
+        return Reply.say(*t("gateway.personality.unknown", name=wanted.lower(), available=names).splitlines())
+    if not save(host, ("display", "personality"), name):
+        return Reply.say(t("gateway.personality.save_failed", error=t("gateway.personality.err_config_write")))
+    host.use_personality(name)
+    words = t("gateway.personality.set_to", name=name) if name else t("gateway.personality.cleared")
+    return Reply.say(*words.splitlines())

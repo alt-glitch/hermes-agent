@@ -206,6 +206,10 @@ class ServerHost:
         services.live.aside(key, answer)
         return task
 
+    def use_personality(self, name: str) -> None:
+        if self._session is not None and (opened := self._services.engine.peek(self._session)) is not None:
+            opened.set_personality(name or "none")
+
     def toggle_yolo(self) -> bool | None:
         """The open conversation's bypass (a new chat is open before its first message is stored)."""
         def flip(session: Session) -> bool:

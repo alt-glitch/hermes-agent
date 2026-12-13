@@ -204,3 +204,16 @@ def test_compress_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
         return [[sizes.sub("Approx request size: N", text) for text in step] for step in answers]
 
     assert masked(shown[False]) == masked(shown[True])
+
+
+def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/personality` lists the built-ins with the active one marked; a name is saved and marked; an unknown
+    one lists what exists; `none` clears it."""
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        chat = chats(main)
+        shown[main] = [chat.say(text) for text in ("hello", "/personality", "/personality pirate", "/personality",
+                                                  "/personality bogus", "/personality none")]
+    assert shown[True][2] == ["🎭 Personality set to pirate\n_(takes effect on next message)_"]
+    assert "pirate ✓" in shown[True][3][0]
+    assert shown[False] == shown[True]
