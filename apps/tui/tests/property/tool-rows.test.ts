@@ -377,3 +377,15 @@ test('an approval nobody answered says it expired, not the words written for the
   expect(shown).toHaveLength(1)
   expect(shown[0]).toMatch(/^ {2}⊘ terminal \$ rm -rf \/tmp\/x\s+expired: nobody answered$/)
 })
+
+test("a command's long output shows how long it is and its last lines; other results their first", () => {
+  const output = Array.from({ length: 30_000 }, (_, i) => `line ${i + 1}`).join('\n')
+  const shown = rows(assistant('terminal', { command: 'seq 30000' }), {
+    result: () => result(JSON.stringify({ output, exit_code: 0, error: null }), 'succeeded'),
+  })
+  expect(shown[1]).toContain('⎿ 30,000 lines · the last 3 shown')
+  expect(shown.slice(2).map(l => l.trim())).toEqual(['line 29998', 'line 29999', 'line 30000'])
+  const read = rows(assistant('read_file', { path: 'a.txt' }), { result: () => result(output, 'succeeded') })
+  expect(read[1]).toContain('⎿ line 1')
+  expect(read.at(-1)).toContain('… 29997 more lines')
+})

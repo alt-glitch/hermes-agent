@@ -628,6 +628,8 @@ test('a stored chat cannot dispatch to the previous provider while a model chang
   t.send('/model')
   await tick()
   await t.reply(models)
+  // The picker starts on the chat's current model (main Ink): move to the offered one, then choose it.
+  t.key('down')
   t.key('return')
   expect(t.calls.at(-1)).toEqual({ session: 'previous', model: offered })
   t.send('send to solver')
@@ -645,6 +647,8 @@ test('a stored chat model cannot follow a late response to the next draft', asyn
   t.send('/model')
   await tick()
   await t.reply(models)
+  // The picker starts on the chat's current model (main Ink): move to the offered one, then choose it.
+  t.key('down')
   t.key('return')
   t.send('/new')
   await tick()
