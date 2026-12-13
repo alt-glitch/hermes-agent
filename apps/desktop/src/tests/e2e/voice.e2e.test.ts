@@ -641,8 +641,10 @@ for (const [take, draft] of [
         await app.type(draft)
       }
       await recordAndSend(app)
+      // A typed draft stays in view while recording (main's Portal), so the field alone does not
+      // say the transcript is back: wait for its reply.
       await app.waitFor(
-        "!!document.querySelector('[data-composer-input]') && window.calls.length>0",
+        "!!document.querySelector('[data-composer-input]') && window.calls.length>0 && window.heard!==undefined",
         'transcription settled',
       )
       expect(await app.eval('window.heard')).toBe(take)
@@ -694,7 +696,11 @@ test('portal: a peer edit during transcription cannot be overwritten or sent', a
       localStorage.setItem(key,localStorage.getItem(key).replace('my start','peer text'))
       window.releaseTranscript()
     })()`)
-    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'transcription completed')
+    // The typed words stay in view while recording (main's Portal): wait for the transcript itself.
+    await app.waitFor(
+      "document.querySelector('[data-composer-input]')?.innerText.includes('dictated')",
+      'transcription completed',
+    )
     expect(await app.eval("document.querySelector('[data-composer-input]').innerText.trim()")).toBe(
       'my start dictated words',
     )
