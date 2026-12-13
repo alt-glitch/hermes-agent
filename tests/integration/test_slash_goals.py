@@ -110,3 +110,52 @@ def test_the_kickoff_points_back_only_at_a_near_whole_re_paste(tmp_path: Path) -
     assert kick_prompt(long_goal, long_goal + " " + "unrelated words " * 60) == long_goal
     assert kick_prompt("write tests", "write tests") == "write tests"
     assert kick_prompt(long_goal, "something else") == long_goal
+
+
+def _conversation(home: Path, session: str, source: str) -> None:
+    from hermes.store.records import MessageRecord, SessionRecord
+    from hermes.store.sessions import SessionStore
+
+    store = SessionStore(open_state(home))
+    store.create(SessionRecord(id=session, source=source, model="fake-model", started_at=1.0, cwd=None,
+                               profile_name="default", user_id=None, system_prompt="", tool_surface="[]",
+                               billing_provider="custom", billing_base_url="http://127.0.0.1:9/v1"),
+                 MessageRecord(role="user", content="hello", timestamp=1.0))
+    store.append(session, MessageRecord(role="assistant", content="Did a step.", timestamp=2.0))
+    store.db.close()
+
+
+def test_the_loop_leaves_a_chat_conversation_alone_and_judges_a_terminal_one(tmp_path: Path) -> None:
+    """The after-turn hook (`rpc.live.goal_loop`) on a running server: a conversation a chat owns is not
+    judged (its replies would go nowhere: the gateway does not deliver server-queued turns yet); one the
+    terminal UI owns is (here the judge is unreachable, which fails open: one turn counted, a continuation
+    queued)."""
+    from hermes.core.home import Home
+    from hermes.rpc import assembly
+    from hermes.rpc.types import SessionId
+
+    (tmp_path / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                          "  base_url: http://127.0.0.1:9/v1\n")
+    _conversation(tmp_path, "chat", "telegram")
+    _conversation(tmp_path, "term", "tui")
+    for session in ("chat", "term"):
+        GoalManager(open_state(tmp_path), stored_session_id(session)).set("ship it")
+    app = assembly.start(Home.at(tmp_path))
+    try:
+        hook = app.services.live.after_answered
+        assert hook is not None
+        hook(SessionId("chat"), 10.0 ** 10)
+        hook(SessionId("term"), 10.0 ** 10)
+        app.services.live.join(timeout=60)
+    finally:
+        app.close()
+    chat = json.loads(_meta(tmp_path, "chat"))
+    term = json.loads(_meta(tmp_path, "term"))
+    assert (chat["status"], chat["turns_used"], chat["last_verdict"]) == ("active", 0, None)
+    assert (term["turns_used"], term["last_verdict"]) == (1, "continue")
+
+
+def _meta(home: Path, session: str) -> str:
+    with sqlite3.connect(home / "state.db") as conn:
+        (value,), = conn.execute("SELECT value FROM state_meta WHERE key = ?", (f"goal:{session}",)).fetchall()
+    return value

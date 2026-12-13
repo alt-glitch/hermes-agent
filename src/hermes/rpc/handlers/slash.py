@@ -16,7 +16,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.agent import context_usage
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
@@ -25,7 +24,7 @@ from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
 from hermes.rpc.handlers.records import message_ref
-from hermes.rpc.handlers.sessions import compact_now, rewind_through
+from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
@@ -107,23 +106,27 @@ class ServerHost:
         return self._session is not None and self._services.catalog.get(self._session) is not None
 
     def facts(self) -> Facts:
-        """The route from the conversation's own session (opened when it is not), its counts from
-        what is stored; before the first message, the configured route."""
+        """The open session's route; a conversation this server has not opened is described from what is
+        stored and the configured route (main's terminal UI answers from a slash worker with no agent), and
+        is not opened just to be read: a cron run stays read-only, an ended conversation stays ended."""
         services, key = self._services, self._session
         model = ModelSection.of(self.config)
-        route = services.engine.use(key, lambda session: session.route) if key and self._stored() else None
-        saved = SessionStore(services.catalog.db).load_tip(stored_session_id(key)) if route and key else None
-        window = context_window(route.model, route.provider, model.context_length
-                                if isinstance(model.context_length, int) else None) if route else 0
-        reading = context_usage.stored(saved, window) if saved is not None else None
-        anchor = saved.replay()[1] if saved is not None else None
         row = services.catalog.get(key) if key else None
+        opened = services.engine.peek(key) if key else None
+        route = opened.route if opened is not None else None
+        reading = stored_context(services, key) if key and row else None
+        saved = SessionStore(services.catalog.db).load_tip(stored_session_id(key)) if key and row else None
+        anchor = saved.replay()[1] if saved is not None else None
+        window = context_window(route.model, route.provider, model.context_length
+                                if isinstance(model.context_length, int) else None) if route else (
+            reading.context_max if reading else 0)
+        base_url = str(model.base_url or "") or self.environ.get("OPENROUTER_BASE_URL", "")
         turns = AgentSection.of(self.config).max_turns
         return Facts(
-            model=route.model if route else str(model.default or ""),
-            provider=route.provider if route else str(model.provider or ""),
-            base_url=route.endpoint.url if route else str(model.base_url or ""),
-            api_key=route.api_key.reveal() if route else "",
+            model=route.model if route else (row.model if row and row.model else str(model.default or "")),
+            provider=route.provider if route else (row.provider if row and row.provider else str(model.provider or "")),
+            base_url=route.endpoint.url if route else base_url,
+            api_key=route.api_key.reveal() if route else _seeded_key(base_url, self.environ),
             toolsets=(), started=row.started_at if row else services.started,
             context_tokens=reading.context_used if reading else None, context_length=window,
             estimated=reading.estimated if reading else False, prompt_tokens=anchor.prompt if anchor else 0,
@@ -133,20 +136,28 @@ class ServerHost:
             compressions=_compressions(services, key) if key and row else 0)
 
     def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None:
-        """The open session's full reading; a stored conversation this server has not opened is
-        priced from what is stored, as `main`'s terminal UI does for an agentless session."""
+        """The open session's full reading; a stored conversation this server has not opened is priced from
+        what is stored (`sessions.stored_context`), as `main`'s terminal UI does for an agentless session."""
         key = self._session
         if key is None or not self._stored():
             return None
         if (session := self._services.engine.peek(key)) is not None:
             return session.context_breakdown(expanded=expanded)
-        return self._services.engine.use(key, lambda opened: opened.context_breakdown(expanded=expanded))
+        return stored_context(self._services, key)
+
+    def _writable(self, key: SessionId) -> None:
+        """Raise ValueError with the user's words when the conversation may not change (a cron run)."""
+        row = self._services.catalog.get(key)
+        if row is not None and row.source == "cron":
+            raise ValueError("This scheduled run is read-only.")
 
     def retry_target(self) -> RetryTarget | None:
-        """The newest user turn `rewind(1)` would take, read from the store."""
-        if self._session is None or not self._stored():
+        """The newest user turn `rewind(1)` would take. Raises ValueError with the user's words."""
+        key = self._session
+        if key is None or not self._stored():
             return None
-        return self._services.engine.use(self._session, live.retry_target)
+        self._writable(key)
+        return self._services.engine.use(key, live.retry_target)
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """Take back the newest *turns* typed user turns (fewer when there are fewer), as
@@ -154,11 +165,15 @@ class ServerHost:
         key = self._session
         if key is None or not self._stored():
             return None
+        self._writable(key)
         typed = self._services.engine.use(key, live.typed_uids)
         if not typed:
             return None
         taken = min(turns, len(typed))
-        rewound = rewind_through(self._services, key, message_ref(typed[-taken]))
+        try:
+            rewound = rewind_through(self._services, key, message_ref(typed[-taken]))
+        except Fail as failure:   # busy, busy elsewhere, summarized by compaction, an attachment gone
+            raise ValueError(failure.message) from None
         return taken, rewound.text, len(rewound.removed)
 
     def compress(self, focus: str | None) -> CompactionReport:
@@ -198,7 +213,7 @@ class ServerHost:
         def answer() -> None:
             try:
                 text = services.engine.use(key, lambda session: session.side_question(question))
-            except (ModelError, RouteError, KeyError, OSError) as error:
+            except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
                 text = f"error: {error}"
             services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
                                                  text=f'[btw "{question}"] {text}'))
@@ -222,7 +237,10 @@ class ServerHost:
             return None
         if (opened := self._services.engine.peek(key)) is not None:
             return flip(opened)
-        return self._services.engine.use(key, flip) if self._stored() else None
+        if not self._stored():
+            return None
+        self._writable(key)
+        return self._services.engine.use(key, flip)
 
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
@@ -237,6 +255,16 @@ class ServerHost:
 
         platform = self.setting("platform")
         return preview_selection(self, platform if isinstance(platform, str) else "cli")
+
+
+def _seeded_key(base_url: str, environ: Mapping[str, str]) -> str:
+    """The key `main`'s CLI seeds before it resolves a provider (`cli_init_mixin`): OpenAI's, then
+    OpenRouter's; OpenRouter's first for an openrouter.ai endpoint, where an OpenAI key only counts when
+    it is an OpenRouter one."""
+    openrouter, openai = environ.get("OPENROUTER_API_KEY", ""), environ.get("OPENAI_API_KEY", "")
+    if "openrouter.ai" in base_url:
+        return openrouter or (openai if openai.startswith("sk-or-") else "")
+    return openai or openrouter
 
 
 def _compressions(services: Services, key: SessionId) -> int:

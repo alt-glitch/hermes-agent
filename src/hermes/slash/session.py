@@ -331,10 +331,10 @@ def retry(call: Call[Rewinds]) -> Reply:
         if target.attachments:
             raise ValueError("retry does not support media or unknown content parts")
         text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say(t("cli.session.retry_no_user_message"))
     except ValueError as error:
         return Reply.say(t("cli.session.retry_unsafe", error=error))
-    if host.rewind(1) is None:
-        return Reply.say(t("cli.session.retry_no_user_message"))
     return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
@@ -358,7 +358,10 @@ def undo(call: Call[Rewinds]) -> Reply:
         return asked
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/undo"))
-    rewound = call.host.rewind(turns)
+    try:
+        rewound = call.host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error))
     if rewound is None:
         return Reply.say(t("cli.session.undo_no_user_message"))
     taken, text, removed = rewound
@@ -383,10 +386,10 @@ def retry_app(call: Call[Rewinds]) -> Reply:
         if target.attachments:
             raise ValueError("retry does not support media or unknown content parts")
         text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say("no previous user message to retry", tone=Tone.ERROR)
     except ValueError as error:
         return Reply.say(str(error), tone=Tone.ERROR)
-    if host.rewind(1) is None:
-        return Reply.say("no previous user message to retry", tone=Tone.ERROR)
     return Reply(effect=Effect.SUBMIT, payload=text)
 
 
@@ -402,7 +405,10 @@ def undo_app(call: Call[Rewinds]) -> Reply:
         turns = max(int(typed.split()[0]), 1) if typed else 1
     except ValueError:
         return Reply.say(f"undo: invalid count {typed!r} — use /undo or /undo N", tone=Tone.ERROR)
-    rewound = host.rewind(turns)
+    try:
+        rewound = host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
     if rewound is None:
         return Reply.say("no user messages to undo", tone=Tone.ERROR)
     taken, text, removed = rewound
@@ -422,10 +428,10 @@ def retry_chat(call: Call[Rewinds]) -> Reply:
         if target.attachments:
             raise ValueError("retry does not support media or unknown content parts")
         text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say(t("gateway.retry.failed_unchanged"))
     except ValueError as error:
         return Reply.say(t("gateway.retry.unsafe", error=error))
-    if host.rewind(1) is None:
-        return Reply.say(t("gateway.retry.failed_unchanged"))
     return Reply(effect=Effect.SUBMIT, payload=text)
 
 
@@ -445,7 +451,10 @@ def undo_chat(call: Call[Rewinds]) -> Reply:
         turns = max(1, int(words[0])) if words else 1
     except ValueError:
         return Reply.say(t("gateway.undo.invalid_count", arg=words[0]))
-    rewound = call.host.rewind(turns)
+    try:
+        rewound = call.host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error))
     if rewound is None:
         return Reply.say(t("gateway.undo.nothing"))
     taken, text, removed = rewound

@@ -342,20 +342,28 @@ TOKENS = re.compile(r"~[\d,]+ tokens|~[\d,]+ → ~[\d,]+ tokens")
 def compressed(sides: Any) -> list[tuple[str, Answer, Answer]]:
     turns = tuple(f"turn {n} of a talk to compress: {LONG}" for n in range(6))
     script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
-    return run(sides, turns, ("/compress --aggressive", "/compress", "/queue", "/queue later please"), script)
+    return run(sides, turns, ("/compress --aggressive", "/compress", "/queue", "/queue later please",
+                              "/q and then this", "/compact"), script)
 
 
 def test_compress_answers_as_mains_terminal_ui_but_its_token_estimates(compressed: Any) -> None:
     """`--aggressive` is refused in main's words; `/compress` reports the rows it folded as main's
-    terminal UI prints the summary; `/queue` without a prompt says how to use it, with one queues it."""
+    terminal UI prints the summary; `/queue` without a prompt says how to use it, with one queues it; `/q`
+    is `/queue` and `/compact` is `/compress`, as in main."""
     (_, theirs_refused, ours_refused), (_, theirs, ours) = compressed[0], compressed[1]
     assert ours_refused == theirs_refused
     assert theirs[0].startswith("✓ Compressed: 12 → ")
     assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
-    for line, main_answer, our_answer in compressed[2:]:
+    for line, main_answer, our_answer in compressed[2:5]:
         if main_answer[2]:
             main_answer = (main_answer[0], main_answer[1], None)
         assert our_answer == main_answer, line
+
+
+def test_compact_is_compress_as_in_mains_terminal_ui(compressed: Any) -> None:
+    (_, theirs, ours) = compressed[5]
+    assert theirs[0].startswith(("✓ Compressed: ", "No changes from compression: ", "Compression refused"))
+    assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
 
 
 @pytest.mark.xfail(reason=WAITING["/context"], strict=True)

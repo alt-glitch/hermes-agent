@@ -24,7 +24,7 @@ GOAL = "write a haiku about the sea"
 
 
 @pytest.fixture
-def peer(tmp_path: Path) -> Iterator[Callable[[str, int], tuple[Peer, Path]]]:
+def peer(tmp_path: Path) -> Iterator[Callable[..., tuple[Peer, Path]]]:
     servers, procs = [], []
 
     def start(verdict: str, budget: int) -> tuple[Peer, Path]:
@@ -147,3 +147,4 @@ def test_goal_verbs_answer_in_mains_words(peer: Any) -> None:
     assert run("/goal clear")["output"] == "✓ Goal cleared."
     assert run("/goal clear")["output"] == "No active goal."
     assert _stored(home)["status"] == "cleared"
+

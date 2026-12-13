@@ -20,10 +20,19 @@ if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
 
+# The conversations whose clients draw a turn this server queued and show its notices. A chat's turns
+# reach it through the gateway's own delivery, which does not carry server-queued turns yet: there the
+# loop would spend the goal's budget on replies nobody sees, so it waits for that delivery.
+_DELIVERED = frozenset({"tui", "desktop", "cli"})
+
+
 def after_turn(services: Services, notice: Callable[[SessionId, str], None]) -> Callable[[SessionId, float], None]:
     """The hook `Live` calls after an answered turn of *key* that started at *started* (epoch seconds)."""
 
     def judge_and_continue(key: SessionId, started: float) -> None:
+        row = services.catalog.get(key)
+        if row is None or row.source not in _DELIVERED:
+            return
         mgr = GoalManager(services.catalog.db, stored_session_id(key),
                           goal_budget(config_files.read(services.home).merged))
         state = mgr.state

@@ -225,14 +225,18 @@ def approvals_chat(call: Call[ChatHost]) -> Reply:
 class Bypasses(Host, Protocol):
     def toggle_yolo(self) -> bool | None:
         """Turn this conversation's approval bypass the other way; its new state, None without a
-        conversation. For the conversation only: nothing is saved."""
+        conversation. For the conversation only: nothing is saved. Raises ValueError when it may not
+        change (a cron run)."""
         ...
 
 
 def yolo_app(call: Call[Bypasses]) -> Reply:
     """`/yolo` in the terminal UI and the desktop: `main`'s terminal UI toggles the session's bypass
     (`config.set yolo`) and says "yolo on" / "yolo off"."""
-    state = call.host.toggle_yolo()
+    try:
+        state = call.host.toggle_yolo()
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
     if state is None:
         return Reply.say("no active session for /yolo", tone=Tone.ERROR)
     return Reply.say("yolo on" if state else "yolo off")

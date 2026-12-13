@@ -6,6 +6,7 @@ still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues.""
 
 from collections.abc import Callable
 
+from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent
 
 _PREVIEW = 80
@@ -133,4 +134,12 @@ def queue_app(call: Call[Host]) -> Reply:
     text = call.args.strip()
     if not text:
         return Reply.say("usage: /queue <prompt>", tone=Tone.ERROR)
+    verb = text.split(None, 1)[0].lower()
+    if verb in _CLIENT_VERBS:   # never sent to the model as a prompt; this client does not list the queue yet
+        return not_built(f"queue {verb}")
     return Reply(effect=Effect.QUEUE, payload=text)
+
+
+# The words main's terminal UI client takes as queue verbs (ui-tui `queueSlash.ts`), not prompts.
+_CLIENT_VERBS = frozenset({"list", "ls", "show", "rm", "remove", "delete", "del", "pop", "edit", "set", "move",
+                           "clear"})

@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable
 
-    from hermes.agent import CompactionReport
+    from hermes.agent import CompactionReport, ContextBreakdown
     from hermes.rpc.assembly import Services
     from hermes.store.catalog import Catalog, SessionRow, StoredMessage
 
@@ -169,15 +169,24 @@ def get(call: Call[Services], params: m.SessionRef) -> Session:
 
 def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionContext:
     """A passive read. Never open a session, refresh a login, or ask the provider for a window."""
+    report = stored_context(call.services, params.session)
+    return m.SessionContext(model=report.model, context_max=report.context_max, context_used=report.context_used,
+                            estimated_total=report.estimated_total, source=report.source,
+                            categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+
+
+def stored_context(services: Services, session: SessionId) -> ContextBreakdown:
+    """The stored conversation's context reading (its tip's prompt, rows and the provider's last count),
+    without opening it: a cron run stays read-only and an ended conversation stays ended."""
     from hermes.agent import context_usage
     from hermes.model import context_window
     from hermes.store import SessionStore
 
-    saved = SessionStore(call.services.catalog.db).load_tip(stored_session_id(params.session))
+    saved = SessionStore(services.catalog.db).load_tip(stored_session_id(session))
     if saved is None:
-        raise Fail("not_found", f"no session {params.session}")
+        raise Fail("not_found", f"no session {session}")
     try:
-        route = config_files.read(call.services.home).merged.get("model")
+        route = config_files.read(services.home).merged.get("model")
     except Fail:
         route = None
     configured = None
@@ -186,10 +195,7 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
         configured = route.get("context_length")
     window = context_window(saved.model, saved.provider or "",
                             configured if isinstance(configured, int) else None, default=0) if saved.model else 0
-    report = context_usage.stored(saved, window)
-    return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
-                            estimated_total=report.estimated_total, source=report.source,
-                            categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+    return context_usage.stored(saved, window)
 
 
 def _offer(services: Services) -> prune_advisor.Offer | None:
