@@ -38,11 +38,11 @@ pytestmark = [pytest.mark.skipif(not oneshot.available(), reason="main's tree is
               pytest.mark.skipif(not _bwrap_works(), reason="bwrap with unprivileged user namespaces is not available")]
 
 
-def _config(work_marker: str, settings: str = "") -> str:
+def _config(work_marker: str, settings: str = "", terminal: str = "") -> str:
     # `hermes -z` is single-query mode to this tree's approval policy, not to main's: trusted here so execute_code
     # runs on both sides (the policy is the core's, not the backend's).
     return (f"approvals:\n  single_query_mode: approve\n"
-            f"terminal:\n  backend: bubblewrap\n  cwd: {work_marker}\nplugins:\n  enabled: [{PLUGIN}]\n"
+            f"terminal:\n  backend: bubblewrap\n  cwd: {work_marker}\n{terminal}plugins:\n  enabled: [{PLUGIN}]\n"
             + (f"  entries:\n    {PLUGIN}:\n      settings:\n{settings}" if settings else ""))
 
 
@@ -60,7 +60,7 @@ def _run_at(tmp_path: Path, side: str, steps: list[dict], cwd: str, monkeypatch:
 
 
 def _run(tmp_path: Path, side: str, steps: list[dict], settings: str, monkeypatch: pytest.MonkeyPatch,
-         cwd: str | None = None) -> dict:
+         cwd: str | None = None, terminal: str = "", profile_home: bool = False) -> dict:
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/fake-agent.sock")
     for name in ("TMPDIR", "TMP", "TEMP"):  # both builds then point commands at the profile's scratch dir
         monkeypatch.delenv(name, raising=False)
@@ -71,10 +71,12 @@ def _run(tmp_path: Path, side: str, steps: list[dict], settings: str, monkeypatc
                         ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache"))
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         (work / "notes.txt").write_text("hello\n")
+        if profile_home:
+            (home / "home").mkdir()
 
     work = tmp_path / side / "work"
     code, _out, requests = oneshot.invoke(side, tmp_path, "Look around.", steps,
-                                          _config(cwd or str(work), settings), prepare)
+                                          _config(cwd or str(work), settings, terminal), prepare)
     assert code == 0, side
     home = tmp_path / side / "home"
     results = []
@@ -164,3 +166,76 @@ def test_a_working_directory_of_root_is_refused_as_main_refused_it(tmp_path: Pat
     ours = _run_at(tmp_path, "ours", steps, "/", monkeypatch)
     assert "terminal.cwd must not be /" in json.dumps(main["results"]), main["results"]
     assert ours["results"] == main["results"]
+
+
+def _fake_home(root: Path) -> Path:
+    """A home directory with what the HOME policy decides on: an allowlisted rc file, credential stores, an unknown
+    dot entry, a nested config dir, a plain folder and one with keys."""
+    home = root / "account"
+    for folder in (".ssh", ".zz-tool", ".config/nvim", ".config/secret-app", "Documents/keys", "projects", "ro-data",
+                   "rw-data"):
+        (home / folder).mkdir(parents=True, exist_ok=True)
+    (home / ".bashrc").write_text("# rc\n")
+    (home / ".ssh" / "id_rsa").write_text("PRIVATE\n")
+    (home / ".zz-tool" / "conf").write_text("zz\n")
+    (home / ".config" / "nvim" / "init.vim").write_text("set nu\n")
+    (home / "Documents" / "keys" / "key.txt").write_text("KEY\n")
+    (home / "ro-data" / "in.txt").write_text("ro\n")
+    return home
+
+
+LOOK = ("cd ~ && ls -A | tr '\\n' ' '; echo; ls -A .config 2>&1 | tr '\\n' ' '; echo; cat .bashrc .ssh/id_rsa "
+        ".zz-tool/conf Documents/keys/key.txt .config/nvim/init.vim 2>&1; ls ro-data rw-data 2>&1; "
+        "touch rw-data/w ro-data/w 2>&1; echo done")
+
+
+@pytest.mark.parametrize("settings", [
+    "",
+    "        home_allow: ['.zz-tool']\n        hide: ['~/Documents/keys']\n",
+    "        home_default_deny: ALL\n",
+    "        binds: [{src: '$H/ro-data'}, {src: '$H/rw-data', readonly: false}, {src: '$H/.ssh', dest: /opt/ssh}]\n",
+    "        home_allow: ['.ssh']\n",
+])
+def test_the_home_policy_and_binds_match_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    steps = _calls(LOOK, "ls /opt/ssh 2>&1; echo end")
+    settings = settings.replace("$H", str(home))
+    main = _run(tmp_path, "main", steps, settings, monkeypatch)
+    (home / "rw-data" / "w").unlink(missing_ok=True)  # the home is shared: each side starts from the same one
+    ours = _run(tmp_path, "ours", steps, settings, monkeypatch)
+    assert ours["results"] == main["results"]
+    assert ours["note"] == main["note"]
+    if not settings:
+        output = main["results"][0]["output"]
+        assert "PRIVATE" not in output and "# rc" in output and "\nzz\n" not in output
+
+
+def test_a_dot_link_into_the_writable_directory_is_refused_as_main_refused_it(tmp_path: Path,
+                                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    rc = home / ".bashrc"  # an allowlisted rc file linked into the working directory, which commands can write
+    rc.unlink()
+    rc.symlink_to(tmp_path / "main" / "work" / "dotbashrc")
+    main = _run(tmp_path, "main", _calls("echo hi"), "", monkeypatch)
+    rc.unlink()
+    rc.symlink_to(tmp_path / "ours" / "work" / "dotbashrc")
+    ours = _run(tmp_path, "ours", _calls("echo hi"), "", monkeypatch)
+    assert ".bashrc in the home directory is a symlink" in json.dumps(main["results"]), main["results"]
+    assert json.dumps(ours["results"]).replace("/ours/", "/main/") == json.dumps(main["results"])
+
+
+def test_the_profile_home_is_bound_writable_as_main_bound_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    # Only what the backend decides: the profile home bound read-write over the hidden Hermes home. (Which HOME
+    # commands get under terminal.home_mode: profile is the terminal's own setting: this tree keeps the account's.)
+    steps = _calls("touch \"$HERMES_HOME/home/made\" && ls \"$HERMES_HOME/home\"; ls \"$HERMES_HOME\"")
+    results = []
+    for side in ("main", "ours"):
+        results.append(_run(tmp_path, side, steps, "", monkeypatch, terminal="  home_mode: profile\n",
+                            profile_home=True))
+    main, ours = results
+    assert "made" in main["results"][0]["output"], main["results"]
+    assert ours["results"] == main["results"] and ours["note"] == main["note"]
