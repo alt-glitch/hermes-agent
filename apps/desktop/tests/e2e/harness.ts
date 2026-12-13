@@ -6,9 +6,9 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 
 export const ROOT = join(import.meta.dir, '..', '..')
@@ -16,6 +16,29 @@ export const ELECTRON = join(ROOT, 'node_modules', 'electron', 'dist', 'electron
 export const FIXTURE = join(import.meta.dir, 'fixture')
 export const RENDERER_URL = `file://${join(FIXTURE, 'index.html')}`
 export const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+
+/**
+ * The packaged Linux build the packaged tests launch: `HERMES_DESKTOP_PACKAGED` when set (an
+ * AppImage, the deb's `/opt/Hermes/hermes`, or an unpacked folder's binary), else the folder
+ * `just desktop package --linux --dir` writes. Null off Linux or when that file does not exist.
+ */
+export const PACKAGED: string | null = ((): string | null => {
+  const binary = process.env['HERMES_DESKTOP_PACKAGED'] ?? join(ROOT, 'release', 'linux-unpacked', 'Hermes')
+  return process.platform === 'linux' && existsSync(binary) ? binary : null
+})()
+
+/** The packaged build's `resources/install-stamp.json`; an AppImage's is extracted from the image. */
+export function packagedStamp(binary: string): { readonly commit: string } {
+  let resources = join(dirname(binary), 'resources')
+  if (binary.endsWith('.AppImage')) {
+    mkdirSync(TMP, { recursive: true })
+    const into = mkdtempSync(join(TMP, 'stamp-'))
+    const run = spawnSync(binary, ['--appimage-extract', 'resources/install-stamp.json'], { cwd: into })
+    if (run.status !== 0) throw new Error(`${binary} --appimage-extract: ${String(run.stderr)}`)
+    resources = join(into, 'squashfs-root', 'resources')
+  }
+  return JSON.parse(readFileSync(join(resources, 'install-stamp.json'), 'utf8')) as { commit: string }
+}
 
 // The stand-in renderer records every push channel of the table (fixture/index.html).
 writeFileSync(

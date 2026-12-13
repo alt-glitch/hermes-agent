@@ -23,7 +23,7 @@ export interface PlanFacts {
   readonly identity: Identity
   /** The parsed `resources/install-stamp.json`, or null when there is none. */
   readonly stamp: { readonly updateMechanism?: unknown; readonly source?: unknown } | null
-  /** `APPIMAGE`: set by the AppImage runtime to the file being run. */
+  /** The AppImage this app runs from (`ownAppImage`: never one inherited from another AppImage). */
   readonly appImage: string | null
   /** `HERMES_DESKTOP_UPDATE_FEED`: a feed directory URL that overrides everything (tests, staging). */
   readonly feedOverride: string | null
@@ -63,7 +63,8 @@ export function updatePlan(facts: PlanFacts): UpdatePlan {
   }
   if (facts.platform === 'linux') {
     if (facts.appImage === null)
-      return { kind: 'none', reason: 'Only the AppImage updates itself; use your package manager.' }
+      // main's ExternalStrategy text for a deb or rpm (updater/external.ts EXTERNAL_UNSUPPORTED_MESSAGE).
+      return { kind: 'none', reason: 'Updates are managed by the package owner outside this app.' }
     return {
       kind: 'feed',
       url: `${identity.feedBase}/${linuxFeed(channel, process.arch).directory}/`,
