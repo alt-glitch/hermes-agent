@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from hermes.agent import (
     Approval,
@@ -58,6 +58,7 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     TurnEnded,
+    TurnResult,
     Upload,
     UsageReported,
     UserMessage,
@@ -70,6 +71,7 @@ from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
@@ -116,6 +118,19 @@ log = logging.getLogger("hermes.rpc.agent")
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
+
+
+def _unavailable(what: Literal["attachment", "skill", "context"], words: str) -> Ended:
+    return Ended("failed", words, ev.InputUnavailable(input=what, message=words))
+
+
+def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
+    """The agent's classified model failure as the wire's value (None for every turn that did not fail on it)."""
+    failure, route = result.failure, result.failed_on
+    if failure is None or route is None:
+        return None
+    return ev.ModelFailed(reason=failure.reason, message=failure.message, provider=route.provider, model=route.model,
+                          status=failure.status, retry_after=failure.retry_after, attempts=result.attempts)
 
 
 @dataclass
@@ -175,7 +190,7 @@ class AgentEngine:
             # Queued turns can wait behind another turn long after initial admission.
             for file in job.attachments:
                 if not Attachments(self.home).available(file):
-                    return Ended("failed", f"{file.name} changed or is unavailable. Attach the file again.")
+                    return _unavailable("attachment", f"{file.name} changed or is unavailable. Attach the file again.")
             uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
@@ -186,7 +201,7 @@ class AgentEngine:
                     context, revision = load_invocation(job.text, opened.session.skill_context(),
                                                         revision=job.skill_revision or job.queued_revision or "")
                 except (ValueError, OSError):
-                    return Ended("failed", "The selected skill changed or is unavailable. Check it and resend.")
+                    return _unavailable("skill", "The selected skill changed or is unavailable. Check it and resend.")
                 message = message.with_context(context, skill_revision=revision)
             if job.context_paths and not (job.notice or job.widget or job.instructions):
                 try:
@@ -204,7 +219,7 @@ class AgentEngine:
                 except Cancelled:
                     return Ended("interrupted")
                 except prompt_context.TooLarge as error:
-                    return Ended("failed", str(error))
+                    return _unavailable("context", str(error))
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
@@ -226,7 +241,7 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None)
+        return Ended(outcome, result.notice or result.error or None, _model_failed(result))
 
     def _images(self, job: Job) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them

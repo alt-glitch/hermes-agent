@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process
 from hermes.core.delegation import Delegation
+from hermes.model.errors import Reason
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Epoch,
@@ -182,6 +183,46 @@ type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "trunc
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ModelFailed:
+    """The model call failed past every retry, fallback and repair the model layer tries: `reason` says what to
+    offer (sign in for `auth`, wait `retry_after` for `rate_limit`, compress for `context_overflow`...)."""
+
+    kind: Literal["model"] = "model"
+    reason: Reason
+    message: str
+    """The provider's own words, one line (empty when it gave none)."""
+    provider: str
+    model: str
+    status: int | None
+    """The HTTP status of the last refusal; None for a failure without one (a timeout, a dropped stream)."""
+    retry_after: float | None
+    """Seconds the provider asked to wait (`Retry-After`), when it said."""
+    attempts: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InputUnavailable:
+    """The turn did not start: what it was sent with is gone or will not fit. `input` names it: an attached file
+    changed or is missing, the skill it invokes changed or cannot be verified, the workspace files it references are
+    too large for the context window."""
+
+    kind: Literal["input"] = "input"
+    input: Literal["attachment", "skill", "context"]
+    message: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TurnCrashed:
+    """The server failed while running the turn (a bug, not the model): `message` is the error's text."""
+
+    kind: Literal["crashed"] = "crashed"
+    message: str
+
+
+type TurnError = ModelFailed | InputUnavailable | TurnCrashed
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TurnFinished:
     kind: Literal["turn.finished"] = "turn.finished"
     turn: TurnId
@@ -189,7 +230,11 @@ class TurnFinished:
     """The admitted request, including failures before the first message was stored."""
     outcome: TurnOutcome
     error: str | None = None
+    """What the user is told, in `main`'s words (a failure's notice; a budget or a cut reply's note)."""
     usage: Usage = field(default_factory=Usage)
+    failure: TurnError | None = None
+    """Why a `failed` turn failed, as a value: a surface offers the action by its kind; None for every other
+    outcome."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -124,6 +124,7 @@ class Job:
 class Ended:
     outcome: TurnOutcome
     error: str | None = None
+    failure: ev.TurnError | None = None
 
 
 class Host(Protocol):
@@ -725,12 +726,14 @@ class Live:
         host = TurnHost(self, key, live, claim, entry)
         try:
             if entry.skill and not entry.skill_revision and entry.queued_revision == "":
-                ended = Ended("failed", "Cannot verify the queued skill. Resend the command to use it.")
+                words = "Cannot verify the queued skill. Resend the command to use it."
+                ended = Ended("failed", words, ev.InputUnavailable(input="skill", message=words))
             else:
                 ended = self.engine.run(claim.job, host)
         except Exception as error:
             log.exception("turn %s of %s failed", claim.turn, key)
-            ended = Ended("failed", str(error) or type(error).__name__)
+            words = str(error) or type(error).__name__
+            ended = Ended("failed", words, ev.TurnCrashed(message=words))
         if claim.job.cancel.is_set and ended.outcome == "answered":
             ended = Ended("interrupted")
         self._finish(key, live, claim, ended, host)
@@ -762,7 +765,8 @@ class Live:
                 # through another process at once.
                 live.release_if_idle()
             self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
-                                                   outcome=ended.outcome, error=ended.error, usage=host.total))
+                                                   outcome=ended.outcome, error=ended.error, usage=host.total,
+                                                   failure=ended.failure))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:

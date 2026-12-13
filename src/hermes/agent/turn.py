@@ -317,7 +317,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
-                          failure=classified,
+                          failure=classified, failed_on=error.route or turn.caller.route, attempts=error.attempts,
                           notice=failures.model_error(classified, error.route or turn.caller.route,
                                                       attempts=error.attempts, partial=_acted(turn, state),
                                                       home=_shown_home(turn)))
