@@ -126,7 +126,9 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
     await type(pty, '/new\r')
-    await waitFor(pty, /❯\s*\n.*● /s)
+    await waitFor(pty, 'Start a new session?')
+    pty.write('y')
+    await waitFor(pty, 'new session started')
     pty.write('\x18')
     await waitFor(pty, 'Sessions')
     await type(pty, 'zanz')
@@ -380,7 +382,9 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
     await type(pty, '/new\r')
-    await waitFor(pty, /❯\s*\n● /)
+    await waitFor(pty, 'Start a new session?')
+    pty.write('y')
+    await waitFor(pty, 'new session started')
     pty.write('\x18')
     await waitFor(pty, '1 conversations')
     pty.write('\x04')
@@ -551,6 +555,75 @@ test('!command runs in a shell here and shows what it printed; a dangerous one i
   await waitFor(pty, 'error: blocked: recursive delete. Use the agent for dangerous commands.')
   expect(existsSync(join(world.work, 'build'))).toBe(true)
   expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('hello-from')
+}, 60_000)
+
+test('/new asks first (the safe answer selected), a running turn is left running, and /new TITLE names it', async () => {
+  const { pty, world } = await start('new-confirm', [
+    { text: 'First answer.' },
+    { text: 'A long answer that streams slowly.', chunk_delay: 0.5 },
+    { text: 'Named answer.' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'First answer.')
+  await type(pty, '/new\r')
+  await waitFor(
+    pty,
+    /⚠ Start a new session\?[\s\S]*This ends the current conversation[\s\S]*▸ No, keep going/,
+  )
+  pty.write('\r')
+  expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
+  await type(pty, 'stream please\r')
+  await waitFor(pty, 'A long')
+  await type(pty, '/new\r')
+  const kept = await waitFor(pty, 'the previous one keeps running in the background')
+  expect(kept).not.toContain('Start a new session?')
+  await type(pty, '/new Release notes\r')
+  await waitFor(pty, 'Start a new session?')
+  pty.write('y')
+  await waitFor(pty, 'new session started')
+  await type(pty, 'write them\r')
+  await waitFor(pty, 'Named answer.')
+  const titles = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query('SELECT title FROM sessions WHERE title IS NOT NULL')
+    .all()
+  expect(titles).toContainEqual({ title: 'Release notes' })
+}, 60_000)
+
+test('approvals.destructive_slash_confirm: false starts a new conversation without asking', async () => {
+  const config = 'approvals:\n  destructive_slash_confirm: false\n'
+  const { pty } = await start('new-noconfirm', [{ text: 'First answer.' }], {}, [100, 30], config)
+  await waitFor(pty, '● ')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'First answer.')
+  await type(pty, '/new\r')
+  const fresh = await waitFor(pty, 'new session started')
+  expect(fresh).not.toContain('Start a new session?')
+  expect(fresh).not.toContain('First answer.')
+}, 60_000)
+
+test('/skin switches the look live and saves it; /theme says and sets light or dark', async () => {
+  const { pty, world } = await start('skin', [])
+  await waitFor(pty, '● ')
+  await type(pty, '/skin\r')
+  await waitFor(pty, 'skin: default')
+  await type(pty, '/skin ares\r')
+  await waitFor(pty, 'skin → ares')
+  // The skin's prompt symbol and colour (ares: ⚔ in #F1E6CF) replace the default ❯.
+  const prompt = async () => (await pty.screen()).styled.findLast(row => row.includes('⚔')) ?? ''
+  const deadline = Date.now() + 20_000
+  while (!(await prompt()).includes('fg=#f1e6cf')) {
+    if (Date.now() > deadline) throw new Error(`no ares prompt: ${(await pty.screen()).styled.join('\n')}`)
+    await Bun.sleep(50)
+  }
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/skin: ares/)
+  await type(pty, '/theme\r')
+  await waitFor(pty, 'theme: auto')
+  await type(pty, '/theme sepia\r')
+  await waitFor(pty, 'usage: /theme [auto|light|dark]')
+  await type(pty, '/theme light\r')
+  await waitFor(pty, 'theme → light')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
 }, 60_000)
 
 const delegate = (goal: string) => ({ tool_calls: [{ name: 'delegate_task', arguments: { goal } }] })

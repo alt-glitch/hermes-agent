@@ -30,7 +30,13 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   const home = mkdtempSync(join(tmpdir(), 'hermes-test-input-'))
   homes.push(home)
   const dir = join(home, 'tui-pending-inputs')
-  const launch = parseLaunch({ HERMES_HOME: home, HERMES_TUI_RESUME: resume }, [], '/work', '1')
+  // /new is how these cases switch chats; its confirm card (main's default) is tested in the integration suite.
+  const launch = parseLaunch(
+    { HERMES_HOME: home, HERMES_TUI_RESUME: resume, HERMES_TUI_NO_CONFIRM: '1' },
+    [],
+    '/work',
+    '1',
+  )
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
   const history = {

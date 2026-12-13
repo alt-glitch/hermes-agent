@@ -35,6 +35,8 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `owner`: `Background`, the one owner of threads and asyncio tasks (start in the caller's context, hear each end,
   stop and join at close).
 - `liveness`: whether a home's gateway runs, from the lock its live process holds.
+- `skins`: the terminal's looks as data (`Skin`, `load`, the built-ins in `main`'s order), a profile's own
+  `skins/<name>.yaml` first.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
 
@@ -70,6 +72,7 @@ __all__ = [
     "scalars",
     "scope",
     "secret",
+    "skins",
     "text",
     "tls",
     "units",

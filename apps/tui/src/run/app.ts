@@ -38,12 +38,17 @@ import { ComposerKeys } from './composer'
 import { shellText } from './shell'
 import { helpRows } from '../views/help'
 import { Strings } from '../strings'
+import { Confirm } from './confirm'
+import { DEFAULT_SETTINGS, readSettings, type Settings } from './settings'
+import { DAY, NIGHT } from '../views/palette'
+import { skinnedWith } from '../view/skin'
+import { errorMessage } from '../errors'
 import { trace } from './trace'
 
 type Overlay =
   | { readonly kind: 'work'; readonly panel: WorkPanel }
   | { readonly kind: 'sessions'; readonly switcher: Switcher }
-  | { readonly kind: 'menu'; readonly menu: Menu | Find }
+  | { readonly kind: 'menu'; readonly menu: Menu | Find | Confirm }
 
 const PAGE = 200
 const flip = (d: Density): Density => (d === 'compact' ? 'comfortable' : 'compact')
@@ -76,6 +81,9 @@ export class TerminalApp {
   }
   private readonly secret = new SecretEntry()
   private strings = new Strings()
+  private settings: Settings = DEFAULT_SETTINGS
+  /** `/new TITLE`: the name the next new conversation is stored with. */
+  private title: string | null = null
   private readonly history: History
   private overlay: Overlay | null = null
   private commands: readonly Command[] = []
@@ -131,9 +139,30 @@ export class TerminalApp {
     openSessions: () => this.openSessions(),
     resume: target => this.updateWork(this.open(resolveResume(this.backend.client, target))),
     openModels: args => this.updateWork(this.openModels(args)),
-    fresh: async () => {
+    fresh: async title => {
       this.activate(newLocalSessionId(), false)
+      this.title = title || null
       await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
+    },
+    busy: () => this.session.turn.kind === 'running',
+    confirmsDestructive: () => this.settings.confirmDestructive && !this.launch.noConfirm,
+    confirm: ask => {
+      this.overlay = { kind: 'menu', menu: new Confirm(ask, () => void this.updateWork(ask.onYes())) }
+    },
+    strings: () => this.strings,
+    setting: async key => {
+      const read = await this.backend.client.call('config.get', { keys: [key] }).catch(() => null)
+      return read?.values[key]
+    },
+    save: async (key, value) => {
+      try {
+        await this.backend.client.call('config.set', { changes: { [key]: value } })
+      } catch (error) {
+        this.note('error', errorMessage(error))
+        return false
+      }
+      await this.readProfile()
+      return true
     },
     reply: n => nthReply(this.session.store, n),
     copy: text => this.chrome.copy(text),
@@ -215,18 +244,34 @@ export class TerminalApp {
     this.render()
     trace('ready')
     this.checkDisk()
-    void this.readStrings()
+    void this.readProfile()
     if (!first || this.launch.seed === null) return
     await this.inputs.sendSeed(this.create(), this.launch.seed)
     this.render()
   }
 
-  /** The profile's language: `main`'s TUI pack (English carries no pack); read again when the config changes. */
-  private async readStrings(): Promise<void> {
-    const pack = await this.backend.client.call('i18n.catalog', { surface: 'tui' }).catch(() => null)
-    if (pack === null || this.stopped) return
-    this.strings = new Strings(new Map(Object.entries(pack.messages)))
+  /** The profile's language (`main`'s TUI pack; English carries none), display settings and skin, read at start
+   * and again when the config changes. */
+  private async readProfile(): Promise<void> {
+    const client = this.backend.client
+    const [pack, settings, skin] = await Promise.all([
+      client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
+      readSettings(client),
+      client.call('skin.get').catch(() => null),
+    ])
+    if (this.stopped) return
+    if (pack !== null) this.strings = new Strings(new Map(Object.entries(pack.messages)))
+    this.settings = settings
+    const light = settings.theme === 'light' || (settings.theme === 'auto' && this.launch.theme === 'light')
+    const base = light ? DAY : NIGHT
+    this.look = { ...this.look, theme: skin === null ? base : skinnedWith(base, skin.name, skin) }
     this.render()
+  }
+
+  /** `/new TITLE`: the stored row takes the name a person gave it (the model's title never replaces it). */
+  private async rename(session: SessionId, title: string): Promise<void> {
+    await this.backend.client.call('sessions.update', { session, title })
+    if (session === this.session.id) this.title = null
   }
 
   private create(): NewSession {
@@ -234,6 +279,7 @@ export class TerminalApp {
   }
 
   private activate(id: SessionId, stored: boolean): void {
+    this.title = null
     this.navigation++
     this.stream.clear()
     this.secret.focus(null)
@@ -284,11 +330,12 @@ export class TerminalApp {
       void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
     if (e.kind === 'session.updated') this.inputs.route.observe(e.session)
-    if (e.kind === 'config.changed') void this.readStrings()
+    if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
       this.recordActive(this.session.id) // the launcher's resume epilogue names it after exit
+      if (this.title !== null) void this.updateWork(this.rename(this.session.id, this.title))
     }
     const name = this.session.info?.title ?? 'Hermes'
     if (e.kind === 'turn.started') this.chrome.title(`⏳ ${name}`)

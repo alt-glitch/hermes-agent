@@ -29,6 +29,23 @@ const EN = {
   'hints.killLine': 'kill to line start / end (repeat across lines)',
   'hints.newline': 'insert newline',
   'hints.shell': 'run a shell command (e.g. !ls, !git status)',
+  'slashCmd.core.clear.switchSessions': 'switch sessions',
+  'slashCmd.core.clear.newSessionStarted': 'new session started',
+  'slashCmd.core.clear.previousKeptRunning':
+    'new session started · the previous one keeps running in the background (Ctrl+X to switch)',
+  'slashCmd.core.clear.cancelLabel': 'No, keep going',
+  'slashCmd.core.clear.confirmNew': 'Yes, start a new session',
+  'slashCmd.core.clear.confirmClear': 'Yes, clear the session',
+  'slashCmd.core.clear.detail': 'This ends the current conversation and clears the transcript.',
+  'slashCmd.core.clear.titleNew': 'Start a new session?',
+  'slashCmd.core.clear.titleClear': 'Clear the current session?',
+  'session.lifecycle.interruptBeforeSwitch': 'interrupt the current turn before trying to {0}',
+  'slashCmd.session.skin.current': 'skin: {0}',
+  'slashCmd.session.skin.defaultValue': 'default',
+  'slashCmd.session.skin.switched': 'skin → {0}',
+  'slashCmd.session.theme.current': 'theme: {0}',
+  'slashCmd.session.theme.switched': 'theme → {0}',
+  'slashCmd.session.theme.usage': 'usage: /theme [auto|light|dark]',
 } as const
 
 /** Words this terminal has that `main`'s catalogs do not (English only until a pack names them). */

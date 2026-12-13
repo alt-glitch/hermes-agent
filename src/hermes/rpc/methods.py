@@ -237,6 +237,23 @@ class Catalog:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SkinLook:
+    """The skin `display.skin` names, as a terminal lays it over its palette (`main`'s `skin.changed` payload)."""
+
+    name: str
+    colors: Mapping[str, str]
+    light_colors: Mapping[str, str]
+    """Preferred over `colors` on a light terminal."""
+    dark_colors: Mapping[str, str]
+    """Preferred over `colors` on a dark terminal."""
+    branding: Mapping[str, str]
+    tool_prefix: str
+    banner_logo: str
+    """Rich markup."""
+    banner_hero: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ShellExec:
     command: str
     """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
@@ -501,6 +518,9 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+SKIN_GET = Method("skin.get", Empty, SkinLook,
+                  "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
+                  " `config.changed`.")
 I18N_CATALOG = Method("i18n.catalog", ReadCatalog, Catalog,
                       "A client's words in the profile's language; read again on `config.changed`.")
 SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
@@ -2366,7 +2386,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET,
+    SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET,
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,

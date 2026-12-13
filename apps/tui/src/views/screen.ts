@@ -38,6 +38,8 @@ export interface Picker {
   readonly filter: string
   /** A popup over the middle of the transcript, or a panel over all of it. */
   readonly style: 'popup' | 'panel'
+  /** A line said instead of the filter (a confirm card's detail). */
+  readonly prompt?: string
 }
 
 export interface ScreenInput {
@@ -204,12 +206,14 @@ function pickerRows(
       sp(p.title, { fg: t.accent, bold: true }),
       sp(' ' + '─'.repeat(Math.max(0, w - textWidth(p.title) - 5)) + '╮', b),
     ],
-    [
-      sp('│ ', b),
-      sp('› ', { fg: t.accent }),
-      sp(padEnd(truncate(p.filter, w - 6), w - 5), { fg: t.text }),
-      sp('│', b),
-    ],
+    p.prompt === undefined
+      ? [
+          sp('│ ', b),
+          sp('› ', { fg: t.accent }),
+          sp(padEnd(truncate(p.filter, w - 6), w - 5), { fg: t.text }),
+          sp('│', b),
+        ]
+      : [sp('│ ', b), sp(padEnd(truncate(p.prompt, w - 4), w - 3), { fg: t.text }), sp('│', b)],
   ]
   for (let i = start; i < start + visible && i < p.items.length; i++) {
     const it = p.items[i]
@@ -276,7 +280,7 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}|${look.density}|${look.toolLines}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}`
 }
 
 export function screen(input: ScreenInput): Screen {

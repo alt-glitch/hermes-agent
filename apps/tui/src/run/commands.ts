@@ -4,7 +4,8 @@
  * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
  */
 
-import type { Command } from '@hermes/wire'
+import type { Command, Json } from '@hermes/wire'
+import type { Strings } from '../strings'
 
 export interface ClientHost {
   quit(code: number): void
@@ -13,8 +14,19 @@ export interface ClientHost {
   /** `/resume TARGET`: an id, a title or `latest`. */
   resume(target: string): Promise<void>
   openModels(args: string): Promise<void>
-  /** A new conversation on this screen. */
-  fresh(): Promise<void>
+  /** A new conversation on this screen, named *title* when its first message stores it. */
+  fresh(title: string): Promise<void>
+  /** A turn runs in the conversation on screen. */
+  busy(): boolean
+  /** `approvals.destructive_slash_confirm` (default on) and no `HERMES_TUI_NO_CONFIRM`. */
+  confirmsDestructive(): boolean
+  /** Ask first (main's confirm card): *then* runs on yes. */
+  confirm(ask: { title: string; detail: string; yes: string; no: string; onYes: () => Promise<void> }): void
+  strings(): Strings
+  /** One config value (`config.get`); undefined when it cannot be read. */
+  setting(key: string): Promise<Json | undefined>
+  /** Save one config value (`config.set`) and repaint from the saved config; false (said why) when refused. */
+  save(key: string, value: string): Promise<boolean>
   /** The n-th newest reply as text, or null. */
   reply(n: number): string | null
   copy(text: string): boolean
@@ -47,8 +59,8 @@ const DETAILS = ['some', 'all', 'none'] as const
 
 export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
-  new: command('Start a new conversation', host => host.fresh()),
-  clear: command('Clear the screen and start a new conversation', host => host.fresh()),
+  new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]'),
+  clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),
   sessions: command('Browse and search conversations', host => host.openSessions()),
@@ -90,6 +102,70 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     host.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
   }),
   density: command('Toggle compact display', host => host.toggleDensity()),
+  skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
+  theme: command(
+    'Show or set light or dark',
+    (host, word) => theme(host, word.toLowerCase()),
+    '[auto|light|dark]',
+  ),
+}
+
+/** main's Ink `/skin`: bare says the skin; a name is saved as `display.skin` and every screen repaints in it (a
+ * name no skin has paints the default look, as main's does). */
+async function skin(host: ClientHost, name: string): Promise<void> {
+  const s = host.strings()
+  if (name === '') {
+    const current = await host.setting('display.skin')
+    const shown =
+      typeof current === 'string' && current !== '' ? current : s.t('slashCmd.session.skin.defaultValue')
+    return host.note('info', s.t('slashCmd.session.skin.current', shown))
+  }
+  if (await host.save('display.skin', name)) host.note('info', s.t('slashCmd.session.skin.switched', name))
+}
+
+/** main's Ink `/theme [auto|light|dark]` (`display.tui_theme`): auto follows the terminal's background. */
+async function theme(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  if (word === '') {
+    const current = await host.setting('display.tui_theme')
+    return host.note(
+      'info',
+      s.t('slashCmd.session.theme.current', typeof current === 'string' ? current : 'auto'),
+    )
+  }
+  if (word !== 'auto' && word !== 'light' && word !== 'dark')
+    return host.note('info', s.t('slashCmd.session.theme.usage'))
+  if (await host.save('display.tui_theme', word))
+    host.note('info', s.t('slashCmd.session.theme.switched', word))
+}
+
+/**
+ * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
+ * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
+ * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
+ */
+function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
+  const s = host.strings()
+  if (host.busy()) {
+    if (kind === 'clear')
+      return host.note(
+        'info',
+        s.t('session.lifecycle.interruptBeforeSwitch', s.t('slashCmd.core.clear.switchSessions')),
+      )
+    return host.fresh(title).then(() => host.note('info', s.t('slashCmd.core.clear.previousKeptRunning')))
+  }
+  const commit = async () => {
+    await host.fresh(title)
+    if (kind === 'new') host.note('info', s.t('slashCmd.core.clear.newSessionStarted'))
+  }
+  if (!host.confirmsDestructive()) return commit()
+  host.confirm({
+    title: s.t(kind === 'new' ? 'slashCmd.core.clear.titleNew' : 'slashCmd.core.clear.titleClear'),
+    detail: s.t('slashCmd.core.clear.detail'),
+    yes: s.t(kind === 'new' ? 'slashCmd.core.clear.confirmNew' : 'slashCmd.core.clear.confirmClear'),
+    no: s.t('slashCmd.core.clear.cancelLabel'),
+    onYes: commit,
+  })
 }
 
 const NAMES = new Map<string, string>()

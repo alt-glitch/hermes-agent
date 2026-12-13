@@ -3,6 +3,9 @@
 `i18n.catalog`: the client's words in the profile's language, `main`'s TUI pack (`locales/<lang>.tui.yaml`), as
 `main`'s TUI gateway serves it.
 
+`skin.get`: the active skin's look (`display.skin`: the profile's `skins/<name>.yaml`, else a built-in, else the
+default), as `main`'s TUI gateway sends it at start and on `skin.changed`.
+
 `shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
 `shell.exec`): a person typed it, so it runs in a shell (pipes and redirects are the feature) in the terminal's
 working directory, for at most 30 seconds, without the credentials this server holds; a command the
@@ -13,6 +16,7 @@ printed is masked for secrets before it crosses to the client and tailed to 4,00
 import subprocess
 from typing import TYPE_CHECKING
 
+from hermes.core import skins
 from hermes.core.i18n import Strings
 from hermes.core.redact import Mode, Redactor
 from hermes.rpc import methods as m
@@ -30,8 +34,19 @@ _MASK = Mode(force=True, urls=True)
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.SKIN_GET)(skin)
     handlers.add(m.I18N_CATALOG)(catalog)
     handlers.add(m.SHELL_EXEC)(shell_exec)
+
+
+def skin(call: Call[Services], params: m.Empty) -> m.SkinLook:
+    home = call.services.home
+    display = config_files.read(home).merged.get("display")
+    name = display.get("skin") if isinstance(display, dict) else None
+    look = skins.load(name if isinstance(name, str) and name else "default", home.path)
+    return m.SkinLook(name=look.name, colors=look.colors, light_colors=look.light_colors, dark_colors=look.dark_colors,
+                      branding=look.branding, tool_prefix=look.tool_prefix, banner_logo=look.banner_logo,
+                      banner_hero=look.banner_hero)
 
 
 def catalog(call: Call[Services], params: m.ReadCatalog) -> m.Catalog:

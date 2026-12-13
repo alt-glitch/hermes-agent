@@ -929,3 +929,22 @@ def test_the_terminal_reads_its_words_in_the_profiles_language(world: Any, stdio
     german = peer.call("i18n.catalog", {"surface": "tui"})
     assert german["lang"] == "de" and german["messages"]["help.hotkeys"] == "Tastenkürzel"
     assert len(german["messages"]) > 1000
+
+
+def test_skin_get_answers_the_profiles_skin_its_own_yaml_first(world: Any, stdio: Any) -> None:
+    """`skin.get` (`main`'s `skin.changed` payload): the default look, a built-in named by `display.skin`, and a
+    profile's own `skins/<name>.yaml` (its `dark_colors` too) over the built-ins."""
+    home, _log = world([])
+    peer, _ = stdio(None)
+    plain = peer.call("skin.get")
+    assert plain["name"] == "default" and plain["dark_colors"] == {}
+    with (home / "config.yaml").open("a") as config:
+        config.write("display:\n  skin: ares\n")
+    ares = peer.call("skin.get")
+    assert ares["name"] == "ares" and ares["colors"]["ui_accent"] == "#DD4A3A"
+    assert ares["branding"]["prompt_symbol"] == "⚔"
+    (home / "skins").mkdir()
+    (home / "skins" / "ares.yaml").write_text("name: ares\ncolors:\n  ui_accent: '#123456'\n"
+                                               "dark_colors:\n  ui_accent: '#654321'\n")
+    mine = peer.call("skin.get")
+    assert mine["colors"]["ui_accent"] == "#123456" and mine["dark_colors"] == {"ui_accent": "#654321"}
