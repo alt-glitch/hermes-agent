@@ -1,0 +1,131 @@
+scenario: model-moa-presets
+what: hermes model: Mixture of Agents with two presets of the person's own (the second the default, one slot MoA itself, the aggregator without a model): the first, low effort
+command: hermes model
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\nmoa:\n  default_preset: review\n  presets:\n    fast:\n      reference_models:\n        - provider: openrouter\n          model: a/one\n      aggregator:\n        provider: openrouter\n        model: a/two\n    review:\n      reference_models:\n        - provider: nous\n          model: b/one\n        - provider: moa\n          model: default\n        - provider: openrouter\n          model: b/two\n          reasoning_effort: high\n      aggregator:\n        provider: anthropic\n'
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-test\n'
+answers:
+  wait: Select provider
+  keys: down enter
+  wait: Mixture of Agents preset
+  keys: up enter
+  wait: Select reasoning effort
+  keys: up enter
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+ → (●) OpenRouter (Pay-per-use API aggregator)  ← currently active
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== screen 2 (at 'Mixture of Agents preset') ===
+Select a Mixture of Agents preset:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) fast  (acting: openrouter:a/two, 1 refs)
+ → (●) review  (acting: openrouter:anthropic/claude-opus-4.8, 2 refs)  ← default
+
+=== screen 3 (at 'Select reasoning effort') ===
+Select reasoning effort:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) minimal
+   (○) low
+ → (●) medium
+   (○) high
+   (○) xhigh
+   (○) max
+   (○) ultra
+   (○) Disable reasoning
+   (○) Skip (keep current)
+
+=== terminal after exit ===
+  Current model:    anthropic/claude-sonnet-4
+  Active provider:  OpenRouter
+
+
+
+Default model set to: fast (via Mixture of Agents)
+  Preset: fast
+  Reference models (advise once per user turn):
+    1. openrouter:a/one
+  Aggregator:  openrouter:a/two  (acting model — runs every step and carries almost all of the cost)
+
+Reasoning effort set to: low
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-test
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "active_provider": null,
+  "updated_at": "<time>"
+}
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: fast
+  provider: moa
+moa:
+  default_preset: review
+  presets:
+    fast:
+      reference_models:
+        - provider: openrouter
+          model: a/one
+      aggregator:
+        provider: openrouter
+        model: a/two
+    review:
+      reference_models:
+        - provider: nous
+          model: b/one
+        - provider: moa
+          model: default
+        - provider: openrouter
+          model: b/two
+          reasoning_effort: high
+      aggregator:
+        provider: anthropic
+_config_version: 57
+agent:
+  reasoning_effort: low

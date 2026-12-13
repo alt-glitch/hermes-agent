@@ -27,6 +27,8 @@ from hermes.services.setup.changes import (
     SetEnv,
     SetKey,
     SetRoute,
+    SetSecretRef,
+    SetTree,
     SetValue,
     Stamp,
     Value,
@@ -78,6 +80,14 @@ class Files:
                     if schema.is_secret(path):
                         raise SecretInConfig(".".join(path))
                     edits.append(_setter(path, value, always))
+                    stamp = True
+                case SetSecretRef(path=path, name=name):
+                    edits.append(_setter(path, f"${{{name}}}" if name else "", False))
+                    stamp = True
+                case SetTree(path=path, value=tree):
+                    if schema.is_secret(path):
+                        raise SecretInConfig(".".join(path))
+                    edits.append(functools.partial(_set_tree, path=path, value=tree))
                     stamp = True
                 case DropValue(path=path, prune_empty=prune):
                     edits.append(functools.partial(_drop, path=path, prune_empty=prune))
@@ -243,6 +253,10 @@ def _setter(path: tuple[str, ...], value: Value, always: bool) -> Callable[[Docu
         doc.set(path, stored)
 
     return edit
+
+
+def _set_tree(doc: Document, *, path: tuple[str, ...], value: Any) -> None:
+    doc.set(path, value)
 
 
 def _drop(doc: Document, path: tuple[str, ...], *, prune_empty: bool = False) -> None:

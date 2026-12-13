@@ -1,0 +1,130 @@
+scenario: model-zai-proxy
+what: hermes model: Z.AI, 'Custom proxy URL', a URL, Esc at the model menu (the key and URL stay)
+command: hermes model
+answers:
+  wait: Select provider
+  keys: down down down down down down down down down down down down down down down down enter
+  wait: GLM_API_KEY
+  type: zai-test-0123456789
+  keys: enter
+  wait: Select Z.AI / GLM endpoint
+  keys: down down enter
+  wait: Custom base URL
+  type: https://proxy.example.invalid/v4
+  keys: enter
+  wait: Select default model
+  keys: esc
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+   (○) OpenRouter (Pay-per-use API aggregator)
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== screen 2 (at 'GLM_API_KEY') ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+No Z.AI / GLM API key configured.
+GLM_API_KEY (or Enter to cancel):
+
+=== screen 3 (at 'Select Z.AI / GLM endpoint') ===
+Select Z.AI / GLM endpoint:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) Global (Coding Plan) (https://api.z.ai/api/coding/paas/v4)
+   (○) China (Coding Plan) (https://open.bigmodel.cn/api/coding/paas/v4)
+ → (●) Global (https://api.z.ai/api/paas/v4)
+   (○) China (https://open.bigmodel.cn/api/paas/v4)
+   (○) Custom proxy URL
+
+=== screen 4 (at 'Custom base URL') ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+No Z.AI / GLM API key configured.
+GLM_API_KEY (or Enter to cancel): *******************
+API key saved.
+
+
+Custom base URL [https://api.z.ai/api/paas/v4]:
+
+=== screen 5 (at 'Select default model') ===
+Select default model:
+  ↑↓ navigate  ENTER/SPACE select  / search  ESC cancel  ← previous
+
+ → (●) glm-5.3
+   (○) glm-5.3-flash
+   (○) glm-5.2
+   (○) glm-5.1
+   (○) glm-5
+   (○) glm-5v-turbo
+   (○) glm-5-turbo
+   (○) glm-4.7
+   (○) glm-4.5
+   (○) glm-4.5-flash
+   (○) Enter custom model name
+   (○) Skip (keep current)
+
+=== terminal after exit ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+No Z.AI / GLM API key configured.
+GLM_API_KEY (or Enter to cancel): *******************
+API key saved.
+
+
+Custom base URL [https://api.z.ai/api/paas/v4]: https://proxy.example.invalid/v4
+  Showing 10 curated models — use "Enter custom model name" for others.
+
+  No change.
+
+=== file .env ===
+GLM_API_KEY=zai-test-0123456789
+GLM_BASE_URL=https://proxy.example.invalid/v4
