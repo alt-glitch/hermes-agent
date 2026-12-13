@@ -773,6 +773,7 @@ class Repl:
 
     def _render(self, event: Event) -> None:
         from hermes.agent import (
+            MemoryUnavailable,
             QuestionClosed,
             QuestionOpened,
             RowStored,
@@ -785,7 +786,9 @@ class Repl:
         )
 
         turn = self._turn
-        if isinstance(event, QuestionOpened | QuestionClosed):
+        if isinstance(event, MemoryUnavailable):   # the provider notice, once, before the turn's own output
+            self.view.write(self.view.prompt_line(event.notice))
+        elif isinstance(event, QuestionOpened | QuestionClosed):
             if isinstance(event, QuestionOpened):
                 self._close_answer()
             for line in self.prompts.on_event(event):
