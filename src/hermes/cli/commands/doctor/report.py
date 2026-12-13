@@ -25,8 +25,8 @@ class Kind(enum.Enum):
     FAIL = ("✗", RED)
     INFO = ("→", CYAN)
     SECTION = ("◆", CYAN)
-    RAW = ("", "")
-    PROBES = ("", "")
+    RAW = ("", "raw")        # the second item only keeps the two glyph-less kinds distinct members
+    PROBES = ("", "probes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +45,7 @@ class Probed:
     rows: tuple[Line, ...]
     issues: tuple[str, ...] = ()
     count: bool = True
+    manual: tuple[str, ...] = ()   # issues no `--fix` can repair (the live probes' failures)
 
 
 @dataclass(slots=True)
@@ -93,7 +94,7 @@ class Report:
 
     def defer(self, status: str, probes: Callable[[], Sequence[Probed]]) -> None:
         """Rows computed while printing (the network probes, the only part that waits), under a
-        *status* line shown while they run."""
+        *status* line shown while they run (none when it is empty)."""
         self.lines.append(Line(Kind.PROBES, status, probes=probes))
 
 
@@ -132,14 +133,17 @@ def render(report: Report, painter: Painter, out: TextIO | None = None) -> int:
 def _probes(line: Line, painter: Painter, report: Report, out: TextIO) -> None:
     """The status line stays up while the probes run; `\\r` clears it once their rows land."""
     assert line.probes is not None
-    out.write(f"  {painter(line.text, DIM)}")
-    out.flush()
+    if line.text:
+        out.write(f"  {painter(line.text, DIM)}")
+        out.flush()
     results = line.probes()
-    out.write("\r" + " " * 70 + "\r")
+    if line.text:
+        out.write("\r" + " " * 70 + "\r")
     for probed in results:
         out.write("".join(painter.row(row) + "\n" for row in probed.rows))
         if probed.count:
             report.issues.extend(probed.issues)
+        report.manual.extend(probed.manual)
 
 
 def _summary(report: Report, painter: Painter, out: TextIO) -> int:

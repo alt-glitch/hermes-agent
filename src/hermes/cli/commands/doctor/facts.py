@@ -9,7 +9,7 @@ before anything prints: main reports its own YAML parser's messages there.
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +40,18 @@ class Facts:
     managed_dir: Path | None        # the administrator's managed scope (`/etc/hermes`), when present
     inventory: Inventory            # per provider: is its credential or sign-in usable (read-only)
     fix: bool = False               # `--fix`: a check that can repair what it finds does
+    context: Context[object] | None = None
+
+    def reread(self) -> Facts:
+        """config.yaml and `.env` read again, after a `--fix` repair changed them. Only the files: the route and
+        logins a turn sees stay as gathered, so a repair can never turn into a refusal halfway through."""
+        from hermes.cli.commands.config.read import load
+
+        assert self.context is not None
+        profile = load(self.context)
+        return replace(self, env=profile.env, dotenv=profile.dotenv, dotenv_exists=(self.path / ".env").exists(),
+                       written=profile.written, config=profile.config,
+                       config_exists=(self.path / "config.yaml").exists())
 
     def section(self, *path: str) -> Mapping[str, Any]:
         """The effective config's mapping at *path*, `{}` when absent or not a mapping."""
@@ -72,7 +84,7 @@ def gather(ctx: Context[object], *, fix: bool = False) -> Facts:
     return Facts(home, home.path, shown(home.path, account), account, ctx.environ, profile.env, profile.dotenv,
                  (home.path / ".env").exists(), profile.written, profile.config,
                  (home.path / "config.yaml").exists(), view, AuthStore.at(home.path).read(), profile.managed_dir,
-                 inventory(home.path, profile.config, profile.env), fix)
+                 inventory(home.path, profile.config, profile.env), fix, ctx)
 
 
 def _account(environ: Mapping[str, str]) -> str:
@@ -89,17 +101,20 @@ def shown(path: Path, account: Path) -> str:
         return str(path)
 
 
-def credential_route(f: Facts) -> Route | None:
+def credential_route(f: Facts, *, without_base_url: bool = False) -> Route | None:
     """The route a turn resolves, for the questions that do not depend on the model id: when only
     `model.default` is missing, the same request with a stand-in model (provider and key do not
     depend on it). None when no provider resolves at all, a provider this build does not serve
-    included (`unserved` names it)."""
+    included (`unserved` names it). *without_base_url*: the provider `auto` picks with
+    `model.base_url` set aside (a remote URL under `auto` is not trusted to mean a custom endpoint)."""
     from hermes.model import RouteError, RouteRequest, resolve
 
-    if f.view.route is not None:
+    if f.view.route is not None and not without_base_url:
         return f.view.route
     section: Any = f.config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
+    if without_base_url:
+        section.pop("base_url", None)
     try:
         request = RouteRequest.from_section(section, dict(f.section("agent")), model="model", config=f.config)
         return resolve(request, f.env, auth=f.auth)

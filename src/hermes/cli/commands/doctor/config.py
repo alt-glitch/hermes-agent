@@ -12,7 +12,6 @@ import datetime
 import os
 import zoneinfo
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -176,7 +175,7 @@ def configuration(r: Report, f: Facts) -> None:
     elif f.fix:
         copied = seed_config(f.path / "config.yaml", install_root() / "cli-config.yaml.example")
         r.repaired(f"Created {f.shown}/config.yaml from {'cli-config.yaml.example' if copied else 'defaults'}")
-        _drift(r, replace(f, written=ConfigStore(f.path).user(), config_exists=True))
+        _drift(r, f.reread())
     else:
         r.warn("config.yaml not found", "(using defaults)")
         _deprecations(r, f)
@@ -184,13 +183,14 @@ def configuration(r: Report, f: Facts) -> None:
 
 
 def _drift(r: Report, f: Facts) -> None:
-    """main's drift steps over an existing config.yaml, in its order."""
-    _version(r, f)
-    _stale_root_keys(r, f)
-    _max_iterations_ghost(r, f)
-    _deprecations(r, f)
-    _structure(r, f)
-    _legacy_custom_providers(r, f)
+    """main's drift steps over an existing config.yaml, in its order. Each step reads the files as the step before
+    left them: after a `--fix` repair (a migration that already moved the root keys, say) the home is read again."""
+    for step in (_version, _stale_root_keys, _max_iterations_ghost, _deprecations, _structure,
+                 _legacy_custom_providers):
+        repairs = r.fixed
+        step(r, f)
+        if r.fixed != repairs:
+            f = f.reread()
 
 
 def credential_source(f: Facts) -> str:
@@ -203,11 +203,18 @@ def credential_source(f: Facts) -> str:
     if str(model.get("api_key") or "").strip() or (key_env and f.env_value(key_env)):
         return "from model in config.yaml"
     base_url = str(model.get("base_url") or "").strip()
+    remote = False
     if provider_raw.lower() in ("", "auto", "custom") and base_url:
         if provider_raw.lower() == "custom" or _loopback(base_url):
             return f"custom endpoint {base_url}"
-        raise NotBuilt("hermes doctor (a remote model.base_url with no provider named)")
-    route = credential_route(f)
+        # A remote base URL under `auto` is no custom endpoint (main #14676, #119105): the provider `auto`
+        # picks from the keys, pool and logins answers, or nothing does.
+        remote = True
+    elif _local_alias(f, provider_raw):
+        # A local-server alias (ollama, vllm, llamacpp, local) runs keyless on whatever URL it names (main #14676);
+        # with no URL there is no endpoint to run on.
+        return f"custom endpoint {base_url}" if base_url else ""
+    route = credential_route(f, without_base_url=remote)
     if route is None or not route.provider:
         return ""
     key = route.api_key.reveal()
@@ -218,6 +225,15 @@ def credential_source(f: Facts) -> str:
     if (key and key != NO_KEY) or (route.quirks.auth not in ("api_key", "none") and _signed_in(f, route.provider)):
         return f"for provider '{route.provider}'"
     return ""
+
+
+def _local_alias(f: Facts, provider_raw: str) -> bool:
+    """A provider name that only means "a custom endpoint" (ollama, vllm, llamacpp, local) and names no
+    `providers:` entry: main's catalog has no row for it."""
+    provider = provider_raw.strip().lower()
+    if provider in ("", "auto", "custom") or _canonical(provider) != "custom":
+        return False
+    return find(f.config, provider_raw, frozenset(p.id for p in providers())) is None
 
 
 def _signed_in(f: Facts, provider: str) -> bool:
@@ -251,7 +267,9 @@ def _validate_model(r: Report, f: Facts) -> None:
     provider = provider_raw.lower()
     runtime = _canonical(provider) if provider not in ("", "auto", "custom") else provider
     user = _user_provider_names(f.written)
-    if provider and provider != "auto" and not {runtime, provider} & {*KNOWN_PROVIDERS, *user}:
+    # A local-server alias resolves to `custom` at run time but has no catalog row: main calls it unrecognised.
+    accepted = {provider} if _local_alias(f, provider_raw) else {runtime, provider}
+    if provider and provider != "auto" and not accepted & {*KNOWN_PROVIDERS, *user}:
         known = ", ".join(sorted({*KNOWN_PROVIDERS, *user}))
         r.fail(f"model.provider '{provider_raw}' is not a recognised provider", f"(known: {known})",
                issue=f"model.provider '{provider_raw}' is unknown. Valid providers: {known}. "
@@ -452,12 +470,22 @@ def _version(r: Report, f: Facts) -> None:
         r.issues.append("Run 'hermes doctor --fix' or 'hermes setup' to migrate config")
         return
     try:
-        upgrade.upgrade(f.path, lambda raw, text: config_upgrade.context(f.home, f.environ, raw, text),
-                        environ=f.environ, explicit=True)
-    except Exception as error:  # health: allow BLE001 -- reported as main reports it; the file stays as it was
+        done = upgrade.upgrade(f.path, lambda raw, text: config_upgrade.context(f.home, f.environ, raw, text),
+                               environ=f.environ, explicit=True)
+    except (OSError, Unreadable, ValueError) as error:   # the file stays as it was
         r.warn(f"Auto-migration failed: {error}")
         r.issues.append("Run 'hermes setup' to migrate config")
         return
+    # What main's migration prints as it runs (not quiet), inside this section.
+    for line in done.notices if done else ():
+        r.raw(line)
+    if f.context is not None:
+        from hermes.cli.commands.config.check import toolset_warnings
+
+        for warning in toolset_warnings(f.context, ConfigStore(f.path).user()):
+            r.raw(f"  ⚠ {warning}")
+    if done and done.from_version != done.to_version:
+        r.raw(f"Config version: {done.from_version or 0} → {done.to_version}")
     r.repaired("Config migrated to latest version")
 
 

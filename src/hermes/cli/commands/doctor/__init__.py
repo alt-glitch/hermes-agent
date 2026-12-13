@@ -6,7 +6,8 @@ a turn finds, the home's directories, the tools, the network) and prints main's 
 order and words. It never writes: no file, no directory, no lock (READ-SURFACE-DIVERGENCE; main
 seeds a fresh home just by running). Every section is computed before the first line prints, so a
 form this build cannot answer yet raises `NotBuilt` with nothing on stdout; only the network probes
-run while printing, under main's status line.
+run while printing, under main's status line, and with `--live` the opt-in probes of each tool backend after them
+(`live.py`).
 
 `--fix` writes: it first gives the home the layout every start of `main` gives it (folders, SOUL.md), then each
 check that can repair what it finds does so in place of the issue (`main`'s `should_fix` paths), and the summary
@@ -18,7 +19,6 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
-from hermes.cli.context import NotBuilt
 from hermes.core.home import initialize
 
 if TYPE_CHECKING:
@@ -34,14 +34,12 @@ RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 def main(ctx: Context[Doctor]) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    if ctx.args.live:
-        raise NotBuilt("hermes doctor --live")
     if ctx.args.fix:
         initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
-    return run(ctx, fix=ctx.args.fix)
+    return run(ctx, fix=ctx.args.fix, live=ctx.args.live)
 
 
-def run(ctx: Context[object], *, fix: bool = False) -> int:
+def run(ctx: Context[object], *, fix: bool = False, live: bool = False) -> int:
     from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
     from hermes.cli.commands.doctor.facts import gather
     from hermes.cli.commands.doctor.report import Painter, Report, render
@@ -67,6 +65,10 @@ def run(ctx: Context[object], *, fix: bool = False) -> int:
         if remote and check in (host.external_tools, network.connectivity, tools.tool_availability):
             continue
         check(report, facts)
+    if live:   # opt-in real calls, after every static check
+        from hermes.cli.commands.doctor import live as live_probes
+
+        live_probes.section(report, facts)
     environ = ctx.environ
     return render(report, Painter(environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb"
                                   and sys.stdout.isatty()))

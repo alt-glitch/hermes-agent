@@ -92,12 +92,6 @@ def test_sections_in_mains_order_and_probes_answer_what_the_endpoint_says(tmp_pa
     assert done.returncode == 1
 
 
-def test_forms_not_built_print_nothing(tmp_path: Path) -> None:
-    done = _doctor(tmp_path, "", "--fix")
-    assert (done.returncode, done.stdout) == (69, "")
-    assert done.stderr.strip() == "`hermes doctor --fix` is not in this build of Hermes yet."
-
-
 def test_doctor_inspects_a_marked_home_without_starting_tools_or_probing_endpoints(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from types import SimpleNamespace

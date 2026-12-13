@@ -117,7 +117,7 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                                      datetime.datetime.now(datetime.UTC))
     if route.quirks.mint is not None:   # a short-lived OAuth2 token, never a stored key
         headers["Authorization"] = f"Bearer {route.quirks.mint.token(environ)}"
-    proxy = None if target.is_loopback else _proxy_for(target, environ)
+    proxy = None if target.is_loopback else proxy_for(target, environ)
     # The sockets this request opened (the proxy's, then the tunnel's TLS), so a cancel from another thread
     # can cut a read that is still waiting for the first byte; httpx shows a socket only with the headers.
     held: list[socket.socket] = []
@@ -343,7 +343,9 @@ def _checked(event: dict[str, Any]) -> dict[str, Any]:
     return event
 
 
-def _proxy_for(endpoint: Endpoint, environ: Mapping[str, str]) -> Endpoint | None:
+def proxy_for(endpoint: Endpoint, environ: Mapping[str, str]) -> Endpoint | None:
+    """The proxy *environ* names for a request to *endpoint* (`<scheme>_proxy`, else `all_proxy`; `no_proxy`
+    exempts a host and its subdomains); None for a direct connection."""
     lowered = {key.lower(): value for key, value in environ.items() if key.lower().endswith("_proxy")}
     raw = lowered.get(f"{endpoint.scheme}_proxy") or lowered.get("all_proxy")
     if not raw:
