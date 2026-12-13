@@ -22,12 +22,13 @@ import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from hermes.core import ids
 from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
+from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
@@ -140,6 +141,8 @@ class Api:
                 return self._stored(path.removeprefix("/v1/responses/"))
             case "GET", "/health/detailed":
                 return _json(200, self._detailed())
+            case "GET", "/v1/capabilities":
+                return _json(200, self._capabilities())
             case "GET", "/v1/skills":
                 return await asyncio.to_thread(self._skills)
             case "POST", "/v1/runs":
@@ -161,6 +164,22 @@ class Api:
                 return _json(200, {"id": response_id, "object": "response", "deleted": True})
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+
+    def _capabilities(self) -> JsonObject:
+        """`main`'s `GET /v1/capabilities` (`api_server._handle_capabilities`): what an external UI may use here.
+        It claims only what this server answers: a feature it does not have is false and its endpoint is left
+        out, as `main` leaves out an endpoint whose feature is off."""
+        features: JsonObject = {**FEATURES, "runs_idempotency": {
+            "supported": True, "durable": True, "retention_seconds": KEEP_DAYS * 86400}, "cors": False}
+        return {"object": "hermes.api_server.capabilities", "platform": "hermes-agent", "model": self.settings.model,
+                "auth": {"type": "bearer", "required": True},
+                "runtime": {"mode": "server_agent", "tool_execution": "server", "split_runtime": False,
+                            "description": "The API server creates a server-side Hermes AIAgent; tools execute on "
+                                           "the API-server host unless a future explicit split-runtime mode is "
+                                           "enabled."},
+                "features": features,
+                "endpoints": {name: {"method": method, "path": path} for name, method, path, gate in ENDPOINTS
+                              if gate is None or features.get(gate)}}
 
     def _skills(self) -> Response:
         """`main`'s `GET /v1/skills`: the skills `/skills list` shows (name, description, category; enabled and
@@ -504,6 +523,41 @@ def _content(value: object) -> str:
     if isinstance(value, list):
         return "".join(str(part.get("text", "")) for part in value if isinstance(part, dict))
     return ""
+
+
+# `main`'s capability flags (api_server.py `_STATIC_FEATURE_FLAGS` and the computed ones), false where this server
+# lacks the feature: run approvals and their events, the model-picker inventory, unknown-run resolution.
+FEATURES: Final[JsonObject] = {
+    "chat_completions": True, "chat_completions_streaming": True, "responses_api": True, "responses_streaming": True,
+    "run_submission": True, "run_status": True, "run_events_sse": True, "run_stop": True, "run_steer": True,
+    "run_approval_response": False, "tool_progress_events": True, "approval_events": False,
+    "session_resources": True, "model_options": False, "session_chat": True, "session_chat_streaming": True,
+    "session_fork": True, "session_model_lock": True, "reasoning_streaming": True, "admin_config_rw": False,
+    "jobs_admin": False, "memory_write_api": False, "skills_api": True, "audio_api": False, "realtime_voice": False,
+    "session_continuity_header": "X-Hermes-Session-Id", "session_key_header": "X-Hermes-Session-Key",
+    "run_unknown_resolution": False}
+
+# `main`'s endpoint table (`_CAPABILITY_ENDPOINTS`): (name, method, path, the feature that must be on).
+ENDPOINTS: Final = (
+    ("health", "GET", "/health", None), ("health_detailed", "GET", "/health/detailed", None),
+    ("models", "GET", "/v1/models", None), ("model_options", "GET", "/api/model/options", "model_options"),
+    ("chat_completions", "POST", "/v1/chat/completions", None), ("responses", "POST", "/v1/responses", None),
+    ("runs", "POST", "/v1/runs", None), ("run_status", "GET", "/v1/runs/{run_id}", None),
+    ("run_events", "GET", "/v1/runs/{run_id}/events", None),
+    ("run_approval", "POST", "/v1/runs/{run_id}/approval", "run_approval_response"),
+    ("run_steer", "POST", "/v1/runs/{run_id}/steer", "run_steer"),
+    ("run_unknown_resolution", "POST", "/v1/runs/{run_id}/resolve-unknown", "run_unknown_resolution"),
+    ("run_stop", "POST", "/v1/runs/{run_id}/stop", None), ("skills", "GET", "/v1/skills", "skills_api"),
+    ("toolsets", "GET", "/v1/toolsets", "toolsets"), ("sessions", "GET", "/api/sessions", None),
+    ("session_create", "POST", "/api/sessions", None), ("session", "GET", "/api/sessions/{session_id}", None),
+    ("session_update", "PATCH", "/api/sessions/{session_id}", None),
+    ("session_delete", "DELETE", "/api/sessions/{session_id}", None),
+    ("session_messages", "GET", "/api/sessions/{session_id}/messages", None),
+    ("session_fork", "POST", "/api/sessions/{session_id}/fork", None),
+    ("session_chat", "POST", "/api/sessions/{session_id}/chat", None),
+    ("session_chat_stream", "POST", "/api/sessions/{session_id}/chat/stream", None),
+    ("session_model_lock", "POST", "/api/sessions/{session_id}/model", None),
+)
 
 
 def _input_text(value: object) -> str:
