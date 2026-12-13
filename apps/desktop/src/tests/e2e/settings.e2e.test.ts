@@ -218,7 +218,7 @@ test('portal: a Command Center sessions link lands on Chats; Chats & History man
 test('portal: Advanced and Shortcuts search across sections and reveal fixed shortcuts', async () => {
   const window = await world.launch()
   await run(window, 'settings-search', async () => {
-    const field = '.sp-body .s-search-box input'
+    const field = '.sp-body [data-slot=settings-page-search] input'
     const search = async (query: string) => {
       await window.waitFor(`!!document.querySelector('${field}')`, 'local settings search')
       await window.eval(`document.querySelector('${field}').select()`)
