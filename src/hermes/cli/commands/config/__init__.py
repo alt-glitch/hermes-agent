@@ -363,4 +363,4 @@ def _lookup(p: Profile, key: str) -> tuple[str, Any]:
         value = nested(p.config, split_key(legacy))
     return key, value
 
-__all__ = ["TYPE_CHECKING", "check", "get", "locations", "show", "write"]
+__all__ = ["TYPE_CHECKING", "check", "get", "keys", "locations", "show", "write"]

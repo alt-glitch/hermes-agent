@@ -1,0 +1,73 @@
+# ElevenLabs sound effects under plugin API 1. The tool's name, toolset, description and schema are the ones
+# the model saw under the previous API (property order kept); settings keep their config.yaml keys.
+
+[plugin]
+id = "elevenlabs-sound-effects"
+name = "ElevenLabs Sound Effects"
+version = "1.2.0"
+# 1.4: `plugin.home`, to save each sound in the profile's cache/generated/audio, where the gateway sends from.
+api = "1.4"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/elevenlabs-sound-effects"
+description = """\
+ElevenLabs sound effects for Hermes Agent: one tool, `elevenlabs_sound_effect`, that turns a text \
+description ("glass shattering on a tile floor", "90s hip-hop drum loop, 90 BPM") into an audio file \
+through the ElevenLabs Sound Effects API, up to 30 seconds, optionally loopable. Bundles a sound-design \
+skill with a local post-processing script. Uses your ElevenLabs API key (the same `ELEVENLABS_API_KEY` \
+Hermes's ElevenLabs voice uses)."""
+tags = ["audio", "sound-effects", "elevenlabs"]
+# Hermes ships this exact version; the host refuses the plugin when its environment does not satisfy it.
+python = ["httpx==0.28.1"]
+skills = "skills"
+secrets = [
+  { name = "ELEVENLABS_API_KEY", description = "ElevenLabs API key (Profile → API keys). The sound effects tool appears once it is set.", url = "https://elevenlabs.io/app/settings/api-keys" },
+]
+
+[settings.api_key]
+type = "secret"
+env = "ELEVENLABS_API_KEY"
+label = "ElevenLabs API key"
+description = "Shared with Hermes's ElevenLabs text-to-speech voice."
+
+[settings.sound_model]
+type = "string"
+choices = ["eleven_text_to_sound_v2", "eleven_text_to_sound_v3"]
+default = "eleven_text_to_sound_v2"
+label = "Model"
+description = "ElevenLabs sound effects model."
+
+[settings.output_format]
+type = "string"
+choices = ["mp3_44100_128", "mp3_44100_192", "opus_48000_128", "opus_48000_192", "wav_44100", "wav_48000"]
+default = "mp3_44100_128"
+label = "Audio format"
+description = "ElevenLabs documents 192 kbps MP3 for Creator plans and up, 44.1 kHz WAV for Pro and up."
+
+[settings.api_base_url]
+type = "string"
+default = "https://api.elevenlabs.io"
+label = "API base URL"
+description = "Change only for an ElevenLabs data-residency endpoint (e.g. https://api.eu.residency.elevenlabs.io)."
+
+[[tool]]
+name = "elevenlabs_sound_effect"
+toolset = "elevenlabs_sound_effects"
+emoji = "🔊"
+handler = "sound_effects:generate"
+available = "sound_effects:available"
+description = """\
+Generate a sound effect with ElevenLabs (up to 30 s): foley, impacts, ambience, UI sounds, creature noises, \
+stingers, drum loops. Describe it concretely (source, material, space, intensity), e.g. 'heavy wooden door \
+creaking open in a stone hall'; a length the user names goes in duration_seconds, never in the prompt. Put \
+the result's media_tag line on its own line in your reply to deliver the audio (it plays on every surface). \
+Billed to the user's ElevenLabs account."""
+
+[tool.parameters]
+type = "object"
+properties.prompt = { type = "string", maxLength = 450, description = "What the sound is." }
+properties.duration_seconds = { type = "number", minimum = 0.5, maximum = 30.0, description = "Length in seconds; omitted, ElevenLabs picks one at a higher flat price." }
+properties.loop = { type = "boolean", description = "Seamless loop (ambience, music beds)." }
+properties.prompt_influence = { type = "number", minimum = 0, maximum = 1, description = "Higher follows the prompt more literally. Default 0.3." }
+properties.model = { type = "string", enum = ["eleven_text_to_sound_v2", "eleven_text_to_sound_v3"], description = "Omit for the user's setting." }
+required = ["prompt"]

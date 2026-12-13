@@ -212,6 +212,32 @@ class Run:
     requests: list[dict[str, Any]] = field(default_factory=list)
 
 
+def start(side: str, home: Path, root: Path, api_port: int) -> subprocess.Popen[bytes]:
+    """*side*'s real gateway on *home*, once its API answers `/health` (its output in `root/gateway.out`)."""
+    argv, env = _command(side, home, root)
+    with (root / "gateway.out").open("wb") as out:
+        proc = subprocess.Popen(argv, env=env, cwd=home, stdout=out, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            if _call(api_port, Step("health", "GET", "/health", auth=False), "/health").status == 200:
+                return proc
+        except OSError:
+            pass
+        assert proc.poll() is None and time.monotonic() < deadline, f"{side}'s API never answered"
+        time.sleep(0.2)
+
+
+def stop(proc: subprocess.Popen[bytes]) -> None:
+    os.killpg(proc.pid, signal.SIGINT)
+    try:
+        proc.wait(60)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(10)
+
+
 def _run(side: str, root: Path) -> Run:
     root.mkdir(parents=True, exist_ok=True)
     log = root / "requests.jsonl"
@@ -219,20 +245,8 @@ def _run(side: str, root: Path) -> Run:
     api_port = _free_port()
     home = root / "home"
     _seed(home, server.server_address[1], api_port)
-    argv, env = _command(side, home, root)
-    with (root / "gateway.out").open("wb") as out:
-        proc = subprocess.Popen(argv, env=env, cwd=home, stdout=out, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+    proc = start(side, home, root, api_port)
     try:
-        deadline = time.monotonic() + 120
-        while True:
-            try:
-                if _call(api_port, Step("health", "GET", "/health", auth=False), "/health").status == 200:
-                    break
-            except OSError:
-                pass
-            assert proc.poll() is None and time.monotonic() < deadline, f"{side}'s API never answered"
-            time.sleep(0.2)
         run = Run()
         for step in SEQUENCE:
             path = step.path if isinstance(step.path, str) else step.path(run.exchanges)
@@ -241,12 +255,7 @@ def _run(side: str, root: Path) -> Run:
             run.requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
         return run
     finally:
-        os.killpg(proc.pid, signal.SIGINT)
-        try:
-            proc.wait(60)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(10)
+        stop(proc)
         server.shutdown()
         server.server_close()
 

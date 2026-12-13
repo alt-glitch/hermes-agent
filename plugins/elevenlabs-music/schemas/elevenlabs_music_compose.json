@@ -1,0 +1,36 @@
+{
+ "type": "object",
+ "properties": {
+  "prompt": {
+   "type": "string",
+   "maxLength": 4100,
+   "description": "What the music is."
+  },
+  "length_seconds": {
+   "type": "number",
+   "minimum": 3,
+   "maximum": 600,
+   "description": "Length in seconds; omitted, ElevenLabs picks one."
+  },
+  "instrumental": {
+   "type": "boolean",
+   "description": "Guarantee no vocals."
+  },
+  "model": {
+   "type": "string",
+   "enum": [
+    "music_v1",
+    "music_v2",
+    "music_v2_5"
+   ],
+   "description": "Omit for the user's setting."
+  },
+  "finetune_id": {
+   "type": "string",
+   "description": "A Music finetune id from elevenlabs_music_finetunes."
+  }
+ },
+ "required": [
+  "prompt"
+ ]
+}
