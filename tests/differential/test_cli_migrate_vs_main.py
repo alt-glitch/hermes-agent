@@ -109,12 +109,17 @@ def _both(tmp: Path, *args: str, dirs: tuple[str, ...] = (), config: str = "", p
 
 AGENT_RUNS = [
     ["migrate", "claude-code"],
+    ["migrate", "claude-code", "--dry-run", "--overwrite", "-y", "--source", "~/.claude"],
     ["migrate", "codex", "--dry-run"],
+    ["migrate", "codex", "--overwrite", "--yes", "--source", "/srv/codex"],
     ["migrate", "cursor", "--overwrite", "-y", "--source", "~/cursor-home"],
+    ["migrate", "cursor", "--dry-run"],
     ["migrate", "openclaw", "--migrate-secrets", "--dry-run"],
     ["migrate", "openclaw", "--yes", "--overwrite", "--source", "/srv/claw"],
     ["migrate", "grok-bot", "--bot", "Ada", "--bot", "Bo", "--activate-routines"],
+    ["migrate", "grok-bot", "--dry-run", "--overwrite", "--yes", "--source", "~/Downloads/grok-bot-export.json"],
     ["migrate", "openbot", "--source", "~/OpenBot/Agents", "--dry-run", "--yes"],
+    ["migrate", "openbot", "--overwrite", "--activate-routines", "--bot", "Scout"],
 ]
 
 

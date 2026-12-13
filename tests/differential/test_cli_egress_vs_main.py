@@ -178,8 +178,8 @@ def test_lifecycle(sides) -> None:
     assert sorted(p.name.split(".rotated-")[0] for p in (ours.home / "proxy").glob("mappings.json.rotated-*")) \
         == ["mappings.json"]
     for args in (["egress", "start"], ["egress", "restart"], ["egress", "status", "--show-tokens"],
-                 ["egress", "stop"], ["egress", "stop"], ["egress", "disable"], ["egress", "disable"],
-                 ["egress", "start"], ["egress", "config"]):
+                 ["egress", "stop"], ["egress", "stop"], ["egress", "setup", "--restart"], ["egress", "stop"],
+                 ["egress", "disable"], ["egress", "disable"], ["egress", "start"], ["egress", "config"]):
         _same(main, ours, *args)
     assert _effective_proxy(ours) == _effective_proxy(main)
 
