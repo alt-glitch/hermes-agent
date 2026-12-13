@@ -94,6 +94,7 @@ STEPS = _calls(
     ("browser_snapshot", {}),
     ("browser_click", {"ref": "@e2"}),
     ("browser_type", {"ref": "@e1", "text": "hello world"}),
+    ("browser_type", {"ref": "@e1", "text": "sk-ant-api03-" + "Q" * 40}),   # shown masked (main's 6c58878e7d)
     ("browser_scroll", {"direction": "down"}),
     ("browser_back", {}),
     ("browser_press", {"key": "Enter"}),
@@ -112,13 +113,14 @@ def test_the_browser_tools_answer_and_call_the_server_as_on_main(tmp_path: Path,
     config = BLOCKLIST + "auxiliary:\n  vision:\n    temperature: 0.4\n"
     main = _run(tmp_path, "main", STEPS, monkeypatch, config)
     ours = _run(tmp_path, "ours", STEPS, monkeypatch, config)
-    assert len(main["results"]) == 13
+    assert len(main["results"]) == 14
+    assert "Q" * 40 not in json.dumps(main["results"][4]) and main["results"][4]["success"] is True
     for index, (theirs, mine) in enumerate(zip(_same_shape(main["results"]), _same_shape(ours["results"]),
                                                strict=True)):
         assert mine == theirs, (index, STEPS[index]["tool_calls"][0]["name"])
     assert main["results"][0]["success"] is True and "Example Domain" in main["results"][0]["snapshot"]
-    assert main["results"][11]["error"] == "Blocked: URL targets a cloud metadata endpoint"
-    assert main["results"][12]["blocked_by_policy"]["rule"] == "*.blocked.example"
+    assert main["results"][12]["error"] == "Blocked: URL targets a cloud metadata endpoint"
+    assert main["results"][13]["blocked_by_policy"]["rule"] == "*.blocked.example"
     calls = [(r["method"], r["path"], r["body"]) for r in main["server"]]
     assert _same_shape([(r["method"], r["path"], r["body"]) for r in ours["server"]]) == _same_shape(calls)
     vision = [r for r in main["side"] if "Analyze this browser screenshot" in json.dumps(r)]

@@ -23,6 +23,7 @@ class Camofox:
         self.evaluate: Any = "Example Domain"
         # A real page behind the tab (camofox-browser evaluates in Playwright): `evaluator(expression) -> value`.
         self.evaluator: Callable[[str], Any] | None = None
+        self.before: Callable[[str, str], None] | None = None   # called with (method, path) before each reply
         self.counter = 0
         self.lock = threading.Lock()
         standin = self
@@ -46,6 +47,8 @@ class Camofox:
                 body = json.loads(raw) if raw else None
                 query = parse_qs(url.query)
                 with standin.lock:
+                    if standin.before is not None:
+                        standin.before(method, url.path)
                     standin.requests.append({"method": method, "path": url.path, "query": query, "body": body,
                                              "authorization": self.headers.get("Authorization")})
                     reply = standin.overrides.get((method, url.path)) or standin.route(method, url.path, query,

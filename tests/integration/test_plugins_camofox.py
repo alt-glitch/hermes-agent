@@ -182,3 +182,38 @@ def test_a_cron_jobs_runs_share_the_jobs_own_camofox_profile(tmp_path: Path, cam
     assert created["body"]["userId"] == f"hermes_ag_{digest[:12]}"
     assert created["body"]["listItemId"] == f"agent_{digest}"
     assert not camofox.calls("DELETE")   # the job's profile outlives the run
+
+
+def test_a_tab_the_server_lost_is_made_again_on_the_next_navigation(tmp_path: Path, camofox: Camofox) -> None:
+    """main 08d6195bc4: a 404 for the cached tab (the server collected it, or restarted: 410 on Camofox 1.17) makes a
+    new tab instead of failing every later call."""
+
+    def restart(method: str, path: str) -> None:
+        if (method, path) == ("POST", "/tabs/tab-1/navigate"):
+            camofox.tabs.clear()
+
+    camofox.before = restart
+    navigate = call("browser_navigate", url="https://example.com/")
+    queue = [navigate, call("browser_navigate", url="https://example.com/next"), call("browser_snapshot"),
+             {"text": "done"}]
+    with provider(tmp_path, {"": queue}) as (home, environ, work, _log):
+        install(home.path, "browser:\n  headed: true\n")   # one session across the steps
+        with Session.open(home, environ={**environ, **_camofox_env()}, cwd=work, options=ONE_SHOT) as session:
+            session.run_turn("Browse.")
+            first, second, snapshot = tool_results(session)
+    assert first["tab_created"] is True and second["success"] is True and second["tab_created"] is True
+    assert second["url"] == "https://example.com/next" and snapshot["success"] is True
+    posts = [r["path"] for r in camofox.calls("POST")]
+    assert posts == ["/tabs", "/tabs/tab-1/navigate", "/tabs"], posts
+
+
+def test_managed_persistence_keeps_the_server_session_after_the_turn(tmp_path: Path, camofox: Camofox) -> None:
+    """main 49d8c9557f: a managed (profile-scoped) identity only leaves the local map at cleanup; its Camofox
+    profile and logins stay on the server."""
+    navigate = call("browser_navigate", url="https://example.com/")
+    with provider(tmp_path, {"": [navigate, {"text": "one"}]}) as (home, environ, work, _log):
+        install(home.path, "browser:\n  camofox:\n    managed_persistence: true\n")
+        with Session.open(home, environ={**environ, **_camofox_env()}, cwd=work, options=ONE_SHOT) as session:
+            session.run_turn("First.")
+            session.finish("closed")
+    assert camofox.calls("POST", "/tabs") and not camofox.calls("DELETE")
