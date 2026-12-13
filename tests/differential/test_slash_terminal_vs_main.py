@@ -571,3 +571,14 @@ def _unwrapped(text: str) -> str:
 
 def _disk_masked(text: str) -> str:
     return re.sub(r"[\d.]+ GB free of [\d.]+ GB", "N GB free of M GB", text)   # the shared disk moves
+
+
+def test_history_with_a_tool_call_reads_as_mains_terminal_ui(sides: Any) -> None:
+    """A turn that called a tool: the assistant row that only called it is left out, the tool row reads as its
+    call's argument preview, then the reply."""
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
+              {"text": "Wrote it."}, {"text": TITLE}]
+    found = run(sides, ("write a note",), ("/history",), script=script)
+    (_, theirs, ours), = found
+    assert theirs[0].splitlines()[2:] == ["[You #1] write a note", "[Tool #2] notes.txt", "[Hermes #3] Wrote it."]
+    assert ours == theirs

@@ -28,6 +28,7 @@ from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
 from hermes.rpc.handlers.slash import PROFILE_FOLDER
+from hermes.slash.workflows import INIT_IN_PROFILE
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
@@ -391,3 +392,36 @@ def test_pause_answers_as_mains_gateway(paused: dict[bool, list[list[str]]]) -> 
 def test_a_message_while_paused_is_held_as_in_main(paused: dict[bool, list[list[str]]]) -> None:
     assert paused[True][3][0].startswith("⏸️ Hermes is paused (maintenance).")
     assert paused[False] == paused[True]
+
+
+@pytest.fixture(scope="module")
+def initialised(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, tuple[list[str], list[str], Path]]:
+    """`/init` in a chat whose working folder (main's `TERMINAL_CWD`) is a project: per side, what the chat
+    showed, the prompts the model was asked, and the folder the side's conversation works in."""
+    root = tmp_path_factory.mktemp("slash-gateway-init")
+    shown: dict[bool, tuple[list[str], list[str], Path]] = {}
+    for main in (True, False):
+        work = root / ("work-main" if main else "work-new")
+        work.mkdir()
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, SCRIPT, {"terminal": {"cwd": str(work)}}, {"TERMINAL_CWD": str(work)})
+            said = chat.say("/init", 2 if main else 1)
+            if main:
+                chat.idle()
+            shown[main] = (said, chat.asked(), work if main else chat.home)
+    return shown
+
+
+def test_init_in_a_chat_never_targets_the_profile_folder(initialised: Any) -> None:
+    """main acknowledges and asks the model to write the project's AGENTS.md. The rewrite's chats still work in
+    the profile folder (plans/gateway-v1.md "From slash ~18:30"), so it refuses in words and asks nothing."""
+    (said, asked, work), (ours, ours_asked, home) = initialised[True], initialised[False]
+    assert said[0] == "Generating AGENTS.md from a project scan…"
+    assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
+    assert ours == [INIT_IN_PROFILE.format(cwd=home)] and not ours_asked
+
+
+@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~18:30'): chats work in the profile "
+                          "folder", strict=True)
+def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
+    assert initialised[False][0][0] == initialised[True][0][0]

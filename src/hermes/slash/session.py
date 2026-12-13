@@ -191,7 +191,7 @@ def history_app(call: Call[Host]) -> Reply:
             text = tool_preview(name, args, 80) or ""
         else:
             text = "" if row.get("content") is None else str(row.get("content")).strip()
-            if not text or text.startswith("[System:"):
+            if not text or (role == "user" and text.startswith("[System:")):   # a stored gateway notice
                 continue
         text = f"{text[:400]}..." if len(text) > 400 else text
         label = {"user": "You", "assistant": "Hermes"}.get(role, role.title())
