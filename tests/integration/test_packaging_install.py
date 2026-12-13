@@ -188,7 +188,9 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     assert subprocess.run([str(link), "--version"], env=env, capture_output=True).returncode == 0
     assert "NeMo Relay exporter configuration migrated" in switched.stdout
     assert (home / ".hermes" / "relay-plugins.toml").is_file()
-    assert "# HERMES_NEMO_RELAY_ATIF_ENABLED=true" in (home / ".hermes" / ".env").read_text()
+    dotenv = (home / ".hermes" / ".env").read_text()
+    assert "# migrated to relay-plugins.toml: HERMES_NEMO_RELAY_ATIF_ENABLED=true" in dotenv
+    assert f"HERMES_NEMO_RELAY_PLUGINS_TOML={home / '.hermes' / 'relay-plugins.toml'}" in dotenv
 
     _git(checkout, "checkout", "-q", "feature")
     (home / ".hermes" / "config.yaml").write_text("updates:\n  parked_branch_strategy: update_in_place\n")
