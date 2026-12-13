@@ -206,6 +206,15 @@ def test_completion_escapes_branch_and_never_follows_a_fixed_temp(repo: Path) ->
     assert marker.stat().st_ino == before
 
 
+@pytest.mark.parametrize("branch", ["main", "rewrite/trial"])
+def test_completion_of_another_branch_says_how_to_keep_following_it(repo: Path, branch: str) -> None:
+    """`hermes update` follows main as main's does; an install of another branch is told the `--branch` form."""
+    result = _stage(repo, "complete", "--branch", branch)
+    assert result.returncode == 0, result.stderr
+    hint = f"This is a trial install of branch {branch}: update it with hermes update --branch {branch}"
+    assert (hint in result.stdout) is (branch != "main"), result.stdout
+
+
 def test_completion_rejects_a_directory_in_place_of_its_marker(repo: Path) -> None:
     marker = repo / ".hermes-bootstrap-complete"
     marker.mkdir()

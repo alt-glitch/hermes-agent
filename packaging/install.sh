@@ -672,6 +672,8 @@ stage_complete() {
             || warn "could not save the $CHANNEL update channel"
     fi
     ok "Hermes Agent is installed. Run: hermes"
+    # `hermes update` follows main (as main's does): an install of another branch is told how to stay on it.
+    [ "$BRANCH" = main ] || say "This is a trial install of branch $BRANCH: update it with hermes update --branch $BRANCH"
 }
 
 json_str() {

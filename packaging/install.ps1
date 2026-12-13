@@ -584,6 +584,8 @@ function Stage-complete {
         if ($LASTEXITCODE -ne 0) { Warn "could not save the $Channel update channel" }
     }
     Done 'Hermes Agent is installed. Open a new terminal and run: hermes'
+    # `hermes update` follows main (as main's does): an install of another branch is told how to stay on it.
+    if ($Branch -cne 'main') { Say "This is a trial install of branch ${Branch}: update it with hermes update --branch $Branch" }
 }
 
 function Invoke-Stage([string]$Name) {

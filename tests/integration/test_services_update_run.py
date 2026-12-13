@@ -390,6 +390,8 @@ def test_unmerged_commits_stay_on_their_branch_and_the_checkout_switches(setup: 
     assert code == 0, out
     assert "parked on 'feature' with 1 commit(s) not merged into origin/main" in out
     assert "your commit(s) are safe on 'feature'" in out and "git checkout feature" in out
+    assert ("To keep following 'feature' (a trial install of that branch), update with: "
+            "hermes update --branch feature") in out
     assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
     assert _git(tree.root, "rev-parse", "feature") == mine  # never merged into, never moved
 
@@ -440,6 +442,7 @@ def test_a_parked_branch_that_is_not_safe_to_switch_is_left_alone(setup: tuple[P
                 else "the working tree has uncommitted changes")
     assert expected in out
     assert "1 commit(s) BEHIND origin/main" in out
+    assert "update with: hermes update --branch wip" in out
     assert out.splitlines()[-1].startswith("⚠ Update finished — code update SKIPPED [wip @ ")
     assert _git(tree.root, "branch", "--show-current") == "wip" and tree.head() == before
     if why == "dirty":
