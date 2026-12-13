@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -42,13 +43,12 @@ def boards(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _files(home: Path) -> dict[str, str]:
-    """Every file's bytes, but SQLite's `-shm` wal-index: shared memory every reader of a WAL file marks."""
     return {str(p.relative_to(home)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(home.rglob("*")) if p.is_file() and not p.name.endswith("-shm")}
+            for p in sorted(home.rglob("*")) if p.is_file()}
 
 
 def _tasks(home: Path) -> list[tuple[str, str]]:
-    with sqlite3.connect(f"file:{home / 'kanban.db'}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{home / 'kanban.db'}?mode=ro", uri=True)) as conn:
         return sorted(conn.execute("SELECT id, status FROM tasks").fetchall())
 
 
@@ -75,7 +75,7 @@ def _compare(homes: dict[str, Path], argv: list[str], known: set[str]) -> list[o
 def test_looking_at_an_older_board_writes_nothing(boards: Path, tmp_path: Path, label: str) -> None:
     homes = _homes(tmp_path, boards / label)
     tasks = [task for task, _ in _tasks(homes["new"])]
-    with sqlite3.connect(f"file:{homes['new'] / 'kanban.db'}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{homes['new'] / 'kanban.db'}?mode=ro", uri=True)) as conn:
         ran = [row[0] for row in conn.execute("SELECT DISTINCT task_id FROM task_runs ORDER BY task_id")]
     one = (ran or tasks)[0]
     before = _files(homes["new"])
@@ -91,11 +91,11 @@ def test_looking_at_an_older_board_writes_nothing(boards: Path, tmp_path: Path, 
 @pytest.mark.parametrize("label", BOARDS)
 def test_list_keeps_mains_settle_and_nothing_else(boards: Path, tmp_path: Path, label: str) -> None:
     homes = _homes(tmp_path, boards / label)
-    with sqlite3.connect(homes["new"] / "kanban.db") as conn:  # a parent finished outside the CLI
+    with closing(sqlite3.connect(homes["new"] / "kanban.db")) as conn:  # a parent finished outside the CLI
         done = conn.execute("SELECT parent_id FROM task_links LIMIT 1").fetchone()
     if done is not None:
         for home in homes.values():
-            with sqlite3.connect(home / "kanban.db") as conn:
+            with closing(sqlite3.connect(home / "kanban.db", isolation_level=None)) as conn:
                 conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", done)
     known = {task for task, _ in _tasks(homes["new"])}
     differences = _compare(homes, ["kanban", "list"], known)

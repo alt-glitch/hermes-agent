@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from main_tree import hermes as main_hermes
@@ -67,7 +68,7 @@ def _job_session(side: str, home: Path, port: int) -> str:
         with Session.open(Home.at(home), environ=environ, cwd=work, options=options) as session:
             assert session.run_turn(job["prompt"]).reason is EndReason.ANSWER
             session.end("cron_complete")
-    with sqlite3.connect(home / "state.db") as conn:
+    with closing(sqlite3.connect(home / "state.db")) as conn:
         found = conn.execute("SELECT id FROM sessions WHERE source = 'cron'").fetchall()
     assert len(found) == 1, found
     return found[0][0]
@@ -75,7 +76,7 @@ def _job_session(side: str, home: Path, port: int) -> str:
 
 def _stored(home: Path, session: str) -> tuple[object, ...]:
     """The session's end mark, its newest row (metadata decoded) and its row count."""
-    with sqlite3.connect(home / "state.db") as conn:
+    with closing(sqlite3.connect(home / "state.db")) as conn:
         ended = conn.execute("SELECT end_reason, ended_at IS NOT NULL FROM sessions WHERE id = ?",
                              (session,)).fetchone()
         role, content, kind, metadata = conn.execute(

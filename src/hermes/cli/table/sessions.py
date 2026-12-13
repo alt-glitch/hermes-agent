@@ -145,6 +145,11 @@ class SessionsCleanMarkers(Args):
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)')]
 
 
+class SessionsRepair(Args):
+    check_only: Annotated[bool, A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it')]
+    no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
+
+
 class SessionsBrowse(Args):
     source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
     limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
@@ -205,12 +210,10 @@ NODES = (
         A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)'),
     )),
     C(('sessions', 'repair'),
+      handler=_maintenance('repair'),
       help='Repair a malformed state.db schema so hidden sessions reappear',
       description="Recover a state.db whose schema is malformed (e.g. 'table messages_fts already exists'), which makes Desktop/Dashboard show no sessions. A backup is made first; sessions and messages are preserved and the FTS search index is rebuilt if needed.",
-      arguments=(
-        A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it'),
-        A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)'),
-    )),
+      arguments=SessionsRepair),
     C(('sessions', 'set-journal-mode'),
       help='Convert state.db between journal_mode=WAL and DELETE offline (every holder stopped)',
       description='Switch the on-disk journal mode of the session store. Hermes never live-downgrades a WAL database at startup (other processes may hold uncheckpointed commits), so `database.journal_mode: delete` cannot self-apply to an existing WAL store. Run this with the gateway, dashboard and every CLI stopped: it refuses while any process holds the file, switches the mode, and verifies the file header.',

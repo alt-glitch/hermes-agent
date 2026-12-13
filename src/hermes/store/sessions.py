@@ -24,11 +24,11 @@ from typing import Any
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.core.units import EpochSeconds
-from hermes.store import lineage, queries, retirement, skill_turns
+from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
-from hermes.store.migrate import UpgradeRefused, upgrade
+from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
     Filter,
@@ -66,10 +66,33 @@ FTS_STORAGE_VERSION = 3
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
-    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`. A damaged
+    file is repaired once first, as `main` repairs one its writer meets (`store.repair.heal_on_open`)."""
     path = home_path / "state.db"
-    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                         backup_dir=home_path / "backups" / "state")
+
+    def opened() -> Database:
+        return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
+                             backup_dir=home_path / "backups" / "state")
+
+    try:
+        return opened()
+    except sqlite3.DatabaseError as error:
+        if not repair.heal_on_open(path, error):
+            raise
+    return opened()
+
+
+def upgrade_state(home_path: Path, *, keep_backup: bool = True) -> UpgradeReport:
+    """The store's upgrade of a `state.db` an older Hermes wrote, run now (`hermes sessions repair` on such a
+    file): the copy first unless *keep_backup* is False, then each missing step."""
+    path = home_path / "state.db"
+    with closing(sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)) as conn:
+        conn.execute("PRAGMA busy_timeout=5000")
+        try:
+            return upgrade(path, upgrade_plan(path), conn=conn,
+                           backup_dir=home_path / "backups" / "state" if keep_backup else None)
+        except UpgradeRefused as refused:
+            raise SchemaMismatch(str(refused)) from refused
 
 
 def open_temporary_state() -> Database:
