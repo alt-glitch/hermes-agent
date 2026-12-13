@@ -20,7 +20,7 @@ A delegation's own state is derived: running while any child is not finished, se
 from dataclasses import dataclass
 from typing import Literal
 
-from hermes.core.ids import SessionId
+from hermes.core.ids import SessionId, ToolCallId
 from hermes.core.units import EpochSeconds
 
 type Mode = Literal["sync", "background"]
@@ -113,6 +113,8 @@ class Delegation:
     mode: Mode
     started_at: EpochSeconds
     children: tuple[Child, ...]
+    call: ToolCallId | None = None
+    """The `delegate_task` call that made it (a surface draws the tree under that call); None when not known."""
 
     @property
     def settled(self) -> bool:

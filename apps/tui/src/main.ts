@@ -183,7 +183,13 @@ async function main(): Promise<void> {
   app = new TerminalApp(
     launch,
     backend,
-    { theme: launch.theme === 'light' ? DAY : NIGHT, density: 'comfortable', toolLines: 3, status: 'line' },
+    {
+      theme: launch.theme === 'light' ? DAY : NIGHT,
+      density: 'comfortable',
+      // `hermes -v` shows tool results in full, `-Q` hides them (main's HERMES_TUI_TOOL_PROGRESS).
+      toolLines: launch.toolProgress === 'verbose' ? 100_000 : launch.toolProgress === 'off' ? 0 : 3,
+      status: 'line',
+    },
     () => ({ cols: renderer.width, rows: renderer.height }),
     draw,
     exit,
@@ -205,6 +211,10 @@ async function main(): Promise<void> {
           // only when all of it has stopped.
           process.kill(0, 'SIGTSTP')
         })()
+      },
+      mouse: on => {
+        if (on !== undefined) renderer.useMouse = on
+        return renderer.useMouse
       },
       edit: async text => {
         const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)

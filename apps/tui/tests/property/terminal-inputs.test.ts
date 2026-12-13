@@ -30,7 +30,13 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   const home = mkdtempSync(join(tmpdir(), 'hermes-test-input-'))
   homes.push(home)
   const dir = join(home, 'tui-pending-inputs')
-  const launch = parseLaunch({ HERMES_HOME: home, HERMES_TUI_RESUME: resume }, [], '/work', '1')
+  // /new is how these cases switch chats; its confirm card (main's default) is tested in the integration suite.
+  const launch = parseLaunch(
+    { HERMES_HOME: home, HERMES_TUI_RESUME: resume, HERMES_TUI_NO_CONFIRM: '1' },
+    [],
+    '/work',
+    '1',
+  )
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
   const history = {
@@ -557,7 +563,7 @@ test('a late branch cannot open or print in a newer chat', async () => {
   await tick()
   const fresh = t.subscriptions.current()
   t.app.paste('private follow-up')
-  await t.reply({ output: 'old branch', session: 'previous' })
+  await t.reply({ output: 'old branch', session: 'previous', lines: [], effect: null })
   expect(t.history.opened).toEqual([])
   expect(t.frame()).not.toContain('old branch')
   t.key('return')
@@ -567,7 +573,7 @@ test('a late branch cannot open or print in a newer chat', async () => {
 test('a command returns an exact session ID, even if that ID spells latest', async () => {
   const t = await start()
   t.send('/branch')
-  await t.reply({ output: '', session: 'latest' })
+  await t.reply({ output: '', session: 'latest', lines: [], effect: null })
   expect(t.history.opened).toEqual(['latest'])
   expect(t.subscriptions.current()).toBe('latest')
 })
@@ -637,9 +643,9 @@ test('the newest navigation wins when two stored page reads overlap', async () =
   const t = await start()
   t.history.hold = true
   t.send('/branch')
-  await t.reply({ output: '', session: 'earlier' })
+  await t.reply({ output: '', session: 'earlier', lines: [], effect: null })
   t.send('/branch')
-  await t.reply({ output: '', session: 'later' })
+  await t.reply({ output: '', session: 'later', lines: [], effect: null })
   expect(t.history.opened).toEqual(['earlier', 'later'])
   t.history.reads[0]?.()
   await tick()

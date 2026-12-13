@@ -14,7 +14,7 @@ import { Draft } from '../model/composer'
 import type { Key } from './key'
 import type { Line } from '../text/styled'
 import type { Theme } from '../view/theme'
-import { childRows, summary } from '../views/delegation'
+import { childRows, Forest, summary, type Walked } from '../views/delegation'
 import { processPanel } from '../views/process'
 
 interface Worker {
@@ -33,6 +33,7 @@ export class WorkPanel {
   private processes: Activity['processes'] | undefined
   private jobs: Process[] = []
   private delegations: Activity['delegations'] | undefined
+  private walked: Walked[] = []
   private workers: Worker[] = []
   private process = 0
   private agent = 0
@@ -70,11 +71,7 @@ export class WorkPanel {
   move(value: Activity, step: number): void {
     const offset = (i: number, n: number) => (i + n + step) % Math.max(1, n)
     if (this.tab === 'processes') this.process = offset(this.process, value.processes.length)
-    else
-      this.agent = offset(
-        this.agent,
-        value.delegations.reduce((n, d) => n + d.children.length, 0),
-      )
+    else this.agent = offset(this.agent, this.tree(value).length)
   }
 
   running(value: Activity): ProcId | null {
@@ -121,6 +118,25 @@ export class WorkPanel {
     return undefined
   }
 
+  /** The workers in the order the panel draws them: depth first, a child's own delegations under it. */
+  private tree(value: Activity): Worker[] {
+    if (this.delegations === value.delegations) return this.workers
+    this.delegations = value.delegations
+    this.walked = new Forest(value.delegations).walk()
+    this.workers = this.walked.flatMap(row =>
+      row.kind === 'child' ? [{ delegation: row.tree.id, child: row.child }] : [],
+    )
+    // Replayed history and a child's new delegation insert workers ahead of the cursor: keep the one selected.
+    const prior = this.selected
+    const at = prior
+      ? this.workers.findIndex(
+          w => w.delegation === prior.delegation && w.child.subagent === prior.child.subagent,
+        )
+      : -1
+    this.agent = at >= 0 ? at : Math.min(this.agent, Math.max(0, this.workers.length - 1))
+    return this.workers
+  }
+
   async send(
     work: SessionActivity,
     client: WireClient,
@@ -142,18 +158,7 @@ export class WorkPanel {
       return processPanel(jobs, this.process, now, theme, width, height)
     }
 
-    if (this.delegations !== value.delegations) {
-      // Replayed history can insert earlier workers ahead of the cursor.
-      this.delegations = value.delegations
-      this.workers = value.delegations.flatMap(d => d.children.map(child => ({ delegation: d.id, child })))
-      const prior = this.selected
-      const at = prior
-        ? this.workers.findIndex(
-            w => w.delegation === prior.delegation && w.child.subagent === prior.child.subagent,
-          )
-        : -1
-      this.agent = at >= 0 ? at : Math.min(this.agent, Math.max(0, this.workers.length - 1))
-    }
+    this.tree(value)
     this.selected = this.workers[this.agent]
     const selected = this.selected?.child
     const actions =
@@ -171,26 +176,23 @@ export class WorkPanel {
     ]
     const rows: Line[] = []
     let focus = 0
-    let index = 0
-    for (const tree of value.delegations) {
-      if (index > this.agent + height) break
-      if (index + tree.children.length < this.agent - height) {
-        index += tree.children.length
+    for (const row of this.walked) {
+      const indent = '  ' + '   '.repeat(row.depth)
+      if (row.kind === 'tree') {
+        // A child's single delegation needs no heading: its one child sits under the child that made it.
+        if (row.depth === 0 || row.tree.children.length > 1)
+          rows.push([{ text: indent + summary(row.tree), style: { fg: theme.muted } }])
         continue
       }
-      rows.push([{ text: '  ' + summary(tree), style: { fg: theme.muted } }])
-      for (const child of tree.children) {
-        index++
-        if (child === selected) focus = rows.length
-        rows.push(
-          ...childRows(child, '  ', child === tree.children.at(-1), {
-            now,
-            theme,
-            width,
-            ...(selected ? { selected } : {}),
-          }),
-        )
-      }
+      if (row.child === selected) focus = rows.length
+      rows.push(
+        ...childRows(row.child, indent, row.last, {
+          now,
+          theme,
+          width,
+          ...(selected ? { selected } : {}),
+        }),
+      )
     }
     if (!rows.length) rows.push([{ text: '  No delegated work', style: { fg: theme.muted } }])
     const start = Math.max(0, focus - Math.floor(height / 2))

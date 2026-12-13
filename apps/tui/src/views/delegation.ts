@@ -77,9 +77,66 @@ interface ChildOptions {
   readonly selected?: Child
 }
 
+/**
+ * A conversation's delegations as one tree: a child that delegated in turn has its own `Delegation` whose
+ * `parent` is the child's session (every level reaches the watched conversation's stream), so the tree is a
+ * join on that, and a tree is found under the `delegate_task` call that made it.
+ */
+export class Forest {
+  private readonly byParent = new Map<string, Delegation[]>()
+  private readonly byCall = new Map<string, Delegation>()
+  /** The trees no known child made (the conversation's own calls), oldest first. */
+  readonly roots: readonly Delegation[]
+
+  constructor(readonly delegations: readonly Delegation[]) {
+    const children = new Set<string>()
+    for (const d of delegations) {
+      this.byParent.set(d.parent, [...(this.byParent.get(d.parent) ?? []), d])
+      if (d.call !== null) this.byCall.set(d.call, d)
+      for (const c of d.children) if (c.session !== null) children.add(c.session)
+    }
+    this.roots = delegations.filter(d => !children.has(d.parent))
+  }
+
+  /** The delegations a child's session made, oldest first. */
+  sub(session: string | null): readonly Delegation[] {
+    return session === null ? [] : (this.byParent.get(session) ?? [])
+  }
+
+  /** The tree the `delegate_task` call made, if the value says so. */
+  made(call: string): Delegation | undefined {
+    return this.byCall.get(call)
+  }
+
+  /** Depth first: each tree's head, then its children, each followed by the trees that child made. */
+  walk(): Walked[] {
+    const out: Walked[] = []
+    const visit = (d: Delegation, depth: number, seen: ReadonlySet<string>) => {
+      out.push({ kind: 'tree', tree: d, depth })
+      d.children.forEach((child, i) => {
+        out.push({ kind: 'child', tree: d, child, depth, last: i === d.children.length - 1 })
+        for (const sub of this.sub(child.session))
+          if (!seen.has(sub.id)) visit(sub, depth + 1, new Set([...seen, sub.id]))
+      })
+    }
+    for (const root of this.roots) visit(root, 0, new Set([root.id]))
+    return out
+  }
+}
+
+export type Walked =
+  | { readonly kind: 'tree'; readonly tree: Delegation; readonly depth: number }
+  | {
+      readonly kind: 'child'
+      readonly tree: Delegation
+      readonly child: Child
+      readonly depth: number
+      readonly last: boolean
+    }
+
 export interface TreeOptions extends ChildOptions {
-  /** The delegation a child's own session started, if any (the tree is a join). */
-  readonly sub: (session: string) => Delegation | undefined
+  /** The delegations a child's own session made (the tree is a join). */
+  readonly sub: (session: string) => readonly Delegation[]
   /** Children shown per level before "… N more"; settled ones fold first. */
   readonly perLevel: number
   readonly depth: number
@@ -110,10 +167,8 @@ function level(d: Delegation, indent: string, depth: number, o: TreeOptions): Li
   shown.forEach((c, i) => {
     const last = i === shown.length - 1 && hidden === 0
     out.push(...childRows(c, indent, last, o))
-    const sub = c.session === null ? undefined : o.sub(c.session)
-    if (sub !== undefined && depth + 1 < o.depth) {
-      out.push(...level(sub, indent + (last ? '   ' : '│  '), depth + 1, o))
-    }
+    if (c.session === null || depth + 1 >= o.depth) return
+    for (const sub of o.sub(c.session)) out.push(...level(sub, indent + (last ? '   ' : '│  '), depth + 1, o))
   })
   if (hidden > 0)
     out.push([

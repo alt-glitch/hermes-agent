@@ -114,10 +114,9 @@ def _unbuilt(*, group: bool) -> list[str] | None:
 
 @pytest.mark.parametrize("argv, what", [
     ("leaf", None),
-    ([], "hermes (the chat REPL) without a terminal"),
-    # --model now reaches the UI (test_tui_model_selection_reaches_only_the_chosen_provider).
-    # Combining it with an unimplemented option must still refuse before starting the backend.
-    (["chat", "--tui", "--model", "m", "--verbose"], "hermes --tui --verbose"),
+    # Every chat flag now reaches the UI (tests/e2e/test_cli_tui.py) except the run budget, which the
+    # agent has not built: it must still refuse before starting the backend.
+    (["chat", "--tui", "--model", "m", "--run-budget", "5"], "hermes --run-budget"),
     ("group", None),
 ])
 def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str] | str, what: str | None,

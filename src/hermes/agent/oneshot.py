@@ -1,4 +1,4 @@
-"""`hermes -z PROMPT`: one turn on a new session, the final reply on stdout, nothing else.
+"""`hermes -z PROMPT`: one turn on a new session (or a resumed one), the final reply on stdout, nothing else.
 
 Exit codes as `main` (`hermes_cli/oneshot.py:_oneshot_exit_code`): 0 when the turn completed with a
 reply, 1 when it completed with no text, 2 when it failed or stopped short (the iteration cap) or no requested skill
@@ -23,11 +23,15 @@ from hermes.model import RouteError
 from hermes.tools.knowledge.skills.preload import Unavailable
 
 
-def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[str, str], cwd: Path) -> int:
-    session_id = new_local_session_id()
+def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[str, str], cwd: Path,
+        resume: str | None = None, reserved: str | None = None) -> int:
+    """One turn on a new conversation, on the stored one *resume* names (its frozen route and directory),
+    or on the row *reserved* for a title (`-c NAME --create-if-missing`: the turn fills it)."""
     options = local_chat(replace(options, source="oneshot", oneshot=True))
     try:
-        session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
+        session = (Session.resume(home, resume, environ=environ, options=options) if resume else
+                   Session.open(home, environ=environ, cwd=cwd, options=options,
+                                session_id=reserved or new_local_session_id()))
     except Unavailable as error:
         sys.stderr.write(f"hermes: {error}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
