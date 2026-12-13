@@ -8,6 +8,7 @@ answer. Answers are compared as Telegram shows them (`telegram_parse.render`: `m
 MarkdownV2, the rewrite HTML), so markup that displays the same counts as the same.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -21,10 +22,13 @@ from typing import Any
 import pytest
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
-from main_tree import requires_main
+from main_tree import launcher, requires_main
 from telegram_parse import Rejected, render
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
+
+from hermes.rpc.handlers.slash import PROFILE_FOLDER
+from hermes.slash.workflows import INIT_IN_PROFILE
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
@@ -39,6 +43,7 @@ class Chat:
 
     def __init__(self, standin: TelegramStandIn, stop: Callable[[], None], log: Path) -> None:
         self.standin, self.stop, self.log = standin, stop, log
+        self.home = log.parent / "home"
 
     def asked(self) -> list[str]:
         """The newest user message of each turn the model was asked (requests with tools)."""
@@ -69,21 +74,23 @@ class Chat:
         return self.shown()[before:before + answers]
 
 
-def _config(provider: Any, standin: TelegramStandIn, main: bool) -> str:
+def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None) -> str:
     port = provider.server_address[1]
     model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
         "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
         else {"telegram": {"base_url": standin.url}})
-    return json.dumps({"model": model, **telegram}, indent=2) + "\n"   # JSON is YAML
+    return json.dumps({"model": model, **telegram, **(extra or {})}, indent=2) + "\n"   # JSON is YAML
 
 
-@pytest.fixture
-def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
-    started: list[Chat] = []
+@contextlib.contextmanager
+def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
+    """Start a side per call, on its own home under *tmp_path*; every side stops on leaving."""
+    sides: list[Chat] = []
     closers: list[Callable[[], None]] = []
 
-    def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> Chat:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
+              environ: dict[str, str] | None = None) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -91,18 +98,19 @@ def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         closers.append(standin.close)
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
-        (home / "config.yaml").write_text(_config(provider, standin, main))
+        (home / "config.yaml").write_text(_config(provider, standin, main, config))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
                                    f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
         if main:
             ensure_sites()
-            gateway = MainGateway(base, home, {})
+            gateway = MainGateway(base, home, environ or {})
             gateway.start()
             chat = Chat(standin, gateway.stop, base / "requests.jsonl")
         else:
             env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "BENCH_"))}
-            env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"), "TZ": "UTC"}
+            env |= {**(environ or {}), "HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"),
+                    "TZ": "UTC"}
             proc = subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL)
 
@@ -111,17 +119,29 @@ def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
                 proc.wait(timeout=60)
 
             chat = Chat(standin, stop, base / "requests.jsonl")
-        started.append(chat)
+        sides.append(chat)
         until(lambda: any(name == "getUpdates" for name, _ in standin.calls), timeout=180,
               why=f"{'main' if main else 'new'}'s gateway never polled Telegram")
         return chat
 
-    yield start
-    for chat in started:
+    try:
+        yield start
+    finally:
+        _stop(sides, closers, tmp_path)
+
+
+def _stop(sides: list[Chat], closers: list[Callable[[], None]], tmp_path: Path) -> None:
+    for chat in sides:
         chat.stop()
     for close in reversed(closers):
         close()
     shutil.rmtree(tmp_path / "main" / "sandbox", ignore_errors=True)
+
+
+@pytest.fixture
+def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
+    with started(tmp_path) as start:
+        yield start
 
 
 def _conversation(chat: Chat) -> list[tuple[str, list[str]]]:
@@ -217,3 +237,191 @@ def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> Non
     assert shown[True][2] == ["🎭 Personality set to pirate\n_(takes effect on next message)_"]
     assert "pirate ✓" in shown[True][3][0]
     assert shown[False] == shown[True]
+
+
+# WAITING (agent, W7; also tests/differential/test_slash_terminal_vs_main.py WAITING): the category estimates (main
+# sends other system instructions and counts its gateway's persisted metadata rows in the conversation, so its
+# occupancy is "provider usage + estimated new messages" where the rewrite's is the provider's reading), the context
+# files the breakdown names (main lists the home's SOUL.md, the rewrite's chat session none) and `/context all`'s
+# skills (main reads them from the prompt's stable tier, which holds none in its gateway; the rewrite lists the
+# index lines). Masked here; the whole answers are compared by the strict xfail below.
+_ESTIMATES = re.compile(r"(?m)^(• [^:]+: )~[\d,]+ \(~\d+%\)$|^([■▣▩▤▥▦▧▨·] .+?)~ +[\d,]+ tokens ~ +[\d.]+%$")
+_WINDOW = re.compile(r"(?ms)^Context window: .+?\nSource: [^\n]+$")
+_TAIL = re.compile(r"(?s)\n\n(Context files|Skills by cost)\b.*$")
+
+
+def _estimates_masked(text: str) -> str:
+    text = _ESTIMATES.sub(lambda m: (m.group(1) or m.group(2)) + "N", text)
+    return _TAIL.sub("", _WINDOW.sub("Context window: W", text))
+
+
+@pytest.fixture(scope="module")
+def reports(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[list[str]]]:
+    root = tmp_path_factory.mktemp("slash-gateway-reports")
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main)
+            shown[main] = [chat.say(text) for text in ("/usage", "/context", "hello")]
+            chat.idle()
+            after = ("/usage", "/context", "/context all", "/version", "/usage bogus", "/usage reset")
+            shown[main] += [chat.say(text) for text in after]
+            printed = _version_printed(main, chat.home)
+            shown[main].append(printed.splitlines()[:1])
+    return shown
+
+
+# The network cut (a dead proxy), so `--version`'s update status is unknown instead of waiting on GitHub.
+OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+           "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+
+
+def _version_printed(main: bool, home: Path) -> str:
+    """`hermes --version` on the side's own install and home."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "BENCH_"))} | OFFLINE
+    if main:
+        argv = [str(launcher()), main_python(), "-m", "hermes_cli.main", "--version"]
+        env |= {"BENCH_HOME": str(home)}
+    else:
+        argv = [HERMES, "--version"]
+        env |= {"HERMES_HOME": str(home)}
+    return subprocess.run(argv, env=env, cwd=home, capture_output=True, text=True, timeout=120).stdout
+
+
+def test_usage_and_context_answer_as_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
+    """Before the first message `/usage` and `/context` say there is no data; after a turn `/usage` shows the
+    conversation's tokens and its context breakdown, `/context` the window gauge, the compaction threshold, the
+    session's totals and the breakdown (`all`: per toolset too); an unknown subcommand and a reset off Codex are
+    refused in main's words."""
+    theirs, ours = reports[True], reports[False]
+    assert theirs[0] == ["No usage data available for this session."]
+    assert theirs[3][0].startswith("📊 Session Token Usage\nModel: fake-model\nInput tokens: 10\n")
+    assert "Auto-compresses at: 192,000 (75%)" in theirs[4][0]
+    assert "Toolsets by schema cost (largest first)" in theirs[5][0]
+    reads = [*range(6), 7, 8]   # /version: the next test
+    assert [[_estimates_masked(text) for text in ours[n]] for n in reads] == \
+        [[_estimates_masked(text) for text in theirs[n]] for n in reads]
+
+
+@pytest.mark.xfail(reason="WAITING (agent): the context estimates, files and skills listed above", strict=True)
+def test_usage_and_context_estimates_match_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
+    assert reports[False][:6] == reports[True][:6]
+
+
+def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[str]]]) -> None:
+    """`/version` in a chat is the first line `hermes --version` prints on the same side (main's gateway answers
+    `format_banner_version_label`, the line `print_fast_version_info` starts with). The installs differ, so each
+    side is compared with its own command; the label itself is compared with main's on generated installs in
+    tests/differential/test_cli_version_vs_main.py."""
+    for main, answers in reports.items():
+        label, printed = answers[6], answers[9]
+        assert len(label) == 1 and label[0].startswith("Hermes Agent v")
+        assert label == printed, "main" if main else "new"
+
+
+@pytest.fixture(scope="module")
+def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
+    """With checkpoints on, a turn that writes a file leaves a snapshot; then `/rollback`, a number past the list,
+    `/rollback 1`. The directory, hashes and times differ per side and are masked."""
+    root = tmp_path_factory.mktemp("slash-gateway-rollback")
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
+              {"text": "Wrote it."}]
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        work = root / ("work-main" if main else "work-new")
+        work.mkdir()
+        (work / "readme.txt").write_text("kept\n")   # main snapshots nothing of an empty tree
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, script, {"checkpoints": {"enabled": True}, "terminal": {"cwd": str(work)}},
+                         {"TERMINAL_CWD": str(work)})
+            answers = [chat.say("write a note", 1)]
+            chat.idle()
+            answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/rollback 1")]
+            directory = str(work) if main else str(chat.home)
+            shown[main] = [_rollback_masked(text.replace(directory, "$DIR")) for step in answers for text in step]
+    return shown
+
+
+def test_rollback_answers_as_mains_gateway(rollback: dict[bool, list[str]]) -> None:
+    """The list and the refused number read as main's.
+
+    WAITING (gateway, plans/gateway-v1.md "From slash ~18:30"): the rewrite's chat conversations run in the profile
+    home (`NewSession` without a cwd), where main's run in `TERMINAL_CWD` (default the user's home). A snapshot of
+    the profile folder holds the running server's files, so the rewrite refuses the restore there
+    (`rpc/handlers/slash.py` PROFILE_FOLDER) where main restores; the strict xfail below compares the restore."""
+    assert rollback[True][1].startswith("📸 Checkpoints for $DIR:\n\n  1. $HASH  $TIME  before write_file")
+    assert rollback[True][2] == "Invalid checkpoint number. Use 1-1."
+    assert rollback[True][3].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
+    assert rollback[False][:3] == rollback[True][:3]
+    assert rollback[False][3] == "❌ " + PROFILE_FOLDER.format(cwd="$DIR")
+
+
+def _rollback_masked(text: str) -> str:
+    text = re.sub(r"\b[0-9a-f]{7,8}\b", "$HASH", text)
+    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "$TIME", text)
+
+
+@pytest.mark.xfail(reason="WAITING (gateway): chat conversations run in the profile home", strict=True)
+def test_rollback_restores_as_main_does(rollback: dict[bool, list[str]]) -> None:
+    assert rollback[False] == rollback[True]
+
+
+@pytest.fixture(scope="module")
+def paused(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[list[str]]]:
+    root = tmp_path_factory.mktemp("slash-gateway-pause")
+    steps = ("/pause", "/pause", "/pause maintenance", "hello", "/pause off", "/pause off", "and again")
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main)
+            shown[main] = [chat.say(text) for text in steps]
+    return shown
+
+
+def test_pause_answers_as_mains_gateway(paused: dict[bool, list[list[str]]]) -> None:
+    """`/pause` in a chat engages the emergency stop, again says it already is, with a reason replaces it;
+    `/pause off` lifts it and again says it was not on; then a message is answered."""
+    assert paused[True][0][0].startswith("⏸️ Paused. New cron/kanban/gateway work is on hold")
+    assert paused[True][6] == ["Hello there, friend."]
+    slash = [0, 1, 2, 4, 5]
+    assert [paused[False][n] for n in slash] == [paused[True][n] for n in slash]
+
+
+@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~16:30'): the gateway never reads the "
+                          "emergency stop", strict=True)
+def test_a_message_while_paused_is_held_as_in_main(paused: dict[bool, list[list[str]]]) -> None:
+    assert paused[True][3][0].startswith("⏸️ Hermes is paused (maintenance).")
+    assert paused[False] == paused[True]
+
+
+@pytest.fixture(scope="module")
+def initialised(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, tuple[list[str], list[str], Path]]:
+    """`/init` in a chat whose working folder (main's `TERMINAL_CWD`) is a project: per side, what the chat
+    showed, the prompts the model was asked, and the folder the side's conversation works in."""
+    root = tmp_path_factory.mktemp("slash-gateway-init")
+    shown: dict[bool, tuple[list[str], list[str], Path]] = {}
+    for main in (True, False):
+        work = root / ("work-main" if main else "work-new")
+        work.mkdir()
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, SCRIPT, {"terminal": {"cwd": str(work)}}, {"TERMINAL_CWD": str(work)})
+            said = chat.say("/init", 2 if main else 1)
+            if main:
+                chat.idle()
+            shown[main] = (said, chat.asked(), work if main else chat.home)
+    return shown
+
+
+def test_init_in_a_chat_never_targets_the_profile_folder(initialised: Any) -> None:
+    """main acknowledges and asks the model to write the project's AGENTS.md. The rewrite's chats still work in
+    the profile folder (plans/gateway-v1.md "From slash ~18:30"), so it refuses in words and asks nothing."""
+    (said, asked, work), (ours, ours_asked, home) = initialised[True], initialised[False]
+    assert said[0] == "Generating AGENTS.md from a project scan…"
+    assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
+    assert ours == [INIT_IN_PROFILE.format(cwd=home)] and not ours_asked
+
+
+@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~18:30'): chats work in the profile "
+                          "folder", strict=True)
+def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
+    assert initialised[False][0][0] == initialised[True][0][0]

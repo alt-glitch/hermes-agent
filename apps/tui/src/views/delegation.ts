@@ -70,12 +70,20 @@ export function summary(d: Delegation): string {
   return [`${n} agent${n === 1 ? '' : 's'}`, ...parts].join(' · ')
 }
 
-interface ChildOptions {
+export interface ChildOptions {
   readonly now: number
   readonly theme: Theme
   readonly width: number
-  readonly selected?: Child
+  /** The panel's cursor: this child gets the `▸` column (the panel draws every row with that column). */
+  readonly selected?: Child | undefined
+  /** The conversation's model: a child's model is shown only when it differs. */
+  readonly model?: string | null
+  /** Children a stop was asked for that still run: `■ stopping…` until the value says how they ended. */
+  readonly stopping?: ReadonlySet<string>
 }
+
+/** A row's metadata sits within one reading span: at most 120 columns from the left edge. */
+export const READING = 120
 
 /**
  * A conversation's delegations as one tree: a child that delegated in turn has its own `Delegation` whose
@@ -142,80 +150,147 @@ export interface TreeOptions extends ChildOptions {
   readonly depth: number
 }
 
-/** The tree under the delegating tool call. */
-export function delegationRows(d: Delegation, o: TreeOptions): Line[] {
-  const t = o.theme
-  const out: Line[] = [
-    [
-      sp('    '),
-      sp(d.mode === 'background' ? '◇ ' : '◆ ', { fg: t.accent }),
-      sp(summary(d), { fg: t.muted }),
-      ...(d.mode === 'background' ? [sp('  in the background', { fg: t.muted, dim: true })] : []),
-    ],
-  ]
-  out.push(...level(d, '    ', 0, o))
-  return out
+/** How a whole delegation stands, for the `delegate_task` row that heads its tree. */
+export interface TreeHead {
+  readonly mark: string
+  readonly style: Style
+  /** `5 agents · 2 running · 2 done · 1 failed` (`· all done` once every child succeeded). */
+  readonly words: string
+  /** The delegation's own clock: since it started while a child is live, else until the last child ended. */
+  readonly seconds: number
+  readonly live: boolean
+  readonly allDone: boolean
+}
+
+export function treeHead(d: Delegation, now: number, t: Theme): TreeHead {
+  const live = d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued')
+  const allDone = d.children.length > 0 && d.children.every(c => c.state.kind === 'succeeded')
+  const failed = d.children.some(c => c.state.kind === 'failed' || c.state.kind === 'timed_out')
+  const ended = Math.max(d.started_at, ...d.children.map(c => ('at' in c.state ? c.state.at : d.started_at)))
+  const n = d.children.length
+  const words = allDone ? `${n} agent${n === 1 ? '' : 's'} · all done` : summary(d)
+  return {
+    mark: live ? (SPIN[Math.floor(now * 4) % SPIN.length] ?? '◐') : allDone ? '✓' : failed ? '✗' : '■',
+    style: { fg: live ? t.accent : allDone ? t.ok : failed ? t.error : t.warn },
+    words: words + (d.mode === 'background' ? ' · background' : ''),
+    seconds: Math.max(0, (live ? now : ended) - d.started_at),
+    live,
+    allDone,
+  }
+}
+
+/** The children under the `delegate_task` row, each level indented under the child that made it. */
+export function treeRows(d: Delegation, o: TreeOptions): Line[] {
+  return level(d, '    ', 0, o)
 }
 
 function level(d: Delegation, indent: string, depth: number, o: TreeOptions): Line[] {
   const t = o.theme
-  const live = d.children.filter(c => childStatus(c.state, o.now, t).live || c.state.kind === 'failed')
-  const rest = d.children.filter(c => !live.includes(c))
-  const shown = [...live, ...rest].slice(0, o.perLevel).toSorted((a, b) => a.index - b.index)
+  // Only children that succeeded fold (into one `… N more done` row): live, failed and stopped ones always show.
+  const always = d.children.filter(c => c.state.kind !== 'succeeded')
+  const rest = d.children.filter(c => !always.includes(c))
+  const shown = [...always, ...rest.slice(0, Math.max(0, o.perLevel - always.length))].toSorted(
+    (a, b) => a.index - b.index,
+  )
   const hidden = d.children.length - shown.length
   const out: Line[] = []
   shown.forEach((c, i) => {
     const last = i === shown.length - 1 && hidden === 0
     out.push(...childRows(c, indent, last, o))
-    if (c.session === null || depth + 1 >= o.depth) return
-    for (const sub of o.sub(c.session)) out.push(...level(sub, indent + (last ? '   ' : '│  '), depth + 1, o))
+    if (c.session === null) return
+    const below = o.sub(c.session)
+    if (below.length === 0) return
+    const under = indent + (last ? '   ' : '│  ')
+    if (depth + 1 >= o.depth) {
+      const n = below.reduce((k, b) => k + b.children.length, 0)
+      out.push([
+        sp(`${under}└─ `, { fg: t.border }),
+        sp(`… ${n} agent${n === 1 ? '' : 's'} below`, { fg: t.muted, italic: true }),
+      ])
+      return
+    }
+    for (const sub of below) out.push(...level(sub, under, depth + 1, o))
   })
   if (hidden > 0)
     out.push([
       sp(`${indent}└─ `, { fg: t.border }),
-      sp(`… ${hidden} more settled`, { fg: t.muted, italic: true }),
+      sp(`… ${hidden} more done`, { fg: t.muted, italic: true }),
     ])
   return out
 }
 
+/**
+ * One child: rail, mark, goal, and on the right what it is doing (`activity · N tools · clock`) while
+ * it runs or how long it took once settled. A second row only for a settled child with something to
+ * say: its summary, its error, or that it was stopped. A live child takes one row.
+ */
 export function childRows(c: Child, indent: string, last: boolean, o: ChildOptions): Line[] {
   const t = o.theme
   const s = childStatus(c.state, o.now, t)
-  const branch = o.selected === c ? '▸  ' : last ? '└─ ' : '├─ '
-  const under = indent + (last ? '   ' : '│  ')
-  const meta = [
-    c.model ? sanitize(c.model).replace(/\s+/g, ' ') : null,
-    'duration_s' in c.state ? duration(c.state.duration_s) : c.state.kind === 'queued' ? 'queued' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  const goalRoom = Math.max(12, o.width - textWidth(indent) - 5 - textWidth(meta) - 2)
+  const stopping = s.live && o.stopping?.has(c.subagent) === true
+  const mark = stopping ? { mark: '■', style: { fg: t.warn } } : s
+  const width = Math.min(o.width, READING)
+  // The panel's selection is the switcher's gold bar, not a mark that replaces the rail.
+  const cursor = o.selected === undefined ? '' : o.selected === c ? '▌ ' : '  '
+  const branch = last ? '└─ ' : '├─ '
+  const under = ' '.repeat(textWidth(cursor)) + indent + (last ? '   ' : '│  ')
+  const model = c.model && c.model !== o.model ? sanitize(c.model).replace(/\s+/g, ' ') : null
+  const state = c.state
+  const doing = ((): string => {
+    if (stopping) return 'stopping…'
+    switch (state.kind) {
+      case 'queued':
+        return 'queued'
+      case 'running': {
+        const tools = `${state.tools} tool${state.tools === 1 ? '' : 's'}`
+        return [
+          state.activity ?? 'thinking',
+          ...(state.tools > 0 ? [tools] : []),
+          duration(o.now - state.since),
+        ].join(' · ')
+      }
+      case 'succeeded':
+      case 'failed':
+      case 'interrupted':
+      case 'timed_out':
+        return duration(state.duration_s)
+      default: {
+        const _exhaustive: never = state
+        return _exhaustive
+      }
+    }
+  })()
+  const meta = [model, doing].filter(Boolean).join(' · ')
+  const lead = textWidth(cursor + indent + branch) + 2
+  const goalRoom = Math.max(8, width - lead - textWidth(meta) - 2)
   const goal = padEnd(truncate(sanitize(c.goal).replace(/\s+/g, ' '), goalRoom), goalRoom)
   const out: Line[] = [
     [
+      sp(cursor, { fg: t.accent, bold: true }),
       sp(indent + branch, { fg: t.border }),
-      sp(`${s.mark} `, s.style),
-      sp(goal, { fg: s.live && c.state.kind !== 'queued' ? t.label : t.muted }),
+      sp(`${mark.mark} `, mark.style),
+      sp(goal, { fg: s.live ? t.text : t.muted, ...(o.selected === c ? { bold: true } : {}) }),
       sp('  '),
-      sp(meta, { fg: t.muted, dim: true }),
+      sp(meta, { fg: stopping ? t.warn : t.muted }),
     ],
   ]
   const detail = ((): { text: string; style: Style } | null => {
-    switch (c.state.kind) {
-      case 'running':
-        return { text: s.words, style: { fg: t.text } }
+    switch (state.kind) {
       case 'succeeded':
-        return { text: c.state.summary, style: { fg: t.muted, italic: true } }
+        return state.summary.trim() === ''
+          ? null
+          : { text: state.summary, style: { fg: t.muted, italic: true } }
       case 'failed':
-        return { text: c.state.error, style: { fg: t.error } }
+        return { text: state.error || 'failed', style: { fg: t.error } }
       case 'interrupted':
-        return { text: c.state.summary ?? s.words, style: { fg: t.warn } }
+        return { text: state.summary || 'stopped', style: { fg: t.warn } }
       case 'timed_out':
-        return { text: c.state.error || s.words, style: { fg: t.warn } }
+        return { text: state.error || 'timed out', style: { fg: t.warn } }
       case 'queued':
+      case 'running':
         return null
       default: {
-        const _exhaustive: never = c.state
+        const _exhaustive: never = state
         return _exhaustive
       }
     }
@@ -223,7 +298,7 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
   if (detail !== null)
     out.push([
       sp(under + '  ', { fg: t.border }),
-      sp(truncate(sanitize(detail.text).replace(/\s+/g, ' '), o.width - textWidth(under) - 3), detail.style),
+      sp(truncate(sanitize(detail.text).replace(/\s+/g, ' '), width - textWidth(under) - 3), detail.style),
     ])
   return out
 }

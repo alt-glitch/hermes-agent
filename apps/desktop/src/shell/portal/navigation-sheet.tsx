@@ -60,7 +60,7 @@ export const NavigationSheet = ({ compact }: { readonly compact: boolean }) => {
               ((event.ctrlKey || event.metaKey) && event.shiftKey) ||
               !(event.target instanceof Element) ||
               !event.target.closest(
-                '.portal-chat-row-main, .portal-session-source-badge, .portal-new-chat-main',
+                '.portal-session-open, .portal-session-source-badge, .portal-new-session-main',
               )
             )
               return

@@ -17,7 +17,7 @@ afterEach(() => {
   world = null
 })
 
-const chip = 'button[aria-label="Workspace"]'
+const chip = '[data-status-item="workspace-cwd"] button'
 export const project = (w: World, name: string): string => {
   const folder = join(w.dir, name)
   mkdirSync(folder)
@@ -765,7 +765,7 @@ test(`portal: workspace layout swaps sides, saves widths and reapplies a templat
     // Chromium flushes localStorage on clean shutdown.
     if (!app.process) throw new Error('Missing Electron process')
     const exited = once(app.process, 'exit')
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const restarted = await w.launch()
@@ -894,7 +894,7 @@ test('portal: closing a window, reloading and quitting protect another window’
       primary: gateway.id,
     })
     await pressButton(other, button('Keep editing'))
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     await review()
     writeFileSync(path, 'external')
     await pressButton(other, button('Save all'))
@@ -909,7 +909,7 @@ test('portal: closing a window, reloading and quitting protect another window’
     expect(readFileSync(path, 'utf8')).toBe('external')
     await edit('saved ')
     expect(await other.text('.cm-content')).toContain('saved external')
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     await review()
     await pressButton(other, button('Save all'))
     await other.waitFor(`!${dialog}&& !document.querySelector('.cm-editor')`, 'saved on request')
@@ -1135,7 +1135,7 @@ test(`portal: workspace worktree creates, reopens and converts branches while re
       'worktree reply',
     )
     expect(readFileSync(join(w.dir, 'requests.jsonl'), 'utf8')).toContain('distinct worktree contents')
-    await app.click('[role="tab"][aria-label="Retain this draft"]')
+    await app.click('[role="tab"][title="Retain this draft"]')
     await folderShown(app, root)
     expect(await app.eval("document.querySelector('[data-composer-input]').textContent")).toBe(
       'Retain this draft',

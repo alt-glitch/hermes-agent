@@ -4,6 +4,8 @@ import type { CloudDiscovery, CloudMachine, CloudTransferStatus } from '@hermes/
 import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
+import { CLOUD_AGENT_PARAM } from '../move-to-cloud/move-to-cloud-page'
 import { checked, useGateways } from '../gateways/use-gateways'
 import { ConfirmDialog } from '../menus/dialogs'
 import { Button, Card, LinkRow, Section } from './blocks'
@@ -90,7 +92,11 @@ const TransferChoices = ({
   readonly portal: string
   readonly onRefresh: () => void
 }) => {
-  const { bridge, backends, t } = useServices()
+  const { bridge, backends, t, route } = useServices()
+  // The agent a move-to-cloud link named: marked in the list, never picked for the user.
+  const hint = useStore(route, now =>
+    now.kind === 'page' ? (now.query[CLOUD_AGENT_PARAM] ?? '').trim() : '',
+  )
   const [chosen, setChosen] = useState<CloudMachine | null>(null)
   const [accepted, setAccepted] = useState(false)
   const [preparing, setPreparing] = useState(false)
@@ -281,6 +287,7 @@ const TransferChoices = ({
                   label={machine.name}
                   description={machine.url}
                   value={machine.status}
+                  pressed={hint !== '' && machine.name === hint}
                   onClick={() => setChosen(machine)}
                 />
               ) : (

@@ -7,23 +7,13 @@ still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues.""
 from collections.abc import Callable
 
 from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent, number
 
 _PREVIEW = 80
 
 
 def _preview(text: str) -> str:
     return text[:_PREVIEW] + ("..." if len(text) > _PREVIEW else "")
-
-
-def _index(token: str) -> int | None:
-    """A 1-based position from one token; None for anything `int` would refuse (`²`, huge digit runs)."""
-    if not token.isdigit():
-        return None
-    try:
-        return int(token)
-    except ValueError:
-        return None
 
 
 def queue(call: Call[Queued]) -> Reply:
@@ -51,7 +41,7 @@ def _list(call: Call[Queued], rest: str) -> Reply:
     if not items:
         return Reply.indented(t("cli.queue.empty") + ("" if rest else "  " + t("cli.queue.usage")))
     lines = [indent(t("cli.queue.pending_header", count=len(items)))]
-    lines += [(Span(f"    {number}. {_preview(item.replace(chr(10), ' '))}"),) for number, item in enumerate(items, 1)]
+    lines += [(Span(f"    {at}. {_preview(item.replace(chr(10), ' '))}"),) for at, item in enumerate(items, 1)]
     return Reply(tuple(lines))
 
 
@@ -66,33 +56,33 @@ def _clear(call: Call[Queued], rest: str) -> Reply:
 def _remove(call: Call[Queued], rest: str) -> Reply:
     t, items = call.host.strings, call.host.queued
     words = rest.split()
-    number = _index(words[0]) if len(words) == 1 else None
-    if number is None:
+    position = number(words[0]) if len(words) == 1 else None
+    if position is None:
         return Reply.indented(t("cli.queue.usage_remove"))
-    if not 1 <= number <= len(items):
-        return Reply.indented(t("cli.queue.item_not_found", index=number, size=len(items)))
-    removed = items[number - 1]
-    del items[number - 1]  # a deque has no pop(i)
-    return Reply.indented(t("cli.queue.removed", index=number, preview=_preview(removed)))
+    if not 1 <= position <= len(items):
+        return Reply.indented(t("cli.queue.item_not_found", index=position, size=len(items)))
+    removed = items[position - 1]
+    del items[position - 1]  # a deque has no pop(i)
+    return Reply.indented(t("cli.queue.removed", index=position, preview=_preview(removed)))
 
 
 def _edit(call: Call[Queued], rest: str) -> Reply:
     t, items = call.host.strings, call.host.queued
     words = rest.split(None, 1)
-    number = _index(words[0]) if len(words) == 2 else None
-    if number is None:
+    position = number(words[0]) if len(words) == 2 else None
+    if position is None:
         return Reply.indented(t("cli.queue.usage_edit"))
     text = call.host.expand(words[1].strip())
-    if not 1 <= number <= len(items) or items[number - 1] == text:
-        return Reply.indented(t("cli.queue.item_not_found", index=number, size=len(items)))
-    items[number - 1] = text
-    return Reply.indented(t("cli.queue.updated", index=number, preview=_preview(text)))
+    if not 1 <= position <= len(items) or items[position - 1] == text:
+        return Reply.indented(t("cli.queue.item_not_found", index=position, size=len(items)))
+    items[position - 1] = text
+    return Reply.indented(t("cli.queue.updated", index=position, preview=_preview(text)))
 
 
 def _move(call: Call[Queued], rest: str) -> Reply:
     t, items = call.host.strings, call.host.queued
     words = rest.split()
-    source, target = (_index(words[0]), _index(words[1])) if len(words) == 2 else (None, None)
+    source, target = (number(words[0]), number(words[1])) if len(words) == 2 else (None, None)
     if source is None or target is None:
         return Reply.indented(t("cli.queue.usage_move"))
     before = list(items)
@@ -105,8 +95,8 @@ def _move(call: Call[Queued], rest: str) -> Reply:
     return Reply.indented(t("cli.queue.moved", source=source, destination=target))
 
 
-# verb -> (handler, takes a leading item number). A verb without a number is management only when it
-# stands alone; a numbered verb when a number follows or when it stands alone (it then shows its usage).
+# verb -> (handler, takes a leading item position). A verb without a position is management only when it
+# stands alone; a numbered verb when a position follows or when it stands alone (it then shows its usage).
 _VERBS: dict[str, tuple[Callable[[Call[Queued], str], Reply], bool]] = {
     "list": (_list, False), "ls": (_list, False), "show": (_list, False), "clear": (_clear, False),
     "edit": (_edit, True), "set": (_edit, True),

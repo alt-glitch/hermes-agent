@@ -301,11 +301,8 @@ test('routines: portal starts a separate unsent setup chat and keeps the other d
     expect(
       await app.eval("document.querySelector('[data-composer-input]').textContent.includes('Unsent notes')"),
     ).toBe(false)
-    await app.waitFor(
-      `!!document.querySelector('[role="tab"][aria-label="Unsent notes"]')`,
-      'the first draft tab',
-    )
-    await app.click('[role="tab"][aria-label="Unsent notes"]')
+    await app.waitFor(`!!document.querySelector('[role="tab"][title="Unsent notes"]')`, 'the first draft tab')
+    await app.click('[role="tab"][title="Unsent notes"]')
     await app.waitFor(
       "document.querySelector('[data-composer-input]')?.textContent.includes('Unsent notes')",
       'the original unsent text',

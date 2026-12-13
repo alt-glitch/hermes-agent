@@ -33,6 +33,7 @@ chown() { echo "$*" >> chowns; }
 find() {
     case "$*" in
         *-xdev*) echo "$*" >> walks; [ -z "${FAIL_WALK:-}" ] ;;
+        *-mindepth*) command find "$@" ;;
     esac
 }
 """
@@ -152,6 +153,19 @@ def test_restart_recovers_passwd_if_remap_was_killed(volume: Path, uid: str) -> 
     _boot(volume, PUID="1234").check_returncode()
     assert (root / "home").read_text().strip() == "/opt/data"
     assert (root / "uid").read_text().strip() == "1234"
+
+
+def test_restart_drops_the_last_runs_gateway_slots(volume: Path) -> None:
+    """`docker restart` keeps /run (no tmpfs): the slots and their supervise state from the run before must not
+    reach the new scanner, which would start a stale gateway and refuse the fresh registration (ENOTEMPTY)."""
+    scan = volume.parent / "run"
+    (scan / "gateway-default" / "supervise").mkdir(parents=True)
+    (scan / "gateway-default" / "run").write_text("#!/bin/sh\n")
+    (scan / ".registration-stale").mkdir()
+    (scan / ".root").write_text("/opt/data")
+    _boot(volume).check_returncode()
+    assert scan.is_dir()
+    assert list(scan.iterdir()) == []
 
 
 @pytest.mark.parametrize("kind", ["link", "hardlink", "fifo"])

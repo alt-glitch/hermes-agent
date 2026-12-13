@@ -1,5 +1,7 @@
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { buttonVariants } from '../ui/button'
+import { cn } from '../ui/cn'
 import { useServices } from '../app/services'
 import { startAgentChat } from '../commands/actions'
 import { useCommands } from '../commands/commands'
@@ -34,7 +36,7 @@ export const NewChatSource = ({
         <button
           aria-label={label}
           data-tour="sidebar-nav-new-session"
-          className="portal-new-chat-main"
+          className={cn(buttonVariants({ variant: 'ghost' }), 'portal-new-session-main')}
           type="button"
           onPointerDown={event => {
             if (!event.isPrimary || event.button !== 0) return

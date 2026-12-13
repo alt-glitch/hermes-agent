@@ -3,6 +3,7 @@
 
 mod desktop 'apps/desktop'
 mod tui 'apps/tui'
+mod setup 'apps/setup'
 
 bin := justfile_directory() / 'node_modules/.bin'
 
@@ -22,8 +23,10 @@ check: typecheck lint fmt-check types boundaries slop
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
     {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
+    {{ bin }}/tsrs -p apps/desktop/judge/tsconfig.json
     {{ bin }}/tsrs -p apps/tui/tsconfig.json
     {{ bin }}/tsrs -p apps/tern/tsconfig.json
+    {{ bin }}/tsrs -p apps/setup/tsconfig.json
     {{ bin }}/tsrs -p packages/terminal-model/tsconfig.json
     {{ bin }}/tsrs -p scripts/lint/tsconfig.json
 

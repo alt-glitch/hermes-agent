@@ -101,9 +101,11 @@ export interface BackendFailure {
     | 'unauthorized'
     | 'incompatible'
     // A saved connection's own failures: the SSH host's key changed, SSH refused the
-    // credentials, the ssh client is missing or broke, an OAuth sign-in is needed again,
-    // Hermes Cloud does not answer.
+    // credentials, the ssh client is missing or broke, the SSH host has no Hermes (installing
+    // there is the host's own step: this app never installs locally for it), an OAuth sign-in
+    // is needed again, Hermes Cloud does not answer.
     | 'host-key-changed'
+    | 'host-not-installed'
     | 'ssh-auth'
     | 'ssh-client'
     | 'reauth'

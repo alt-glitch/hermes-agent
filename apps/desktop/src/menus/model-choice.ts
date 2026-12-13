@@ -9,9 +9,11 @@ import {
   type SessionId,
 } from '@hermes/wire'
 
+import { useEffect, useState } from 'react'
+
 import type { Services } from '../app/services'
 import type { KeyValue } from '../core/kv'
-import { effortKey, isLevel } from '../model/effort'
+import { EFFORTS, effortKey, isLevel } from '../model/effort'
 import { modelParts } from '../model/labels'
 
 export const modelSelection = (
@@ -31,8 +33,10 @@ export const modelSelection = (
     catalog: catalog && { ...catalog, current },
     effort: header?.reasoning ?? defaultEffort,
     pinned: header !== null && header.reasoning !== null,
-    levels: supported.filter(isLevel),
-    canDisable: supported.includes('none'),
+    // A model that declares no levels offers every effort (main `declaredEffortChoices`).
+    levels: supported.length ? supported.filter(isLevel) : [...EFFORTS],
+    // main offers the Thinking toggle unless the model says it cannot turn reasoning off.
+    canDisable: supported.length === 0 || supported.includes('none'),
   }
 }
 
@@ -123,6 +127,35 @@ export const toggleFavorite = (
   if (next.length === 0) kv.remove(FAVORITES_KEY)
   else kv.set(FAVORITES_KEY, JSON.stringify(next))
   return next
+}
+
+/** Provider groups the user folded in the model menu (main store/provider-collapse.ts): one
+ * global presentation choice, never pruned when a profile's catalog lacks a provider. */
+const COLLAPSED_KEY = 'hermes.desktop.collapsed-providers'
+
+const readCollapsed = (kv: KeyValue): readonly string[] => {
+  const data = parseJson(kv.get(COLLAPSED_KEY) ?? '')
+  return isJsonArray(data) ? data.filter((id): id is string => typeof id === 'string') : []
+}
+
+/** The folded providers and a toggle. The kv reports only other windows' writes, so the toggle
+ * also moves this window's copy; a heading click folds its group at once. */
+export const useCollapsedProviders = (kv: KeyValue): readonly [readonly string[], (id: string) => void] => {
+  const [value, setValue] = useState(() => readCollapsed(kv))
+  useEffect(
+    () =>
+      kv.subscribe(key => {
+        if (key === COLLAPSED_KEY) setValue(readCollapsed(kv))
+      }),
+    [kv],
+  )
+  const toggle = (id: string): void => {
+    const current = readCollapsed(kv)
+    const next = current.includes(id) ? current.filter(s => s !== id) : [...current, id]
+    kv.set(COLLAPSED_KEY, JSON.stringify(next))
+    setValue(next)
+  }
+  return [value, toggle]
 }
 
 const matches = (row: ModelRow, providerName: string, needle: string): boolean =>

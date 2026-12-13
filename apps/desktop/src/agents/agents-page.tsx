@@ -30,15 +30,11 @@ export const AgentsPage = () => {
   return (
     <OverlayFrame closeLabel={t.t('agents.close')} onClose={() => navigate(current)}>
       <div className="panel">
-        <PanelHeader
-          hideInClassic={!groups.length}
-          subtitle={t.t('agents.subtitle')}
-          title={t.t('agents.title')}
-        />
+        <PanelHeader subtitle={t.t('agents.subtitle')} title={t.t('agents.title')} />
         {groups.length ? (
           <SpawnTree groups={groups} owner={owner} />
         ) : (
-          <PanelEmpty description={t.t('agents.emptyDesc')} icon="hubot" title={t.t('agents.emptyTitle')} />
+          <PanelEmpty description={t.t('agents.emptyDesc')} title={t.t('agents.emptyTitle')} />
         )}
       </div>
     </OverlayFrame>

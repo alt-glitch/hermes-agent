@@ -193,7 +193,7 @@ test(`kanban: portal: board switcher, pins, settings, restart and archive`, asyn
       // Let Electron flush localStorage before guard's fallback process kill.
       if (!first.process) throw new Error('Missing Electron process')
       const exited = once(first.process, 'exit')
-      await first.eval("window.hermes.send('app.quit')")
+      first.requestQuit()
       expect((await exited)[0]).toBe(0)
     })
     const next = await w.launch()
@@ -274,7 +274,7 @@ test(`kanban: portal: retain refused selections and attach files to the right ta
       // Flush preferences and keep the stored document on the second launch.
       if (!first.process) throw new Error('Missing Electron process')
       const exited = once(first.process, 'exit')
-      await first.eval("window.hermes.send('app.quit')")
+      first.requestQuit()
       expect((await exited)[0]).toBe(0)
     })
     const next = await w.launch()

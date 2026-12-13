@@ -235,7 +235,7 @@ def _support_text(text: str) -> str:
 
 
 def _version(ctx: Context) -> str:
-    from hermes.cli import install
+    from hermes.services import install
 
     root = install.executing_root()
     facts, _stamp = install.read(root, ctx.home, ctx.environ)

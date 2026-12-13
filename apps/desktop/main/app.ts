@@ -23,6 +23,7 @@ import type { BootFacts, Platform, WindowRole } from '@hermes/desktop-ipc'
 import { pluginReviewKey } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
+import { ownAppImage, relaunchTarget } from './appimage.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
@@ -50,6 +51,7 @@ import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
+import { Telemetry, telemetryHandlers } from './telemetry.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
@@ -145,6 +147,7 @@ export async function start(
     flags: { local: startup.args.local, freshInstall: startup.args.freshInstall },
     translucency: { ...look.support, state: look.translucency },
   })
+  const telemetry = new Telemetry(app.getPath('userData'))
   const windows: Windows = new Windows({
     platform,
     renderer,
@@ -169,6 +172,7 @@ export async function start(
       if (windows.main === null) deepLinks.reset()
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
+    onRendererGone: (windowId, reason) => telemetry.rendererGone(windowId, reason),
   })
   const features = windowFeatures({
     windows,
@@ -185,7 +189,12 @@ export async function start(
     children,
     log,
     show: () => void windows.showMain(),
+    reveal: () => {
+      const main = windows.main
+      if (main !== null && !main.isDestroyed() && !main.isVisible()) windows.showMain()
+    },
     quit: () => lifecycle.requestQuit(),
+    changed: status => windows.broadcast('tray.changed', status),
   })
   const keepAwake = new KeepAwakeBlocker()
   const deepLinks = new DeepLinks(link => {
@@ -311,7 +320,7 @@ export async function start(
     platform,
     identity,
     stamp,
-    appImage: process.env['APPIMAGE'] ?? null,
+    appImage: ownAppImage(process.execPath, process.env),
     feedOverride: startup.updateFeed,
   })
   const updater = new Updater(
@@ -449,11 +458,16 @@ export async function start(
           }),
           ...editing.handlers(),
           ...powerHandlers(() => power),
+          ...telemetryHandlers(telemetry),
           ...features.handlers,
           ...connections.handlers(),
           ...workspace.handlers,
           ...gatewayService.handlers(),
           ...browser.handlers,
+          ...tray.handlers(async enabled => {
+            await settings.set({ minimizeToTray: enabled })
+            applySettings()
+          }),
           'appearance.searchThemes': ({ query }, caller) => marketplace.search(query, caller.windowId),
           'appearance.fetchTheme': ({ id }) => marketplace.fetchTheme(id),
           'appearance.translucency': state => look.set(state),
@@ -474,10 +488,9 @@ export async function start(
       reason: outcome.relaunch.reason,
     })
     const sandbox = outcome.relaunch.remedy === 'no-sandbox' && platform === 'linux' ? ['--no-sandbox'] : []
-    const appImage = process.env['APPIMAGE']
     app.relaunch({
       args: [...process.argv.slice(1), ...sandbox],
-      ...(appImage === undefined ? {} : { execPath: appImage }),
+      execPath: relaunchTarget(process.execPath, process.env),
     })
     lifecycle.requestQuit(true)
   }
@@ -565,7 +578,7 @@ export async function start(
   if (
     bundled !== null &&
     platform !== 'win32' &&
-    process.env['APPIMAGE'] === undefined &&
+    ownAppImage(process.execPath, process.env) === null &&
     existsSync(bundled)
   ) {
     void linkCli(join(homedir(), '.local', 'bin'), bundled, target => target.includes('/agent-payload/bin/'))

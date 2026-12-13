@@ -60,3 +60,18 @@ export const useGatewayAction = () => {
     clear: () => set({ state: 'idle' }),
   }
 }
+
+/** The name a machine goes by in the Portal: a saved connection's label, but main calls this
+ * device "Hermes machine" until the person names it (the list stores "This device" for it). */
+export const machineLabel = (
+  view: ConnectionsView | null,
+  id: string,
+  fallback: (key: 'settings.gateway.webappHostTitle') => string,
+): string => {
+  const row = view?.connections.find(entry => entry.id === id)
+  if (row && (row.kind !== 'local' || row.label !== LOCAL_DEFAULT_LABEL)) return row.label
+  return row || id === 'local' ? fallback('settings.gateway.webappHostTitle') : id
+}
+
+/** The local entry's stored name in a fresh list (main/connections/registry.ts DEFAULT_LOCAL_LABEL). */
+const LOCAL_DEFAULT_LABEL = 'This device'

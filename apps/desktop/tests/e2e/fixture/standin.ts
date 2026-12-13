@@ -9,10 +9,16 @@
  * - STANDIN_DIR: where it records its state and the pid of every ensure run (default HERMES_HOME).
  * - STANDIN_ENSURE_DELAY_MS: the ensure client waits this long first (a slow start).
  * - STANDIN_FAIL: print a failed verdict instead.
+ *
+ * `--version` prints `main`'s first line with the version in `<STANDIN_DIR>/version` (v1.0.0 when
+ * absent). `update --yes` records `update-<pid>.json`, writes v1.1.0 there and stops every serve it
+ * started (a gateway restarting on the new code); STANDIN_UPDATE_FAIL makes it refuse like an
+ * install `hermes update` does not apply to (exit 2); STANDIN_UPDATE_HOLD=<file> holds it until the
+ * file exists.
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const args = process.argv.slice(2)
@@ -65,6 +71,31 @@ if (args[0] === 'serve') {
   setInterval(() => {
     if (open === 0 && Date.now() - last > 60_000) process.exit(0)
   }, 5_000)
+} else if (args[0] === '--version') {
+  const file = join(dir, 'version')
+  const version = existsSync(file) ? readFileSync(file, 'utf8').trim() : 'v1.0.0'
+  process.stdout.write(`Hermes Agent ${version} (2026.12.1) · upstream 770108ef\nInstall method: git\n`)
+} else if (args[0] === 'update') {
+  writeFileSync(join(dir, `update-${process.pid}.json`), JSON.stringify({ args }))
+  if (process.env['STANDIN_UPDATE_FAIL'] === '1') {
+    process.stderr.write(
+      '✗ `hermes update` does not apply to this install (pip). Update it with:\n  pip install -U hermes-agent\n',
+    )
+    process.exit(2)
+  }
+  // STANDIN_UPDATE_HOLD names a file the update waits for, as a long install would.
+  const hold = process.env['STANDIN_UPDATE_HOLD']
+  if (hold) while (!existsSync(hold)) await Bun.sleep(50)
+  writeFileSync(join(dir, 'version'), 'v1.1.0\n')
+  for (const name of readdirSync(dir).filter(n => n.startsWith('backend-') && n.endsWith('.json'))) {
+    const state = JSON.parse(readFileSync(join(dir, name), 'utf8')) as { pid: number }
+    try {
+      process.kill(state.pid, 'SIGTERM')
+    } catch {
+      // already gone
+    }
+  }
+  process.stdout.write('✓ Updated to v1.1.0\n')
 } else {
   const profile = args[args.indexOf('--profile') + 1] ?? 'default'
   if (args.includes('gateway') && ['service-status', 'install', 'uninstall'].some(c => args.includes(c))) {
