@@ -308,3 +308,22 @@ def test_a_home_that_survives_a_full_uninstall_is_never_called_complete(account:
     assert f"Uninstall did not finish: Hermes data is still present in {who.root}" in done.stdout
     assert "Uninstall Complete!" not in done.stdout
     assert not who.code.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes from a read-only folder")
+def test_code_that_cannot_be_removed_is_never_called_complete(account: Account) -> None:
+    """An uninstall that leaves the checkout behind (a file the account cannot delete) says so and exits 1;
+    `main` warned and went on to "Uninstall Complete!"."""
+    who = account
+    stuck = who.code / "src" / "stuck"
+    stuck.mkdir()
+    (stuck / "file").write_text("x\n")
+    stuck.chmod(0o555)
+    try:
+        done = who.run("--yes")
+    finally:
+        stuck.chmod(0o755)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"Uninstall did not finish: the code is still present in {who.code}" in done.stdout
+    assert "Uninstall Complete!" not in done.stdout
+    assert (who.root / "config.yaml").exists()

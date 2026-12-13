@@ -74,9 +74,13 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
     _step(say, "Removing app caches and leftovers outside the install...", lambda: remove_leftovers(install, full),
           "Removed {}", "No app caches or leftovers found")
     say("→ Removing installation directory...")
-    _rmtree(install.code, say)
+    code_gone = _rmtree(install.code, say)
     _step(say, "Removing managed runtime trees...", lambda: remove_legacy_runtimes(install.home),
           "Removed {}", "No legacy runtime trees to remove")
+    if not code_gone:  # said above with git's or the OS's reason; never reported as a finished uninstall
+        say(f"⚠ Uninstall did not finish: the code is still present in {install.code}. Remove it by hand, "
+            "then run `hermes uninstall` again if anything else is left.")
+        return False
     if not full:
         say(f"→ Keeping configuration and data in {install.home}")
         return True

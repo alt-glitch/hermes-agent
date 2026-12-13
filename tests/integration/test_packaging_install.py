@@ -220,6 +220,6 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     gone = uninstall("--yes")
     assert gone.returncode == 0, gone.stdout + gone.stderr
     assert "Traceback" not in gone.stdout + gone.stderr
-    assert not checkout.exists() and not link.is_symlink()
+    assert not checkout.exists() and not link.is_symlink(), gone.stdout
     assert (home / ".hermes" / "config.yaml").is_file() and (home / ".hermes" / "relay-plugins.toml").is_file()
     assert "Your configuration and data have been preserved:" in gone.stdout
