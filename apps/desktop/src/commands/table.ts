@@ -5,7 +5,6 @@ import {
   IconAdjustmentsHorizontal,
   IconAppWindow,
   IconArchive,
-  IconBell,
   IconBolt,
   IconBox,
   IconBrain,
@@ -21,7 +20,6 @@ import {
   IconGlobe,
   IconInfoCircle,
   IconKey,
-  IconKeyboard,
   IconLayersIntersect2,
   IconLayoutBottombar,
   IconLayoutDashboard,
@@ -177,13 +175,6 @@ const goToGroup = ({ t }: RowFacts): PaletteGroup => ({
     row('nav.starmap', t.t('starmap.title'), glyph(IconChartDots3), {
       keywords: ['star map', 'memory', 'memories', 'skills', 'graph', 'learning', 'constellation'],
     }),
-    row('session.newTab', t.t('zones.newSessionTab'), glyph(IconLayoutNavbar), { action: 'session.newTab' }),
-    row('view.closeTab', t.t('keybinds.actions.view.closeTab'), glyph(IconLayoutNavbar), {
-      action: 'view.closeTab',
-    }),
-    row('view.reopenTab', t.t('keybinds.actions.view.reopenTab'), glyph(IconLayoutNavbar), {
-      action: 'view.reopenTab',
-    }),
   ],
 })
 
@@ -210,14 +201,6 @@ const commandsGroup = (facts: RowFacts): PaletteGroup => {
         },
       ),
       toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, facts.editing, 'layout.toggleEdit'),
-      row('view.findInPage', t.t('keybinds.actions.view.findInPage'), codicon('search'), {
-        action: 'view.findInPage',
-        keywords: ['search', 'find', 'text'],
-      }),
-      row('view.toggleHud', t.t('titlebar.enterHud'), codicon('comment-discussion'), {
-        action: 'view.toggleHud',
-        keywords: ['hud', 'floating'],
-      }),
       row('plugins.reload', 'Reload desktop plugins', BOLT, {
         keywords: ['plugins', 'reload', 'refresh', 'desktop'],
       }),
@@ -228,13 +211,6 @@ const commandsGroup = (facts: RowFacts): PaletteGroup => {
         glyph(IconLayoutBottombar),
         facts.statusBar,
         'view.toggleStatusbar',
-      ),
-      toggle(
-        'view.toggleProfileRail',
-        t.t('keybinds.actions.view.toggleProfileRail'),
-        glyph(IconUsers),
-        facts.rail ?? true,
-        'view.toggleProfileRail',
       ),
       toggle(
         'view.toggleTabStrip',
@@ -355,20 +331,6 @@ const DESTINATIONS: readonly Destination[] = [
     name: 'settings.sections.appearance',
     icon: glyph(IconPalette),
     query: tab('config:appearance'),
-  },
-  {
-    id: 'keybinds',
-    name: 'settings.nav.keybinds',
-    icon: glyph(IconKeyboard),
-    query: tab('keybinds'),
-    keywords: ['keyboard', 'hotkeys', 'shortcuts', 'keybinds'],
-  },
-  {
-    id: 'notifications',
-    name: 'settings.nav.notifications',
-    icon: glyph(IconBell),
-    query: tab('notifications'),
-    keywords: ['notifications', 'sound', 'alerts'],
   },
   {
     id: 'workspace',
@@ -531,15 +493,6 @@ export const paletteGroups = (facts: RowFacts): readonly PaletteGroup[] => [
               runs: 'workspace.openFolder',
               keywords: ['open', 'folder', 'directory', 'project', 'add', 'import', 'workspace'],
             }),
-            row(
-              'workspace.newWorktree',
-              facts.t.t('sidebar.projects.newWorktreeTitle'),
-              codicon('git-branch'),
-              {
-                action: 'workspace.newWorktree',
-                keywords: ['worktree', 'git', 'branch', 'convert', 'project'],
-              },
-            ),
             ...(facts.projects ?? []).flatMap(project =>
               project.folders.map(folder =>
                 row(
