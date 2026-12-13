@@ -70,9 +70,8 @@ test('the frame journal counts every frame of the last week once and survives be
         let journal = readJournal(null)
         for (const [offset, duration] of events) {
           const day = utcDay(start + offset * 86_400_000)
-          journal = readJournal(
-            JSON.stringify(addToJournal(journal, day, { bucket: frameBucket(duration) ?? undefined })),
-          )
+          const bucket = frameBucket(duration)
+          if (bucket !== null) journal = readJournal(JSON.stringify(addToJournal(journal, day, { bucket })))
         }
         const last = events.at(-1)?.[0] ?? 0
         const counted = Object.values(journal).reduce(
