@@ -267,6 +267,11 @@ class Plugin(Protocol):
         """*text* with secrets (keys, tokens, passwords) masked as Hermes masks its own logs."""
         ...
 
+    def redact_value(self, value: Any) -> Any:
+        """(API 1.6) A copy of a config-shaped value (mappings, lists, scalars) with every value under a
+        credential-named key masked, as `hermes config show` shows it (`sk-p...7890`)."""
+        ...
+
     def program(self, name: str) -> Path | None:
         """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None.
         `chromium` is the browser Hermes' own browser tool launches for this profile (`browser.executable_path`,
