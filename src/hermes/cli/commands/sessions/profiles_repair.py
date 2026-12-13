@@ -20,15 +20,21 @@ import logging
 import sqlite3
 import sys
 from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from hermes.cli.commands.profile import gateway
 from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.core import fs
-from hermes.core.home import PROFILES_DIR
+from hermes.core.config import yaml
+from hermes.core.home import PROFILES_DIR, ProfileStore
+from hermes.core.json import JsonObject, JsonValue, as_object
+from hermes.core.scalars import parse_bool
+from hermes.services.backup import take_snapshot
 from hermes.store import profile_repair as repair
 from hermes.store.db import Database, StoreError
+from hermes.store.sessions import inspect_history, open_state
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -64,19 +70,50 @@ class Store:
     routing: bool = False
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
+class Repair:
+    """What --apply does, and the fix that does it."""
+    action: str
+    fix: Fix
+
+
+@dataclass(frozen=True, slots=True)
+class Reported:
+    """Why the finding is reported only."""
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class Finding:
     kind: str
     store: str
     subject: str
     detail: str
-    action: str | None = None   # what --apply does; None: reported only
-    reason: str | None = None   # why it is reported only
-    fix: Fix | None = field(default=None, repr=False, compare=False)
+    outcome: Repair | Reported
 
-    def as_json(self) -> dict[str, str | None]:
+    def as_json(self) -> JsonObject:
+        action = self.outcome.action if isinstance(self.outcome, Repair) else None
+        reason = self.outcome.reason if isinstance(self.outcome, Reported) else None
         return {"kind": self.kind, "store": self.store, "subject": self.subject, "detail": self.detail,
-                "action": self.action, "reason": self.reason}
+                "action": action, "reason": reason}
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    kind: str
+    subject: str
+    error: str
+
+
+@dataclass(frozen=True, slots=True)
+class Applied:
+    snapshots: dict[str, str | None]
+    totals: Counts
+    failures: list[Failure]
+
+    def as_json(self) -> JsonObject:
+        return {"snapshots": dict(self.snapshots), "totals": dict(self.totals),
+                "failures": [{"kind": f.kind, "subject": f.subject, "error": f.error} for f in self.failures]}
 
 
 class Stores:
@@ -89,8 +126,6 @@ class Stores:
         self._stack = contextlib.ExitStack()
 
     def db(self, store: Store) -> Database | None:
-        from hermes.store.sessions import inspect_history, open_state
-
         if store.home not in self._open:
             if self.writable:
                 db = open_state(store.home)
@@ -107,7 +142,8 @@ class Stores:
 
     def write[T](self, store: Store, change: Callable[[sqlite3.Connection], T]) -> T:
         db = self.db(store)
-        assert db is not None and self.writable
+        if db is None or not self.writable:
+            raise StoreError(f"{store.home}: not open for writing")
         return db.write(change)
 
     def close(self) -> None:
@@ -117,56 +153,43 @@ class Stores:
 def stores_of(root: Path) -> list[Store]:
     """The root (it holds the routing index: the multiplexer's routing home is its launch home) and every live
     named profile, whether or not it has written a `state.db` yet."""
-    from hermes.core.home import ProfileStore
-
     named = ProfileStore(root).profiles()
     return [Store("default", root, routing=True), *(Store(p.name, root / PROFILES_DIR / p.name) for p in named)]
 
 
-def _config(home: Path) -> dict[str, Any]:
-    from hermes.core.config import yaml
-
+def _config(home: Path) -> JsonObject:
     try:
         tree = yaml.parse((home / "config.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, ValueError):
         return {}
-    return tree if isinstance(tree, dict) else {}
+    return as_object(tree) or {}
 
 
 def standalone(home: Path) -> bool:
     """`gateway.standalone: true` in the profile's own config: it opts out of the host multiplexer."""
-    from hermes.core.scalars import parse_bool
-
-    section = _config(home).get("gateway")
-    return isinstance(section, dict) and parse_bool(section.get("standalone"), default=False)
+    section = as_object(_config(home).get("gateway"))
+    return section is not None and parse_bool(section.get("standalone"), default=False)
 
 
 def multiplexes(root: Path, environ: Mapping[str, str]) -> bool:
     """Does the default gateway serve every profile? The live gateway's recorded `served_profiles`, else whether
     the operator set the flag at all (`main` retired an explicit false: the gateway multiplexes anyway), else
     False: an unset flag is the gateway's own decision at boot, never guessed here."""
-    from hermes.cli.commands.profile import gateway
-
     if gateway(root) is not None:
-        try:
-            record = json.loads((root / "gateway_state.json").read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            record = None
-        served = record.get("served_profiles") if isinstance(record, dict) else None
+        record = _json_file(root / "gateway_state.json")
+        served = record.get("served_profiles") if record is not None else None
         if isinstance(served, list):
             return bool(served)
     raw = environ.get("GATEWAY_MULTIPLEX_PROFILES", "").strip().lower()
     if raw in _TRUE or raw in _FALSE:
         return True
     tree = _config(root)
-    section = tree.get("gateway")
-    nested = section.get("multiplex_profiles") if isinstance(section, dict) else None
-    return (tree.get("multiplex_profiles") if tree.get("multiplex_profiles") is not None else nested) is not None
+    section = as_object(tree.get("gateway")) or {}
+    flag = tree.get("multiplex_profiles")
+    return (flag if flag is not None else section.get("multiplex_profiles")) is not None
 
 
 def live_gateways(stores: list[Store]) -> list[tuple[str, int | None]]:
-    from hermes.cli.commands.profile import gateway
-
     return [(s.profile, running.pid) for s in stores if (running := gateway(s.home)) is not None]
 
 
@@ -185,7 +208,10 @@ class Plan:
 
     @property
     def repairable(self) -> list[Finding]:
-        return [f for f in self.findings if f.fix is not None]
+        return [f for f in self.findings if isinstance(f.outcome, Repair)]
+
+    def _add(self, kind: str, store: Store, subject: str, detail: str, outcome: Repair | Reported) -> None:
+        self.findings.append(Finding(kind, store.profile, subject, detail, outcome))
 
     def scan(self, handles: Stores) -> Plan:
         for store in self.stores:
@@ -205,55 +231,49 @@ class Plan:
         moving: set[str] = set()
         held = held_lineages([r for r in found.foreign if self._would_move(store, r)])
         for row in found.foreign:
-            if row["id"] in held:
-                moving.add(row["id"])  # neither relabelled nor severed in place: it is a stray
-                self.findings.append(Finding(
-                    "wrong_store", store.profile, row["id"],
-                    f"key {row['session_key']!r} ({row['message_count']} messages) sits in the {store.profile} store",
-                    reason=held[row["id"]]))
-                continue
-            self._foreign(store, row, moving)
+            if row.id in held:
+                moving.add(row.id)  # neither relabelled nor severed in place: it is a stray
+                self._add("wrong_store", store, row.id, _sits(row, store), Reported(held[row.id]))
+            else:
+                self._foreign(store, row, moving)
         self._stale_receipts(handles, store)
-        for row in found.mislabelled:
-            if row["id"] in moving:
+        for label in found.mislabelled:
+            if label.id in moving:
                 continue  # the move stamps the right label
-            if store.profile != "default" and row["session_key"].startswith(repair.LEGACY_MAIN):
+            if store.profile != "default" and label.session_key.startswith(repair.LEGACY_MAIN):
                 continue  # the named profile may own a standalone gateway's legacy chat: only --legacy-main says
-            self.findings.append(Finding(
-                "mislabelled", store.profile, row["id"],
-                f"profile_name={row['profile_name']!r} but key {row['session_key']!r} belongs to "
-                f"{row['key_profile']!r}", action=f"relabel to {row['key_profile']!r}",
-                fix=lambda h, st=store, sid=row["id"]: {"relabelled": h.write(st, lambda c: repair.relabel(c, [sid]))}))
-        for row in found.crossed_parents:
-            if row["id"] in moving:
+            self._add("mislabelled", store, label.id,
+                      f"profile_name={label.profile_name!r} but key {label.session_key!r} belongs to "
+                      f"{label.key_profile!r}",
+                      Repair(f"relabel to {label.key_profile!r}", lambda h, st=store, sid=label.id: {
+                          "relabelled": h.write(st, lambda c: repair.relabel(c, [sid]))}))
+        for child in found.crossed_parents:
+            if child.id in moving:
                 continue  # the import drops a parent that is not in the target store
-            self.findings.append(Finding(
-                "crossed_parent", store.profile, row["id"],
-                f"{row['key_profile']!r} row inherits from parent {row['parent_session_id']} keyed under "
-                f"{row['parent_profile']!r}", action="sever parent_session_id",
-                fix=lambda h, st=store, sid=row["id"]: {"severed": h.write(st, lambda c: repair.sever(c, [sid]))}))
+            self._add("crossed_parent", store, child.id,
+                      f"{child.key_profile!r} row inherits from parent {child.parent_session_id} keyed under "
+                      f"{child.parent_profile!r}",
+                      Repair("sever parent_session_id", lambda h, st=store, sid=child.id: {
+                          "severed": h.write(st, lambda c: repair.sever(c, [sid]))}))
 
-    def _would_move(self, store: Store, row: dict[str, Any]) -> bool:
+    def _would_move(self, store: Store, row: repair.Foreign) -> bool:
         """Does the plan copy this row to another store (`_foreign`'s decision, made before it)?"""
-        if row["key_profile"] == "default" and store.profile != "default":
+        if row.key_profile == "default" and store.profile != "default":
             return store.profile not in self.islands and self.legacy_main == "move" and self.routing is not None
-        return row["key_profile"] in self.by_profile
+        return row.key_profile in self.by_profile
 
-    def _foreign(self, store: Store, row: dict[str, Any], moving: set[str]) -> None:
-        owner, sid = row["key_profile"], row["id"]
-        detail = f"key {row['session_key']!r} ({row['message_count']} messages) sits in the {store.profile} store"
+    def _foreign(self, store: Store, row: repair.Foreign, moving: set[str]) -> None:
+        owner = row.key_profile
         if owner == "default" and store.profile != "default":
             self._legacy_main(store, row, moving)
-            return
-        if owner not in self.by_profile:
-            self.findings.append(Finding(
-                "unclaimed_namespace", store.profile, sid, detail,
-                reason=f"no live profile named {owner!r}; create it, then rerun, or "
-                       f"`hermes profile migrate-identity {owner} <target>`"))
-            return
-        moving.add(sid)
-        self.findings.append(Finding("wrong_store", store.profile, sid, detail, action=f"move to the {owner} store",
-                                     fix=self._move(store, self.by_profile[owner]).fix_for(sid)))
+        elif owner not in self.by_profile:
+            self._add("unclaimed_namespace", store, row.id, _sits(row, store), Reported(
+                f"no live profile named {owner!r}; create it, then rerun, or "
+                f"`hermes profile migrate-identity {owner} <target>`"))
+        else:
+            moving.add(row.id)
+            self._add("wrong_store", store, row.id, _sits(row, store),
+                      Repair(f"move to the {owner} store", self._move(store, self.by_profile[owner]).fix_for(row.id)))
 
     def _stale_receipts(self, handles: Stores, store: Store) -> None:
         """Receipts an older `--legacy-main rekey` left on `agent:main:` while their row moved on: the row already
@@ -261,32 +281,27 @@ class Plan:
         if store.profile == "default" or store.profile in self.islands:
             return
         for sid in handles.read(store, lambda conn: repair.stale_receipts(conn, store.profile), []):
-            self.findings.append(Finding(
-                "stale_receipt", store.profile, sid,
-                f"session row is on agent:{store.profile}: but its receipt still routes agent:main:",
-                action=f"rekey the receipt to agent:{store.profile}:",
-                fix=lambda h, st=store, i=sid: _rekey(h, st, i, receipt=True)))
+            self._add("stale_receipt", store, sid,
+                      f"session row is on agent:{store.profile}: but its receipt still routes agent:main:",
+                      Repair(f"rekey the receipt to agent:{store.profile}:",
+                             lambda h, st=store, i=sid: _rekey(h, st, i, receipt=True)))
 
-    def _legacy_main(self, store: Store, row: dict[str, Any], moving: set[str]) -> None:
+    def _legacy_main(self, store: Store, row: repair.Foreign, moving: set[str]) -> None:
         if store.profile in self.islands:
             return  # agent:main is the namespace its own standalone gateway minted, not a default-profile leak
-        sid = row["id"]
-        detail = (f"legacy default-namespace key {row['session_key']!r} ({row['message_count']} messages) "
+        detail = (f"legacy default-namespace key {row.session_key!r} ({row.message_count} messages) "
                   f"in the {store.profile} store")
         if self.legacy_main == "rekey":
-            self.findings.append(Finding("legacy_main", store.profile, sid, detail,
-                                         action=f"rekey to agent:{store.profile}:",
-                                         fix=lambda h, st=store, i=sid: _rekey(h, st, i, receipt=False)))
+            self._add("legacy_main", store, row.id, detail, Repair(
+                f"rekey to agent:{store.profile}:", lambda h, st=store, i=row.id: _rekey(h, st, i, receipt=False)))
         elif self.legacy_main == "move" and self.routing is not None:
-            moving.add(sid)
-            self.findings.append(Finding("legacy_main", store.profile, sid, detail,
-                                         action="move to the default store",
-                                         fix=self._move(store, self.routing).fix_for(sid)))
+            moving.add(row.id)
+            self._add("legacy_main", store, row.id, detail,
+                      Repair("move to the default store", self._move(store, self.routing).fix_for(row.id)))
         else:
-            self.findings.append(Finding(
-                "legacy_main", store.profile, sid, detail,
-                reason="either a standalone gateway's own history (--legacy-main rekey) or a default chat that "
-                       "leaked in (--legacy-main move); the row cannot say which"))
+            self._add("legacy_main", store, row.id, detail, Reported(
+                "either a standalone gateway's own history (--legacy-main rekey) or a default chat that leaked in "
+                "(--legacy-main move); the row cannot say which"))
 
     def _move(self, src: Store, dst: Store) -> Move:
         return self._moves.setdefault((src.home, dst.home), Move(src, dst))
@@ -294,51 +309,46 @@ class Plan:
     # -- topics, routing, voice mode, sessions.json ------------------------------------------------------------
 
     def _topics(self, handles: Stores, store: Store) -> None:
-        for row in handles.read(store, repair.profile_less_topics, []):
-            self.findings.append(Finding(
-                "topic_profile_less", store.profile, f"chat {row['chat_id']} thread {row['thread_id']}",
-                f"telegram topic binding labelled 'default' but keyed {row['session_key']!r}",
-                action=f"relabel to {row['key_profile']!r}",
-                fix=lambda h, st=store, r=row: h.write(st, lambda c: repair.relabel_topics(c, [r]))))
+        for topic in handles.read(store, repair.profile_less_topics, []):
+            self._add("topic_profile_less", store, f"chat {topic.chat_id} thread {topic.thread_id}",
+                      f"telegram topic binding labelled 'default' but keyed {topic.session_key!r}",
+                      Repair(f"relabel to {topic.key_profile!r}", lambda h, st=store, t=topic: h.write(
+                          st, lambda c: repair.relabel_topics(c, [t]))))
 
     def _routing(self, handles: Stores, store: Store) -> None:
         if store.profile in self.islands:
             return  # an opted-out profile owns its routing index
-        for row in handles.read(store, repair.routing_rows, []):
-            owner = repair.key_profile(row["session_key"])
+        for row in handles.read(store, repair.routes, []):
+            owner = repair.key_profile(row.session_key)
             if owner is None:
                 continue
-            subject = f"{row['session_key']} (scope {row['scope']!r})"
+            subject = f"{row.session_key} (scope {row.scope!r})"
             if store.routing:
                 if owner not in self.by_profile:
-                    self.findings.append(Finding(
-                        "routing_unclaimed", store.profile, subject,
-                        f"routing row for a namespace no live profile claims ({owner!r}); every inbound event on "
-                        "it logs a missing-profile error", action="delete",
-                        fix=lambda h, st=store, r=row: {"routing_deleted": h.write(
-                            st, lambda c: repair.delete_routes(c, [(r["scope"], r["session_key"])]))}))
+                    self._add("routing_unclaimed", store, subject,
+                              f"routing row for a namespace no live profile claims ({owner!r}); every inbound event "
+                              "on it logs a missing-profile error",
+                              Repair("delete", lambda h, st=store, r=row: {
+                                  "routing_deleted": h.write(st, lambda c: repair.delete_routes(c, [r]))}))
                 continue
-            if not row["scope"] and not (owner == "default" and self.legacy_main == "move"):
+            if not row.scope and not (owner == "default" and self.legacy_main == "move"):
                 # An un-scoped local/API route lives in its owning profile's store; a legacy-main move hands its
                 # session, and so its route, to the default store.
                 continue
             if owner == store.profile and not self.multiplexed:
                 continue  # a standalone gateway's own index lives in its own store
-            routing = self.routing
-            if routing is None:
-                continue
-            self.findings.append(Finding(
-                "routing_stray", store.profile, subject,
-                f"routing row in the {store.profile} store; the index lives in the default store",
-                action="move to the default store (existing row there wins)",
-                fix=lambda h, st=store, r=row, rs=routing: _move_route(h, st, rs, r)))
+            if (routing := self.routing) is not None:
+                self._add("routing_stray", store, subject,
+                          f"routing row in the {store.profile} store; the index lives in the default store",
+                          Repair("move to the default store (existing row there wins)",
+                                 lambda h, st=store, r=row, rs=routing: _move_route(h, st, rs, r)))
 
     def _voice_modes(self, handles: Stores, store: Store) -> None:
         path = store.home / VOICE_MODE_FILE
         data = _json_file(path)
         if data is None:
             return
-        for key in sorted(k for k in data if isinstance(k, str) and k.count(":") == 1):
+        for key in sorted(k for k in data if k.count(":") == 1):
             platform, chat = key.split(":", 1)
             owners: set[str] = set()
             for each in self.stores:
@@ -346,50 +356,51 @@ class Plan:
             if not owners or "default" in owners:
                 continue  # the default bot speaks there: the unprefixed key is its own
             if len(owners) > 1:
-                self.findings.append(Finding(
-                    "voice_profile_less", store.profile, key,
-                    f"voice mode entry without a profile; chat is held by {sorted(owners)}",
-                    reason="more than one non-default bot speaks in this chat"))
+                self._add("voice_profile_less", store, key,
+                          f"voice mode entry without a profile; chat is held by {sorted(owners)}",
+                          Reported("more than one non-default bot speaks in this chat"))
                 continue
             owner = next(iter(owners))
-            self.findings.append(Finding(
-                "voice_profile_less", store.profile, key,
-                f"voice mode {data[key]!r} without a profile; chat is held only by {owner!r}",
-                action=f"rekey to {owner}:{key}", fix=lambda _h, k=key, o=owner: _rekey_voice(path, k, o)))
+            self._add("voice_profile_less", store, key,
+                      f"voice mode {data[key]!r} without a profile; chat is held only by {owner!r}",
+                      Repair(f"rekey to {owner}:{key}", lambda _h, k=key, o=owner: _rekey_voice(path, k, o)))
 
     def _sessions_json(self, store: Store) -> None:
         path = store.home / "sessions" / "sessions.json"
         data = _json_file(path)
         if data is None:
             return
-        for key in sorted(k for k in data if isinstance(k, str) and not k.startswith("_")):
+        for key in sorted(k for k in data if not k.startswith("_")):
             owner = repair.key_profile(key)
             if owner is None or owner in self.by_profile:
                 continue
-            self.findings.append(Finding(
-                "sessions_json_unclaimed", store.profile, key,
-                f"sessions.json mirror entry for a namespace no live profile claims ({owner!r}); the legacy import "
-                "re-injects it into routing on every boot", action="delete entry",
-                fix=lambda _h, k=key: _drop_mirror_entry(path, k)))
+            self._add("sessions_json_unclaimed", store, key,
+                      f"sessions.json mirror entry for a namespace no live profile claims ({owner!r}); the legacy "
+                      "import re-injects it into routing on every boot",
+                      Repair("delete entry", lambda _h, k=key: _drop_mirror_entry(path, k)))
 
     # -- apply -------------------------------------------------------------------------------------------------
 
-    def apply(self, handles: Stores, snapshot: Callable[[Store], str | None]) -> dict[str, Any]:
+    def apply(self, handles: Stores, snapshot: Callable[[Store], str | None]) -> Applied:
         """Every repairable fix, after one snapshot of each existing store. Each fix re-checks its precondition, so
         a partial run leaves a state the next run completes; one failing row does not abandon the rest."""
         snapshots = {s.profile: snapshot(s) for s in self.stores if (s.home / "state.db").exists()}
         totals: Counts = {}
-        failures: list[dict[str, str]] = []
-        for finding in self.repairable:
-            assert finding.fix is not None
+        failures: list[Failure] = []
+        for finding in self.findings:
+            if not isinstance(finding.outcome, Repair):
+                continue
             try:
-                for key, count in finding.fix(handles).items():
+                for key, count in finding.outcome.fix(handles).items():
                     totals[key] = totals.get(key, 0) + int(count)
             except (OSError, ValueError, sqlite3.Error, StoreError) as error:
                 log.warning("repair-profiles: %s on %s failed", finding.kind, finding.subject, exc_info=True)
-                failures.append({"kind": finding.kind, "subject": finding.subject,
-                                 "error": f"{type(error).__name__}: {error}"})
-        return {"snapshots": snapshots, "totals": totals, "failures": failures}
+                failures.append(Failure(finding.kind, finding.subject, f"{type(error).__name__}: {error}"))
+        return Applied(snapshots, totals, failures)
+
+
+def _sits(row: repair.Foreign, store: Store) -> str:
+    return f"key {row.session_key!r} ({row.message_count} messages) sits in the {store.profile} store"
 
 
 def _rekey(handles: Stores, store: Store, sid: str, *, receipt: bool) -> Counts:
@@ -398,18 +409,17 @@ def _rekey(handles: Stores, store: Store, sid: str, *, receipt: bool) -> Counts:
     return {"receipts_rekeyed": 1} if receipt else {"rekeyed": renamed}
 
 
-def _move_route(handles: Stores, store: Store, routing: Store, row: dict[str, Any]) -> Counts:
+def _move_route(handles: Stores, store: Store, routing: Store, row: repair.Route) -> Counts:
     """The row as it is at apply time: a legacy-main rekey earlier in this run may have renamed its key, and one pass
     then finishes both repairs instead of adopting the old key and leaving the renamed row for a second run."""
-    keys = [row["session_key"]]
-    if keys[0].startswith(repair.LEGACY_MAIN):
-        keys.append(repair.namespace(store.profile) + keys[0][len(repair.LEGACY_MAIN):])
-    current = handles.write(store, lambda conn: repair.routing_row(conn, row["scope"], keys))
+    keys = [row.session_key]
+    if row.session_key.startswith(repair.LEGACY_MAIN):
+        keys.append(repair.namespace(store.profile) + row.session_key[len(repair.LEGACY_MAIN):])
+    current = handles.write(store, lambda conn: repair.route(conn, row.scope, keys))
     if current is None:
         return {}
-    entry = (current["scope"], current["session_key"], current["entry_json"], current["updated_at"])
-    adopted = handles.write(routing, lambda conn: repair.adopt_routes(conn, [entry]))
-    deleted = handles.write(store, lambda conn: repair.delete_routes(conn, [entry[:2]]))
+    adopted = handles.write(routing, lambda conn: repair.adopt_routes(conn, [current]))
+    deleted = handles.write(store, lambda conn: repair.delete_routes(conn, [current]))
     return {"routing_adopted": adopted, "routing_deleted": deleted}
 
 
@@ -437,87 +447,86 @@ class Move:
     def run(self, handles: Stores) -> dict[str, Counts]:
         if self._result is not None:
             return self._result
-        payloads: dict[str, dict[str, Any] | None] = {}
+        exported: dict[str, repair.Moved | None] = {}
         for sid in self.ids:
             try:
-                payloads[sid] = handles.write(self.src, lambda conn, s=sid: repair.export_session(conn, s))
+                exported[sid] = handles.write(self.src, lambda conn, s=sid: repair.export_session(conn, s))
             except repair.Ledgered as error:  # it gained ledger rows since the scan: never copied
                 self._errors[sid] = error
-        ordered = parents_first([p for p in payloads.values() if p is not None])
-        result = {sid: {"missing": 1} for sid, p in payloads.items() if p is None and sid not in self._errors}
-        for payload in ordered:
-            sid, parent = payload["session"]["id"], payload["session"].get("parent_session_id")
-            if parent in self._errors:
+        ordered = parents_first([m for m in exported.values() if m is not None])
+        result = {sid: {"missing": 1} for sid, m in exported.items() if m is None and sid not in self._errors}
+        for moved in ordered:
+            if moved.parent in self._errors:
                 # Imported now, it would land without its parent and never regain the link.
-                self._errors[sid] = StoreError(
-                    f"its parent {parent} did not move; kept in the {self.src.profile} store with it")
+                self._errors[moved.id] = StoreError(
+                    f"its parent {moved.parent} did not move; kept in the {self.src.profile} store with it")
                 continue
             try:
                 outcome = handles.write(self.dst,
-                                        lambda conn, p=payload: repair.import_session(conn, p, self.dst.profile))
+                                        lambda conn, m=moved: repair.import_session(conn, m, self.dst.profile))
             except (sqlite3.Error, StoreError) as error:
-                self._errors[sid] = error
+                self._errors[moved.id] = error
                 continue
-            if handles.write(self.dst, lambda conn, s=sid: repair.count_messages(conn, s)) < len(payload["messages"]):
+            if handles.write(self.dst, lambda conn, s=moved.id: repair.count_messages(conn, s)) < len(moved.messages):
                 log.warning("repair-profiles: %s copied into %s with fewer messages than the source; source row kept",
-                            sid, self.dst.profile)
-                result[sid] = {"copied_incomplete": 1}
+                            moved.id, self.dst.profile)
+                result[moved.id] = {"copied_incomplete": 1}
                 continue
-            result[sid] = {outcome: 1}
+            result[moved.id] = {outcome: 1}
         # Deleting a row detaches its children still in the source; a child that did not move must find its parent
         # there on the next run.
-        awaited = {p["session"].get("parent_session_id") for p in ordered if p["session"]["id"] in self._errors}
-        for payload in ordered:
-            sid = payload["session"]["id"]
-            if sid not in result or sid in awaited or "copied_incomplete" in result[sid]:
+        awaited = {m.parent for m in ordered if m.id in self._errors}
+        for moved in ordered:
+            counts = result.get(moved.id)
+            if counts is None or moved.id in awaited or "copied_incomplete" in counts:
                 continue
             try:
-                if handles.write(self.src, lambda conn, s=sid: repair.delete_moved(conn, s)):
-                    result[sid]["moved"] = 1
+                if handles.write(self.src, lambda conn, s=moved.id: repair.delete_moved(conn, s)):
+                    counts["moved"] = 1
             except (sqlite3.Error, StoreError) as error:
-                self._errors[sid] = error
+                self._errors[moved.id] = error
         self._result = result
         return result
 
 
-def held_lineages(foreign: list[dict[str, Any]]) -> dict[str, str]:
+def held_lineages(foreign: list[repair.Foreign]) -> dict[str, str]:
     """Stray rows that must stay put, with the reason: a row the gateway ledger references cannot be deleted from
     its store, so a copy would leave the session in both; the strays linked to it by parent stay with it."""
-    by_id = {row["id"]: row for row in foreign}
+    by_id = {row.id: row for row in foreign}
     groups: dict[str, set[str]] = {sid: {sid} for sid in by_id}
     for row in foreign:
-        parent = row.get("parent_session_id")
-        if isinstance(parent, str) and parent in by_id and groups[parent] is not groups[row["id"]]:
-            merged = groups[parent] | groups[row["id"]]
+        parent = row.parent_session_id
+        if parent is not None and parent in by_id and groups[parent] is not groups[row.id]:
+            merged = groups[parent] | groups[row.id]
             for sid in merged:
                 groups[sid] = merged
     held: dict[str, str] = {}
     for sid, row in by_id.items():
-        anchors = sorted(m for m in groups[sid] if by_id[m].get("ledgered"))
-        if row.get("ledgered"):
+        anchors = sorted(m for m in groups[sid] if by_id[m].ledgered)
+        if row.ledgered:
             held[sid] = "has gateway admission/worker history, which a move cannot carry"
         elif anchors:
             held[sid] = f"its lineage holds {anchors[0]}, which has gateway admission/worker history"
     return held
 
 
-def parents_first(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def parents_first(batch: list[repair.Moved]) -> list[repair.Moved]:
     """Every parent in the batch before its children (a cycle, impossible in a well-formed store, keeps the order)."""
-    pending = {p["session"]["id"]: p for p in payloads}
-    ordered: list[dict[str, Any]] = []
+    pending = {m.id: m for m in batch}
+    ordered: list[repair.Moved] = []
     while pending:
-        ready = [sid for sid, p in pending.items() if p["session"].get("parent_session_id") not in pending]
+        ready = [sid for sid, m in pending.items() if m.parent not in pending]
         for sid in ready or list(pending):
             ordered.append(pending.pop(sid))
     return ordered
 
 
-def _json_file(path: Path) -> dict[str, Any] | None:
+def _json_file(path: Path) -> JsonObject | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data: JsonValue = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return as_object(data)
 
 
 def _rekey_voice(path: Path, key: str, owner: str) -> Counts:
@@ -539,8 +548,6 @@ def _drop_mirror_entry(path: Path, key: str) -> Counts:
 
 
 def _snapshot(store: Store) -> str | None:
-    from hermes.services.backup import take_snapshot
-
     try:
         taken = take_snapshot(store.home, "repair-profiles")
     except OSError as error:
@@ -557,7 +564,11 @@ def _report(findings: list[Finding]) -> None:
         print(f"\n{_KINDS.get(kind, kind)} ({len(rows)}):")
         for finding in rows:
             print(f"  [{finding.store}] {finding.subject}\n      {finding.detail}")
-            print(f"      → {finding.action}" if finding.action else f"      ✗ not repaired — {finding.reason}")
+            match finding.outcome:
+                case Repair(action=action):
+                    print(f"      → {action}")
+                case Reported(reason=reason):
+                    print(f"      ✗ not repaired — {reason}")
 
 
 @contextlib.contextmanager
@@ -575,7 +586,6 @@ def repair_profiles(ctx: Context[SessionsRepairProfiles]) -> int:
     args = ctx.args
     root = ctx.home.root
     stores = stores_of(root)
-    names = ", ".join(s.profile for s in stores)
     if args.apply and (live := live_gateways(stores)):
         # Before any store is opened for writing: the live gateway holds the routing index in memory and would
         # write it back over the repair.
@@ -591,7 +601,7 @@ def repair_profiles(ctx: Context[SessionsRepairProfiles]) -> int:
                               "repairable": len(repairable)}, indent=2))
             return 0
         if not args.json:
-            print(f"Scanned {len(stores)} profile store(s): {names}")
+            print(f"Scanned {len(stores)} profile store(s): {', '.join(s.profile for s in stores)}")
             if not findings:
                 print("✓ No crossed-profile state found.")
                 return 0
@@ -608,15 +618,15 @@ def repair_profiles(ctx: Context[SessionsRepairProfiles]) -> int:
                 f"\nApply {len(repairable)} repair(s)? A snapshot of every store is taken first. [y/N] ",
                 declined="Aborted — nothing was changed.")) is not None:
             return refused
-        result = plan.apply(handles, _snapshot)
+        applied = plan.apply(handles, _snapshot)
     if args.json:
-        print(json.dumps({"findings": [f.as_json() for f in findings], "applied": result}, indent=2))
+        print(json.dumps({"findings": [f.as_json() for f in findings], "applied": applied.as_json()}, indent=2))
     else:
-        for profile, snap in result["snapshots"].items():
+        for profile, snap in applied.snapshots.items():
             print(f"  snapshot [{profile}]: {snap or 'FAILED'}")
-        applied = ", ".join(f"{k}={v}" for k, v in sorted(result["totals"].items()) if v)
-        print(f"\nApplied: {applied or 'nothing'}")
-        for failure in result["failures"]:
-            print(f"  ✗ {failure['kind']} {failure['subject']}: {failure['error']}")
+        done = ", ".join(f"{k}={v}" for k, v in sorted(applied.totals.items()) if v)
+        print(f"\nApplied: {done or 'nothing'}")
+        for failure in applied.failures:
+            print(f"  ✗ {failure.kind} {failure.subject}: {failure.error}")
         print("Re-run without --apply to confirm the stores are clean.")
-    return 1 if result["failures"] else 0
+    return 1 if applied.failures else 0

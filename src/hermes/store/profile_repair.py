@@ -14,10 +14,11 @@ would lose the row. A session the gateway ledger references (`session_admissions
 
 import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Literal
 
+from hermes.core.json import JsonObject, as_object
 from hermes.store.db import StoreError
 from hermes.store.identity import POLICY_PREFIX
 from hermes.store.retirement import API_BINDING_PREFIX
@@ -27,7 +28,10 @@ LEGACY_MAIN = "agent:main:"
 # A moved message gets the target's own id; its display order pointed at a source id and is recomputed by the
 # target's insert trigger from the message's content identity.
 _MESSAGE_SKIP = frozenset({"id", "display_order"})
-type Row = dict[str, Any]
+
+type Cell = str | int | float | bytes | None
+type Columns = dict[str, Cell]
+type Imported = Literal["present", "imported"]
 
 
 class Ledgered(StoreError):
@@ -52,15 +56,81 @@ def namespace(profile: str) -> str:
     return "agent:main~:" if profile == "main" else f"agent:{profile}:"
 
 
+@dataclass(frozen=True, slots=True)
+class Mislabelled:
+    """`profile_name` names another profile than the row's own key."""
+    id: str
+    session_key: str
+    profile_name: str
+    key_profile: str
+
+
+@dataclass(frozen=True, slots=True)
+class Foreign:
+    """The key's profile is not the store's: a row the routed profile never reads."""
+    id: str
+    session_key: str
+    key_profile: str
+    message_count: int
+    parent_session_id: str | None
+    ledgered: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CrossedParent:
+    """Child and parent are keyed under different profiles."""
+    id: str
+    key_profile: str
+    parent_session_id: str
+    parent_profile: str
+
+
 @dataclass(slots=True)
 class Crossed:
     """Keyed rows of one store whose identity disagrees. A row can be in more than one list."""
-    mislabelled: list[Row] = field(default_factory=list)   # profile_name is not the key's profile
-    foreign: list[Row] = field(default_factory=list)       # the key's profile is not the store's
-    crossed_parents: list[Row] = field(default_factory=list)  # parent keyed under another profile
+    mislabelled: list[Mislabelled] = field(default_factory=list)
+    foreign: list[Foreign] = field(default_factory=list)
+    crossed_parents: list[CrossedParent] = field(default_factory=list)
 
 
-def _rows(conn: sqlite3.Connection, sql: str, args: tuple[Any, ...] = ()) -> list[Row]:
+@dataclass(frozen=True, slots=True)
+class Route:
+    """One `gateway_routing` row."""
+    scope: str
+    session_key: str
+    entry_json: str | None
+    updated_at: float
+
+
+@dataclass(frozen=True, slots=True)
+class Topic:
+    """A Telegram topic binding labelled `default` whose key names *key_profile*."""
+    chat_id: str
+    thread_id: str
+    session_key: str
+    key_profile: str
+
+
+@dataclass(frozen=True, slots=True)
+class Moved:
+    """Everything a target store needs to hold a session as its own."""
+    session: Columns
+    system_prompt: str | None
+    tool_pin: str | None
+    messages: list[Columns]
+    usage: list[Columns]
+
+    @property
+    def id(self) -> str:
+        return str(self.session["id"])
+
+    @property
+    def parent(self) -> str | None:
+        parent = self.session.get("parent_session_id")
+        return parent if isinstance(parent, str) and parent else None
+
+
+def _rows(conn: sqlite3.Connection, sql: str, args: tuple[Cell, ...] = ()) -> list[Columns]:
     cursor = conn.execute(sql, args)
     names = [d[0] for d in cursor.description]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
@@ -74,12 +144,11 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [r[1] for r in conn.execute(f"PRAGMA table_info('{table}')")]
 
 
-def _object(raw: object) -> dict[str, Any] | None:
+def _object(raw: object) -> JsonObject | None:
     try:
-        value = json.loads(raw) if isinstance(raw, (str, bytes)) else None
+        return as_object(json.loads(raw)) if isinstance(raw, (str, bytes)) else None
     except ValueError:
         return None
-    return value if isinstance(value, dict) else None
 
 
 def ledgered(conn: sqlite3.Connection) -> set[str]:
@@ -95,51 +164,50 @@ def ledgered(conn: sqlite3.Connection) -> set[str]:
 def crossed(conn: sqlite3.Connection, owner: str) -> Crossed:
     found = Crossed()
     held = ledgered(conn)
-    for row in _rows(conn, "SELECT s.id, s.session_key, s.profile_name, s.parent_session_id, s.message_count,"
-                           " p.session_key AS parent_key FROM sessions s LEFT JOIN sessions p ON p.id ="
-                           " s.parent_session_id WHERE s.session_key LIKE 'agent:%' ORDER BY s.started_at, s.id"):
-        mine = key_profile(row["session_key"])
+    rows = conn.execute("SELECT s.id, s.session_key, s.profile_name, s.parent_session_id, s.message_count,"
+                        " p.session_key FROM sessions s LEFT JOIN sessions p ON p.id = s.parent_session_id"
+                        " WHERE s.session_key LIKE 'agent:%' ORDER BY s.started_at, s.id").fetchall()
+    for sid, key, stored, parent, count, parent_key in rows:
+        mine = key_profile(key)
         if mine is None:
             continue
-        label = str(row["profile_name"] or "").strip() or None  # unowned is not a crossing
-        if label is not None and label != mine:
-            found.mislabelled.append({"id": row["id"], "session_key": row["session_key"], "profile_name": label,
-                                      "key_profile": mine})
+        label = str(stored or "").strip()  # unowned is not a crossing
+        if label and label != mine:
+            found.mislabelled.append(Mislabelled(sid, key, label, mine))
         if mine != owner:
-            found.foreign.append({"id": row["id"], "session_key": row["session_key"], "key_profile": mine,
-                                  "message_count": int(row["message_count"] or 0),
-                                  "parent_session_id": row["parent_session_id"], "ledgered": row["id"] in held})
-        parent = key_profile(row["parent_key"])
-        if parent is not None and parent != mine:
-            found.crossed_parents.append({"id": row["id"], "key_profile": mine,
-                                          "parent_session_id": row["parent_session_id"], "parent_profile": parent})
+            found.foreign.append(Foreign(sid, key, mine, int(count or 0), parent, sid in held))
+        theirs = key_profile(parent_key)
+        if theirs is not None and theirs != mine:
+            found.crossed_parents.append(CrossedParent(sid, mine, parent, theirs))
     return found
 
 
-def routing_rows(conn: sqlite3.Connection) -> list[Row]:
-    return _rows(conn, "SELECT scope, session_key, entry_json, updated_at FROM gateway_routing"
-                       " ORDER BY scope, session_key")
+def routes(conn: sqlite3.Connection) -> list[Route]:
+    return [Route(*row) for row in conn.execute("SELECT scope, session_key, entry_json, updated_at FROM gateway_routing"
+                                                " ORDER BY scope, session_key")]
 
 
-def routing_row(conn: sqlite3.Connection, scope: str, keys: Iterable[str]) -> Row | None:
+def route(conn: sqlite3.Connection, scope: str, keys: Iterable[str]) -> Route | None:
     """The first of *keys* holding a routing row under *scope*."""
     for key in keys:
-        if found := _rows(conn, "SELECT scope, session_key, entry_json, updated_at FROM gateway_routing"
-                                " WHERE scope = ? AND session_key = ?", (scope, key)):
-            return found[0]
+        row = conn.execute("SELECT scope, session_key, entry_json, updated_at FROM gateway_routing"
+                           " WHERE scope = ? AND session_key = ?", (scope, key)).fetchone()
+        if row is not None:
+            return Route(*row)
     return None
 
 
-def profile_less_topics(conn: sqlite3.Connection) -> list[Row]:
+def profile_less_topics(conn: sqlite3.Connection) -> list[Topic]:
     """Telegram topic bindings labelled `default` whose key names a named profile (a multiplexer that did not yet
     stamp the routed profile wrote them). A table older than `profile_name` has nothing to relabel."""
     if ("telegram_dm_topic_bindings" not in _tables(conn)
             or "profile_name" not in _columns(conn, "telegram_dm_topic_bindings")):
         return []
-    rows = _rows(conn, "SELECT chat_id, thread_id, session_key FROM telegram_dm_topic_bindings"
-                       " WHERE profile_name = 'default' ORDER BY chat_id, thread_id")
-    owned = [(row, key_profile(row["session_key"])) for row in rows]
-    return [{**row, "key_profile": p} for row, p in owned if p not in (None, "default")]
+    rows = conn.execute("SELECT chat_id, thread_id, session_key FROM telegram_dm_topic_bindings"
+                        " WHERE profile_name = 'default' ORDER BY chat_id, thread_id").fetchall()
+    owned = [(chat, thread, key, key_profile(key)) for chat, thread, key in rows]
+    return [Topic(chat, thread, key, owner) for chat, thread, key, owner in owned
+            if owner is not None and owner != "default"]
 
 
 def stale_receipts(conn: sqlite3.Connection, profile: str) -> list[str]:
@@ -199,21 +267,26 @@ def _rekey_origin(raw: str | None, profile: str) -> str | None:
     return json.dumps(origin)
 
 
-def _rekey_entry(raw: str | None, new: str, profile: str) -> str | None:
-    entry = _object(raw)
-    if entry is None:
-        return raw
+def _rekeyed(key: object, new: str) -> str | None:
+    return new + key[len(LEGACY_MAIN):] if isinstance(key, str) and key.startswith(LEGACY_MAIN) else None
+
+
+def _rekey_entry(entry: JsonObject, new: str, profile: str, legacy: set[str] | None = None) -> bool:
+    """A routing entry's key moved to the profile's namespace and its origin stamped with the profile; the old key
+    is added to *legacy*."""
     changed = False
-    key = entry.get("session_key")
-    if isinstance(key, str) and key.startswith(LEGACY_MAIN):
-        entry["session_key"], changed = new + key[len(LEGACY_MAIN):], True
-    origin = entry.get("origin")
-    if isinstance(origin, dict) and origin.get("profile") != profile:
+    old = entry.get("session_key")
+    if (key := _rekeyed(old, new)) is not None:
+        if legacy is not None:
+            legacy.add(str(old))
+        entry["session_key"], changed = key, True
+    origin = as_object(entry.get("origin"))
+    if origin is not None and origin.get("profile") != profile:
         origin["profile"], changed = profile, True
-    return json.dumps(entry) if changed else raw
+    return changed
 
 
-def _rekey_receipts(conn: sqlite3.Connection, ids: list[str], new: str, profile: str, routes: set[str]) -> None:
+def _rekey_receipts(conn: sqlite3.Connection, ids: list[str], new: str, profile: str, legacy: set[str]) -> None:
     for sid in ids:
         for prefix in (POLICY_PREFIX, API_BINDING_PREFIX):
             row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (prefix + sid,)).fetchone()
@@ -221,38 +294,33 @@ def _rekey_receipts(conn: sqlite3.Connection, ids: list[str], new: str, profile:
             if receipt is None:
                 continue
             changed = False
-            route = receipt.get("route")
-            if isinstance(route, str) and route.startswith(LEGACY_MAIN):
-                routes.add(route)
-                receipt["route"], changed = new + route[len(LEGACY_MAIN):], True
-            entry = receipt.get("entry")
-            if isinstance(entry, dict):
-                key = entry.get("session_key")
-                if isinstance(key, str) and key.startswith(LEGACY_MAIN):
-                    routes.add(key)
-                    entry["session_key"], changed = new + key[len(LEGACY_MAIN):], True
-                origin = entry.get("origin")
-                if isinstance(origin, dict) and origin.get("profile") != profile:
-                    origin["profile"], changed = profile, True
+            old = receipt.get("route")
+            if (moved := _rekeyed(old, new)) is not None:
+                legacy.add(str(old))
+                receipt["route"], changed = moved, True
+            entry = as_object(receipt.get("entry"))
+            changed = (entry is not None and _rekey_entry(entry, new, profile, legacy)) or changed
             if changed:
                 conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (json.dumps(receipt), prefix + sid))
 
 
-def _rekey_routes(conn: sqlite3.Connection, routes: Iterable[str], new: str, profile: str) -> None:
-    """Every routing row of *routes*, in every scope, to the profile's namespace; a row already under the new key
-    wins and the legacy duplicate is dropped."""
-    for route in sorted(routes):
-        if not route.startswith(LEGACY_MAIN):
+def _rekey_routes(conn: sqlite3.Connection, legacy: Iterable[str], new: str, profile: str) -> None:
+    """Every routing row of the *legacy* keys, in every scope, to the profile's namespace; a row already under the
+    new key wins and the legacy duplicate is dropped."""
+    for old in sorted(legacy):
+        if (moved := _rekeyed(old, new)) is None:
             continue
-        moved = new + route[len(LEGACY_MAIN):]
         for rowid, scope, raw in conn.execute("SELECT rowid, scope, entry_json FROM gateway_routing"
-                                              " WHERE session_key = ?", (route,)).fetchall():
+                                              " WHERE session_key = ?", (old,)).fetchall():
             if conn.execute("SELECT 1 FROM gateway_routing WHERE scope = ? AND session_key = ? AND rowid <> ?",
                             (scope, moved, rowid)).fetchone():
                 conn.execute("DELETE FROM gateway_routing WHERE rowid = ?", (rowid,))
-            else:
-                conn.execute("UPDATE gateway_routing SET session_key = ?, entry_json = ? WHERE rowid = ?",
-                             (moved, _rekey_entry(raw, new, profile), rowid))
+                continue
+            entry = _object(raw)
+            if entry is not None and _rekey_entry(entry, new, profile):
+                raw = json.dumps(entry)
+            conn.execute("UPDATE gateway_routing SET session_key = ?, entry_json = ? WHERE rowid = ?",
+                         (moved, raw, rowid))
 
 
 def rekey_legacy_main(conn: sqlite3.Connection, ids: Iterable[str], profile: str) -> int:
@@ -260,48 +328,48 @@ def rekey_legacy_main(conn: sqlite3.Connection, ids: Iterable[str], profile: str
     namespace with their local and API receipts and every routing row, in the caller's one transaction. A row an
     older rekey renamed gets its origin's profile aligned. Counts renamed session rows."""
     wanted, new = list(ids), namespace(profile)
-    routes = {f"{LEGACY_MAIN}local:dm:{sid}" for sid in wanted}
+    legacy = {f"{LEGACY_MAIN}local:dm:{sid}" for sid in wanted}
     changed = 0
     for sid in wanted:
         row = conn.execute("SELECT session_key, origin_json FROM sessions WHERE id = ?", (sid,)).fetchone()
         if row is None:
             continue
         key, origin = row
-        if isinstance(key, str) and key.startswith(LEGACY_MAIN):
-            routes.add(key)
+        if (moved := _rekeyed(key, new)) is not None:
+            legacy.add(key)
             changed += conn.execute("UPDATE sessions SET session_key = ?, profile_name = ?, origin_json = ?"
                                     " WHERE id = ? AND session_key = ?",
-                                    (new + key[len(LEGACY_MAIN):], profile, _rekey_origin(origin, profile), sid,
-                                     key)).rowcount
+                                    (moved, profile, _rekey_origin(origin, profile), sid, key)).rowcount
         elif isinstance(key, str) and key.startswith(new) and (fixed := _rekey_origin(origin, profile)) != origin:
             conn.execute("UPDATE sessions SET origin_json = ? WHERE id = ?", (fixed, sid))
-    _rekey_receipts(conn, wanted, new, profile, routes)
-    _rekey_routes(conn, routes, new, profile)
+    _rekey_receipts(conn, wanted, new, profile, legacy)
+    _rekey_routes(conn, legacy, new, profile)
     return changed
 
 
-def delete_routes(conn: sqlite3.Connection, rows: Iterable[tuple[str, str]]) -> int:
-    return sum(conn.execute("DELETE FROM gateway_routing WHERE scope = ? AND session_key = ?", row).rowcount
-               for row in rows)
+def delete_routes(conn: sqlite3.Connection, rows: Iterable[Route]) -> int:
+    return sum(conn.execute("DELETE FROM gateway_routing WHERE scope = ? AND session_key = ?",
+                            (row.scope, row.session_key)).rowcount for row in rows)
 
 
-def adopt_routes(conn: sqlite3.Connection, rows: Iterable[tuple[str, str, str, float]]) -> int:
+def adopt_routes(conn: sqlite3.Connection, rows: Iterable[Route]) -> int:
     """Routing rows another store held for this one's index; an existing key wins (the gateway loads that one)."""
     return sum(conn.execute("INSERT OR IGNORE INTO gateway_routing (scope, session_key, entry_json, updated_at)"
-                            " VALUES (?, ?, ?, ?)", row).rowcount for row in rows)
+                            " VALUES (?, ?, ?, ?)", (row.scope, row.session_key, row.entry_json, row.updated_at))
+               .rowcount for row in rows)
 
 
-def relabel_topics(conn: sqlite3.Connection, rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+def relabel_topics(conn: sqlite3.Connection, rows: Iterable[Topic]) -> dict[str, int]:
     """The key's profile stamped onto `default`-labelled bindings (and the chat's mode row when only the default
     one exists); a binding the named profile already holds makes the default one a stale duplicate, removed."""
     counts = {"bindings_relabelled": 0, "bindings_duplicates_removed": 0, "mode_rows_relabelled": 0}
-    tables = _tables(conn)
-    mode = "telegram_dm_topic_mode" in tables and "profile_name" in _columns(conn, "telegram_dm_topic_mode")
+    mode = ("telegram_dm_topic_mode" in _tables(conn)
+            and "profile_name" in _columns(conn, "telegram_dm_topic_mode"))
     for row in rows:
-        target = key_profile(row["session_key"])
+        target = key_profile(row.session_key)
         if target in (None, "default"):
             continue
-        chat, thread = row["chat_id"], row["thread_id"]
+        chat, thread = row.chat_id, row.thread_id
         if conn.execute("SELECT 1 FROM telegram_dm_topic_bindings WHERE profile_name = ? AND chat_id = ?"
                         " AND thread_id = ?", (target, chat, thread)).fetchone():
             counts["bindings_duplicates_removed"] += conn.execute(
@@ -321,10 +389,9 @@ def relabel_topics(conn: sqlite3.Connection, rows: Iterable[Mapping[str, Any]]) 
 
 # -- moving a session between stores ----------------------------------------------------------------------------
 
-def export_session(conn: sqlite3.Connection, session_id: str) -> Row | None:
-    """Everything a target store needs to hold *session_id* as its own: the row, its pinned prompt and tools[]
-    text, every message (inactive and compacted generations included) and its usage rows. Raises `Ledgered`
-    when the ledger references it now (it may have gained a turn since the scan)."""
+def export_session(conn: sqlite3.Connection, session_id: str) -> Moved | None:
+    """The row, its pinned prompt and tools[] text, every message (inactive and compacted generations included) and
+    its usage rows. Raises `Ledgered` when the ledger references it now (it may have gained a turn since the scan)."""
     found = _rows(conn, "SELECT * FROM sessions WHERE id = ?", (session_id,))
     if not found:
         return None
@@ -332,59 +399,52 @@ def export_session(conn: sqlite3.Connection, session_id: str) -> Row | None:
         raise Ledgered(session_id)
     session = found[0]
 
-    def pinned(digest: object) -> str | None:
+    def pinned(digest: Cell) -> str | None:
         row = conn.execute("SELECT prompt FROM system_prompts WHERE hash = ?", (digest,)).fetchone() if digest else None
         return row[0] if row else None
 
-    return {"session": session, "system_prompt": pinned(session.get("system_prompt_hash")),
-            "tool_pin": pinned(session.get("tool_names")),
-            "messages": _rows(conn, "SELECT * FROM messages WHERE session_id = ? ORDER BY id", (session_id,)),
-            "usage": _rows(conn, "SELECT * FROM session_model_usage WHERE session_id = ?", (session_id,))}
+    return Moved(session, pinned(session.get("system_prompt_hash")), pinned(session.get("tool_names")),
+                 _rows(conn, "SELECT * FROM messages WHERE session_id = ? ORDER BY id", (session_id,)),
+                 _rows(conn, "SELECT * FROM session_model_usage WHERE session_id = ?", (session_id,)))
 
 
-def _pin(conn: sqlite3.Connection, digest: object, text: str | None) -> str | None:
+def _pin(conn: sqlite3.Connection, digest: Cell, text: str | None) -> str | None:
     if text is None:
         return None
     conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, text))
     return str(digest)
 
 
-def _insert(conn: sqlite3.Connection, table: str, values: Mapping[str, Any],
-            skip: frozenset[str] = frozenset()) -> None:
+def _insert(conn: sqlite3.Connection, table: str, values: Columns, skip: frozenset[str] = frozenset()) -> None:
     """Columns this store lacks are dropped, never invented."""
     columns = [c for c in _columns(conn, table) if c in values and c not in skip]
     conn.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
                  [values[c] for c in columns])
 
 
-type Imported = Literal["present", "imported"]
-
-
-def import_session(conn: sqlite3.Connection, payload: Mapping[str, Any], profile: str) -> Imported:
-    """*payload* inserted as *profile*'s own; `present` when the id is here already (an earlier run copied but did
+def import_session(conn: sqlite3.Connection, moved: Moved, profile: str) -> Imported:
+    """*moved* inserted as *profile*'s own; `present` when the id is here already (an earlier run copied but did
     not delete). The parent link survives only when the parent is here. A title an unrelated row here holds gets
     the moved row's id tail: the resident keeps its name, the one this profile's clients resolve."""
-    session = dict(payload["session"])
-    sid = session["id"]
+    session, sid = dict(moved.session), moved.id
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sid,)).fetchone():
         return "present"
     session["profile_name"] = profile
-    parent = session.get("parent_session_id")
-    if parent and conn.execute("SELECT 1 FROM sessions WHERE id = ?", (parent,)).fetchone() is None:
+    if moved.parent and conn.execute("SELECT 1 FROM sessions WHERE id = ?", (moved.parent,)).fetchone() is None:
         session["parent_session_id"] = None
     title = session.get("title")
-    if title is not None and conn.execute("SELECT 1 FROM sessions WHERE title = ?", (title,)).fetchone():
+    if isinstance(title, str) and conn.execute("SELECT 1 FROM sessions WHERE title = ?", (title,)).fetchone():
         suffix = f" ({sid[-12:]})"
         session["title"] = title[:TITLE_MAX - len(suffix)] + suffix
-    session["system_prompt_hash"] = _pin(conn, session.get("system_prompt_hash"), payload.get("system_prompt"))
+    session["system_prompt_hash"] = _pin(conn, session.get("system_prompt_hash"), moved.system_prompt)
     tools = session.get("tool_names")
-    if payload.get("tool_pin") is not None or len(tools or "") == 64:
+    if moved.tool_pin is not None or (isinstance(tools, str) and len(tools) == 64):
         # A pin hash means nothing in this store: the pin goes along, an unresolvable one is dropped.
-        session["tool_names"] = _pin(conn, tools, payload.get("tool_pin"))
+        session["tool_names"] = _pin(conn, tools, moved.tool_pin)
     _insert(conn, "sessions", session)
-    for message in payload.get("messages") or ():
+    for message in moved.messages:
         _insert(conn, "messages", {**message, "session_id": sid}, _MESSAGE_SKIP)
-    for usage in payload.get("usage") or ():
+    for usage in moved.usage:
         _insert(conn, "session_model_usage", {**usage, "session_id": sid})
     return "imported"
 
