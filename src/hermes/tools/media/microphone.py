@@ -1,4 +1,5 @@
-"""Blocking terminal audio operations, called only from a REPL audio worker.
+"""Blocking audio operations on the machine Hermes runs on (its microphone and speakers), called from one
+audio worker at a time: the terminal's push-to-talk (`voice.record`), wake listening, spoken replies.
 
 A take remains in memory until the chosen recognizer needs a file. A broken realtime socket
 can therefore fall back to one upload of the complete take, without reopening the mic.
@@ -20,9 +21,10 @@ from typing import Protocol, runtime_checkable
 
 from websockets.exceptions import WebSocketException
 
-from hermes.cli.repl.conversation import Conversation
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import SttLocalSection, VoiceSection, WakeWordSection
+from hermes.core.home import Home
+from hermes.core.i18n import Strings
 from hermes.core.units import seconds
 from hermes.model import Cancel
 from hermes.tools import packages as tool_packages
@@ -56,15 +58,17 @@ class _Device(Protocol):
     def RawOutputStream(self, *, channels: int, dtype: str, samplerate: int) -> AbstractContextManager[_Output]: ...
 
 
-def context(chat: Conversation, cancel: Cancel) -> stt.HomeSpeech:
-    env = dict(chat.environ)
-    if chat.launch.options.ignore_user_config:
-        config = Config(chat.config)
+def context(home: Home, environ: Mapping[str, str], cancel: Cancel, *, fixed: Config | None = None) -> stt.HomeSpeech:
+    """The speech settings of *home*: its config.yaml and .env read now, or *fixed* (a session that ignores the
+    user's config)."""
+    env = dict(environ)
+    if fixed is not None:
+        config = fixed
     else:
-        store = ConfigStore(chat.home.path)
+        store = ConfigStore(home.path)
         env.update(store.env().resolve(env))
         config = store.load(lookup=env.get)
-    return stt.HomeSpeech(chat.home, env, config, tool_packages.for_home(chat.home.path, env), cancel)
+    return stt.HomeSpeech(home, env, config, tool_packages.for_home(home.path, env), cancel)
 
 
 def _sound(ctx: stt.HomeSpeech) -> _Device:
@@ -78,9 +82,9 @@ def _sound(ctx: stt.HomeSpeech) -> _Device:
     return sound
 
 
-def check(ctx: stt.HomeSpeech, chat: Conversation) -> str:
+def check(ctx: stt.HomeSpeech, strings: Strings) -> str:
     if not stt.Settings.of(ctx).configured_provider():
-        raise AudioError(chat.strings("cli.voice.err_stt_provider"))
+        raise AudioError(strings("cli.voice.err_stt_provider"))
     sound = _sound(ctx)
     try:
         device = ctx.config.view(WakeWordSection).input_device
@@ -88,7 +92,7 @@ def check(ctx: stt.HomeSpeech, chat: Conversation) -> str:
             return ""
     except (ValueError, OSError, sound.PortAudioError):
         pass
-    raise AudioError(chat.strings("cli.voice.err_audio_capture") + " Check the microphone and recording permissions.")
+    raise AudioError(strings("cli.voice.err_audio_capture") + " Check the microphone and recording permissions.")
 
 
 def listen(ctx: stt.HomeSpeech, armed: Callable[[str], None]) -> str:

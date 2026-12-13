@@ -8,6 +8,7 @@
 import {
   isJsonObject,
   parseJson,
+  type Delegation,
   type Message,
   type ToolCallId,
   type ToolEnd,
@@ -19,6 +20,7 @@ import { truncate } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
+import { delegationRows } from '../views/delegation'
 
 export type Density = 'comfortable' | 'compact'
 
@@ -30,6 +32,8 @@ export interface LayoutOptions {
   readonly toolLines: number
   /** Messages the reader opened (tool results, long user text): shown whole. */
   readonly expanded: ReadonlySet<string>
+  /** Focus view (main's `/verbose focus`): your prompts and the answers only; no tool rows, no reasoning. */
+  readonly focus?: boolean
 }
 
 export type ToolState = 'running' | 'done' | 'error'
@@ -39,6 +43,13 @@ export interface ToolLive {
   readonly state: ToolState
   readonly progress: string
   readonly seconds: number | null
+}
+
+/** The delegation a `delegate_task` call made, drawn under the call with the trees its children made. */
+export interface Delegated {
+  readonly tree: Delegation
+  readonly sub: (session: string) => readonly Delegation[]
+  readonly now: number
 }
 
 export interface ToolCall {
@@ -53,11 +64,14 @@ export interface LayoutInput {
   readonly live: { readonly text: string; readonly reasoning: string } | null
   readonly result: (call: ToolCallId) => ToolResultPart | undefined
   readonly tool: (call: ToolCallId) => ToolLive | undefined
+  readonly delegated: (call: ToolCallId) => Delegated | undefined
   /** Calls the live turn started for this message (a stored message carries its own). */
   readonly calls: readonly ToolCall[]
 }
 
 const USER_FOLD = 12
+/** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
+export const FULL_DETAILS = 100_000
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
 
 function gutter(text: string, style: Style = {}): Span {
@@ -190,10 +204,24 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
     { text: tail, style: { fg: t.muted } },
   ]
   const out: Line[] = [head]
+  const made = input.delegated(call.call)
+  if (made !== undefined)
+    out.push(
+      ...delegationRows(made.tree, {
+        now: made.now,
+        theme: t,
+        width: o.width,
+        sub: made.sub,
+        perLevel: 6,
+        depth: 3,
+      }),
+    )
   const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
-  if (body === '') return out
-  const lines = sanitize(body).split('\n')
+  // The tree says what the call's result says (dispatched, each child's end); the raw result shows with the
+  // details in full (Ctrl+O) or the call opened.
   const whole = o.expanded.has(call.call)
+  if (body === '' || (made !== undefined && !whole && o.toolLines < FULL_DETAILS)) return out
+  const lines = sanitize(body).split('\n')
   const shown = whole ? lines : lines.slice(0, o.toolLines)
   const rail: Span = gutter('    ⎿ ', { fg: t.border })
   const cont: Span = gutter('      ', {})
@@ -246,7 +274,7 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const reasoning =
     input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
-  if (reasoning !== '') {
+  if (reasoning !== '' && !o.focus) {
     const tokens = Math.ceil(reasoning.length / 4)
     out.push([gutter('  '), { text: `∴ thought · ~${tokens} tokens`, style: { fg: t.muted, italic: true } }])
   }
@@ -256,6 +284,7 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   }
   const stored = (m?.parts ?? []).filter(p => p.kind === 'tool_call')
   const seen = new Set(stored.map(p => p.call))
+  if (o.focus) return out
   for (const p of stored) out.push(...toolRows(p, input, o))
   for (const c of input.calls) if (!seen.has(c.call)) out.push(...toolRows(c, input, o))
   return out

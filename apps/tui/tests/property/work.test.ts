@@ -56,6 +56,7 @@ test('replayed history and another run of the same child cannot take its stop ke
     id,
     parent,
     mode: 'background',
+    call: null,
     started_at: 1,
     children: [
       {

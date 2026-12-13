@@ -16,10 +16,12 @@ REST records every call (`calls`), keeps messages per channel (`messages`), hono
 answer a route's next calls with an error (`refuse`, e.g. a 429 with `retry_after`).
 """
 
+import base64
 import email.parser
 import email.policy
 import itertools
 import json
+import mimetypes
 import re
 import threading
 import time
@@ -109,7 +111,7 @@ class StandIn:
 
     def user_says(self, text: str, *, channel: str = DM, author: dict[str, Any] | None = None,
                   mentions: list[dict[str, Any]] | None = None, kind: int = 0, reply_to: str | None = None,
-                  attachments: list[dict[str, Any]] | None = None, nick: str | None = None) -> str:
+                  attachments: list[dict[str, Any]] | None = None, nick: str | None = None, flags: int = 0) -> str:
         """A user posts; Discord dispatches MESSAGE_CREATE. Returns the message id."""
         author = author or ALICE
         message_id = str(next(self.ids))
@@ -117,7 +119,7 @@ class StandIn:
             "id": message_id, "channel_id": channel, "author": author, "content": text, "type": kind,
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000000+00:00", time.gmtime()), "edited_timestamp": None,
             "tts": False, "mention_everyone": False, "mentions": mentions or [], "mention_roles": [],
-            "attachments": attachments or [], "embeds": [], "pinned": False, "flags": 0, "components": []}
+            "attachments": attachments or [], "embeds": [], "pinned": False, "flags": flags, "components": []}
         if self.channels.get(channel, {}).get("guild_id"):
             data["guild_id"] = GUILD
             data["member"] = {"nick": nick, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00", "deaf": False,
@@ -135,6 +137,19 @@ class StandIn:
         self.files[key] = data
         return {"id": key.split("/")[0], "filename": name, "size": len(data), "content_type": content_type,
                 "url": f"{self.url}/attachments/{key}", "proxy_url": f"{self.url}/attachments/{key}"}
+
+    def say(self, spec: dict[str, Any]) -> str:
+        """`user_says` from a JSON spec (`text`, `channel`, `flags`, `attachment`: `name`, `content_type`,
+        `data_b64` and any other attachment fields), as `POST /__say` takes it: a test whose bot runs in
+        another process makes Alice write without reaching into this one."""
+        attachments = []
+        if spec.get("attachment"):
+            given = dict(spec["attachment"])
+            data = base64.b64decode(given.pop("data_b64"))
+            made = self.attachment(given.pop("name"), data, given.pop("content_type"))
+            attachments.append(made | given)
+        return self.user_says(str(spec.get("text") or ""), channel=str(spec.get("channel") or DM),
+                              attachments=attachments, flags=int(spec.get("flags") or 0))
 
     def interaction(self, kind: int, data: dict[str, Any], *, channel: str = DM,
                     user: dict[str, Any] | None = None, message: dict[str, Any] | None = None) -> str:
@@ -386,8 +401,11 @@ class StandIn:
                                             strict=False):
             key = f"{next(self.ids)}/{name}"
             self.files[key] = data
+            # Discord types a file by its name, not by the part's Content-Type (which discord.py leaves generic).
+            kind = mimetypes.guess_type(name)[0] or kind
             attachments.append({**meta, "id": key.split("/")[0], "filename": name, "size": len(data),
-                                "content_type": kind, "url": f"{self.url}/attachments/{key}"})
+                                "content_type": kind, "url": f"{self.url}/attachments/{key}",
+                                "proxy_url": f"{self.url}/attachments/{key}"})
         message = {"id": str(next(self.ids)), "channel_id": channel, "author": BOT, "content": content, "type": 0,
                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000000+00:00", time.gmtime()),
                    "edited_timestamp": None, "tts": False, "mention_everyone": False, "mention_roles": [],
@@ -445,6 +463,10 @@ class StandIn:
                 if self.path.startswith("/attachments/"):
                     data = standin.files.get(self.path[len("/attachments/"):])
                     self._answer(200 if data is not None else 404, data or b"", "application/octet-stream")
+                    return
+                if self.path == "/__say" and self.command == "POST":
+                    said = standin.say(json.loads(raw))
+                    self._answer(200, json.dumps({"id": said}).encode(), "application/json")
                     return
                 if not self.path.startswith("/api/v10/"):
                     self._answer(404, b"{}", "application/json")
