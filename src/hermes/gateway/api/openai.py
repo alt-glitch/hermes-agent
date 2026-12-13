@@ -146,6 +146,8 @@ class Api:
                 return await self._limited(self.runs.create, request)
             case "GET", _ if path.startswith("/v1/runs/") and path.endswith("/events"):
                 return self.runs.events(path.removeprefix("/v1/runs/").removesuffix("/events"))
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/steer"):
+                return await self.runs.steer(path.removeprefix("/v1/runs/").removesuffix("/steer"), request)
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/stop"):
                 return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
             case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
