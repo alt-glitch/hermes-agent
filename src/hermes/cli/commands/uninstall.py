@@ -107,6 +107,8 @@ def steward_of(facts: install.Install) -> str | None:
     """Who owns the code: None for a git checkout (ours to remove), else the tool that installed it."""
     if facts.method == "git" and facts.root_is_checkout:
         return None
+    if facts.method == "docker":  # the image's payload is a runtime bundle; the image is what owns it
+        return "docker"
     # The build stamp names its steward (`main`'s steward.py reads `distribution` the same way).
     distribution = facts.packaged.get("distribution")
     if isinstance(distribution, str) and distribution:

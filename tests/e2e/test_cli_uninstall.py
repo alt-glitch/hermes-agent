@@ -341,6 +341,12 @@ def test_a_desktop_app_stamp_names_the_app_as_the_steward(account: Account) -> N
     assert who.code.exists()
 
 
+def _as_the_image(who: Account) -> None:
+    """The image's /opt/hermes: a runtime bundle's stamp, and the method file the Dockerfile writes."""
+    (who.code / "install-stamp.json").write_text('{"distribution": "runtime", "payload": "runtime"}\n')
+    (who.code / ".install_method").write_text("docker\n")
+
+
 @pytest.mark.parametrize("flags", [["--yes"], ["--data", "--yes"]])
 def test_a_docker_image_points_at_the_volume_for_its_data(account: Account, flags: list[str]) -> None:
     """In the image the home is the mounted volume and also the account's home (HOME=/opt/data), which no
@@ -348,7 +354,7 @@ def test_a_docker_image_points_at_the_volume_for_its_data(account: Account, flag
     how the host removes it, and change nothing."""
     who = account
     shutil.rmtree(who.code / ".git")
-    (who.code / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
+    _as_the_image(who)
     done = subprocess.run(who.argv(*flags), env={**who.env(), "HOME": str(who.root)}, cwd=who.home,
                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=False)
     assert done.returncode == 1, done.stdout + done.stderr
@@ -362,7 +368,7 @@ def test_a_profiles_data_is_removed_inside_the_image_as_anywhere(account: Accoun
     """A profile's home under the volume is not the volume: `--data` removes it as it does outside."""
     who = account
     shutil.rmtree(who.code / ".git")
-    (who.code / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
+    _as_the_image(who)
     env = {**who.env(), "HOME": str(who.root), "HERMES_HOME": str(who.profile)}
     done = subprocess.run(who.argv("--data", "--yes"), env=env, cwd=who.home, capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, timeout=120, check=False)
