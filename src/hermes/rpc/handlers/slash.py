@@ -438,7 +438,7 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
                                            call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
     reply = dispatch(params.line, host, TABLE)
-    if params.answer is not None and reply.confirm is not None:
+    if params.answer and reply.confirm is not None:
         reply = answer(reply.confirm, params.answer, host, TABLE)
     return _applied(call, params, reply)
 

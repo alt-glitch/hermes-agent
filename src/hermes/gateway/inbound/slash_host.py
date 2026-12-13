@@ -11,6 +11,7 @@ import os
 import re
 from typing import TYPE_CHECKING
 
+from hermes.core.config.views import KanbanSection
 from hermes.gateway.inbound.routing import live_session
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
@@ -55,10 +56,7 @@ class GatewayHost(ServerHost):
     def subscribe(self, task: str, board: str | None) -> bool:
         """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
         unless `kanban.auto_subscribe_on_create` is off; a subscription it already has keeps its delivery mode."""
-        kanban = self.config.get("kanban")
-        if isinstance(kanban, dict) and kanban.get("auto_subscribe_on_create", True) is False:
-            return False
-        if self.inbound is None:
+        if self.inbound is None or not KanbanSection.of(self.config).auto_subscribe_on_create:
             return False
         chat, sender = self.inbound.chat, self.inbound.sender
         on_board = ("--board", board) if board else ()
