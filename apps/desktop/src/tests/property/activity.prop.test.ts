@@ -16,6 +16,7 @@ test('a late list cannot regress the child event or bring back work from a previ
     id: 'deleg_one',
     parent: session,
     mode: 'background',
+    call: null,
     started_at: 1,
     children: [
       {
@@ -68,6 +69,7 @@ test('switching chats keeps every live worker and only the current chat’s fini
             parent,
             id: 'same-id',
             mode: 'background',
+            call: null,
             started_at: 1,
             children: (batches[i] ?? []).map((state, index) => ({
               index,
@@ -107,6 +109,7 @@ test('spawn tree follows session links even if the nested call arrived first', (
   const group: Delegation = {
     id: 'deleg_outer',
     mode: 'background',
+    call: null,
     parent: root,
     started_at: 1,
     children: [{ ...child, session: worker }],
@@ -140,6 +143,7 @@ test('waiting on the user takes priority over a sent prompt and ongoing delegati
         parent: fixture.session,
         id: 'tree',
         mode: 'background',
+        call: null,
         started_at: 1,
         children: [
           {

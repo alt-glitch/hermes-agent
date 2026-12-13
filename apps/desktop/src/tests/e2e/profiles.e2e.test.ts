@@ -1,10 +1,11 @@
 /** Portable profile through the real renderer, main process and backend. */
 import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { until, World } from './world'
+import { HERMES, until, World } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -13,7 +14,7 @@ afterEach(() => {
 })
 
 const draft =
-  "document.querySelector('.portal-chat-row-draft')?.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent.toLowerCase()"
+  "document.querySelector('.portal-chat-row-draft')?.closest('.portal-agent-group')?.querySelector('.portal-agent-name')?.textContent.toLowerCase()"
 
 test(`portal: a portable profile is exported, imported under a new name and edited after restart`, async () => {
   const w = await World.create([{ text: 'unused' }])
@@ -56,10 +57,10 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     await first.eval(`${JSON.stringify(Object.keys(legacy))}.forEach(key => localStorage.removeItem(key))`)
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(
-      "!!document.querySelector('.agent-directory-button:has(.codicon-cloud-download)')",
+      "!!document.querySelector('.agent-directory-header button:has(.codicon-cloud-download)')",
       'the import button',
     )
-    await first.click('.agent-directory-button:has(.codicon-cloud-download)')
+    await first.click('.agent-directory-header button:has(.codicon-cloud-download)')
     await first.waitFor(
       "!!document.querySelector('.profile-form input')",
       'a new name for the default profile',
@@ -124,18 +125,16 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     await until(async () => readFileSync(soul, 'utf8') === 'Study rivers.' || null, 10_000, 'identity saved')
     expect(readFileSync(join(w.home, 'SOUL.md'), 'utf8')).toBe(original)
     await second.press('Escape')
-    await second.waitFor("!!document.querySelector('.agent-directory input[type=search]')", 'find an agent')
-    await second.eval("document.querySelector('.agent-directory input[type=search]').focus()")
-    await second.type('geography')
+    // A two-agent roster is scanned, not searched (main shows the field from nine agents).
+    const importedCard =
+      "[...document.querySelectorAll('.agent-directory-card')].find(c => c.innerText.includes('geography'))"
+    await second.waitFor(`!!${importedCard}`, 'the imported agent')
+    expect(await second.eval("!!document.querySelector('.agent-directory input')")).toBe(false)
     await second.waitFor(
-      "document.querySelectorAll('.agent-directory-agent').length === 1",
-      'the imported agent',
-    )
-    await second.waitFor(
-      "!!document.querySelector('.agent-directory-orb[data-mask=green]')",
+      `!!${importedCard}?.querySelector('.agent-directory-orb[data-mask=green]')`,
       'the exported color under the new name',
     )
-    await second.click('.agent-directory-agent')
+    await second.eval(`${importedCard}.click()`)
     await second.waitFor(
       "document.querySelector('[data-agent-link=skills]')?.textContent.includes(' of ') && document.querySelector('[data-agent-link=model]')?.textContent.includes('fake-model')",
       'the agent’s model and skill count',
@@ -174,12 +173,14 @@ test('portal: organize agents in sections from the directory, then unfile after 
     meta,
     '# keep me\nui_meta:\n  hermes-bots:\n    sectionId: old\n    sectionName: Research\n    pinned: true\n',
   )
-  const card = "document.querySelector('.agent-directory-agent')"
+  // The home's own agent: the extra agents made before the restart never move.
+  const card =
+    "[...document.querySelectorAll('.agent-directory-card')].find(c => !c.getAttribute('aria-label').startsWith('extra'))"
   const first = await w.launch()
   await guard(w, first, 'directory-section', async () => {
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(`${group('Research')}?.contains(${card})`, 'section adopted from profile.yaml')
-    const add = '.agent-directory-button:has(.codicon-new-folder)'
+    const add = '.agent-directory-header button:has(.codicon-new-folder)'
     await first.click(add)
     await first.waitFor("!!document.activeElement?.closest('.agent-section-form')", 'name the section')
     await first.type('Cancelled')
@@ -206,17 +207,27 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await first.eval(`(${move}).click()`)
     await first.waitFor(`${group('Clients')}?.contains(${card})`, 'the agent under Clients')
     expect(readFileSync(meta, 'utf8')).toContain('Clients')
-    await first.click('[aria-label="Clients"] .agent-directory-toggle')
+    await first.click('[aria-label="Clients"] .agent-directory-group-toggle')
     await first.waitFor(`!${card}`, 'collapse the populated section')
   })
-  const second = await w.launch()
+  // main offers the directory's search from nine agents: grow the roster so the restart has it.
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  for (const index of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const made = spawnSync(HERMES, ['profile', 'create', `extra${index}`], {
+      cwd: w.dir,
+      env: { ...process.env, ...env },
+      timeout: 60000,
+    })
+    expect(made.status).toBe(0)
+  }
+  const second = await w.launch({ env })
   await guard(w, second, 'directory-unfile', async () => {
     await second.eval('location.hash="#/profiles"')
     await second.waitFor(
       `!!${group('Clients')}?.querySelector('[aria-expanded=false]') && !!${group('Research')}`,
       'both headings and the folded state after restart',
     )
-    const search = "document.querySelector('.agent-directory input[type=search]')"
+    const search = "document.querySelector('.agent-directory [data-slot=search-field] input')"
     await second.eval(`${search}.focus()`)
     await second.type('default')
     await second.waitFor(
@@ -226,7 +237,7 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await second.eval(`${search}.select()`)
     await second.type(' ')
     await second.waitFor(`!${card} && !!${group('Research')}`, 'clearing search restores the collapsed state')
-    await second.click('[aria-label="Clients"] .agent-directory-toggle')
+    await second.click('[aria-label="Clients"] .agent-directory-group-toggle')
     await second.waitFor(`${group('Clients')}?.contains(${card})`, 'reopen Clients')
     const option = async (section: string, icon: string) => {
       const trigger = `${group(section)}?.querySelector('.agent-directory-options:enabled')`
@@ -347,7 +358,7 @@ test('portal: agent artwork rejects stale edits, keeps draft names and persists 
       "document.querySelector('.agent-directory-orb img')?.naturalHeight===256",
       'custom avatar after restart',
     )
-    await second.click('.agent-directory-agent')
+    await second.click('.agent-directory-card')
     await second.waitFor("!!document.querySelector('[data-agent-link=identity]')", 'identity controls')
     await second.click('[data-agent-link=identity]')
     await second.waitFor("!!document.querySelector('.avatar-preview img')", 'custom avatar preview')

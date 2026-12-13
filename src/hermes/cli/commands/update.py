@@ -1,4 +1,4 @@
-"""`hermes update`: the command line's side. It reads the install's facts (`hermes.cli.install`),
+"""`hermes update`: the command line's side. It reads the install's facts (`hermes.services.install`),
 answers the metadata flags, refuses installs something else updates, and hands a git checkout to
 `hermes.services.update`, which moves it and installs the new code."""
 
@@ -8,8 +8,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.cli import install
 from hermes.core import fs
+from hermes.services import install
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
 
 if TYPE_CHECKING:

@@ -1,6 +1,6 @@
 /** The one settings row: a name and an optional description on the left, the control on the right. */
 
-import { IconSearch } from '@tabler/icons-react'
+import { SearchField } from '../ui/search-field'
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import type { SettingId } from './targets'
 
@@ -39,6 +39,7 @@ export const LinkedSetting = ({
 /** A local page search matches translated setting names and descriptions. */
 export const RowSearch = createContext('')
 
+/** A settings page's own search (main `settings-page-search.tsx` SettingsPageSearchField). */
 export const SearchBox = ({
   value,
   onChange,
@@ -48,16 +49,17 @@ export const SearchBox = ({
   readonly onChange: (value: string) => void
   readonly placeholder: string
 }) => (
-  <label className="s-search-box">
-    <IconSearch aria-hidden size={16} />
-    <input
+  <div className="pb-4" data-slot="settings-page-search">
+    <SearchField
       aria-label={placeholder}
-      value={value}
-      onChange={event => onChange(event.target.value)}
+      containerClassName="w-full"
+      escapeClears
+      onChange={onChange}
       placeholder={placeholder}
-      type="search"
+      value={value}
+      variant="box"
     />
-  </label>
+  </div>
 )
 
 export const useRowMatches = (...fields: readonly ReactNode[]) => {

@@ -5,7 +5,6 @@ import {
   IconAdjustmentsHorizontal,
   IconAppWindow,
   IconArchive,
-  IconBell,
   IconBolt,
   IconBox,
   IconBrain,
@@ -21,7 +20,6 @@ import {
   IconGlobe,
   IconInfoCircle,
   IconKey,
-  IconKeyboard,
   IconLayersIntersect2,
   IconLayoutBottombar,
   IconLayoutDashboard,
@@ -49,7 +47,7 @@ import {
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { page, RUNS, type CommandContext } from './actions'
-import { say as settingLabel, tabDef } from '../settings/catalog'
+import { say as settingLabel, SETTINGS_TABS, tabDef, type TabDef } from '../settings/catalog'
 import { SETTING_FIELDS } from '../settings/targets'
 
 export type Glyph =
@@ -177,13 +175,6 @@ const goToGroup = ({ t }: RowFacts): PaletteGroup => ({
     row('nav.starmap', t.t('starmap.title'), glyph(IconChartDots3), {
       keywords: ['star map', 'memory', 'memories', 'skills', 'graph', 'learning', 'constellation'],
     }),
-    row('session.newTab', t.t('zones.newSessionTab'), glyph(IconLayoutNavbar), { action: 'session.newTab' }),
-    row('view.closeTab', t.t('keybinds.actions.view.closeTab'), glyph(IconLayoutNavbar), {
-      action: 'view.closeTab',
-    }),
-    row('view.reopenTab', t.t('keybinds.actions.view.reopenTab'), glyph(IconLayoutNavbar), {
-      action: 'view.reopenTab',
-    }),
   ],
 })
 
@@ -210,14 +201,6 @@ const commandsGroup = (facts: RowFacts): PaletteGroup => {
         },
       ),
       toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, facts.editing, 'layout.toggleEdit'),
-      row('view.findInPage', t.t('keybinds.actions.view.findInPage'), codicon('search'), {
-        action: 'view.findInPage',
-        keywords: ['search', 'find', 'text'],
-      }),
-      row('view.toggleHud', t.t('titlebar.enterHud'), codicon('comment-discussion'), {
-        action: 'view.toggleHud',
-        keywords: ['hud', 'floating'],
-      }),
       row('plugins.reload', 'Reload desktop plugins', BOLT, {
         keywords: ['plugins', 'reload', 'refresh', 'desktop'],
       }),
@@ -228,13 +211,6 @@ const commandsGroup = (facts: RowFacts): PaletteGroup => {
         glyph(IconLayoutBottombar),
         facts.statusBar,
         'view.toggleStatusbar',
-      ),
-      toggle(
-        'view.toggleProfileRail',
-        t.t('keybinds.actions.view.toggleProfileRail'),
-        glyph(IconUsers),
-        facts.rail ?? true,
-        'view.toggleProfileRail',
       ),
       toggle(
         'view.toggleTabStrip',
@@ -357,20 +333,6 @@ const DESTINATIONS: readonly Destination[] = [
     query: tab('config:appearance'),
   },
   {
-    id: 'keybinds',
-    name: 'settings.nav.keybinds',
-    icon: glyph(IconKeyboard),
-    query: tab('keybinds'),
-    keywords: ['keyboard', 'hotkeys', 'shortcuts', 'keybinds'],
-  },
-  {
-    id: 'notifications',
-    name: 'settings.nav.notifications',
-    icon: glyph(IconBell),
-    query: tab('notifications'),
-    keywords: ['notifications', 'sound', 'alerts'],
-  },
-  {
     id: 'workspace',
     name: 'settings.sections.workspace',
     icon: glyph(IconDeviceDesktop),
@@ -485,10 +447,13 @@ const DESTINATIONS: readonly Destination[] = [
 ]
 
 /** Individual settings are search results. Keep the empty palette a list of destinations. */
-export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
-  id: 'settings-fields',
-  heading: t.t('commandCenter.settings'),
-  items: SETTING_FIELDS.map(({ id, view, label, keywords }) => {
+/**
+ * What a search finds in Settings (main's "Settings fields": `use-settings-search.ts`): each
+ * sub-page under its page's name, then each setting. A sub-page named like a setting of the same
+ * page gives way to the setting, which lands on the row itself.
+ */
+export const settingRows = ({ t }: RowFacts): PaletteGroup => {
+  const fields = SETTING_FIELDS.map(({ id, view, label, keywords }) => {
     const owner = settingLabel(t, tabDef(view).label)
     return row(`settings.field.${id}`, t.t(label), glyph(IconAdjustmentsHorizontal), {
       detail: owner,
@@ -496,8 +461,34 @@ export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
       keywords: [owner, ...keywords],
       run: page('settings', tab(view, { setting: id })),
     })
-  }),
-})
+  })
+  const taken = new Set(fields.map(field => `${field.detail ?? ''}\0${field.label}`))
+  // main names a sub-page's parent by its section or navigation title.
+  const parentName = (def: TabDef): string => {
+    const key = def.tab.startsWith('config:')
+      ? `settings.sections.${def.tab.slice('config:'.length)}`
+      : `settings.nav.${def.tab}`
+    return t.has(key) ? t.t(key) : settingLabel(t, def.label)
+  }
+  const subpages = SETTINGS_TABS.flatMap(def => {
+    const parent = parentName(def)
+    return def.subpages
+      .map(subpage =>
+        row(`settings.page.${def.tab}/${subpage.id}`, t.t(subpage.label), glyph(IconAdjustmentsHorizontal), {
+          detail: parent,
+          detailTone: 'muted',
+          keywords: [parent, subpage.id],
+          run: page('settings', tab(def.tab, { page: subpage.id })),
+        }),
+      )
+      .filter(entry => !taken.has(`${parent}\0${entry.label}`))
+  })
+  return {
+    id: 'settings-fields',
+    heading: t.t('commandCenter.settingsFields'),
+    items: [...subpages, ...fields],
+  }
+}
 
 /** Settings names and their search terms. */
 export const settingsGroup = ({ t }: RowFacts): PaletteGroup => {
@@ -531,15 +522,6 @@ export const paletteGroups = (facts: RowFacts): readonly PaletteGroup[] => [
               runs: 'workspace.openFolder',
               keywords: ['open', 'folder', 'directory', 'project', 'add', 'import', 'workspace'],
             }),
-            row(
-              'workspace.newWorktree',
-              facts.t.t('sidebar.projects.newWorktreeTitle'),
-              codicon('git-branch'),
-              {
-                action: 'workspace.newWorktree',
-                keywords: ['worktree', 'git', 'branch', 'convert', 'project'],
-              },
-            ),
             ...(facts.projects ?? []).flatMap(project =>
               project.folders.map(folder =>
                 row(

@@ -91,7 +91,7 @@ const SoundRows = () => {
         setting="notifications.completion-sound"
         control={
           <>
-            <Choice onChange={setSound} options={sounds} label={title} value={String(sound)} />
+            <Choice onChange={setSound} options={sounds} value={String(sound)} />
             <Button disabled={sound === 0} onClick={() => void playSound(sound)}>
               {t.t('settings.notifications.completionSoundPreview')}
             </Button>
@@ -164,7 +164,8 @@ export const NotificationsPage = () => {
           <SoundRows />
         </Card>
         <Disclosure
-          count={MORE.length + 2}
+          // main counts the extra alert kinds and the phone row, not the test button.
+          count={MORE.length + 1}
           description={t.t('features.settingsPages.notifications.advancedDesc')}
           title={t.t('settings.sections.advanced')}
         >

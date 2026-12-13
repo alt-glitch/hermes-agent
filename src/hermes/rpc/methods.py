@@ -25,10 +25,12 @@ from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
 from hermes.rpc import kanban_types as kt
+from hermes.rpc import local_model_types as lm
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
+from hermes.rpc import starmap_types as sm
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -70,7 +72,7 @@ from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
-from hermes.store.queries import BotActivity
+from hermes.store.queries import BotActivity, Span
 from hermes.store.queries import SessionQuery as StoreQuery
 from hermes.store.rooms import (
     Group,
@@ -220,6 +222,156 @@ class SearchSessions:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SearchResult:
     hits: tuple[SearchHit, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadCatalog:
+    surface: Literal["tui"]
+    """Which client's words: `tui` reads `locales/<lang>.tui.yaml` (`main`'s TUI pack)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Catalog:
+    lang: str
+    """The profile's language (`HERMES_LANGUAGE`, else `display.language`, else `en`)."""
+    messages: Mapping[str, str]
+    """Key to text; a key it lacks (every key in English) is the client's own English."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkinLook:
+    """The skin `display.skin` names, as a terminal lays it over its palette (`main`'s `skin.changed` payload)."""
+
+    name: str
+    colors: Mapping[str, str]
+    light_colors: Mapping[str, str]
+    """Preferred over `colors` on a light terminal."""
+    dark_colors: Mapping[str, str]
+    """Preferred over `colors` on a dark terminal."""
+    branding: Mapping[str, str]
+    tool_prefix: str
+    banner_logo: str
+    """Rich markup."""
+    banner_hero: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VoiceRecord:
+    action: Literal["start", "stop"] = "start"
+    """`start` records on this machine's microphone until silence (or `stop`) and answers with what was said;
+    `stop` ends the take that runs, which then answers."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Heard:
+    kind: Literal["heard"] = "heard"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Silent:
+    """The take ended with no speech in it."""
+
+    kind: Literal["silent"] = "silent"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeBusy:
+    """Another take runs (one microphone)."""
+
+    kind: Literal["busy"] = "busy"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeStopped:
+    """The answer to `stop`: the running take ends and answers its own call."""
+
+    kind: Literal["stopped"] = "stopped"
+    running: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeFailed:
+    kind: Literal["failed"] = "failed"
+    reason: str
+    """Why, in words a person can act on (no transcription provider, no microphone, audio dropped)."""
+
+
+type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Take:
+    outcome: TakeOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellExec:
+    command: str
+    """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
+    cwd: str
+    """Where it runs: the terminal's working directory."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRan:
+    kind: Literal["ran"] = "ran"
+    stdout: str
+    """Its last 4,000 characters, secrets masked."""
+    stderr: str
+    """Its last 2,000 characters, secrets masked."""
+    code: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRefused:
+    kind: Literal["refused"] = "refused"
+    reason: str
+    """The dangerous-command rule it matched (`main`'s description); the agent can run it with approval."""
+    hardline: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellTimedOut:
+    kind: Literal["timed_out"] = "timed_out"
+    seconds: int
+
+
+type ShellOutcome = ShellRan | ShellRefused | ShellTimedOut
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellResult:
+    outcome: ShellOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FindInSession:
+    session: SessionId
+    text: str
+    """Words (the last one a prefix); three characters or more also match inside words."""
+    roles: tuple[SearchRole, ...] = ("user", "assistant")
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessage:
+    message: MessageId
+    """Open the transcript here."""
+    role: SearchRole
+    snippet: str
+    """One line around the match."""
+    ranges: tuple[Span, ...]
+    """The matched characters of `snippet` as [start, end) offsets: draw these highlighted."""
+    at: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessages:
+    hits: tuple[FoundMessage, ...]
+    """Newest first."""
+    more: bool
+    """More messages matched than `limit`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -418,6 +570,18 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+VOICE_RECORD = Method("voice.record", VoiceRecord, Take,
+                      "The terminal's push-to-talk: one take on this machine's microphone, transcribed.", Lane.WRITE)
+SKIN_GET = Method("skin.get", Empty, SkinLook,
+                  "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
+                  " `config.changed`.")
+I18N_CATALOG = Method("i18n.catalog", ReadCatalog, Catalog,
+                      "A client's words in the profile's language; read again on `config.changed`.")
+SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
+                    "The terminal's `!command`: run it in a shell on this machine, refused when it is dangerous.",
+                    Lane.WRITE)
+SESSIONS_FIND = Method("sessions.find", FindInSession, FoundMessages,
+                       "The messages of one conversation (every compression segment) a text matches, newest first.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSION_CONTEXT_BREAKDOWN = Method(
     "session.context_breakdown", SessionRef, SessionContext,
@@ -599,6 +763,10 @@ class NewSession:
     project: str | None = None
     """The selected project in this profile, including projects with no working folder."""
     model: ModelChoice | None = None
+    base_url: str | None = None
+    """`--base-url`: the endpoint this session talks to instead of the profile's."""
+    api_key: str | None = None
+    """`--api-key`: the key for this session's requests; held in memory, never stored."""
     title: str | None = None
     reasoning: str | None = None
     toolsets: tuple[str, ...] | None = None
@@ -744,11 +912,30 @@ class ModelCommand:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ModelPlan:
-    choice: ModelChoice | None
-    """Null opens the picker, optionally filtered to provider."""
+class ModelPick:
+    """No model was named: open the picker."""
+
+    kind: Literal["pick"] = "pick"
     provider: str | None
+    """Filter the picker to this configured provider."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelApply:
+    """A model was named (or `--reset` restores the profile default): switch to it."""
+
+    kind: Literal["apply"] = "apply"
+    choice: ModelChoice
     reasoning: str | None
+    """The effort to set with it; `inherit` follows the profile default; null leaves it."""
+
+
+type ModelStep = ModelPick | ModelApply
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelPlan:
+    step: ModelStep
     persist: bool
     """Apply to the active chat first, then save for new chats if requested."""
     revision: str
@@ -981,6 +1168,49 @@ class ClientReady:
     """The client's per-launch id: a reconnect to this backend never counts twice."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeatureUsed:
+    area: str
+    """A Desktop area in `main`'s words (`settings_keys`, `starmap`, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrictionSeen:
+    friction: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
+                  "slow_frame"]
+    detail: str
+    """One of the friction's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OnboardingStepped:
+    step: Literal["choose_later", "consent", "first_message", "free_tier_ready", "guide", "guide_skip", "model_pick",
+                  "provider_api_key", "provider_local", "provider_oauth", "provider_setup", "sign_in"]
+    event: Literal["abandoned", "completed", "reached"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrameCount:
+    bucket: Literal["50ms_to_100ms", "100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"]
+    count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LongFramesDay:
+    day: str
+    """The finished UTC day, `YYYY-MM-DD`."""
+    frames: tuple[FrameCount, ...] = ()
+    visible_ms: int = 0
+    """How long the window was visible that day."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DayRecorded:
+    recorded: bool
+    """Settled (counted, or too old to count): the client drops its copy. False while the profile does
+    not collect: the client keeps it."""
+
+
 METRICS_STATUS = Method("shared_metrics.status", Empty, MetricsConsent, "The profile's shared-metrics answer.")
 METRICS_SET = Method("shared_metrics.set", SetMetricsConsent, MetricsConsent,
                      "Write both opt-ins and the offer version in one locked write; reconcile the send window.",
@@ -990,6 +1220,14 @@ METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", SlashCommandTyped
                                Lane.WRITE)
 METRICS_STARTUP = Method("shared_metrics.startup_latency", ClientReady, Ok,
                          "Count the client's launch-to-ready time once per launch.", Lane.WRITE)
+METRICS_FEATURE_USE = Method("shared_metrics.desktop_feature_use", FeatureUsed, Ok,
+                             "Count a Desktop area the person opened, once a UTC day per area.", Lane.WRITE)
+METRICS_FRICTION = Method("shared_metrics.desktop_friction", FrictionSeen, Ok,
+                          "Count one Desktop friction event (at most 50 a day per kind and detail).", Lane.WRITE)
+METRICS_ONBOARDING = Method("shared_metrics.desktop_onboarding", OnboardingStepped, Ok,
+                            "Count one Desktop first-run step, once per profile.", Lane.WRITE)
+METRICS_LONG_FRAMES = Method("shared_metrics.desktop_long_frames", LongFramesDay, DayRecorded,
+                             "Count one finished Desktop day of long frames, in that day's period.", Lane.WRITE)
 
 CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
 CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
@@ -1729,6 +1967,17 @@ CURATOR_RUN = Method("curator.run", Empty, CuratorStatus, "Review skills for ina
 MEMORY_RESET = Method("memory.reset", ResetMemory, Memory, "Delete selected profile memory files.", Lane.WRITE)
 
 
+# The Star Map: what the agent has learned.
+
+LEARNING_GRAPH = Method("learning.graph", Empty, sm.LearningGraph,
+                        "Learned skills and memory entries as the Star Map's graph.")
+LEARNING_NODE = Method("learning.node", sm.NodeRef, sm.NodeDetail, "One learned node's content, for an edit.")
+LEARNING_EDIT = Method("learning.edit", sm.EditNode, sm.NodeChange, "Rewrite a learned skill or a memory entry.",
+                       Lane.WRITE, (ev.ConfigChanged,))
+LEARNING_DELETE = Method("learning.delete", sm.NodeRef, sm.NodeChange,
+                         "Archive a learned skill or delete a memory entry.", Lane.WRITE, (ev.ConfigChanged,))
+
+
 
 # Cron, kanban, gateway.
 
@@ -2361,13 +2610,53 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
+# Local models: the managed llama.cpp runtime (machine-wide), the default model (this profile).
+
+LOCAL_MODELS_STATUS = Method("local_models.status", Empty, lm.LocalModelsStatus,
+                             "The runtime, the server, the downloaded models and the profile's local default.")
+LOCAL_MODELS_HARDWARE = Method("local_models.hardware", Empty, lm.LocalHardware, "GPU and system memory right now.")
+LOCAL_MODELS_CATALOG = Method("local_models.catalog", Empty, lm.LocalCatalog,
+                              "The curated models, each priced for this machine.")
+LOCAL_MODELS_JOBS = Method("local_models.jobs", Empty, lm.LocalJobs, "Running, paused and recent local-model jobs.")
+LOCAL_MODELS_JOB = Method("local_models.job", lm.LocalJobRef, lm.LocalJob, "One local-model job.")
+LOCAL_MODELS_INSTALL_RUNTIME = Method("local_models.install_runtime", lm.LocalInstallRuntime, lm.LocalRuntimeStarted,
+                                      "Install or update the pinned llama.cpp engine (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD = Method("local_models.download", lm.LocalModelRef, lm.LocalDownloadStarted,
+                               "Download this machine's build of a catalog model (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD_BROWSED = Method("local_models.download_browsed", lm.LocalDownloadBrowsed,
+                                       lm.LocalDownloadStarted, "Download a GGUF found on Hugging Face (a job).",
+                                       Lane.WRITE)
+LOCAL_MODELS_PAUSE = Method("local_models.pause", lm.LocalJobRef, lm.LocalPaused, "Pause a job's download.",
+                            Lane.WRITE)
+LOCAL_MODELS_RESUME = Method("local_models.resume", lm.LocalJobRef, lm.LocalResumed, "Resume a paused job.", Lane.WRITE)
+LOCAL_MODELS_DELETE = Method("local_models.delete", lm.LocalModelRef, Ok, "Delete a model's files from this machine.",
+                             Lane.WRITE)
+LOCAL_MODELS_QUICKSTART = Method("local_models.quickstart", lm.LocalQuickstart, lm.LocalQuickstartStarted,
+                                 "Engine, model, server and default in one job.", Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_SERVER = Method("local_models.server", lm.LocalServerAction, Ok, "Turn the local server on or off.",
+                             Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_EJECT = Method("local_models.eject", lm.LocalModelRef, Ok, "Free a loaded model's memory now.", Lane.WRITE)
+LOCAL_MODELS_ACTIVATE = Method("local_models.activate", lm.LocalModelRef, lm.LocalJobStarted,
+                               "Make a downloaded model the default for new chats (a job).", Lane.WRITE,
+                               (ev.ConfigChanged,))
+LOCAL_MODELS_SEARCH = Method("local_models.search", lm.LocalSearch, lm.LocalHubHits,
+                             "Search Hugging Face for GGUF models.")
+LOCAL_MODELS_SEARCH_FILES = Method("local_models.search_files", lm.LocalRepoRef, lm.LocalRepoFiles,
+                                   "The builds a Hugging Face repository offers, with a fit for this machine.")
+LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.LocalSideloaded,
+                               "Add a GGUF already on this machine.", Lane.WRITE)
+
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
+    VOICE_RECORD, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND,
+    SESSIONS_GET,
+    SESSIONS_MESSAGES,
+    SESSIONS_UPDATE,
+    SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
@@ -2378,6 +2667,7 @@ METHODS: tuple[Method, ...] = (
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
+    METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
@@ -2395,6 +2685,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
@@ -2415,4 +2706,8 @@ METHODS: tuple[Method, ...] = (
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
+    LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,
+    LOCAL_MODELS_INSTALL_RUNTIME, LOCAL_MODELS_DOWNLOAD, LOCAL_MODELS_DOWNLOAD_BROWSED, LOCAL_MODELS_PAUSE,
+    LOCAL_MODELS_RESUME, LOCAL_MODELS_DELETE, LOCAL_MODELS_QUICKSTART, LOCAL_MODELS_SERVER, LOCAL_MODELS_EJECT,
+    LOCAL_MODELS_ACTIVATE, LOCAL_MODELS_SEARCH, LOCAL_MODELS_SEARCH_FILES, LOCAL_MODELS_SIDELOAD,
 )

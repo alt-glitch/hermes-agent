@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 const row = (title: string) =>
-  `[...document.querySelectorAll('.portal-chat-row-main')].find(e=>e.innerText.trim()===${JSON.stringify(title)})`
+  `[...document.querySelectorAll('.portal-session-open')].find(e=>e.innerText.trim()===${JSON.stringify(title)})`
 const background = row('Waterfall summary')
 const unread = `(${background})?.parentElement.dataset.unread`
 const other = row('Already read')

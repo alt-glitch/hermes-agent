@@ -119,22 +119,53 @@ def test_resume_latest_with_no_tui_session_stops_before_the_ui(world: World) -> 
                               "sessions with `hermes sessions list`.\n")
 
 
-def test_flags_the_ui_cannot_carry_are_refused_before_it_starts(world: World) -> None:
-    code, out = _no_ui(world, "chat", "--tui", "--api-key", "k", "--reasoning", "high")
-    assert (code, out) == (2, "Error: Unsupported --tui options: --api-key, --reasoning. No session was started.\n"
-                              "  Use classic chat for this launch: hermes chat --cli --api-key --reasoning ...\n"
-                              "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the "
-                              "TUI).\n")
-
-
-def test_without_a_terminal_the_ui_is_plain_lines(world: World) -> None:
+def _lines(world: World, *argv: str, text: str = "Hi there\n") -> subprocess.CompletedProcess[str]:
+    """`hermes ARGV` with stdin a pipe: the line fallback (no terminal), answering *text*."""
     if not BUNDLE.is_file() or shutil.which("node") is None:
         pytest.skip("the TUI bundle is not built")
-    done = subprocess.run([str(NEW), "--tui"], env=world.env, cwd=world.work, input="Hi there\n",
-                          capture_output=True, text=True, timeout=60, check=False)
+    return subprocess.run([str(NEW), *argv], env=world.env, cwd=world.work, input=text, capture_output=True,
+                          text=True, timeout=90, check=False)
+
+
+def _requests(log: Path) -> list[dict]:
+    import json
+
+    return [json.loads(line) for line in log.read_text().splitlines() if line] if log.exists() else []
+
+
+def test_the_launch_endpoint_key_and_reasoning_reach_the_session(world: World, tmp_path: Path) -> None:
+    """main's classic chat takes `--base-url`, `--api-key` and `--reasoning` for this launch (`_explicit_*`);
+    the one UI carries them into the session it creates: the request goes to that endpoint with that key."""
+    other = _fake().serve([{"text": "From the other endpoint."}], tmp_path / "other.jsonl")
+    try:
+        done = _lines(world, "chat", "--base-url", f"http://127.0.0.1:{other.server_address[1]}/v1",
+                      "--api-key", "sk-launch-only", "--reasoning", "high")
+    finally:
+        other.shutdown()
+        other.server_close()
+    assert done.returncode == 0, done.stderr
+    assert "From the other endpoint." in done.stdout
+    sent = [r for r in _requests(tmp_path / "other.jsonl") if "messages" in r["body"]]
+    assert sent and all(r["headers"].get("authorization") == "Bearer sk-launch-only" for r in sent)
+    assert _requests(tmp_path / "requests.jsonl") == []  # the profile's endpoint saw nothing
+    assert "sk-launch-only" not in (world.home / "state.db").read_bytes().decode("latin1")
+
+
+@pytest.mark.parametrize("argv", [[], ["--tui"], ["--cli"], ["chat"]])
+def test_without_a_terminal_the_ui_is_plain_lines(world: World, argv: list[str]) -> None:
+    """A pipe, CI or a script: the line fallback answers each line as plain text (main's classic prompt
+    read the pipe; this tree used to exit 69), and `--cli` is the same launch, not another program."""
+    done = _lines(world, *argv)
     assert done.returncode == 0, done.stderr
     assert "Hello from the fake model." in done.stdout and "\x1b" not in done.stdout
+    assert "Resume this session" not in done.stdout  # stdout is the replies alone off a terminal
     assert world.leftovers() == []
+
+
+def test_the_run_budget_is_refused_before_anything_starts(world: World) -> None:
+    done = _lines(world, "chat", "--run-budget", "5")
+    assert (done.returncode, done.stdout) == (69, "")
+    assert done.stderr == "`hermes --run-budget` is not in this build of Hermes yet.\n"
 
 
 @needs_ui
@@ -152,15 +183,27 @@ def test_a_dumb_terminal_keeps_the_line_prompt_even_with_a_pty(world: World) -> 
 
 
 @needs_ui
-def test_bare_hermes_opens_the_ui_and_cli_keeps_the_classic_prompt(world: World) -> None:
-    with Terminal.spawn([str(NEW)], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+@pytest.mark.parametrize("argv", [[], ["--tui"]])
+def test_bare_hermes_and_its_old_aliases_open_the_one_ui(world: World, argv: list[str]) -> None:
+    with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         term.wait_text(READY, timeout=60)
         assert ALT_SCREEN in bytes(term.raw)
         term.press("ctrl-c")
         assert term.wait_exit(30) in (0, 130)
-    with Terminal.spawn([str(NEW), "--cli"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
-        term.wait_text(PROMPT, timeout=60)
-        assert ALT_SCREEN not in bytes(term.raw)
+
+
+@needs_ui
+def test_a_query_on_a_terminal_seeds_the_conversation(world: World, tmp_path: Path) -> None:
+    """main: `-q` on a real terminal is "submitted literally as the first turn" of an interactive session;
+    a leading slash is text, not a command."""
+    with Terminal.spawn([str(NEW), "chat", "-q", "/help me with this"], env=world.env, cwd=world.work, columns=100,
+                        lines=30) as term:
+        term.wait_text("Hello from the fake model.", timeout=60)
+        term.wait_text("\u2713 done", timeout=60)  # the turn ended: Ctrl+C now quits instead of interrupting
+        term.press("ctrl-c")
+        term.wait_exit(30)
+    sent = [r["body"] for r in _requests(tmp_path / "requests.jsonl") if "messages" in r["body"]]
+    assert sent[0]["messages"][-1] == {"role": "user", "content": "/help me with this"}
 
 
 @needs_ui
@@ -301,3 +344,26 @@ def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(wor
     assert counted.get(("hermes.slash_command.count", '{"command":"help","execution_surface":"tui"}')) == 1, rows
     assert [json.loads(dims)["surface"] for name, dims, _ in rows if name == "hermes.startup.latency"] == ["tui"]
     assert "zqsecret" not in database.read_bytes().decode("utf-8", "replace")
+
+
+@needs_ui
+def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) -> None:
+    """The status line's context gauge counts against the model's own window (the model tables, as
+    compaction counts it, from `session.info`), not the fallback every unknown model gets: main's
+    `15/1M` for gpt-4.1-nano's 1,047,576 tokens, where an unknown model counts 256K. Moved here from the
+    classic REPL's test (tests/e2e/test_cli_repl_status.py) before the REPL is deleted."""
+    made = World(tmp_path, [{"text": "Hello there, friend."}])
+    try:
+        config = made.home / "config.yaml"
+        config.write_text(config.read_text().replace("default: fake-model", "default: openai/gpt-4.1-nano"))
+        with Terminal.spawn([str(NEW)], env=made.env, cwd=made.work, columns=100, lines=30) as term:
+            term.wait_text(READY, timeout=60)
+            term.type("hello")
+            term.press("enter")
+            term.wait_text("Hello there, friend.", timeout=60)
+            # The gauge reads the finished turn's context (prompt and reply), against the 1M window.
+            term.wait_text(re.compile(r"\b[1-9]\d*/1M 0%"), timeout=30, screen_only=True)
+            status = next(row for row in term.screen_lines() if row.startswith(READY))
+            assert re.search(r"\b15/1M 0%", status), status   # main's REPL reads 15/1M here
+    finally:
+        made.close()

@@ -1,5 +1,9 @@
-/** The job selector is per open panel. Keep the order stable while tasks
- * finish so a stop keystroke always addresses the job under the cursor. */
+/**
+ * The work panel's state (Ctrl+B, `/ps`, `/agents`): which tab, which row is selected, a steering
+ * draft, what was asked to stop. Keys come in and actions go out; `view` hands the Solid panel
+ * (`ui/work-panel.tsx`) what to draw. The order of rows already shown never changes while the panel
+ * is open, so a stop keystroke always addresses the row under the cursor.
+ */
 import type {
   Activity,
   Child,
@@ -12,12 +16,13 @@ import type {
 } from '@hermes/wire'
 import { Draft } from '../model/composer'
 import type { Key } from './key'
-import type { Line } from '../text/styled'
-import type { Theme } from '../view/theme'
-import { childRows, summary } from '../views/delegation'
-import { processPanel } from '../views/process'
+import { Forest, type Walked } from '../views/delegation'
 
-interface Worker {
+const ended = (p: Process): number => (p.state.kind === 'running' ? Infinity : p.state.at)
+
+const live = (c: Child): boolean => c.state.kind === 'running' || c.state.kind === 'queued'
+
+export interface Worker {
   readonly delegation: string
   readonly child: Child
 }
@@ -27,24 +32,55 @@ type Action =
   | { kind: 'open'; session: SessionId }
   | { kind: 'stop'; process: ProcId }
   | { kind: 'control'; target: Worker; action: ChildAction }
+  /** `X`: the selected child and every live child below it, deepest first. */
+  | { kind: 'subtree'; targets: readonly Worker[] }
+
+export type Tab = 'processes' | 'agents'
+
+/** What the panel draws: a function of the activity value and the panel's own state. */
+export interface WorkView {
+  readonly tab: Tab
+  readonly processes: readonly Process[]
+  /** Index into `processes` of the selected row (0 when there are none). */
+  readonly process: number
+  /** Depth first: each tree's head, then its children, each followed by the trees that child made. */
+  readonly walked: readonly Walked[]
+  readonly selected: Worker | undefined
+  /** How many live children sit below the selected one (main's overlay detail: its subtree). */
+  readonly below: number
+  /** Processes and agents a stop was asked for and that still run (`■ stopping…`). */
+  readonly stopping: ReadonlySet<string>
+  /** The steering draft while one is open. */
+  readonly steering: Draft | null
+  /** The answer to the last request (`Stop requested`), until the next key. */
+  readonly notice: string
+  /** The output pane takes the whole panel (Enter on a process). */
+  readonly fullOutput: boolean
+  /** Lines scrolled back from the newest output line (PgUp/PgDn). */
+  readonly outputBack: number
+}
 
 export class WorkPanel {
   private ids: ProcId[] = []
   private processes: Activity['processes'] | undefined
   private jobs: Process[] = []
   private delegations: Activity['delegations'] | undefined
+  private walked: Walked[] = []
   private workers: Worker[] = []
   private process = 0
   private agent = 0
   private selected: Worker | undefined
   private steering: { target: Worker; draft: Draft } | null = null
   private notice = ''
+  private readonly stopping = new Set<string>()
+  private fullOutput = false
+  private outputBack = 0
 
   get editor(): Draft | undefined {
     return this.steering?.draft
   }
 
-  constructor(public tab: 'processes' | 'agents') {}
+  constructor(public tab: Tab) {}
 
   private ordered(value: Activity): Process[] {
     if (this.processes === value.processes) return this.jobs
@@ -55,30 +91,31 @@ export class WorkPanel {
       if (p !== undefined) prior.push(p)
       jobs.delete(id)
     }
+    // Running first, newest first; then settled, the latest to end first.
     const added = [...jobs.values()].toSorted(
       (a, b) =>
         Number(b.state.kind === 'running') - Number(a.state.kind === 'running') ||
+        ended(b) - ended(a) ||
         b.started_at - a.started_at,
     )
     const rows = [...prior, ...added]
     this.ids = rows.map(p => p.id)
     this.jobs = rows
     this.processes = value.processes
+    for (const p of rows) if (p.state.kind !== 'running') this.stopping.delete(p.id)
     return rows
   }
 
   move(value: Activity, step: number): void {
     const offset = (i: number, n: number) => (i + n + step) % Math.max(1, n)
-    if (this.tab === 'processes') this.process = offset(this.process, value.processes.length)
-    else
-      this.agent = offset(
-        this.agent,
-        value.delegations.reduce((n, d) => n + d.children.length, 0),
-      )
+    if (this.tab === 'processes') {
+      this.process = offset(this.process, this.ordered(value).length)
+      this.outputBack = 0
+    } else this.agent = offset(this.agent, this.tree(value).length)
   }
 
   running(value: Activity): ProcId | null {
-    const job = value.processes.find(p => p.id === this.ids[this.process])
+    const job = this.ordered(value)[this.process]
     return job?.state.kind === 'running' ? job.id : null
   }
 
@@ -102,23 +139,98 @@ export class WorkPanel {
       else if (!enter && k.text && !k.ctrl && !k.alt) draft.insert(k.text)
       return
     }
-    if (escape) return { kind: 'close' }
-    if (k.name === 'tab') this.tab = this.tab === 'agents' ? 'processes' : 'agents'
-    else if (k.name === 'up' || k.name === 'down') {
-      this.move(value, k.name === 'up' ? -1 : 1)
+    if (escape) {
+      if (!this.fullOutput) return { kind: 'close' }
+      this.fullOutput = false
+      return
+    }
+    // main's agents overlay: j/k move and x/X stop (agentsOverlay.tsx); `k` never stops anything.
+    const up = k.name === 'up' || k.text === 'k' || (k.ctrl && k.name === 'p')
+    const down = k.name === 'down' || k.text === 'j' || (k.ctrl && k.name === 'n')
+    if (k.name === 'tab') {
+      this.tab = this.tab === 'agents' ? 'processes' : 'agents'
+      this.fullOutput = false
+    } else if (up || down) {
+      this.move(value, up ? -1 : 1)
       this.selected = undefined
-    } else if (this.tab === 'processes' && k.text === 'k') {
-      const process = this.running(value)
-      if (process) return { kind: 'stop', process }
-    } else if (this.tab === 'agents' && this.selected) {
+    } else if (this.tab === 'processes') return this.processKey(value, k, enter)
+    else if (this.selected) {
+      this.tree(value)
       const target = this.selected
       const { state, session } = target.child
       if (enter && session) return { kind: 'open', session }
       if (k.text === 's' && state.kind === 'running') this.steering = { target, draft: new Draft() }
-      if (k.text === 'k' && (state.kind === 'running' || state.kind === 'queued'))
+      if (k.text === 'x' && live(target.child)) {
+        this.stopping.add(target.child.subagent)
         return { kind: 'control', target, action: { kind: 'stop' } }
+      }
+      if (k.text === 'X') {
+        const targets = this.below(value, target).filter(w => live(w.child))
+        for (const t of targets) this.stopping.add(t.child.subagent)
+        if (targets.length > 0) return { kind: 'subtree', targets }
+      }
     }
     return undefined
+  }
+
+  private processKey(value: Activity, k: Key, enter: boolean): Action | undefined {
+    if (k.text === 'x') {
+      const process = this.running(value)
+      if (process === null) return undefined
+      this.stopping.add(process)
+      return { kind: 'stop', process }
+    }
+    if (enter && this.ordered(value).length > 0) this.fullOutput = !this.fullOutput
+    else if (k.name === 'pageup') this.outputBack += 10
+    else if (k.name === 'pagedown') this.outputBack = Math.max(0, this.outputBack - 10)
+    return undefined
+  }
+
+  /** The workers in the order the panel draws them: depth first, a child's own delegations under it. */
+  private tree(value: Activity): Worker[] {
+    if (this.delegations === value.delegations) return this.workers
+    this.delegations = value.delegations
+    this.walked = new Forest(value.delegations).walk()
+    this.workers = this.walked.flatMap(row =>
+      row.kind === 'child' ? [{ delegation: row.tree.id, child: row.child }] : [],
+    )
+    for (const w of this.workers) if (!live(w.child)) this.stopping.delete(w.child.subagent)
+    // Replayed history and a child's new delegation insert workers ahead of the cursor: keep the one selected.
+    const prior = this.selected
+    const at = prior
+      ? this.workers.findIndex(
+          w => w.delegation === prior.delegation && w.child.subagent === prior.child.subagent,
+        )
+      : -1
+    this.agent = at >= 0 ? at : Math.min(this.agent, Math.max(0, this.workers.length - 1))
+    return this.workers
+  }
+
+  /** `w` and every worker under it, deepest first (a parent stopped last cannot respawn what was stopped). */
+  private below(value: Activity, w: Worker): Worker[] {
+    const forest = new Forest(value.delegations)
+    const visit = (worker: Worker, seen: ReadonlySet<string>): Worker[] => {
+      const under = forest
+        .sub(worker.child.session)
+        .filter(d => !seen.has(d.id))
+        .flatMap(d =>
+          d.children.flatMap(child => visit({ delegation: d.id, child }, new Set([...seen, d.id]))),
+        )
+      return [...under, worker]
+    }
+    return visit(w, new Set([w.delegation]))
+  }
+
+  async stopAll(work: SessionActivity, client: WireClient, targets: readonly Worker[]): Promise<void> {
+    const answers = await Promise.all(
+      targets.map(t => work.control(client, t.delegation, t.child.subagent, { kind: 'stop' })),
+    )
+    const declined = answers.filter(a => !a).length
+    if (declined > 0) for (const t of targets) this.stopping.delete(t.child.subagent)
+    this.notice =
+      declined === 0
+        ? `Stop requested for ${targets.length} agent${targets.length === 1 ? '' : 's'}`
+        : `${declined} of ${targets.length} declined the stop`
   }
 
   async send(
@@ -127,73 +239,32 @@ export class WorkPanel {
     { target, action }: Extract<Action, { kind: 'control' }>,
   ): Promise<void> {
     const accepted = await work.control(client, target.delegation, target.child.subagent, action)
+    if (!accepted) this.stopping.delete(target.child.subagent)
     this.notice = !accepted
-      ? 'Worker declined the request'
+      ? 'The agent declined the request'
       : action.kind === 'stop'
         ? 'Stop requested'
         : 'Steer queued'
   }
 
-  panel(value: Activity, width: number, height: number, theme: Theme): Line[] {
-    const now = Date.now() / 1000
-    if (this.tab === 'processes') {
-      const jobs = this.ordered(value)
-      this.process = Math.min(this.process, Math.max(0, jobs.length - 1))
-      return processPanel(jobs, this.process, now, theme, width, height)
-    }
-
-    if (this.delegations !== value.delegations) {
-      // Replayed history can insert earlier workers ahead of the cursor.
-      this.delegations = value.delegations
-      this.workers = value.delegations.flatMap(d => d.children.map(child => ({ delegation: d.id, child })))
-      const prior = this.selected
-      const at = prior
-        ? this.workers.findIndex(
-            w => w.delegation === prior.delegation && w.child.subagent === prior.child.subagent,
-          )
-        : -1
-      this.agent = at >= 0 ? at : Math.min(this.agent, Math.max(0, this.workers.length - 1))
-    }
+  view(value: Activity): WorkView {
+    const processes = this.ordered(value)
+    this.process = Math.min(this.process, Math.max(0, processes.length - 1))
+    this.tree(value)
     this.selected = this.workers[this.agent]
-    const selected = this.selected?.child
-    const actions =
-      selected?.state.kind === 'running'
-        ? 's steer · k stop · '
-        : selected?.state.kind === 'queued'
-          ? 'k stop · '
-          : ''
-    const hint = this.steering
-      ? 'Steer worker · enter send · esc cancel'
-      : this.notice || actions + '↑↓ select · enter open chat · tab jobs · esc close'
-    const head: Line = [
-      { text: ' Agents ', style: { fg: theme.label, bold: true } },
-      { text: hint, style: { fg: theme.muted } },
-    ]
-    const rows: Line[] = []
-    let focus = 0
-    let index = 0
-    for (const tree of value.delegations) {
-      if (index > this.agent + height) break
-      if (index + tree.children.length < this.agent - height) {
-        index += tree.children.length
-        continue
-      }
-      rows.push([{ text: '  ' + summary(tree), style: { fg: theme.muted } }])
-      for (const child of tree.children) {
-        index++
-        if (child === selected) focus = rows.length
-        rows.push(
-          ...childRows(child, '  ', child === tree.children.at(-1), {
-            now,
-            theme,
-            width,
-            ...(selected ? { selected } : {}),
-          }),
-        )
-      }
+    const selected = this.selected
+    return {
+      tab: this.tab,
+      processes,
+      process: this.process,
+      walked: this.walked,
+      selected,
+      below: selected ? this.below(value, selected).filter(w => w !== selected && live(w.child)).length : 0,
+      stopping: this.stopping,
+      steering: this.steering?.draft ?? null,
+      notice: this.notice,
+      fullOutput: this.fullOutput,
+      outputBack: this.outputBack,
     }
-    if (!rows.length) rows.push([{ text: '  No delegated work', style: { fg: theme.muted } }])
-    const start = Math.max(0, focus - Math.floor(height / 2))
-    return [head, ...rows.slice(start, start + Math.max(0, height - 1))]
   }
 }

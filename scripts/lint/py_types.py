@@ -20,6 +20,9 @@ What is counted (by reading the syntax tree, so strings and comments never count
 - `bare_time`: parameters annotated `int`/`float` whose name says time (`*_at`, `timeout`, `*_ms`, `seconds`).
 - `bare_size`: parameters annotated `int` whose name says size (`*_bytes`, `*_size`, `max_chars`).
 - `optional_bag`: dataclasses with three or more `X | None` fields: usually variants that want a tagged union.
+  Not counted: the update requests declared by name in `py_types.toml` `[patch_types]`, where every absent field
+  means "leave unchanged" (a different, legitimate shape). Each entry carries its reason; `--check` also fails on
+  an entry without one, or one that names no counted bag any more.
 - `brand_call`: a kernel brand called directly (`SessionId(x)`, `Seconds(x)`, `HomePath(p)`) outside `hermes.core`
   and `hermes.store`, or a platform id brand of the plugin SDK (`ChatId(x)`, `PlatformMessageId(x)`) outside
   `hermes_plugin/ids.py`: the way around the validating function (`ids.session_id(x)`, `units.seconds(x)`,
@@ -40,11 +43,13 @@ import json
 import re
 import sys
 import tokenize
+import tomllib
 from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 BASELINE = REPO / "scripts" / "lint" / "py_types_baseline.json"
+CONFIG = REPO / "scripts" / "lint" / "py_types.toml"
 ROOTS = (REPO / "src", REPO / "sdk" / "python" / "src")
 
 RATCHETED = ("any", "any_map", "cast", "ignore", "bare_id", "bare_path", "bare_time", "bare_size", "optional_bag",
@@ -63,6 +68,26 @@ BRANDS = frozenset({"SessionId", "MessageId", "MessageUid", "TurnId", "ToolCallI
 TRUSTED = frozenset({"hermes.core", "hermes.store"})
 # The plugin SDK's platform ids are made by their checking functions in this one module.
 TRUSTED_FILES = frozenset({REPO / "sdk" / "python" / "src" / "hermes_plugin" / "ids.py"})
+
+
+def load_patch_types(path: Path = CONFIG) -> dict[str, str]:
+    """`[patch_types]`: `"module:Class" = "reason"`, the update requests not counted as bags."""
+    raw = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {str(k): str(v) for k, v in raw.get("patch_types", {}).items()}
+
+
+PATCH_TYPES = load_patch_types()
+
+
+def module_of(path: Path) -> str:
+    """`hermes.rpc.methods` for `src/hermes/rpc/methods.py`; "" outside the tree."""
+    for root in ROOTS:
+        if path.is_relative_to(root):
+            parts = list(path.relative_to(root).with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            return ".".join(parts)
+    return ""
 
 
 def package_of(path: Path) -> str:
@@ -124,9 +149,13 @@ def _is_dataclass(node: ast.ClassDef) -> bool:
 
 
 class _Counter(ast.NodeVisitor):
-    def __init__(self, trusted: bool = False) -> None:
+    def __init__(self, trusted: bool = False, module: str = "", patch_types: frozenset[str] = frozenset()) -> None:
         self.counts: Counter[str] = Counter()
         self.trusted = trusted
+        self.module = module
+        self.patch_types = patch_types
+        self.classes: list[str] = []
+        self.patches_seen: set[str] = set()  # declared patch types found here as bags (not counted)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         return  # importing `Any` is not a use
@@ -179,11 +208,16 @@ class _Counter(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.classes.append(node.name)
         if _is_dataclass(node):
             optional = sum(1 for item in node.body if isinstance(item, ast.AnnAssign) and _optional(item.annotation))
-            if optional >= 3:
+            qualified = f"{self.module}:{'.'.join(self.classes)}"
+            if optional >= 3 and qualified in self.patch_types:
+                self.patches_seen.add(qualified)
+            elif optional >= 3:
                 self.counts["optional_bag"] += 1
         self.generic_visit(node)
+        self.classes.pop()
 
 
 def _ignores(source: str) -> int:
@@ -197,17 +231,38 @@ def _ignores(source: str) -> int:
     return found
 
 
-def count_file(path: Path, *, trusted: bool | None = None) -> tuple[Counter[str], int]:
+def _scan(path: Path, trusted: bool | None, patch_types: frozenset[str],
+          module: str | None = None) -> tuple[_Counter, int]:
     source = path.read_text(encoding="utf-8")
     if trusted is None:
         try:
             trusted = package_of(path) in TRUSTED or path.resolve() in TRUSTED_FILES
         except ValueError:
             trusted = False
-    visitor = _Counter(trusted)
+    visitor = _Counter(trusted, module_of(path) if module is None else module, patch_types)
     visitor.visit(ast.parse(source, filename=str(path)))
     visitor.counts["ignore"] += _ignores(source)
-    return visitor.counts, source.count("\n")
+    return visitor, source.count("\n")
+
+
+def count_file(path: Path, *, trusted: bool | None = None, patch_types: frozenset[str] | None = None,
+               module: str | None = None) -> tuple[Counter[str], int]:
+    """The counts of one file; `module` overrides the name its path gives (for a file outside the tree)."""
+    visitor, lines = _scan(path, trusted, frozenset(PATCH_TYPES) if patch_types is None else patch_types, module)
+    return visitor.counts, lines
+
+
+def patch_type_problems(patch_types: dict[str, str] = PATCH_TYPES) -> list[str]:
+    """Entries of `[patch_types]` with no reason, or that name no dataclass counted as a bag."""
+    seen: set[str] = set()
+    for path in files():
+        visitor, _ = _scan(path, None, frozenset(patch_types))
+        seen |= visitor.patches_seen
+    problems = [f"py_types.toml: patch type {name} has no reason" for name, why in patch_types.items()
+                if not why.strip()]
+    problems += [f"py_types.toml: patch type {name} names no dataclass with three or more optional fields"
+                 for name in sorted(set(patch_types) - seen)]
+    return problems
 
 
 def files() -> list[Path]:
@@ -304,7 +359,7 @@ def main() -> int:
         print(f"wrote {BASELINE.relative_to(REPO)}")
         return 0
     if ns.check:
-        problems = over_baseline(per_package)
+        problems = over_baseline(per_package) + patch_type_problems()
         for line in problems:
             print(line)
         if problems:

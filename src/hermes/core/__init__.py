@@ -36,6 +36,8 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
   stop and join at close).
 - `metrics`: the shared metrics `main` counts for Nous as typed rows, the consent that allows them, and buckets.
 - `liveness`: whether a home's gateway runs, from the lock its live process holds.
+- `skins`: the terminal's looks as data (`Skin`, `load`, the built-ins in `main`'s order), a profile's own
+  `skins/<name>.yaml` first.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
 
@@ -72,6 +74,7 @@ __all__ = [
     "scalars",
     "scope",
     "secret",
+    "skins",
     "text",
     "tls",
     "units",

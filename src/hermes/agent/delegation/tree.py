@@ -3,18 +3,21 @@
 `Delegations.spawn` makes a `Tree` for the call and tells it when each child starts, what tool it runs, and how it
 ended (its result entry); the tree publishes the whole value to the conversation's tool state each time
 (`ConversationState.observe_delegation`, set by the host that shows the conversation, and `.delegations`, the
-newest value of each, which `delegations.list` reads). Nothing here decides how a child ends: the entry does.
+newest value of each, which `delegations.list` reads). A child's own calls are relayed to its parent's state, so
+the conversation a person watches holds every level of the tree. Nothing here decides how a child ends: the entry
+does.
 """
 
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from hermes.agent.events import Event, ToolFinished, ToolStarted
 from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildState, Delegation, Mode, finished
-from hermes.core.ids import stored_session_id
+from hermes.core.ids import InvalidId, ToolCallId, stored_session_id, tool_call_id
 from hermes.core.redact import Mode as RedactionMode
 from hermes.core.redact import Redactor
 from hermes.core.units import epoch_seconds
@@ -23,11 +26,12 @@ from hermes.tools.registry.types import ConversationState
 
 class Tree:
     def __init__(self, delegation_id: str, parent: str, mode: Mode, children: Sequence[Child],
-                 state: ConversationState | None) -> None:
+                 state: ConversationState | None, call: str = "") -> None:
         self._lock = threading.RLock()
         self._state = state
         self._value = Delegation(id=delegation_id, parent=stored_session_id(parent), mode=mode,
-                                 started_at=epoch_seconds(time.time()), children=tuple(children))
+                                 started_at=epoch_seconds(time.time()), children=tuple(children),
+                                 call=_made_by(call))
         self._publish()
 
     @property
@@ -74,13 +78,30 @@ class Tree:
             self._publish()
 
     def _publish(self) -> None:
-        state = self._state
-        if state is None:
-            return
-        value = self._value
-        state.delegations[value.id] = value
-        if (observe := state.observe_delegation) is not None:
-            observe(value)
+        if self._state is not None:
+            publish(self._state, self._value)
+
+
+def publish(state: ConversationState, value: Delegation) -> None:
+    """*value* kept as the newest of its id in *state* and told to whoever watches it."""
+    state.delegations[value.id] = value
+    if (observe := state.observe_delegation) is not None:
+        observe(value)
+
+
+def relay(child: ConversationState, parent: ConversationState) -> None:
+    """A child's own delegations shown where its parent's are, so the conversation a person watches gets its
+    grandchildren's trees (and theirs, a level per relay): each tree's `parent` is the child that delegated."""
+    child.observe_delegation = partial(publish, parent)
+
+
+def _made_by(call: str) -> ToolCallId | None:
+    """The call's id as the value keeps it; None outside a call or for an id it cannot carry (the tree is then
+    drawn without its call)."""
+    try:
+        return tool_call_id(call) if call else None
+    except InvalidId:
+        return None
 
 
 def _display(value: object) -> str | None:

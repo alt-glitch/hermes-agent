@@ -7,18 +7,23 @@
 
 import {
   isJsonObject,
+  type Json,
   parseJson,
+  type Delegation,
   type Message,
+  type Process,
   type ToolCallId,
   type ToolEnd,
   type ToolResultPart,
 } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
-import { truncate } from '../text/width'
+import { padEnd, textWidth, truncate } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
+import { READING, treeHead, treeRows } from '../views/delegation'
+import { duration, processRows } from '../views/process'
 
 export type Density = 'comfortable' | 'compact'
 
@@ -30,6 +35,8 @@ export interface LayoutOptions {
   readonly toolLines: number
   /** Messages the reader opened (tool results, long user text): shown whole. */
   readonly expanded: ReadonlySet<string>
+  /** Focus view (main's `/verbose focus`): your prompts and the answers only; no tool rows, no reasoning. */
+  readonly focus?: boolean
 }
 
 export type ToolState = 'running' | 'done' | 'error'
@@ -39,6 +46,23 @@ export interface ToolLive {
   readonly state: ToolState
   readonly progress: string
   readonly seconds: number | null
+  /** How it ended, once it has (`tool.finished.end`). */
+  readonly end?: ToolEnd | null
+  /** An approval prompt is open for this call. */
+  readonly asking?: boolean
+  /** Its approval closed with nobody answering. */
+  readonly expired?: boolean
+  /** The clock the row is drawn at (Unix seconds): the spinner's frame. */
+  readonly now?: number
+}
+
+/** The delegation a `delegate_task` call made, drawn under the call with the trees its children made. */
+export interface Delegated {
+  readonly tree: Delegation
+  readonly sub: (session: string) => readonly Delegation[]
+  readonly now: number
+  /** The conversation's model: a child's is shown only when it differs. */
+  readonly model?: string | null
 }
 
 export interface ToolCall {
@@ -53,11 +77,61 @@ export interface LayoutInput {
   readonly live: { readonly text: string; readonly reasoning: string } | null
   readonly result: (call: ToolCallId) => ToolResultPart | undefined
   readonly tool: (call: ToolCallId) => ToolLive | undefined
+  readonly delegated: (call: ToolCallId) => Delegated | undefined
+  /** The background process a call started, with the clock to draw it at. */
+  readonly background?: (call: ToolCall) => { readonly process: Process; readonly now: number } | undefined
   /** Calls the live turn started for this message (a stored message carries its own). */
   readonly calls: readonly ToolCall[]
 }
 
 const USER_FOLD = 12
+
+const NOTICE = /^<hermes-notice ([^>\n]*)>\n([\s\S]*)\n<\/hermes-notice>\s*$/
+/** The first line of a steer's body is the harness's lead to the model (`agent/turn.py` STEER_LEAD). */
+const STEER_LEAD = 'A direct message from the user, delivered once at this position;'
+const LEGACY_OPEN = '[OUT-OF-BAND USER MESSAGE — '
+const LEGACY_CLOSE = '[/OUT-OF-BAND USER MESSAGE]'
+const NOTICE_WORDS: Record<string, string> = {
+  'delegation-complete': 'delegated work finished',
+  'process-complete': 'a background process finished',
+  'process-watch': 'a watched process printed a match',
+  'process-heartbeat': 'a background process is still running',
+  budget: 'the turn budget is running out',
+  'budget-exhausted': 'the turn budget ran out',
+  continuation: 'the reply was cut off; asked to continue',
+  compaction: 'the conversation was compacted',
+  'memory-recall': 'recalled memory',
+  'cron-run': 'a scheduled job ran',
+}
+
+/**
+ * A user row the harness wrote in its envelope (`agent/notices.py`): a steer or redirect carries the
+ * user's own words after the lead line (drawn as what they typed, never the envelope); any other kind
+ * is said to the model, not by the user, and is drawn as one muted line.
+ */
+export function harnessNotice(
+  text: string,
+): { readonly from: string; readonly words: string; readonly what: string } | null {
+  // Sessions from before the envelope carry a steer in the old markers (`agent/turn.py` LEGACY_STEER_*).
+  if (text.startsWith(LEGACY_OPEN) && text.trimEnd().endsWith(LEGACY_CLOSE)) {
+    const words = text.slice(text.indexOf(']') + 1, text.trimEnd().length - LEGACY_CLOSE.length).trim()
+    return { from: 'user', words, what: 'steer' }
+  }
+  const m = NOTICE.exec(text)
+  if (m === null) return null
+  const attrs = m[1] ?? ''
+  const kind = /\bkind="([^"]*)"/.exec(attrs)?.[1] ?? ''
+  const from = /\bfrom="([^"]*)"/.exec(attrs)?.[1] ?? 'hermes'
+  const body = m[2] ?? ''
+  const words = body.startsWith(STEER_LEAD) ? body.slice(body.indexOf('\n') + 1) : body
+  return {
+    from,
+    words: body.includes('\n') || !body.startsWith(STEER_LEAD) ? words : '',
+    what: NOTICE_WORDS[kind] ?? kind,
+  }
+}
+/** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
+export const FULL_DETAILS = 100_000
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
 
 function gutter(text: string, style: Style = {}): Span {
@@ -143,10 +217,26 @@ export function toolPreview(name: string, args: string): string {
   return strings.length > 0 ? strings.join(' · ') : name
 }
 
-/** What a tool's result says to a reader: a JSON envelope's output (and error, exit code) as text. */
+/**
+ * What a tool's result says to a reader, never its JSON: a command's output (and error, exit code), or
+ * `no output`; a clarify's answers as `question → answer` (main's `? Clarify: … → Amber`).
+ */
 export function resultText(content: string): string {
   const value = content.startsWith('{') ? parseJson(content) : undefined
   if (!isJsonObject(value)) return content
+  const responses = value['responses']
+  const answers: readonly Json[] = Array.isArray(responses) ? responses : []
+  if (answers.length > 0) {
+    const said = answers.flatMap(r => {
+      if (!isJsonObject(r)) return []
+      const q = r['question']
+      const a = r['user_response']
+      const status = r['status']
+      const answer = typeof a === 'string' && a !== '' ? a : typeof status === 'string' ? status : 'no answer'
+      return typeof q === 'string' ? [`${q} → ${answer}`] : []
+    })
+    if (said.length > 0) return said.join('\n')
+  }
   const out = value['output'] ?? value['content'] ?? value['result']
   const error = value['error']
   const code = value['exit_code']
@@ -154,58 +244,197 @@ export function resultText(content: string): string {
   if (typeof out === 'string' && out !== '') parts.push(out)
   if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
   if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
-  return parts.length > 0 ? parts.join('\n') : content
+  if (parts.length > 0) return parts.join('\n')
+  return 'output' in value || 'exit_code' in value ? 'no output' : content
 }
 
-const outcomeLabels = {
-  succeeded: '',
-  failed: '',
-  refused: ' refused',
-  not_run: ' not run',
-  interrupted: ' interrupted',
-} satisfies Record<ToolEnd, string>
+const SPIN = ['◐', '◓', '◑', '◒']
+
+/** A duration as a row's right column says it: `0.2s` under 10 s (never `0.0s`), then `14s`, `1m 05s`. */
+export function took(seconds: number): string {
+  if (seconds < 10) return `${Math.max(0.1, seconds).toFixed(1)}s`
+  return duration(seconds)
+}
+
+/**
+ * Whether a result the tool returned as a success is an error in its own words (`{"error": "..."}`:
+ * delegate_task's "Too many tasks"; designer R9). Drawn failed: never a green mark over an error.
+ */
+export function saysError(content: string): boolean {
+  if (content.startsWith('error:') || content.startsWith('Error:')) return true
+  const value = content.startsWith('{') ? parseJson(content) : undefined
+  if (!isJsonObject(value)) return false
+  const error = value['error']
+  const out = value['output'] ?? value['content'] ?? value['result']
+  return typeof error === 'string' && error !== '' && (out === undefined || out === '' || out === null)
+}
+
+interface Ending {
+  readonly mark: string
+  readonly style: Style
+  readonly words: string
+  readonly failed: boolean
+}
+
+/** The one mark vocabulary (designer SPEC §0.2) for a call: how it stands or how it ended, and for how long. */
+function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, t: Theme): Ending {
+  const secs = live?.seconds ?? null
+  const time = secs === null ? '' : took(secs)
+  if (live?.expired === true && live.state !== 'running')
+    return { mark: '⊘', style: { fg: t.warn }, words: 'expired: nobody answered', failed: false }
+  if (live?.asking === true)
+    return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
+  const end = live?.end ?? result?.end ?? null
+  const running = live === undefined ? result === undefined && end === null : live.state === 'running'
+  if (running && live !== undefined) {
+    const spin = SPIN[Math.floor((live.now ?? 0) * 4) % SPIN.length] ?? '◐'
+    return { mark: spin, style: { fg: t.accent }, words: secs === null ? '' : duration(secs), failed: false }
+  }
+  const errorSaid = result !== undefined && !result.is_error && saysError(result.content)
+  switch (end) {
+    case 'refused':
+      return { mark: '⊘', style: { fg: t.warn }, words: 'refused', failed: false }
+    case 'interrupted':
+      return {
+        mark: '■',
+        style: { fg: t.warn },
+        words: time === '' ? 'interrupted' : `interrupted · ${time}`,
+        failed: false,
+      }
+    case 'not_run':
+      return { mark: '■', style: { fg: t.warn }, words: 'not run (turn stopped)', failed: false }
+    case 'failed':
+      return { mark: '✗', style: { fg: t.error }, words: time, failed: true }
+    case 'succeeded':
+    case null: {
+      const failed = errorSaid || (end === null && (live?.state === 'error' || result?.is_error === true))
+      if (failed) return { mark: '✗', style: { fg: t.error }, words: time, failed: true }
+      if (live === undefined && result === undefined)
+        return { mark: '■', style: { fg: t.muted }, words: 'no result', failed: false }
+      return { mark: '✓', style: { fg: t.ok }, words: time, failed: false }
+    }
+    default: {
+      const _exhaustive: never = end
+      return _exhaustive
+    }
+  }
+}
+
+/** A head row: mark, name, what it does, and the right column at most `READING` columns from the left. */
+function head(
+  mark: Ending | { mark: string; style: Style },
+  name: string,
+  what: Span,
+  right: string,
+  rightStyle: Style,
+  o: LayoutOptions,
+): Line {
+  const t = o.theme
+  const width = Math.min(o.width, READING)
+  const lead = 4 + textWidth(name)
+  const room = Math.max(0, width - lead - textWidth(right) - 3)
+  const said = truncate(what.text, room)
+  return [
+    gutter('  '),
+    { text: `${mark.mark} `, style: mark.style },
+    { text: name, style: { fg: t.text, bold: true } },
+    { text: ' ' + padEnd(said, room), style: what.style },
+    { text: '  ' + right, style: rightStyle },
+  ]
+}
 
 function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
   const live = input.tool(call.call)
   const result = input.result(call.call)
-  const state: ToolState =
-    live?.state ?? (result === undefined ? 'running' : result.is_error ? 'error' : 'done')
-  const mark = state === 'running' ? '◌' : state === 'error' ? '✗' : '●'
-  const markStyle: Style = { fg: state === 'error' ? t.error : state === 'running' ? t.warn : t.ok }
-  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
-  const secs = live?.seconds
-  const outcome = result?.end ? outcomeLabels[result.end] : ''
-  const elapsed =
-    secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
-  const tail = outcome + elapsed
-  const head: Line = [
-    gutter('  '),
-    { text: `${mark} `, style: markStyle },
-    { text: call.name, style: { fg: t.text, bold: true } },
-    {
-      text: ' ' + truncate(args, Math.max(0, o.width - call.name.length - 8 - tail.length)),
-      style: { fg: t.muted },
-    },
-    { text: tail, style: { fg: t.muted } },
-  ]
-  const out: Line[] = [head]
-  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
-  if (body === '') return out
-  const lines = sanitize(body).split('\n')
+  const made = input.delegated(call.call)
   const whole = o.expanded.has(call.call)
-  const shown = whole ? lines : lines.slice(0, o.toolLines)
+  if (made !== undefined) {
+    // The call row IS the tree's summary: one head, the delegation's own clock, then the children.
+    const h = treeHead(made.tree, made.now, t)
+    const out: Line[] = [
+      head(
+        h,
+        call.name,
+        { text: ' ' + h.words, style: { fg: t.muted } },
+        duration(h.seconds),
+        { fg: t.muted },
+        o,
+      ),
+    ]
+    // A delegation whose children all succeeded folds to its head once its call has returned (Ctrl+O opens it).
+    const folded = h.allDone && live?.state !== 'running' && !whole && o.toolLines < FULL_DETAILS
+    if (!folded)
+      out.push(
+        ...treeRows(made.tree, {
+          now: made.now,
+          theme: t,
+          width: o.width,
+          sub: made.sub,
+          perLevel: 6,
+          depth: 3,
+          model: made.model ?? null,
+        }),
+      )
+    if (!whole && o.toolLines < FULL_DETAILS) return out
+    return [...out, ...resultRows(result === undefined ? '' : resultText(result.content), false, whole, o)]
+  }
+  const e = ending(live, result, t)
+  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
+  const out: Line[] = [
+    head(
+      e,
+      call.name,
+      { text: args, style: { fg: t.muted } },
+      e.words,
+      { fg: e.mark === '?' ? t.warn : t.muted },
+      o,
+    ),
+  ]
+  // A call that started a background process: the process's own state under it, not the tool's words.
+  const bg = input.background?.(call)
+  if (bg !== undefined && !whole)
+    return [...out, ...processRows(bg.process, bg.now, t, Math.min(o.width, READING), true)]
+  // An expired approval's result is written for the model ("BLOCKED: … Do NOT retry"): the row says it.
+  if (live?.expired === true && !whole) return out
+  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
+  return [
+    ...out,
+    ...resultRows(body, e.failed, whole, o, call.name === 'terminal' || call.name === 'process'),
+  ]
+}
+
+/** The result folded to `toolLines` lines under `⎿`; a failed call's first line in the error colour. */
+function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOptions, tail = false): Line[] {
+  const t = o.theme
+  if (body === '' || o.toolLines <= 0) return []
+  const out: Line[] = []
+  const lines = sanitize(body).replace(/\n+$/, '').split('\n')
+  const keep = Math.max(o.toolLines, failed ? 1 : 0)
+  // A command's output is read from its end (the error, the last progress): its last lines show, after a
+  // count of what is above them; anything else shows its first lines (designer #27).
+  const fromEnd = tail && !failed && lines.length > keep
+  const shown = whole ? lines : fromEnd ? lines.slice(-keep) : lines.slice(0, keep)
   const rail: Span = gutter('    ⎿ ', { fg: t.border })
   const cont: Span = gutter('      ', {})
+  if (fromEnd && !whole)
+    out.push([
+      rail,
+      {
+        text: `${lines.length.toLocaleString('en-US')} lines · the last ${shown.length} shown`,
+        style: { fg: t.muted, italic: true },
+      },
+    ])
   shown.forEach((l, i) => {
-    const rows = wrap([{ text: l.slice(0, o.width * 2), style: { fg: t.muted } }], Math.max(4, o.width - 6), {
+    const style: Style = { fg: failed && i === 0 ? t.error : t.muted }
+    const rows = wrap([{ text: l.slice(0, o.width * 2), style }], Math.max(4, o.width - 6), {
       edgeSpace: false,
     })
     rows
       .slice(0, whole ? rows.length : 2)
-      .forEach((w, j) => out.push([i === 0 && j === 0 ? rail : cont, ...w.spans]))
+      .forEach((w, j) => out.push([i === 0 && j === 0 && out.length === 0 ? rail : cont, ...w.spans]))
   })
-  if (lines.length > shown.length)
+  if (!fromEnd && lines.length > shown.length)
     out.push([
       cont,
       { text: `… ${lines.length - shown.length} more lines`, style: { fg: t.muted, italic: true } },
@@ -220,9 +449,18 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const out: Line[] = []
   if (m !== null && (m.display_kind === 'hidden' || m.role === 'tool')) return out
   if (m !== null && m.role === 'user') {
-    const text = m.parts
+    const raw = m.parts
       .map(p => (p.kind === 'text' ? p.text : p.kind === 'attachment' ? `[${p.name}]` : ''))
       .join('')
+    const notice = harnessNotice(raw)
+    if (notice !== null && notice.from !== 'user')
+      return [
+        [
+          gutter('· ', { fg: t.muted }),
+          { text: `told the model: ${notice.what}`, style: { fg: t.muted, italic: true } },
+        ],
+      ]
+    const text = notice === null ? raw : notice.words
     const rows = wrapped(
       text,
       { fg: t.label },
@@ -246,7 +484,7 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const reasoning =
     input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
-  if (reasoning !== '') {
+  if (reasoning !== '' && !o.focus) {
     const tokens = Math.ceil(reasoning.length / 4)
     out.push([gutter('  '), { text: `∴ thought · ~${tokens} tokens`, style: { fg: t.muted, italic: true } }])
   }
@@ -256,7 +494,70 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   }
   const stored = (m?.parts ?? []).filter(p => p.kind === 'tool_call')
   const seen = new Set(stored.map(p => p.call))
-  for (const p of stored) out.push(...toolRows(p, input, o))
-  for (const c of input.calls) if (!seen.has(c.call)) out.push(...toolRows(c, input, o))
+  if (o.focus) return out
+  const calls: ToolCall[] = [...stored, ...input.calls.filter(c => !seen.has(c.call))]
+  out.push(...callRows(calls, input, o))
+  return out
+}
+
+/** Calls of one tool past which settled successes fold into one row, and running calls shown before `+N more`. */
+const FOLD_AT = 3
+const RUNNING_SHOWN = 8
+
+/**
+ * A step's calls (designer SPEC §7.1): settled successes of the same tool fold into one row
+ * (`✓ terminal ×12  echo step 0 … echo step 11  3.1s`) once there are `FOLD_AT` of them; a failed,
+ * refused or running call is never folded, and past `RUNNING_SHOWN` running calls the rest are counted.
+ * Ctrl+O (details in full) or opening a call shows every row.
+ */
+function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptions): Line[] {
+  const t = o.theme
+  if (o.toolLines >= FULL_DETAILS || calls.length < FOLD_AT) return calls.flatMap(c => toolRows(c, input, o))
+  const settledOk = (c: ToolCall): boolean => {
+    if (
+      o.expanded.has(c.call) ||
+      input.delegated(c.call) !== undefined ||
+      input.background?.(c) !== undefined
+    )
+      return false
+    const e = ending(input.tool(c.call), input.result(c.call), t)
+    return e.mark === '✓'
+  }
+  const folding = new Map<string, ToolCall[]>()
+  for (const c of calls) if (settledOk(c)) folding.set(c.name, [...(folding.get(c.name) ?? []), c])
+  for (const [name, list] of folding) if (list.length < FOLD_AT) folding.delete(name)
+  const out: Line[] = []
+  const placed = new Set<string>()
+  let running = 0
+  let hidden = 0
+  for (const c of calls) {
+    const group = folding.get(c.name)
+    if (group?.includes(c)) {
+      if (placed.has(c.name)) continue
+      placed.add(c.name)
+      const secs = group.reduce((n, g) => n + (input.tool(g.call)?.seconds ?? 0), 0)
+      const first = sanitize(toolPreview(c.name, c.arguments)).replace(/\s+/g, ' ')
+      const last = group.at(-1)
+      const end =
+        last === undefined ? '' : sanitize(toolPreview(last.name, last.arguments)).replace(/\s+/g, ' ')
+      out.push(
+        head(
+          { mark: '✓', style: { fg: t.ok } },
+          `${c.name} ×${group.length}`,
+          { text: `${first} … ${end}`, style: { fg: t.muted } },
+          secs > 0 ? took(secs) : '',
+          { fg: t.muted },
+          o,
+        ),
+      )
+      continue
+    }
+    if (input.tool(c.call)?.state === 'running' && ++running > RUNNING_SHOWN) {
+      hidden++
+      continue
+    }
+    out.push(...toolRows(c, input, o))
+  }
+  if (hidden > 0) out.push([gutter('  '), { text: `◐ +${hidden} more running`, style: { fg: t.accent } }])
   return out
 }

@@ -1,4 +1,3 @@
-import { IconWaveSine } from '@tabler/icons-react'
 import { Loader2, Square } from 'lucide-react'
 
 import { useChatProfile } from '../app/chat-profile'
@@ -50,8 +49,6 @@ export const ReadAloud = ({ block }: { readonly block: ResponseBlock }) => {
         <Loader2 aria-hidden className="dictation-spin" size={14} />
       ) : active ? (
         <Square aria-hidden fill="currentColor" size={11} />
-      ) : t.shell === 'classic' ? (
-        <IconWaveSine className="response-action-glyph" size={14} />
       ) : (
         <Codicon name="unmute" />
       )}

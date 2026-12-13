@@ -16,7 +16,10 @@ import { rankAgents } from '../sessions/agent-list'
 import { defaultAgent } from '../profiles/default'
 import type { ProfileSession } from '../sessions/every-profile'
 import { bindingsFrom, chordsOf, KEYBINDS_PREF, showChord } from '../settings/keymap'
+import { buttonVariants } from '../ui/button'
+import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
+import { PixelIcon } from '../ui/pixel-icon'
 import { NewChatSource } from './new-chat-source'
 import { KbdGroup } from '../ui/kbd'
 import { AgentOrb } from '../ui/agent-orb'
@@ -51,11 +54,20 @@ export const NewChatPicker = (props: NewChatPickerProps) => {
     if (target) startAgentChat(context, target.name)
   }
   return (
-    <div className="portal-new-chat" ref={anchor}>
+    <div className="portal-new-session" data-slot="new-session-split" ref={anchor}>
       <NewChatSource profile={selected?.name ?? viewed}>
-        <Codicon name="comment" />
-        <span>{t.t('sidebar.nav.new-session')}</span>
-        {keys?.length ? <KbdGroup aria-hidden keys={keys} title={keys.join('+')} size="sm" /> : null}
+        <PixelIcon className="portal-new-session-icon" name="message" />
+        <span className="portal-new-session-label">{t.t('sidebar.nav.new-session')}</span>
+        {keys?.length ? (
+          <KbdGroup
+            aria-hidden
+            className="portal-kbd"
+            data-slot="new-session-shortcut"
+            keys={keys}
+            size="sm"
+            title={keys.join('+')}
+          />
+        ) : null}
       </NewChatSource>
       {selected && ranked.length > 1 && (
         <Select.Root
@@ -65,10 +77,10 @@ export const NewChatPicker = (props: NewChatPickerProps) => {
         >
           <Select.Trigger
             aria-label={`${label}: ${selected.label} · ${machine}`}
-            className="portal-new-chat-target"
+            className={cn(buttonVariants({ variant: 'ghost' }), 'portal-new-session-picker')}
           >
-            <AgentOrb className="portal-agent-avatar portal-agent-avatar-small" profile={selected.name} />
-            <Codicon name="chevron-down" />
+            <AgentOrb className="size-5" profile={selected.name} />
+            <PixelIcon className="portal-section-chevron" name="chevron-down" />
           </Select.Trigger>
           <Select.Portal>
             <Select.Content

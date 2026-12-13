@@ -105,7 +105,7 @@ test('the first page can reset authority, but history cannot combine different s
 })
 
 test('automatic routing distinguishes departed picks, a deliberate broadcast and a failed decision', async () => {
-  const t = await loadTranslator('en', 'portal')
+  const t = await loadTranslator('en')
   const group = {
     ...page(1, [1]).group,
     members: [{ profile: 'ada', handle: 'math', display_name: 'Ada' }],

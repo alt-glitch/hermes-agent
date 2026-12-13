@@ -4,6 +4,7 @@ import {
   parseId,
   RpcError,
   type Attachment,
+  type BusyMode,
   type NewSession,
   type QueuedInput,
   type RequestId,
@@ -16,6 +17,7 @@ import { ModelRoute, type ModelOwner } from '../model/route'
 import { Draft } from '../model/composer'
 import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
+import type { Seed } from '../launch'
 
 // History supplies a server attachment token, filename and media type, but no byte count.
 type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: number }
@@ -37,6 +39,8 @@ export class ChatInputs {
     readonly session: SessionId,
     private readonly journal: Journal,
     private readonly client: WireClient,
+    /** `display.busy_input_mode`: what a message sent while a turn runs does (main's default: interrupt). */
+    private readonly busyMode: () => BusyMode = () => 'interrupt',
   ) {}
 
   owner(chat: SessionState, stored: boolean, current: () => boolean): ModelOwner {
@@ -156,34 +160,57 @@ export class ChatInputs {
     return token !== null && this.files?.token === token ? this.files.items : []
   }
 
-  async attach(path: string): Promise<void> {
+  /** Adds every path at once; the draft keeps them in the order given, and the first failure is the error. */
+  async attach(...paths: readonly string[]): Promise<void> {
     this.adding++
     const hello = this.client.hello
-    try {
-      const added = await this.client.call('attachments.add_path', { path })
-      if (hello !== this.client.hello) throw new Error('Connection changed')
-      this.attached = [...this.attached, added]
-    } catch (error) {
-      this.error = 'could not attach ' + path + ': ' + errorMessage(error)
-    } finally {
-      this.adding--
-    }
+    const added = await Promise.all(
+      paths.map(path =>
+        this.client.call('attachments.add_path', { path }).then(
+          file => ({ file, path, problem: null }),
+          (error: unknown) => ({ file: null, path, problem: errorMessage(error) }),
+        ),
+      ),
+    )
+    this.adding--
+    const failed = added.find(result => result.problem !== null)
+    if (failed) this.error = 'could not attach ' + failed.path + ': ' + failed.problem
+    else if (hello !== this.client.hello)
+      this.error = 'could not attach ' + paths.join(', ') + ': Connection changed'
+    else this.attached = [...this.attached, ...added.flatMap(result => (result.file ? [result.file] : []))]
   }
 
-  private item(text: string, files: readonly DraftFile[], replaces: RequestId | null): PendingInput {
+  private item(
+    text: string,
+    files: readonly DraftFile[],
+    replaces: RequestId | null,
+    prepared = text,
+  ): PendingInput {
     return {
       request: newRequestId(),
       session: this.session,
       text,
       display: text,
-      prepared: text,
+      prepared,
       createdAt: this.journal.stamp(),
       replaces,
       ...(files.length ? { attachments: files.map(file => file.id) } : {}),
     }
   }
 
-  async send(create: NewSession, retry = false): Promise<void> {
+  /** `hermes -q TEXT [--image PATH]`: the images attached, then the text sent as typed (main's Ink TUI). */
+  async sendSeed(create: NewSession, seed: Seed): Promise<void> {
+    this.error = null
+    if (seed.images.length) await this.attach(...seed.images)
+    if (this.error === null) await this.send(create, false, seed.text)
+  }
+
+  /**
+   * Send the draft (or, with `literal`, that text: the launcher's `-q`, never parsed as a command, the
+   * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
+   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
+   */
+  async send(create: NewSession, retry = false, literal?: string, prepared?: string): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
@@ -194,7 +221,7 @@ export class ChatInputs {
     }
     const item = retry
       ? this.pending.values().next().value
-      : this.item(this.draft.text(), this.attached, null)
+      : this.item(literal ?? this.draft.text(), this.attached, null, prepared)
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
@@ -202,7 +229,7 @@ export class ChatInputs {
       await deliver(this.journal, this.journal.home, item, {
         clear: () => {
           if (!retry) {
-            this.draft.clear()
+            if (literal === undefined) this.draft.clear()
             this.attached = []
           }
         },
@@ -211,7 +238,7 @@ export class ChatInputs {
             session: this.session,
             request: item.request,
             text: item.prepared ?? item.text,
-            mode: 'queue',
+            mode: this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
           })

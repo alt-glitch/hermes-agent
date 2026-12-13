@@ -1,22 +1,11 @@
-"""`/version` and `/skin`: answers that need the terminal's own facts (the install stamp, the REPL's
-skins). `/skin <name>` switches now and saves `display.skin`."""
+"""`/skin`: the REPL's skins. `/skin <name>` switches now and saves `display.skin`."""
 
-import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from hermes.cli.commands.version import report
-from hermes.cli.repl.display import skins
+from hermes.core import skins
 from hermes.core.config import yaml
 from hermes.slash import Call, Effect, Host, Line, Reply, Span, indent, save
-
-
-def version(call: Call[Host]) -> Reply:
-    """What `hermes --version` prints: label, install, Python, SDK, then the update status."""
-    # This tree is the install: src/hermes/cli/slash/terminal.py.
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.realpath(__file__))))))
-    return Reply.say(*report(root, call.host.home, call.host.environ))
 
 
 def _skins(call: Call[Host]) -> list[tuple[str, str, bool]]:

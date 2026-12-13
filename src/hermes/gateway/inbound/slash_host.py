@@ -14,6 +14,7 @@ from hermes.gateway.inbound.routing import live_session
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, bind, groups
+from hermes.slash.table import NOT_BUILT
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -56,7 +57,12 @@ CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "
 
 TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
-                                groups.CHAT_PERSONALITY, elsewhere=CHAT)
+                                groups.CHAT_PERSONALITY, groups.CHAT_INFO,
+                                groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_DIFF, groups.CHAT_PAUSE, groups.CHAT_INIT,
+                                elsewhere=CHAT,
+                                # A background run's answer needs the gateway to deliver turns it did not
+                                # start (asked in plans/gateway-v1.md); built for the terminal UI.
+                                refused={"bg": NOT_BUILT})
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:

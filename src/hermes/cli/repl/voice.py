@@ -140,7 +140,8 @@ class Voice:
 
     def _run(self, shutdown: Stop, job: _Job, answer: str) -> None:
         # Loading media and PM on the first audio worker keeps them out of prompt startup.
-        from hermes.cli.repl import audio
+        from hermes.core.config.store import Config
+        from hermes.tools.media import microphone as audio
         from hermes.tools.media.stt.cache import LocalModels
         from hermes.tools.media.tts import SynthesisError
         from hermes.tools.media.wake import WakeError
@@ -153,12 +154,13 @@ class Voice:
                 if shutdown.stopped:
                     return
                 job.cancel.check()
-                ctx = audio.context(self.chat, job.cancel)
+                fixed = Config(self.chat.config) if self.chat.launch.options.ignore_user_config else None
+                ctx = audio.context(self.chat.home, self.chat.environ, job.cancel, fixed=fixed)
                 job.cancel.check()
                 if job.phase is Phase.ARMING:
                     result = audio.listen(ctx, lambda phrase: post("armed", phrase))
                 elif job.phase is Phase.CHECKING:
-                    result = audio.check(ctx, self.chat)
+                    result = audio.check(ctx, self.chat.strings)
                 elif job.phase is Phase.SPEAKING:
                     result = audio.speak(ctx, answer, job.playing)
                 else:
@@ -394,3 +396,4 @@ class Voice:
                    Phase.TRANSCRIBING: "transcription_failed", Phase.RECORDING: "processing_error"}[phase]
             return Update(Reply.say(self.t("cli.voice." + key, error=text), tone=Tone.ERROR))
         return Update()
+

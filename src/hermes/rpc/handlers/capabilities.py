@@ -505,18 +505,19 @@ def _model(call: Call[Services], session: SessionId | None, rest: str) -> m.Comm
     active = (ModelChoice(provider=current.provider, model=current.model)
               if current and current.model and current.provider else None)
     plan = settings.models_plan(call, m.ModelCommand(args=rest, current=active))
-    choice = plan.choice
-    if choice is None:
+    step = plan.step
+    if isinstance(step, m.ModelPick):
         route = active or settings.models_list(call, m.Empty()).current
         text = f"Model: **{route.model}**" if route else "No model is set; pass one: /model NAME"
         return m.CommandResult(output=text)
+    choice = step.choice
     if session is not None:
-        sessions.update(call, m.UpdateSession(session=session, model=choice, reasoning=plan.reasoning))
+        sessions.update(call, m.UpdateSession(session=session, model=choice, reasoning=step.reasoning))
     elif not plan.persist:
         raise Fail("invalid_params", "Select a session or use /model NAME --global.", path="$.session")
     if plan.persist:
         try:
-            settings.models_set_default(call, m.SetDefaultModel(choice=choice, reasoning=plan.reasoning,
+            settings.models_set_default(call, m.SetDefaultModel(choice=choice, reasoning=step.reasoning,
                                                                 revision=plan.revision))
         except Fail as error:
             if session is None:
