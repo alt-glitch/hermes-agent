@@ -10,6 +10,7 @@ MarkdownV2, the rewrite HTML), so markup that displays the same counts as the sa
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,17 +79,17 @@ def _config(provider: Any, standin: TelegramStandIn, main: bool) -> str:
 
 
 @pytest.fixture
-def chats(tmp_path: Path) -> Iterator[Callable[[bool], Chat]]:
+def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
     started: list[Chat] = []
     closers: list[Callable[[], None]] = []
 
-    def start(main: bool) -> Chat:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
         standin = TelegramStandIn(TOKEN)
         closers.append(standin.close)
-        provider = fake_provider.serve([dict(step) for step in SCRIPT], base / "requests.jsonl")
+        provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
         (home / "config.yaml").write_text(_config(provider, standin, main))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
@@ -135,7 +136,7 @@ def _conversation(chat: Chat) -> list[tuple[str, list[str]]]:
     return shown
 
 
-def test_undo_and_retry_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -> None:
+def test_undo_and_retry_answer_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     """`/undo` takes the newest turn back without asking and echoes it to copy; a count it cannot read
     is refused; `/retry` takes the last turn back and the chat is answered again; with nothing left
     both say so."""
@@ -154,7 +155,7 @@ def test_undo_and_retry_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -
     assert ours == [*theirs[:10], (theirs[10][0], [hidden]), *theirs[11:]]
 
 
-def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -> None:
+def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     """`/approvals` shows and saves the profile's mode; `/plan` acknowledges, then the chat's next turn
     is main's plan-mode prompt and its answer comes back."""
     shown: dict[bool, list[list[str]]] = {}
@@ -173,3 +174,33 @@ def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[[bool], Chat
     # The first turn differs on purpose here: main appends its first-message onboarding note
     # (agent/onboarding.py), which the rewrite does not have yet (reported to the gateway workstream).
     assert asked[False][-1] == asked[True][-1] and asked[True][-1].startswith("[/plan — plan mode]")
+
+
+LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces (as main_home.py does)
+
+
+def test_compress_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """Too short a chat is not compressed; `--aggressive` is refused; `/compress <focus>` and `/compact`
+    summarize the older turns and say what changed, in main's words."""
+    shown: dict[bool, list[list[str]]] = {}
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
+    for main in (True, False):
+        chat = chats(main, script)
+        shown[main] = []
+        steps = [("hello", 1), ("/compress", 1)] + [(f"turn {n} of a talk to compress: {LONG}", 1) for n in range(4)]
+        steps += [("/compress --aggressive", 1), ("/compress the deadlines", 1), ("one more: " + LONG, 1),
+                  ("/compact", 1)]
+        for text, answers in steps:
+            chat.idle()
+            shown[main].append(chat.say(text, answers))
+    assert shown[True][1] == ["Not enough conversation to compress (need at least 4 messages)."]
+    assert shown[True][7][0].startswith("🗜️ Compressed: 10 → 8 messages\nFocus: \"the deadlines\"\n")
+    # INTENDED: main's gateway estimates the request with a temporary agent that never built its system
+    # prompt, so its "Approx request size" leaves the prompt out, which main's own estimator says understates
+    # the request (agent/conversation_compression_manual.py `estimate_request_tokens`). The rewrite counts it.
+    sizes = re.compile(r"Approx request size: ~[\d,]+ (→ ~[\d,]+ tokens|tokens \(unchanged\))")
+
+    def masked(answers: list[list[str]]) -> list[list[str]]:
+        return [[sizes.sub("Approx request size: N", text) for text in step] for step in answers]
+
+    assert masked(shown[False]) == masked(shown[True])

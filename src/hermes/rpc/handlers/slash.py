@@ -30,7 +30,7 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import ContextBreakdown
+    from hermes.agent import CompactionReport, ContextBreakdown
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
@@ -158,6 +158,19 @@ class ServerHost:
         rewound = rewind_through(self._services, key, message_ref(typed[-taken]))
         return taken, rewound.text, len(rewound.removed)
 
+    def compress(self, focus: str | None) -> CompactionReport:
+        """`sessions.compress` without its client's review check (the user typed the command just now)."""
+        from hermes.rpc.handlers.sessions import compact_now
+        from hermes.rpc.server import Fail
+
+        key = self._session
+        if key is None or not self._stored():
+            raise ValueError("no active session for /compress")
+        try:
+            return compact_now(self._services, key, focus)
+        except Fail as failure:
+            raise ValueError(failure.message) from None
+
     def platform_homes(self) -> dict[str, str | None]:
         from hermes.rpc.server import Fail
 
@@ -198,7 +211,8 @@ class RpcHost(ServerHost):
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
-                             groups.APP_WORKFLOWS, groups.APPROVALS, elsewhere=CLIENT | OWN)
+                             groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
+                             groups.APP_QUEUE, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,

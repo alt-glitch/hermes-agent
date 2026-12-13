@@ -118,9 +118,25 @@ class Side:
 
     def command(self, line: str) -> dict[str, Any]:
         self.count += 1
+        word, _, arg = line.partition(" ")
+        if self.server.main and word in ("/compress", "/compact") and not arg.startswith("-"):
+            return self.compressed(arg.strip())
         if self.server.main:
             return self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
         return self.server.call("commands.run", {"session": self.session, "request": f"c{self.count}", "line": line})
+
+    def compressed(self, focus: str) -> dict[str, Any]:
+        """`main`'s terminal UI runs `/compress [focus]` itself: `session.compress`, then the summary as its
+        client prints it (ui-tui `slash/commands/session.ts`): `✓ headline` (no mark when nothing changed),
+        then the token line and any note, indented."""
+        reply = self.server.call("session.compress", {"session_id": self.session,
+                                                      **({"focus_topic": focus} if focus else {})})
+        summary = (reply.get("result") or {}).get("summary") or {}
+        if "error" in reply or not summary.get("headline"):
+            return reply
+        lines = [("" if summary.get("noop") else "✓ ") + summary["headline"]]
+        lines += [f"  {summary[key]}" for key in ("token_line", "note") if summary.get(key)]
+        return {"result": {"output": "\n".join(lines)}}
 
     def settled(self) -> None:
         """Until the turn's afterwork is done: `main` marks the session running until its post-turn
@@ -163,18 +179,18 @@ def environ(user: Path) -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool], tuple[Side, Path, Path]]]:
+def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tuple[Side, Path, Path]]]:
     """A started side per call, on its own home and provider; stopped at the end of the module."""
     root = tmp_path_factory.mktemp("slash-terminal")
     started: list[tuple[Server, Any, Path]] = []
 
-    def start(main: bool) -> tuple[Side, Path, Path]:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> tuple[Side, Path, Path]:
         base = root / f"{'main' if main else 'new'}-{len(started)}"
         home, user = base / "home", base / "user"
         home.mkdir(parents=True)
         user.mkdir()
         log = base / "requests.jsonl"
-        provider = fake_provider.serve([dict(step) for step in SCRIPT], log)
+        provider = fake_provider.serve([dict(step) for step in script], log)
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
@@ -211,14 +227,14 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool],
 type Answer = tuple[str, str | None, str | None]
 
 
-def run(sides: Callable[[bool], tuple[Side, Path, Path]], turns: tuple[str, ...],
-        lines: tuple[str, ...]) -> list[tuple[str, Answer, Answer]]:
+def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
+        lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT) -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
     itself, and the next line waits for that turn on both sides."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, log = sides(main)
+        side, home, log = sides(main, script)
         LOGS[main] = log
         for text in turns:
             side.turn(text)
@@ -304,3 +320,33 @@ def test_approvals_and_plan_answer_as_mains_terminal_ui(sides: Any) -> None:
         if theirs[2]:
             theirs = (theirs[0], theirs[1], None)
         assert ours == theirs, line
+
+
+LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces
+TOKENS = re.compile(r"~[\d,]+ tokens|~[\d,]+ → ~[\d,]+ tokens")
+
+
+@pytest.fixture(scope="module")
+def compressed(sides: Any) -> list[tuple[str, Answer, Answer]]:
+    turns = tuple(f"turn {n} of a talk to compress: {LONG}" for n in range(6))
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
+    return run(sides, turns, ("/compress --aggressive", "/compress", "/queue", "/queue later please"), script)
+
+
+def test_compress_answers_as_mains_terminal_ui_but_its_token_estimates(compressed: Any) -> None:
+    """`--aggressive` is refused in main's words; `/compress` reports the rows it folded as main's
+    terminal UI prints the summary; `/queue` without a prompt says how to use it, with one queues it."""
+    (_, theirs_refused, ours_refused), (_, theirs, ours) = compressed[0], compressed[1]
+    assert ours_refused == theirs_refused
+    assert theirs[0].startswith("✓ Compressed: 12 → ")
+    assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
+    for line, main_answer, our_answer in compressed[2:]:
+        if main_answer[2]:
+            main_answer = (main_answer[0], main_answer[1], None)
+        assert our_answer == main_answer, line
+
+
+@pytest.mark.xfail(reason=WAITING["/context"], strict=True)
+def test_compress_token_estimates_match_mains(compressed: Any) -> None:
+    (_, theirs, ours) = compressed[1]
+    assert ours == theirs

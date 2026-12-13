@@ -376,7 +376,7 @@ def retry_app(call: Call[Rewinds]) -> Reply:
     if host.session_id is None:
         return Reply.say("no active session to retry", tone=Tone.ERROR)
     if host.busy:
-        return Reply.say(_app_busy("retry"), tone=Tone.ERROR)
+        return Reply.say(app_busy("retry"), tone=Tone.ERROR)
     try:
         target = host.retry_target()
         if target is None:
@@ -398,7 +398,7 @@ def undo_app(call: Call[Rewinds]) -> Reply:
     if host.session_id is None:
         return Reply.say("no active session to undo", tone=Tone.ERROR)
     if host.busy:
-        return Reply.say(_app_busy("undo"), tone=Tone.ERROR)
+        return Reply.say(app_busy("undo"), tone=Tone.ERROR)
     try:
         turns = max(int(typed.split()[0]), 1) if typed else 1
     except ValueError:
@@ -454,7 +454,7 @@ def undo_chat(call: Call[Rewinds]) -> Reply:
     return Reply.say(t("gateway.undo.removed", turns=taken, count=removed, preview=preview))
 
 
-def _app_busy(command: str) -> str:
+def app_busy(command: str) -> str:
     """`main`'s refusal of a history change while a reply streams (`tui_gateway.user_messages.busy_message`)."""
     return (f"session busy — Hermes is still replying. Stop the current reply first (Stop button, "
             f"or Ctrl+C in a terminal), then run /{command}.")

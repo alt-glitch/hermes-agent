@@ -157,10 +157,11 @@ class AgentEngine:
                 self._running.discard(key)
             self._evict()
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
         with self._running_session(key):
             opened, _ = self._session(key, None, for_turn=True)
-            report = opened.session.compact(cancel=cancel)
+            report = opened.session.compact(focus, cancel=cancel)
             if report.outcome in ("compacted", "fallback"):
                 opened.last = self.catalog.last_message(opened.session.id)
             return report

@@ -59,7 +59,9 @@ from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported
 
 if TYPE_CHECKING:
     import sqlite3
+    from collections.abc import Callable
 
+    from hermes.agent import CompactionReport
     from hermes.rpc.assembly import Services
     from hermes.store.catalog import Catalog, SessionRow, StoredMessage
 
@@ -257,29 +259,42 @@ def prune(call: Call[Services], params: m.PruneSessions) -> m.Pruned:
 
 def compress(call: Call[Services], params: m.Compress) -> m.Compressed:
     """The confirmation belongs to the last visible message, even across a lineage change."""
-    from hermes.agent import SessionBusy
-    from hermes.model import Cancelled
     from hermes.rpc.assembly import newest_message
 
     services = call.services
-    key = session_ref(_row(services.catalog, params.session).id)
+
+    def unchanged(key: SessionId) -> None:
+        if newest_message(services.catalog, key) != params.through:
+            raise Fail("conflict", "The conversation has changed. Review it before compacting.")
+
+    report = compact_now(services, params.session, check=unchanged)
+    return m.Compressed(outcome=report.outcome, tokens_before=report.tokens_before, tokens_after=report.tokens_after,
+                        rows_before=report.rows_before, rows_after=report.rows_after)
+
+
+def compact_now(services: Services, session: SessionId, focus: str | None = None, *,
+                check: Callable[[SessionId], None] | None = None) -> CompactionReport:
+    """`sessions.compress`'s change for any caller holding this server's services (`/compress`): under the
+    conversation's compaction claim, *check* first, then summarize. Raises `Fail` with the words to show."""
+    from hermes.agent import SessionBusy
+    from hermes.model import Cancelled
+
+    key = session_ref(_row(services.catalog, session).id)
     try:
         with services.live.compacting(key) as cancel:
             require_local(services.home)
             row = _row(services.catalog, key)
             if row.source == "cron":
                 raise Fail("conflict", "This scheduled run is read-only.")
-            if newest_message(services.catalog, key) != params.through:
-                raise Fail("conflict", "The conversation has changed. Review it before compacting.")
+            if check is not None:
+                check(key)
             config = config_files.read(services.home).merged.get("compression")
             if isinstance(config, dict) and parse_bool(config.get("checkpoint_required"), False):
                 raise Fail("unsupported", "Compression requires a completed memory checkpoint.")
-            report = services.engine.compact(key, cancel)
+            report = services.engine.compact(key, cancel, focus)
             if report.outcome in ("compacted", "fallback"):
                 services.live.updated(key)
-            return m.Compressed(outcome=report.outcome, tokens_before=report.tokens_before,
-                                tokens_after=report.tokens_after, rows_before=report.rows_before,
-                                rows_after=report.rows_after)
+            return report
     except (Busy, BusyElsewhere, SessionBusy) as busy:
         raise Fail("busy", str(busy)) from None
     except RunsElsewhere:

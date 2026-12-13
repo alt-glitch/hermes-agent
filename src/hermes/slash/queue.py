@@ -6,7 +6,7 @@ still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues.""
 
 from collections.abc import Callable
 
-from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, indent
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent
 
 _PREVIEW = 80
 
@@ -124,3 +124,13 @@ def steer(call: Call[Host]) -> Reply:
         return Reply.indented(t("cli.steer.queued", preview=_preview(payload)), effect=Effect.STEER, payload=payload)
     return Reply.indented(t("cli.steer.no_agent_queued", preview=_preview(payload)), effect=Effect.QUEUE,
                           payload=payload)
+
+
+def queue_app(call: Call[Host]) -> Reply:
+    """`/queue <prompt>` from the terminal UI or the desktop: the prompt runs after the turn in progress
+    (at once when idle), as `main`'s `command.dispatch` `_cmd_queue` hands it on. The list verbs
+    (`list`, `rm`, `edit`, `move`, `clear`) are the client's own there (`main`'s ui-tui `queueSlash.ts`)."""
+    text = call.args.strip()
+    if not text:
+        return Reply.say("usage: /queue <prompt>", tone=Tone.ERROR)
+    return Reply(effect=Effect.QUEUE, payload=text)

@@ -208,8 +208,8 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
-        return self._loaded().compact(key, cancel)
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        return self._loaded().compact(key, cancel, focus)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
