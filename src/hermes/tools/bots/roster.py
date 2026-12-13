@@ -10,7 +10,6 @@ name. Nothing here raises: an unreadable file is a profile without those facts.
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 
@@ -22,7 +21,7 @@ NO_REPLY_MARKER = "[no reply needed]"
 RESERVED_ALIASES = frozenset({"all", "everyone", "user", "default", "hermes"})
 
 
-def _yaml(path: Path, needle: str | None = None) -> dict[str, Any]:
+def _yaml(path: Path, needle: str | None = None) -> dict[str, object]:
     """The mapping in *path* ({} when missing, unreadable or not a mapping); *needle* skips the parse when the
     text cannot contain what the caller looks for."""
     try:
@@ -38,7 +37,7 @@ def _yaml(path: Path, needle: str | None = None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _bots_meta(data: dict[str, Any]) -> dict[str, Any] | None:
+def _bots_meta(data: dict[str, object]) -> dict[str, object] | None:
     ui_meta = data.get("ui_meta")
     bots = ui_meta.get("hermes-bots") if isinstance(ui_meta, dict) else None
     return bots if isinstance(bots, dict) else None
@@ -59,7 +58,7 @@ class Member:
     name: str                          # the folder id (`default` for the root profile)
     path: Path
 
-    def _profile(self, needle: str | None = None) -> dict[str, Any]:
+    def _profile(self, needle: str | None = None) -> dict[str, object]:
         return _yaml(self.path / "profile.yaml", needle)
 
     @property
