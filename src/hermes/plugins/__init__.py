@@ -42,7 +42,7 @@ _WHERE = {
     "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops",
     "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
-    "left_out": "scope",
+    "left_out": "scope", "left_out_command": "scope",
 }
 
 __all__ = [
@@ -70,6 +70,7 @@ __all__ = [
     "has_any",
     "install",
     "left_out",
+    "left_out_command",
     "mcp_servers",
     "memory_sources",
     "notify_curator",
@@ -116,7 +117,7 @@ if TYPE_CHECKING:
     from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
     from hermes.plugins.runtime.load import Phase, Unavailable
-    from hermes.plugins.scope import left_out
+    from hermes.plugins.scope import left_out, left_out_command
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["commands", "management", "providers", "signin"]

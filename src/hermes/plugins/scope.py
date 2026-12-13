@@ -51,6 +51,11 @@ CORE_ERA: Mapping[str, str] = {
 """`main`'s keys for a feature that left its core, as written in `plugins.enabled`/`disabled` -> the plugin id."""
 
 
+LEFT_OUT_COMMANDS: Mapping[str, str] = {"mcp-serve": "mcp-serve", "import-agent": "agent-importers",
+                                        "claw": "agent-importers"}
+"""`hermes <word>` commands a left-out plugin provided -> the plugin."""
+
+
 def plugin_id(name: str) -> str:
     """The plugin *name* selects: itself, or the plugin a core-era key became."""
     return CORE_ERA.get(name, name)
@@ -66,3 +71,13 @@ def left_out(plugin: str) -> str | None:
                "the plugin stays off")
     return (f"{what} is not available in this version of Hermes: {instead}. Its folder, settings and data are "
             "kept as they are.")
+
+
+def left_out_command(word: str) -> str | None:
+    """What `hermes <word>` says when *word* was a left-out plugin's command (and no plugin for this API provides it
+    now), else None."""
+    plugin = LEFT_OUT_COMMANDS.get(word)
+    what = LEFT_OUT.get(plugin) if plugin else None
+    if what is None:
+        return None
+    return f"{what} is not available in this version of Hermes, so nothing was done."

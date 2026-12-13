@@ -155,3 +155,25 @@ def test_installing_a_left_out_plugin_fetches_nothing(tmp_path: Path, plugin_id:
     assert done.returncode == 1 and done.stdout.startswith("Not installed: ") and "not available in this version" \
         in done.stdout, done.stdout + done.stderr
     assert not (home / "plugins").exists()
+
+
+@pytest.mark.parametrize(("argv", "what"), [(("mcp-serve",), "MCP server mode"),
+                                            (("import-agent", "codex"), "Importing other agents"),
+                                            (("claw", "migrate"), "Importing other agents")])
+def test_a_left_out_plugins_command_says_so(tmp_path: Path, argv: tuple[str, ...], what: str) -> None:
+    home = tmp_path / "home"
+    previous_plugin(home, "mcp-serve" if argv[0] == "mcp-serve" else "agent-importers")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [mcp-serve, agent-importers]\n")
+    before = snapshot(home)
+    done = hermes(home, *argv)
+    assert (done.returncode, done.stderr) == (1, "")
+    assert done.stdout.startswith(what) and "not available in this version of Hermes, so nothing was done" in \
+        done.stdout, done.stdout
+    assert snapshot(home) == before
+
+
+def test_migrate_into_a_profile_that_does_not_exist_yet(tmp_path: Path) -> None:
+    (tmp_path / "missing").mkdir()
+    done = hermes(tmp_path / "missing" / "home", "migrate", "claude-code")
+    assert done.returncode == 1 and "Traceback" not in done.stderr, done.stderr
+    assert "Importing other agents is not available in this version of Hermes" in done.stdout
