@@ -691,6 +691,9 @@ export class FakeBackend {
         return { plugins: [] }
       case 'vault.list':
         return { items: [] }
+      // The scenarios' chats run no background process (main's stand-in lists none either).
+      case 'processes.list':
+        return { processes: [] }
       case 'curator.status':
         return { enabled: true, paused: false, last_run_at: null, summary: null }
       case 'memory.get':
