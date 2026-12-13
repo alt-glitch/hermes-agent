@@ -17,7 +17,7 @@ afterEach(() => {
   world = null
 })
 
-const chip = 'button[aria-label="Workspace"]'
+const chip = '[data-status-item="workspace-cwd"] button'
 export const project = (w: World, name: string): string => {
   const folder = join(w.dir, name)
   mkdirSync(folder)

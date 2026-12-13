@@ -81,6 +81,10 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
   const [preview, setPreview] = useState<number | null>(null)
   const width = sheet ? FOLDED : (preview ?? (expanded ? remembered : FOLDED))
   const collapsed = width < 160
+  // Announced only when the rail folds or opens, never on mount (main: the live region starts empty).
+  const [announced, setAnnounced] = useState({ expanded, text: '' })
+  if (!sheet && announced.expanded !== expanded)
+    setAnnounced({ expanded, text: expanded ? 'Sidebar expanded' : 'Sidebar collapsed' })
 
   const destinations: readonly Destination[] = [
     {
@@ -249,7 +253,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
       />
       {!sheet && (
         <span aria-live="polite" className="sr-only">
-          {expanded ? 'Sidebar expanded' : 'Sidebar collapsed'}
+          {announced.text}
         </span>
       )}
     </nav>

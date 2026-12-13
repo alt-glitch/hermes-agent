@@ -367,15 +367,13 @@ test('portal: a plugin-owned profile keeps its roster and opens the selected cha
       'the plugin that owns this profile',
     )
     expect(await app.eval(`!!document.querySelector('${active} [data-composer-input]')`)).toBe(false)
-    expect(
-      await app.eval(`document.querySelectorAll('.portal-status-chip[aria-label*="Context"]').length`),
-    ).toBe(0)
+    expect(await app.eval(`document.querySelectorAll('[data-status-item="context-usage"]').length`)).toBe(0)
     expect(existsSync(join(home, 'rpc'))).toBe(false)
     expect(await app.eval(has('profiles_run_elsewhere'))).toBe(false)
     expect(app.page.logs.filter(line => line.includes('uncaught: BackendUnavailable'))).toEqual([])
     expect(
       await app.eval(
-        "[...document.querySelectorAll('.portal-status-chip')].some(e=>e.innerText.includes('Retry'))",
+        "[...document.querySelectorAll('[data-slot=portal-status-bar-chip]')].some(e=>e.innerText.includes('Retry'))",
       ),
     ).toBe(false)
     await app.screenshot(join(w.dir, 'marked-profile.png'))

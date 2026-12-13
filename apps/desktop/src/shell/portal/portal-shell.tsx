@@ -1,12 +1,14 @@
 /** The portal shell: rail, chat list, stage, status bar, window controls. */
 
 import { useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { windowSize } from '../../panes/navigation'
 import { NavigationSheet, NavToggle } from './navigation-sheet'
 
-import { PageHost } from '../../app/pages'
+import { hasPageView, PageHost } from '../../app/pages'
 import { CompletionHost } from '../../composer/completion'
-import { OVERLAY_PAGES } from '../../app/routes'
+import { OVERLAY_PAGES, placementOf, type Route } from '../../app/routes'
+import { PluginPage } from '../../plugins/surfaces'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { GatewayRestartDialog } from '../../gateways/restart-dialog'
@@ -24,6 +26,22 @@ import { HistoryReminder } from '../../notify/history-reminder'
 import { ToastStack } from '../../notify/toast-stack'
 import './portal-shell.css'
 
+/** Whether a route fills the frame beside the rail on its own (no Chats panel, no tab strip). */
+const framed = (route: Route): boolean =>
+  route.kind === 'extension' ||
+  (route.kind === 'page' && placementOf(route.page) === 'frame' && hasPageView(route.page))
+
+/** A page that fills the frame: main draws every non-chat page across the whole workspace. */
+const FramePage = ({ route }: { readonly route: Route }) => (
+  <div className="portal-frame-page" data-find-surface="">
+    {route.kind === 'extension' ? (
+      <PluginPage path={route.path} />
+    ) : route.kind === 'page' ? (
+      <PageHost route={route} />
+    ) : null}
+  </div>
+)
+
 export const PortalShell = () => {
   const { t, chatsOpen, clock, bridge, route: location, workspace } = useServices()
   const detached = bridge.boot.window.kind === 'session'
@@ -39,23 +57,30 @@ export const PortalShell = () => {
   }, [viewport])
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
+  const page = framed(route)
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
   return (
     <Commands>
       <CompletionHost.Provider value={completionHost}>
         <div className="portal-shell" data-shell="portal">
           {!detached && size !== 'compact' && <Rail />}
-          {!detached && size === 'compact' && overlay && <NavToggle compact />}
+          {!detached && size === 'compact' && (overlay || page) && <NavToggle compact />}
           {!detached && size !== 'wide' && <NavigationSheet compact={size === 'compact'} />}
           {overlay === null && (
             <div className="portal-frame" data-flipped={flipped}>
-              {docked && (
-                <ResizePane side="chat">
-                  <ChatsPanel now={clock()} />
-                </ResizePane>
+              {page && !detached ? (
+                <FramePage route={route} />
+              ) : (
+                <>
+                  {docked && (
+                    <ResizePane side="chat">
+                      <ChatsPanel now={clock()} />
+                    </ResizePane>
+                  )}
+                  <Stage />
+                  <WorkspacePanel />
+                </>
               )}
-              <Stage />
-              <WorkspacePanel />
             </div>
           )}
           <WindowControls bridge={bridge} t={t} />
@@ -67,9 +92,12 @@ export const PortalShell = () => {
           <GatewayRestartDialog />
           {overlay !== null && <PageHost route={overlay} />}
           <StatusBar />
-          <section aria-label={t.t('notifications.region')} className="portal-toasts">
-            <ToastStack where={null} />
-          </section>
+          {createPortal(
+            <section aria-label={t.t('notifications.region')} className="portal-toasts">
+              <ToastStack where={null} />
+            </section>,
+            document.body,
+          )}
         </div>
       </CompletionHost.Provider>
     </Commands>

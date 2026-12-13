@@ -40,7 +40,7 @@ test(`portal: interface mode leaves advanced panes and unsent drafts intact`, as
   const app = await w.launch()
   await guard(w, app, 'mode-portal', async () => {
     const composer = "document.querySelector('[data-composer-input]')"
-    const status = "!!document.querySelector('.portal-status-bar[data-expanded=true]')"
+    const status = "!!document.querySelector('[data-slot=portal-status-bar][data-open]')"
     const panel = "!!document.querySelector('.workspace-panel')"
     await app.waitFor('!!' + composer, 'chat ready')
     await app.eval(composer + '.focus()')

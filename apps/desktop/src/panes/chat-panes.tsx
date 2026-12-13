@@ -5,8 +5,7 @@ import { useCommands } from '../commands/commands'
 import { ChatPane } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { hasPageView, PageHost } from '../app/pages'
-import { PluginPage } from '../plugins/surfaces'
-import { OVERLAY_PAGES } from '../app/routes'
+import { placementOf } from '../app/routes'
 import { NewChat, OpenChat, type ComposerSlot } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
@@ -170,9 +169,8 @@ const Pane = ({
   const { tabs } = workspace
   const tab = group.selected
   const page =
-    route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? route : null
-  const extension = route.kind === 'extension' && focused ? route.path : null
-  const chat = !page && !extension && tab.route.kind === 'session'
+    route.kind === 'page' && hasPageView(route.page) && placementOf(route.page) === 'chat' ? route : null
+  const chat = !page && tab.route.kind === 'session'
   const focus = () => {
     if (!focused && !page) tabs.select(tab)
   }
@@ -223,9 +221,7 @@ const Pane = ({
         onPointerDownCapture={focus}
         onFocusCapture={focus}
       >
-        {extension ? (
-          <PluginPage path={extension} />
-        ) : page ? (
+        {page ? (
           <PageHost route={page} />
         ) : (
           <ChatPane key={tab.key} value={tab}>

@@ -2,7 +2,8 @@
 .portal-shell {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: 1fr 40px;
+  /* main: the frame leaves the floor to the open status bar (--portal-workspace-inset-bottom). */
+  grid-template-rows: minmax(0, 1fr) var(--portal-workspace-inset-bottom);
   height: 100%;
   background: var(--ui-bg-chrome);
   font-weight: 500;
@@ -117,4 +118,14 @@
   .portal-shell:has(> .window-controls) > .portal-frame {
     margin-top: 34px;
   }
+}
+
+/* A page that fills the frame (main: the workspace pane with the Chats panel collapsed). */
+.portal-frame-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }

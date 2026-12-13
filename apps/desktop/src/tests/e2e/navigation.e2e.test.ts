@@ -11,7 +11,7 @@ import { HERMES, World, type AppWindow } from './world'
 const sheet = "document.querySelector('.portal-navigation-sheet')"
 const compact = "document.querySelector('[data-slot=portal-compact-nav-toggle]')"
 const composer = "document.querySelector('[data-composer-input]')"
-const workspace = "document.querySelector('button[aria-label=Workspace]')"
+const workspace = "document.querySelector('[data-status-item=workspace-cwd] button')"
 const owner =
   "document.querySelector('[role=combobox][aria-label^=\"New chat in\"]')?.getAttribute('aria-label').includes('Research')"
 

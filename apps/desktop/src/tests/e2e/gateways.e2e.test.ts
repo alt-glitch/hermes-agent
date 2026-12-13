@@ -689,7 +689,10 @@ test('portal: download a gateway workspace file beyond the preview limit and dis
       const held = () =>
         readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
       writeFileSync(target, 'keep me')
-      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await app.waitFor(
+        "!!document.querySelector('[data-status-item=workspace-cwd] button')",
+        'remote workspace',
+      )
       await chooseProject(app, 'Reports')
       await sendPrompt(app, 'Find the report.')
       await app.waitFor("document.body.innerText.includes('Here are the files.')", 'remote transcript')
@@ -880,7 +883,10 @@ test('portal: a disconnected workspace drops its file preview and reloads the tr
     useLab(local, endpoint, proxy.url)
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'gateway-workspace-reconnect', async () => {
-      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await app.waitFor(
+        "!!document.querySelector('[data-status-item=workspace-cwd] button')",
+        'remote workspace',
+      )
       await chooseProject(app, 'Gateway project')
       await sendPrompt(app, 'Open the project.')
       await app.waitFor("document.body.innerText.includes('A project on the gateway.')", 'remote session')
@@ -1274,10 +1280,10 @@ esac`,
     },
   })
   await guard(local, app, 'gateway-ssh-terminal', async () => {
-    await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'SSH workspace')
+    await app.waitFor("!!document.querySelector('[data-status-item=workspace-cwd] button')", 'SSH workspace')
     await chooseProject(app, "Lab's notes")
     await app.waitFor(
-      "document.querySelector('button[aria-label=Workspace]')?.title===" + JSON.stringify(folder),
+      "document.querySelector('[data-status-item=workspace-cwd] button')?.title===" + JSON.stringify(folder),
       'remote draft project',
     )
     const generation = await app.eval<number>(
@@ -1339,7 +1345,7 @@ test('portal: choose projects on a remote gateway before first send and between 
   useLab(local, launchGateway(remote))
   const env = { HOME: local.dir, USERPROFILE: local.dir }
   const app = await local.launch({ env })
-  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  const chip = 'document.querySelector(\'[data-status-item="workspace-cwd"] button\')?.title'
   await guard(local, app, 'gateway-project-choice', async () => {
     await app.waitFor(chip + "==='Home'", 'remote home')
     await chooseProject(app, 'Design')
@@ -1399,7 +1405,7 @@ test('portal: browse and create a working folder on the gateway without a local 
   symlinkSync(join(local.dir, 'Device only'), join(remote.dir, 'Private alias'))
   useLab(local, launchGateway(remote))
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
-  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  const chip = 'document.querySelector(\'[data-status-item="workspace-cwd"] button\')?.title'
   const path = "document.querySelector('.remote-picker header > span')?.title"
   const picker = '.remote-picker'
   const entries = '.remote-picker-entries'
