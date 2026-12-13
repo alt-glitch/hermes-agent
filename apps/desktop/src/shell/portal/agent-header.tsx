@@ -3,27 +3,40 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { useCommands } from '../../commands/commands'
 import { Button } from '../../ui/button'
-import { Codicon } from '../../ui/icon'
+import { PixelIcon } from '../../ui/pixel-icon'
+import { SectionHeader } from './section-header'
 
-export const AgentHeader = ({ searching }: { readonly searching: boolean }) => {
+export const AgentHeader = ({
+  searching,
+  count,
+}: {
+  readonly searching: boolean
+  readonly count: number
+}) => {
   const { profiles, backends, t } = useServices()
   const { bots } = useCommands()
   const roster = useStore(profiles.state)
   return (
     <>
-      <div className="portal-section-header">
-        <span>{t.t('simplifiedAgents.agents')}</span>
-        {!searching && roster.value && (
-          <button
-            aria-label={t.t('plugins.hermesBots.group.newTitle')}
-            className="portal-icon-button group-create"
-            onClick={() => bots.group()}
-            type="button"
-          >
-            <Codicon name="comment-discussion" />
-          </button>
-        )}
-      </div>
+      <SectionHeader
+        action={
+          !searching &&
+          roster.value && (
+            <Button
+              aria-label={t.t('plugins.hermesBots.group.newTitle')}
+              className="portal-section-action group-create"
+              onClick={() => bots.group()}
+              size="icon-xs"
+              title={t.t('plugins.hermesBots.group.newTitle')}
+              variant="ghost"
+            >
+              <PixelIcon name="message-plus" />
+            </Button>
+          )
+        }
+        count={count}
+        label={t.t('simplifiedAgents.agents')}
+      />
 
       {roster.status === 'failed' && (
         <div role="alert" className="portal-sidebar-empty">
