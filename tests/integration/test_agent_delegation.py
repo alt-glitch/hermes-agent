@@ -22,6 +22,7 @@ from pathlib import Path
 import psutil
 from tests.differential import routed_provider
 from tests.differential.intended import translate
+from tests.integration.waiting import until
 
 from hermes.agent import CompletionReady, EndReason, Session, SessionOptions, render
 from hermes.core.delegation import ChildInterrupted, ChildRunning, Delegation
@@ -308,4 +309,8 @@ def _end_orphans(home: Path) -> None:
             if process.environ().get("HERMES_HOME") == str(home):
                 orphans.append(process)
                 process.kill()
-    psutil.wait_procs(orphans, timeout=5)
+
+    def gone() -> bool:   # not our children: watch them end instead of waiting on them
+        return not any(p.is_running() and p.status() != psutil.STATUS_ZOMBIE for p in orphans)
+
+    until(gone, timeout=5)
