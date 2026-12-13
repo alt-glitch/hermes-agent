@@ -7,7 +7,7 @@ the 28 official plugins, imported Hermes' own modules (`hermes_cli`, `agent`, `g
 `PORTING.md` of its own: `plugins/hermes-tern` (CLI command, tools, RPC methods and events, prompt sections,
 session environment, side-task model), `plugins/homeassistant` (a chat platform and tools),
 `plugins/spotify` (tools, a CLI command with a browser login, a slash command), and
-`plugins/claude-subscription-directsdk-experimental` (a model provider and authentication).
+`plugins/claude-subscription-directsdk-experimental` (a model provider and authentication). Three more show smaller shapes: `plugins/byterover` (a memory backend standing in for the catalog plugin a profile already has), `plugins/bundled/security-guidance` (two hooks and pattern data) and `plugins/bundled/disk-cleanup` (hooks, a slash command and `plugin.home`). `hermes plugins doctor <folder>` lists, for a plugin written for the previous API, what each of its registrations, hooks and imports becomes.
 
 ## Recognizing an existing installation
 
@@ -68,13 +68,14 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `register_auxiliary_task(key, ...)`, `ctx.llm` | `[[task]]` name, label; `plugin.complete(task, system, user, json=...)` |
 | `register_skill(...)` | `[plugin] skills = "skills/"` |
 | `get_config` / `set_config` | `plugin.settings[key]` / `plugin.set_setting(key, value)` |
-| `state`, `plugins.plugin_storage.plugin_data_dir` | `plugin.data_dir` (the same `plugin-data/<id>/` folder) |
+| `state`, `plugins.plugin_storage.plugin_data_dir` | `plugin.data_dir`: `plugin-data/<id>/`, or the folder `main` used for the same id (`plugin-data/agent-plugin-<slug>-<digest>/`) when only that one exists, opened in place |
 | `on_unload(fn)`, `spawn_task(...)` | `plugin.on_close(fn)`; start work in `[plugin] setup` or on first use |
 | `profile_name` | `plugin.profile` |
 | `redact_text(text)` | `plugin.redact(text)` |
 | `inject_message`, `post_message`, `post_card`, `fork_session`, `side_question` | not in API 1 |
 | `register_memory_provider(provider)` | Declare a [memory backend](REFERENCE.md#hermes_pluginmemory). Replace the old base import with `from hermes_plugin.memory import MemoryProvider, registered`. The factory can return `registered(register)` when the old callback only registered the provider. `get_tool_schemas` remains supported. |
-| `register_*_provider` for image, video, web search, browser, TTS, transcription, terminal environment, secret source, delegation, login, dashboard auth; `register_context_engine`, `register_middleware`, `register_approval_transport`, `register_idle_task`, `emit`/`subscribe` | not in API 1 (`[[backend]]` names web_search, image and speech families, bound as their owners open them) |
+| `register_delegation_provider(provider)` | (1.6) `[[backend]] family = "delegation"`: `factory(plugin) -> hermes_plugin.delegation.DelegationBackend` (`route_task` returns a `Route`, raises `RouteRefused`); `summary`, `route_keys` in the manifest. `ctx.delegation_backends` is `plugin.backends`; `ctx.ask_choice` is `CommandCall.ask_choice`. Worked example: `plugins/advanced-delegation` |
+| `register_*_provider` for image, video, web search, browser, TTS, transcription, terminal environment, secret source, login, dashboard auth; `register_context_engine`, `register_middleware`, `register_approval_transport`, `register_idle_task`, `emit`/`subscribe` | not in API 1 (`[[backend]]` names web_search, image and speech families, bound as their owners open them) |
 
 ## Hooks
 

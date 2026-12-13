@@ -49,7 +49,7 @@ def run(plugins: Plugins, name: str, args: str, *, session_id: str = "", platfor
     assert entry is not None and entry.manifest is not None
     command = next(c for c in entry.manifest.commands if c.name == row.name)
     call = CommandCall(name=row.name, args=args, plugin=plugins.activation(row.plugin).handle,
-                       session_id=session_id, platform=platform)
+                       session_id=session_id, platform=platform, surface=platform)
     result = plugins.call(row.plugin, command.handler, call, deadline=plugins.hook_timeout)
     if isinstance(result, Failed):
         return f"/{row.name} failed (plugin {row.plugin}): {result.reason}"

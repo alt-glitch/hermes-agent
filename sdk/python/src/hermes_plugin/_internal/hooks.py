@@ -34,7 +34,8 @@ class SessionStart:
 
 @dataclass(frozen=True, slots=True)
 class SessionEnd:
-    """`reason`: `closed` (the user left or the process ends), `reset` (`/new`), `deleted`, `expired`."""
+    """Once, when the conversation ends. `reason`: `closed` (the user left or the process ends), `reset`
+    (`/new`), `deleted`, `expired`. Not when Hermes only puts an idle conversation away from memory."""
 
     session_id: str
     reason: str
