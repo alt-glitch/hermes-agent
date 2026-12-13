@@ -1,0 +1,250 @@
+"""`hermes egress`, `hermes egress setup`, `hermes egress start`, `hermes egress stop`, `hermes egress restart`,
+`hermes egress reload`, `hermes egress status`, `hermes egress disable` and `hermes egress config` run by both
+executables on generated homes, with a stand-in iron-proxy (and Bitwarden `bws`) first on PATH.
+
+The stand-in binds the listeners proxy.yaml names, answers the management API's reload for the minted key and
+records the variables it was started with, so the comparison covers the files setup writes, the daemon's
+lifecycle (pidfile, nonce, listening probe, reload, restart) and what reaches the daemon's environment. Each side
+gets its own ports; random tokens, pids, ports and timestamps are normalized before comparing.
+"""
+
+import difflib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from main_tree import environment, hermes, requires_main
+
+from hermes.core.config.yaml import parse
+
+pytestmark = requires_main
+
+FAKES = Path(__file__).parent / "data" / "egress"
+PROJECT = "0b9e1c2a-1f0d-4e55-9a5b-7d6c5e4f3a21"
+_TOKEN = re.compile(r"-[0-9a-f]{32}")
+_MASKED_TAIL = re.compile(r"\.\.\.[0-9a-f]{4}")
+
+
+def _free_ports() -> Iterator[int]:
+    """Ports P where P, P+1 and P+2 are free on loopback and on the docker bridge (when there is one)."""
+    hosts = ["127.0.0.1"]
+    bridge = subprocess.run(["ip", "-4", "-o", "addr", "show", "docker0"], capture_output=True, text=True, check=False)
+    if match := re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", bridge.stdout):
+        hosts.append(match[1])
+    port = 21000 + os.getpid() % 2000 * 10
+    while True:
+        port += 10
+        try:
+            for host in hosts:
+                for offset in range(3):
+                    with socket.socket() as s:
+                        s.bind((host, port + offset))
+        except OSError:
+            continue
+        yield port
+
+
+class Side:
+    def __init__(self, root: Path, name: str, port: int, env: dict[str, str]) -> None:
+        self.root, self.name, self.port, self.env = root, name, port, env
+        self.home = root / "home"
+        self.home.mkdir(parents=True)
+        (root / "user").mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        for fake in ("iron-proxy", "bws"):
+            shutil.copy2(FAKES / fake, self.bin / fake)
+
+    def run(self, *args: str, stdin: str = "") -> tuple[int, str]:
+        # COLUMNS: Rich wraps at 80 columns, so a pid one digit longer would move a line break.
+        base = {"HOME": str(self.root / "user"), "NO_COLOR": "1", "TZ": "UTC", "HERMES_DISABLE_LAZY_INSTALLS": "1",
+                "COLUMNS": "200",
+                "UNRELATED_SECRET": "must-not-reach-the-daemon", **self.env}
+        if self.name == "main":
+            env = {**environment(), **base, "HERMES_HOME": str(self.home)}
+            env["PATH"] = f"{self.bin}:{env['PATH']}"
+            exe = [str(hermes())]
+        else:
+            env = {**base, "HERMES_HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin"}
+            exe = [str(Path(sys.executable).with_name("hermes"))]
+        argv = [*exe, *args]
+        if args[:2] == ("egress", "setup") and not any(a.startswith("--tunnel-port") for a in args):
+            argv += ["--tunnel-port", str(self.port)]
+        proc = subprocess.run(argv, env=env, cwd=self.root, timeout=120, input=stdin, text=True,
+                              capture_output=True)
+        # `main` injects Bitwarden secrets into every process at boot (`hermes secrets bitwarden`, a separate
+        # feature) and warns on stderr when that is half set up; those lines are not egress output.
+        stderr = "".join(line for line in proc.stderr.splitlines(keepends=True)
+                         if not line.startswith("  Bitwarden Secrets Manager:"))
+        return proc.returncode, self.normal(proc.stdout + stderr)
+
+    def normal(self, text: str) -> str:
+        text = text.replace(str(self.root), "$ROOT")
+        for offset, name in ((0, "PORT"), (1, "PORT1"), (2, "PORT2")):
+            text = text.replace(str(self.port + offset), name)
+        text = _TOKEN.sub("-TOKEN", _MASKED_TAIL.sub("...TAIL", text))
+        text = re.sub(r"pid[= ]\d+", "pid=N", text)
+        text = re.sub(r"(-TOKEN|-[0-9a-f]{20,})…", "-TOKEN…", text)
+        return re.sub(r"rotated-\d{8}T\d{6}", "rotated-TS", text)
+
+    def file(self, relative: str) -> str:
+        return self.normal((self.home / relative).read_text())
+
+    def daemon_env(self) -> dict[str, object]:
+        """What the daemon was started with. TMPDIR is set by `main`'s own boot in its process (the allowlist
+        passes it on when present), not by anything egress does, so it is left out of the comparison."""
+        seen = json.loads((self.home / "proxy" / "fake-env.json").read_text())
+        return {"names": [n for n in seen["names"] if n != "TMPDIR"], "credentials": seen["credentials"]}
+
+    def tokens(self) -> dict[str, str]:
+        payload = json.loads((self.home / "proxy" / "mappings.json").read_text())
+        return {t["env_name"]: t["proxy_token"] for t in payload["tokens"]}
+
+    def stop(self) -> None:
+        self.run("egress", "stop")
+
+
+@pytest.fixture
+def sides(tmp_path: Path) -> Iterator[tuple[Side, Side]]:
+    ports = _free_ports()
+    made: list[Side] = []
+
+    def make(env: dict[str, str]) -> tuple[Side, Side]:
+        main, ours = Side(tmp_path / "main", "main", next(ports), env), Side(tmp_path / "ours", "rewrite",
+                                                                              next(ports), env)
+        made.extend((main, ours))
+        return main, ours
+
+    yield make  # type: ignore[misc]
+    for side in made:
+        side.stop()
+
+
+def _same(main: Side, ours: Side, *args: str, stdin: str = "") -> tuple[int, str]:
+    expected = main.run(*args, stdin=stdin)
+    got = ours.run(*args, stdin=stdin)
+    diff = "\n".join(difflib.unified_diff(expected[1].splitlines(), got[1].splitlines(), "main", "rewrite",
+                                         lineterm=""))
+    assert got == expected, f"{args}: exit {expected[0]} -> {got[0]}\n{diff}"
+    return expected
+
+
+def _effective_proxy(side: Side) -> dict[str, object]:
+    tree = parse((side.home / "config.yaml").read_text()) if (side.home / "config.yaml").exists() else {}
+    proxy = tree.get("proxy") or {}
+    return {"enabled": proxy.get("enabled", False), "tunnel_port": proxy.get("tunnel_port", 9090) == side.port,
+            "credential_source": proxy.get("credential_source", "env"),
+            "auto_install": proxy.get("auto_install", True), "enforce_on_docker": proxy.get("enforce_on_docker", True)}
+
+
+def test_lifecycle(sides) -> None:
+    main, ours = sides({"OPENAI_API_KEY": "sk-host", "GOOGLE_API_KEY": "g-host", "AWS_ACCESS_KEY_ID": "AKIA"})
+    for side in (main, ours):
+        (side.home / ".env").write_text("GROQ_API_KEY=gsk-dotenv\n")
+    for args in (["egress"], ["egress", "status"], ["egress", "config"], ["egress", "reload"],
+                 ["egress", "start"]):
+        _same(main, ours, *args)
+    assert _same(main, ours, "egress", "setup")[0] == 0
+    for relative in ("proxy/proxy.yaml",):
+        assert ours.file(relative) == main.file(relative)
+    assert json.loads(ours.file("proxy/mappings.json")) == json.loads(main.file("proxy/mappings.json"))
+    assert _effective_proxy(ours) == _effective_proxy(main)
+    modes = [{p.name: p.stat().st_mode & 0o777 for p in (s.home / "proxy").iterdir()} for s in (main, ours)]
+    assert modes[1] == modes[0]
+    first = ours.tokens()
+
+    _same(main, ours, "egress", "status")
+    assert _same(main, ours, "egress", "start")[0] == 0
+    _same(main, ours, "egress", "status")
+    _same(main, ours, "egress", "reload")
+    _same(main, ours, "egress", "config")
+    envs = [s.daemon_env() for s in (main, ours)]
+    assert envs[1] == envs[0]
+    assert "UNRELATED_SECRET" not in envs[1]["names"]
+    assert envs[1]["credentials"] == {"OPENAI_API_KEY": "sk-host", "GEMINI_API_KEY": "g-host",
+                                      "GROQ_API_KEY": "gsk-dotenv"}
+
+    _same(main, ours, "egress", "setup")                       # running, no terminal: restarted
+    assert ours.tokens() == first                              # tokens survive a re-setup
+    _same(main, ours, "egress", "setup", "--rotate-tokens", "--no-restart")
+    assert set(ours.tokens()) == set(first) and not set(ours.tokens().values()) & set(first.values())
+    assert sorted(p.name.split(".rotated-")[0] for p in (ours.home / "proxy").glob("mappings.json.rotated-*")) \
+        == ["mappings.json"]
+    for args in (["egress", "start"], ["egress", "restart"], ["egress", "status", "--show-tokens"],
+                 ["egress", "stop"], ["egress", "stop"], ["egress", "disable"], ["egress", "disable"],
+                 ["egress", "start"], ["egress", "config"]):
+        _same(main, ours, *args)
+    assert _effective_proxy(ours) == _effective_proxy(main)
+
+
+@pytest.mark.parametrize("args", [["egress", "setup", "--tunnel-port", "0"],
+                                  ["egress", "setup", "--tunnel-port", "65535"],
+                                  ["egress", "setup", "--rotate-tokens"]])
+def test_setup_edges(sides, args: list[str]) -> None:
+    main, ours = sides({"MISTRAL_API_KEY": "m-1"})
+    _same(main, ours, *args)
+    assert _effective_proxy(ours) == _effective_proxy(main)
+
+
+def test_setup_with_no_provider_keys(sides) -> None:
+    main, ours = sides({})
+    code, out = _same(main, ours, "egress", "setup")
+    assert code == 1 and "No known provider API keys" in out
+
+
+BITWARDEN = f"secrets:\n  bitwarden:\n    enabled: true\n    project_id: {PROJECT}\n"
+
+
+@pytest.mark.parametrize(("config", "env"), [
+    ("proxy:\n  enabled: true\n  credential_source: bitwarden\n", {}),
+    ("proxy:\n  enabled: true\n  credential_source: bitwarden\n  allow_env_fallback: true\n", {}),
+    ("proxy:\n  enabled: true\n  credential_source: bitwarden\n" + BITWARDEN, {}),
+    ("proxy:\n  enabled: true\n  credential_source: bitwarden\nsecrets:\n  bitwarden:\n    enabled: true\n",
+     {"BWS_ACCESS_TOKEN": "0.bws"}),
+    ("proxy:\n  enabled: true\n  credential_source: bitwarden\n  allow_env_fallback: true\n"
+     "secrets:\n  bitwarden:\n    enabled: true\n    access_token_env: MY_BWS\n", {}),
+])
+def test_start_refuses_a_bitwarden_mode_it_cannot_honour(sides, config: str, env: dict[str, str]) -> None:
+    main, ours = sides(env)
+    for side in (main, ours):
+        (side.home / "config.yaml").write_text("_config_version: 57\n" + config)
+    code, out = _same(main, ours, "egress", "start")
+    assert code == 1, out
+
+
+def test_setup_from_bitwarden_then_start_with_fresh_secrets(sides) -> None:
+    main, ours = sides({"OPENAI_API_KEY": "sk-host", "BWS_ACCESS_TOKEN": "0.bws-token"})
+    for side in (main, ours):
+        # Only names the host also has: `main` injects every Bitwarden secret into its own process at boot (the
+        # separate `hermes secrets bitwarden` feature), which would add names to a later env-based discovery.
+        (side.bin / "bws-secrets.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-from-bitwarden",
+                                                               "not a name": "x"}))
+    _same(main, ours, "egress", "setup", "--from-bitwarden")   # disabled: refused
+    for side in (main, ours):
+        (side.home / "config.yaml").write_text("_config_version: 57\n" + BITWARDEN)
+    assert _same(main, ours, "egress", "setup", "--from-bitwarden")[0] == 0
+    assert _effective_proxy(ours) == _effective_proxy(main)
+    assert _effective_proxy(ours)["credential_source"] == "bitwarden"
+    assert _same(main, ours, "egress", "start")[0] == 0
+    envs = [s.daemon_env() for s in (main, ours)]
+    assert envs[1] == envs[0]
+    assert envs[1]["credentials"] == {"OPENAI_API_KEY": "sk-from-bitwarden"}
+    calls = [[json.loads(line) for line in (s.bin / "bws-calls.jsonl").read_text().splitlines()] for s in (main, ours)]
+    # `main` also runs `bws` at every boot to inject secrets (`hermes secrets bitwarden`, another feature): the
+    # rewrite's calls are setup's and start's, with the same arguments.
+    assert len(calls[1]) == 2
+    assert {tuple(c["argv"]) for c in calls[1]} == {tuple(c["argv"]) for c in calls[0]}
+    assert all("OPENAI_API_KEY" not in c["env"] and "UNRELATED_SECRET" not in c["env"] for c in calls[1])
+    _same(main, ours, "egress", "stop")
+    _same(main, ours, "egress", "setup", "--no-restart")      # keeps bitwarden
+    assert _effective_proxy(ours)["credential_source"] == "bitwarden"
+    _same(main, ours, "egress", "setup", "--no-bitwarden")    # switches back, says so
+    assert _effective_proxy(ours) == _effective_proxy(main)
+    assert _effective_proxy(ours)["credential_source"] == "env"
