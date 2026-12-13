@@ -38,6 +38,7 @@ import time
 TYPE_CHECKING = False
 _CACHE = {}
 HANDLER = "hermes.x.commands:main"
+LAUNCHER, EVENT = "hermes.exe", "hermes.session.deleted"  # a file name and a wire event name: not modules
 
 
 def __getattr__(name):
@@ -152,7 +153,7 @@ def test_each_planted_kind_is_counted(tmp_path: Path) -> None:
     assert per_package["hermes.x"] == Counter(
         {
             "late_import": 3,  # import json, import importlib, importlib.import_module(...)
-            "module_string": 2,  # HANDLER and the import_module argument
+            "module_string": 2,  # HANDLER and the import_module argument; not LAUNCHER or EVENT
             "broad_except": 1,  # swallow(); owned() re-raises
             "background": 2,  # the Thread and the bare create_task; the TaskGroup's task is owned
             "environ": 1,

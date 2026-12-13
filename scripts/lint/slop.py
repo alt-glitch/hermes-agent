@@ -15,7 +15,9 @@ What is counted, by reading the syntax tree (strings in comments never count):
   every function.
 - `module_string`: a string literal that names a module the way code loads it by name
   (`"hermes.cli.commands.cron:main"`, `"hermes.model.wire.chat"`), outside the declared tables
-  (`[module_tables]`). Docstrings and `logging.getLogger("hermes.x")` names are not counted.
+  (`[module_tables]`). Docstrings and `logging.getLogger("hermes.x")` names are not counted, nor a dotted string
+  that names no module of the tree (`"hermes.exe"` a file, `"hermes.session.deleted"` a wire event): the name
+  counts when its first two or more parts are a module or package under `src/` or the SDK.
 - `broad_except`: `except:`, `except Exception` or `except BaseException` (alone or in a tuple) whose
   body has no `raise`. Catch the exceptions the call can raise, or re-raise; a declared boundary that
   must hear everything (a thread's run loop, a request handler) is listed in `[broad_except]`.
@@ -90,6 +92,21 @@ KINDS = (
 )
 
 _MODULE_STRING = re.compile(r"^(?:hermes|pm|hermes_plugin)(?:\.[A-Za-z_]\w*)+(?::[A-Za-z_][\w.]*)?$")
+
+
+def _names_a_module(text: str, roots: tuple[Path, ...]) -> bool:
+    """`hermes.cli.commands.cron:main` or `hermes.model.wire.chat`: a dotted name whose leading parts (two or more)
+    are a module or package under one of *roots*. `hermes.exe` (a file) and `hermes.session.deleted` (a wire event)
+    are not."""
+    parts = text.partition(":")[0].split(".")
+    for root in roots:
+        for size in range(len(parts), 1, -1):
+            path = root.joinpath(*parts[:size])
+            if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
+                return True
+    return False
+
+
 _MUTATORS = frozenset(
     {
         "append",
@@ -208,8 +225,9 @@ def _dotted(node: ast.expr) -> str:
 
 
 class _Scan(ast.NodeVisitor):
-    def __init__(self, module: str, path: Path, config: Config, is_test: bool) -> None:
+    def __init__(self, module: str, path: Path, config: Config, is_test: bool, roots: tuple[Path, ...]) -> None:
         self.module = module
+        self.roots = roots  # the tree's source roots, against which a module string is resolved
         self.path = path
         self.config = config
         self.is_test = is_test
@@ -438,6 +456,7 @@ class _Scan(ast.NodeVisitor):
             and isinstance(node.value, str)
             and id(node) not in self.docstrings
             and _MODULE_STRING.match(node.value)
+            and _names_a_module(node.value, self.roots)
             and not self.allowed(self.config.module_tables)
         ):
             self.add("module_string", node, repr(node.value))
@@ -463,9 +482,9 @@ def _reraises(body: list[ast.stmt]) -> bool:
     return any(isinstance(n, ast.Raise) for stmt in body for n in ast.walk(stmt))
 
 
-def scan_file(path: Path, module: str, config: Config, *, is_test: bool = False) -> list[Site]:
+def scan_file(path: Path, module: str, config: Config, *, is_test: bool = False, root: Path = REPO) -> list[Site]:
     tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-    scan = _Scan(module, path, config, is_test)
+    scan = _Scan(module, path, config, is_test, tuple(root / source for source in SOURCE_ROOTS))
     scan.visit(tree)
     return scan.sites
 
@@ -511,7 +530,7 @@ def measure(
     per_package: dict[str, Counter[str]] = {}
     sites: list[Site] = []
     for path, module, is_test in files(root):
-        found = scan_file(path, module, config, is_test=is_test)
+        found = scan_file(path, module, config, is_test=is_test, root=root)
         sites += found
         counts = per_package.setdefault(package_of(module), Counter())
         counts.update(s.kind for s in found)
