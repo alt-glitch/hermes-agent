@@ -264,7 +264,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
-                             groups.APP_ASIDE, elsewhere=CLIENT | OWN)
+                             groups.APP_ASIDE, groups.APP_PERSONALITY, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,

@@ -121,6 +121,11 @@ class Side:
         word, _, arg = line.partition(" ")
         if self.server.main and word in ("/compress", "/compact") and not arg.startswith("-"):
             return self.compressed(arg.strip())
+        if self.server.main and word == "/personality" and arg.strip():   # its client sets it (`config.set`)
+            reply = self.server.call("config.set", {"key": "personality", "session_id": self.session,
+                                                    "value": arg.strip()})
+            value = (reply.get("result") or {}).get("value") or "default"
+            return reply if "error" in reply else {"result": {"output": f"personality: {value}"}}
         if self.server.main and line == "/yolo":   # its client toggles the session's bypass itself
             reply = self.server.call("config.set", {"key": "yolo", "session_id": self.session})
             on = (reply.get("result") or {}).get("value") == "1"
@@ -370,4 +375,14 @@ def test_goal_verbs_answer_as_mains_terminal_ui(sides: Any) -> None:
     for line, theirs, ours in found:
         if theirs[2]:
             theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
+
+
+def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """Bare: the list as main's CLI prints it; a name is saved and marked; an unknown one is refused with
+    what exists; `none` clears it."""
+    lines = ("/personality", "/personality Pirate", "/personality", "/personality bogus", "/personality none")
+    found = run(sides, ("hello",), lines)
+    assert found[1][1] == ("personality: Pirate", None, None)
+    for line, theirs, ours in found:
         assert ours == theirs, line

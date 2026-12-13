@@ -277,3 +277,27 @@ def personality_chat(call: Call[Personas]) -> Reply:
     host.use_personality(name)
     words = t("gateway.personality.set_to", name=name) if name else t("gateway.personality.cleared")
     return Reply.say(*words.splitlines())
+
+
+def personality_app(call: Call[Personas]) -> Reply:
+    """`/personality [name]` in the terminal UI and the desktop: bare, the list as `main`'s terminal UI
+    shows it (its CLI's table, through the slash worker); a name saves `display.personality`, applies it
+    to the open conversation and answers `personality: <name>` (`config.set personality`, ui-tui)."""
+    t, host, wanted = call.host.strings, call.host, call.args.strip()
+    config = Config(dict(host.config))
+    known = personality.available(config)
+    if not wanted:
+        active = personality.canonical(current(host, ("display", "personality"), ""))
+        border = "+" + "-" * 50 + "+"
+        lines = ["", border, "|" + t("cli.commands.personality.title").center(50) + "|", border, "",
+                 f" {' *' if not active else '  '}{'none':<12} - {t('cli.commands.personality.none_option')}"]
+        lines += [f" {' *' if name == active else '  '}{name:<12} - {_preview(text)}" for name, text in known.items()]
+        return Reply.say(*lines, "", f"  {t('cli.commands.personality.usage')}")
+    try:
+        name, _prompt = personality.resolve(wanted, config)
+    except personality.UnknownPersonality as error:
+        return Reply.say(*str(error).splitlines(), tone=Tone.ERROR)
+    if not save(host, ("display", "personality"), name):
+        return Reply.say("Failed to save personality: config.yaml could not be written.", tone=Tone.ERROR)
+    host.use_personality(name)
+    return Reply.say(f"personality: {wanted}")   # main echoes the value as typed
