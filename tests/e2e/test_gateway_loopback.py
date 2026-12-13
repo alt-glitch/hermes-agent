@@ -492,6 +492,21 @@ def test_a_non_admin_runs_only_the_commands_the_platform_allows(gateway) -> None
     assert len(model_calls(log)) == 1
 
 
+def test_status_carries_the_egress_section_and_status_egress_alone_gets_only_it(gateway) -> None:
+    """`main`'s `/status` under gating: whoever holds `status-egress` sees the egress firewall's section after the
+    session's status; a sender admitted by `status-egress` alone gets that status and nothing of the session.
+    (`tests/differential/test_cli_egress_vs_main.py` compares the section's text with `main`'s.)"""
+    chat, _ = gateway([], "  allow_admin_from: [boss]\n  user_allowed_commands: [status-egress]\n"
+                          "proxy:\n  enabled: true\n")
+    chat.send("/status")
+    alone = chat.until(lambda f: f["op"] == "send" and "Egress proxy status" in f["text"])
+    assert alone["text"].startswith("Egress proxy status\n") and "Session" not in alone["text"]
+    assert "Next: run `hermes egress setup` to mint tokens and write proxy.yaml." in alone["text"]
+    chat.send("/status", user="boss")
+    full = chat.until(lambda f: f["op"] == "send" and "Session" in f["text"])
+    assert "\n\nEgress proxy status\n" in full["text"] and full["text"].index("Session") < full["text"].index("Egress")
+
+
 def test_automation_blueprint_returns_to_the_requesting_chat(gateway, tmp_path: Path) -> None:
     chat, log = gateway([{"text": "What time would you like the briefing?"}])
     chat.send('/bp custom-reminder time=16:05 what="check receipts"', chat="reports")

@@ -1,4 +1,4 @@
-"""Slash commands that report on the conversation (`/status`, `/config`, `/toolsets`, `/usage`,
+"""Slash commands that report on the conversation (`/status`, with its egress section, `/config`, `/toolsets`, `/usage`,
 `/context`, `/tools`) and the ones that rewind it (`/undo`, `/retry`), differential: the REPL
 harness of `test_cli_repl_vs_main.py` (same pty, same fake provider, same normalizations), typed
 after a turn, compared with main's screens.
@@ -27,6 +27,9 @@ SCENARIOS: dict[str, Scenario] = {
                                 *slash("/autoprune off"), ("snap", "disabled"))),
     "slash-report": Scenario((*TURN, *slash("/status"), ("snap", "status"), *slash("/config"), ("snap", "config")),
                              script=SCRIPT),
+    # `/status` on a profile with the egress firewall enabled but never set up: the egress section follows.
+    "slash-status-egress": Scenario((*TURN, *slash("/status"), ("snap", "status")), script=SCRIPT,
+                                    config="proxy:\n  enabled: true\n"),
     "slash-toolsets": Scenario((*TURN, *slash("/toolsets"), ("snap", "toolsets")), script=SCRIPT),
     "slash-platforms": Scenario((*TURN, *slash("/platforms list"), ("snap", "platforms"),
                                  *slash("/platforms pause telegram"), ("snap", "pause")), script=SCRIPT),
