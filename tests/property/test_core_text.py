@@ -231,6 +231,12 @@ CODE = "\n".join(f"def handler_{i:03d}(event):\n    if event.kind == {i}:\n     
 # Found on the integrated tree (open): a fence nested in a longer fence is cut so that a chunk
 # starts with a bare closing line.
 @example("aadddd eeee\n````````py\n\n```py\n\n  ```sh\n\n  ```sh\n\n  ```sh\n\n```\n\n  ```sh\n\n    code\n", 80, False)
+# A cut at the end of a fence's last code line: the next chunk reopened the fence only to close it (its own
+# closer, or bare runs nested in it first); the closer now comes along, or the cut moves inside the line.
+@example("````py\naaaaaaadddd eeeedddd eeeedddd eeeedddd eeee [a b](u) \n````\n```py\n```\n```py\n```", 80, False)
+@example("````````py\naaaaaaaaaaaaaaaaaaaaabbbbdddd eeeedddd eeeedddd eeeedddd eeee`x``x` [a b](u) \n```\n```````\n"
+         "````````\naaa", 112, False)
+@example("aaaaaaaaa\n````````py\na \n\n```````\n````````", 40, False)
 def test_chunks_rebuild_the_input(text, limit, utf):
     chunks = split_message(text, limit, len_fn=utf16 if utf else len)
     spans = reassemble(text, chunks)
