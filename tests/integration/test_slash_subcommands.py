@@ -96,7 +96,8 @@ def _call(host: Any, args: str) -> Any:
 
 @pytest.mark.parametrize("line", ["/kanban -p other list", "/kanban --profile other list",
                                   "/kanban --profile=other list", "/curator -p other status",
-                                  "/curator status --profile other"])
+                                  "/curator status --profile other", "/curator pause -p other",
+                                  "/curator pause --profile=other"])
 def test_a_slash_command_never_runs_for_another_profile(server: Any, line: str) -> None:
     """`hermes` takes `-p`/`--profile` anywhere in its argv; a slash command's words never choose the profile."""
     _app, home = server
@@ -105,6 +106,7 @@ def test_a_slash_command_never_runs_for_another_profile(server: Any, line: str) 
     (other / "config.yaml").write_text("model:\n  default: fake-model\n")
     answer = dispatch(line, _host(server), TABLE).plain()
     assert "unrecognized arguments" in answer and "runs for this profile" in answer
+    assert sorted(path.name for path in other.iterdir()) == ["config.yaml"]
 
 
 @pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch"])

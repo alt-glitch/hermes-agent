@@ -14,6 +14,16 @@ from typing import Protocol
 from hermes.slash.reply import Call, Host, Reply
 
 USAGE_ERROR = 2   # argparse's exit status for a usage error
+# `hermes` takes `-p NAME`/`--profile NAME`/`--profile=NAME` anywhere in its argv before `--` (cli/argv.py
+# `scan_profile`), so a slash command's own words must never reach it as one: the command runs for this profile.
+PROFILE_FLAGS = ("-p", "--profile")
+PROFILE_REFUSED = ("hermes {command}: error: unrecognized arguments: {words}\n"
+                   "A slash command runs for this profile; for another, run `hermes -p <name> {command} ...` in a "
+                   "terminal.")
+# Board verbs that print until they are interrupted (`main`'s slash waited on them forever).
+FOLLOWING = ("watch", "tail")
+FOLLOWS = ("/kanban {verb} follows the board until it is stopped, so it would never answer here. Run "
+           "`hermes kanban {verb} ...` in a terminal to follow it.")
 
 
 class RunsHermes(Host, Protocol):
@@ -37,13 +47,29 @@ def curator(call: Call[RunsHermes]) -> Reply:
         tokens = shlex.split(call.args) or ["status"]
     except ValueError as error:
         return Reply.say(call.host.strings("cli.commands.curator.failed", error=error))
-    return Reply.say(call.host.hermes("curator", *tokens)[1].rstrip())
+    return Reply.say(_hermes(call.host, "curator", tokens)[1].rstrip())
 
 
 def mcp(call: Call[RunsHermes]) -> Reply:
     """`/mcp` in the terminal UI and the desktop: the configured servers (`hermes mcp list`). `main`'s REPL opens an
     interactive picker; with no terminal to draw it in (its terminal UI's private CLI) it prints this list."""
-    return Reply.say(call.host.hermes("mcp", "list")[1].rstrip())
+    return Reply.say(_hermes(call.host, "mcp", ["list"])[1].rstrip())
+
+
+def _hermes(host: RunsHermes, command: str, tokens: list[str]) -> tuple[int, str]:
+    """`hermes <command> <tokens>` for the host's profile, refused as a usage error when the tokens carry a
+    profile flag `hermes` would read as choosing another profile."""
+    words = []
+    for index, token in enumerate(tokens):
+        if token == "--":
+            break
+        if token in PROFILE_FLAGS:
+            words.extend(tokens[index:index + 2])
+        elif token.startswith("--profile="):
+            words.append(token)
+    if words:
+        return USAGE_ERROR, PROFILE_REFUSED.format(command=command, words=" ".join(words))
+    return host.hermes(command, *tokens)
 
 
 # `main`'s curated block for a bare `/kanban` (hermes_cli/kanban.py `_SLASH_KANBAN_HELP`) instead of argparse's tree.
@@ -79,12 +105,28 @@ def _tokens(args: str) -> list[str]:
             for word in shlex.split(args)]
 
 
+def _action(tokens: list[str]) -> tuple[str | None, str | None]:
+    """(the board, the action verb): leading `--board <b>`/`--board=<b>` options, then the verb."""
+    board, words = None, iter(tokens)
+    for word in words:
+        if word == "--board":
+            board = next(words, board)
+        elif word.startswith("--board="):
+            board = word.split("=", 1)[1]
+        else:
+            return board, word
+    return board, None
+
+
 def _kanban(host: RunsHermes, tokens: list[str]) -> str:
     """`main`'s `run_slash`: the curated help for a bare or help request, a usage error marked as one (in
     `hermes kanban`'s own words, which `main`'s CLI prints too), else everything it printed (or "(no output)")."""
     if not tokens or tokens[0] in {"help", "--help", "-h", "?"}:
         return KANBAN_HELP
-    status, text = host.hermes("kanban", *tokens)
+    verb = _action(tokens)[1]
+    if verb in FOLLOWING or (verb == "daemon" and "--force" in tokens):
+        return FOLLOWS.format(verb=verb)
+    status, text = _hermes(host, "kanban", tokens)
     text = text.rstrip()
     if status == USAGE_ERROR:
         return f"⚠ /kanban usage error\n{text}" if text else "⚠ /kanban usage error"
@@ -111,16 +153,7 @@ def kanban_chat(call: Call[ChatKanban]) -> Reply:
         tokens = _tokens(call.args)
     except ValueError as error:
         return Reply.say(t("gateway.kanban.error_prefix", error=error))
-    board, words = None, iter(tokens)
-    action = None
-    for word in words:   # leading --board/--board=<b> options, then the action verb
-        if word == "--board":
-            board = next(words, board)
-        elif word.startswith("--board="):
-            board = word.split("=", 1)[1]
-        else:
-            action = word
-            break
+    board, action = _action(tokens)
     output = _kanban(call.host, tokens)
     created = _CREATED.search(output) if action == "create" else None
     if created and call.host.subscribe(created.group(1), board):
