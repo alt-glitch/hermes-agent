@@ -4,6 +4,7 @@ from hermes.cli.spec import SUPPRESS, A, C, S
 
 NODES = (
     C(('browser',),
+      handler='hermes.cli.commands.group_help:usage_error',
       help='Real-profile browsing helpers (close a browser locking its profile)',
       description='Helpers for real-profile browsing (browser.use_real_profile). close-profile terminates the browser process tree holding your default profile so Hermes can copy it — DESTRUCTIVE (unsaved tabs in that browser are lost). The agent runs this only after you approve closing the browser.',
       arguments=(

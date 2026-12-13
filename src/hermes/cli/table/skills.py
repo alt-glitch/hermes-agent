@@ -206,6 +206,7 @@ NODES = (
       help='Publish a skill to a registry',
       arguments=SkillsPublish),
     C(('skills', 'snapshot'),
+      handler=_skills('snapshot_usage'),
       help='Export/import skill configurations',
       arguments=(
         S(dest='snapshot_action'),
@@ -219,6 +220,7 @@ NODES = (
       handler=_transfer('restore'),
       arguments=SkillsImport),
     C(('skills', 'tap'),
+      handler=_skills('tap_usage'),
       help='Manage skill sources',
       arguments=(
         S(dest='tap_action'),
