@@ -2082,6 +2082,7 @@
         "providerDesc": "{name} 會在內建層之外，為每個工作階段加入自己的回憶。",
         "providerNotReadyDesc": "{name} 是已儲存的提供者，但在就緒之前不會加入回憶。內建層在任何情況下都可運作。",
         "providerUnknownDesc": "{name} 是已儲存的提供者；Hermes 無法讀取它是否就緒。",
+        "notInVersionDesc": "此版本的 Hermes 不提供 {name}。將改用內建記憶；你的 {name} 設定會保留。",
         "statusUnavailable": "記憶狀態無法取得",
         "statusUnavailableDesc": "無法讀取目前的記憶提供者及其是否就緒。",
         "retry": "重試",
@@ -2089,7 +2090,11 @@
           "ready": "就緒",
           "needs_config": "需要設定",
           "unavailable": "無法使用",
-          "missing": "未安裝"
+          "missing": "未安裝",
+          "installed": "已安裝",
+          "disabled": "已關閉",
+          "remote": "在別處執行",
+          "not_in_version": "此版本不提供"
         },
         "builtinLayer": "內建層",
         "onByDefault": "預設開啟",
@@ -5188,7 +5193,11 @@
       "dropFiles": "拖曳檔案以附加",
       "dropSession": "拖曳以連結此聊天",
       "messageHermes": "傳訊息給 Hermes",
-      "portalPlaceholders": ["向 {agent} 提問", "給 {agent} 一個任務", "與 {agent} 建立例行工作"],
+      "portalPlaceholders": [
+        "向 {agent} 提問",
+        "給 {agent} 一個任務",
+        "與 {agent} 建立例行工作"
+      ],
       "talkToHermes": "與 Hermes 對話",
       "dictate": "聽寫",
       "cancelDictation": "取消聽寫",

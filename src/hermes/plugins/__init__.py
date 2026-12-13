@@ -26,6 +26,7 @@ _WHERE = {
     "notify_curator": "bindings.hooks",
     "create_with_memory": "bindings.profile_memory", "notify_memory_renamed": "bindings.profile_memory",
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
+    "MemoryBackend": "bindings.memory", "MemoryState": "bindings.memory", "memory_backends": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
@@ -50,7 +51,9 @@ __all__ = [
     "Failed",
     "FetchError",
     "Lists",
+    "MemoryBackend",
     "MemoryBinding",
+    "MemoryState",
     "Origin",
     "Phase",
     "PluginOpError",
@@ -68,6 +71,7 @@ __all__ = [
     "has_any",
     "install",
     "mcp_servers",
+    "memory_backends",
     "memory_sources",
     "notify_curator",
     "notify_memory_renamed",
@@ -99,7 +103,14 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
     from hermes.plugins.bindings.gateway import platform_specs
     from hermes.plugins.bindings.hooks import notify_curator
-    from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
+    from hermes.plugins.bindings.memory import (
+        MemoryBackend,
+        MemoryBinding,
+        MemoryState,
+        bind_memory,
+        memory_backends,
+        memory_sources,
+    )
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs

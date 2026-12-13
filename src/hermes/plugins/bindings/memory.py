@@ -5,26 +5,31 @@ owning plugin's normal deadline and stuck-worker accounting. In particular,
 a failing or timed-out callback cannot satisfy a required checkpoint.
 """
 
+import enum
 import logging
 import threading
 import weakref
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes_plugin.memory import MemoryProvider, is_core_memory_provider
 
 from hermes.core.config.store import Config, Unreadable
 from hermes.core.config.views import MemorySection
+from hermes.core.profiles.ownership import marker
 from hermes.plugins.runtime.call import Failed, call
-from hermes.plugins.runtime.host import Lists
+from hermes.plugins.runtime.host import Lists, Plugins
 
 if TYPE_CHECKING:
     from hermes_plugin import Backend
 
+    from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
-    from hermes.plugins.runtime.host import Entry, Plugins
+    from hermes.plugins.runtime.host import Entry
     from hermes.plugins.runtime.load import Activation
 
 log = logging.getLogger(__name__)
@@ -41,6 +46,59 @@ def memory_sources(plugins: Plugins) -> list[MemorySource]:
     return [MemorySource(entry, backend) for entry in plugins.entries if entry.manifest is not None
             for backend in entry.manifest.backends
             if backend.family == "memory" and not is_core_memory_provider(backend.name)]
+
+
+class MemoryState(enum.Enum):
+    """Where a memory provider plugin stands for one profile."""
+
+    LEGACY = "not loaded by this build"
+    INACTIVE = "not selected"
+    DISABLED = "disabled"
+    REMOTE = "runs elsewhere"
+    FAILED = "could not load"
+    AVAILABLE = "available"
+    UNAVAILABLE = "not available"
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryBackend:
+    name: str
+    folder: Path
+    state: MemoryState = MemoryState.LEGACY
+    hint: str = ""
+
+
+def memory_backends(home: Home, environ: Mapping[str, str], cwd: Path, config: Config,
+                    selected: str) -> list[MemoryBackend]:
+    """Every memory backend a manifest declares, with its state. Only the selected backend is
+    initialized (to ask whether it is available), then closed before returning."""
+    found: list[MemoryBackend] = []
+    with closing(Plugins.open(home, environ, cwd=cwd)) as plugins:
+        for source in memory_sources(plugins):
+            entry, name = source.plugin, source.backend.name
+            hint = "no setup needed"
+            if entry.manifest:
+                if entry.manifest.secrets:
+                    hint = "requires API key"
+                elif entry.manifest.settings:
+                    hint = "local"
+            if not entry.usable:
+                state = MemoryState.DISABLED
+                hint = f"enable with hermes plugins enable {entry.id}"
+            elif marker(home):
+                state = MemoryState.REMOTE
+            elif name != selected:
+                state = MemoryState.INACTIVE
+            else:
+                own = config.get(("memory", name))
+                binding = bind_memory(plugins, name, own if isinstance(own, dict) else {}, probe=True)
+                if binding is None:
+                    state = MemoryState.FAILED
+                else:
+                    with closing(binding):
+                        state = MemoryState.AVAILABLE if binding.available() else MemoryState.UNAVAILABLE
+            found.append(MemoryBackend(name, entry.path, state, hint))
+    return found
 
 
 def current_config(plugins: Plugins) -> Config:
