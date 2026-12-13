@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
 from hermes.store.sessions import SessionStore, open_state_reader
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
@@ -180,6 +180,16 @@ def route(sender: Sender, raw_target: str) -> Route | str:
 Deliver = Callable[[Route, str, bool], dict[str, Any]]
 """Send one signed message along a route (wake: whether a reply is wanted); the ack as main shapes it."""
 
+
+class BotDoor(Protocol):
+    """The live owner of the install's Bot Chats (the gateway serving every profile): it admits a message into a
+    teammate's Bot Chat or hands it to a peer, and carries the reply back to the sender as its wake-up. The tool
+    and the Bot Chat prompt section are offered only where a door exists."""
+
+    def deliver(self, route: Route, text: str, reply: bool) -> dict[str, Any]: ...
+
+    def cancel(self, delivery_id: str, target: str) -> dict[str, Any]: ...
+
 UNAVAILABLE = ("canonical Bot Chat target is unavailable (profile authority is not ready) — the message was NOT "
                "sent; it is safe to resend once the target is up.")
 
@@ -233,7 +243,12 @@ def tool(args: dict[str, Any], ctx: ToolContext) -> str:
     roster = Roster.of(ctx.home)
     if not roster.managed:
         return refused(NOT_MANAGED)
-    return message_agent(Sender(roster, roster.peers()), args, no_owner)
+    door = ctx.bots
+    if door is None:
+        return refused(UNAVAILABLE)
+    if str(args.get("cancel") or "").strip():
+        return json.dumps(door.cancel(str(args["cancel"]).strip(), str(args.get("target") or "")))
+    return message_agent(Sender(roster, roster.peers()), args, door.deliver)
 
 
 def with_message_agent(surface: ToolSurface) -> ToolSurface:
