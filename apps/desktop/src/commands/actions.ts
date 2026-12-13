@@ -1,3 +1,4 @@
+import { reportFailure } from '../notify/toasts'
 import type { Project } from '@hermes/wire'
 import { owner } from '../core/ids'
 import type { ProfileTransfer } from '../profiles/transfer'
@@ -144,7 +145,9 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
     ]),
   ),
   'session.newWindow': ctx =>
-    void ctx.services.bridge.invoke('window.openInstance', {}).catch(() => undefined),
+    void ctx.services.bridge
+      .invoke('window.openInstance', {})
+      .then(undefined, reportFailure(ctx.services.toasts, ctx.services.t.t('common.error'))),
   'nav.commandPalette': ctx => ctx.togglePalette(),
   'nav.commandCenter': ctx => {
     const { route, chat, navigate } = ctx.services

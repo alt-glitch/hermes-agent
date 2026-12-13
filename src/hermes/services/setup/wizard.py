@@ -15,7 +15,9 @@ from pathlib import Path
 from hermes.agent.census import provider_metric
 from hermes.core.config import layers
 from hermes.core.endpoint import provider_id
+from hermes.core.home import Home
 from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, REASK_NOTE, Consent, SetupCompleted
+from hermes.plugins import Plugins, terminal_choices
 from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.files import Files
@@ -343,14 +345,11 @@ _BACKENDS = (
 def _plugin_backends(files: Files, environ: Mapping[str, str]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
     """Enabled plugins' terminal backends: `(name, picker label, lines to print after the pick)` (main listed each
     registered provider by its display name and printed its `setup_instructions`)."""
-    from hermes.core.home import Home
-    from hermes.plugins import Plugins
-    from hermes.plugins.bindings.backends import backend_rows
-    from hermes.plugins.bindings.terminal import BUILTIN, FAMILY
-
-    rows, _clashes = backend_rows(Plugins.open(Home.at(files.home), environ), FAMILY, BUILTIN)
-    return tuple((row.name, f"{row.label} - {row.declared.summary}" if row.declared.summary else row.label,
-                  row.declared.setup) for row in rows)
+    plugins = Plugins.open(Home.at(files.home), environ)
+    try:
+        return terminal_choices(plugins)
+    finally:
+        plugins.close()
 
 
 def terminal_section(ctx: Ctx, files: Files) -> Flow[None]:

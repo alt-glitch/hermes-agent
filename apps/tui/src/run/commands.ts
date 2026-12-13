@@ -14,7 +14,7 @@ import type { Theme } from '../view/theme'
 export interface ClientHost {
   quit(code: number): void
   openWork(tab: 'processes' | 'agents'): void
-  openSessions(): Promise<void>
+  openSessions(): void
   /** `/resume TARGET`: an id, a title or `latest`. */
   resume(target: string): Promise<void>
   openModels(args: string): Promise<void>

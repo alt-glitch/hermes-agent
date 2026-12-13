@@ -15,6 +15,7 @@ import { useProjectPage, type useProjectCounts } from '../../sessions/project-pa
 import { Codicon } from '../../ui/icon'
 import { ProjectHeader } from './project-header'
 import { useLiveSummary } from './live-summary'
+import { ChatRows } from './windowed-rows'
 import './project-row.css'
 
 export const ProjectRow = ({
@@ -79,7 +80,13 @@ export const ProjectRow = ({
   if (filtered && !draft && !rows.length && !searching && (open ? !page.loading && !page.more : total === 0))
     return null
   return (
-    <div className="portal-project" role="group" aria-label={project.name}>
+    <div
+      aria-label={project.name}
+      className="portal-project"
+      data-open={open || undefined}
+      data-slot="portal-project-group"
+      role="group"
+    >
       <ProjectHeader
         profile={profile}
         project={project}
@@ -93,9 +100,15 @@ export const ProjectRow = ({
       {open && (
         <div className="portal-project-chats">
           {draft}
-          {searching
-            ? nested.map(group => render(group))
-            : entries.map(group => render(group, order(group.item)))}
+          {searching ? (
+            <ChatRows items={nested} keyOf={group => group.item.session.id} row={group => render(group)} />
+          ) : (
+            <ChatRows
+              items={entries}
+              keyOf={group => group.item.session.id}
+              row={group => render(group, order(group.item))}
+            />
+          )}
           {!searching && (page.more || page.loading) && (
             <button
               className="session-search-more"

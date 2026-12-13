@@ -4,7 +4,7 @@
  */
 
 import { guardCandidateEscape } from '../core/ime'
-import { StrictMode, useEffect, type ReactNode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
@@ -15,7 +15,6 @@ import {
   useServices,
   ServicesContext,
   type AppDeps,
-  type Look,
   type Services,
 } from '../app/services'
 import { BootRoot } from '../boot/boot'
@@ -23,7 +22,6 @@ import { runBoot } from '../boot/driver'
 import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
 import { createStore, type ReadStore } from '../core/store'
-import { IconShell } from '../ui/pixel-icon'
 import { paintAppearance } from '../profiles/skins'
 import { applyPresentation } from '../settings/presentation'
 import { useConfigValue } from '../settings/fields'
@@ -85,14 +83,6 @@ const Provide = ({
 }
 
 /** Every icon below draws in the window's shell's set (`ui/pixel-icon.tsx`). */
-const WithIconShell = ({
-  look,
-  children,
-}: {
-  readonly look: ReadStore<Look>
-  readonly children: ReactNode
-}) => <IconShell.Provider value={useStore(look, current => current.shell)}>{children}</IconShell.Provider>
-
 export const mount = async (
   element: HTMLElement,
   deps: AppDeps,
@@ -103,7 +93,8 @@ export const mount = async (
   const root = document.documentElement
   const paint = (): void => {
     const look = basics.look.get()
-    root.dataset['shell'] = look.shell
+    // main's portal stylesheets gate on :root[data-shell='portal']: the only desktop layout.
+    root.dataset['shell'] = 'portal'
     paintAppearance(root, look)
   }
   paint()
@@ -122,14 +113,12 @@ export const mount = async (
   const boot = runBoot(deps.bridge, () => createServices(deps, basics), deps.clock)
   createRoot(element).render(
     <StrictMode>
-      <WithIconShell look={basics.look}>
-        <BootRoot
-          app={services => <Provide services={services} switching={switching} />}
-          basics={basics}
-          boot={boot}
-          remote={back => <RemoteSetup bridge={basics.bridge} onBack={back} t={basics.t} />}
-        />
-      </WithIconShell>
+      <BootRoot
+        app={services => <Provide services={services} switching={switching} />}
+        basics={basics}
+        boot={boot}
+        remote={back => <RemoteSetup bridge={basics.bridge} onBack={back} t={basics.t} />}
+      />
     </StrictMode>,
   )
 }

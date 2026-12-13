@@ -1,12 +1,14 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
 import { isProfileId } from '@hermes/desktop-ipc'
 import { ContextMenu } from 'radix-ui'
 import { focusWithSelection } from './selection'
 import { FILE_DRAG } from './file-refs'
 import { terminalDrop } from './terminal-drop'
-import { terminalIntent, terminalLink, terminalWebLinks, type TerminalIntent } from './terminal-input'
+import { terminalIntent, terminalLink, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
 import { useServices, type Look } from '../app/services'
@@ -90,10 +92,23 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     term.loadAddon(fit)
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
-    term.registerLinkProvider({
-      provideLinks: (row, done) => done(terminalWebLinks(term, row, activate)),
-    })
+    // URLs xterm's web-links addon finds in the buffer and OSC 8 hyperlinks both go through the
+    // same guarded activation (main's right-sidebar/terminal/links.ts).
+    term.loadAddon(new WebLinksAddon(activate))
     term.open(element)
+    // The GPU renderer as main's terminal loads it; without WebGL xterm keeps its DOM renderer, and a
+    // lost context falls back to it with the buffered rows repainted rather than a black viewport.
+    try {
+      const gpu = new WebglAddon()
+      gpu.onContextLoss(() => {
+        gpu.dispose()
+        refit.current()
+        term.refresh(0, term.rows - 1)
+      })
+      term.loadAddon(gpu)
+    } catch {
+      // No WebGL here: the DOM renderer draws.
+    }
     // Xterm owns a canvas selection. Mirror it for Edit > Copy while this
     // shell has focus, keeping any live selection in the chat intact.
     const mirrorSelection = () => {

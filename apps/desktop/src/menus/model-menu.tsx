@@ -9,8 +9,10 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { effortKey, effortOf } from '../model/effort'
 import { effortShort, modelParts } from '../model/labels'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { MenuSurface } from './menu'
+import { ModelFilterBar, NO_FILTER, type FilterState } from './model-filters'
 import {
   chooseEffort,
   chooseModel,
@@ -21,6 +23,7 @@ import {
   readRecent,
   rememberModel,
   toggleFavorite,
+  useCollapsedProviders,
   type ModelRow,
 } from './model-choice'
 import './model-menu.css'
@@ -60,10 +63,43 @@ interface MenuProps {
   readonly label: string
   readonly className: string
   readonly children: ReactNode
+  /** The Portal composer's pills are ghost Buttons named by test id (main model-pill.tsx); the HUD
+   * keeps its plain button. */
+  readonly testId?: string
 }
 
-/** Keys the search field keeps; the rest drive the menu (arrows, Enter, Escape, Tab). */
-const MENU_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab'])
+/** The menu's trigger: a plain button, or main's ghost Button when a test id names the pill. */
+const Trigger = ({
+  label,
+  className,
+  children,
+  testId,
+  tour,
+}: {
+  readonly label: string
+  readonly className: string
+  readonly children: ReactNode
+  readonly testId: string | undefined
+  readonly tour?: string | undefined
+}) =>
+  testId === undefined ? (
+    <DropdownMenu.Trigger aria-label={label} className={className} data-tour={tour} type="button">
+      {children}
+    </DropdownMenu.Trigger>
+  ) : (
+    <DropdownMenu.Trigger asChild>
+      <Button
+        aria-label={label}
+        className={className}
+        data-testid={testId}
+        data-tour={tour}
+        type="button"
+        variant="ghost"
+      >
+        {children}
+      </Button>
+    </DropdownMenu.Trigger>
+  )
 
 /** Filtering moves rows underneath a stationary mouse. Let Radix clear a hovered
  * row's focus only if it still owns focus, or the keyboard submenu closes. */
@@ -122,18 +158,13 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
   )
 }
 
-export const ModelMenu = ({ picker, label, className, children, tour }: MenuProps) => {
+export const ModelMenu = ({ picker, label, className, children, tour, testId }: MenuProps) => {
   const search = useRef<HTMLInputElement>(null)
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger
-        data-tour={tour ? 'model-pill' : undefined}
-        aria-label={label}
-        className={className}
-        type="button"
-      >
+      <Trigger className={className} label={label} testId={testId} tour={tour ? 'model-pill' : undefined}>
         {children}
-      </DropdownMenu.Trigger>
+      </Trigger>
       <MenuSurface
         align="end"
         className="model-menu menu-panel"
@@ -167,99 +198,25 @@ const ModelList = ({
   const [favorites, setFavorites] = useState(() => readFavorites(kv))
   const [recent, setRecent] = useState(() => readRecent(kv))
   useEffect(() => followPicker(kv, setFavorites, setRecent), [kv])
-  const [recentFirst, setRecentFirst] = useState(false)
-  const [favoritesOnly, setFavoritesOnly] = useState(false)
-  const [selected, setSelected] = useState('')
-  const [folded, setFolded] = useState<readonly (string | null)[]>([])
+  const [filter, setFilter] = useState<FilterState>(NO_FILTER)
+  const [folded, toggleCollapsed] = useCollapsedProviders(kv)
   const providers = catalog?.providers.filter(p => p.configured) ?? []
-  const provider = providers.find(p => p.id === selected)
-  const filters = { provider: provider?.id ?? null, favoritesOnly, recent: recentFirst ? recent : null }
+  const filters = {
+    provider: filter.providerId,
+    favoritesOnly: filter.favoritesOnly,
+    recent: filter.sort === 'recent' ? recent : null,
+  }
   const sections = catalog === null ? [] : modelSections(catalog, favorites, query, filters)
-  const all = t.t('features.modelPicker.allProviders')
   return (
     <>
-      <div className="model-menu-head">
-        <label className="model-menu-search">
-          <Codicon name="search" />
-          <input
-            aria-label={t.t('shell.modelMenu.search')}
-            onChange={event => {
-              setQuery(event.currentTarget.value)
-              setFolded([])
-            }}
-            onKeyDown={event => {
-              if (!MENU_KEYS.has(event.key)) event.stopPropagation()
-            }}
-            placeholder={t.t('shell.modelMenu.search')}
-            ref={search}
-            value={query}
-          />
-        </label>
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger
-            className="model-menu-button"
-            data-active={favoritesOnly || recentFirst}
-            aria-label={t.t('features.modelPicker.filterMenuLabel')}
-          >
-            <Codicon name="filter" />
-            <span>{t.t('features.modelPicker.filter')}</span>
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.SubContent className="menu model-menu-filters" collisionPadding={8}>
-              <DropdownMenu.CheckboxItem
-                className="menu-item"
-                checked={favoritesOnly}
-                onCheckedChange={setFavoritesOnly}
-                onSelect={event => event.preventDefault()}
-              >
-                <span className="menu-label">{t.t('features.modelPicker.favoritesOnly')}</span>
-                <DropdownMenu.ItemIndicator>
-                  <Codicon name="check" />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.CheckboxItem>
-              <DropdownMenu.Separator className="menu-separator" />
-              <DropdownMenu.Label className="menu-heading">
-                {t.t('features.modelPicker.sortBy')}
-              </DropdownMenu.Label>
-              <DropdownMenu.RadioGroup
-                value={recentFirst ? 'mostRecentlyUsed' : 'alphabetical'}
-                onValueChange={value => setRecentFirst(value === 'mostRecentlyUsed')}
-              >
-                {(['alphabetical', 'mostRecentlyUsed'] as const).map(sort => (
-                  <DropdownMenu.RadioItem
-                    className="menu-item"
-                    key={sort}
-                    value={sort}
-                    onSelect={event => event.preventDefault()}
-                  >
-                    <span className="menu-label">{t.t(`features.modelPicker.${sort}`)}</span>
-                    <DropdownMenu.ItemIndicator>
-                      <Codicon name="check" />
-                    </DropdownMenu.ItemIndicator>
-                  </DropdownMenu.RadioItem>
-                ))}
-              </DropdownMenu.RadioGroup>
-            </DropdownMenu.SubContent>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Sub>
-        <label className="model-menu-button model-menu-source" data-active={!!provider}>
-          <span>{provider?.name ?? all}</span>
-          <Codicon name="chevron-down" />
-          <select
-            aria-label={t.t('features.modelPicker.providerMenuLabel')}
-            value={provider?.id ?? ''}
-            onChange={event => setSelected(event.target.value)}
-            onKeyDown={event => event.stopPropagation()}
-          >
-            <option value="">{all}</option>
-            {providers.map(p => (
-              <option value={p.id} key={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ModelFilterBar
+        onQuery={setQuery}
+        onState={setFilter}
+        providers={providers}
+        query={query}
+        search={search}
+        state={filter}
+      />
       <DropdownMenu.Separator className="menu-separator model-menu-rule" />
       <div className="model-menu-list">
         {!sections.length && (
@@ -268,17 +225,19 @@ const ModelList = ({
           </DropdownMenu.Item>
         )}
         {sections.map(section => {
-          const collapsed = folded.includes(section.id)
+          // Collapsed when the user stored it, and never while searching (main model-catalog-menu).
+          const collapsed = section.id !== null && folded.includes(section.id) && query.trim() === ''
           return (
             <DropdownMenu.Group className="model-menu-group" key={section.id ?? ''}>
               <DropdownMenu.Item
                 className="model-menu-provider"
-                aria-expanded={!collapsed}
+                data-model-picker-heading="true"
                 onPointerLeave={leaveRow}
                 onSelect={event => {
                   event.preventDefault()
-                  setFolded(collapsed ? folded.filter(id => id !== section.id) : [...folded, section.id])
+                  if (section.id !== null) toggleCollapsed(section.id)
                 }}
+                textValue=""
               >
                 <span>{section.provider ?? t.t('shell.modelMenu.favorites')}</span>
                 <Codicon className="model-menu-fold" name={collapsed ? 'chevron-right' : 'chevron-down'} />
@@ -325,7 +284,7 @@ const ModelList = ({
   )
 }
 
-export const EffortMenu = ({ picker, label, className, children }: MenuProps) => {
+export const EffortMenu = ({ picker, label, className, children, testId }: MenuProps) => {
   const services = useServices()
   const { t } = services
   const { current, levels, effort, pinned, canDisable } = picker
@@ -347,11 +306,11 @@ export const EffortMenu = ({ picker, label, className, children }: MenuProps) =>
   }
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={label} className={className} type="button">
+      <Trigger className={className} label={label} testId={testId}>
         {children}
-      </DropdownMenu.Trigger>
+      </Trigger>
       <MenuSurface align="end" className="effort-menu menu-panel" side="top" sideOffset={8}>
-        {t.shell === 'portal' && current !== null && (
+        {current !== null && (
           <>
             <div className="effort-menu-title">
               {t.t('features.modelPicker.effortForModel', { model: modelParts(current.model).name })}

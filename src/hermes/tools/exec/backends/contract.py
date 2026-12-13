@@ -10,17 +10,35 @@ import time
 import uuid
 from collections.abc import Callable
 from types import ModuleType
-from typing import Any
+from typing import Any, Protocol
 
-from hermes_plugin.terminal import Backend, BackendDegraded, BackendError, Capabilities, Finished, Job
+from hermes_plugin.terminal import BackendDegraded, BackendError, Capabilities, Finished, Job
 
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
-# The backend contract is the plugin API's (`hermes_plugin.terminal`): a plugin's terminal backend and a built-in one
-# are the same kind of object.
+# The values a backend exchanges are the plugin API's (`hermes_plugin.terminal`), so a plugin's terminal backend and a
+# built-in one return and raise the same types.
 __all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileJob", "Finished", "Job",
            "blocking", "sdk", "with_input"]
+
+
+class Backend(Protocol):
+    name: str
+    caps: Capabilities
+    scratch: str                # a writable directory inside the environment (snapshots, job files)
+    home: str                   # where `~` and a relative default cwd point inside the environment
+
+    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+            stdin: bytes | None = None) -> Finished:
+        """Run a bash script to its end or the deadline; stdout and stderr merged."""
+        ...
+
+    def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
+
+    def close(self) -> None:
+        """Tear down what this backend started (a kept container is left running)."""
+        ...
 
 
 class BackendMissing(BackendError):

@@ -15,6 +15,7 @@ from hermes_plugin.terminal import Backend, BackendError, Capabilities, DoctorRo
 from hermes.plugins.bindings.backends import BackendRow, backend_rows, unavailable
 from hermes.plugins.runtime.call import Failed, call
 from hermes.plugins.runtime.host import State
+from hermes.tools.exec.backends import Backend as CoreBackend
 from hermes.tools.registry.types import PluginTerminals
 
 if TYPE_CHECKING:
@@ -31,39 +32,37 @@ def _failed(row: BackendRow, what: str, result: Failed) -> BackendError:
 
 
 class _Guarded:
-    """A plugin's `Backend` with each call through the plugin boundary."""
+    """A plugin's `Backend` with each of its calls through the plugin boundary (same signatures: `_bounded`)."""
+
+    run: Callable[..., Finished]
+    start: Callable[..., Job]
+    close: Callable[[], None]
 
     def __init__(self, plugins: Plugins, row: BackendRow, backend: Backend) -> None:
-        self._plugins, self._row, self._backend = plugins, row, backend
+        self._plugins, self._row = plugins, row
         self.name: str = row.name
         self.caps: Capabilities = backend.caps
         self.scratch: str = backend.scratch
         self.home: str = backend.home
+        self.run = self._bounded("run", backend.run)
+        self.start = self._bounded("start", backend.start)
+        self.close = self._bounded("close", backend.close)
 
-    def _call[R](self, what: str, fn: Callable[[], R]) -> R:
-        activation = self._plugins.activation(self._row.plugin)
-        result = call(fn, stuck=activation.stuck, name=f"{self._row.plugin}:{self.name}.{what}")
-        if isinstance(result, Failed):
-            raise _failed(self._row, what, result)
-        return result
+    def _bounded[**P, R](self, what: str, fn: Callable[P, R]) -> Callable[P, R]:
+        """*fn* through the plugin's call boundary: a plugin exception becomes the `BackendError` the model reads."""
+        plugins, row = self._plugins, self._row
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> Finished:
-        result = self._call("run", lambda: self._backend.run(script, cwd=cwd, timeout=timeout, stop=stop, stdin=stdin))
-        if not isinstance(result, Finished):
-            raise BackendError(f"the {self._row.label} terminal backend returned no command result")
-        return result
+        def bounded(*args: P.args, **kwargs: P.kwargs) -> R:
+            result = call(lambda: fn(*args, **kwargs), stuck=plugins.activation(row.plugin).stuck,
+                          name=f"{row.plugin}:{row.name}.{what}")
+            if isinstance(result, Failed):
+                raise _failed(row, what, result)
+            return result
 
-    def start(self, script: str, *, cwd: str, pty: bool) -> Job:
-        """The plugin's background process. Its `Job` is called directly: for a backend on `host_shell` it is
-        Hermes' own."""
-        return self._call("start", lambda: self._backend.start(script, cwd=cwd, pty=pty))
-
-    def close(self) -> None:
-        self._call("close", self._backend.close)
+        return bounded
 
 
-class PluginTerminal:
+class BoundTerminal:
     """One enabled plugin's terminal backend as the tools layer reads it (`hermes.tools.registry.types`)."""
 
     def __init__(self, plugins: Plugins, row: BackendRow) -> None:
@@ -73,7 +72,7 @@ class PluginTerminal:
     def unavailable(self) -> str | None:
         return unavailable(self._plugins, self._row)
 
-    def create(self, setup: TerminalSetup) -> Backend:
+    def create(self, setup: TerminalSetup) -> CoreBackend:
         handle = self._plugins.activation(self._row.plugin).handle
         result = self._plugins.call(self._row.plugin, self._row.declared.factory, setup, handle)
         if isinstance(result, Failed):
@@ -123,5 +122,12 @@ def plugin_terminals(plugins: Plugins | None) -> PluginTerminals:
     if plugins is None:
         return PluginTerminals()
     rows, _clashes = backend_rows(plugins, FAMILY, BUILTIN)
-    terminals = tuple(PluginTerminal(plugins, row) for row in rows)
+    terminals = tuple(BoundTerminal(plugins, row) for row in rows)
     return PluginTerminals(terminals, _refusals(plugins, {row.name for row in rows}))
+
+
+def terminal_choices(plugins: Plugins) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """Enabled plugins' terminal backends for a picker: `(name, label - summary, lines to print after the pick)`."""
+    rows, _clashes = backend_rows(plugins, FAMILY, BUILTIN)
+    return tuple((row.name, f"{row.label} - {row.declared.summary}" if row.declared.summary else row.label,
+                  row.declared.setup) for row in rows)

@@ -52,3 +52,23 @@
   width: 100%;
   min-width: 0;
 }
+
+/* Managed updates (main's managed-updates-section.tsx) */
+.s-managed-update-detail {
+  display: grid;
+  gap: 4px;
+}
+
+.s-managed-update-receipt {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+}
+
+.s-managed-update .s-spin {
+  animation: thread-spin 0.9s linear infinite;
+}
+
+.s-pill[data-tone='warn'] {
+  color: oklch(0.666 0.179 58.318);
+  background: oklab(0.769 0.0564 0.1607 / 0.12);
+}

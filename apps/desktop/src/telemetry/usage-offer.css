@@ -1,0 +1,95 @@
+/* The usage-stats offer at the foot of the chat sidebar (main's usage-stats-card.css, Figma 1370:34567):
+   its own slot under the list, never over it, filled with the sidebar's opaque card colour so no row
+   shows through. Main's lattice art is not carried (the asset is not in this build). */
+.portal-usage-offer {
+  /* The card's controls' focus rings may sit outside it. */
+  --portal-focus-ring-offset: var(--portal-focus-ring-outset);
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--portal-sidebar-offer-gap);
+  overflow: hidden;
+  margin: 0 var(--portal-sidebar-gutter) var(--portal-sidebar-gutter);
+  padding: var(--portal-sidebar-offer-pad) var(--portal-sidebar-offer-pad) var(--portal-sidebar-offer-pad)
+    var(--portal-sidebar-inset);
+  border-radius: var(--portal-sidebar-offer-radius);
+  background:
+    linear-gradient(var(--portal-sidebar-offer-fill), var(--portal-sidebar-offer-fill)),
+    var(--portal-sidebar-offer-ground);
+  box-shadow: var(--portal-sidebar-offer-shadow);
+}
+
+.portal-usage-offer-title {
+  margin: 0;
+  /* Room for the × at the end. */
+  padding-inline-end: 1.5rem;
+  color: var(--portal-sidebar-offer-title-ink);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: var(--portal-sidebar-row-line);
+}
+
+.portal-usage-offer-body {
+  margin: calc(var(--portal-sidebar-offer-text-gap) - var(--portal-sidebar-offer-gap)) 0 0;
+  color: var(--portal-sidebar-offer-body-ink);
+  font-family: var(--portal-sidebar-meta-font);
+  font-size: var(--portal-sidebar-label-size);
+  line-height: var(--portal-sidebar-row-line);
+  text-wrap: pretty;
+}
+
+.portal-usage-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--portal-sidebar-offer-gap);
+  row-gap: var(--portal-sidebar-offer-text-gap);
+}
+
+/* Text actions in the body's voice: Details and the share answer underlined, No thanks quiet until
+   the pointer or focus reaches it. */
+:is(.portal-usage-offer-link, .portal-usage-offer-action) {
+  padding: 0;
+  border-radius: var(--portal-radius-chip);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.portal-usage-offer-link,
+.portal-usage-offer-action[data-tone='primary'] {
+  text-decoration-color: currentColor;
+}
+
+.portal-usage-offer-action {
+  color: var(--portal-sidebar-offer-decline-ink);
+  font-family: var(--portal-sidebar-meta-font);
+  font-size: var(--portal-sidebar-label-size);
+  line-height: var(--portal-sidebar-row-line);
+}
+
+.portal-usage-offer-action[data-tone='primary'] {
+  color: var(--portal-sidebar-offer-share-ink);
+}
+
+:is(.portal-usage-offer-link, .portal-usage-offer-action):hover {
+  color: var(--portal-sidebar-offer-share-ink);
+  text-decoration-color: currentColor;
+}
+
+.portal-usage-offer-action:disabled {
+  cursor: default;
+  opacity: var(--portal-opacity-disabled);
+}
+
+.portal-usage-offer-close {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+}

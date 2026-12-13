@@ -50,7 +50,7 @@ const hudWindow = async (port: number): Promise<AppWindow> => {
 
 /** Click the list row whose title is `title`. */
 const openRow = async (window: AppWindow, title: string): Promise<void> => {
-  const row = `[...document.querySelectorAll('.portal-chat-row-main')].find(b => b.innerText.trim() === ${JSON.stringify(title)})`
+  const row = `[...document.querySelectorAll('.portal-session-open')].find(b => b.innerText.trim() === ${JSON.stringify(title)})`
   await window.waitFor(`!!(${row})`, `the row ${title}`)
   await window.eval(`(${row}).click()`)
 }

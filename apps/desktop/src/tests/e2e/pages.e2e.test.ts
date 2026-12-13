@@ -25,7 +25,7 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 const json = (value: string): string => JSON.stringify(value)
 /** A row or card of the page names `text` (the outcome line may still quote it). */
 const listed = (text: string): string =>
-  `[...document.querySelectorAll('.panel-row-title, .routines-card h2, .agent-directory-name')].some(e => e.textContent === ${JSON.stringify(text)})`
+  `[...document.querySelectorAll('.panel-row-title, .routines-card h2, .agent-directory-card-name')].some(e => e.textContent === ${JSON.stringify(text)})`
 
 /** The first element matching `selector` whose text is `text` (a JS expression). */
 const byText = (selector: string, text: string): string =>
@@ -46,7 +46,7 @@ const fill = async (window: AppWindow, field: string, text: string, what: string
 
 /** Radix opens a dropdown from the keyboard, a context menu from a right click. */
 const menuOf = (label: string): string =>
-  `[...document.querySelectorAll('.agent-directory-agent')].find(c => c.innerText.includes(${json(label)}))`
+  `[...document.querySelectorAll('.agent-directory-card')].find(c => c.innerText.includes(${json(label)}))`
 
 const openMenu = async (window: AppWindow, trigger: string, what: string): Promise<void> => {
   await window.waitFor(`!!(${trigger})`, what)
@@ -153,7 +153,7 @@ test('portal: reusing an agent name does not bring back a retired chat, project 
   const oldProject = `${group}?.innerText.includes('Private notes')`
   await guard(w, app, 'retired-agent', async () => {
     await app.waitFor(`${oldThread} && ${oldProject}`, 'the original agent with a chat and project')
-    await app.click(scout + ' .portal-chat-row-main')
+    await app.click(scout + ' .portal-session-open')
     await app.waitFor(`${group}?.querySelector('[aria-current=page]')!==null`, 'selected owner')
     await app.eval('location.hash = "#/profiles"')
     await openMenu(app, menuOf('scout'), 'the scout profile')
@@ -161,7 +161,7 @@ test('portal: reusing an agent name does not bring back a retired chat, project 
     await fill(app, "document.querySelector('.profile-form input')", 'ranger', 'the new name field')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(`!document.querySelector('.profile-form') && ${has('ranger')}`, 'renamed')
-    await clickText(app, '.agent-directory-button', 'Create agent')
+    await clickText(app, '.agent-directory-header button', 'Create agent')
     await fill(app, "document.querySelector('.profile-form input')", 'scout', 'new agent with former name')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(`!document.querySelector('.profile-form') && ${has('scout')}`, 'new agent created')
@@ -190,7 +190,7 @@ test('portal: an unsent draft follows a renamed agent across restart', async () 
   const box = '[data-pane-active=true] [data-composer-input]'
   const pending = `document.querySelector('${box}')?.textContent==='Unsent for scout'`
   await guard(w, first, 'agent-rename-draft', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await first.waitFor(`!!document.querySelector('${start}')`, 'agent new chat')
     await first.click(start)
     await first.waitFor(activeDraft('Scout'), 'scout draft')
@@ -207,7 +207,7 @@ test('portal: an unsent draft follows a renamed agent across restart', async () 
     await first.waitFor(`${activeDraft('Ranger')} && ${pending}`, 'draft belongs to ranger')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const second = await w.launch({ env })
@@ -238,7 +238,7 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
     )
   await guard(w, window, `profiles-portal`, async () => {
     await window.eval('location.hash = "#/profiles"')
-    await clickText(window, '.agent-directory-button', 'Create agent')
+    await clickText(window, '.agent-directory-header button', 'Create agent')
     await fill(window, `document.querySelector('.profile-form input')`, 'scout', 'the name field')
     await window.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await window.waitFor(`!document.querySelector('.profile-form')`, 'the dialog to close')
@@ -302,7 +302,7 @@ test('pages: portal: account sharing resets on each create and keeps rotating lo
     const checkbox = '.profile-form input[name="share_auth"]'
     const empty = '.profile-form input[name="no_skills"]'
     for (const name of ['snapshot', 'shared']) {
-      await clickText(window, '.agent-directory-button', 'Create agent')
+      await clickText(window, '.agent-directory-header button', 'Create agent')
       await fill(window, `document.querySelector('.profile-form input[name="name"]')`, name, 'the name field')
       await window.waitFor(`document.querySelector('${checkbox}')?.checked`, 'sharing on by default')
       await window.waitFor(
@@ -353,7 +353,7 @@ test('portal: a plugin-owned profile keeps its roster and opens the selected cha
   writeFileSync(marker, JSON.stringify({ plugin: 'Lab Sandbox' }))
   const app = await w.launch({ env })
   const agent = '.portal-agent-group[aria-label^=Scout]'
-  const row = agent + ' .portal-chat-row-main'
+  const row = agent + ' .portal-session-open'
   const active = '[data-pane-active=true]'
   await guard(w, app, 'marked-agent', async () => {
     await app.waitFor(
@@ -367,15 +367,13 @@ test('portal: a plugin-owned profile keeps its roster and opens the selected cha
       'the plugin that owns this profile',
     )
     expect(await app.eval(`!!document.querySelector('${active} [data-composer-input]')`)).toBe(false)
-    expect(
-      await app.eval(`document.querySelectorAll('.portal-status-chip[aria-label*="Context"]').length`),
-    ).toBe(0)
+    expect(await app.eval(`document.querySelectorAll('[data-status-item="context-usage"]').length`)).toBe(0)
     expect(existsSync(join(home, 'rpc'))).toBe(false)
     expect(await app.eval(has('profiles_run_elsewhere'))).toBe(false)
     expect(app.page.logs.filter(line => line.includes('uncaught: BackendUnavailable'))).toEqual([])
     expect(
       await app.eval(
-        "[...document.querySelectorAll('.portal-status-chip')].some(e=>e.innerText.includes('Retry'))",
+        "[...document.querySelectorAll('[data-slot=portal-status-bar-chip]')].some(e=>e.innerText.includes('Retry'))",
       ),
     ).toBe(false)
     await app.screenshot(join(w.dir, 'marked-profile.png'))
@@ -412,7 +410,7 @@ test('portal: Start blank chat follows the saved agent without sending a differe
     await outcome(app, 'Research Analyst is now the default')
     await app.press('Escape')
     await app.waitFor(`${input}?.textContent === 'Hold this draft'`, 'original draft')
-    const picker = "document.querySelector('.portal-new-chat-target')"
+    const picker = "document.querySelector('.portal-new-session-picker')"
     await app.eval(`${picker}.focus()`)
     await app.press('Enter')
     const blank =
@@ -483,7 +481,7 @@ test('portal: a saved Desktop default wins on upgrade and a newer choice leaves 
     )
     if (!app.process) throw new Error('Missing Electron process')
     const exited = once(app.process, 'exit')
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const next = await w.launch({ env })
@@ -492,7 +490,7 @@ test('portal: a saved Desktop default wins on upgrade and a newer choice leaves 
       `${activeDraft('Scout')} && ${input}?.textContent==='Private to scout'`,
       'restored draft retained by scout',
     )
-    await next.eval("document.querySelector('.portal-new-chat-target').focus()")
+    await next.eval("document.querySelector('.portal-new-session-picker').focus()")
     await next.press('Enter')
     const blank =
       "[...document.querySelectorAll('.new-chat-option')].find(item=>item.innerText.includes('Start blank chat'))"
@@ -525,7 +523,7 @@ test('portal: a deleted startup profile does not block launch or return on name 
       other: 12,
     })
     await app.eval('location.hash = "#/profiles"')
-    await clickText(app, '.agent-directory-button', 'Create agent')
+    await clickText(app, '.agent-directory-header button', 'Create agent')
     await fill(app, "document.querySelector('.profile-form input')", 'gone', 'previous name')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(

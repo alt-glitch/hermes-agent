@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from hermes_plugin.ids import Seconds, Workdir, seconds, workdir
+
 
 class BackendError(Exception):
     """The environment cannot be created or reached, or a command cannot start; the message is shown to the
@@ -110,12 +112,12 @@ class Backend(Protocol):
     scratch: str                # a writable directory inside the environment (snapshots, job files)
     home: str                   # where `~` and a relative default cwd point inside the environment
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: Workdir, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> Finished:
         """Run a bash script to its end or the deadline; stdout and stderr merged."""
         ...
 
-    def start(self, script: str, *, cwd: str, pty: bool) -> Job:
+    def start(self, script: str, *, cwd: Workdir, pty: bool) -> Job:
         """Start a background process, or raise `BackendError` saying why this backend cannot keep one."""
         ...
 
@@ -151,6 +153,9 @@ class TerminalSetup:
     which: Callable[[str], str | None] = field(repr=False)
     host_shell: Callable[[Wrap], Backend] = field(repr=False)
     """Hermes' local shell on this host with every command line passed through *wrap* first."""
+    rebase: Callable[[str, str, str], str] = field(repr=False)
+    """`rebase(script, old, new)`: a script Hermes handed `run`/`start` (which enters the tracked directory *old*
+    first) entering *new* instead, for a directory the backend's mounts hide."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,5 +167,5 @@ class DoctorRow:
     detail: str = ""
 
 
-__all__ = ["Backend", "BackendDegraded", "BackendError", "Capabilities", "DoctorRow", "Finished", "Job",
-           "TerminalSetup", "Wrap"]
+__all__ = ["Backend", "BackendDegraded", "BackendError", "Capabilities", "DoctorRow", "Finished", "Job", "Seconds",
+           "TerminalSetup", "Workdir", "Wrap", "seconds", "workdir"]

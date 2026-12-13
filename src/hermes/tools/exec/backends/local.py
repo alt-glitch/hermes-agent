@@ -59,15 +59,12 @@ class Local:
         self._bash, self._env, self.scratch, self.home = bash, dict(env), scratch, home
         self._wrap = wrap   # a plugin backend's box around each command line (`TerminalSetup.host_shell`)
 
-    def _argv(self, script: str, cwd: str) -> list[str]:
-        argv = [self._bash, "-c", script]
-        return argv if self._wrap is None else self._wrap(argv, cwd)
-
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         here = cwd if os.path.isdir(cwd) else "/"
-        return spawn.run(self._argv(script, here), cwd=here, env={**self._env, **self._skill_env}, timeout=timeout,
-                         stop=stop, stdin=stdin)
+        argv = [self._bash, "-c", script]
+        return spawn.run(argv if self._wrap is None else self._wrap(argv, here), cwd=here,
+                         env={**self._env, **self._skill_env}, timeout=timeout, stop=stop, stdin=stdin)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:
         env = {**self._env, **self._skill_env, "PYTHONUNBUFFERED": "1"}
@@ -75,7 +72,8 @@ class Local:
             env.setdefault("GIT_PAGER", "cat")
             env.setdefault("PAGER", "cat")
         here = cwd if os.path.isdir(cwd) else "/"
-        return LocalJob(spawn.spawn(self._argv(script, here), cwd=here, env=env,
+        argv = [self._bash, "-c", script]
+        return LocalJob(spawn.spawn(argv if self._wrap is None else self._wrap(argv, here), cwd=here, env=env,
                                     stdin=spawn.Stdin.PTY if pty else spawn.Stdin.NULL))
 
     def close(self) -> None:

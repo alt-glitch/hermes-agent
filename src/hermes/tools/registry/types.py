@@ -15,7 +15,7 @@ from hermes.model import Cancel
 from pm import InstallError
 
 if TYPE_CHECKING:
-    from hermes_plugin.terminal import Backend, TerminalSetup
+    from hermes_plugin.terminal import TerminalSetup
 
     from hermes.core.background import Process
     from hermes.core.config.store import Config
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from hermes.core.edits import FileEdit
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
+    from hermes.tools.exec.backends import Backend
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.shell_hooks import Live

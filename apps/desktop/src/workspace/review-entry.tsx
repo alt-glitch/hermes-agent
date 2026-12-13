@@ -1,4 +1,5 @@
 import { ContextMenu } from 'radix-ui'
+import { AnimatedInt } from '../ui/animated-int'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import { PathMenu } from './file-menu'
@@ -79,8 +80,12 @@ export const ReviewEntry = ({
           >
             {change.staged ? <Codicon name="check" /> : change.status}
             <span>{row.name}</span>
-            <b>+{change.added}</b>
-            <b>−{change.removed}</b>
+            <b>
+              +<AnimatedInt value={change.added} />
+            </b>
+            <b>
+              −<AnimatedInt value={change.removed} />
+            </b>
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>

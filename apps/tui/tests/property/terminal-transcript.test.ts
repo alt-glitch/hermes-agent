@@ -241,8 +241,9 @@ test('a live tool reusing an id cannot change a previous reply', () => {
       .rowsOf(n, OPTIONS, 'k')
       .flatMap(row => row.map(span => span.text))
       .join('')
-  expect(line(0)).toContain('✗')
+  // The one mark vocabulary (designer SPEC §0.2): refused is ⊘, a running call spins.
+  expect(line(0)).toContain('⊘')
   expect(line(0)).toContain('refused')
-  expect(line(2)).toContain('◌')
+  expect(line(2)).toMatch(/[◐◓◑◒]/)
   expect(line(2)).not.toContain('blocked')
 })

@@ -274,8 +274,11 @@
 }
 
 .sp-list-icon {
-  flex: none;
-  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+  /* main global-overviews.css .settings-home-row-icon */
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  color: var(--portal-text-secondary);
 }
 
 .sp-list-copy {

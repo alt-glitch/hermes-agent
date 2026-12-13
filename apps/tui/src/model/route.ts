@@ -1,5 +1,13 @@
 /** A new chat's first turn carries its model. An existing chat's route lives on its stored row. */
-import type { ModelChoice, ModelPlan, NewSession, Session, SessionId, WireClient } from '@hermes/wire'
+import type {
+  ModelChoice,
+  ModelPick,
+  ModelPlan,
+  NewSession,
+  Session,
+  SessionId,
+  WireClient,
+} from '@hermes/wire'
 
 export interface ModelOwner {
   readonly client: WireClient
@@ -10,6 +18,9 @@ export interface ModelOwner {
   updated(row: Session): void
   note(text: string): void
 }
+
+/** A plan that still needs the picker: no model was named. */
+export type Picking = ModelPlan & { readonly step: ModelPick }
 
 export class ModelRoute {
   active: ModelChoice | null = null
@@ -26,7 +37,7 @@ export class ModelRoute {
   }
 
   /** The profile decides whether a switch is local or persistent, including the first-ever pick. */
-  async command(owner: ModelOwner, args: string): Promise<ModelPlan | null> {
+  async command(owner: ModelOwner, args: string): Promise<Picking | null> {
     this.ready(owner)
     this.changing = true
     let plan
@@ -36,8 +47,9 @@ export class ModelRoute {
       this.changing = false
     }
     if (!owner.current()) return null
-    if (!plan.choice) return plan
-    await this.apply(owner, plan, plan.choice)
+    const { step } = plan
+    if (step.kind === 'pick') return { ...plan, step }
+    await this.apply(owner, plan, step.choice)
     return null
   }
 
@@ -45,7 +57,8 @@ export class ModelRoute {
     if (!owner.current()) return
     this.ready(owner)
     this.changing = true
-    const { reasoning, persist, revision } = plan
+    const { persist, revision } = plan
+    const reasoning = plan.step.kind === 'apply' ? plan.step.reasoning : null
     const { client, session } = owner
     try {
       if (owner.stored) {
