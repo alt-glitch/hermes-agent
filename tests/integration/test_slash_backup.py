@@ -58,5 +58,8 @@ def test_snapshots_are_created_listed_pruned_and_never_restored_here(backup: Any
     before = sorted(p.name for p in (home / "state-snapshots").iterdir())
     assert say("/backup snapshot restore 1").strip() == RESTORE_REFUSED
     assert sorted(p.name for p in (home / "state-snapshots").iterdir()) == before
+    for count in ("-1", "x"):   # main db3f9482e6: a negative keep would slice away the newest instead
+        assert say(f"/backup snapshot prune {count}").strip() == "Usage: /backup snapshot prune [keep-count]"
+    assert sorted(p.name for p in (home / "state-snapshots").iterdir()) == before
     assert say("/backup snapshot prune 1").strip() == "Pruned 2 old snapshot(s) (keeping 1)."
     assert len(say("/backup snapshot list").splitlines()) == 5
