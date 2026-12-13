@@ -1,4 +1,4 @@
-"""iMessage through a BlueBubbles server (a Mac running BlueBubbles Server), with the standard library.
+"""iMessage through a BlueBubbles server (a Mac running BlueBubbles Server), over httpx.
 
 Configured by `BLUEBUBBLES_SERVER_URL` and `BLUEBUBBLES_PASSWORD` (Settings -> API in BlueBubbles
 Server); the block's `server_url`/`password` when they are unset. Also read, the environment first:
@@ -157,6 +157,7 @@ class BlueBubblesAdapter:
             if hook.get("id") is not None:
                 with contextlib.suppress(NotSent, Lost):
                     await self._api("DELETE", f"/api/v1/webhook/{hook['id']}")
+        await self.web.aclose()
         server, self._server = self._server, None
         if server is not None:
             server.close()
