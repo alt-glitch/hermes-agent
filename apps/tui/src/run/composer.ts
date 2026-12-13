@@ -1,0 +1,172 @@
+/**
+ * The composer's own keys: editing the draft, the completion list under it (slash commands, `@` paths), prompt
+ * history on Up and Down. The app keeps what reaches past the draft (send, interrupt, overlays, scrolling) and
+ * asks this first for the rest.
+ */
+
+import type { Command } from '@hermes/wire'
+import type { History } from '@hermes/terminal-model/history'
+import type { ChatInputs } from './inputs'
+import type { Key } from './key'
+
+export interface ComposerHost {
+  inputs(): ChatInputs
+  history(): History
+  commands(): readonly Command[]
+  cwd(): string
+  render(): void
+  /** Up on an empty composer with messages queued: the newest back into the draft. */
+  unqueueLast(): boolean
+}
+
+export class ComposerKeys {
+  /** The highlighted row of the completion list. */
+  completion = 0
+
+  constructor(private readonly host: ComposerHost) {}
+
+  private get draft() {
+    return this.host.inputs().draft
+  }
+
+  /** The commands the draft's `/word` names, at most eight. */
+  matches(): readonly Command[] {
+    const text = this.draft.text()
+    if (!text.startsWith('/') || text.includes(' ')) return []
+    const word = text.slice(1)
+    return this.host
+      .commands()
+      .filter(c => c.name.startsWith(word) || c.aliases.some(a => a.startsWith(word)))
+      .slice(0, 8)
+  }
+
+  /** The command Enter runs when the list is open: the highlighted one, as `/name`; null when none is. */
+  picked(): string | null {
+    const matches = this.matches()
+    if (matches.length === 0 || this.draft.text().includes(' ')) return null
+    const pick = matches[this.completion % matches.length]
+    return pick === undefined ? null : `/${pick.name}`
+  }
+
+  /** True when the key edited the draft or moved in its lists. */
+  key(k: Key): boolean {
+    const draft = this.draft
+    if (k.text === '\x1f') {
+      draft.undo() // Ctrl+_ (readline's undo); Ctrl+Z suspends
+      return true
+    }
+    if (k.ctrl) return this.ctrl(k.name)
+    const inputs = this.host.inputs()
+    const files = inputs.fileChoices()
+    const matches = this.matches()
+    const step = (n: number, by: number) => (this.completion = (this.completion + n + by) % n)
+    switch (k.name) {
+      case 'linefeed':
+        draft.insert('\n')
+        return true
+      case 'tab':
+        this.tab()
+        return true
+      case 'backspace':
+        if (draft.empty && inputs.attached.length > 0) inputs.attached = inputs.attached.slice(0, -1)
+        else draft.backspace()
+        void this.refreshFiles()
+        return true
+      case 'delete':
+        draft.deleteForward()
+        return true
+      case 'left':
+        if (k.alt) draft.wordLeft()
+        else draft.left()
+        return true
+      case 'right':
+        if (k.alt) draft.wordRight()
+        else draft.right()
+        return true
+      case 'up':
+        if (files.length > 0) step(files.length, -1)
+        else if (matches.length > 0) step(matches.length, -1)
+        else if (draft.empty && this.host.unqueueLast()) return true
+        else if (draft.empty || draft.onFirstLine()) this.recall(-1)
+        else draft.vertical(-1)
+        return true
+      case 'down':
+        if (files.length > 0) step(files.length, 1)
+        else if (matches.length > 0) step(matches.length, 1)
+        else if (draft.onLastLine()) this.recall(1)
+        else draft.vertical(1)
+        return true
+      case 'home':
+      case 'end':
+        if (draft.empty) return false // the transcript's top or bottom
+        if (k.name === 'home') draft.home()
+        else draft.end()
+        return true
+      default:
+        if (k.text === '' || k.alt || k.text < ' ') return false
+        draft.insert(k.text)
+        this.completion = 0
+        void this.refreshFiles()
+        return true
+    }
+  }
+
+  private ctrl(name: string): boolean {
+    const draft = this.draft
+    switch (name) {
+      case 'a':
+        draft.home()
+        return true
+      case 'e':
+        draft.end()
+        return true
+      case 'u':
+        draft.killToLineStart()
+        return true
+      case 'k':
+        draft.killToLineEnd()
+        return true
+      case 'w':
+        draft.deleteWordBack()
+        return true
+      case 'y':
+        draft.redo()
+        return true
+      case 'p':
+        draft.toggleChip()
+        return true
+      default:
+        return false
+    }
+  }
+
+  private tab(): void {
+    const inputs = this.host.inputs()
+    const files = inputs.fileChoices()
+    const token = inputs.atToken()
+    const pick = files[this.completion % Math.max(1, files.length)]
+    if (pick !== undefined && token !== null) {
+      const text = this.draft.text()
+      this.draft.set(`${text.slice(0, text.length - token.length)}@${pick}${pick.endsWith('/') ? '' : ' '}`)
+      this.completion = 0
+      void this.refreshFiles()
+      return
+    }
+    const matches = this.matches()
+    const m = matches[this.completion % Math.max(1, matches.length)]
+    if (m !== undefined) this.draft.set(`/${m.name} `)
+  }
+
+  async refreshFiles(): Promise<void> {
+    const inputs = this.host.inputs()
+    if ((await inputs.refreshFiles(this.host.cwd())) && inputs === this.host.inputs()) {
+      this.completion = 0
+      this.host.render()
+    }
+  }
+
+  private recall(direction: -1 | 1): void {
+    const text = this.host.history().step(direction, this.draft.text())
+    if (text !== null) this.draft.set(text)
+  }
+}

@@ -34,6 +34,10 @@ import { Menu } from './menu'
 import { WorkPanel } from './work'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Find } from './find'
+import { ComposerKeys } from './composer'
+import { shellText } from './shell'
+import { helpRows } from '../views/help'
+import { Strings } from '../strings'
 import { trace } from './trace'
 
 type Overlay =
@@ -71,10 +75,10 @@ export class TerminalApp {
     return this.inputs.draft
   }
   private readonly secret = new SecretEntry()
+  private strings = new Strings()
   private readonly history: History
   private overlay: Overlay | null = null
   private commands: readonly Command[] = []
-  private completion = 0
   private connection: Connection = { s: 'starting' }
   private readonly stream = new SessionStream(() => this.render())
   private navigation = 0
@@ -110,6 +114,15 @@ export class TerminalApp {
     this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
+
+  private readonly composer = new ComposerKeys({
+    inputs: () => this.inputs,
+    history: () => this.history,
+    commands: () => this.commands,
+    cwd: () => this.launch.cwd,
+    render: () => this.render(),
+    unqueueLast: () => this.unqueueLast(),
+  })
 
   /** What the terminal's own commands (`./commands`) may do. */
   private readonly host: ClientHost = {
@@ -202,8 +215,17 @@ export class TerminalApp {
     this.render()
     trace('ready')
     this.checkDisk()
+    void this.readStrings()
     if (!first || this.launch.seed === null) return
     await this.inputs.sendSeed(this.create(), this.launch.seed)
+    this.render()
+  }
+
+  /** The profile's language: `main`'s TUI pack (English carries no pack); read again when the config changes. */
+  private async readStrings(): Promise<void> {
+    const pack = await this.backend.client.call('i18n.catalog', { surface: 'tui' }).catch(() => null)
+    if (pack === null || this.stopped) return
+    this.strings = new Strings(new Map(Object.entries(pack.messages)))
     this.render()
   }
 
@@ -262,6 +284,7 @@ export class TerminalApp {
       void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
     if (e.kind === 'session.updated') this.inputs.route.observe(e.session)
+    if (e.kind === 'config.changed') void this.readStrings()
     this.secret.focus(this.session.prompts[0])
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
@@ -342,6 +365,10 @@ export class TerminalApp {
       return this.render()
     }
     if (this.overlay !== null) return this.overlayKey(k)
+    if (k.alt && k.name === 'g' && !k.ctrl) {
+      void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
+      return
+    }
     if (k.alt && k.name === 'k' && this.inputs.reminder) {
       if (this.stream.problem) return
       void this.inputs.send(this.create(), true).then(() => this.render())
@@ -349,16 +376,7 @@ export class TerminalApp {
     }
     const prompt = this.session.prompts[0]
     if (prompt !== undefined && this.draft.empty && this.promptKey(prompt.id, k)) return
-    const { rows } = this.size()
-    const page = Math.max(4, rows - 8)
-    const opts = layoutOptions({ cols: this.size().cols, look: this.look, expanded: this.expanded })
-    const okey = optionsKey(this.look)
     const busy = this.session.turn.kind === 'running'
-    const matches = this.matches()
-    if (k.text === '\x1f') {
-      this.draft.undo() // Ctrl+_ (readline's undo); Ctrl+Z suspends
-      return this.render()
-    }
     if (k.ctrl) {
       switch (k.name) {
         case 'c':
@@ -374,21 +392,6 @@ export class TerminalApp {
         case 'x':
           void this.openSessions()
           return
-        case 'a':
-          this.draft.home()
-          break
-        case 'e':
-          this.draft.end()
-          break
-        case 'u':
-          this.draft.killToLineStart()
-          break
-        case 'k':
-          this.draft.killToLineEnd()
-          break
-        case 'w':
-          this.draft.deleteWordBack()
-          break
         case 'z':
           return this.chrome.suspend()
         case 'r':
@@ -404,16 +407,10 @@ export class TerminalApp {
         case 'g':
           void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
           return
-        case 'y':
-          this.draft.redo()
-          break
-        case 'p':
-          this.draft.toggleChip()
-          break
         case 'l':
           break
         default:
-          return
+          if (!this.composer.key(k)) return
       }
       return this.render()
     }
@@ -421,104 +418,46 @@ export class TerminalApp {
       case 'return':
       case 'enter':
         if (k.shift || k.alt) this.draft.insert('\n')
-        else if (matches.length > 0 && !this.draft.text().includes(' ')) {
-          const pick = matches[this.completion % matches.length]
-          if (pick !== undefined) this.draft.set(`/${pick.name}`)
+        else {
+          const picked = this.composer.picked()
+          if (picked !== null) this.draft.set(picked)
           void this.submit()
-        } else void this.submit()
-        break
-      case 'linefeed':
-        this.draft.insert('\n')
-        break
-      case 'tab': {
-        const files = this.inputs.fileChoices()
-        const token = this.inputs.atToken()
-        const pick = files[this.completion % Math.max(1, files.length)]
-        if (pick !== undefined && token !== null) {
-          const text = this.draft.text()
-          this.draft.set(
-            `${text.slice(0, text.length - token.length)}@${pick}${pick.endsWith('/') ? '' : ' '}`,
-          )
-          this.completion = 0
-          void this.refreshFiles()
-          break
         }
-        const m = matches[this.completion % Math.max(1, matches.length)]
-        if (m !== undefined) this.draft.set(`${m.name} `)
         break
-      }
-      case 'escape': {
-        const now = Date.now()
-        const twice = now - this.lastEsc < 800
-        if (busy && twice) void this.interrupt()
-        else if (!this.draft.empty && twice) {
-          this.history.add(this.draft.text())
-          this.draft.clear()
-        } else if (!busy && this.draft.empty && this.stored) {
-          if (twice) {
-            const chat = this.session
-            void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
-          } else this.note('info', 'esc again to edit your last message')
-        }
-        this.lastEsc = twice ? 0 : now
-        break
-      }
-      case 'backspace':
-        if (this.draft.empty && this.inputs.attached.length > 0)
-          this.inputs.attached = this.inputs.attached.slice(0, -1)
-        else this.draft.backspace()
-        void this.refreshFiles()
-        break
-      case 'delete':
-        this.draft.deleteForward()
-        break
-      case 'left':
-        if (k.alt) this.draft.wordLeft()
-        else this.draft.left()
-        break
-      case 'right':
-        if (k.alt) this.draft.wordRight()
-        else this.draft.right()
-        break
-      case 'up':
-        if (this.inputs.fileChoices().length > 0) {
-          const n = this.inputs.fileChoices().length
-          this.completion = (this.completion + n - 1) % n
-        } else if (matches.length > 0)
-          this.completion = (this.completion + matches.length - 1) % matches.length
-        else if (this.draft.empty && this.session.queue.length > 0) void this.unqueueLast()
-        else if (this.draft.empty || this.draft.onFirstLine()) this.recall(-1)
-        else this.draft.vertical(-1)
-        break
-      case 'down':
-        if (this.inputs.fileChoices().length > 0)
-          this.completion = (this.completion + 1) % this.inputs.fileChoices().length
-        else if (matches.length > 0) this.completion = (this.completion + 1) % matches.length
-        else if (this.draft.onLastLine()) this.recall(1)
-        else this.draft.vertical(1)
+      case 'escape':
+        this.escape(busy)
         break
       case 'pageup':
-        this.viewport.scroll(page, rows, opts, okey)
+      case 'pagedown': {
+        const { cols, rows } = this.size()
+        const page = Math.max(4, rows - 8) * (k.name === 'pageup' ? 1 : -1)
+        const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
+        this.viewport.scroll(page, rows, opts, optionsKey(this.look))
         break
-      case 'pagedown':
-        this.viewport.scroll(-page, rows, opts, okey)
-        break
-      case 'home':
-        if (this.draft.empty) this.viewport.toTop()
-        else this.draft.home()
-        break
-      case 'end':
-        if (this.draft.empty) this.viewport.toBottom()
-        else this.draft.end()
-        break
+      }
       default:
-        if (k.text !== '' && !k.alt && k.text >= ' ') {
-          this.draft.insert(k.text)
-          this.completion = 0
-          void this.refreshFiles()
-        }
+        if (this.composer.key(k)) break
+        if (k.name === 'home') this.viewport.toTop()
+        else if (k.name === 'end') this.viewport.toBottom()
     }
     this.render()
+  }
+
+  /** Esc Esc: interrupt a running turn, or put the draft away (Up recalls it), or take the last message back. */
+  private escape(busy: boolean): void {
+    const now = Date.now()
+    const twice = now - this.lastEsc < 800
+    if (busy && twice) void this.interrupt()
+    else if (!this.draft.empty && twice) {
+      this.history.add(this.draft.text())
+      this.draft.clear()
+    } else if (!busy && this.draft.empty && this.stored) {
+      if (twice) {
+        const chat = this.session
+        void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
+      } else this.note('info', 'esc again to edit your last message')
+    }
+    this.lastEsc = twice ? 0 : now
   }
 
   /** Tool results folded to three lines, shown whole, or not at all (Ctrl+O, `/details`). */
@@ -534,26 +473,13 @@ export class TerminalApp {
     this.render()
   }
 
-  private async refreshFiles(): Promise<void> {
-    const inputs = this.inputs
-    if ((await inputs.refreshFiles(this.launch.cwd)) && inputs === this.inputs) {
-      this.completion = 0
-      this.render()
-    }
-  }
-
   /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
-  private async unqueueLast(): Promise<void> {
+  private unqueueLast(): boolean {
     const last = this.session.queue.at(-1)
-    if (last === undefined) return
+    if (last === undefined) return false
     const current = this.session
-    await this.inputs.takeBack(last, () => current === this.session)
-    this.render()
-  }
-
-  private recall(direction: -1 | 1): void {
-    const text = this.history.step(direction, this.draft.text())
-    if (text !== null) this.draft.set(text)
+    void this.inputs.takeBack(last, () => current === this.session).then(() => this.render())
+    return true
   }
 
   private promptKey(id: string, k: Key): boolean {
@@ -572,15 +498,6 @@ export class TerminalApp {
       .catch(() => null)
   }
 
-  private matches(): readonly Command[] {
-    const text = this.draft.text()
-    if (!text.startsWith('/') || text.includes(' ')) return []
-    const word = text.slice(1)
-    return this.commands
-      .filter(c => c.name.startsWith(word) || c.aliases.some(a => a.startsWith(word)))
-      .slice(0, 8)
-  }
-
   private note(level: 'info' | 'warning' | 'error', text: string): void {
     this.session.notices = [...this.session.notices, { level, text }]
   }
@@ -596,9 +513,11 @@ export class TerminalApp {
 
   private async submit(): Promise<void> {
     const text = this.draft.text()
-    if (text.trim() === '' || (this.stream.problem && !text.startsWith('/'))) return
+    const shell = text.startsWith('!') ? text.slice(1).trim() : ''
+    const here = text.startsWith('/') || shell !== '' // answered without the conversation's stream
+    if (text.trim() === '' || (this.stream.problem && !here)) return
     const pending = this.stream.pending
-    if (pending && !text.startsWith('/')) {
+    if (pending && !here) {
       const session = this.session
       if (
         !(await pending) ||
@@ -616,12 +535,29 @@ export class TerminalApp {
       this.draft.clear()
       return this.command(text)
     }
+    if (shell !== '') {
+      this.draft.clear()
+      return this.shell(shell)
+    }
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
     if (clarify?.kind === 'clarify' && clarify.questions[0] !== undefined) {
       this.draft.clear()
       return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
     }
     await this.inputs.send(this.create())
+    this.render()
+  }
+
+  /** `!command`: run in a shell here (`shell.exec`); it and what it printed stay on this screen only. */
+  private async shell(command: string): Promise<void> {
+    const session = this.session
+    session.addLocal('user', `!${command}`, Date.now() / 1000)
+    this.render()
+    const result = await this.backend.client
+      .call('shell.exec', { command, cwd: this.launch.cwd })
+      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
+    if (session !== this.session || this.stopped) return
+    session.addLocal('system', shellText(result), Date.now() / 1000)
     this.render()
   }
 
@@ -769,9 +705,12 @@ export class TerminalApp {
                 name: `@${f}`,
                 description: f.endsWith('/') ? 'directory' : '',
               }))
-            : this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
-      completion: this.completion,
+            : this.composer.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
+      completion: this.composer.completion,
       picker,
+      ...(o === null && draft.text() === '?'
+        ? { help: (w: number, h: number) => helpRows(this.look.theme, this.strings, w, h) }
+        : {}),
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
       model: this.session.info?.model || this.inputs.route.active?.model || '…',

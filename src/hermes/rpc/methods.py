@@ -223,6 +223,20 @@ class SearchResult:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ReadCatalog:
+    surface: Literal["tui"]
+    """Which client's words: `tui` reads `locales/<lang>.tui.yaml` (`main`'s TUI pack)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Catalog:
+    lang: str
+    """The profile's language (`HERMES_LANGUAGE`, else `display.language`, else `en`)."""
+    messages: Mapping[str, str]
+    """Key to text; a key it lacks (every key in English) is the client's own English."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ShellExec:
     command: str
     """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
@@ -487,6 +501,8 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+I18N_CATALOG = Method("i18n.catalog", ReadCatalog, Catalog,
+                      "A client's words in the profile's language; read again on `config.changed`.")
 SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
                     "The terminal's `!command`: run it in a shell on this machine, refused when it is dangerous.",
                     Lane.WRITE)
@@ -2350,7 +2366,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET, SESSIONS_MESSAGES,
+    I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET,
+    SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,

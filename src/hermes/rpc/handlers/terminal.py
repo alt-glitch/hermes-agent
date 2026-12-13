@@ -1,4 +1,9 @@
-"""`shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
+"""Two verbs only a terminal client asks for.
+
+`i18n.catalog`: the client's words in the profile's language, `main`'s TUI pack (`locales/<lang>.tui.yaml`), as
+`main`'s TUI gateway serves it.
+
+`shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
 `shell.exec`): a person typed it, so it runs in a shell (pipes and redirects are the feature) in the terminal's
 working directory, for at most 30 seconds, without the credentials this server holds; a command the
 dangerous-command rules flag is refused with the rule's description (the agent runs those, with approval); what it
@@ -8,6 +13,7 @@ printed is masked for secrets before it crosses to the client and tailed to 4,00
 import subprocess
 from typing import TYPE_CHECKING
 
+from hermes.core.i18n import Strings
 from hermes.core.redact import Mode, Redactor
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -24,7 +30,14 @@ _MASK = Mode(force=True, urls=True)
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.I18N_CATALOG)(catalog)
     handlers.add(m.SHELL_EXEC)(shell_exec)
+
+
+def catalog(call: Call[Services], params: m.ReadCatalog) -> m.Catalog:
+    home = call.services.home
+    strings = Strings.for_profile(home.path, config_files.read(home).merged, config_files.environ(home))
+    return m.Catalog(lang=strings.language, messages=strings.surface(params.surface))
 
 
 def shell_exec(call: Call[Services], params: m.ShellExec) -> m.ShellResult:

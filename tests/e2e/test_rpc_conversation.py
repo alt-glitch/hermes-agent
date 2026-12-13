@@ -916,3 +916,16 @@ def test_shell_exec_runs_a_typed_command_and_refuses_a_dangerous_one(stdio: Any,
     gone = peer.request("shell.exec", {"command": "true", "cwd": str(tmp_path / "missing")})
     peer.pump(lambda: gone in peer.replies)
     assert peer.replies[gone]["error"]["data"]["path"] == "$.cwd"
+
+
+def test_the_terminal_reads_its_words_in_the_profiles_language(world: Any, stdio: Any) -> None:
+    """`i18n.catalog {surface: tui}`: `main`'s TUI pack for `display.language` (an alias names its catalog), empty
+    in English, whose words the client carries."""
+    home, _log = world([])
+    peer, _ = stdio(None)
+    assert peer.call("i18n.catalog", {"surface": "tui"}) == {"lang": "en", "messages": {}}
+    with (home / "config.yaml").open("a") as config:
+        config.write("display:\n  language: german\n")
+    german = peer.call("i18n.catalog", {"surface": "tui"})
+    assert german["lang"] == "de" and german["messages"]["help.hotkeys"] == "Tastenkürzel"
+    assert len(german["messages"]) > 1000

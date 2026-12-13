@@ -44,11 +44,22 @@ async function text(pty: Pty): Promise<string> {
   return (await pty.screen()).text.join('\n')
 }
 
-async function waitFor(pty: Pty, wanted: string | RegExp, timeout = 20_000): Promise<string> {
+async function waitFor(
+  pty: Pty,
+  wanted: string | RegExp | ((screen: string) => boolean),
+  timeout = 20_000,
+): Promise<string> {
   const deadline = Date.now() + timeout
   for (;;) {
     const t = await text(pty)
-    if (typeof wanted === 'string' ? t.includes(wanted) : wanted.test(t)) return t
+    if (
+      typeof wanted === 'string'
+        ? t.includes(wanted)
+        : typeof wanted === 'function'
+          ? wanted(t)
+          : wanted.test(t)
+    )
+      return t
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${String(wanted)}:\n${t}`)
     await Bun.sleep(50)
   }
@@ -508,6 +519,39 @@ test('Ctrl+F finds a message scrolled out of sight and Enter opens the transcrip
   expect(opened).not.toContain('find in this chat')
   expect(opened).not.toContain('Reply number 6.')
 }, 90_000)
+
+test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {
+  const { pty } = await start('help', [])
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Common commands')
+  expect(help).toContain('? quick help')
+  expect(help).toMatch(/Ctrl\+F\s+find in this conversation/)
+  pty.write('\x7f')
+  await waitFor(pty, screen => !screen.includes('Common commands'))
+}, 60_000)
+
+test("the quick help speaks the profile's language with main's TUI pack", async () => {
+  const { pty } = await start('help-de', [], {}, [100, 30], 'display:\n  language: de\n')
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Tastenkürzel')
+  expect(help).toContain('? Schnellhilfe')
+  expect(help).not.toContain('Common commands')
+}, 60_000)
+
+test('!command runs in a shell here and shows what it printed; a dangerous one is refused', async () => {
+  const { pty, world } = await start('shell', [])
+  await waitFor(pty, '● ')
+  await type(pty, '!echo hello-from-the-shell; exit 4\r')
+  const ran = await waitFor(pty, /· hello-from-the-shell\s*\n\s+exit 4/)
+  expect(ran).toContain('❯ !echo hello-from-the-shell; exit 4')
+  mkdirSync(join(world.work, 'build'))
+  await type(pty, '!rm -rf build\r')
+  await waitFor(pty, 'error: blocked: recursive delete. Use the agent for dangerous commands.')
+  expect(existsSync(join(world.work, 'build'))).toBe(true)
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('hello-from')
+}, 60_000)
 
 const delegate = (goal: string) => ({ tool_calls: [{ name: 'delegate_task', arguments: { goal } }] })
 

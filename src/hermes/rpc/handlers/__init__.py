@@ -34,7 +34,7 @@ def table() -> Handlers[Services]:
         projects,
         sessions,
         settings,
-        shell,
+        terminal,
         turns,
         workspace,
     )
@@ -50,7 +50,7 @@ def table() -> Handlers[Services]:
     groups.register(handlers)
     turns.register(handlers)
     settings.register(handlers)
-    shell.register(handlers)
+    terminal.register(handlers)
     profiles.register(handlers)
     projects.register(handlers)
     workspace.register(handlers)
