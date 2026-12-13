@@ -62,13 +62,14 @@ def test_install_list_run_disable_remove(tmp_path: Path) -> None:
     source.mkdir()
     (source / "plugin.toml").write_text(MANIFEST)
     (source / "cli.py").write_text(CODE)
-    empty = "No plugins installed.\nInstall with: hermes plugins install owner/repo\n"
-    assert run(home, "plugins", "list").stdout == empty
+    bundled = "not enabled  bundled  2.0.0    disk-cleanup\nnot enabled  bundled  0.1.0    security-guidance\n"
+    assert run(home, "plugins", "list", "--plain").stdout == bundled  # `main`'s rows for its bundled plugins
+    assert run(home, "plugins", "list", "--user").stdout == "No plugins matched the selected filters.\n"
 
     installed = run(home, "plugins", "install", str(source))
     assert installed.returncode == 0, installed.stdout + installed.stderr
     assert "✓ Installed" in installed.stdout and "Enable it with: hermes plugins enable greeter" in installed.stdout
-    assert run(home, "plugins", "list", "--plain").stdout == "not enabled  path     1.2.0    greeter\n"
+    assert run(home, "plugins", "list", "--plain", "--no-bundled").stdout == "not enabled  path     1.2.0    greeter\n"
 
     off = run(home, "greet")
     assert off.returncode == 1 and "plugin greeter, which is not enabled" in off.stderr
@@ -85,7 +86,7 @@ def test_install_list_run_disable_remove(tmp_path: Path) -> None:
 
     disabled = run(home, "plugins", "disable", "greeter")
     assert disabled.stdout.startswith("⊘ Plugin greeter disabled.\nNo running gateway answered.")
-    assert run(home, "plugins", "list", "--plain").stdout == "disabled     path     1.2.0    greeter\n"
+    assert run(home, "plugins", "list", "--plain", "--no-bundled").stdout == "disabled     path     1.2.0    greeter\n"
 
     removed = run(home, "plugins", "remove", "greeter")
     assert removed.returncode == 0 and f"✗ Plugin greeter removed from {home / 'plugins'}" in removed.stdout

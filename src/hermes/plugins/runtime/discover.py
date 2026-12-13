@@ -4,6 +4,9 @@ A profile's plugins live in `<profile>/plugins/<id>/`; with `HERMES_ENABLE_PROJE
 in `<cwd>/.hermes/plugins/<id>/` (a project plugin is code from whatever folder Hermes starts in, so it is
 opt-in: `main`'s 10d719ac1b). A directory holding `plugin.toml` is a plugin for this API; one holding only
 `plugin.yaml`/`plugin.yml`/`plugin.json` was written for `main`'s plugin API and is listed, never loaded.
+
+Plugins bundled with Hermes (`<release>/plugins/bundled/<id>/`, `main`'s `<repo>/plugins/<name>/`) are listed in
+every profile and load only when `plugins.enabled` names them; a profile's own plugin of the same id wins.
 """
 
 import enum
@@ -14,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.scalars import parse_bool
 from hermes.plugins.resources import release_root
 
@@ -23,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 PLUGINS_DIR = "plugins"
+BUNDLED_DIR = "bundled"
 PROJECT_ENV = "HERMES_ENABLE_PROJECT_PLUGINS"
 STAGING_PREFIXES = (".install-", ".update-", ".remove-")
 PREVIOUS_MANIFESTS = ("plugin.yaml", "plugin.yml", "plugin.json")
@@ -34,12 +39,17 @@ class Origin(enum.StrEnum):
     USER = "user"
     PROJECT = "project"
     PORT = "port"  # a port shipped with Hermes, loaded for the user's previous-API plugin of the same id
+    BUNDLED = "bundled"  # shipped with Hermes and listed in every profile, opt-in as in `main`
 
 
 def ports_root() -> Path:
     """The ports shipped with this Hermes (`<checkout>/plugins`): part of the release the user runs, so their
     code is pinned by it like the rest of Hermes."""
     return release_root() / PLUGINS_DIR
+
+
+def bundled_root() -> Path:
+    return ports_root() / BUNDLED_DIR
 
 
 def port_of(plugin_id: str) -> Path | None:
@@ -77,19 +87,35 @@ def roots(home: Home, environ: Mapping[str, str], cwd: Path | None) -> tuple[tup
 
 
 def has_any(home: Home) -> bool:
-    """Whether the profile could hold a plugin at all: one listdir, no parse. Lets a process with no
-    plugins skip importing the plugin API."""
+    """Whether the profile could have a plugin to load: one listdir, else whether `plugins.enabled` names a
+    bundled plugin. Lets a process with no plugins skip importing the plugin API."""
     try:
         with os.scandir(plugins_root(home)) as entries:
-            return any(_candidate(entry.name) and entry.is_dir() for entry in entries)
+            if any(_candidate(entry.name) and entry.is_dir() for entry in entries):
+                return True
     except OSError:
-        return False
+        pass
+    return bool(enabled_bundled(home))
+
+
+def enabled_bundled(home: Home) -> tuple[str, ...]:
+    """The bundled plugins the profile's `plugins.enabled` names (an unreadable config names none)."""
+    try:
+        section = ConfigStore(home.path).user().get("plugins")
+    except (Unreadable, OSError):
+        return ()
+    enabled = section.get("enabled") if isinstance(section, dict) else None
+    if not isinstance(enabled, list):
+        return ()
+    return tuple(name for name in enabled if isinstance(name, str) and _candidate(name) and "/" not in name
+                 and "\\" not in name and (bundled_root() / name / "plugin.toml").is_file())
 
 
 UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
 WHAT_TO_DO = ("this Hermes cannot load plugins written for the previous plugin API and has no port of it yet; "
               "its features are off here (the previous Hermes still loads it from the same folder). Remove it "
-              "with `hermes plugins remove {id}` to stop this notice.")
+              "with `hermes plugins remove {id}` to stop this notice; `hermes plugins doctor {id}` shows its "
+              "author what porting it takes.")
 
 
 def unloaded(home: Home, name: str) -> str | None:
@@ -156,6 +182,7 @@ def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tup
                 continue
             seen.add(found.id)
             out.append(found)
+    out.extend(found for found in _scan_root(bundled_root(), Origin.BUNDLED) if found.id not in seen)
     return tuple(out)
 
 
@@ -195,7 +222,8 @@ def read(path: Path, origin: Origin) -> Found | None:
     if not (path / MANIFEST_NAME).is_file():
         if any((path / old).is_file() for old in PREVIOUS_MANIFESTS):
             return Found(name, path, origin, None, ("written for the previous plugin API (plugin.yaml); it needs "
-                                                    "porting to plugin.toml",), previous_api=True)
+                                                    f"porting to plugin.toml: `hermes plugins doctor {name}` shows "
+                                                    "what porting it takes",), previous_api=True)
         return None
     try:
         manifest = load_manifest(path)

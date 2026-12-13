@@ -80,5 +80,6 @@ __all__ += [
     "sessions",
     "settings",
     "shared_metrics",
+    "slash",
     "turns",
 ]

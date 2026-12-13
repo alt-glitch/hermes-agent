@@ -304,6 +304,9 @@ class Live:
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self.closed = False
+        # Told after each answered turn, on its thread once `turn.finished` went out: the session and
+        # when the turn started (the standing goal's judge, `goal_loop`).
+        self.after_answered: Callable[[SessionId, float], None] | None = None
 
     def session(self, key: SessionId) -> SessionLive:
         with self._lock:
@@ -638,6 +641,31 @@ class Live:
             with live.lock:
                 self._interrupt_locked(key, live, None)
 
+    def aside(self, key: SessionId, work: Callable[[], None]) -> None:
+        """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server
+        owns: `join` waits for it like a turn. Raises `_Closing` once the server is shutting down."""
+        self._spawn(f"aside-{key}", work, lambda: None, lambda: None)
+
+    def _spawn(self, name: str, work: Callable[[], None], started: Callable[[], None],
+               failed: Callable[[], None]) -> None:
+        """Start *work* on a thread this server owns (`join` and `close` wait for it), in the caller's
+        context: a host serving several profiles binds each one's home there, so its log records reach
+        that profile's own files. Registered and started under the lock `close` and `join` take, so
+        neither misses it; *started* runs just before it starts, *failed* if it could not start."""
+        from hermes.core.home import carry
+
+        thread = threading.Thread(target=carry(work), name=name, daemon=True)
+        with self._lock:
+            if self.closed:
+                raise _Closing("the server is shutting down")
+            started()
+            try:
+                thread.start()
+            except BaseException:
+                failed()
+                raise
+            self._threads = {t for t in self._threads if t.is_alive()} | {thread}
+
     def join(self, timeout: float | None = None) -> None:
         """Wait for running turns and manual summaries (tests and shutdown)."""
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -683,27 +711,17 @@ class Live:
                   skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
                   context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
-        from hermes.core.home import carry
-
-        # The turn runs in the sender's context: a host serving several profiles binds each one's
-        # home there, so the turn's log records reach that profile's own files.
-        thread = threading.Thread(target=carry(self._run), args=(key, live, claim, entry), name=f"turn-{key}",
-                                  daemon=True)
-        # Publish and start under the same lock as close() and join(). Neither may
-        # miss an accepted turn between registration and Thread.start().
-        with self._lock:
-            if self.closed:
-                raise _Closing("the server is shutting down")
+        def claimed() -> None:
             live.claim = claim
-            try:
-                thread.start()
-            except BaseException:
-                live.claim = None
-                raise
-            self._threads = {t for t in self._threads if t.is_alive()} | {thread}
+
+        def unclaimed() -> None:
+            live.claim = None
+
+        self._spawn(f"turn-{key}", lambda: self._run(key, live, claim, entry), claimed, unclaimed)
         return turn
 
     def _run(self, key: SessionId, live: SessionLive, claim: Claim, entry: Entry) -> None:
+        started = time.time()
         host = TurnHost(self, key, live, claim, entry)
         try:
             if entry.skill and not entry.skill_revision and entry.queued_revision == "":
@@ -716,6 +734,8 @@ class Live:
         if claim.job.cancel.is_set and ended.outcome == "answered":
             ended = Ended("interrupted")
         self._finish(key, live, claim, ended, host)
+        if ended.outcome == "answered" and self.after_answered is not None and not self.closed:
+            self.after_answered(key, started)
 
     def _finish(self, key: SessionId, live: SessionLive, claim: Claim, ended: Ended, host: TurnHost) -> None:
         with live.lock:

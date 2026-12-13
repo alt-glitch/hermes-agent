@@ -6,12 +6,12 @@ reconciles the store's send window at once, and only a consented profile counts 
 import sqlite3
 from pathlib import Path
 
-import yaml
+from ruamel.yaml import YAML
 from tests.integration.test_rpc_settings import Client
 
 
 def _section(home: Path) -> dict:
-    return yaml.safe_load((home / "config.yaml").read_text())["telemetry"]["shared_metrics"]
+    return YAML(typ="safe").load((home / "config.yaml").read_text())["telemetry"]["shared_metrics"]
 
 
 def _windows(home: Path) -> list[tuple]:

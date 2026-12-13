@@ -29,6 +29,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, Ses
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
+    from hermes.agent import Session as Conversation
     from hermes.core.home import Home
     from hermes.model import Cancel
     from hermes.rpc.handlers.attachments import Attachments
@@ -148,6 +149,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import table
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.live import goal_loop
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
     from hermes.store import profile_moves
@@ -185,6 +187,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics)
+    live.after_answered = goal_loop.after_turn(services, notice)
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -216,11 +219,17 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
-        return self._loaded().compact(key, cancel)
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        return self._loaded().compact(key, cancel, focus)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
+
+    def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
+        return self._loaded().use(key, act)
+
+    def peek(self, key: SessionId) -> Conversation | None:
+        return self._engine.peek(key) if self._engine else None
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
