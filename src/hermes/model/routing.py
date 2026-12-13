@@ -18,7 +18,7 @@ from hermes.model.custom_endpoints import NamedEndpoint
 from hermes.model.custom_endpoints import find as find_named
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.reasoning import Reasoning, parse_reasoning
-from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
+from hermes.model.types import ApiMode, Minted, Purpose, Route, Secret, Timeouts
 
 NO_KEY = "no-key-required"
 USER_AGENT = "HermesAgent"
@@ -33,13 +33,16 @@ class RouteProblem(enum.Enum):
 class RouteError(Exception):
     """Why a request does not resolve; `provider` names the provider asked for when that is the cause."""
 
-    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "") -> None:
+    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "", safe: bool = False) -> None:
         super().__init__(message)
         self.problem = problem
         self.provider = provider
+        self.safe = safe   # the message names no value from the config: it may be shown as it is
 
     def guidance(self) -> str:
         """Safe to show before a chat opens. A malformed base URL may include credentials."""
+        if self.safe:
+            return str(self)
         return "The selected model is unavailable. Check the provider and endpoint in the profile settings."
 
 
@@ -151,7 +154,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = is_local(endpoint)
     key = request.api_key or (found.secret.reveal() if found else "")
-    if not key and (auth is None or _own_endpoint(row, endpoint)):
+    minted = _minted(row, request)
+    if minted is not None and not request.api_key:
+        key = ""   # the token is minted per request (`client._post_events`)
+    elif not key and (auth is None or _own_endpoint(row, endpoint)):
         # credential_for already checked the provider's own environment variables. A second
         # lookup here would resurrect a removed or throttled key, bypassing its pool row.
         key = _env_key(row, endpoint, environ, checked=auth is not None)
@@ -161,7 +167,23 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                  quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
                  client_version=request.client_version,
-                 local_runtime=request.local_runtime)
+                 local_runtime=request.local_runtime, minted=None if request.api_key else minted)
+
+
+def _minted(row: Provider, request: RouteRequest) -> Minted | None:
+    """Vertex always; Azure Foundry with `model.auth_mode: entra_id` (keyless Microsoft Entra ID, scope
+    `model.entra.scope`, else Foundry's inference scope), `main`'s `_resolve_azure_foundry_runtime`."""
+    if row.auth == "vertex":
+        return Minted("vertex")
+    if row.id == "azure-foundry":
+        section = _section(request.config, "model")
+        if str(section.get("auth_mode") or "").strip().lower() == "entra_id":
+            from hermes.model.azure_entra import SCOPE
+
+            entra = section.get("entra")
+            scope = str(entra.get("scope") or "").strip() if isinstance(entra, Mapping) else ""
+            return Minted("entra_id", scope or SCOPE)
+    return None
 
 
 def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str, str],
@@ -211,6 +233,13 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
+    if not base_url and row.auth == "vertex":   # the project's and region's, from its credentials (no token yet)
+        from hermes.model import vertex_auth
+
+        try:
+            base_url = vertex_auth.endpoint_url(environ, request.config)
+        except vertex_auth.VertexUnavailable as error:
+            raise RouteError(RouteProblem.MISSING, str(error), provider=provider, safe=True) from None
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:
         main = _section(request.config, "model")
         if str(main.get("provider") or "").strip() in ("custom", ""):

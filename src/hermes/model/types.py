@@ -37,6 +37,15 @@ _CONNECT, _READ, _TOTAL = seconds(30.0), seconds(120.0), seconds(1800.0)
 
 
 @dataclass(frozen=True, slots=True)
+class Minted:
+    """A credential the client mints for every request in place of a stored key: `vertex` (google-auth,
+    `hermes.model.vertex_auth`) or `entra_id` (azure-identity for *scope*, `hermes.model.azure_entra`)."""
+
+    kind: str
+    scope: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Timeouts:
     """Seconds: to connect, between two bytes of a reply, and for a whole request."""
 
@@ -65,6 +74,7 @@ class Route:
     credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
     named_provider: str = ""         # the named endpoint (`providers.<name>`) chosen, else ""
+    minted: Minted | None = None     # a token minted per request instead of `api_key`
 
     @property
     def session_provider(self) -> str:
