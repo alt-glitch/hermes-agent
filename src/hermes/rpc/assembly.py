@@ -215,7 +215,7 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | Delegation], None] | None = None,
+                 background: Callable[[SessionId, Process | Delegation | Program], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's

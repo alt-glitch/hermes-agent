@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import replace
@@ -39,7 +39,7 @@ from hermes.core.program import (
     ProgramState,
     ProgramSucceeded,
 )
-from hermes.core.units import EpochSeconds
+from hermes.core.units import epoch_seconds
 from hermes.model import Cancel, ToolCall
 from hermes.tools import registry
 from hermes.tools.exec.code.schedule import Request, Scheduler, Stopped
@@ -119,13 +119,16 @@ class ProgramRun:
             return None
 
     @contextmanager
-    def attached(self) -> Iterator[ProgramRun]:
+    def attached(self) -> Generator[ProgramRun]:
         """The run, stopped with the turn; its worker threads joined when the block ends."""
         try:
-            with self._turn.on_cancel(lambda: self.cancel.set(self._turn.reason or "interrupted")):
+            with self._turn.on_cancel(self._stop_with_turn):
                 yield self
         finally:
             self._scheduler.close()
+
+    def _stop_with_turn(self) -> None:
+        self.cancel.set(self._turn.reason or "interrupted")
 
     # --- the program's side ----------------------------------------------------------------------------------
 
@@ -188,7 +191,7 @@ class ProgramRun:
 
     def _began(self, request: Request) -> None:
         self._record(self._labels[request.index], request.tool, request.args,
-                     ProgramCallRunning(since=EpochSeconds(time.time())))
+                     ProgramCallRunning(since=epoch_seconds(time.time())))
         self._ctx.progress(f"{self.made} call{'s' if self.made != 1 else ''} · {request.tool}")
 
     def _run(self, request: Request) -> ToolOutcome:
@@ -243,7 +246,7 @@ class ProgramRun:
         if self._identity is None:
             return None
         session, call = self._identity
-        value = Program(call=tool_call_id(call), session=session_id(session), started_at=EpochSeconds(self._started),
+        value = Program(call=tool_call_id(call), session=session_id(session), started_at=epoch_seconds(self._started),
                         calls=tuple(self._calls[i] for i in sorted(self._calls)), state=self._state)
         if (observe := self._ctx.state.observe_program) is not None:
             observe(value)

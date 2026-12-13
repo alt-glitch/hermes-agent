@@ -119,9 +119,15 @@ def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings
             result = json.loads(_run_remote(code, ctx, terminal, settings, program, reset=reset, functions=functions))
         else:
             result = _run_local(code, ctx, settings, program, reset=reset, functions=functions)
-        status = result.get("status")
-        ending = status if status in ("timeout", "interrupted") else "success" if status == "success" else "error"
-        program.end(ending, str(result.get("error") or "")[:300])
+        match result.get("status"):
+            case "success":
+                program.end("success")
+            case "timeout":
+                program.end("timeout")
+            case "interrupted":
+                program.end("interrupted")
+            case _:
+                program.end("error", str(result.get("error") or "")[:300])
     return json.dumps(result, ensure_ascii=False)
 
 
