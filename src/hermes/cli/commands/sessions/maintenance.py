@@ -3,7 +3,7 @@
 import sqlite3
 from typing import TYPE_CHECKING
 
-from hermes.cli.commands.sessions import _with_reader, _with_store
+from hermes.cli.commands.sessions import _with_store, with_reader
 from hermes.store import StoreError, holders, maintenance
 
 if TYPE_CHECKING:
@@ -47,7 +47,7 @@ def clean_markers(ctx: Context[SessionsCleanMarkers]) -> int:
             print(empty)
             return 0
         if ctx.args.dry_run:
-            ids = _with_reader(ctx, "clean-markers", lambda reader: reader.db.read(maintenance.stale_markers), empty)
+            ids = with_reader(ctx, "clean-markers", lambda reader: reader.db.read(maintenance.stale_markers), empty)
             if isinstance(ids, int):
                 return ids
             print(f"Would clear {len(ids)} row(s): ids {ids}" if ids else empty)
