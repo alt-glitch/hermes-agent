@@ -117,6 +117,7 @@ class Job:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    skill_replay: str | None = None   # a retried skill turn's text as first sent: its inline shell never runs twice
     queued_revision: str | None = None
 
 
@@ -238,6 +239,7 @@ class Entry:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    skill_replay: str | None = None
     queued_revision: str | None = None
     note: Admission | None = None   # a finished local result, stored in order without a model turn
 
@@ -258,7 +260,7 @@ class SessionLive:
             self.lease = None
 
 
-def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, Any]:
+def _payload(item: Send | Entry | Job, skill_revision: str = "", skill_replay: str | None = None) -> dict[str, Any]:
     """The same request identity before admission, while waiting and after recovery.
     Compare attachment IDs even if the files no longer exist. A retry may change
     the delivery mode, but cannot change what the model will receive."""
@@ -274,6 +276,9 @@ def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, An
         revision = skill_revision if isinstance(item, Send) else item.skill_revision
         if revision:
             payload["skill_revision"] = revision
+        replay = skill_replay if isinstance(item, Send) else item.skill_replay
+        if replay is not None:
+            payload["skill_replay"] = replay
     if item.notice:
         payload["notice"] = True
     if item.widget:
@@ -323,13 +328,13 @@ class Live:
             return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
-             desktop: DesktopRequests | None = None, skill_revision: str = "",
+             desktop: DesktopRequests | None = None, skill_revision: str = "", skill_replay: str | None = None,
              resolve_skill: Callable[[], str] | None = None) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
         with live.lock:
-            duplicate = self._duplicate_locked(live, params, skill_revision)
+            duplicate = self._duplicate_locked(live, params, skill_revision, skill_replay)
             if duplicate is not None:
                 return duplicate
             if self.closed:
@@ -337,7 +342,8 @@ class Live:
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
-                          skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision)
+                          skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision,
+                          skill_replay=skill_replay)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -422,10 +428,11 @@ class Live:
         claim.contributors.append(entry.request)
         return True
 
-    def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str) -> Receipt | None:
+    def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str,
+                          skill_replay: str | None) -> Receipt | None:
         from hermes.store.admissions import Reused
 
-        payload = _payload(params, skill_revision)
+        payload = _payload(params, skill_revision, skill_replay)
         key = (params.session, params.request)
         with self._lock:
             orphan = self._orphans.get(key)
@@ -621,7 +628,7 @@ class Live:
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
-                      skill_revision=payload.get("skill_revision", ""),
+                      skill_revision=payload.get("skill_revision", ""), skill_replay=payload.get("skill_replay"),
                       queued_revision=admission.skill_revision or "")
         if live.claim is None and not live.inbox:
             with self._held_locked(key, live):
@@ -708,8 +715,8 @@ class Live:
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
-                  skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
-                  context_paths=entry.context_paths)
+                  skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
+                  queued_revision=entry.queued_revision, context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim

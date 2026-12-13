@@ -465,7 +465,8 @@ class Runtime:
                                    "Cannot verify the queued skill. Resend the command to use it.")
                 continue
             await self._send(route, inbound, target, [request], inbound.text,
-                             "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision)
+                             "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision,
+                             skill_replay=self.ledger.skill_replay(request) if skill else None)
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
@@ -488,7 +489,7 @@ class Runtime:
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
                     mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False,
-                    skill_revision: str = "") -> Receipt | None:
+                    skill_revision: str = "", skill_replay: str | None = None) -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order. Return the receipt if the live session accepted it."""
         from hermes.rpc.host import Busy, BusyElsewhere
@@ -499,7 +500,7 @@ class Runtime:
         lock = self.order.setdefault(route.session, asyncio.Lock())
         async with lock:
             self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill,
-                             skill_revision=skill_revision)
+                             skill_revision=skill_revision, skill_replay=skill_replay)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
                 served = self.for_chat(inbound.chat)
@@ -514,7 +515,7 @@ class Runtime:
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None,
-                                                  skill_revision=skill_revision)
+                                                  skill_revision=skill_revision, skill_replay=skill_replay)
             except (Busy, BusyElsewhere):
                 # Recovery can hit the lease while adopting a previously accepted queue entry.
                 # It remains eligible for recovery. Asking for another copy would run it twice.

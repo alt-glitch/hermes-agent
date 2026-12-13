@@ -28,7 +28,7 @@ from hermes.plugins import profile_skill_dirs
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, voice, wake
 from hermes.rpc.handlers import slash as _slash
-from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 from hermes.slash import registry, split
 from hermes.slash.skills import bundle_commands, command_entries, explicit_command
@@ -428,7 +428,10 @@ def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry
 def _command_folder(call: Call[Services], params: m.CommandScope | m.RunCommand) -> Path | None:
     if params.session is not None and (row := call.services.catalog.get(params.session)) is not None:
         return Path(row.cwd) if row.cwd else None
-    return projects.directory(params.cwd) if isinstance(params, m.CommandScope) and params.cwd else None
+    if isinstance(params, m.RunCommand):
+        cwd = params.create.cwd if params.create is not None else None
+        return projects.directory(cwd, path=ParamPath("$.create.cwd")) if cwd else None
+    return projects.directory(params.cwd) if params.cwd else None
 
 
 def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
@@ -461,7 +464,9 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
                 return _branch(call, params.session, params.request, rest)
             case _:
                 return _model(call, params.session, rest)
-    cwd = _command_folder(call, params) if command is None else None
+    # A skill reads the conversation's folder; any command in a draft reads the draft's (`create.cwd`).
+    draft = params.session is None or call.services.catalog.get(params.session) is None
+    cwd = _command_folder(call, params) if command is None or draft else None
     strings, environ, config = _strings(call.services.home)
     return _slash.run(call, params, environ, config, strings, cwd=cwd)
 

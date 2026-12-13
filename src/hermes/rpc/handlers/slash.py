@@ -39,6 +39,7 @@ from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
 from hermes.slash.goals import GoalManager, goal_budget
+from hermes.slash.reply import SkillLine
 from hermes.slash.reports import Facts
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
@@ -457,7 +458,7 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
     match reply.effect:
         case Effect.SKILL:
             key = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-            create = None if params.session else m.NewSession()
+            create = None if params.session else (params.create or m.NewSession())
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, skill=True, create=create))
             return _typed(reply, key if create else None, f"Invoked {reply.payload.split()[0]}.")
         case Effect.RESUME:
@@ -466,8 +467,14 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
             call.services.live.interrupt(params.session, None)
         case Effect.SUBMIT if params.session is None and reply.payload:
             key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, create=m.NewSession()))
+            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload,
+                                    create=params.create or m.NewSession()))
             return _typed(reply, key)
+        case Effect.SUBMIT if params.session is not None and isinstance(reply.payload, SkillLine):
+            # A retried skill turn: the text it was first sent with, checked against the revision it was reviewed at.
+            turns.send(call, m.Send(session=params.session, request=params.request, text=str(reply.payload),
+                                    skill=True), skill_revision=reply.payload.revision,
+                       skill_replay=reply.payload.replay)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
             mode = "steer" if reply.effect is Effect.STEER else "queue"
             turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode))

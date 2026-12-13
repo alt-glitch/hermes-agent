@@ -2223,6 +2223,9 @@ class RunCommand:
     session: SessionId | None = None
     answer: str | None = None
     """The key of the choice the user made when `line` answered with `CommandResult.confirm`."""
+    create: NewSession | None = None
+    """A conversation not stored yet (a draft, `session` null): how a turn the command starts creates it (the
+    draft's model, title...), and `cwd` the folder the command reads (`/init`, `/diff`) until it is stored."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

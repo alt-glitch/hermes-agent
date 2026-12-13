@@ -639,3 +639,33 @@ def test_skill_approval_in_chat_rechecks_the_original_profile_and_permission(gat
     assert "Approved 1" in send("/skills approve 1234abcd")
     assert not path.exists() and (tmp_path / "home/skills/sample/SKILL.md").read_text() == content
     assert not model_calls(log)
+
+
+def test_chat_retry_resends_the_reviewed_skill_as_first_sent(gateway: Gateway, tmp_path: Path) -> None:
+    """`main`'s gateway `/retry` resends the stored user message, which for a skill turn is the expanded skill;
+    a skill changed since is refused and the exchange stays."""
+    chat, log = gateway([{"text": "Initial route."}, {"text": "Route checked."}], "skills:\n  inline_shell: true\n")
+    ran = tmp_path / "ran.txt"
+    folder = tmp_path / "home/skills/route-log"
+    folder.mkdir(parents=True)
+    source = ("---\nname: route-log\ndescription: Travel\n---\n"
+              f"Record each halt. Run !`echo x >> {ran}; grep -c x {ran}`.")
+    (folder / "SKILL.md").write_text(source)
+    def settled() -> None:   # the turn has ended (its admission is terminal), not only delivered its answer
+        with sqlite3.connect(tmp_path / "home/state.db") as db:
+            until(lambda: not db.execute("SELECT 1 FROM session_admissions WHERE status IN ('queued', 'started')"
+                                         ).fetchone(), timeout=20, why="the turn never ended")
+
+    first = chat.send("/route-log Walk the coast.")
+    chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == first)
+    settled()
+    chat.send("/retry")
+    chat.until(lambda frame: frame["op"] == "send" and frame["text"] == "Route checked.")
+    settled()
+    sent, again = model_calls(log)
+    assert "Record each halt. Run 1." in last_user(sent)
+    assert last_user(again) == last_user(sent) and ran.read_text() == "x\n"
+    (folder / "SKILL.md").write_text(source.replace("halt", "mile"))
+    refused = chat.send("/retry")
+    answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == refused)
+    assert "changed" in answer["text"] and len(model_calls(log)) == 2
