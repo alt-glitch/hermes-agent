@@ -155,13 +155,6 @@ class Extras:
             importlib.invalidate_caches()
 
 
-def environment_python(layout: Layout, name: str, requirements: Sequence[str],
-                       constraints: Sequence[str] = ()) -> Path:
-    from pm.commands import environment_python as build
-
-    return build(layout, name, requirements=list(requirements), constraints=list(constraints))
-
-
 class SideEnvironment(NamedTuple):
     """A built side environment: its site-packages, the requirements it was built from, and the
     interpreter ABI its compiled packages are for."""
@@ -176,32 +169,33 @@ class SideEnvironment(NamedTuple):
         """Its compiled packages fit the running interpreter."""
         return self.abi == current_abi()
 
+    @classmethod
+    def selected(cls, layout: Layout, name: str, *, lease: bool = False) -> SideEnvironment | None:
+        """The selected generation of side environment *name*, or None when it was never built. With
+        *lease*, it is held against collection for as long as the returned value lives."""
+        family = Family(layout.side_family(name))
+        chosen = family.selected()
+        if chosen is None or (site := site_packages(chosen.venv)) is None:
+            return None
+        hold = family.lease(chosen.id) if lease else None
+        if hold is not None:
+            os.set_inheritable(hold.fd, False)
+        return cls(site, tuple(chosen.manifest.get("requirements", ())), str(chosen.manifest.get("abi", "")), hold)
 
-def side_environment(layout: Layout, name: str, *, lease: bool = False) -> SideEnvironment | None:
-    """The selected generation of side environment *name*, or None when it was never built. With
-    *lease*, it is held against collection for as long as the returned value lives."""
-    family = Family(layout.side_family(name))
-    chosen = family.selected()
-    if chosen is None or (site := site_packages(chosen.venv)) is None:
-        return None
-    hold = family.lease(chosen.id) if lease else None
-    if hold is not None:
-        os.set_inheritable(hold.fd, False)
-    return SideEnvironment(site, tuple(chosen.manifest.get("requirements", ())), str(chosen.manifest.get("abi", "")),
-                           hold)
+    @classmethod
+    def build(cls, layout: Layout, name: str, requirements: Sequence[str],
+              constraints: Sequence[str] = ()) -> SideEnvironment:
+        """Build (or reuse) side environment *name* holding exactly *requirements*, resolved so every
+        package named in *constraints* keeps that version. Raises `InstallError`."""
+        from pm.commands import environment_python
 
+        environment_python(layout, name, requirements=list(requirements), constraints=list(constraints))
+        built = cls.selected(layout, name)
+        if built is None:
+            raise InstallError("environment", f"{name} was built but has no site-packages")
+        return built
 
-def build_side_environment(layout: Layout, name: str, requirements: Sequence[str],
-                           constraints: Sequence[str] = ()) -> SideEnvironment:
-    """Build (or reuse) side environment *name* holding exactly *requirements*, resolved so every
-    package named in *constraints* keeps that version. Raises `InstallError`."""
-    environment_python(layout, name, requirements, constraints)
-    built = side_environment(layout, name)
-    if built is None:
-        raise InstallError("environment", f"{name} was built but has no site-packages")
-    return built
-
-
-def marker_applies(marker: str) -> bool:
-    """A PEP 508 environment marker, evaluated for this machine and interpreter."""
-    return evaluate_marker(marker, marker_environment())
+    @staticmethod
+    def applies(marker: str) -> bool:
+        """A requirement's PEP 508 environment marker, evaluated for this machine and interpreter."""
+        return evaluate_marker(marker, marker_environment())

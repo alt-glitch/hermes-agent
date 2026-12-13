@@ -53,9 +53,10 @@ def wheel(name: str, version: str, module: str, requires: tuple[str, ...] = ()) 
     """A minimal pure-Python wheel (PEP 427), written by hand so the test needs no build backend."""
     dist = f"{name.replace('-', '_')}-{version}"
     files = {f"{module}/__init__.py": f'VALUE = "{name}-{version}"\n',
-             f"{dist}.dist-info/METADATA": "Metadata-Version: 2.1\n" f"Name: {name}\nVersion: {version}\n"
+             f"{dist}.dist-info/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
              + "".join(f"Requires-Dist: {r}\n" for r in requires),
-             f"{dist}.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
+             f"{dist}.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+                                        "Tag: py3-none-any\n"}
     record = []
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
