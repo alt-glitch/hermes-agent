@@ -114,7 +114,8 @@ def enabled_bundled(home: Home) -> tuple[str, ...]:
 UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
 WHAT_TO_DO = ("this Hermes cannot load plugins written for the previous plugin API and has no port of it yet; "
               "its features are off here (the previous Hermes still loads it from the same folder). Remove it "
-              "with `hermes plugins remove {id}` to stop this notice.")
+              "with `hermes plugins remove {id}` to stop this notice; `hermes plugins doctor {id}` shows its "
+              "author what porting it takes.")
 
 
 def unloaded(home: Home, name: str) -> str | None:
@@ -221,7 +222,8 @@ def read(path: Path, origin: Origin) -> Found | None:
     if not (path / MANIFEST_NAME).is_file():
         if any((path / old).is_file() for old in PREVIOUS_MANIFESTS):
             return Found(name, path, origin, None, ("written for the previous plugin API (plugin.yaml); it needs "
-                                                    "porting to plugin.toml",), previous_api=True)
+                                                    f"porting to plugin.toml: `hermes plugins doctor {name}` shows "
+                                                    "what porting it takes",), previous_api=True)
         return None
     try:
         manifest = load_manifest(path)

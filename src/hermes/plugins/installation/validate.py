@@ -14,6 +14,7 @@ def check(path: Path) -> list[Check]:
     from hermes_plugin import API_VERSION, ManifestError, load_manifest
 
     from hermes.plugins.installation.fetch import FetchError, contained
+    from hermes.plugins.installation.previous import diagnose
     from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS
 
     if not path.is_dir():
@@ -22,7 +23,9 @@ def check(path: Path) -> list[Check]:
         manifest = load_manifest(path)
     except ManifestError as error:
         if any((path / old).is_file() for old in PREVIOUS_MANIFESTS) and not (path / "plugin.toml").exists():
-            return [(False, "manifest", "plugin.yaml is the previous plugin API; port it to plugin.toml")]
+            return [(False, "manifest", "plugin.yaml is the previous plugin API; port it to plugin.toml"),
+                    *((finding.portable, f"{finding.where} {finding.what}", finding.becomes)
+                      for finding in diagnose(path))]
         return [(False, "manifest", str(p)) for p in error.problems]
     results: list[Check] = [(True, "manifest", f"{manifest.id} {manifest.version}, plugin API {manifest.api}")]
     results.append((API_VERSION.loads(manifest.api), "plugin API",

@@ -102,7 +102,8 @@ def _fetch(source: Source, staging: Path) -> tuple[Path, str, Manifest]:
     except ManifestError as error:
         if any((tree / old).is_file() for old in discover.PREVIOUS_MANIFESTS):
             raise PluginOpError("this plugin is written for the previous plugin API (plugin.yaml) and does not "
-                                "load in this Hermes; it needs porting to plugin.toml") from None
+                                "load in this Hermes; it needs porting to plugin.toml (`hermes plugins doctor "
+                                "<its folder>` lists what each part becomes)") from None
         raise PluginOpError("plugin.toml has problems:\n  " + "\n  ".join(map(str, error.problems))) from None
     if not API_VERSION.loads(manifest.api):
         raise PluginOpError(f"{manifest.id} needs plugin API {manifest.api}; this Hermes offers {API_VERSION}: "

@@ -209,12 +209,18 @@ def validate(ctx: Context) -> int:
 
 
 def doctor(ctx: Context) -> int:
-    from hermes.plugins.runtime.discover import plugins_root
+    from hermes.plugins.installation import previous
+    from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS, plugins_root
 
     target = ctx.args.target or "."
     path = Path(target).expanduser()
     if not (path / "plugin.toml").is_file():
         installed = plugins_root(ctx.home) / target
+        old = next((folder for folder in (path, installed) if not (folder / "plugin.toml").is_file()
+                    and any((folder / name).is_file() for name in PREVIOUS_MANIFESTS)), None)
+        if old is not None:
+            print("\n".join(previous.report(old.resolve().name, old)))
+            return 1 if ctx.args.ci else 0
         if not (installed / "plugin.toml").is_file():
             print(f"ERROR: {path.resolve()} holds no plugin.toml, and '{target}' is not an installed plugin id.")
             return 1 if ctx.args.ci else 0
