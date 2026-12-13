@@ -109,14 +109,14 @@ def _agents_md(folder: Path, user_home: Path | None) -> str | None:
 
 # A conversation with no project folder of its own works in the profile folder (a chat, until the gateway gives
 # chats theirs; a terminal conversation before its first message): /init would scan it and write AGENTS.md there.
-INIT_IN_PROFILE = ("Not started: this conversation works in {cwd}, which holds the Hermes profile, and /init would "
-                   "write AGENTS.md there. Run /init in a conversation that works in a project folder.")
+INIT_IN_PROFILE = ("Not started: this conversation works in {cwd}, the Hermes profile folder, and /init would write "
+                   "AGENTS.md there. Run /init in a conversation that works in a project folder.")
 
 
 def _init(call: Call[Workdirs]) -> str | None:
     folder, home = call.host.workdir(), call.host.environ.get("HOME")
     try:
-        if call.host.home.path.resolve().is_relative_to(folder.resolve()):
+        if folder.resolve().is_relative_to(call.host.home.path.resolve()):   # the profile folder or inside it
             return None
     except OSError:
         return None

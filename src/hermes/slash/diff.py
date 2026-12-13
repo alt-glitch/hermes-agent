@@ -26,13 +26,28 @@ _MODES = {**dict.fromkeys(("staged", "--staged", "cached", "--cached"), "staged"
           **dict.fromkeys(("all", "--all", "head"), "all"), "session": "session"}
 _LABELS = {"working": "cli.commands.diff.label_working", "staged": "cli.commands.diff.label_staged",
            "all": "cli.commands.diff.label_all"}
+# A conversation with no project folder of its own works in the profile folder (every chat today, a terminal
+# conversation before its first message); its diff would show the profile's own files (config.yaml can hold keys).
+DIFF_IN_PROFILE = ("Not shown: this conversation works in {cwd}, the Hermes profile folder, whose changes include its "
+                   "settings. Run /diff in a conversation that works in a project folder.")
 _BODY_LINES = 400        # the terminal's cap, with a pointer to --stat
 _SHOWN_UNTRACKED = 20
 _CHAT_LINES, _CHAT_CHARS, _CHAT_UNTRACKED = 60, 3000, 15
 
 
+def _in_profile(call: Call[Diffs]) -> str | None:
+    folder = call.host.workdir()
+    try:
+        inside = folder.resolve().is_relative_to(call.host.home.path.resolve())
+    except OSError:
+        inside = True
+    return DIFF_IN_PROFILE.format(cwd=folder) if inside else None
+
+
 def diff_app(call: Call[Diffs]) -> Reply:
     t = call.host.strings
+    if refused := _in_profile(call):
+        return Reply.indented(refused)
     try:
         words = shlex.split(call.args)
     except ValueError:
@@ -98,6 +113,8 @@ def _body(call: Call[Diffs], diff: str, hint: str) -> list[Line]:
 
 def diff_chat(call: Call[Diffs]) -> Reply:
     t = call.host.strings
+    if refused := _in_profile(call):
+        return Reply.say(refused)
     words = [word.lower() for word in call.args.split()]
     stat_only = bool({"--stat", "stat"} & set(words))
     mode = "working"
