@@ -280,7 +280,7 @@ def _bridge_terminal(env: dict[str, str], user: Mapping[str, Any], config: Mappi
 
 def install_root() -> Path:
     """The code tree or packaged runtime shown under `Install`."""
-    from hermes.cli.install import executing_root
+    from hermes.services.install import executing_root
 
     return Path(executing_root())
 

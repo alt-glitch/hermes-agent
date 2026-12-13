@@ -8,11 +8,13 @@ turn's text stripped, so the prompt goes without its final newline.
 """
 
 import json
+import os
 from functools import cache
 from importlib.resources import files
+from pathlib import Path
 
 from hermes.core.config.store import Config
-from hermes.slash.reply import Call, Effect, Host, Reply
+from hermes.slash.reply import Call, Effect, Host, Reply, Workdirs
 from hermes.tools.knowledge.skills import SkillSettings
 
 
@@ -63,3 +65,60 @@ def learn_chat(call: Call[Host]) -> Reply:
     t = call.host.strings
     ack = t("gateway.learn.ack_described") if call.args.strip() else t("gateway.learn.ack_conversation")
     return Reply.say(ack, effect=Effect.SUBMIT, payload=_learned(call).strip())
+
+
+# A project file that resolves to one of these is never read into a prompt (as the agent's context files).
+_ENV_FILES = frozenset({".env", ".env.local", ".env.development", ".env.production", ".env.test", ".env.staging",
+                        ".envrc"})
+
+
+def init_text(folder: Path, notes: str, user_home: Path | None) -> str:
+    """`main`'s `/init` prompt (`hermes_cli/init_command.py`) for *folder*: generate an AGENTS.md, or update the
+    one there (its text follows, merged with care), with the user's *notes* last. An AGENTS.md linked outside the
+    project (the git root, or *folder* when that root is the user's home or above) or to an env file is not read,
+    as the agent's context files are not: the prompt then asks for a new one."""
+    folder = Path(os.path.abspath(folder))   # as typed (links kept), as main prints it
+    existing = _agents_md(folder.resolve(), user_home)
+    texts = _texts()
+    template = texts["init_update" if existing is not None else "init_generate"]
+    text = template.replace("{cwd}/AGENTS.md", f"{str(folder).rstrip('/')}/AGENTS.md").replace("{cwd}", str(folder))
+    if existing is not None:   # what the user wrote goes in last: braces in it stay as written
+        text = text.replace("{existing}", existing)
+    return text + (texts["init_notes"].replace("{notes}", notes.strip()) if notes.strip() else "")
+
+
+def _agents_md(folder: Path, user_home: Path | None) -> str | None:
+    path = folder / "AGENTS.md"
+    if not path.is_file():
+        return None
+    root = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), folder)
+    try:
+        if user_home is None or user_home.resolve().is_relative_to(root):
+            root = folder
+        target = path.resolve()
+    except (OSError, RuntimeError):
+        return None
+    if not target.is_relative_to(root) or target.name.casefold() in _ENV_FILES:
+        return None
+    try:
+        with target.open(encoding="utf-8-sig", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def _init(call: Call[Workdirs]) -> str:
+    home = call.host.environ.get("HOME")
+    return init_text(call.host.workdir(), call.args, Path(home) if home else None)
+
+
+def init_app(call: Call[Workdirs]) -> Reply:
+    """Sent as the next turn with no line (`main`'s terminal UI `_cmd_init`)."""
+    return Reply(effect=Effect.SUBMIT, payload=_init(call))
+
+
+def init_chat(call: Call[Workdirs]) -> Reply:
+    """Acknowledged first, in words that say whether the file is new (`main`'s gateway `_hm_cmd_init`)."""
+    prompt = _init(call)
+    ack = "gateway.init.ack_update" if "UPDATE the existing AGENTS.md" in prompt else "gateway.init.ack_generate"
+    return Reply.say(call.host.strings(ack), effect=Effect.SUBMIT, payload=prompt)

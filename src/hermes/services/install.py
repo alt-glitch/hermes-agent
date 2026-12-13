@@ -104,7 +104,7 @@ def _executing_payload(package: Path) -> str | None:
 
 def executing_root() -> str:
     """The executing code's checkout, or its enclosing self-contained runtime."""
-    package = Path(__file__).resolve().parents[1]  # src/hermes/cli/install.py
+    package = Path(__file__).resolve().parents[1]  # src/hermes/services/install.py
     return _executing_payload(package) or str(package.parent.parent)
 
 

@@ -24,15 +24,15 @@
   "optional_bag": 10
  },
  "hermes.cli": {
-  "any": 323,
-  "any_map": 202,
+  "any": 309,
+  "any_map": 192,
   "bare_id": 23,
-  "bare_path": 29,
+  "bare_path": 9,
   "bare_size": 1,
-  "bare_time": 11,
+  "bare_time": 9,
   "brand_call": 0,
   "cast": 1,
-  "ignore": 7,
+  "ignore": 6,
   "optional_bag": 6
  },
  "hermes.core": {
@@ -108,15 +108,15 @@
   "optional_bag": 6
  },
  "hermes.services": {
-  "any": 37,
-  "any_map": 21,
+  "any": 51,
+  "any_map": 31,
   "bare_id": 0,
-  "bare_path": 0,
+  "bare_path": 20,
   "bare_size": 2,
-  "bare_time": 7,
+  "bare_time": 9,
   "brand_call": 0,
   "cast": 0,
-  "ignore": 0,
+  "ignore": 1,
   "optional_bag": 0
  },
  "hermes.slash": {
