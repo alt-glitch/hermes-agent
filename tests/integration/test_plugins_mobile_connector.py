@@ -73,7 +73,8 @@ def test_setup_silent_runs_and_profiles(tmp_path: Path) -> None:
     (root / ".env").write_text(f"API_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
     _runs(root)
     listed = subprocess.run([HERMES, "plugins", "list", "--plain"], env=env, capture_output=True, text=True)
-    assert "enabled      port shipped with Hermes 2.0.3    hermes-mobile-app-connector\n" in listed.stdout, listed.stdout
+    row = "enabled      port shipped with Hermes 2.0.3    hermes-mobile-app-connector\n"
+    assert row in listed.stdout, listed.stdout
     gateway = subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}/api/plugins/hermes-mobile-app-connector"
