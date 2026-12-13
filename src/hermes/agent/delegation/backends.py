@@ -140,6 +140,16 @@ class TaskRoute:
             return None
         return {"backend": self.backend, **({"label": self.label} if self.label else {})}
 
+    def effort(self, parent: str | None) -> str | None:
+        """The reasoning level the child is given: its route's, else the parent's setting; None for a profile
+        route (the profile's own config decides) and when neither sets one."""
+        if self.profile is not None:
+            return None
+        level = self.child.reasoning if self.child is not None else None
+        if level is None:
+            return parent or None
+        return level.effort if level.enabled else "none"
+
     def refused_entry(self, index: int) -> dict[str, Any]:
         return {"task_index": index, "status": "error", "summary": None, "error": self.error, "api_calls": 0,
                 "duration_seconds": 0, "route": {**(self.report() or {"backend": self.backend}), "refused": True}}

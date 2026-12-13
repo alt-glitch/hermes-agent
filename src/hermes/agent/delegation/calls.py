@@ -170,7 +170,8 @@ class Delegations:
             session = open_child(self.family, subagent_id, overlay, route.child if route else None,
                                  route.profile if route else None)
             children.append(Child(task, subagent_id, session, log, self.family.home,
-                                  report=route.report() if route else None, request=route.request if route else {}))
+                                  report=route.report() if route else None, request=route.request if route else {},
+                                  effort=route.effort(self.family.options.reasoning) if route else None))
         window = window_of(section(self.family.config).get("child_timeout_seconds"))
         for child in children:
             child.window, child.clock = window, self.clock
@@ -291,9 +292,9 @@ class Delegations:
         by_index = {c.task.index: c for c in unit.children}
         for entry in results:
             if (child := by_index.get(entry["task_index"])) is not None:
-                entry["subagent_id"] = child.subagent_id
                 if child.report is not None and "route" not in entry:
                     entry["route"] = child.ran_on()
+                entry["subagent_id"] = child.subagent_id
         results.extend(dict(entry) for entry in unit.refused)
         results.sort(key=lambda r: r["task_index"])
         cap = knob(self.family.config, "max_summary_chars", entries.DEFAULT_MAX_SUMMARY_CHARS, floor=0)

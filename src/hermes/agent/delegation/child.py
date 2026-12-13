@@ -213,17 +213,16 @@ class Child:
     cancel: Cancel = field(default_factory=Cancel)  # Includes startup and the gap before a schema retry.
     report: dict[str, Any] | None = None  # the delegation backend's route label ({backend, label}); None: default
     request: Mapping[str, Any] = field(default_factory=dict)  # the backend's task fields it was routed with
+    effort: str | None = None          # the reasoning level it was given ("none": off; None: the provider's default)
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
 
     def ran_on(self) -> dict[str, Any]:
-        """What a backend-routed child ran on: its backend and label plus the provider, model and reasoning
-        level of its route when its result is assembled (`main`'s `_route_report`; no speed tiers here)."""
+        """What a backend-routed child ran on: its backend and label plus the provider and model of its route
+        when its result is assembled, the reasoning level it was given (None: the provider's default) and its
+        speed tier (`main`'s `_route_report`; this build has no speed tiers, so always "normal")."""
         route = self.session.route
-        effort = None
-        if route.reasoning is not None:
-            effort = route.reasoning.effort if route.reasoning.enabled else "none"
         return {**(self.report or {}), "provider": route.provider or None, "model": route.model or None,
-                "reasoning_effort": effort or None, "service_tier": None}
+                "reasoning_effort": self.effort, "service_tier": "normal"}
 
     def apply(self, action: ChildAction) -> bool:
         if isinstance(action, StopChild):
