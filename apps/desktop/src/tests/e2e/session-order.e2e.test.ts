@@ -1,6 +1,6 @@
 /** A real shared home, OS preferences and renderer drag events. */
 import { join } from 'node:path'
-import { afterEach, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { guard } from './conversation.e2e.test'
 import { World } from './world'
 
@@ -56,13 +56,16 @@ test(`portal: reorder chats by dragging, restore after restart and reset orderin
       `!${filters} && ${titles}==='Ordering A,Ordering B,Ordering C'`,
       'clearing a filter keeps the custom order',
     )
+    // main's Reset to defaults clears the filters and the ordering choice, never a dragged order
+    // (portal-filter-menu.tsx resetPortalSidebarFilters), so a dragged order alone offers no Reset.
     await reopened.eval("document.querySelector('button[aria-label=Filters]').focus()")
     await reopened.press('Enter')
+    await reopened.waitFor(`!!(${menuChoice('Archived')})`, 'the filter menu')
     const reset =
       "[...document.querySelectorAll('[role=menuitem]')].find(e=>e.innerText.trim()==='Reset to defaults')"
-    await reopened.waitFor(`!!(${reset})`, 'the reset action')
-    await reopened.eval(`(${reset}).click()`)
-    await reopened.waitFor(`${titles}==='Ordering C,Ordering B,Ordering A'`, 'recency order restored')
+    expect(await reopened.eval(`!(${reset})`)).toBe(true)
+    await reopened.press('Escape')
+    expect(await reopened.eval(titles)).toBe('Ordering A,Ordering B,Ordering C')
   })
 }, 120_000)
 
