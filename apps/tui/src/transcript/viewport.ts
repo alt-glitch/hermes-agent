@@ -7,7 +7,14 @@
 
 import type { MessageId, ToolCallId } from '@hermes/wire'
 import type { Line } from '../text/styled'
-import { BlockCache, messageRows, type LayoutOptions, type ToolCall, type ToolLive } from './layout'
+import {
+  BlockCache,
+  messageRows,
+  type Delegated,
+  type LayoutOptions,
+  type ToolCall,
+  type ToolLive,
+} from './layout'
 import type { TranscriptStore } from './store'
 
 export type Anchor =
@@ -39,6 +46,7 @@ export class Viewport {
     private readonly live: {
       readonly tool: (call: ToolCallId) => ToolLive | undefined
       readonly calls: (message: MessageId) => readonly ToolCall[]
+      readonly delegated: (call: ToolCallId) => Delegated | undefined
     },
   ) {}
 
@@ -60,6 +68,17 @@ export class Viewport {
       const seconds = t.state === 'running' ? Math.floor(t.seconds ?? 0) : ''
       return `${t.state}:${t.progress.length}:${seconds}`
     })
+    const made = new Map<ToolCallId, Delegated>()
+    for (const call of [
+      ...calls.map(c => c.call),
+      ...(message?.parts ?? []).flatMap(p => (p.kind === 'tool_call' ? [p.call] : [])),
+    ]) {
+      const d = this.live.delegated(call)
+      if (d !== undefined && !made.has(call)) {
+        made.set(call, d)
+        tools.push(treeKey(d))
+      }
+    }
     const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message ? this.store.stub(id)?.revision : -1}|${tools.join(',')}|${results?.key ?? ''}`
     const hit = this.cache.get(id)
     if (hit !== undefined && hit.key === key) {
@@ -73,6 +92,7 @@ export class Viewport {
         live: live === undefined ? null : { text: live.text, reasoning: live.reasoning },
         result: call => results?.parts.get(call),
         tool: call => active.get(call),
+        delegated: call => made.get(call),
         calls,
       },
       o,
@@ -220,4 +240,21 @@ export class Viewport {
 function estimateRows(chars: number, width: number): Line[] {
   const n = Math.max(1, Math.min(40, Math.ceil(chars / Math.max(20, width - 4))))
   return Array.from({ length: n }, () => [])
+}
+
+/** What a drawn delegation depends on: each level's children and how each stands (seconds while one runs). */
+function treeKey(d: Delegated): string {
+  const parts: string[] = []
+  let live = false
+  const visit = (tree: Delegated['tree'], depth: number) => {
+    parts.push(tree.id)
+    for (const c of tree.children) {
+      const s = c.state
+      live ||= s.kind === 'running' || s.kind === 'queued'
+      parts.push(s.kind === 'running' ? `r${s.activity ?? ''}${s.tools}` : s.kind)
+      if (c.session !== null && depth < 3) for (const sub of d.sub(c.session)) visit(sub, depth + 1)
+    }
+  }
+  visit(d.tree, 1)
+  return `${parts.join(':')}${live ? '@' + Math.floor(d.now) : ''}`
 }

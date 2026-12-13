@@ -26,7 +26,7 @@ SINCE: dict[str, ApiVersion] = {
 """Families added after 1.0, and the API version a plugin declares to provide one."""
 
 OPTIONAL_KEYS: dict[str, frozenset[str]] = {
-    "terminal": frozenset({"summary", "check", "doctor", "setup", "prompt"}),
+    "terminal": frozenset({"summary", "check", "doctor", "setup"}),
     "delegation": frozenset({"summary", "check", "route_keys"}),
     "browser_page": frozenset({"summary"}),
 }

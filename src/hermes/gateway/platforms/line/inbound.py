@@ -20,14 +20,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.secret import Secret
+from hermes.gateway.references import inert
 from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 _SOURCES = {"user": ("userId", ChatType.DM), "group": ("groupId", ChatType.GROUP), "room": ("roomId", ChatType.ROOM)}
 _MEDIA = {"image": (MediaKind.IMAGE, "image/jpeg", ".jpg"), "audio": (MediaKind.VOICE, "audio/mp4", ".m4a"),
           "video": (MediaKind.VIDEO, "video/mp4", ".mp4"), "file": (MediaKind.DOCUMENT, None, ".bin")}
-# The start of an `@kind:` context reference as the agent reads them.
-_REFERENCE = re.compile(r"(?<![\w/])@(?:(?:diff|staged)(?![\w-])|[A-Za-z][\w-]*:(?=\S|$)|(?:diff|staged)\b)")
-_FULLWIDTH_AT = chr(0xFF20)
 _STRIP = (
     (re.compile(r"```[a-zA-Z0-9_+-]*\n?(.*?)```", re.DOTALL), lambda m: m.group(1).rstrip("\n")),
     (re.compile(r"`([^`]+)`"), r"\1"),
@@ -84,10 +82,6 @@ def chat_of(source: Mapping[str, Any]) -> ChatRef:
     return ChatRef("line", ids.chat_id(chat), kind[1], name=chat)
 
 
-def _inert(text: str) -> str:
-    return _REFERENCE.sub(lambda m: _FULLWIDTH_AT + m.group()[1:], text)
-
-
 def _text(message: Mapping[str, Any]) -> tuple[str, tuple[MediaRef, ...]]:
     kind = str(message.get("type") or "")
     if kind == "text":
@@ -104,9 +98,9 @@ def _text(message: Mapping[str, Any]) -> tuple[str, tuple[MediaRef, ...]]:
         return f"[{kind}]", (ref,) if ref.ref else ()
     if kind == "sticker":
         words = message.get("keywords")
-        return (_inert(f"[sticker: {', '.join(map(str, words))}]") if words else "[sticker]"), ()
+        return (inert(f"[sticker: {', '.join(map(str, words))}]") if words else "[sticker]"), ()
     if kind == "location":
-        return _inert(f"[location: {message.get('title', '')} {message.get('address', '')}]".strip()), ()
+        return inert(f"[location: {message.get('title', '')} {message.get('address', '')}]".strip()), ()
     return f"[unsupported message type: {kind}]", ()
 
 

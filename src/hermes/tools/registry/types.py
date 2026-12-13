@@ -357,8 +357,10 @@ class ToolContext:
     platform: str
     state: ConversationState
     packages: Provisioner = NoProvisioner()
+    surface: str = ""                  # where the conversation is shown: `platform`, but a delegated child's parent's
     cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
     turn: int = 0                      # which user turn of the conversation the call belongs to
+    call_id: str = ""                  # the model's id for this call ("" outside one)
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
     oneshot: bool = False              # `-z` / `-q`: a person asked, but nobody can answer a prompt

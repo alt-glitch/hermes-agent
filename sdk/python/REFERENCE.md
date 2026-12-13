@@ -1,4 +1,22 @@
-# Plugin API 1 reference (1.4)
+# Plugin API 1 reference (1.6)
+
+API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins need:
+
+- **Delegation backends** (`[[backend]] family = "delegation"`, `hermes_plugin.delegation`): `delegation.backend`
+  picks one; `factory(plugin) -> DelegationBackend` with `task_parameters(config)` (per-task JSON Schema properties
+  merged into `delegate_task`), `description(config)` and `route_task(task: TaskRequest, config: DelegationConfig)
+  -> Route` (raise `RouteRefused` to refuse one task). A session routes on the backend its schema was built from;
+  a backend that is missing or cannot run fails closed. `Route` fields mean what the `delegation.*` keys mean;
+  `profile` runs the child as that Hermes profile.
+- **`[[backend]]` keys** checked per family: `summary`, `check` (`check(plugin) -> str | None`, 2 s), `doctor`,
+  `setup`, `prompt`, `route_keys`. Terminal and browser-page families follow in this version.
+- **`plugin.backends`**: `list(family)`, `selected(family)`, `select(family, name, *, session_id, apply_now)`,
+  `section(family)`, `config(name)` and `update_config(name, change)` for the plugin's own backends' blocks
+  (comment-preserving; refused on a managed install).
+- **`plugin.models`** (`providers()`, `models(provider)`, `efforts(provider, model)`, `known(provider)`),
+  **`plugin.profiles()`**, **`plugin.redact_value(value)`** (masks credential-named keys as `hermes config show`).
+- **`CommandCall.surface`** and **`CommandCall.ask_choice(title, choices)`** (None where nothing can ask: answer
+  with text then); **`CliContext.ui`** (`choose`, `checklist`, `ask`, `confirm`; None without a terminal).
 
 API 1.4 adds `plugin.home`, the profile's directory, for a plugin whose job is the profile itself (the bundled
 disk-cleanup finds and removes what sessions left there). Declare `api = "1.4"` to use it. Hermes' own files
@@ -71,7 +89,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
 | `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on) | `factory(setup: PlatformSetup) -> Adapter` |
 | `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
-| `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`), `name`, `label`, `factory` | `factory(plugin) -> object` |
+| `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`; 1.6: `delegation`, `terminal`, `browser_page`), `name`, `label`, `factory`; (1.6) `summary`, `check`, `doctor`, `setup`, `prompt`, `route_keys` as the family reads them | `factory(plugin) -> object`; `check(plugin) -> str or None` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
 | `[[env]]` | `names` (variables), `handler` | `handler(session_id, plugin) -> {name: str or None}` |

@@ -25,7 +25,7 @@ it cannot run fails closed: the call is a tool error naming the backend and the 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+from hermes_plugin._internal.context import JsonValue
 
 RESERVED_TASK_PARAMETERS = frozenset({
     "goal", "context", "index", "output_schema", "images", "group", "role", "toolsets",

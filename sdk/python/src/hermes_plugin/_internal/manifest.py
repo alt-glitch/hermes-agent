@@ -44,7 +44,7 @@ SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"
 SlotType = Literal["time", "enum", "weekdays", "text"]
 SETTING_TYPES = get_args(SettingType)
 TOOL_WIRES = ("chat", "anthropic", "responses")
-BACKEND_KEYS = ("summary", "check", "doctor", "setup", "prompt", "route_keys")
+BACKEND_KEYS = ("summary", "check", "doctor", "setup", "route_keys")
 
 
 def _setting_type(value: str) -> TypeIs[SettingType]:
@@ -99,6 +99,13 @@ class Setting:
     description: str = ""
     choices: tuple[Any, ...] = ()
     env: str = ""
+    strict: bool = False       # (1.6) a stored value of the wrong type or outside choices is refused, not replaced
+    config: str = ""           # (1.6) a read-only fallback location in config.yaml ("browser.camofox.user_id")
+    env_first: bool = False    # (1.6) `env` beats the stored value
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        return self.strict or bool(self.config) or self.env_first
 
     def accepts(self, value: object) -> bool:
         """Check a proposed value against the same contract in editors and plugin code."""
@@ -215,8 +222,8 @@ class Backend:
 
     (1.6) What Hermes shows and checks without building one: `summary` (one line for pickers), `check(plugin) ->
     str | None` (why it cannot run here, a short check), `doctor(plugin) -> rows` (`hermes doctor`), `setup` (lines
-    `hermes setup` prints after the pick), `prompt(facts, plugin) -> str` (a terminal's system-prompt note while it
-    is the selected backend), `route_keys` (a delegation backend's own route-entry keys editors may write)."""
+    `hermes setup` prints after the pick), `route_keys` (a delegation backend's own route-entry keys editors may
+    write)."""
 
     family: str
     name: str
@@ -226,13 +233,12 @@ class Backend:
     check: Ref | None = None
     doctor: Ref | None = None
     setup: tuple[str, ...] = ()
-    prompt: Ref | None = None
     route_keys: tuple[str, ...] = ()
 
     @property
     def uses_newer_keys(self) -> bool:
         """Whether it sets a key added in 1.6."""
-        return bool(self.summary or self.check or self.doctor or self.setup or self.prompt or self.route_keys)
+        return bool(self.summary or self.check or self.doctor or self.setup or self.route_keys)
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,7 +383,7 @@ class Manifest:
                             ("env", self.env)):
             for i, item in enumerate(items):
                 for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh",
-                             "prepare_messages", "check", "doctor", "prompt"):
+                             "prepare_messages", "check", "doctor"):
                     ref = getattr(item, attr, None)
                     if isinstance(ref, Ref):
                         found.append((f"{kind}[{i}].{attr}", ref))
@@ -587,14 +593,17 @@ class _Reader:
                 if hook.event == "curator.end":
                     self.problem(f"hook[{index}].event", 'requires api = "1.3" or later')
         if api is not None:
-            self.newer(api, fields)
+            self.newer(api, fields["settings"], fields["backends"])
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
 
-    def newer(self, api: ApiVersion, fields: Mapping[str, Any]) -> None:
+    def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...]) -> None:
         """What a manifest uses from a later API than it declares (1.6 on)."""
-        for index, backend in enumerate(fields["backends"]):
+        for setting in settings:
+            if api < ApiVersion(1, 6) and setting.uses_newer_keys:
+                self.problem(f"settings.{setting.key}", 'strict, config and env_first require api = "1.6" or later')
+        for index, backend in enumerate(backends):
             if (since := SINCE.get(backend.family)) is not None and api < since:
                 self.problem(f"backend[{index}].family", f'{backend.family!r} requires api = "{since}" or later')
             elif api < ApiVersion(1, 6) and backend.uses_newer_keys:
@@ -652,10 +661,19 @@ class _Reader:
             choices = tuple(t._get("choices", (list,), "a list", False) or ())
             label, description = t.text("label"), t.text("description")
             env = t.text("env", pattern=_ENV, rule="an UPPER_CASE variable name")
+            strict, env_first = t.flag("strict"), t.flag("env_first")
+            config = t.text("config", pattern=_DOTTED, rule="a dotted config.yaml path such as 'browser.headed'")
+            if config.split(".")[0] == "plugins":
+                self.problem(f"{where}.config", "may not name another plugin's settings (plugins.*)")
+                config = ""
+            if env_first and not env:
+                self.problem(f"{where}.env_first", "needs env, the variable that comes first")
             if _setting_type(kind):
                 if default is not None and not _fits(kind, default):
                     self.problem(f"{where}.default", f"{default!r} is not a {kind}")
-                out.append(Setting(key, kind, default, label, description, choices, env))
+                if kind == "secret" and (strict or config or env_first):
+                    self.problem(where, "a secret setting takes no strict, config or env_first")
+                out.append(Setting(key, kind, default, label, description, choices, env, strict, config, env_first))
             elif kind:
                 self.problem(f"{where}.type", f"{kind!r} is not one of {', '.join(SETTING_TYPES)}")
             t.close()
@@ -777,7 +795,7 @@ class _Reader:
             if key in t.data and family and key not in allowed:
                 self.problem(f"{t.where}.{key}", f"is not read for a {family} backend")
         backend = Backend(family, name, t.text("label", required=True), t.handler("factory"),
-                          t.text("summary"), t.ref("check"), t.ref("doctor"), t.texts("setup"), t.ref("prompt"),
+                          t.text("summary"), t.ref("check"), t.ref("doctor"), t.texts("setup"),
                           t.texts("route_keys", pattern=_IDENT, rule="a plain key name"))
         return backend if family and name and backend.factory else None
 

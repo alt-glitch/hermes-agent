@@ -7,10 +7,20 @@ refuses the task with the reason, never the `delegate_task` tool. The rules abou
 """
 
 import logging
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+import re
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
 
-from hermes_plugin.delegation import DelegationBackend, DelegationConfig, Route, RouteRefused, TaskRequest
+from hermes_plugin.delegation import (
+    PARAMETER_NAME,
+    RESERVED_TASK_PARAMETERS,
+    DelegationBackend,
+    DelegationConfig,
+    JsonValue,
+    Route,
+    RouteRefused,
+    TaskRequest,
+)
 
 from hermes.plugins.bindings.backends import BackendRow, backend_rows, declaring, unavailable
 from hermes.plugins.runtime.call import Failed, call
@@ -21,6 +31,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 FAMILY = "delegation"
 BUILTIN = ("default",)
+_PARAMETER = re.compile(PARAMETER_NAME)
 
 
 class PluginDelegation:
@@ -37,18 +48,30 @@ class PluginDelegation:
     def label(self) -> str:
         return self._row.label
 
-    def _call(self, what: str, fn: Any, *args: Any) -> Any:
+    def _call(self, what: str, fn: Callable[..., object], *args: object) -> object:
         activation = self._plugins.activation(self._row.plugin)
         return call(fn, *args, deadline=self._plugins.hook_timeout, stuck=activation.stuck,
                     name=f"{self._row.plugin}:{self.name}.{what}")
 
-    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Any]:
+    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Mapping[str, JsonValue]]:
+        """The backend's per-task parameters that `delegate_task` may offer: names matching `PARAMETER_NAME`
+        outside `RESERVED_TASK_PARAMETERS`, each a JSON Schema object (anything else is dropped and logged)."""
         result = self._call("task_parameters", self._backend.task_parameters, config)
         if isinstance(result, Failed):
             log.warning("delegation backend %s: task_parameters failed (%s); no extra parameters", self.name,
                         result.reason)
             return {}
-        return result if isinstance(result, Mapping) else {}
+        if not isinstance(result, Mapping):
+            return {}
+        accepted: dict[str, Mapping[str, JsonValue]] = {}
+        for name, schema in result.items():
+            if (isinstance(name, str) and _PARAMETER.fullmatch(name) and name not in RESERVED_TASK_PARAMETERS
+                    and isinstance(schema, Mapping)):
+                accepted[name] = schema
+            else:
+                log.warning("delegation backend %s: task parameter %r refused (reserved or invalid name)", self.name,
+                            name)
+        return accepted
 
     def description(self, config: DelegationConfig) -> str:
         result = self._call("description", self._backend.description, config)

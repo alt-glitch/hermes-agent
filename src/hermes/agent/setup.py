@@ -408,6 +408,11 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
             for key in ("base_url", "api_key", "default_headers", "extra_headers"):
                 section.pop(key, None)
         section["provider"] = options.provider
+    if options.base_url:  # main's explicit endpoint for this launch (`_explicit_base_url`)
+        section["base_url"] = options.base_url
+        section.pop("api_key", None)  # a configured key belongs to the configured endpoint
+    if options.api_key:  # `--api-key` wins over every stored credential and is never written
+        section["api_key"] = options.api_key
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         section["reasoning_effort"] = options.reasoning
@@ -556,6 +561,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
+                       surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,

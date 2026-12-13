@@ -39,6 +39,7 @@ class StandIn:
         self.refusals: deque[tuple[int, dict[str, Any]]] = deque()
         self.media: dict[str, tuple[bytes, str]] = {}
         self.repeat = False
+        self.later: list[tuple[str, dict[str, Any]]] = []
         self.changes = 0
         self.syncs_with_since = 0
         self.ids = itertools.count(1)
@@ -77,6 +78,13 @@ class StandIn:
     def say(self, room_id: str, sender: str, body: str, **content: Any) -> str:
         """A message from *sender*; its event id."""
         return self.event(room_id, sender, "m.room.message", {"msgtype": "m.text", "body": body, **content})
+
+    def say_later(self, room_id: str, sender: str, body: str, **content: Any) -> None:
+        """A message that arrives once the bot is long-polling (its first `/sync` with `since`): a
+        client drops what its first, full sync shows as older than its start."""
+        with self.lock:
+            self.later.append((room_id, {"type": "m.room.message", "sender": sender,
+                                         "content": {"msgtype": "m.text", "body": body, **content}}))
 
     def event(self, room_id: str, sender: str, kind: str, content: dict[str, Any]) -> str:
         with self.lock:
@@ -131,6 +139,9 @@ class StandIn:
                 return self._full()
             self.syncs_with_since += 1
             start, changes = int(since), self.changes
+            later, self.later = self.later, []
+            for room_id, event in later:
+                self._append(room_id, event)
             self.lock.wait_for(lambda: len(self.stream) > start or self.changes != changes, timeout=min(timeout, 5.0))
             batch = self.stream[start:]
             position = len(self.stream)

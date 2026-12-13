@@ -86,7 +86,8 @@ def resume(owner: Delegations, args: Mapping[str, Any], ctx: ToolContext) -> str
         return _error(text("control", "continue_not_found").format(sid=sid))
     record = found[1]
     backend = str(record.get("backend") or DEFAULT)
-    request = record.get("request") if isinstance(record.get("request"), dict) else {}
+    saved = record.get("request")
+    request = saved if isinstance(saved, dict) else {}
     routes, refusal = route_tasks(family, backend, (Task(0, str(record.get("goal") or message), params=request),),
                                   family.plugins)
     if refusal is not None or routes[0].error:
@@ -107,4 +108,4 @@ def resume(owner: Delegations, args: Mapping[str, Any], ctx: ToolContext) -> str
         return Child(replace(task, context=None), sid, session, log, family.home, brief=message,
                      report=route.report(), request=route.request)
 
-    return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state)
+    return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state, call=ctx.call_id)

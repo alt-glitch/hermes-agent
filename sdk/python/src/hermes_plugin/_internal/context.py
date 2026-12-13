@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+
 
 class PluginError(Exception):
     """A failure the plugin reports in words a person should read (a tool's, a command's, an RPC's)."""
@@ -21,6 +23,15 @@ class ToolError(PluginError):
 
 class RpcError(PluginError):
     """Raised by an RPC handler: the client gets an `invalid_params` error with *message*."""
+
+
+class SettingError(PluginError):
+    """(API 1.6) Reading a `strict` setting whose stored value does not fit: its type or its choices. The message
+    names the key, the value and what is accepted, in words for the person who set it."""
+
+    def __init__(self, message: str, key: str, value: object) -> None:
+        super().__init__(message)
+        self.key, self.value = key, value
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +62,7 @@ class SessionFacts:
     delegated: bool = False
     client: str = ""
     started_at: float = 0.0
+    cron_job: str = ""   # (1.6) the scheduler job a cron run's session belongs to
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,24 +138,25 @@ class Backends(Protocol):
         """The family's saved choice (its config key as config.yaml has it now; Hermes' default when unset)."""
         ...
 
-    def select(self, family: str, name: str, *, session_id: str = "", apply_now: bool = False) -> None:
+    def select(self, family: str, name: str, *, now: CommandCall | None = None) -> None:
         """Save *name* as the family's choice. Running sessions keep what they were built with (a delegation
-        backend is part of the cached prompt) and pick it up from their next session; `apply_now` asks for
-        *session_id*'s tools to be rebuilt at its next turn instead (one prompt-cache break; never a fork's or a
-        subagent's). Raises `PluginError` for a backend that cannot run, before anything is written."""
+        backend is part of the cached prompt) and pick it up from their next session; `now` (the command being
+        run) asks for that conversation's tools to be rebuilt at its next turn instead (one prompt-cache break;
+        never a fork's or a subagent's). Raises `PluginError` for a backend that cannot run, before anything is
+        written, and when `now` names no conversation."""
         ...
 
-    def section(self, family: str) -> Mapping[str, Any]:
+    def section(self, family: str) -> Mapping[str, JsonValue]:
         """The family's whole config section (`delegation`, `terminal`) as config.yaml has it now, read-only:
         what the family's backends are handed when they route."""
         ...
 
-    def config(self, name: str) -> Mapping[str, Any]:
+    def config(self, name: str) -> Mapping[str, JsonValue]:
         """The settings block of backend *name*, one this plugin declares (a delegation backend's is
         `delegation.backends.<name>`), as config.yaml has it now; empty when unset."""
         ...
 
-    def update_config(self, name: str, change: Callable[[dict[str, Any]], None]) -> None:
+    def update_config(self, name: str, change: Callable[[dict[str, JsonValue]], None]) -> None:
         """Read-modify-write that block: *change* edits a copy in place, and the result is saved in one
         transaction. Only a backend this plugin declares; anything else raises `PluginError`."""
         ...
@@ -220,7 +233,10 @@ class Plugin(Protocol):
 
     @property
     def settings(self) -> Mapping[str, Any]:
-        """The declared settings as the user set them (else their `env`, else their default), read now."""
+        """The declared settings as the user set them (else their `env`, else their default), read now. (1.6) A
+        `strict` setting whose stored value does not fit raises `SettingError` when it is read (the rest of the
+        mapping reads normally); `config` names where else the value may be stored; `env_first` lets the
+        variable win over a stored value."""
         ...
 
     @property
@@ -267,7 +283,7 @@ class Plugin(Protocol):
         """*text* with secrets (keys, tokens, passwords) masked as Hermes masks its own logs."""
         ...
 
-    def redact_value(self, value: Any) -> Any:
+    def redact_value(self, value: JsonValue) -> JsonValue:
         """(API 1.6) A copy of a config-shaped value (mappings, lists, scalars) with every value under a
         credential-named key masked, as `hermes config show` shows it (`sk-p...7890`)."""
         ...
@@ -301,7 +317,9 @@ class Plugin(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
-    """One call of a plugin tool. `progress(text)` shows a line under the tool while it runs."""
+    """One call of a plugin tool. `progress(text)` shows a line under the tool while it runs. `surface` (1.6) is
+    where the conversation is shown (`cli`, `tui`, `desktop`, `telegram`, ..., `cron`, `api_server`): equal to
+    `platform` except in a delegated child, whose `platform` is `subagent` (main's `session_surface()`)."""
 
     name: str
     plugin: Plugin
@@ -310,6 +328,7 @@ class ToolCall:
     cwd: Path = field(default_factory=Path.cwd)
     platform: str = "cli"
     progress: Callable[[str], None] = lambda text: None
+    surface: str = ""
 
 
 @dataclass(frozen=True, slots=True)
