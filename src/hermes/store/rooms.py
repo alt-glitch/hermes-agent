@@ -753,6 +753,9 @@ class RoomBook:
 
     def upload(self, room: RoomId, upload: str, name: str, mime: str, data: bytes) -> GroupAttachment:
         """Keep one composer file for the next post (an hour, as main)."""
+        home = self.db.path.parent
+        room_files.unlink(home, self.db.write(lambda conn: room_files.expire(conn, time.time())))
+
         def write(conn: sqlite3.Connection) -> GroupAttachment:
             if not _group(self._read(conn, room)).local:
                 raise Refused("This group needs a gateway with peer support.")

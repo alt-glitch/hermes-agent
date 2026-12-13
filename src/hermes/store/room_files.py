@@ -1,5 +1,6 @@
 """Attachment manifests published in group history and the viewer right to read their bytes."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -187,8 +188,6 @@ def stage(conn: sqlite3.Connection, home: Path, room: str, upload: str, name: st
         if tuple(existing[1:]) != (entry.kind, entry.name, mime, len(data), digest):
             raise FileRefused("This upload id was already used for a different file.")
         return GroupAttachment(existing[0], entry.name, entry.kind, entry.size, mime)
-    # Abandoned uploads stop counting against the room once their hour is over.
-    conn.execute("DELETE FROM hosted_room_attachments WHERE state='uploaded' AND expires_at <= ?", (now,))
     room_bytes, = conn.execute("SELECT COALESCE(SUM(size), 0) FROM hosted_room_attachments"
                                " WHERE room_id=? AND state!='disbanded'", (room,)).fetchone()
     waiting = conn.execute("SELECT COALESCE(SUM(size), 0), COUNT(*) FROM hosted_room_attachments"
@@ -217,6 +216,31 @@ def stage(conn: sqlite3.Connection, home: Path, room: str, upload: str, name: st
                  (ident, upload, room, entry.kind, entry.name, _fold(entry.name), len(data), mime, digest, blob_id,
                   now, now, now + UNCOMMITTED_TTL))
     return GroupAttachment(ident, entry.name, entry.kind, entry.size, mime)
+
+
+def expire(conn: sqlite3.Connection, now: float) -> list[str]:
+    """Abandoned uploads stop counting once their hour is over (main's `_prune`): their rows and references go;
+    the blobs no file names any more are returned, for `unlink` once this transaction has committed."""
+    for statement in _SCHEMA:
+        conn.execute(statement)
+    released = []
+    gone = conn.execute("SELECT attachment_id, blob_id FROM hosted_room_attachments WHERE state='uploaded'"
+                        " AND expires_at <= ?", (now,)).fetchall()
+    for ident, blob in gone:
+        conn.execute("DELETE FROM hosted_room_attachments WHERE attachment_id=?", (ident,))
+        conn.execute("UPDATE hosted_room_attachment_blobs SET ref_count=ref_count-1 WHERE blob_id=? AND ref_count>1",
+                     (blob,))
+        if conn.execute("DELETE FROM hosted_room_attachment_blobs WHERE blob_id=? AND ref_count=1 AND NOT EXISTS"
+                        " (SELECT 1 FROM hosted_room_attachments WHERE blob_id=?)", (blob, blob)).rowcount:
+            released.append(blob)
+    return released
+
+
+def unlink(home: Path, blobs: list[str]) -> None:
+    for blob in blobs:
+        if re.fullmatch(r"blob_[0-9a-f]{32}", blob):
+            with contextlib.suppress(OSError):
+                (blob_root(home) / blob).unlink()
 
 
 def commit(conn: sqlite3.Connection, room: str, event: str, ids: tuple[str, ...], recipients: tuple[str, ...],

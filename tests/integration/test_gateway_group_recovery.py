@@ -382,3 +382,26 @@ def test_a_posted_file_reaches_each_member_once_and_only_its_own_message(tmp_pat
             with pytest.raises(Refused):
                 book.file(ROOM, post.event_id, image.attachment_id, "stranger")
     asyncio.run(scenario())
+
+
+def test_an_abandoned_upload_gives_its_room_and_bytes_back_after_its_hour(tmp_path: Path) -> None:
+    """main's `_prune`: an upload no message committed within the hour stops counting, and a blob no file names any
+    more is removed; a blob another upload shares stays."""
+    engine = Agent(tmp_path)
+    with closing(engine.db), closing(start(Home.at(tmp_path), engine=engine)) as app:
+        book = RoomBook(app.services.state, "uid:8", "install:" + "a" * 32)
+        book.create(ROOM, "Garden", TEAM)
+        lone = book.upload(ROOM, "u1", "a.txt", "text/plain", b"only here")
+        book.upload(ROOM, "u2", "b.txt", "text/plain", b"shared")
+        book.upload(ROOM, "u3", "c.txt", "text/plain", b"shared")
+        blobs = tmp_path / "hosted-room-attachments" / "blobs"
+        assert len(list(blobs.iterdir())) == 2
+        app.services.state.write(lambda conn: conn.execute(
+            "UPDATE hosted_room_attachments SET expires_at = 0 WHERE upload_id IN ('u1', 'u2')"))
+        book.upload(ROOM, "u4", "d.txt", "text/plain", b"new")
+        rows = app.services.state.read(lambda conn: conn.execute(
+            "SELECT upload_id FROM hosted_room_attachments ORDER BY upload_id").fetchall())
+        assert [r[0] for r in rows] == ["u3", "u4"]
+        assert len(list(blobs.iterdir())) == 2     # "only here" removed, "shared" kept for u3, "new" added
+        with pytest.raises(Refused):
+            book.post(ROOM, 1, 1, "late", "", (lone.attachment_id,))
