@@ -61,13 +61,13 @@ test('portal: identify a messaging chat by keyboard and hide only messaging sour
   const app = await w.launch()
   const filter = "document.querySelector('button[aria-label=Filters]')"
   const badge = "document.querySelector('[data-messaging-source=telegram]')"
-  const row = `${badge}?.closest('.portal-chat-row')`
-  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
+  const row = `${badge}?.closest('.portal-session-item')`
+  const count = "document.querySelector('.portal-agent-subtitle')?.innerText"
   await guard(w, app, 'messaging-filter', async () => {
     await app.waitFor(`${count}==='4 chats'`, 'all sources loaded')
     expect(await app.eval("document.querySelectorAll('[data-messaging-source]').length")).toBe(2)
     await app.waitFor(
-      `${badge}?.nextElementSibling?.matches('time') && ${row}?.querySelector('.portal-chat-row-main')?.ariaLabel.includes('Telegram')`,
+      `${badge}?.nextElementSibling?.matches('time') && ${row}?.querySelector('.portal-session-open')?.ariaLabel.includes('Telegram')`,
       'messaging source before time and in the chat label',
     )
     await app.eval(`${badge}.focus()`)
@@ -112,7 +112,7 @@ test('portal: archived history pages and search stay distinct from active chats 
   }
   const app = await w.launch()
   const filter = "document.querySelector('button[aria-label=Filters]')"
-  const rows = "Array.from(document.querySelectorAll('.portal-chat-row-main')).map(row=>row.innerText)"
+  const rows = "Array.from(document.querySelectorAll('.portal-session-open')).map(row=>row.innerText)"
   const archive = rows + ".filter(title=>title.includes('Campaign archive'))"
   const more = '.portal-agent-group .session-search-more'
   const search = async () => {
@@ -171,18 +171,16 @@ test('portal: active status filters count matching chats and leave an empty view
   w.seed('Read report')
   w.seed('Unseen report')
   const app = await w.launch()
-  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
-  const current = `[...document.querySelectorAll('.portal-chat-row')].find(row=>row.innerText.includes('Unseen report'))`
+  const count = "document.querySelector('.portal-agent-subtitle')?.innerText"
+  const current = `[...document.querySelectorAll('.portal-session-item')].find(row=>row.innerText.includes('Unseen report'))`
   const filter = "document.querySelector('button[aria-label=Filters]')"
   await guard(w, app, 'filtered-agent', async () => {
     await app.waitFor(`${count}==='2 chats'`, 'two available chats')
-    await openMenu(app, `${current}.querySelector('.portal-chat-row-actions')`, 'one chat')
+    await openMenu(app, `${current}.querySelector('.portal-row-action')`, 'one chat')
     await pick(app, 'menuitem', 'Mark as unread')
     await app.waitFor(`${current}?.dataset.unread==='true'`, 'one unread chat')
     await openMenu(app, filter, 'filter chats')
-    await app.eval(
-      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
-    )
+    // main's portal filter menu lists the live states in its own group, no submenu.
     await pick(app, 'menuitemcheckbox', 'Unread')
     await app.press('Escape')
     await app.waitFor("!document.querySelector('[role=menu]')", 'filter menu closed')
@@ -190,10 +188,14 @@ test('portal: active status filters count matching chats and leave an empty view
       `${count}==='1 chat' && ${current} && !${has('Read report')}`,
       'only the matching chat counts',
     )
-    await openMenu(app, filter, 'filtered chats')
-    await pick(app, 'menuitem', 'Mark all as read')
+    // main offers Mark all read in the Chats header while a chat is unread (portal-sidebar-head.tsx).
     await app.waitFor(
-      `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('.portal-machine-group')`,
+      `!!document.querySelector('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')`,
+      'Mark all read in the header',
+    )
+    await app.click('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')
+    await app.waitFor(
+      `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('[data-slot=gateway-heading]')`,
       'empty filtered view keeps the machine available',
     )
     await app.screenshot(join(w.dir, 'status-filter-empty.png'))
@@ -211,11 +213,7 @@ test('portal: count collapsed project chats and page an older project independen
   const first = await w.launch()
   const heading = projectHeading('Prototype')
   await guard(w, first, 'project-setup', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Prototype')
@@ -225,7 +223,7 @@ test('portal: count collapsed project chats and page an older project independen
     await first.waitFor(`${heading}?.ariaExpanded==='false'`, 'collapsed project')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const db = new Database(join(w.home, 'state.db'))
@@ -240,7 +238,7 @@ test('portal: count collapsed project chats and page an older project independen
     db.close()
   }
   const again = await w.launch()
-  const rows = "Array.from(document.querySelectorAll('.portal-project-chats .portal-chat-row-main'))"
+  const rows = "Array.from(document.querySelectorAll('.portal-project-chats .portal-session-open'))"
   const more = '.portal-project-chats .session-search-more'
   await guard(w, again, 'project-paging', async () => {
     await again.waitFor(
@@ -252,8 +250,8 @@ test('portal: count collapsed project chats and page an older project independen
       `${rows}.length===25 && ${rows}[0].innerText.includes('Notes 50') && document.querySelector('${more}')?.innerText==='Load older'`,
       'first project page',
     )
-    expect(await again.eval("document.querySelector('.portal-agent-card-count').innerText")).toBe('50+ chats')
-    expect(await again.eval("document.querySelector('.portal-new-chat').offsetHeight")).toBe(40)
+    expect(await again.eval("document.querySelector('.portal-agent-subtitle').innerText")).toBe('50+ chats')
+    expect(await again.eval("document.querySelector('.portal-new-session').offsetHeight")).toBe(40)
     await again.screenshot(join(w.dir, 'project-first-page.png'))
     await again.click(more)
     await again.waitFor(`${rows}.length===50 && !document.querySelector('${more}').disabled`, 'next 25 chats')
@@ -277,6 +275,81 @@ test('portal: count collapsed project chats and page an older project independen
   })
 }, 120_000)
 
+test('portal: a project with the largest stored history mounts only the chats near the sidebar viewport', async () => {
+  // The operator's largest profile holds 1,955 chats. Past 60 rows only the rows near the viewport mount
+  // (main's windowed-rows.tsx, 7db187d634); crossing that line keeps the sidebar where it was
+  // (1e78fb8e4c) and the end of the list stays still (21d41abf87).
+  const w = await World.create([])
+  world = w
+  w.seed('Seed chat')
+  const first = await w.launch()
+  const heading = projectHeading('Archive')
+  await guard(w, first, 'window-setup', async () => {
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+    await first.type('Archive')
+    await first.press('Enter')
+    await first.waitFor(`${heading}?.ariaExpanded==='true'`, 'expanded project')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    first.requestQuit()
+    expect((await exited)[0]).toBe(0)
+  })
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run('ATTACH DATABASE ? AS linked', [join(w.home, 'projects.db')])
+    const insert = db.prepare(`INSERT INTO sessions(id, title, source, started_at, project_id)
+      VALUES (?, ?, 'desktop', ?, (SELECT id FROM linked.projects LIMIT 1))`)
+    const now = Math.floor(Date.now() / 1000)
+    db.transaction(() => {
+      for (let i = 1; i <= 1955; i++) insert.run('chat-' + i, 'Entry ' + String(i), now - i)
+    })()
+  } finally {
+    db.close()
+  }
+  const app = await w.launch()
+  const loaded = 4 * 25
+  const mounted = "document.querySelectorAll('.portal-project-chats .portal-session-open').length"
+  const scroller = "document.querySelector('[data-slot=sidebar-content]')"
+  const more = '.portal-project-chats .session-search-more'
+  await guard(w, app, 'window-rows', async () => {
+    await app.waitFor(`${mounted}===25`, 'first project page')
+    expect(await app.eval("!!document.querySelector('[data-slot=windowed-rows]')")).toBe(false)
+    await app.eval(`document.querySelector('${more}').click()`)
+    await app.waitFor(
+      `${mounted}===50 && !document.querySelector('${more}').disabled`,
+      'second page, every row',
+    )
+    // Scroll the sidebar down to the Load older control, then cross the threshold from there: the sidebar
+    // stays down where the reader was (the new page lands above the control, which the browser keeps in
+    // view), never back at the top.
+    await app.eval(`document.querySelector('${more}').scrollIntoView({block:'end'})`)
+    const before = await app.eval<number>(`${scroller}.scrollTop`)
+    expect(before).toBeGreaterThan(0)
+    await app.eval(`document.querySelector('${more}').click()`)
+    await app.waitFor("!!document.querySelector('[data-slot=windowed-rows]')", 'windowed past 60 rows')
+    expect(await app.eval<number>(`${scroller}.scrollTop`)).toBeGreaterThanOrEqual(before - 1)
+    await app.waitFor(`!document.querySelector('${more}').disabled`, 'third page')
+    await app.eval(`document.querySelector('${more}').click()`)
+    await app.waitFor(
+      `document.querySelector('[data-slot=windowed-rows]').querySelectorAll('[data-index]').length < ${loaded}`,
+      'only the rows near the viewport mount',
+    )
+    expect(await app.eval(mounted)).toBeLessThan(60)
+    // To the end: the last loaded chat mounts and the scroll position holds still frame after frame. Rows
+    // measure as they mount, so keep moving to the end until the last one is there.
+    await app.waitFor(
+      `(${scroller}.scrollTop = ${scroller}.scrollHeight, [...document.querySelectorAll('.portal-project-chats .portal-session-open')].some(row=>row.innerText.includes('Entry ${loaded}')))`,
+      'the last loaded chat at the end',
+    )
+    const settled = (await app.eval(
+      `new Promise(done => { const at = []; const step = n => { at.push(${scroller}.scrollTop); n ? requestAnimationFrame(() => step(n - 1)) : done(at) }; step(30) })`,
+    )) as number[]
+    expect(new Set(settled.slice(5)).size).toBe(1)
+  })
+}, 180_000)
+
 test('portal: reorder projects by dragging, menu and keyboard across restart', async () => {
   const w = await World.create([])
   world = w
@@ -284,11 +357,7 @@ test('portal: reorder projects by dragging, menu and keyboard across restart', a
   const names = "[...document.querySelectorAll('.portal-project-name')].map(e=>e.innerText).join(',')"
   await guard(w, first, 'project-order', async () => {
     for (const name of ['Alpha', 'Beta', 'Gamma']) {
-      await openMenu(
-        first,
-        `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-        'the agent',
-      )
+      await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
       await pick(first, 'menuitem', 'New project')
       await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
       await first.type(name)
@@ -317,7 +386,7 @@ test('portal: reorder projects by dragging, menu and keyboard across restart', a
     await first.waitFor(`${names}==='Gamma,Alpha,Beta'`, 'keyboard adjustment')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await w.launch()
@@ -348,11 +417,7 @@ test('portal: edit a project, attach a folder, restore its appearance and remove
   const active =
     "[...document.querySelectorAll('[role=menuitem]')].find(e=>e.innerText.trim()==='Set active')"
   await guard(w, first, 'edit-project', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Draft')
@@ -424,11 +489,7 @@ test('portal: only a confirmed project deletion detaches its unsent draft', asyn
   const pending = `document.querySelector('${box}')?.textContent==='Keep this outline'`
   const confirm = '.app-dialog-footer [data-variant=danger]'
   await guard(w, first, 'project-detach', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
     await first.type('Outline')
@@ -466,7 +527,7 @@ test('portal: only a confirmed project deletion detaches its unsent draft', asyn
     await first.waitFor(`!document.querySelector('.portal-project') && ${pending}`, 'draft survives deletion')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const next = await w.launch()
@@ -491,11 +552,7 @@ test('portal: start a folderless project chat, restore the draft and send into t
   const group = `document.querySelector('.portal-project[aria-label="Undated notes"]')`
   const expanded = `${group}?.querySelector('[aria-expanded]')?.ariaExpanded`
   await guard(w, first, 'project-draft', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Undated notes')
@@ -508,7 +565,7 @@ test('portal: start a folderless project chat, restore the draft and send into t
     // This is a draft, still only in Chromium's local storage. Let the app flush it to disk.
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await w.launch()
@@ -539,7 +596,7 @@ test('portal: create projects from an agent and a chat, then undo creation and d
   mkdirSync(folder)
   const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
   const first = await w.launch({ entry, env: { HERMES_TEST_PROJECT_FOLDER: folder } })
-  const trigger = `document.querySelector('.portal-chat-row-actions')`
+  const trigger = `document.querySelector('.portal-row-action')`
   const menu = async (window: AppWindow) => {
     await openMenu(window, trigger, 'the launch chat')
     await pick(window, 'menuitem', 'Move to project')
@@ -565,11 +622,7 @@ test('portal: create projects from an agent and a chat, then undo creation and d
   const input = "document.querySelector('.project-create input')"
   const focused = `${input} && document.activeElement===${input}`
   await guard(w, first, 'create-project', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor(focused, 'the new project name')
     await first.type('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
@@ -621,7 +674,7 @@ test(`portal: rename a chat from its row menu`, async () => {
   w.seed('What was stored?')
   const window = await w.launch()
   await guard(w, window, `rename-portal`, async () => {
-    const trigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('What was stored?'))`
+    const trigger = `[...document.querySelectorAll('.portal-row-action')].find(b => b.parentElement.innerText.includes('What was stored?'))`
     await openMenu(window, trigger, 'the row')
     await pick(window, 'menuitem', 'Rename…')
     await window.waitFor(
@@ -657,9 +710,9 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
   w.seed('Where is the handoff?')
   const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
   const first = await w.launch({ entry })
-  const trigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('Where is the handoff?'))`
+  const trigger = `[...document.querySelectorAll('.portal-row-action')].find(b => b.parentElement.innerText.includes('Where is the handoff?'))`
   const row = `(${trigger})?.parentElement`
-  const color = `${row}?.querySelector('.portal-chat-row-title')?.style.color`
+  const color = `${row}?.querySelector('.portal-session-title')?.style.color`
   const filter = `document.querySelector('button[aria-label="Filters"]')`
   const closed = `!document.querySelector('[role="menu"]')`
   await guard(w, first, `row-actions-portal`, async () => {
@@ -713,14 +766,17 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
     await openMenu(reopened, trigger, 'the active chat')
     await pick(reopened, 'menuitem', 'Mark as unread')
     await reopened.waitFor(`${row}?.dataset.unread === 'true'`, 're-mark unread')
-    await openMenu(reopened, filter, 'filters')
-    await pick(reopened, 'menuitem', 'Mark all as read')
+    await reopened.waitFor(
+      `!!document.querySelector('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')`,
+      'Mark all read in the header',
+    )
+    await reopened.click('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')
     await reopened.waitFor(`${row}?.dataset.unread === 'false'`, 'all chats marked read')
   })
 }, 120_000)
 
 const manageGroups = async (window: AppWindow, name: string) => {
-  const trigger = `document.querySelector('.portal-agent-card-main[aria-label="${name}"]')?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')`
+  const trigger = `document.querySelector('.portal-agent-chat[aria-label="${name}"]')?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')`
   await openMenu(window, trigger, 'agent menu for ' + name)
   await pick(window, 'menuitem', 'Manage groups…')
   await window.waitFor("!!document.querySelector('.agent-memberships:enabled')", 'group list ready')
@@ -794,9 +850,9 @@ test('portal: pin an agent, create a section, and return it to its unpinned plac
     timeout: 60_000,
   })
   expect(created.status).toBe(0)
-  const work = "document.querySelector('.portal-agent-card-main[aria-label=Work]')"
+  const work = "document.querySelector('.portal-agent-chat[aria-label=Work]')"
   const menu = work + "?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')"
-  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const team = "document.querySelector('.portal-agent-section[aria-label=Team]')"
   const toggle = '.portal-agent-section[aria-label=Team] > .portal-section-toggle'
   const first = await w.launch({ env })
@@ -816,7 +872,7 @@ test('portal: pin an agent, create a section, and return it to its unpinned plac
     await first.waitFor(`${team} && !${work}`, 'folded section')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await w.launch({ env })
@@ -846,8 +902,8 @@ test('portal: reorder agents, hide one across restart and find its chats before 
     timeout: 60_000,
   })
   expect(created.status).toBe(0)
-  const main = "document.querySelector('.portal-agent-card-main[aria-label=Hermes]')"
-  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const main = "document.querySelector('.portal-agent-chat[aria-label=Hermes]')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const first = await w.launch({ env })
   await guard(w, first, 'order-agents', async () => {
     await first.waitFor(`${names}==='Hermes,Work'`, 'agent order')
@@ -868,7 +924,7 @@ test('portal: reorder agents, hide one across restart and find its chats before 
     await first.waitFor("!!document.querySelector('.portal-hidden-show')", 'recovery section')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const second = await w.launch({ env })
@@ -881,7 +937,7 @@ test('portal: reorder agents, hide one across restart and find its chats before 
     await second.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'search focus')
     await second.type('Travel notes')
     await second.waitFor(
-      "document.querySelector('.portal-agent-group .portal-chat-row-main')?.innerText.includes('Travel notes')",
+      "document.querySelector('.portal-agent-group .portal-session-open')?.innerText.includes('Travel notes')",
       'hidden chat still searchable',
     )
     await second.press('Escape')
@@ -908,11 +964,10 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
   for (const file of ['state.db', 'config.yaml', '.env'])
     copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
   const first = await w.launch({ env })
-  const rows =
-    "Array.from(document.querySelectorAll('.portal-chat-row-main:not(:has(.portal-chat-row-draft))'))"
+  const rows = "Array.from(document.querySelectorAll('.portal-session-open:not(.portal-chat-row-draft)'))"
   const work =
     rows +
-    ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent?.toLowerCase()==='work')"
+    ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-name')?.textContent?.toLowerCase()==='work')"
   const filter = "document.querySelector('button[aria-label=Filters]')"
   await guard(w, first, 'all-profiles', async () => {
     await first.waitFor(
@@ -921,7 +976,7 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
     )
     await openMenu(
       first,
-      work + ".parentElement.querySelector('.portal-chat-row-actions')",
+      work + ".closest('.portal-session-item').querySelector('.portal-row-action')",
       'work profile copy',
     )
     await pick(first, 'menuitem', 'Rename…')
@@ -932,32 +987,21 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
       `${work}?.innerText.includes('Only the work copy') && ${rows}.filter(row=>row.innerText.includes('Same identifier')).length===1`,
       'only the work copy renamed',
     )
+    // main's portal filter menu has no grouping or card rows (Classic's): it offers ordering, live
+    // states, the archive and the messaging source only.
     await openMenu(first, filter, 'filters')
-    await first.eval(
-      `[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.querySelector('.menu-label')?.textContent==='Grouping').click()`,
-    )
-    await pick(first, 'menuitemradio', 'Machine & agent')
-    await first.waitFor("document.querySelectorAll('.portal-agent-group').length===2", 'two profile sections')
+    expect(
+      await first.eval<string>(
+        "[...document.querySelectorAll('[role=menu] [data-slot=dropdown-menu-label]')].map(e=>e.textContent).join(',')",
+      ),
+    ).toBe('Ordering,Status')
     await first.press('Escape')
-    await first.waitFor("!document.querySelector('[role=menu]')", 'Escape closes the grouping menu')
-    await openMenu(first, filter, 'top-level filters')
-    await pick(first, 'menuitemcheckbox', 'Inbox style')
-    await first.waitFor("document.querySelectorAll('.session-card').length===2", 'expanded rows')
-    await first.press('Escape')
-    await until(
-      async () =>
-        readFileSync(join(w.home, 'ui-preferences.json'), 'utf8').includes(
-          'hermes.desktop.sidebarCardRows',
-        ) || null,
-      15000,
-      'saved card preference',
-    )
   })
   const second = await w.launch({ env })
   await guard(w, second, 'all-profiles-reopened', async () => {
     await second.waitFor(
-      "document.querySelectorAll('.session-card').length===2 && document.querySelectorAll('.portal-agent-group').length===2",
-      'restored profile grouping and cards',
+      "document.querySelectorAll('.portal-agent-group').length===2",
+      'both agents after restart',
     )
     await second.click('[data-open-chat-search]')
     await second.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'search field')
@@ -966,7 +1010,7 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
       `${rows}.length===1 && ${rows}[0]?.innerText.includes('Only the work copy')`,
       'a result from another profile',
     )
-    await second.click('.portal-chat-row-main')
+    await second.click('.portal-session-open')
     await second.waitFor(
       "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Original notes.')",
       'the result on its owning backend',
@@ -981,7 +1025,7 @@ test(`portal: right-click a chat to branch and jump back to the parent`, async (
   const window = await w.launch()
   await guard(w, window, `fork-portal`, async () => {
     const original =
-      "[...document.querySelectorAll('.portal-chat-row-main')].find(e=>e.innerText.trim()==='The original question')"
+      "[...document.querySelectorAll('.portal-session-open')].find(e=>e.innerText.trim()==='The original question')"
     await window.waitFor(`!!(${original})`, 'the original chat')
     await window.eval(`(${original}).click()`)
     await window.waitFor(has('One shared answer.'), 'the answer')
@@ -1018,7 +1062,7 @@ test('portal: activity notifications survive restart and open a fresh CLI delive
   const w = await World.create([{ text: 'Already read.' }, { text: 'A parcel arrived.' }])
   world = w
   w.seed('Prior question')
-  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const trigger = "document.querySelector('.portal-agent-menu-trigger')"
   const check =
     "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Activity notifications')"
   const first = await w.launch()
@@ -1029,7 +1073,7 @@ test('portal: activity notifications survive restart and open a fresh CLI delive
     await first.waitFor(`${check}?.ariaChecked==='true'`, 'notifications enabled')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await w.launch()
@@ -1069,7 +1113,7 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
   const w = await World.create([])
   world = w
   const window = await w.launch()
-  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const trigger = "document.querySelector('.portal-agent-menu-trigger')"
   const auto =
     "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Auto-open Screen')"
   const picture = "document.querySelector('.screen-stage img')"
@@ -1137,10 +1181,10 @@ test('portal: the first prompt after a fork names its row until explicitly renam
   const w = await World.create([{ text: 'Shared answer.' }, { text: 'Branch answer.' }], { aux: '' })
   world = w
   w.seed('Compare file formats')
-  const selected = "document.querySelector('.portal-chat-row[data-selected=true] .portal-chat-row-main')"
+  const selected = "document.querySelector('.portal-session-item[data-selected=true] .portal-session-open')"
   const first = await w.launch()
   await guard(w, first, 'branch-name', async () => {
-    const trigger = "document.querySelector('.portal-chat-row-actions')"
+    const trigger = "document.querySelector('.portal-row-action')"
     await openMenu(first, trigger, 'the parent')
     await pick(first, 'menuitem', 'Branch')
     await first.waitFor(
@@ -1151,11 +1195,7 @@ test('portal: the first prompt after a fork names its row until explicitly renam
     await first.waitFor(has('Branch answer.'), 'the new reply')
     await first.waitFor(`${selected}?.innerText.trim()==='Explore Parquet instead'`, 'the first new prompt')
     await first.screenshot(join(w.dir, 'branch-prompt.png'))
-    await openMenu(
-      first,
-      "document.querySelector('[data-selected=true] .portal-chat-row-actions')",
-      'the branch',
-    )
+    await openMenu(first, "document.querySelector('[data-selected=true] .portal-row-action')", 'the branch')
     await pick(first, 'menuitem', 'Rename…')
     await first.waitFor("document.activeElement?.classList.contains('app-dialog-input')", 'the name field')
     await first.type('Branch #42')
@@ -1165,7 +1205,7 @@ test('portal: the first prompt after a fork names its row until explicitly renam
   const second = await w.launch()
   await guard(w, second, 'branch-after-restart', async () => {
     await second.waitFor(
-      "document.querySelector('.session-branch + .portal-chat-row-main')?.innerText.trim()==='Branch #42'",
+      "document.querySelector('.session-branch + .portal-session-open')?.innerText.trim()==='Branch #42'",
       'the saved title on restart',
     )
   })
@@ -1186,11 +1226,7 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
   world = w
   const window = await w.launch()
   await guard(w, window, 'collapsed-activity', async () => {
-    await openMenu(
-      window,
-      "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')",
-      'the agent',
-    )
+    await openMenu(window, "document.querySelector('.portal-agent-menu-trigger')", 'the agent')
     await pick(window, 'menuitem', 'New project')
     await window.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
     await window.type('Paint')
@@ -1212,8 +1248,8 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
     const waiting = `document.querySelector('${project}')?.ariaLabel==='Paint, 1 needs you'`
     await window.waitFor(waiting, 'waiting count on the collapsed project')
     await window.screenshot(join(w.dir, 'project-attention.png'))
-    await window.click('.portal-agent-card-toggle')
-    const card = "document.querySelector('.portal-agent-card-main')"
+    await window.click('.portal-agent-collapse')
+    const card = "document.querySelector('.portal-agent-chat')"
     await window.waitFor(`${card}?.ariaLabel==='Hermes, 1 needs you'`, 'waiting count on the collapsed agent')
     await window.screenshot(join(w.dir, 'agent-attention.png'))
     await window.eval("document.querySelector('.clarify-choice input').click()")
@@ -1223,7 +1259,7 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
       `${card}?.ariaLabel==='Hermes' && !document.querySelector('.portal-live-summary')`,
       'idle agent',
     )
-    await window.click('.portal-agent-card-toggle')
+    await window.click('.portal-agent-collapse')
     await window.waitFor(
       `!!document.querySelector('${project}') && !document.querySelector('.portal-live-summary')`,
       'idle project',
@@ -1255,17 +1291,13 @@ test('portal: a worker link in an unfocused split keeps its own agent', async ()
   const app = await w.launch({ env })
   await guard(w, app, 'worker-split', async () => {
     const owner = "location.hash.includes('profile=work')"
-    await app.waitFor(`!!${agentGroup('Work')}?.querySelector('.portal-chat-row-main')`, 'copied chat')
-    await app.eval(`${agentGroup('Work')}.querySelector('.portal-chat-row-main').click()`)
+    await app.waitFor(`!!${agentGroup('Work')}?.querySelector('.portal-session-open')`, 'copied chat')
+    await app.eval(`${agentGroup('Work')}.querySelector('.portal-session-open').click()`)
     await app.waitFor(`${owner} && ${has('Original response.')}`, 'the work copy')
     await sendPrompt(app, 'Ask a helper for the date')
     const worker = "document.querySelector('[data-child-state=succeeded] button')"
     await app.waitFor(`!!${worker}`, 'the worker transcript link')
-    await openMenu(
-      app,
-      agentGroup('Hermes') + ".querySelector('.portal-chat-row-actions')",
-      'default profile copy',
-    )
+    await openMenu(app, agentGroup('Hermes') + ".querySelector('.portal-row-action')", 'default profile copy')
     await pick(app, 'menuitem', 'Open in split')
     await app.waitFor(`!${owner} && !!${worker}?.closest('[data-pane-active=false]')`, 'sibling focused')
     // Activate without pointerdown or focus. The keyboard owner still belongs to the sibling.
@@ -1295,7 +1327,7 @@ test('portal: focus or hover to inspect a running delegation without interruptin
   await guard(w, app, 'worker-details', async () => {
     await sendPrompt(app, 'Check our shipping date')
     await app.waitFor("!!document.querySelector('[data-child-state=running]')", 'a running worker')
-    const row = "document.querySelector('.portal-chat-row[data-selected=true] .portal-chat-row-main')"
+    const row = "document.querySelector('.portal-session-item[data-selected=true] .portal-session-open')"
     await app.waitFor(`!!${row}`, 'chat row')
     await app.eval(`${row}.focus()`)
     const tip = "document.querySelector('.portal-worker-details')"
@@ -1341,7 +1373,7 @@ test('portal: retry a failed first archive page while the agent was folded', asy
     db.close()
   }
   const app = await w.launch()
-  const toggle = '.portal-agent-card-toggle'
+  const toggle = '.portal-agent-collapse'
   await guard(w, app, 'folded-archive', async () => {
     await app.waitFor(has('Open report'), 'open agent')
     await app.click(toggle)
@@ -1383,15 +1415,15 @@ test('portal: Idle excludes unread chats and drafts, and Status puts them above 
   w.seed('Draft report')
   w.seed('Idle report')
   const app = await w.launch({ prefs: { 'hermes.desktop.sidebarSortKey': 'status' } })
-  const reports = `[...document.querySelectorAll('.portal-chat-row')]`
-  const names = `${reports}.map(row=>row.querySelector('.portal-chat-row-title')?.innerText).filter(text=>text?.endsWith(' report'))`
+  const reports = `[...document.querySelectorAll('.portal-session-item')]`
+  const names = `${reports}.map(row=>row.querySelector('.portal-session-title')?.innerText).filter(text=>text?.endsWith(' report'))`
   const row = (title: string) => `${reports}.find(row=>row.innerText.includes('${title} report'))`
   await guard(w, app, 'single-status', async () => {
     await app.waitFor(`${names}.length===3`, 'three available chats')
-    await openMenu(app, `${row('Unread')}.querySelector('.portal-chat-row-actions')`, 'one chat')
+    await openMenu(app, `${row('Unread')}.querySelector('.portal-row-action')`, 'one chat')
     await pick(app, 'menuitem', 'Mark as unread')
     await app.waitFor(`${row('Unread')}?.dataset.unread==='true'`, 'one unread chat')
-    await app.eval(`${row('Draft')}.querySelector('.portal-chat-row-main').click()`)
+    await app.eval(`${row('Draft')}.querySelector('.portal-session-open').click()`)
     await app.waitFor(has('Second reply.'), 'second chat')
     const editor = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
     await app.eval(editor + '.focus()')
@@ -1399,9 +1431,7 @@ test('portal: Idle excludes unread chats and drafts, and Status puts them above 
     await app.waitFor(editor + ".innerText.trim()==='Later'", 'saved draft')
     await app.waitFor(`${names}.join('/')==='Unread report/Draft report/Idle report'`, 'ranked statuses')
     await openMenu(app, "document.querySelector('button[aria-label=Filters]')", 'filter chats')
-    await app.eval(
-      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
-    )
+    // main's portal filter menu lists the live states in its own group, no submenu.
     await pick(app, 'menuitemcheckbox', 'Idle')
     await app.press('Escape')
     await app.waitFor(`${names}.join('/')==='Idle report'`, 'only idle chats')
@@ -1409,7 +1439,7 @@ test('portal: Idle excludes unread chats and drafts, and Status puts them above 
 })
 
 const chatCount = (group: string) =>
-  `${group}?.querySelectorAll('.portal-chat-row:not([data-active])').length`
+  `${group}?.querySelectorAll('.portal-session-item:not([data-active])').length`
 
 test('portal: expanded agents share the available height and keep a selected chat past the fold', async () => {
   const w = await World.create([])
@@ -1460,15 +1490,15 @@ test('portal: expanded agents share the available height and keep a selected cha
     await app.waitFor(`${chatCount(first)}===3 && ${chatCount(other)}===3`, 'back to three rows each')
     await app.eval(`${more}.click()`)
     await app.waitFor(`${chatCount(first)}===13 && ${less}?.innerText==='Show less'`, 'one step is ten chats')
-    const note = `[...${first}.querySelectorAll('.portal-chat-row-main')].find(button=>button.innerText==='Letter 8')`
+    const note = `[...${first}.querySelectorAll('.portal-session-open')].find(button=>button.innerText==='Letter 8')`
     await app.eval(`${note}.click()`)
-    await app.waitFor(`${note}?.closest('.portal-chat-row')?.dataset.selected==='true'`, 'selected chat')
+    await app.waitFor(`${note}?.closest('.portal-session-item')?.dataset.selected==='true'`, 'selected chat')
     await app.eval(`${less}.click()`)
     await app.waitFor(
       `${chatCount(first)}===4 && !!${note} && ${chatCount(other)}===3`,
       'selected chat kept under only its owner',
     )
-    await app.eval(`${first}.querySelector('.portal-chat-row-main').click()`)
+    await app.eval(`${first}.querySelector('.portal-session-open').click()`)
     await app.waitFor(
       `${chatCount(first)}===3 && !${note}`,
       'Show less clears the previous selection after leaving it',
@@ -1490,7 +1520,7 @@ const holdAction = (method: 'sessions.delete' | 'sessions.update') => `(() => {
 })()`
 
 const pendingDialog = '!!document.querySelector(".app-dialog")'
-const dialogTrigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('Review draft'))`
+const dialogTrigger = `[...document.querySelectorAll('.portal-row-action')].find(b => b.parentElement.innerText.includes('Review draft'))`
 
 test('portal: delete confirmation honors focused Cancel and keeps one pending decision', async () => {
   const w = await World.create([{ text: 'A review draft.' }])

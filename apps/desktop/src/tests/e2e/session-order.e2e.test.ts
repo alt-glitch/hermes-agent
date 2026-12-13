@@ -1,11 +1,8 @@
 /** A real shared home, OS preferences and renderer drag events. */
-import { Database } from 'bun:sqlite'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, test } from 'bun:test'
-import { field, isJsonArray, parseJson } from '@hermes/wire'
+import { afterEach, expect, test } from 'bun:test'
 import { guard } from './conversation.e2e.test'
-import { until, World } from './world'
+import { World } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -13,8 +10,8 @@ afterEach(() => {
   world = null
 })
 
-const rows = `[...document.querySelectorAll('.portal-chat-row')].filter(e=>e.innerText.includes('Ordering '))`
-const titles = `${rows}.map(row=>row.querySelector('.portal-chat-row-main').innerText.trim()).join(',')`
+const rows = `[...document.querySelectorAll('.portal-session-item')].filter(e=>e.innerText.includes('Ordering '))`
+const titles = `${rows}.map(row=>row.querySelector('.portal-session-open').innerText.trim()).join(',')`
 const transfer = (event: string, index: number) =>
   `(${rows})[${index}].dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
@@ -59,13 +56,16 @@ test(`portal: reorder chats by dragging, restore after restart and reset orderin
       `!${filters} && ${titles}==='Ordering A,Ordering B,Ordering C'`,
       'clearing a filter keeps the custom order',
     )
+    // main's Reset to defaults clears the filters and the ordering choice, never a dragged order
+    // (portal-filter-menu.tsx resetPortalSidebarFilters), so a dragged order alone offers no Reset.
     await reopened.eval("document.querySelector('button[aria-label=Filters]').focus()")
     await reopened.press('Enter')
+    await reopened.waitFor(`!!(${menuChoice('Archived')})`, 'the filter menu')
     const reset =
       "[...document.querySelectorAll('[role=menuitem]')].find(e=>e.innerText.trim()==='Reset to defaults')"
-    await reopened.waitFor(`!!(${reset})`, 'the reset action')
-    await reopened.eval(`(${reset}).click()`)
-    await reopened.waitFor(`${titles}==='Ordering C,Ordering B,Ordering A'`, 'recency order restored')
+    expect(await reopened.eval(`!(${reset})`)).toBe(true)
+    await reopened.press('Escape')
+    expect(await reopened.eval(titles)).toBe('Ordering A,Ordering B,Ordering C')
   })
 }, 120_000)
 
@@ -94,71 +94,5 @@ test('portal: closing chat search restores keyboard focus to its toggle', async 
     await app.type('catalog')
     await app.click('.portal-chat-search-clear')
     await app.waitFor(closed, 'clear button closes and restores focus')
-  })
-}, 120_000)
-const figuresVisible =
-  "document.querySelector('.session-figures')?.innerText === '42 · $1.23' && !document.querySelector('.portal-chat-row time')"
-
-test(`portal: customize chat row figures and preview across restart`, async () => {
-  const w = await World.create([{ text: 'A documented response.' }])
-  world = w
-  w.seed('Why was the pipeline stopped?')
-  const db = new Database(join(w.home, 'state.db'))
-  try {
-    db.run("UPDATE sessions SET title='Run review', input_tokens=30, output_tokens=12, actual_cost_usd=1.23")
-  } finally {
-    db.close()
-  }
-  const first = await w.launch()
-  await guard(w, first, `figures-portal`, async () => {
-    await first.waitFor("!!document.querySelector('.portal-chat-row time')", 'the initial timestamp')
-    await first.eval("document.querySelector('button[aria-label=Filters]').focus()")
-    await first.press('Enter')
-    const choose = async (label: string) => {
-      const item = menuChoice(label)
-      await first.waitFor(`!!(${item})`, label)
-      await first.eval(`(${item}).click()`)
-    }
-    await choose('Inbox style')
-    await first.waitFor(
-      "document.querySelector('.session-card-preview')?.innerText==='Why was the pipeline stopped?'",
-      'the preview',
-    )
-    await choose('Show')
-    await choose('Tokens')
-    await choose('Cost')
-    await choose('Updated')
-    await choose('Preview')
-    await first.waitFor(
-      figuresVisible + " && !document.querySelector('.session-card-preview')",
-      'the selected row details',
-    )
-    // The renderer updates optimistically and serializes preference writes.
-    // Require the last toggle on disk before guard kills the whole app.
-    await until(
-      async () => {
-        const saved = field(parseJson(readFileSync(join(w.home, 'ui-preferences.json'), 'utf8')), 'values')
-        const raw = field(saved, 'hermes.desktop.sidebarRowMeta')
-        const details = typeof raw === 'string' ? parseJson(raw) : null
-        return field(saved, 'hermes.desktop.sidebarCardRows') === 'true' &&
-          isJsonArray(details) &&
-          details.includes('tokens') &&
-          details.includes('cost') &&
-          !details.includes('updated') &&
-          !details.includes('preview')
-          ? true
-          : null
-      },
-      10000,
-      'the saved card and figures settings',
-    )
-  })
-  const reopened = await w.launch()
-  await guard(w, reopened, `figures-restored-portal`, async () => {
-    await reopened.waitFor(
-      figuresVisible +
-        " && !!document.querySelector('.session-card') && !document.querySelector('.session-card-preview')",
-      'the same settings after restart',
-    )
   })
 }, 120_000)

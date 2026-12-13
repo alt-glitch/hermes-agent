@@ -22,7 +22,7 @@ import { worktreeUsers } from '../workspace/worktree-users'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, derive, type ReadStore, type Store } from '../core/store'
-import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
+import { isBundledLocale, loadTranslator, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
 import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-kit'
 import { AUTO_SPEAK } from '../voice/options'
@@ -63,7 +63,6 @@ export type PickSite = 'composer.placeholder' | 'intro.seed' | 'search.hint'
 
 /** The machine's UI preferences that decide what the shell looks like. */
 export interface Look {
-  readonly shell: Shell
   readonly theme: 'light' | 'dark'
   readonly palette?: Skin['colors']
   readonly terminal?: Skin['terminal']
@@ -153,7 +152,6 @@ const lookFrom = (values: Readonly<Record<string, string>>, systemDark: boolean,
   const theme = saved === 'system' ? (systemDark ? 'dark' : 'light') : saved
   const skin = resolveSkin(values, profileSkin(values, profile))
   return {
-    shell: 'portal',
     simple: values[MODE_KEY] === 'simple',
     ...(skin ? paletteFor(skin, theme) : { theme }),
   }
@@ -177,7 +175,7 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
   let appearanceOwner = 'default'
   const appearance = () => lookFrom(appearancePrefs(stored.get(), deps.kv), system.dark(), appearanceOwner)
   const look = createStore(appearance())
-  const t = await loadTranslator(bridge.boot.locale, 'portal')
+  const t = await loadTranslator(bridge.boot.locale)
   const translator = createStore(t)
   const applyPrefs = (values: Readonly<Record<string, string>>): void => {
     stored.set(values)
@@ -216,7 +214,7 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
       })
       applyPrefs(written.snapshot.values)
     },
-    speak: async locale => translator.set(await loadTranslator(locale, 'portal')),
+    speak: async locale => translator.set(await loadTranslator(locale)),
     route,
     navigate: next => {
       deps.location.write(formatRoute(next))

@@ -796,6 +796,127 @@ class StartupLatency(_Row):
     surface: StartupSurface
 
 
+# -- what the Desktop app reports about itself (`main`'s v5 desktop block) ----------------------------
+
+DESKTOP_SETTINGS_AREAS: Final = frozenset({
+    "settings_about", "settings_billing", "settings_config_advanced", "settings_config_appearance",
+    "settings_config_browser", "settings_config_chat", "settings_config_memory", "settings_config_model",
+    "settings_config_safety", "settings_config_voice", "settings_config_workspace", "settings_gateway",
+    "settings_keybinds", "settings_keys", "settings_notifications", "settings_other", "settings_providers",
+    "settings_sessions", "settings_vault"})
+DESKTOP_FEATURE_AREAS: Final = DESKTOP_SETTINGS_AREAS | frozenset({
+    "browser_pane", "file_pane", "review_pane", "terminal_pane", "command_palette", "find_in_page", "model_picker",
+    "session_picker", "session_switcher", "appearance_art_custom", "appearance_art_default", "appearance_art_none",
+    "appearance_mode_auto", "appearance_mode_dark", "appearance_mode_light", "interface_mode_advanced",
+    "interface_mode_simple", "bot_mode", "classic_sidebar", "simplified_sidebar", "projects", "session_search",
+    "skins", "sidebar_messaging_eligible", "sidebar_messaging_hidden", "sidebar_messaging_tooltip_shown",
+    "voice_conversation", "voice_dictation", "voice_read_aloud_on", "voice_read_aloud_played",
+    "voice_wake_word_fired", "voice_wake_word_on", "agents", "artifacts", "capabilities", "command_center", "cron",
+    "extension_page", "kanban", "messaging", "profiles", "session_import", "starmap", "webhooks", "other"})
+_NOTICE_IDS: Final = frozenset({
+    "artifacts_partial_load", "background_queue_stuck", "backend_skew", "billing_banner", "billing_block",
+    "build_discontinued", "client_behind", "composer_queue_stuck", "credits", "free_tier_notice", "gateway_error",
+    "gui_skew", "install_method", "mcp_health", "model_warning", "onboarding_handoff", "restored_draft",
+    "runtime_not_ready", "session_compress", "terminal_backend", "tip", "update_available",
+    "voice_live_unavailable", "voice_stop_hint", "other"})
+_ERROR_TOAST_CATEGORIES: Final = frozenset({
+    "api_key_missing", "api_key_rejected", "disk_full", "gateway_auth_failed", "method_not_allowed",
+    "microphone_permission", "pool_slot_timeout", "restart_required", "rpc_out_of_sync", "storage_failure",
+    "timeout", "unclassified", "other"})
+_SLOW_FRAME_BUCKETS: Final = frozenset({"100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"})
+# Each friction kind's details: a detail outside its own kind's set reads `other` (`slow_frame` has none).
+DESKTOP_FRICTION_DETAILS: Final[Mapping[str, frozenset[str]]] = {
+    "backend_disconnect": frozenset({"backend_exit", "network", "timeout", "other"}),
+    "error_toast": _ERROR_TOAST_CATEGORIES,
+    "limit_card_shown": frozenset({"free_plan_limit", "other"}),
+    "notice_dismissed": _NOTICE_IDS,
+    "renderer_crash": frozenset({"crash", "killed", "oom", "other"}),   # Electron's render-process-gone reasons
+    "slow_frame": _SLOW_FRAME_BUCKETS,
+}
+DESKTOP_ONBOARDING_STEPS: Final = frozenset({
+    "choose_later", "consent", "first_message", "free_tier_ready", "guide", "guide_skip", "model_pick",
+    "provider_api_key", "provider_local", "provider_oauth", "provider_setup", "sign_in"})
+DESKTOP_LONG_FRAME_BUCKETS: Final = frozenset({"50ms_to_100ms", *_SLOW_FRAME_BUCKETS})
+_ACTIVE_MS = ((300_000, "lt_5m"), (1_800_000, "5m_to_30m"), (7_200_000, "30m_to_2h"), (21_600_000, "2h_to_6h"))
+DesktopMinutesBucket = Annotated[str, OneOf(frozenset({"0", *labels(_ACTIVE_MS, "gte_6h")}))]
+
+
+def desktop_minutes_bucket(ms: Millis) -> str:
+    """A day's time in one Desktop state; nothing measurable reads `0` (`main`'s `desktop_active_minutes_bucket`)."""
+    return "0" if ms <= 0 else bucket(ms, _ACTIVE_MS, "gte_6h")
+
+
+def desktop_area(raw: str) -> str:
+    """An area the renderer named, collapsed onto `main`'s set (an unknown settings view reads `settings_other`)."""
+    word = raw.strip().lower()
+    if word in DESKTOP_FEATURE_AREAS:
+        return word
+    return "settings_other" if word.startswith("settings_") else "other"
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopFeatureUse(_Row):
+    """A Desktop area the person opened, once per profile, UTC day and area."""
+
+    NAME: ClassVar[str] = _name("desktop.feature_use")
+    LATCH: ClassVar[Latch] = Latch.DAILY_ONCE
+    area: Annotated[str, OneOf(DESKTOP_FEATURE_AREAS)]
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopFriction(_Row):
+    """Something got in the way (capped per profile, UTC day and pair by the recorder)."""
+
+    NAME: ClassVar[str] = _name("desktop.friction")
+    detail: Annotated[str, OneOf(frozenset().union(*DESKTOP_FRICTION_DETAILS.values()))]
+    kind: Annotated[str, OneOf(frozenset(DESKTOP_FRICTION_DETAILS))]
+
+    @classmethod
+    def of(cls, kind: str, detail: str) -> DesktopFriction | None:
+        """The pair with *detail* checked against its own kind's set; an unknown kind is no row."""
+        details = DESKTOP_FRICTION_DETAILS.get(kind.strip().lower())
+        if details is None:
+            return None
+        word = detail.strip().lower()
+        return cls(word if word in details else "other", kind.strip().lower())
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopOnboarding(_Row):
+    """A first-run step transition, once per profile ever (forgotten when collection is turned off)."""
+
+    NAME: ClassVar[str] = _name("desktop.onboarding")
+    LATCH: ClassVar[Latch] = Latch.ONCE_EVER
+    event: Literal["abandoned", "completed", "reached"]
+    step: Annotated[str, OneOf(DESKTOP_ONBOARDING_STEPS)]
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopLongFrames(_Row):
+    """One finished day's long frames in one duration bucket (a sum), with that day's visible time;
+    a visible day without one long frame is one `none` row, so clean days count in the rate."""
+
+    NAME: ClassVar[str] = _name("desktop.long_frames.sum")
+    LATCH: ClassVar[Latch] = Latch.DAILY_ONCE
+    frame_bucket: Annotated[str, OneOf(DESKTOP_LONG_FRAME_BUCKETS | {"none"})]
+    visible_minutes_bucket: DesktopMinutesBucket
+    amount: int = 1
+
+    @property
+    def count(self) -> int:
+        return self.amount
+
+    @classmethod
+    def day(cls, frames: Mapping[str, int], visible: Millis) -> tuple[DesktopLongFrames, ...]:
+        """A finished day's rows (`main`'s `long_frame_rows`): one per bucket with frames, unknown
+        buckets and non-positive counts dropped; nothing for a day the window was never visible."""
+        minutes = desktop_minutes_bucket(visible)
+        counted = {b: n for b, n in frames.items() if b in DESKTOP_LONG_FRAME_BUCKETS and n > 0}
+        if not counted and minutes != "0":
+            counted = {"none": 1}
+        return tuple(cls(b, minutes, n) for b, n in sorted(counted.items()))
+
+
 @dataclass(frozen=True, slots=True)
 class ConfigOffDefault(_Row):
     """A shipped setting the profile's config.yaml sets away from its default (key path only)."""
@@ -864,7 +985,8 @@ type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelR
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
                | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression | ToolApproval
                | ToolUnavailable | ToolRecovery | DelegationRun
-               | StartupLatency | ConfigOffDefault | InstallSnapshot)
+               | StartupLatency | ConfigOffDefault | InstallSnapshot
+               | DesktopFeatureUse | DesktopFriction | DesktopOnboarding | DesktopLongFrames)
 
 ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
 

@@ -1,14 +1,13 @@
 /**
  * The HUD's one bar: add files, the message box, the model and effort pills, the folded voice
- * menu, Send (portal) or Start voice (classic) or Stop, and the HUD's own Reset and Exit. It is
- * main's classic chat bar in HUD mode in both shells (`composer/controls.tsx`: the HUD is one
+ * menu, Send or Stop, and the HUD's own Reset and Exit. It is
+ * main's chat bar in HUD mode (`composer/controls.tsx`: the HUD is one
  * bar, so the model stays on it and the voice toggles fold into one menu), drawn from the
  * composer's shared parts: the attachments, the model and effort menus.
  */
 
 import { composing } from '../core/ime'
 import type { Attachment } from '@hermes/wire'
-import { IconChevronDown, IconWaveSine } from '@tabler/icons-react'
 import { AudioLines, Plus } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
@@ -24,7 +23,7 @@ import { MenuSurface } from '../menus/menu'
 import { EffortMenu, ModelMenu, useModelPicker } from '../menus/model-menu'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { Codicon } from '../ui/icon'
-import { useVoiceControls, VoiceItems, VoiceOptionsMenu, VoiceStrip } from '../voice/controls'
+import { useVoiceControls, VoiceItems, VoiceStrip } from '../voice/controls'
 
 export interface HudComposerProps extends ComposerProps {
   /** The chat the bar sends into is already in the server (follow-up wording). */
@@ -53,21 +52,17 @@ const pastePlain = (event: ClipboardEvent<HTMLDivElement>): void => {
 }
 
 /**
- * The resting placeholder, picked once per bar. The portal shell says a follow-up line inside a
- * chat; the classic bar keeps its starter (main picks on the runtime id, unbound at first paint).
+ * The resting placeholder, picked once per bar: a follow-up line inside a chat, a starter otherwise
+ * (main picks on the runtime id, unbound at first paint).
  */
 const usePlaceholder = (inConversation: boolean): string => {
   const { t, draw } = useServices()
   const [pick] = useState(() => draw('composer.placeholder'))
-  const pool =
-    inConversation && t.shell === 'portal'
-      ? t.list('composer.followUpPlaceholders')
-      : t.list('composer.newSessionPlaceholders')
+  const pool = inConversation
+    ? t.list('composer.followUpPlaceholders')
+    : t.list('composer.newSessionPlaceholders')
   return pool[Math.floor(pick * pool.length)] ?? ''
 }
-
-/** The classic bar's pill chevron (main's tabler glyph), an image to assistive tech as main draws it. */
-const ShownChevron = () => <IconChevronDown className="hud-chevron" size={10} />
 
 /** The HUD folds dictation, conversation and reading into a single menu. */
 const VoiceMenu = ({
@@ -127,7 +122,6 @@ export const HudComposer = ({
   onExit,
 }: HudComposerProps) => {
   const { t, toasts } = useServices()
-  const portal = t.shell === 'portal'
   const picker = useModelPicker(profile, live)
   const { current, effort } = picker
   const attachments = useAttachments()
@@ -220,7 +214,7 @@ export const HudComposer = ({
             onClick={() => void attachments.pick()}
             type="button"
           >
-            {portal ? <Plus aria-hidden size={20} strokeWidth={1.5} /> : <Codicon name="add" />}
+            <Plus aria-hidden size={20} strokeWidth={1.5} />
           </button>
           <div className="hud-field">
             <div
@@ -250,7 +244,6 @@ export const HudComposer = ({
                 label={`Model · ${providerName(current.provider)}: ${current.model}`}
               >
                 <span>{modelParts(current.model).name}</span>
-                {!portal && <ShownChevron />}
               </ModelMenu>
             )}
             <EffortMenu
@@ -260,45 +253,29 @@ export const HudComposer = ({
               label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
             >
               <span>{effortShort(effort)}</span>
-              {portal ? <Codicon name="chevron-down" /> : <ShownChevron />}
+              <Codicon name="chevron-down" />
             </EffortMenu>
             <VoiceMenu dictation={dictation} voice={voice} />
             {stopShown ? (
               <button
                 aria-label={t.t('composer.stop')}
-                className={portal ? 'hud-icon hud-send' : 'hud-primary'}
+                className="hud-icon hud-send"
                 onClick={onStop}
                 type="button"
               >
                 <span aria-hidden className="hud-stop-glyph" />
               </button>
-            ) : portal || payload ? (
+            ) : (
               <button
                 aria-label={t.t('composer.send')}
-                className={portal ? 'hud-icon hud-send' : 'hud-primary'}
+                className="hud-icon hud-send"
                 disabled={!payload || attachments.pending.length > 0}
                 onClick={() => send(route.enter)}
                 onMouseDown={event => event.preventDefault()}
                 type="button"
               >
-                <Codicon name={portal ? 'newline' : 'arrow-up'} />
+                <Codicon name="newline" />
               </button>
-            ) : (
-              <span className="hud-voice-pair">
-                <button
-                  aria-label={t.t('composer.startVoice')}
-                  className="hud-primary"
-                  disabled={!voice.available}
-                  onClick={voice.toggle}
-                  type="button"
-                >
-                  {/* An image to assistive tech, as main's classic bar draws it. */}
-                  <IconWaveSine size={14} />
-                </button>
-                <VoiceOptionsMenu className="hud-icon hud-engine" engine>
-                  <IconChevronDown size={12} />
-                </VoiceOptionsMenu>
-              </span>
             )}
             <button
               aria-label={t.t('titlebar.resetHudLayout')}

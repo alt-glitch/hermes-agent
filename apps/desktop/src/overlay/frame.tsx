@@ -59,7 +59,14 @@ export const OverlayFrame = ({
   )
 
   return (
-    <div className="overlay-page" data-surface={surface} ref={page} tabIndex={-1}>
+    <div
+      className="overlay-page"
+      data-overlay-surface=""
+      data-page-surface=""
+      data-surface={surface}
+      ref={page}
+      tabIndex={-1}
+    >
       <div className="overlay-page-content">{children}</div>
       {(actions !== undefined || !hideClose) && (
         <div className="overlay-page-chrome">

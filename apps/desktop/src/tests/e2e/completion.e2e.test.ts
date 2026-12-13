@@ -161,7 +161,7 @@ test(`portal: search finds a chat older than the first page and opens it`, async
     await window.waitFor(`!!document.querySelector(${JSON.stringify(field)})`, 'the search field')
     await window.eval(`document.querySelector(${JSON.stringify(field)}).focus()`)
     await window.type('Filler')
-    const titles = `[...document.querySelectorAll('.portal-chat-row-main')].map(b => b.innerText.trim()).filter(t => t.startsWith('Filler'))`
+    const titles = `[...document.querySelectorAll('.portal-session-open')].map(b => b.innerText.trim()).filter(t => t.startsWith('Filler'))`
     await window.waitFor(`!!document.querySelector('.session-search-more')`, 'a second search page', 8000)
     expect(await window.eval<number>(`${titles}.length`)).toBe(PAGE)
     await window.click('.session-search-more')

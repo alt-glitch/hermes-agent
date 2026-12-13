@@ -43,7 +43,7 @@ import uuid
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Final
@@ -59,6 +59,8 @@ logger = logging.getLogger(__name__)
 
 STORE_SCHEMA: Final = "2"
 HISTORY_DAYS: Final = 30
+FRICTION_DAILY_CAP: Final = 50     # per (kind, detail) and UTC day: a toast loop reads "a lot", never a flood
+CLIENT_DAY_WINDOW: Final = timedelta(days=8)   # a client keeps a finished day 7 days; older ones settle unrecorded
 ROLLING_DAY: Final = timedelta(hours=24)
 BUSY: Final = Millis(250)
 SCHEMA_BUSY: Final = Millis(5_000)
@@ -268,7 +270,7 @@ class MetricsStore:
                         count(db, day)
             case m.Latch.ONCE_EVER:
                 with self._write() as db:
-                    key = f"milestone:{dims['milestone']}"
+                    key = f"milestone:{dims['milestone']}" if "milestone" in dims else _once_key(metric.NAME, dims)
                     if db.execute("INSERT INTO telemetry_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
                                   (key, stamp(now))).rowcount:
                         count(db, day)
@@ -307,6 +309,12 @@ class MetricsStore:
             row = db.execute("SELECT value FROM telemetry_state WHERE key = ?", (_STATE_KEYS[metric_name],)).fetchone()
         last = _parse(row[0]) if row is not None else None
         return last is None or last > now or now >= last + ROLLING_DAY
+
+    def forget_once(self, metric_name: str) -> None:
+        """Drop *metric_name*'s once-ever latches, so each counts again after a later opt-in."""
+        with self._write() as db:
+            db.execute("DELETE FROM telemetry_state WHERE key > ? AND key < ?",
+                       (f"once:{metric_name}:", f"once:{metric_name}:\uffff"))
 
     def milestones(self) -> frozenset[str]:
         with self._read() as db:
@@ -482,6 +490,22 @@ class MetricsStore:
             rows = db.execute("SELECT package_id, send_state, send_attempts FROM package_outbox"
                               " ORDER BY created_at, package_id").fetchall()
         return [(str(r[0]), r[1], int(r[2])) for r in rows]
+
+
+def _once_key(name: str, dims: dict[str, str]) -> str:
+    return f"once:{name}:{_compact(dims)}"
+
+
+def forget_onboarding(home: Path) -> None:
+    """Collection was turned off: the Desktop's first-run steps count again after a later opt-in, as
+    the renderer forgets its own copy (`main`'s `purge_onboarding_latches`). A store never created
+    stays uncreated."""
+    if not store_path(home).exists():
+        return
+    try:
+        MetricsStore(home).forget_once(m.DesktopOnboarding.NAME)
+    except (sqlite3.Error, OSError):
+        logger.warning("Desktop onboarding latches not forgotten", exc_info=True)
 
 
 def consent_answered(home: Path, send: bool, now: datetime | None = None) -> None:
@@ -682,6 +706,7 @@ class Metrics:
         self._worker: Job | None = None
         self._ready: set[str] = set()
         self._seen: tuple[tuple[int, int, int] | None, bool] | None = None
+        self._friction: dict[tuple[str, str, str], int] = {}
         # The worker's own: the store, the milestones reached, the send pass.
         self._store: MetricsStore | None = None
         self._milestones: set[str] | None = None
@@ -734,6 +759,35 @@ class Metrics:
     def slash_command(self, typed: str, surface: m.Surface) -> None:
         """A person typed a slash command; *typed* is its metric name (`hermes.slash.dispatch`'s `counted`)."""
         self.record(m.SlashCommand(m.name_token(typed), surface))
+
+    def friction(self, row: m.DesktopFriction) -> None:
+        """A Desktop friction event, at most `FRICTION_DAILY_CAP` per (kind, detail) and UTC day in
+        this process (`main`'s `_claim_daily`); claimed only while the profile collects."""
+        if not self._collecting():
+            return
+        day = self._now().date().isoformat()
+        key = (day, row.kind, row.detail)
+        with self._lock:
+            self._friction = {k: n for k, n in self._friction.items() if k[0] == day}
+            if self._friction.get(key, 0) >= FRICTION_DAILY_CAP:
+                return
+            self._friction[key] = self._friction.get(key, 0) + 1
+        self._submit(row)
+
+    def finished_day(self, day: date | None, rows: tuple[m.Metric, ...]) -> bool:
+        """A client's finished day, counted in that day's period, each row latched for that day so a
+        resend counts nothing. True once settled (accepted, malformed (None) or outside the last
+        `CLIENT_DAY_WINDOW`), so the client drops its copy; False while collection is off, so the
+        client decides what it keeps."""
+        if not self._collecting():
+            return False
+        today = self._now().date()
+        if day is not None and today - CLIENT_DAY_WINDOW <= day <= today and rows:
+            moment = datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
+            with self._lock:
+                self._queue.extend((row, moment) for row in rows)
+                self._start()
+        return True
 
     def ready(self, surface: m.StartupSurface, at: EpochSeconds) -> None:
         """*surface* became usable at *at*: `hermes.startup.latency` from the process's start, once

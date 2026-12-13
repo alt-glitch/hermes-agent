@@ -5,13 +5,12 @@
  * scroll. Main's banner variant and its page-opener focus return (an app concern) are not carried.
  */
 
-import { IconX } from '@tabler/icons-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useContext, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react'
 
 import { Button } from './button'
 import { cn } from './cn'
-import { PixelIcon, useIconShell } from './pixel-icon'
+import { PixelIcon } from './pixel-icon'
 import { DialogPortalContainer } from './portal-container'
 
 export const Dialog = (props: ComponentProps<typeof DialogPrimitive.Root>) => (
@@ -45,12 +44,7 @@ export const DialogOverlay = ({
 /** Radix focuses the first focusable on open; a dialog with no field would focus (and tip) its X. */
 export const preventCloseButtonAutoFocus = (event: Event): void => event.preventDefault()
 
-const CloseGlyph = () =>
-  useIconShell() === 'portal' ? (
-    <PixelIcon className="size-4" height={24} name="close" width={24} />
-  ) : (
-    <IconX className="size-4" />
-  )
+const CloseGlyph = () => <PixelIcon className="size-4" height={24} name="close" width={24} />
 
 /** The top-right X; it closes through the dialog's `onOpenChange`, as Escape does. */
 export const DialogCloseButton = ({ label }: { readonly label: string }) => (

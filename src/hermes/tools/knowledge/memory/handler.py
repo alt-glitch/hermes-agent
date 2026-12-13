@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 
 from hermes.core import fs, scalars
-from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.tools.knowledge import pending
 from hermes.tools.knowledge.memory import approval, edits, store_file
 from hermes.tools.knowledge.memory.edits import Change, Refusal
@@ -34,6 +34,12 @@ _REPLACE_REMOVED = ("'replace' is not available; use 'patch'. old_text is the ex
 Edit = Callable[[list[str], int], Change | Refusal]
 
 
+def char_limit(config: Config, target: str) -> int:
+    """The char limit of the `memory` or `user` store under *config*."""
+    key, default = _LIMITS[target]
+    return scalars.parse_int(config.get(key), default)
+
+
 @dataclass(frozen=True, slots=True)
 class _Store:
     target: str
@@ -46,8 +52,7 @@ class _Store:
 
     @property
     def limit(self) -> int:
-        key, default = _LIMITS[self.target]
-        return scalars.parse_int(self.ctx.config.get(key), default)
+        return char_limit(self.ctx.config, self.target)
 
     def enabled(self) -> bool:
         return scalars.parse_bool(self.ctx.config.get(_ENABLED[self.target]), True)
@@ -185,10 +190,8 @@ def _answer(result: Refusal | Mapping[str, object]) -> str:
 
 
 def _commit(store: _Store, edit: Edit, payload: Mapping[str, object], *, drift_guard: bool = True) -> str:
-    """Lock, re-read, apply *edit* to the entries on disk now, save. With *drift_guard*, an entry
-    longer than the whole store's limit (free text appended without `§`, or an entry from before
-    the limit was lowered) blocks any write that adds or rewrites text: saving the parsed view could
-    lose what that text meant. A delete may still drop it, after a snapshot."""
+    """Lock, re-read, apply *edit* to the entries on disk now, save. With *drift_guard*, the result
+    passes `guard` first."""
     ctx = store.ctx
     ctx.check_profile()
     grant = store.approved
@@ -224,23 +227,17 @@ def _commit(store: _Store, edit: Edit, payload: Mapping[str, object], *, drift_g
                 "error). Treating an unreadable file as empty and saving would wipe existing memory, so the write is "
                 "refused. Nothing was changed — retry in a moment."))
         before, limit = store_file.entries(raw), store.limit
-        oversized = drift_guard and max(map(len, store_file.parse(raw)), default=0) > limit
         result = edit(before, limit)
         if isinstance(result, Refusal):
             if result.counted and (capped := _count_failure(store.ctx)) is not None:
                 return _answer(capped)
-            return _answer(_drift(path, raw) if oversized and result.over_budget else result)
-        if grant is not None and (changed := approval.verify(grant, result)):
+        elif grant is not None and (changed := approval.verify(grant, result)):
             return _answer(changed)
+        if drift_guard:
+            result = guard(path, raw, before, result, limit)
+        if isinstance(result, Refusal):
+            return _answer(result)
         fields = dict(result.fields)
-        if oversized and result.write:
-            if not set(result.entries) <= set(before):
-                return _answer(_drift(path, raw))
-            if any(len(e) > limit for e in before if e not in result.entries):
-                snapshot = store_file.backup(path, raw)
-                if snapshot.endswith(store_file.BACKUP_FAILED):  # no copy, so no delete of possibly glued text
-                    return _answer(_drift(path, raw, snapshot))
-                fields["drift_backup"] = snapshot
         if result.write:
             ctx.check_profile()
             store_file.save(path, result.entries)
@@ -269,6 +266,27 @@ def _count_failure(ctx: ToolContext) -> dict[str, object] | None:
     return {"success": False, "done": True, "error": (
         f"Memory consolidation failed {count} times this turn. Stop retrying memory calls — leave memory unchanged "
         "for now and continue with your reply to the user. The fact can be saved in a later turn.")}
+
+
+def guard(path: Path, raw: str, before: list[str], result: Change | Refusal, limit: int) -> Change | Refusal:
+    """*result* checked against drift in *raw*, the file as read under the lock: an entry longer than
+    the whole store's limit (free text appended without `§`, or an entry from before the limit was
+    lowered) blocks any write that adds or rewrites text, since saving the parsed view could lose what
+    that text meant. A delete may still drop it, after a snapshot."""
+    if max(map(len, store_file.parse(raw)), default=0) <= limit:
+        return result
+    if isinstance(result, Refusal):
+        return _drift(path, raw) if result.over_budget else result
+    if not result.write:
+        return result
+    if not set(result.entries) <= set(before):
+        return _drift(path, raw)
+    if any(len(e) > limit for e in before if e not in result.entries):
+        snapshot = store_file.backup(path, raw)
+        if snapshot.endswith(store_file.BACKUP_FAILED):  # no copy, so no delete of possibly glued text
+            return _drift(path, raw, snapshot)
+        return replace(result, fields={**result.fields, "drift_backup": snapshot})
+    return result
 
 
 def _drift(path: Path, raw: str, snapshot: str | None = None) -> Refusal:

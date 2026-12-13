@@ -18,6 +18,18 @@ const ok = (result: ConnectionsResult): ConnectionsView => {
  * Sign-ins against real stand-in servers, SSH and the old files run in `connections.test.ts`.
  */
 export const connectionsRows = (d: () => Driver): Rows => ({
+  // The update itself runs against an SSH stand-in in connections.test.ts.
+  'connections.updateManaged': async () => {
+    expect(await d().invoke('connections.updateManaged', { id: 'local' })).toMatchObject({
+      connectionId: 'local',
+      ok: false,
+      outcome: 'refused',
+      scopes: [],
+    })
+    expect(await d().refused('connections.updateManaged', { id: 'local', force: true })).toContain(
+      'unknown key',
+    )
+  },
   'connections.list': async () => {
     const view = await d().invoke<ConnectionsView>('connections.list')
     expect(view.primary).toBe('local')

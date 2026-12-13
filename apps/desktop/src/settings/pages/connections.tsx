@@ -13,12 +13,17 @@ import { checked, reachable, useGateways, useGatewayAction, type Draft } from '.
 import { editorFor, GatewayEditor } from '../../gateways/editor'
 import { CloudMachines } from '../../gateways/cloud'
 import { Feedback, Registry } from '../../gateways/registry'
+import { ManagedUpdates } from '../../gateways/managed-updates'
 import '../../gateways/gateways.css'
 import { Choice } from '../controls'
 import { Button, Note } from '../blocks'
 import { SettingRow } from '../row'
 
-export const GatewayPage = () => {
+/** The Gateways tab: its Managed updates sub-page, else the connection page. */
+export const GatewayPage = ({ page }: { readonly page: string | null }) =>
+  page === 'managed-updates' ? <ManagedUpdates /> : <ConnectionPage />
+
+const ConnectionPage = () => {
   const { t, bridge, backends } = useServices()
   const { view, failed } = useGateways(bridge)
   const { action, run, busy, clear } = useGatewayAction()

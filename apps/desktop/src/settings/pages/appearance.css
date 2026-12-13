@@ -17,28 +17,6 @@
   padding-bottom: 16px;
 }
 
-.s-search-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
-  border-radius: 3px;
-  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
-}
-
-.s-search-box input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  color: inherit;
-  outline: none;
-}
-
 .s-radios {
   display: flex;
   gap: 10px;

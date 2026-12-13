@@ -39,10 +39,18 @@ const AgentSettings = ({ query, agent }: PageProps & { readonly agent: Profile |
 }
 
 /** Keep links from saved shortcuts and menu commands working inside Settings. */
+/**
+ * The redesign has no Command Center (main `settings/command-center-redirect.ts`): its chats panel
+ * falls back to Chats, Usage moves to Settings > Usage, and every other section (system,
+ * maintenance, or none) to Settings > System.
+ */
 export const CommandCenterPage = ({ query }: PageProps) => {
+  const { navigate } = useServices()
   const section = query['section']
-  if (section === 'system' || section === 'maintenance')
-    return <PortalSettings place={{ view: 'system', page: null }} />
+  useEffect(() => {
+    if (section === 'sessions') navigate({ kind: 'new-chat' })
+  }, [navigate, section])
+  if (section === 'sessions') return null
   if (section === 'usage') return <PortalSettings place={{ view: 'usage', page: null }} />
-  return <PortalSettings place={{ view: 'sessions', page: 'history' }} />
+  return <PortalSettings place={{ view: 'system', page: null }} />
 }
