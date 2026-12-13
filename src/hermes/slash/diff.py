@@ -5,22 +5,17 @@ agent kept (`main`'s `CheckpointManager.session_diff`). The terminal form is `ma
 `_handle_diff_command`: fenced, cut to what a chat message holds, no paths."""
 
 import shlex
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from hermes.agent.checkpoints import CheckpointError, CheckpointsOff
 from hermes.services.working_diff import DiffError, collect
-from hermes.slash.reply import Call, Host, Line, Reply, Span, indent
+from hermes.slash.reply import Call, Line, Reply, Span, Workdirs, indent
 
 if TYPE_CHECKING:
     from hermes.agent import CheckpointDiff
 
 
-class Diffs(Host, Protocol):
-    def workdir(self) -> Path:
-        """The folder the conversation works in."""
-        ...
-
+class Diffs(Workdirs, Protocol):
     def session_diff(self) -> CheckpointDiff | None:
         """The workdir now against its oldest kept snapshot; None when there is none. Raises
         `CheckpointsOff`, `CheckpointError`."""

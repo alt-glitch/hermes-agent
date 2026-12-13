@@ -22,7 +22,7 @@ from hermes.slash import (
     workflows,
     write_approval,
 )
-from hermes.slash.reply import Host, Queued, Rewinds
+from hermes.slash.reply import Host, Queued, Rewinds, Workdirs
 from hermes.slash.table import Group
 
 BASE = Group[Host]({
@@ -76,6 +76,8 @@ CHAT_INFO = Group[Host]({"version": info.version_chat})
 CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
 APP_DIFF = Group[diff.Diffs]({"diff": diff.diff_app})
 PAUSE = Group[Host]({"pause": estop.pause})
+APP_INIT = Group[Workdirs]({"init": workflows.init_app})
+CHAT_INIT = Group[Workdirs]({"init": workflows.init_chat})
 CHAT_PAUSE = Group[Host]({"pause": estop.pause_chat})
 CHAT_DIFF = Group[diff.Diffs]({"diff": diff.diff_chat})
 CHAT_REPORTS = Group[reports.Readings]({"usage": reports.usage_chat, "context": reports.context_chat})

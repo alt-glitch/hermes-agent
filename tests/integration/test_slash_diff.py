@@ -127,3 +127,28 @@ def test_a_repositorys_own_programs_never_run(tmp_path: Path) -> None:
         found = collect(repo, dict(os.environ), mode)
         assert found.stat, mode
     assert sorted(path.name for path in marks.iterdir()) == []
+
+
+def test_init_asks_for_the_conversations_folder(tmp_path: Path, folder: Path) -> None:
+    """`/init` names the conversation's folder, not the server's: the terminal UI sends the prompt with no line,
+    a chat says first whether the file is new (main's `gateway.init.*`)."""
+    from hermes.slash import Effect
+    from hermes.slash.workflows import init_text
+
+    home = tmp_path / "home"
+    app = _server(home, folder)
+    try:
+        config: Any = yaml.parse((home / "config.yaml").read_text())
+        for surface, table in ((Surface.CLI, APP), (Surface.GATEWAY, CHAT)):
+            host = ServerHost(app.services, SessionId("chat"), dict(os.environ), config, STRINGS, surface, home)
+            reply = dispatch("/init keep it short", host, table)   # type: ignore[arg-type]
+            assert reply.effect is Effect.SUBMIT
+            assert reply.payload == init_text(folder, "keep it short", os.environ.get("HOME", ""))
+            assert f"generate an AGENTS.md project-instructions file for the project at: {folder}\n" in reply.payload
+            assert reply.plain() == ("" if surface is Surface.CLI else STRINGS("gateway.init.ack_generate"))
+        (folder / "AGENTS.md").write_text("# Mine\n")
+        host = ServerHost(app.services, SessionId("chat"), dict(os.environ), config, STRINGS, Surface.GATEWAY, home)
+        reply = dispatch("/init", host, CHAT)   # type: ignore[arg-type]
+        assert reply.plain() == STRINGS("gateway.init.ack_update") and "# Mine\n" in reply.payload
+    finally:
+        app.close()

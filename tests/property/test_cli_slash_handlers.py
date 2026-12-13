@@ -97,7 +97,7 @@ SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
     groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, OWN,
-    refused={"voice": SPEECH, "wake": SPEECH, "tools": NOT_BUILT, "bg": NOT_BUILT, "diff": NOT_BUILT})
+    refused={"voice": SPEECH, "wake": SPEECH, "tools": NOT_BUILT, "bg": NOT_BUILT, "diff": NOT_BUILT, "init": NOT_BUILT})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -193,7 +193,7 @@ def _chat_table() -> Table[FakeHost]:
     """The shared part of a chat's table; what the gateway's own host and chat layer answer is named elsewhere."""
     return bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO, groups.CHAT_PAUSE,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
-                                           "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff"),
+                                           "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff", "init"),
                                 refused={"bg": NOT_BUILT})
 
 

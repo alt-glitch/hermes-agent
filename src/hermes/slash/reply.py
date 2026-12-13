@@ -160,6 +160,12 @@ class Host(Protocol):
     def set_setting(self, name: str, value: Any) -> None: ...
 
 
+class Workdirs(Host, Protocol):
+    def workdir(self) -> Path:
+        """The folder the conversation works in."""
+        ...
+
+
 class Queued(Host, Protocol):
     """A host whose prompts wait for the next turn in a list the queue verbs may change."""
 

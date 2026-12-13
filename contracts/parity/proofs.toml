@@ -144,3 +144,6 @@
 "/pause@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_pause_answers_as_mains_terminal_ui"]
 "/pause@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_pause_answers_as_mains_terminal_ui"]
 "/pause@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_pause_answers_as_mains_gateway"]
+"/init@cli" = ["tests/differential/test_slash_prompts_vs_main.py::test_the_init_prompt_is_mains_word_for_word", "tests/integration/test_slash_diff.py::test_init_asks_for_the_conversations_folder"]
+"/init@desktop" = ["tests/differential/test_slash_prompts_vs_main.py::test_the_init_prompt_is_mains_word_for_word", "tests/integration/test_slash_diff.py::test_init_asks_for_the_conversations_folder"]
+"/init@gateway" = ["tests/differential/test_slash_prompts_vs_main.py::test_the_init_prompt_is_mains_word_for_word", "tests/integration/test_slash_diff.py::test_init_asks_for_the_conversations_folder"]
