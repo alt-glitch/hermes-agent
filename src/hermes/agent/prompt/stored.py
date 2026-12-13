@@ -1,15 +1,14 @@
 """What a stored system prompt says about the runtime it was built for (`main`'s `agent/surface_switch.py` readers).
 
 A continuing session replays its stored prompt byte for byte, unless the prompt describes another runtime: its
-session block's trailer names another model, provider or session, or its runtime block another working directory
-(`main`'s `_stored_prompt_matches_runtime`). The trailer is the last paragraph before the runtime block; memory,
-context files and plugin prose come earlier and may hold `Label:` lines of their own, so they are never read. A
-label that is absent reads "", and "" never counts as a mismatch: an old build's prompt has no trailer and keeps
-being replayed.
+session block's trailer names another model, provider or session (`main`'s `_stored_prompt_matches_runtime`; its
+working-directory comparison is not made here, see `stale`). The trailer is the last paragraph before the
+runtime block; memory, context files and plugin prose come earlier and may hold `Label:` lines of their own, so
+they are never read. A label that is absent reads "", and "" never counts as a mismatch: an old build's prompt has
+no trailer and keeps being replayed.
 """
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from hermes.agent.compaction import skills
 from hermes.agent.prompt import environment, tail, texts
@@ -61,13 +60,15 @@ def described(prompt: str) -> Described:
                      cwd=_host_value(prompt, runtime, environment.CWD))
 
 
-def stale(prompt: str, *, model: str, provider: str, session_id: SessionId | None, cwd: Path) -> str:
-    """Why *prompt* no longer describes this runtime ("" when it still does). *session_id* is checked only
-    when the session's id is passed to the model (None otherwise)."""
+def stale(prompt: str, *, model: str, provider: str, session_id: SessionId | None) -> str:
+    """Why *prompt* no longer describes this run ("" when it still does). *session_id* is checked only when the
+    session's id is passed to the model (None otherwise). The working directory is not compared: `main` compares
+    the prompt's line with its process-level directory (`agent/conversation_loop.py` `_stored_prompt_matches_runtime`,
+    `resolve_agent_cwd`), which keeps a moved chat's prompt and rebuilds only when that directory differs; this tree
+    has no such directory (`described().cwd` is read for when it does)."""
     found = described(prompt)
     for label, stored, current in ((tail.MODEL, found.model, model), (tail.PROVIDER, found.provider, provider),
-                                   (tail.SESSION_ID, found.session_id, session_id),
-                                   (environment.CWD, found.cwd, str(cwd))):
+                                   (tail.SESSION_ID, found.session_id, session_id)):
         if stored and current is not None and stored != current.strip():
             return f"{label.lower()} {stored!r} is now {current.strip()!r}"
     return ""

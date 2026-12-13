@@ -933,7 +933,7 @@ class _Inbox:
 def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: ToolSurface) -> StoredSession:
     """*stored* with its prompt rebuilt from today's sources when replaying it would mislead (`main`'s
     `_restore_or_build_system_prompt`): the row holds no prompt, the prompt names another model, provider, session
-    or working directory than this run's (`prompt.stored`), or an operator asked for a refresh after it was pinned
+    or session than this run's (`prompt.stored`), or an operator asked for a refresh after it was pinned
     (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`). Otherwise the stored bytes are replayed.
     A rebuild keeps the tools[] pin and the history, and stores the new bytes (with the refresh epoch it satisfies,
     read before the build) so later turns replay them. A scheduled job's session is left alone: it runs nothing
@@ -944,7 +944,7 @@ def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: To
     epoch = db.read(lambda conn: prompt_refresh.requested(conn, sid))
     route = setup.route
     why = ("the stored prompt is empty" if not stored.system_prompt.strip() else
-           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider, cwd=cwd,
+           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider,
                                session_id=sid if setup.options.pass_session_id else None))
     if why:
         logger.info("Stored system prompt for session %s no longer fits this run (%s); rebuilding for model=%s "
