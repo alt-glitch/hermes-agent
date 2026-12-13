@@ -381,7 +381,8 @@ def test_goal_verbs_answer_as_mains_terminal_ui(sides: Any) -> None:
 def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
     """Bare: the list as main's CLI prints it; a name is saved and marked; an unknown one is refused with
     what exists; `none` clears it."""
-    lines = ("/personality", "/personality Pirate", "/personality", "/personality bogus", "/personality none")
+    lines = ("/personality", "/personality Pirate", "/personality", "/personality bogus", "/personality none",
+             "/whoami")
     found = run(sides, ("hello",), lines)
     assert found[1][1] == ("personality: Pirate", None, None)
     for line, theirs, ours in found:

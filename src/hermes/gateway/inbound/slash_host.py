@@ -52,7 +52,7 @@ class GatewayHost(ServerHost):
 
 # What `inbound.chat_commands` answers itself, before this table: the chat's own lifecycle and settings.
 CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "busy", "sethome", "status", "platforms",
-                  "restart"})
+                  "restart", "whoami"})
 
 TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,

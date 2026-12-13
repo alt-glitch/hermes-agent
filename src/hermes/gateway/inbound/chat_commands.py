@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway.config import HomeChannel
-from hermes.gateway.slash_access import policy
+from hermes.gateway.inbound import slash_host
+from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
@@ -122,12 +123,12 @@ class Commands:
                 await rt.say(session, target, await asyncio.to_thread(self._status, served, inbound, route, running))
             case "platforms":
                 await rt.say(session, target, self._platforms(rest))
+            case "whoami":
+                await rt.say(session, target, self._whoami(served, inbound))
             case "restart":
                 await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
             case _ if command is None and registry().replacement(typed) is None:
-                from hermes.gateway.inbound import slash_host
-
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
                     await rt.say(session, target, rt.labels("gateway.unknown_command", command=typed))
@@ -139,8 +140,6 @@ class Commands:
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
-                from hermes.gateway.inbound import slash_host
-
                 answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
                                                              f"/{typed} {rest}".rstrip(), running=running,
                                                              admin=self._admin(served, inbound))
@@ -167,6 +166,23 @@ class Commands:
             if denied := self._refused(served, inbound, command, ""):
                 return denied
         return skill.problem
+
+    def _whoami(self, served: Platform, inbound: Inbound) -> str:
+        """`main`'s gateway `/whoami`: the platform, DM or group, the sender's id, their tier and, for a
+        user, the commands they may run (the always-allowed floor first)."""
+
+        labels, chat = self.runtime.labels, inbound.chat
+        rule = policy(served.settings.extra, chat.chat_type)
+        dm = chat.chat_type.value in ("dm", "direct", "private", "")
+        user = inbound.sender.id or "?"
+        head = labels("gateway.whoami.header", platform=chat.platform,
+                      scope=labels("gateway.whoami.scope_dm" if dm else "gateway.whoami.scope_group"), user_id=user)
+        if not rule.enabled:
+            return head + labels("gateway.whoami.tier_unrestricted")
+        if rule.is_admin(user):
+            return head + labels("gateway.whoami.tier_admin")
+        runnable = list(dict.fromkeys(["help", "whoami", *sorted(rule.runnable)]))
+        return head + labels("gateway.whoami.tier_user", commands=", ".join(map(shown, runnable)))
 
     @staticmethod
     def _admin(served: Platform, inbound: Inbound) -> bool:
@@ -236,8 +252,6 @@ class Commands:
         if not confirm.then:
             await self._reset(inbound, target, route, confirm.title, suffix=suffix)
             return
-        from hermes.gateway.inbound import slash_host
-
         running = rt.app.services.live.running(route.live_session) is not None
         answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
                                                         running=running)

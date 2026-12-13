@@ -208,12 +208,12 @@ def test_compress_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
 
 def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     """`/personality` lists the built-ins with the active one marked; a name is saved and marked; an unknown
-    one lists what exists; `none` clears it."""
+    one lists what exists; `none` clears it. `/whoami` names the platform, scope, id and tier."""
     shown: dict[bool, list[list[str]]] = {}
     for main in (True, False):
         chat = chats(main)
         shown[main] = [chat.say(text) for text in ("hello", "/personality", "/personality pirate", "/personality",
-                                                  "/personality bogus", "/personality none")]
+                                                  "/personality bogus", "/personality none", "/whoami")]
     assert shown[True][2] == ["🎭 Personality set to pirate\n_(takes effect on next message)_"]
     assert "pirate ✓" in shown[True][3][0]
     assert shown[False] == shown[True]

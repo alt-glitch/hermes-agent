@@ -40,6 +40,7 @@ BASE = Group[Host]({
 })
 
 TERMINAL = Group[Host]({
+    "whoami": info.whoami,
     "quit": session.quit_,
     "clear": session.clear,
     "redraw": session.redraw,

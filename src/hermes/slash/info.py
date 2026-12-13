@@ -1,5 +1,6 @@
 """`/help`, `/profile`, `/version`: what a user reads about the commands and the install."""
 
+import getpass
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -224,3 +225,16 @@ def _gateway_pages(call: Call, requested: int, skills: Mapping[str, SkillCommand
     if page != requested:
         lines.append(t("gateway.commands.out_of_range", requested=requested, page=page))
     return Reply.say(*lines)
+
+
+def whoami(call: Call[Host]) -> Reply:
+    """`/whoami` in a terminal: the local surface has no access tiers (`main`'s CLI `_handle_whoami`)."""
+    t = call.host.strings
+    try:
+        user = getpass.getuser() or "?"
+    except (OSError, KeyError):
+        user = "?"
+    rows = (("cli.whoami.you_label", t("cli.whoami.you_value")), ("cli.whoami.user_label", user),
+            ("cli.whoami.tier_label", t("cli.whoami.tier_value")),
+            ("cli.whoami.slash_commands_label", t("cli.whoami.slash_commands_value")))
+    return Reply.say("", *(f"  {t(label):<15} {value}" for label, value in rows), "")
