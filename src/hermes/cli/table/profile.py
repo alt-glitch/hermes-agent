@@ -5,6 +5,7 @@ from typing import Annotated
 from hermes.cli.spec import A, Args, C, S, handlers
 
 _manage = handlers('hermes.cli.commands.profile.manage')
+_distribution = handlers('hermes.cli.commands.profile.distribution')
 
 
 class ProfileInstall(Args):
@@ -124,17 +125,17 @@ NODES = (
         A('--name', help='Profile name (default: inferred from archive)', metavar='NAME', dest='import_name'),
     )),
     C(('profile', 'install'),
-      handler='hermes.cli.commands.profile.distribution:install_profile',
+      handler=_distribution('install_profile'),
       help='Install a profile distribution from a git URL or local directory',
       description='Install a Hermes profile distribution. SOURCE can be a git URL (github.com/user/repo, https://..., git@...) or a local directory containing distribution.yaml at its root.',
       arguments=ProfileInstall),
     C(('profile', 'update'),
-      handler='hermes.cli.commands.profile.distribution:update_profile',
+      handler=_distribution('update_profile'),
       help='Re-pull a distribution and apply updates (user data preserved)',
       description='Fetch the distribution from its recorded source and overwrite distribution-owned files (SOUL.md, mcp.json) and the skills and cron jobs the distribution ships; skills or cron jobs you added yourself stay in place. User data (memories, sessions, auth, .env) is never touched. config.yaml is preserved unless --force-config is passed.',
       arguments=ProfileUpdate),
     C(('profile', 'info'),
-      handler='hermes.cli.commands.profile.distribution:info_profile',
+      handler=_distribution('info_profile'),
       help="Show a profile's distribution manifest (version, requirements, source)",
       arguments=ProfileInfo),
 )

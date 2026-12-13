@@ -29,6 +29,7 @@ from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.core import fs
 from hermes.core.config import yaml
 from hermes.core.home import PROFILES_DIR, ProfileStore
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, JsonValue, as_object
 from hermes.core.scalars import parse_bool
 from hermes.services.backup import take_snapshot
@@ -403,7 +404,7 @@ def _sits(row: repair.Foreign, store: Store) -> str:
     return f"key {row.session_key!r} ({row.message_count} messages) sits in the {store.profile} store"
 
 
-def _rekey(handles: Stores, store: Store, sid: str, *, receipt: bool) -> Counts:
+def _rekey(handles: Stores, store: Store, sid: SessionId, *, receipt: bool) -> Counts:
     renamed = handles.write(store, lambda conn: repair.rekey_legacy_main(conn, [sid], store.profile))
     # A stale receipt's row was renamed already: the aligned receipt is what this repair did.
     return {"receipts_rekeyed": 1} if receipt else {"rekeyed": renamed}
@@ -430,24 +431,24 @@ class Move:
 
     def __init__(self, src: Store, dst: Store) -> None:
         self.src, self.dst = src, dst
-        self.ids: list[str] = []
-        self._result: dict[str, Counts] | None = None
-        self._errors: dict[str, Exception] = {}
+        self.ids: list[SessionId] = []
+        self._result: dict[SessionId, Counts] | None = None
+        self._errors: dict[str | None, Exception] = {}
 
-    def fix_for(self, sid: str) -> Fix:
+    def fix_for(self, sid: SessionId) -> Fix:
         self.ids.append(sid)
         return lambda handles: self._outcome(handles, sid)
 
-    def _outcome(self, handles: Stores, sid: str) -> Counts:
+    def _outcome(self, handles: Stores, sid: SessionId) -> Counts:
         result = self.run(handles)
         if sid in self._errors:
             raise self._errors[sid]
         return result.get(sid, {"missing": 1})
 
-    def run(self, handles: Stores) -> dict[str, Counts]:
+    def run(self, handles: Stores) -> dict[SessionId, Counts]:
         if self._result is not None:
             return self._result
-        exported: dict[str, repair.Moved | None] = {}
+        exported: dict[SessionId, repair.Moved | None] = {}
         for sid in self.ids:
             try:
                 exported[sid] = handles.write(self.src, lambda conn, s=sid: repair.export_session(conn, s))
@@ -492,7 +493,7 @@ class Move:
 def held_lineages(foreign: list[repair.Foreign]) -> dict[str, str]:
     """Stray rows that must stay put, with the reason: a row the gateway ledger references cannot be deleted from
     its store, so a copy would leave the session in both; the strays linked to it by parent stay with it."""
-    by_id = {row.id: row for row in foreign}
+    by_id: dict[str, repair.Foreign] = {row.id: row for row in foreign}
     groups: dict[str, set[str]] = {sid: {sid} for sid in by_id}
     for row in foreign:
         parent = row.parent_session_id

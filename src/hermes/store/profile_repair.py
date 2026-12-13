@@ -18,6 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_object
 from hermes.store.db import StoreError
 from hermes.store.identity import POLICY_PREFIX
@@ -59,7 +60,7 @@ def namespace(profile: str) -> str:
 @dataclass(frozen=True, slots=True)
 class Mislabelled:
     """`profile_name` names another profile than the row's own key."""
-    id: str
+    id: SessionId
     session_key: str
     profile_name: str
     key_profile: str
@@ -68,7 +69,7 @@ class Mislabelled:
 @dataclass(frozen=True, slots=True)
 class Foreign:
     """The key's profile is not the store's: a row the routed profile never reads."""
-    id: str
+    id: SessionId
     session_key: str
     key_profile: str
     message_count: int
@@ -79,7 +80,7 @@ class Foreign:
 @dataclass(frozen=True, slots=True)
 class CrossedParent:
     """Child and parent are keyed under different profiles."""
-    id: str
+    id: SessionId
     key_profile: str
     parent_session_id: str
     parent_profile: str
@@ -121,8 +122,8 @@ class Moved:
     usage: list[Columns]
 
     @property
-    def id(self) -> str:
-        return str(self.session["id"])
+    def id(self) -> SessionId:
+        return SessionId(str(self.session["id"]))
 
     @property
     def parent(self) -> str | None:
@@ -167,8 +168,8 @@ def crossed(conn: sqlite3.Connection, owner: str) -> Crossed:
     rows = conn.execute("SELECT s.id, s.session_key, s.profile_name, s.parent_session_id, s.message_count,"
                         " p.session_key FROM sessions s LEFT JOIN sessions p ON p.id = s.parent_session_id"
                         " WHERE s.session_key LIKE 'agent:%' ORDER BY s.started_at, s.id").fetchall()
-    for sid, key, stored, parent, count, parent_key in rows:
-        mine = key_profile(key)
+    for raw_id, key, stored, parent, count, parent_key in rows:
+        sid, mine = SessionId(raw_id), key_profile(key)
         if mine is None:
             continue
         label = str(stored or "").strip()  # unowned is not a crossing
@@ -210,14 +211,14 @@ def profile_less_topics(conn: sqlite3.Connection) -> list[Topic]:
             if owner is not None and owner != "default"]
 
 
-def stale_receipts(conn: sqlite3.Connection, profile: str) -> list[str]:
+def stale_receipts(conn: sqlite3.Connection, profile: str) -> list[SessionId]:
     """Sessions already on *profile*'s namespace whose local or API receipt still routes `agent:main:`: what an
     older legacy-main rekey left (it renamed only the row). `rekey_legacy_main` aligns them."""
     prefix = namespace(profile)
     rows = conn.execute("SELECT s.id, m.value FROM state_meta m JOIN sessions s ON m.key IN (? || s.id, ? || s.id)"
                         " WHERE substr(s.session_key, 1, ?) = ?",
                         (POLICY_PREFIX, API_BINDING_PREFIX, len(prefix), prefix)).fetchall()
-    return sorted({sid for sid, raw in rows
+    return sorted({SessionId(sid) for sid, raw in rows
                    if str((_object(raw) or {}).get("route") or "").startswith(LEGACY_MAIN)})
 
 
@@ -228,7 +229,7 @@ def chat_profiles(conn: sqlite3.Connection, platform: str, chat_id: str) -> set[
     return {p for (key,) in rows if (p := key_profile(key)) is not None}
 
 
-def count_messages(conn: sqlite3.Connection, session_id: str) -> int:
+def count_messages(conn: sqlite3.Connection, session_id: SessionId) -> int:
     return int(conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)).fetchone()[0])
 
 
@@ -389,7 +390,7 @@ def relabel_topics(conn: sqlite3.Connection, rows: Iterable[Topic]) -> dict[str,
 
 # -- moving a session between stores ----------------------------------------------------------------------------
 
-def export_session(conn: sqlite3.Connection, session_id: str) -> Moved | None:
+def export_session(conn: sqlite3.Connection, session_id: SessionId) -> Moved | None:
     """The row, its pinned prompt and tools[] text, every message (inactive and compacted generations included) and
     its usage rows. Raises `Ledgered` when the ledger references it now (it may have gained a turn since the scan)."""
     found = _rows(conn, "SELECT * FROM sessions WHERE id = ?", (session_id,))
@@ -449,7 +450,7 @@ def import_session(conn: sqlite3.Connection, moved: Moved, profile: str) -> Impo
     return "imported"
 
 
-def delete_moved(conn: sqlite3.Connection, session_id: str) -> bool:
+def delete_moved(conn: sqlite3.Connection, session_id: SessionId) -> bool:
     """A session this store no longer owns, removed once the target holds it. Children left here are detached
     (as a session delete does); its id is not retired: the conversation lives on in the other store."""
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
