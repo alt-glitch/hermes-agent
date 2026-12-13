@@ -16,6 +16,8 @@ from hermes_plugin.memory import is_core_memory_provider
 
 from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import Message, ToolResult, stub_of
+from hermes.agent.delegation import backends as delegation_backends
+from hermes.agent.delegation.routing import section as delegation_section
 from hermes.agent.images import durable
 from hermes.agent.memory import Inactive, Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
@@ -61,6 +63,7 @@ from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSessi
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
     ConversationState,
+    DelegationSchema,
     Provisioner,
     SurfaceContext,
     ToolContext,
@@ -117,6 +120,7 @@ class Setup:
     mcp: Hub | None = None
     skills: SkillLaunch = field(default_factory=SkillLaunch)
     state: ConversationState = field(default_factory=ConversationState, repr=False)
+    launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +160,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     isolated = options.ignore_user_config or options.child is not None or task is not None
     if isolated and options.skills:
         raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
-    environ = _with_dotenv(home, environ)
+    launch_environ, environ = environ, _with_dotenv(home, environ)
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
     else:
@@ -193,7 +197,8 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     # Only the selected provider and required checkpoint binding belong to the
     # review. Do not expose chat hooks, prompt insertions or third-party tools.
     return Setup(home, environ, config, route, store, packages, options, owner, memory,
-                 None if task else plugins, memory_notice=notice, providers=table, skills=skills, state=state)
+                 None if task else plugins, memory_notice=notice, providers=table, skills=skills, state=state,
+                 launch_environ=launch_environ)
 
 
 def _memory(home: Home, options: SessionOptions, config: Config,
@@ -442,7 +447,7 @@ def surface(setup: Setup, session_id: SessionId) -> ToolSurface:
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages, mcp=setup.mcp, plugin_specs=_plugin_specs(setup),
-        plugin_providers=_plugin_providers(setup)))
+        plugin_providers=_plugin_providers(setup), delegation=_delegation(setup)))
     if options.curator:
         return options.curator.restrict(built)
     if child is None:
@@ -452,6 +457,14 @@ def surface(setup: Setup, session_id: SessionId) -> ToolSurface:
             return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def _delegation(setup: Setup) -> DelegationSchema:
+    """The configured delegation backend's additions to delegate_task (`delegation.backend`; none for a curator
+    review or `--ignore-user-config`, which delegate nothing on a plugin's routes)."""
+    if setup.options.curator is not None or setup.options.ignore_user_config:
+        return DelegationSchema()
+    return delegation_backends.schema_extension(delegation_section(setup.config), setup.plugins)
 
 
 def _plugin_providers(setup: Setup) -> frozenset[str]:
@@ -565,6 +578,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
+                       surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
@@ -583,6 +597,11 @@ def _tool_hooks(setup: Setup) -> ToolHooks | None:
 
     hooks = setup.plugins.hooks()
     return ToolHookBridge(hooks) if hooks.wants("tool.before") or hooks.wants("tool.after") else None
+
+
+def tools_document(surface: ToolSurface) -> str:
+    """*surface*'s tools[] pin as this build records it."""
+    return surface.to_json(_code_version())
 
 
 def _code_version() -> str:
@@ -689,6 +708,14 @@ class Sink:
     def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
                  stored: Callable[[Mapping[str, Any], int, str, Message | None, bool], None]) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
+
+    def repin(self, tool_surface: str) -> None:
+        """The session's tools[] pin, replaced (a rebuild a command asked for): stored now when the row exists,
+        else with the first message."""
+        if self.created:
+            self.store.repin_tools(self.session.id, tool_surface)
+        else:
+            self.session = replace(self.session, tool_surface=tool_surface)
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
         if meta.uid is None:

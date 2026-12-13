@@ -247,7 +247,7 @@ def _catalog_table(ctx: Context, found: list[Any]) -> int:
 
 
 def config(ctx: Context) -> int:
-    from hermes.plugins.runtime.handle import secret_setting_env
+    from hermes.plugins.runtime.handle import Settings, secret_setting_env
 
     plugins = _open(ctx)
     name = ctx.args.name
@@ -262,7 +262,9 @@ def config(ctx: Context) -> int:
     values = plugins.activation(name).handle.settings if entry.usable else {}
     print(f"{name} settings (config.yaml: plugins.entries.{name}.settings):")
     for setting in manifest.settings:
-        shown = "(set in .env)" if setting.type == "secret" else json.dumps(values.get(setting.key, setting.default))
+        problem = values.problem(setting.key) if isinstance(values, Settings) else None
+        shown = ("(set in .env)" if setting.type == "secret" else f"refused: {problem}" if problem else
+                 json.dumps(values.get(setting.key, setting.default)))
         where = f" [{secret_setting_env(manifest, setting)}]" if setting.type == "secret" else (
             f" [env {setting.env}]" if setting.env else "")
         print(f"  {setting.key} ({setting.type}) = {shown}{where}")

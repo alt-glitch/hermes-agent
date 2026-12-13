@@ -664,12 +664,21 @@ const fence = (type: string, body: string) => ['```' + type, body, '```'].join('
 test('portal: rich fences show a sanitized SVG, a Mermaid equation and a browsable listing gallery', async () => {
   const svg =
     '<svg width="96" height="64" xmlns="http://www.w3.org/2000/svg"><title>Blue sun</title><circle r="24" cx="48" cy="32" fill="#38f"/><script>parent.postMessage("bad-svg", "*")</script></svg>'
+  const asked: string[] = []
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: () => new Response(svg, { headers: { 'content-type': 'image/svg+xml' } }),
+    fetch: request => {
+      asked.push(new URL(request.url).pathname)
+      return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } })
+    },
   })
   const origin = 'http://127.0.0.1:' + server.port
+  // Inline, a drawing's <style> would restyle the app and a linked <image> would fetch at once: both go.
+  const hostile = svg.replace(
+    '</svg>',
+    `<style>body{display:none}</style><image href="${origin}/tracker" width="4" height="4"/></svg>`,
+  )
   try {
     const listing = {
       address: '7 Brook Lane',
@@ -683,7 +692,7 @@ test('portal: rich fences show a sanitized SVG, a Mermaid equation and a browsab
       links: ['javascript:alert(1)', origin + '/details'],
     }
     const text = [
-      fence('svg', svg),
+      fence('svg', hostile),
       fence('mermaid', 'flowchart LR\n  A["$$x^2$$"] --> B[Done]'),
       fence('listing', JSON.stringify(listing)),
       fence('listing', 'bad JSON'),
@@ -707,7 +716,13 @@ test('portal: rich fences show a sanitized SVG, a Mermaid equation and a browsab
         'document.querySelector(\'[data-slot="svg-fence"] svg circle[fill="#38f"]\') && document.querySelector(".chat-illustration img")?.naturalWidth>10',
         'sanitized inline svg and Mermaid chart',
       )
-      expect(await app.eval('document.querySelectorAll(\'[data-slot="svg-fence"] script\').length')).toBe(0)
+      expect(
+        await app.eval(
+          'document.querySelectorAll(\'[data-slot="svg-fence"] :is(script, style), [data-slot="svg-fence"] [href]\').length',
+        ),
+      ).toBe(0)
+      expect(await app.eval('getComputedStyle(document.body).display')).not.toBe('none')
+      expect(asked).not.toContain('/tracker')
       expect(await app.eval('document.querySelector(\'[data-slot="svg-fence"] title\')?.textContent')).toBe(
         'Blue sun',
       )

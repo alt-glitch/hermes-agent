@@ -16,6 +16,7 @@ from hermes_plugin import SessionFacts
 
 from hermes.core import worktrees
 from hermes.store import lineage
+from hermes.store.admissions import CRON_OWNER
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.sessions import SessionFilter, resolve_id
 
@@ -53,9 +54,13 @@ class StoredSessions:
         config = _json(row["model_config"])
         parent = row["parent_session_id"] or ""
         delegated = bool(parent) and (config.get("_delegate_from") == parent or row["source"] == "tool")
+        runs = self._read("SELECT payload_json FROM session_admissions WHERE target_session_id = ? AND"
+                          " principal_id = ?", (session_id, CRON_OWNER))
+        job = _json(runs[0]["payload_json"]).get("job_id") if runs else ""
         return SessionFacts(id=row["id"], source=row["source"] or "", title=row["title"] or "",
                             cwd=row["cwd"] or "", parent=parent, delegated=delegated,
-                            client=row["created_source"] or "", started_at=float(row["started_at"] or 0.0))
+                            client=row["created_source"] or "", started_at=float(row["started_at"] or 0.0),
+                            cron_job=job if isinstance(job, str) else "")
 
     def lineage(self, session_id: str) -> tuple[str, ...]:
         rows = self._read(f"WITH RECURSIVE {lineage.CONVERSATION} SELECT s.id FROM conversation c"

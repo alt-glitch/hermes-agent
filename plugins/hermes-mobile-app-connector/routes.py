@@ -120,7 +120,7 @@ COMPLETION = (Field("lease", str, min_length=32, max_length=32), Field("result",
 
 def setup(request: HttpRequest) -> dict:
     return {"protocol_version": 2, "plugin_version": bridge.VERSION, "state": "ready",
-            "profiles": list(request.plugin.profiles)}
+            "profiles": list(request.plugin.profiles().names)}
 
 
 def register(request: HttpRequest) -> dict:

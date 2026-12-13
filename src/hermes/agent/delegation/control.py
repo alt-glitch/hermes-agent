@@ -7,9 +7,9 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.delegation.backends import DEFAULT, route_tasks
 from hermes.agent.delegation.child import Child, knob, open_options, system_block
 from hermes.agent.delegation.live import TaskLog
-from hermes.agent.delegation.routing import Unroutable
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
 from hermes.core.delegation import SteerChild, StopChild
@@ -85,17 +85,27 @@ def resume(owner: Delegations, args: Mapping[str, Any], ctx: ToolContext) -> str
     if found is None or found[0] not in _FINISHED or family.parent_id not in (found[1].get("owners") or ()):
         return _error(text("control", "continue_not_found").format(sid=sid))
     record = found[1]
-    try:
-        routed = owner.route()
-    except Unroutable as refusal:
-        return _error(str(refusal))
+    backend = str(record.get("backend") or DEFAULT)
+    saved = record.get("request")
+    request = saved if isinstance(saved, dict) else {}
+    routes, refusal = route_tasks(family, backend, (Task(0, str(record.get("goal") or message), params=request),),
+                                  family.plugins)
+    if refusal is not None or routes[0].error:
+        return _error(refusal or routes[0].error)
+    route = routes[0]
 
     def rebuild(task: Task, log: TaskLog) -> Child:
         from hermes.agent.session import Session
 
-        options = open_options(family, sid, system_block(family), routed)
-        session = Session.resume(family.home, record["session_id"], environ=family.environ, cwd=family.cwd,
-                                 options=options, packages=family.packages)
-        return Child(replace(task, context=None), sid, session, log, family.home, brief=message)
+        if route.profile is not None and route.profile.key != family.home.key:
+            options = open_options(family, sid, system_block(family), as_profile=True)
+            session = Session.resume(route.profile, record["session_id"], environ=family.launch_environ,
+                                     cwd=family.cwd, options=options)
+        else:
+            options = open_options(family, sid, system_block(family), route.child)
+            session = Session.resume(family.home, record["session_id"], environ=family.environ, cwd=family.cwd,
+                                     options=options, packages=family.packages)
+        return Child(replace(task, context=None), sid, session, log, family.home, brief=message,
+                     report=route.report(), request=route.request)
 
     return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state, call=ctx.call_id)

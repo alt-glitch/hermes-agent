@@ -80,7 +80,6 @@ class FakePlugin:
     home: Path = Path(".")
     version: str = "0"
     profile: str = "default"
-    profiles: tuple[str, ...] = ("default",)
     settings: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
     events: Sequence[str] = ()

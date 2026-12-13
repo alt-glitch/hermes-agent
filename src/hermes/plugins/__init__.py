@@ -28,6 +28,7 @@ _WHERE = {
     "create_with_memory": "bindings.profile_memory", "notify_memory_renamed": "bindings.profile_memory",
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
+    "delegation_rows": "bindings.delegation", "open_delegation": "bindings.delegation",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
@@ -65,6 +66,7 @@ __all__ = [
     "bind_memory",
     "catalog_entry",
     "create_with_memory",
+    "delegation_rows",
     "disable",
     "enable",
     "has_any",
@@ -76,6 +78,7 @@ __all__ = [
     "notify_curator",
     "notify_session_end",
     "notify_memory_renamed",
+    "open_delegation",
     "platform_specs",
     "plugin_table",
     "plugin_toolsets",
@@ -102,6 +105,7 @@ def __getattr__(name: str) -> Any:
 
 if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
+    from hermes.plugins.bindings.delegation import delegation_rows, open_delegation
     from hermes.plugins.bindings.gateway import platform_specs
     from hermes.plugins.bindings.hooks import notify_curator, notify_session_end
     from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
