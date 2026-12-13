@@ -47,6 +47,8 @@ import { errorMessage } from '../errors'
 import { trace } from './trace'
 
 const PAGE = 200
+/** Command output longer than this many lines is printed into the transcript rather than as a notice. */
+const NOTICE_LINES = 12
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -104,6 +106,7 @@ export class TerminalApp {
   private noticesFrom = 0
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
+  private lastTick = 0
   private everReady = false
   // Shared metrics' launch-to-ready time, once per TUI process; the backend latches on the launch id too,
   // so a restarted backend never counts it twice (`main`'s startupLatency.ts).
@@ -234,8 +237,14 @@ export class TerminalApp {
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work' || this.liveWork())
+      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
+      // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
+      // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
+      const second = Math.floor(Date.now() / 1000)
+      if (second !== this.lastTick && this.liveWork()) {
+        this.lastTick = second
         this.render()
+      }
     }, 250)
     this.render()
     trace('first-frame')
@@ -290,6 +299,11 @@ export class TerminalApp {
           'warning',
           `Hermes's backend stopped (${c.code === null ? 'a signal' : `exit ${c.code}`}); restarting…`,
         )
+        if (this.session.lost(Date.now() / 1000))
+          this.note(
+            'warning',
+            '■ the running turn was lost with the backend · ↑ then enter sends your message again',
+          )
         break
       case 'failed':
         this.note('error', `${c.reason}. /logs shows what it said; restart hermes to try again`)
@@ -349,6 +363,13 @@ export class TerminalApp {
     const elapsed = Math.round(process.uptime() * 1000)
     const report = { surface: 'tui', elapsed_ms: elapsed, launch_id: this.launchId } as const
     this.backend.client.call('shared_metrics.startup_latency', report).catch(() => null)
+  }
+
+  /** The draft would be created with nothing but this terminal's source and folder. */
+  private bareDraft(): boolean {
+    return (
+      Object.keys(this.launch.creation).length === 0 && Object.keys(this.inputs.route.selection).length === 0
+    )
   }
 
   private create(): NewSession {
@@ -737,15 +758,25 @@ export class TerminalApp {
     const owner = this.navigation
     const result = await this.backend.client
       // A conversation not stored yet is unknown to the server: without a session the server starts one for a
-      // command that sends a turn (a skill) and names it in `session`, which is then opened.
-      .call('commands.run', { request: newRequestId(), line, session: this.stored ? this.session.id : null })
+      // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it bare,
+      // so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those are
+      // never dropped (`commands.run` has no `create` yet: plans/slash.md).
+      .call('commands.run', {
+        request: newRequestId(),
+        line,
+        session: this.stored || !this.bareDraft() ? this.session.id : null,
+      })
       .catch((error: unknown) => ({
         output: error instanceof Error ? error.message : String(error),
         session: null,
       }))
     if (this.stopped || owner !== this.navigation) return
     if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
-    if (result.output !== '')
+    // The user asked for this text: a long answer (/help, /config) goes into the transcript in full, where it
+    // scrolls like any message; a short one is a notice above the composer (designer #30).
+    if (result.output.split('\n').length > NOTICE_LINES)
+      this.session.addLocal('system', result.output, Date.now() / 1000)
+    else if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
     if (result.session !== null && result.session !== this.session.id) {
       const target = result.session

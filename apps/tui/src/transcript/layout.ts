@@ -89,6 +89,8 @@ const USER_FOLD = 12
 const NOTICE = /^<hermes-notice ([^>\n]*)>\n([\s\S]*)\n<\/hermes-notice>\s*$/
 /** The first line of a steer's body is the harness's lead to the model (`agent/turn.py` STEER_LEAD). */
 const STEER_LEAD = 'A direct message from the user, delivered once at this position;'
+const LEGACY_OPEN = '[OUT-OF-BAND USER MESSAGE — '
+const LEGACY_CLOSE = '[/OUT-OF-BAND USER MESSAGE]'
 const NOTICE_WORDS: Record<string, string> = {
   'delegation-complete': 'delegated work finished',
   'process-complete': 'a background process finished',
@@ -110,6 +112,11 @@ const NOTICE_WORDS: Record<string, string> = {
 export function harnessNotice(
   text: string,
 ): { readonly from: string; readonly words: string; readonly what: string } | null {
+  // Sessions from before the envelope carry a steer in the old markers (`agent/turn.py` LEGACY_STEER_*).
+  if (text.startsWith(LEGACY_OPEN) && text.trimEnd().endsWith(LEGACY_CLOSE)) {
+    const words = text.slice(text.indexOf(']') + 1, text.trimEnd().length - LEGACY_CLOSE.length).trim()
+    return { from: 'user', words, what: 'steer' }
+  }
   const m = NOTICE.exec(text)
   if (m === null) return null
   const attrs = m[1] ?? ''
@@ -391,18 +398,33 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
   // An expired approval's result is written for the model ("BLOCKED: … Do NOT retry"): the row says it.
   if (live?.expired === true && !whole) return out
   const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
-  return [...out, ...resultRows(body, e.failed, whole, o)]
+  return [
+    ...out,
+    ...resultRows(body, e.failed, whole, o, call.name === 'terminal' || call.name === 'process'),
+  ]
 }
 
 /** The result folded to `toolLines` lines under `⎿`; a failed call's first line in the error colour. */
-function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOptions): Line[] {
+function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOptions, tail = false): Line[] {
   const t = o.theme
   if (body === '' || o.toolLines <= 0) return []
   const out: Line[] = []
-  const lines = sanitize(body).split('\n')
-  const shown = whole ? lines : lines.slice(0, Math.max(o.toolLines, failed ? 1 : 0))
+  const lines = sanitize(body).replace(/\n+$/, '').split('\n')
+  const keep = Math.max(o.toolLines, failed ? 1 : 0)
+  // A command's output is read from its end (the error, the last progress): its last lines show, after a
+  // count of what is above them; anything else shows its first lines (designer #27).
+  const fromEnd = tail && !failed && lines.length > keep
+  const shown = whole ? lines : fromEnd ? lines.slice(-keep) : lines.slice(0, keep)
   const rail: Span = gutter('    ⎿ ', { fg: t.border })
   const cont: Span = gutter('      ', {})
+  if (fromEnd && !whole)
+    out.push([
+      rail,
+      {
+        text: `${lines.length.toLocaleString('en-US')} lines · the last ${shown.length} shown`,
+        style: { fg: t.muted, italic: true },
+      },
+    ])
   shown.forEach((l, i) => {
     const style: Style = { fg: failed && i === 0 ? t.error : t.muted }
     const rows = wrap([{ text: l.slice(0, o.width * 2), style }], Math.max(4, o.width - 6), {
@@ -410,9 +432,9 @@ function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOpti
     })
     rows
       .slice(0, whole ? rows.length : 2)
-      .forEach((w, j) => out.push([i === 0 && j === 0 ? rail : cont, ...w.spans]))
+      .forEach((w, j) => out.push([i === 0 && j === 0 && out.length === 0 ? rail : cont, ...w.spans]))
   })
-  if (lines.length > shown.length)
+  if (!fromEnd && lines.length > shown.length)
     out.push([
       cont,
       { text: `… ${lines.length - shown.length} more lines`, style: { fg: t.muted, italic: true } },

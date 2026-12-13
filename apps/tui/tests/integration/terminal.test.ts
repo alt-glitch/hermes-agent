@@ -255,6 +255,8 @@ describe('the new terminal UI against the real backend', () => {
     // A command is run, never sent to the model as a message (Enter on an open completion list once was).
     await Bun.sleep(1500)
     expect(await text(pty)).not.toContain('the model answered')
+    // Asked-for text is printed in full (into the transcript), never folded behind `… N more lines`.
+    expect(await text(pty)).not.toContain('more lines')
   }, 60_000)
 
   test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {
@@ -351,6 +353,24 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Hermes is back')
     await type(pty, 'two\r')
     await waitFor(pty, 'after the crash')
+  }, 60_000)
+
+  test('the backend dies mid-turn: the turn says it was lost, and Up then Enter sends the message again', async () => {
+    const { pty } = await start('restart-turn', [
+      { text: 'A long answer that streams slowly and never finishes here.', chunk_delay: 0.5 },
+      { text: 'answered after the restart' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'tell me slowly\r')
+    await waitFor(pty, 'A long')
+    const children = readFileSync(`/proc/${pty.pid}/task/${pty.pid}/children`, 'utf8').trim().split(/\s+/)
+    for (const child of children) process.kill(Number(child), 'SIGKILL')
+    await waitFor(pty, 'the running turn was lost with the backend')
+    await waitFor(pty, 'Hermes is back')
+    pty.write('\x1b[A')
+    await waitFor(pty, /❯ tell me slowly\s*\n[^\n]*●/)
+    pty.write('\r')
+    await waitFor(pty, 'answered after the restart')
   }, 60_000)
 
   test('@ completes a path from the working directory; Tab puts it in the draft', async () => {

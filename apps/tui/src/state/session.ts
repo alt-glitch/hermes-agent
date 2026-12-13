@@ -110,8 +110,8 @@ export class SessionState {
 
   /**
    * The background process a `terminal` call started. The value does not name its call yet (designer R1),
-   * so it is found by its command: the process of that command started nearest after the call did
-   * (the latest when the call's start is unknown). A redacted command never matches, so no row is drawn.
+   * so it is found by its command: the only process of that command, or the one started nearest after the call
+   * did. Several and no start time (a reopened conversation), or a redacted command: no row is drawn.
    */
   processOf(call: ToolCallId, args: string): Process | undefined {
     const value = parseJson(args)
@@ -120,10 +120,11 @@ export class SessionState {
     if (typeof command !== 'string') return undefined
     const same = this.activity.processes.filter(p => p.command === command)
     if (same.length <= 1) return same[0]
+    // Several runs of one command and no start time for this call (a reopened conversation): no guess.
     const started = this.tools.get(call)?.startedAt
-    if (started === undefined) return same.at(-1)
+    if (started === undefined) return undefined
     const after = same.filter(p => p.started_at >= started - 1)
-    return after.toSorted((a, b) => a.started_at - b.started_at)[0] ?? same.at(-1)
+    return after.toSorted((a, b) => a.started_at - b.started_at)[0]
   }
 
   /** The delegation a `delegate_task` call made, with the trees its children made, to draw under the call. */
@@ -150,6 +151,22 @@ export class SessionState {
     const out: { call: ToolCallId; name: string }[] = []
     for (const [call, t] of this.tools) if (t.state === 'running') out.push({ call, name: t.name })
     return out
+  }
+
+  /**
+   * The backend stopped while a turn ran (designer #28, SPEC §12): the turn ends as interrupted with that
+   * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
+   * user's message stays in the transcript and in the history (Up then Enter sends it again).
+   */
+  lost(now: number): boolean {
+    if (this.turn.kind !== 'running') return false
+    this.turn = { kind: 'idle', finished: { at: now, outcome: 'interrupted', error: null } }
+    for (const [call, t] of this.tools)
+      if (t.state === 'running')
+        this.tools.set(call, { ...t, state: 'error', finishedAt: now, end: 'interrupted' })
+    this.prompts = []
+    this.store.revision++
+    return true
   }
 
   apply(event: Event, now: number): void {

@@ -64,14 +64,20 @@ function header(f: SwitcherFrame): Line[] {
 }
 
 /** The list's rows (group headings included) for `width`, and the row index the selection starts at. */
-function listRows(f: SwitcherFrame, width: number): { readonly rows: Line[]; readonly focus: number } {
+function listRows(
+  f: SwitcherFrame,
+  width: number,
+  height: number,
+): { readonly rows: Line[]; readonly focus: number; readonly groups: readonly string[] } {
   const t = f.theme
   const v = f.view
   const out: Line[] = []
+  /** The day group each row of `out` belongs to ('' outside groups): the window keeps its heading in sight. */
+  const groups: string[] = []
   let focus = 0
   if (v.error !== null) out.push([sp(` ${truncate(v.error, width - 2)}`, { fg: t.warn })])
   if (v.state === 'loading')
-    return { rows: [...out, [sp('  loading…', { fg: t.muted, italic: true })]], focus: 0 }
+    return { rows: [...out, [sp('  loading…', { fg: t.muted, italic: true })]], focus: 0, groups: [] }
   if (v.rows.length === 0) {
     const text = v.query.trim()
     if (text === '') out.push([sp('  No conversations yet.', { fg: t.muted })])
@@ -79,11 +85,16 @@ function listRows(f: SwitcherFrame, width: number): { readonly rows: Line[]; rea
       out.push([sp(`  No conversation matches "${truncate(text, width - 30)}".`, { fg: t.text })])
       if (v.used === 'none') out.push([sp('  try fewer words', { fg: t.muted })])
     }
-    return { rows: out, focus: 0 }
+    return { rows: out, focus: 0, groups: [] }
   }
   const text = v.query.trim() !== ''
+  // Only the hits around the selection are laid out (each takes at least one row), whatever is loaded:
+  // 1,955 conversations cost what one screen of them costs.
+  const from = Math.max(0, v.selected - height)
+  const to = Math.min(v.rows.length, v.selected + height + 1)
   let group = ''
-  v.rows.forEach((hit, i) => {
+  v.rows.slice(from, to).forEach((hit, k) => {
+    const i = from + k
     if (!text) {
       const g = i < v.pinned ? 'Pinned' : day(hit.session.last_active_at, f.now)
       if (g !== group) {
@@ -92,6 +103,7 @@ function listRows(f: SwitcherFrame, width: number): { readonly rows: Line[]; rea
         group = g
       }
     }
+    while (groups.length < out.length) groups.push(group)
     if (i === v.selected) focus = out.length
     out.push(
       ...conversationRows(hit, {
@@ -104,13 +116,8 @@ function listRows(f: SwitcherFrame, width: number): { readonly rows: Line[]; rea
       }),
     )
   })
-  return { rows: out, focus }
-}
-
-function windowed(rows: readonly Line[], focus: number, height: number): readonly Line[] {
-  if (rows.length <= height) return rows
-  const start = Math.max(0, Math.min(focus - Math.floor(height / 3), rows.length - height))
-  return rows.slice(start, start + height)
+  while (groups.length < out.length) groups.push(group)
+  return { rows: out, focus, groups }
 }
 
 export function SwitcherPanel(props: { readonly frame: SwitcherFrame }) {
@@ -119,8 +126,15 @@ export function SwitcherPanel(props: { readonly frame: SwitcherFrame }) {
   const listWidth = () => (split() ? Math.floor(f().width * 0.6) : f().width)
   const body = () => Math.max(1, f().height - 3)
   const list = createMemo(() => {
-    const { rows, focus } = listRows(f(), listWidth())
-    return windowed(rows, focus, body())
+    const { rows, focus, groups } = listRows(f(), listWidth(), body())
+    if (rows.length <= body()) return rows
+    const start = Math.max(0, Math.min(focus - Math.floor(body() / 3), rows.length - body()))
+    const shown = rows.slice(start, start + body())
+    // A sticky heading: the day of the top row stays named when its heading scrolled away.
+    const g = groups[start] ?? ''
+    const heading = rows[start]?.[0]?.text.trim() === g.toUpperCase()
+    if (g === '' || heading) return shown
+    return [[sp(` ${g.toUpperCase()}`, { fg: f().theme.muted, bold: true })], ...shown.slice(1)]
   })
   const preview = createMemo(() => {
     const v = f().view

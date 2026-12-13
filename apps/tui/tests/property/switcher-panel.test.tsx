@@ -184,3 +184,17 @@ test('from 160 columns the selected conversation shows beside the list', async (
   expect(shown).toContain('Found it in gmail.py.')
   expect(await draw(view({ rows: [hit(s)], preview: null }), 140, 30)).not.toContain('│')
 })
+
+test('1,955 loaded conversations: the selected one and its day show, and a frame costs what one screen does', async () => {
+  const rows = Array.from({ length: 1955 }, (_, i) =>
+    hit(session(i + 1, `Conversation ${i + 1}`, NOW - i * 3600)),
+  )
+  const shown = await draw(view({ rows, selected: 1500, complete: true }))
+  expect(shown).toContain('▌  Conversation 1501')
+  expect(shown).toContain('1,955 conversations')
+  // The day of the selection heads the window (its heading may be far above in the full list).
+  expect(shown).toMatch(/(THIS MONTH|[A-Z]+ 20\d\d)[\s\S]*Conversation 1501/)
+  const t0 = performance.now()
+  for (let i = 0; i < 20; i++) await draw(view({ rows, selected: 1500 + i, complete: true }))
+  expect((performance.now() - t0) / 20).toBeLessThan(50)
+})

@@ -364,6 +364,6 @@ def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) 
             # The gauge reads the finished turn's context (prompt and reply), against the 1M window.
             term.wait_text(re.compile(r"\b[1-9]\d*/1M 0%"), timeout=30, screen_only=True)
             status = next(row for row in term.screen_lines() if row.startswith(READY))
-            assert "/256k" not in status, status
+            assert re.search(r"\b15/1M 0%", status), status   # main's REPL reads 15/1M here
     finally:
         made.close()

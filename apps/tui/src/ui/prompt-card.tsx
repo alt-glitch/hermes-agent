@@ -6,14 +6,15 @@
  */
 
 import type { ApprovalPrompt, Prompt } from '@hermes/wire'
-import { For, Show } from 'solid-js'
+import { For, Show, useContext } from 'solid-js'
 import { APPROVAL_WORDS, type Asked } from '../run/asking'
 import { sanitize } from '../text/sanitize'
 import { padEnd, truncate } from '../text/width'
 import type { Theme } from '../view/theme'
 import { detailRows } from '../views/screen'
 import { duration } from '../views/process'
-import { LineView } from './line'
+import { LineView, Plain } from './line'
+import { PLAIN_FG } from './surface'
 
 export interface CardFrame {
   readonly prompt: Prompt
@@ -97,6 +98,7 @@ function ApprovalBody(props: {
 }
 
 export function PromptCard(props: { readonly frame: CardFrame }) {
+  const plain = useContext(Plain)
   const f = () => props.frame
   const t = () => f().theme
   const p = () => f().prompt
@@ -176,7 +178,8 @@ export function PromptCard(props: { readonly frame: CardFrame }) {
     <box
       border
       borderStyle="rounded"
-      borderColor={urgent() ? t().error : t().warn}
+      // NO_COLOR: the border in the terminal's own colour, like every span (O08).
+      borderColor={plain ? PLAIN_FG : urgent() ? t().error : t().warn}
       title={title()}
       bottomTitle={keys()}
       width={f().width}
