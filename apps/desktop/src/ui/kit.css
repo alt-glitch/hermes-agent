@@ -123,30 +123,7 @@
   backdrop-filter: none;
 }
 
-/* Floating text is page text in the body face. */
-:root[data-shell='portal']
-  :is(
-    [data-slot='dialog-content'],
-    [data-slot='dropdown-menu-content'],
-    [data-slot='dropdown-menu-sub-content'],
-    [data-slot='context-menu-content'],
-    [data-slot='context-menu-sub-content'],
-    [data-slot='select-content'],
-    [data-slot='popover-content'],
-    [data-slot='tooltip-content'],
-    .hermes-floating-surface
-  ) {
-  font-family: var(--portal-font-body);
-  font-weight: var(--portal-weight-regular);
-}
-
-/* Monospace stays at its rest weight; base layer, so a `font-*` utility still wins. */
-@layer base {
-  :root[data-shell='portal'] :is(code, pre, kbd, .font-mono) {
-    font-family: var(--portal-font-mono);
-    font-weight: var(--portal-weight-display);
-  }
-}
+/* Page and floating text faces, the mono rest weight and dialog titles: page/portal-typography.css. */
 
 /* ── Menu rows (Radix items take real focus; cmdk rows mark data-selected) ── */
 
@@ -347,15 +324,6 @@
 
 :root[data-shell='portal'] [data-slot='popover-arrow'] {
   backdrop-filter: none;
-}
-
-/* Dialog titles in the display face (portal-typography.css). */
-:root[data-shell='portal'] [data-slot='dialog-title'] {
-  font-family: var(--portal-font-display);
-  font-size: var(--portal-type-display-lg-size);
-  font-weight: var(--portal-weight-display);
-  letter-spacing: var(--portal-tracking-display);
-  line-height: 1.1;
 }
 
 /* ── The rest, from portal-controls.css: buttons, text fields and select triggers, switch,

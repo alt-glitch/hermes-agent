@@ -25,6 +25,22 @@
   background: var(--artwork-paint);
   background-color: var(--portal-surface-canvas);
   overflow: hidden;
+  /* main portal-shell.css layout-cover: a soft shadow under the card, a 1px highlight along its top. */
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--portal-shadow-workspace);
+}
+
+.portal-frame::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  block-size: calc(var(--portal-radius-frame) * 2);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  box-shadow: var(--portal-shadow-workspace-highlight);
+  pointer-events: none;
 }
 
 .portal-pane-resize {

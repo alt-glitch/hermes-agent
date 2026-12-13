@@ -11,6 +11,11 @@
 @import './tokens/bridge.css';
 @import './tokens/sidebar.css';
 @import './kit.css';
+@import './page/portal-typography.css';
+@import './page/portal-pages.css';
+@import './page/portal-page-header.css';
+@import './page/page-section.css';
+@import './page/page-hero.css';
 
 @font-face {
   font-family: 'Oswald';

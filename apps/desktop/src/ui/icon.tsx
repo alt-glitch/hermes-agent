@@ -33,3 +33,14 @@ export const MaskIcon = ({ src, className }: { readonly src: string; readonly cl
   const style: CSSProperties = { maskImage: `url("${src}")`, WebkitMaskImage: `url("${src}")` }
   return <span aria-hidden className={className} style={style} />
 }
+
+/** A titlebar-cluster glyph (main `shell/titlebar-icon.tsx`), sized by `--titlebar-icon-size`. */
+export const TitlebarIcon = ({
+  name,
+  className,
+  size = 'var(--titlebar-icon-size)',
+}: {
+  readonly name: string
+  readonly className?: string
+  readonly size?: string
+}) => <Codicon className={cn('leading-none', className)} name={name} size={size} />
