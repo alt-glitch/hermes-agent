@@ -58,6 +58,8 @@ def test_hops_cap_the_chain_and_a_person_starts_a_new_one(tmp_path: Path) -> Non
     def act(name: str, job: Job) -> None:
         if name == "default" and job.text.startswith("go"):
             send(name, job, "eve", "plan the beds")
+        elif name == "default" and "sam" in job.text:
+            send(name, job, "eve", "sam says the soil is fine")   # its bot turn runs at hop 3: this is hop 4
         elif name == "eve":
             send(name, job, "default", "here is the plan")        # the author: one reply path
             send(name, job, "sam", "check the soil")              # hop 2
@@ -77,7 +79,7 @@ def test_hops_cap_the_chain_and_a_person_starts_a_new_one(tmp_path: Path) -> Non
         services = apps["default"].services
         services.live.send(Send(session=chat, request=RequestId("go-1"), text="go ask eve"),
                            lambda key: services.catalog.get(key) is not None)
-        for _ in range(3):   # each hop starts the next profile's turn
+        for _ in range(4):   # each hop starts the next profile's turn
             for app in apps.values():
                 app.services.live.join(5)
         # Each profile's turn runs on its own thread: compare what each sender was told, not the interleaving.
@@ -90,6 +92,7 @@ def test_hops_cap_the_chain_and_a_person_starts_a_new_one(tmp_path: Path) -> Non
             ("eve", "sam", "", REPEATED, False),
             ("sam", "default", "", "", False),
             ("sam", "default", LIMIT.format(max_hops=3), "", False),
+            ("default", "eve", LIMIT.format(max_hops=3), "", False),
         ])
         # A person's next message starts a new chain: the same words go out again.
         seen.clear()
