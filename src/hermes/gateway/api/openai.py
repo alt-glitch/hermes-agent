@@ -103,6 +103,7 @@ class Turn:
     messages: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
+    prompts: set[str] = field(default_factory=set)   # the questions this turn asked
     after_tool: bool = False
     unlisten: Callable[[], None] | None = None
 
@@ -151,6 +152,8 @@ class Api:
                 return self.runs.events(path.removeprefix("/v1/runs/").removesuffix("/events"))
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/steer"):
                 return await self.runs.steer(path.removeprefix("/v1/runs/").removesuffix("/steer"), request)
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/approval"):
+                return await self.runs.approval(path.removeprefix("/v1/runs/").removesuffix("/approval"), request)
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/stop"):
                 return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
             case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
@@ -463,6 +466,12 @@ class Api:
                         yield event
                     case ev.ToolFinished(call=call) if call in turn.tools:
                         yield event
+                    case ev.PromptOpened(prompt=prompt) if prompt.turn == turn.turn:
+                        turn.prompts.add(prompt.id)
+                        yield event
+                    case ev.PromptClosed(prompt=prompt) if prompt in turn.prompts:
+                        turn.prompts.discard(prompt)
+                        yield event
                     # By its request too: a turn whose conversation could not open ends without a start.
                     case ev.TurnFinished(turn=ident, request=request) if ident == turn.turn or request == turn.request:
                         yield event
@@ -530,7 +539,7 @@ def _content(value: object) -> str:
 FEATURES: Final[JsonObject] = {
     "chat_completions": True, "chat_completions_streaming": True, "responses_api": True, "responses_streaming": True,
     "run_submission": True, "run_status": True, "run_events_sse": True, "run_stop": True, "run_steer": True,
-    "run_approval_response": False, "tool_progress_events": True, "approval_events": False,
+    "run_approval_response": True, "tool_progress_events": True, "approval_events": True,
     "session_resources": True, "model_options": False, "session_chat": True, "session_chat_streaming": True,
     "session_fork": True, "session_model_lock": True, "reasoning_streaming": True, "admin_config_rw": False,
     "jobs_admin": False, "memory_write_api": False, "skills_api": True, "audio_api": False, "realtime_voice": False,

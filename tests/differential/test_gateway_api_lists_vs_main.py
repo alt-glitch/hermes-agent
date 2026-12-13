@@ -22,8 +22,8 @@ SEQUENCE = (
 )
 # Not built here (plans/gateway-v1.md): (feature, its endpoints). Idempotency records are kept as long as the
 # ledger keeps rows (14 days; main's run store keeps them a day).
-ABSENT = {"run_approval_response": ("run_approval",), "approval_events": (), "model_options": ("model_options",),
-          "run_unknown_resolution": ("run_unknown_resolution",), "toolsets": ("toolsets",)}
+ABSENT = {"model_options": ("model_options",), "run_unknown_resolution": ("run_unknown_resolution",),
+          "toolsets": ("toolsets",)}
 
 
 def _fold(doc: dict) -> dict:

@@ -9,6 +9,12 @@ until it ends and closes with `: stream closed`. `GET /v1/runs/{id}` is the run'
 `POST /v1/runs/{id}/stop` interrupts it (`run.cancelled`). An `Idempotency-Key` resent with the
 same body answers the first run (`replayed: true`); with another body, 409.
 
+A command that needs approval (`approvals.mode: manual`) shows on the run as `main`'s session authority
+shows it: `approval.request` on its events, the run's status `waiting_for_approval` with the question in
+`pending_controls`, answered by `POST /v1/runs/{id}/approval {"request_id", "execution_generation",
+"choice"}` (exactly those keys); the answer is `approval.settled`. Tool calls are `tool.started` /
+`tool.completed` on the events.
+
 Runs live in the process: a restart forgets them, as it forgets the turn they followed.
 """
 
@@ -26,7 +32,7 @@ from hermes.gateway.api.client_ids import agent_error
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import Send
-from hermes.rpc.types import RequestId
+from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt, PromptId, RequestId
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -44,6 +50,10 @@ class Run:
     events: list[dict[str, Any]] = field(default_factory=list)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     turn: Turn | None = None
+    pending: dict[str, dict[str, Any]] = field(default_factory=dict)   # open approvals, `main`'s control shape
+    tool: str | None = None             # the latest tool call and when it started (`main`'s run progress)
+    progress_at: float | None = None
+    tools: dict[str, str] = field(default_factory=dict)   # call id -> tool name
 
     @property
     def session(self) -> ids.SessionId:
@@ -100,7 +110,22 @@ class Runs:
         async for event in self.api.events(run.turn):
             match event:
                 case ev.TextDelta(text=text):
-                    run.emit("message.delta", delta=text)
+                    # The words after a tool call start a paragraph of their own, as in the chat stream.
+                    run.emit("message.delta", delta=("\n\n" if run.turn.after_tool else "") + text)
+                    run.turn.after_tool = False
+                case ev.ToolStarted(call=call, name=name, preview=preview):
+                    run.tool, run.progress_at, run.tools[call] = name, time.time(), name
+                    run.turn.after_tool = True
+                    run.emit("tool.started", tool=name, preview=preview or "", tool_call_id=call)
+                case ev.ToolFinished(call=call, is_error=is_error, duration_s=duration):
+                    run.emit("tool.completed", tool=run.tools.get(call, ""), duration=round(duration or 0),
+                             error=is_error, tool_call_id=call, preview="")
+                case ev.PromptOpened(prompt=ApprovalPrompt() as prompt):
+                    run.pending[prompt.id] = control = _control(prompt)
+                    run.emit("approval.request", **control)
+                case ev.PromptClosed(prompt=prompt, outcome=outcome):
+                    if run.pending.pop(prompt, None) is not None and outcome == "answered":
+                        run.emit("approval.settled", prompt_id=prompt, execution_generation=1)
                 case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
                     error = agent_error(error)
                     totals = _usage(usage)
@@ -135,11 +160,51 @@ class Runs:
         run = self.runs.get(run_id)
         if run is None:
             return _missing(run_id)
-        return _json(200, {"object": "hermes.run", "model": self.api.settings.model,
-                           "runtime": {"provider": "", "model": "", "route_source": "global"},
-                           "created_at": run.created, "pending_controls": [], "run_id": run.id, "status": run.status,
-                           "session_id": run.id, "admission_id": run.request, "execution_generation": 1,
-                           "output": run.output, "usage": run.usage})
+        head: dict[str, Any] = {"object": "hermes.run", "model": self.api.settings.model}
+        if run.done:
+            head["runtime"] = {"provider": "", "model": "", "route_source": "global"}
+        head["created_at"] = run.created
+        if not run.done and run.tool is not None:   # `main`'s run progress while it runs
+            head |= {"progress_at": run.progress_at, "tool": run.tool}
+        status = run.status if run.done else "waiting_for_approval" if run.pending else "running"
+        return _json(200, {**head, "pending_controls": list(run.pending.values()), "run_id": run.id,
+                           "status": status, "session_id": run.id, "admission_id": run.request,
+                           "execution_generation": 1, "output": run.output, "usage": run.usage if run.done else {}})
+
+    async def approval(self, run_id: str, request: Request) -> Response:
+        """`main`'s `POST /v1/runs/{id}/approval` on its session authority (`api_server_authority_runs.respond_run`):
+        the body is exactly `request_id` (the question's `prompt_id`), `execution_generation` and `choice`, else
+        400 `invalid_params` (an unoffered choice too); another generation 409 `stale_generation`; a question
+        not open on this run 409 `approval_not_pending`. Answered: 200 `{"run_id", "status": "resolved",
+        "prompt_id"}`."""
+        from hermes.gateway.api.openai import _error, _json
+
+        run = self.runs.get(run_id)
+        if run is None:
+            return _missing(run_id)
+        try:
+            body = json.loads(request.body or b"{}")
+        except (ValueError, UnicodeDecodeError):
+            return _json(400, _error("Invalid JSON", "invalid_request_error", None))
+
+        def refused(status: int, reason: str) -> Response:
+            return _json(status, _error(reason, "invalid_request_error", reason))
+
+        if not isinstance(body, dict) or set(body) != {"request_id", "execution_generation", "choice"}:
+            return refused(400, "invalid_params")
+        generation, prompt, choice = body["execution_generation"], body["request_id"], body["choice"]
+        if run.done or type(generation) is not int or generation != 1:
+            return refused(409, "stale_generation")
+        control = run.pending.get(prompt) if isinstance(prompt, str) else None
+        if control is None:
+            return refused(409, "approval_not_pending")
+        if choice not in control["choices"]:
+            return refused(400, "invalid_params")
+        live = self.api.runtime.app.services.live
+        if run.turn is None or not await asyncio.to_thread(live.respond, run.turn.session, PromptId(prompt),
+                                                           ApprovalAnswer(decision=choice)):
+            return refused(409, "approval_not_pending")
+        return _json(200, {"run_id": run.id, "status": "resolved", "prompt_id": prompt})
 
     def events(self, run_id: str) -> Response | Stream:
         run = self.runs.get(run_id)
@@ -208,6 +273,14 @@ class Runs:
                 await asyncio.to_thread(live.cancel_request, run.turn.session, run.turn.request)
         return _json(200, {"run_id": run.id, "status": "stopping" if not run.done else run.status,
                            "admission_id": run.request})
+
+
+def _control(prompt: ApprovalPrompt) -> dict[str, Any]:
+    """An open approval as `main`'s authority lists it (`pending_controls`, `approval.request`): the command,
+    why it was flagged, and the answers offered in `main`'s order."""
+    return {"kind": "approval", "prompt_id": prompt.id, "execution_generation": 1, "command": prompt.detail,
+            "description": prompt.title,
+            "choices": [choice for choice in ("once", "deny", "session", "always") if choice in prompt.choices]}
 
 
 def _refused(run_id: str) -> Response:
