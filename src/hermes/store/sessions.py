@@ -24,11 +24,11 @@ from typing import Any
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.core.units import EpochSeconds
-from hermes.store import lineage, queries, retirement, skill_turns
+from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
-from hermes.store.migrate import UpgradeRefused, upgrade
+from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
     Filter,
@@ -66,10 +66,38 @@ FTS_STORAGE_VERSION = 3
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
-    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`. A damaged
+    file is repaired once first, as `main` repairs one its writer meets (`store.repair.heal_on_open`)."""
     path = home_path / "state.db"
-    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                         backup_dir=home_path / "backups" / "state")
+
+    def opened() -> Database:
+        return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
+                             backup_dir=home_path / "backups" / "state")
+
+    try:
+        return opened()
+    except sqlite3.DatabaseError as error:
+        if not repair.heal_on_open(path, error):
+            raise
+    return opened()
+
+
+def upgrade_state(home_path: Path, *, keep_backup: bool = True) -> UpgradeReport:
+    """The store's upgrade of a `state.db` an older Hermes wrote, run now (`hermes sessions repair` on such a
+    file): the copy first unless *keep_backup* is False, then each missing step."""
+    path = home_path / "state.db"
+    with closing(sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)) as conn:
+        conn.execute("PRAGMA busy_timeout=5000")
+        try:
+            return upgrade(path, upgrade_plan(path), conn=conn,
+                           backup_dir=home_path / "backups" / "state" if keep_backup else None)
+        except UpgradeRefused as refused:
+            raise SchemaMismatch(str(refused)) from refused
+
+
+def create_state(path: Path) -> Database:
+    """A new `state.db` of this Hermes's schema at *path* (any name: `sessions recover` writes its output there)."""
+    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION)
 
 
 def open_temporary_state() -> Database:
@@ -328,7 +356,7 @@ class SessionStore:
 
         return self.db.read(query)
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     def row(self, session_id: str) -> tuple[str | None, bool] | None:
@@ -702,7 +730,7 @@ class SessionReader:
         one (archived too: a pin is a keep), newest-started first."""
         return self.db.read(lambda conn: _pinned(conn, admit))
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     # Backups (`hermes.store.session_dump`): rows as stored, every visibility.
@@ -969,11 +997,11 @@ def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool
     return changed > 0
 
 
-def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:
-    """The exact id, else the one session whose id starts with it."""
+def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> SessionId | None:
+    """The exact id, else the one session whose id starts with it (the file is the authority for its ids)."""
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (id_or_prefix,)).fetchone():
-        return id_or_prefix
+        return SessionId(id_or_prefix)
     escaped = id_or_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = conn.execute("SELECT id FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at DESC LIMIT 2",
                         (escaped + "%",)).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+    return SessionId(str(rows[0][0])) if len(rows) == 1 else None

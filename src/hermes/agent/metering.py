@@ -649,3 +649,5 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "success", "completed", "none"
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"
+        case EndReason.REFUSED:   # `Session.turn` refuses before a metered turn starts, as `main` counts none
+            raise AssertionError("a refused message never starts a metered turn")

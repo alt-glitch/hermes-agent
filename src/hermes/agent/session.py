@@ -56,6 +56,7 @@ from hermes.agent.notices import (
 )
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
+from hermes.agent.prompt import stored as prompt_stored
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
@@ -69,11 +70,21 @@ from hermes.core import ids, units
 from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
+from hermes.core.i18n import Strings
+from hermes.core.json import JsonObject
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
-from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
+from hermes.store import (
+    ChatColumns,
+    MessageRecord,
+    SessionRecord,
+    SessionStore,
+    StoredSession,
+    open_state,
+    prompt_refresh,
+)
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
@@ -197,6 +208,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._scheduled = False   # a scheduled job's session: it runs no message (`resume`)
         self._users_before = sum(1 for row in transcript.messages if row.get("role") == "user")   # `main`'s count
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
@@ -267,7 +279,8 @@ class Session:
             session._personality = _overlay(setup, options.child)
             session._compose()
             setup.store.track_usage(sid, ())
-            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored,
+                                                 rescue=home.path / "sessions"))
             opening.pop_all()
         return session
 
@@ -308,6 +321,7 @@ class Session:
             if adopt is None:
                 fresh = _open.surface(setup)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+                stored = _refreshed(setup, stored, cwd.resolve(), surface)
             else:
                 pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
                 surface = pinned.surface
@@ -329,6 +343,10 @@ class Session:
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            # A scheduled job's run is read-only to a person until its Inbox item is continued (`adopt`
+            # makes it an interactive session): `main`'s `gateway/session_cron.refuses_input`.
+            session._scheduled = adopt is None and stored.source == "cron"
+            reopen = reopen and not session._scheduled   # nothing runs in it: its end mark stays
             if anchor is not None:
                 session._readings[0] = Reading(anchor.prompt + anchor.completion, anchor.rows,
                                                transcript.uids[anchor.rows - 1])
@@ -341,7 +359,8 @@ class Session:
             restore_todos(transcript.messages, session._tools.state)
             if unchanged:
                 setup.store.track_usage(sid, sent)
-            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored,
+                                         rescue=home.path / "sessions"))
             opening.pop_all()  # The live session now owns the database and MCP connections.
         return session
 
@@ -358,6 +377,18 @@ class Session:
         message (a cron run's), sent and stored with it. A caller that owns the work before the
         turn begins can supply its stop signal, including a stop already requested."""
         require_local(self._setup.owner)
+        if self._scheduled:
+            strings = Strings.for_profile(self._setup.home.path, self._setup.config.data, self._setup.environ)
+            said = strings("gateway.errors.cron_session_read_only")
+            refused = TurnResult(EndReason.REFUSED, error=said, notice=said)
+            # `main` stores the refusal as the failed-turn row a client shows on reopening (never sent), with
+            # the descriptor a viewer renders a "new chat" offer from (`CRON_SESSION_READ_ONLY_SURFACE`).
+            surface: JsonObject = {"layer": "gateway", "code": "cron_session_read_only", "retryable": False}
+            metadata: JsonObject = {"error": said, "error_surface": surface}
+            self.transcript.record_only({"role": "assistant", "content": said},
+                                        RowMeta(display_kind=FAILED_TURN, metadata=metadata))
+            (on_event or _ignore)(TurnEnded(refused, None))
+            return refused
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
@@ -683,7 +714,10 @@ class Session:
     def end(self, reason: str) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
         the first reason wins, and resuming clears it. False when it had ended already or was never
-        stored (no message yet). The surface closing it reports the conversation's shared metrics."""
+        stored (no message yet), or a scheduled job's session (its run's mark stays, nothing ran to report).
+        The surface closing it reports the conversation's shared metrics."""
+        if self._scheduled:
+            return False
         self._meter.end()
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
@@ -894,6 +928,36 @@ class _Inbox:
             self._open = False
             left, self._pending = tuple(text for text, _uid in self._pending), []
             return left
+
+
+def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: ToolSurface) -> StoredSession:
+    """*stored* with its prompt rebuilt from today's sources when replaying it would mislead (`main`'s
+    `_restore_or_build_system_prompt`): the row holds no prompt, the prompt names another model, provider, session
+    or working directory than this run's (`prompt.stored`), or an operator asked for a refresh after it was pinned
+    (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`). Otherwise the stored bytes are replayed.
+    A rebuild keeps the tools[] pin and the history, and stores the new bytes (with the refresh epoch it satisfies,
+    read before the build) so later turns replay them. A scheduled job's session is left alone: it runs nothing
+    typed into it."""
+    if stored.source == "cron":
+        return stored
+    db, sid = setup.store.db, ids.session_id(stored.id)
+    epoch = db.read(lambda conn: prompt_refresh.requested(conn, sid))
+    route = setup.route
+    why = ("the stored prompt is empty" if not stored.system_prompt.strip() else
+           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider, cwd=cwd,
+                               session_id=sid if setup.options.pass_session_id else None))
+    if why:
+        logger.info("Stored system prompt for session %s no longer fits this run (%s); rebuilding for model=%s "
+                    "provider=%s.", sid, why, route.model, route.provider)
+    elif not epoch or db.read(lambda conn: prompt_refresh.applied(conn, sid)) >= epoch:
+        return stored
+    else:
+        logger.info("Operator requested a system prompt refresh (epoch %d) for session %s; rebuilding it from "
+                    "current SOUL.md, skills and context files (one prefix-cache miss).", epoch, sid)
+    toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
+    rebuilt = _open.prompt(setup, sid, cwd, stored.started_at or time.time(), surface, toolchain, time.time()).text
+    prompt_refresh.repin(db, sid, rebuilt, epoch)
+    return replace(stored, system_prompt=rebuilt)
 
 
 def _process_notice(event: ProcessEvent) -> Notice:
