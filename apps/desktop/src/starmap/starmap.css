@@ -1,0 +1,10 @@
+/* The timeline's revealed stars twinkle between their own opacity (`--o`) and a third of it. */
+@keyframes starmap-twinkle {
+  0%,
+  100% {
+    opacity: var(--o, 1);
+  }
+  50% {
+    opacity: calc(var(--o, 1) * 0.35);
+  }
+}
