@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-
 MAX_PROMPT_CHARS = 4100
 MIN_SONG_SECONDS, MAX_SONG_SECONDS = 3, 600
 MAX_CHUNKS = 30
@@ -46,7 +45,8 @@ def number(args: dict, key: str, low: float, high: float) -> float | None:
 
 
 def integer(value: Any, key: str, low: int, high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or (isinstance(value, float) and not value.is_integer()):
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not value.is_integer())):
         raise ValueError(f"{key} must be a whole number between {low} and {high} (got {value!r})")
     value = int(value)
     if not low <= value <= high:
@@ -213,7 +213,8 @@ def local_file(raw: Any, key: str, exts: set[str], max_bytes: int, cwd: str) -> 
     path = Path(os.path.expanduser(raw.strip()))
     if not path.is_absolute():
         if not cwd:
-            raise ValueError(f"{key} {raw!r} is relative and this session has no working directory: pass an absolute path")
+            raise ValueError(f"{key} {raw!r} is relative and this session has no working directory: pass an absolute "
+                             f"path")
         path = Path(cwd) / path
     if path.suffix.lower() not in exts:
         raise ValueError(f"{key} {raw!r} is not one of the accepted types ({', '.join(sorted(exts))})")
@@ -226,5 +227,6 @@ def local_file(raw: Any, key: str, exts: set[str], max_bytes: int, cwd: str) -> 
     if size == 0:
         raise ValueError(f"{key} {raw!r} is empty")
     if size > max_bytes:
-        raise ValueError(f"{key} {raw!r} is {size // (1024 * 1024)} MB; at most {max_bytes // (1024 * 1024)} MB is accepted")
+        raise ValueError(f"{key} {raw!r} is {size // (1024 * 1024)} MB; at most {max_bytes // (1024 * 1024)} MB is "
+                         f"accepted")
     return path

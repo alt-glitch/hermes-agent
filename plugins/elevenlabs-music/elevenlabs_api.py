@@ -97,8 +97,8 @@ def api_key(plugin: Plugin) -> str:
     key = (plugin.secret(API_KEY_ENV) or "").strip()
     if not key:
         raise Failure(f"{API_KEY_ENV} is not set for this profile. Add your ElevenLabs API key to "
-                      f"{shown_home(plugin.home)}/.env (`hermes [-p <profile>] config set {API_KEY_ENV} <key>`) or in Settings "
-                      f"→ Plugins.")
+                      f"{shown_home(plugin.home)}/.env (`hermes [-p <profile>] config set {API_KEY_ENV} <key>`) "
+                      f"or in Settings → Plugins.")
     if not (key.isascii() and key.isprintable()):
         raise Failure(f"{API_KEY_ENV} contains characters an API key cannot have; re-enter the key.")
     return key

@@ -185,14 +185,15 @@ def _pending(record: Record, chat_app: bool, rearm: bool = True) -> dict[str, Js
             f"Still generating in the background. Now, in this same turn: (1) arm a wake with "
             f"terminal(command=\"sleep {sleep} && echo elevenlabs music job {job_id}\", background=true, "
             f"notify=true), writing no message before it; (2) then, as your only reply, tell the user in one line that "
-            f"it started and you'll send it here in about {remaining} s, and end your turn. When the wake arrives, call "
-            f"elevenlabs_music_job with job_id \"{job_id}\" and wait_seconds 60, then send each media_tag line. If the "
-            f"user asks meanwhile, check with wait_seconds 0. If the terminal tool or its notifications are unavailable "
-            f"here, call elevenlabs_music_job with wait_seconds 240 instead. Never start the same request again: it "
-            f"would bill twice.")
+            f"it started and you'll send it here in about {remaining} s, and end your turn. When the wake arrives, "
+            f"call elevenlabs_music_job with job_id \"{job_id}\" and wait_seconds 60, then send each media_tag line. "
+            f"If the user asks meanwhile, check with wait_seconds 0. If the terminal tool or its notifications are "
+            f"unavailable here, call elevenlabs_music_job with wait_seconds 240 instead. Never start the same request "
+            f"again: it would bill twice.")
     else:
         view["next_step"] = (f"Still generating. Call elevenlabs_music_job with job_id \"{job_id}\" and "
-                             f"wait_seconds 240 to wait for it. Never start the same request again: it would bill twice.")
+                             f"wait_seconds 240 to wait for it. Never start the same request again: it would bill "
+                             f"twice.")
     return view
 
 
@@ -262,7 +263,7 @@ def compose(args: Args, tool: ToolCall) -> JsonValue:
                                   "store_for_inpainting": settings.store_for_editing and model in PLAN_MODELS,
                                   "with_timestamps": True}
     if length is not None:
-        body["music_length_ms"] = int(round(length * 1000))
+        body["music_length_ms"] = round(length * 1000)
     if finetune:
         body["finetune_id"] = finetune
     meta: dict[str, JsonValue] = {"tool": COMPOSE, "prompt": prompt, "model": model, "instrumental": instrumental,
@@ -313,7 +314,7 @@ def draft_plan(args: Args, tool: ToolCall) -> JsonValue:
     model = inputs.choice(args, "model", PLAN_MODELS, default_model)
     body: dict[str, JsonValue] = {"prompt": prompt, "model_id": model}
     if length is not None:
-        body["music_length_ms"] = int(round(length * 1000))
+        body["music_length_ms"] = round(length * 1000)
     source: list[dict[str, JsonValue]] = []
     if args.get("source_chunks") not in (None, []):
         source, _total = inputs.chunks(args["source_chunks"])
@@ -322,8 +323,9 @@ def draft_plan(args: Args, tool: ToolCall) -> JsonValue:
     if not isinstance(plan, dict) or not isinstance(plan.get("chunks"), list):
         raise Failure("ElevenLabs returned a plan this tool cannot read")
     sections = _sections(plan)
+    total = _int(_dict(sections[-1]).get("end_ms")) / 1000 if sections else 0.0
     out: dict[str, JsonValue] = {
-        "success": True, "model": model, "total_seconds": _int(_dict(sections[-1]).get("end_ms")) / 1000 if sections else 0.0,
+        "success": True, "model": model, "total_seconds": total,
         "chunks": plan["chunks"], "sections": sections, "billed": False,
         "next_step": "Show the user the sections and lyrics; after any edits, pass chunks (and this model) to "
                      "elevenlabs_music_compose_plan to make it."}
@@ -407,8 +409,8 @@ def upload(args: Args, tool: ToolCall) -> JsonValue:
         return {"success": True, "elevenlabs_song_id": answer["song_id"], "source": row["id"] if row else name,
                 "sections": _sections(plan), "lyrics": _lyrics(plan) or None, "composition_plan": plan or None,
                 "words": len(words) if isinstance(words, list) else 0,
-                "next_step": "Use elevenlabs_song_id in elevenlabs_music_compose_plan chunks (song_id + range) to keep, "
-                             "extend or condition on parts of this song."}
+                "next_step": "Use elevenlabs_song_id in elevenlabs_music_compose_plan chunks (song_id + range) to "
+                             "keep, extend or condition on parts of this song."}
 
     return _start(tool, "upload", f"upload {name}", 30 + len(audio) / 200_000, work, settings)
 

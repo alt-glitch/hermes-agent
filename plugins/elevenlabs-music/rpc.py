@@ -42,8 +42,8 @@ type Params = Mapping[str, JsonValue]
 
 def _host() -> dict[str, JsonValue]:
     ffmpeg = shutil.which("ffmpeg")
-    return {"host": platform.node() or "this machine", "ffmpeg": bool(ffmpeg),
-            "conversions": sorted(CONVERSIONS) if ffmpeg else []}
+    conversions: list[JsonValue] = [*sorted(CONVERSIONS)] if ffmpeg else []
+    return {"host": platform.node() or "this machine", "ffmpeg": bool(ffmpeg), "conversions": conversions}
 
 
 def _view(call: RpcCall, row: library.Row) -> dict[str, JsonValue]:

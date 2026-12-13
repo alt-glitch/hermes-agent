@@ -67,7 +67,8 @@ def _seed(home: Path) -> None:
             FAILED: {"status": "failed", "started": now - 300, "error": "ElevenLabs returned HTTP 500: boom"},
             LOST: {"status": "running", "started": now - 5000, "process": "gone"}}
     for job_id, extra in jobs.items():
-        record = {"id": job_id, "kind": "song", "label": f"label {job_id[:3]}", "created_at": "2026-12-13T00:00:00+00:00",
+        record = {"id": job_id, "kind": "song", "label": f"label {job_id[:3]}",
+                  "created_at": "2026-12-13T00:00:00+00:00",
                   "est_seconds": 60, "session_id": None, "result": None, "error": None, **extra}
         (data / "jobs" / f"{job_id}.json").write_text(json.dumps(record))
 
@@ -264,7 +265,8 @@ def test_a_model_outside_the_choices_is_refused_naming_every_choice(tmp_path: Pa
 def test_an_opus_song_matches_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body, headers = song({"song_metadata": {"title": "Låt för natten"}}, opus(48000 * 2))
     steps = _calls(("elevenlabs_music_compose", {"prompt": "ballad", "instrumental": True, "model": "music_v1"}))
-    main, ours = _both(tmp_path, monkeypatch, steps, [(200, body, headers)], settings={"output_format": "opus_48000_128"})
+    main, ours = _both(tmp_path, monkeypatch, steps, [(200, body, headers)],
+                       settings={"output_format": "opus_48000_128"})
     assert main["results"][0]["success"] and main["results"][0]["length_seconds"] == 2.0
     assert "music_v1 songs cannot be edited" in main["results"][0]["editing_note"]
     assert ours["results"] == main["results"] and ours["requests"] == main["requests"]
