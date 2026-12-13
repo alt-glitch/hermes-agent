@@ -1,0 +1,137 @@
+[plugin]
+id = "elevenlabs-music"
+name = "ElevenLabs Music"
+version = "1.0.1"
+api = "1.6"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/elevenlabs-music"
+description = """ElevenLabs Music for Hermes Agent: make songs and instrumentals from a prompt (3 seconds to 10 \
+minutes, vocals in many languages), write exact lyrics and structure with composition plans (a free plan draft, then \
+generate), edit, extend, loop or re-style earlier songs, split any song into stems, and score videos. Long generations \
+run in the background so chat apps are never held. Bundles a music skill. Uses your ElevenLabs API key (the same \
+`ELEVENLABS_API_KEY` Hermes's ElevenLabs voice uses); the Music API needs a paid ElevenLabs plan."""
+setup = "jobs:setup"
+skills = "skills"
+python = ["httpx==0.28.1"]
+secrets = [{ name = "ELEVENLABS_API_KEY", description = "ElevenLabs API key (Profile → API keys; a paid plan with Music access). The music tools appear once it is set.", url = "https://elevenlabs.io/app/settings/api-keys" }]
+
+[settings.music_model]
+type = "string"
+choices = ["music_v2_5", "music_v2", "music_v1"]
+default = "music_v2_5"
+strict = true
+label = "Model"
+description = "Music v2.5 is ElevenLabs' newest. Composition plans, edits and audio references need v2 or v2.5."
+
+[settings.output_format]
+type = "string"
+choices = ["mp3_44100_128", "mp3_44100_192", "mp3_48000_192", "mp3_48000_320", "opus_48000_128", "opus_48000_192"]
+default = "mp3_44100_128"
+strict = true
+label = "Audio format"
+description = "ElevenLabs documents 192 kbps MP3 for Creator plans and up. WAV downloads come from the Desktop card (ffmpeg)."
+
+[settings.store_for_editing]
+type = "boolean"
+default = true
+strict = true
+label = "Keep songs editable"
+description = "Ask ElevenLabs to keep each song so later requests can edit, extend or sample it. No extra cost."
+
+[settings.chat_app_wait_seconds]
+type = "integer"
+default = 20
+strict = true
+label = "Wait in chat apps (seconds)"
+description = "Telegram, Discord, Slack and other chat apps: how long a request waits before Hermes replies 'started' and sends the song when it is done (0-240)."
+
+[settings.api_base_url]
+type = "string"
+default = "https://api.elevenlabs.io"
+label = "API base URL"
+description = "Change only for an ElevenLabs data-residency endpoint (e.g. https://api.eu.residency.elevenlabs.io)."
+
+[[tool]]
+name = "elevenlabs_music_compose"
+toolset = "elevenlabs_music"
+emoji = "🎵"
+description = """Make a song or instrumental with ElevenLabs Music from a text prompt (3 s to 10 min, vocals in many languages or instrumental). Answer genre, mood, instruments, tempo (BPM), key and era in the prompt; lyrics may go in it too. A length the user names goes in length_seconds. Returns the file, title, lyrics, composition plan and elevenlabs_song_id (for later edits). Put each media_tag line from the result on its own line in your reply to deliver the audio (it plays on every surface). Billed to the user's ElevenLabs account by length."""
+parameters = "schemas/elevenlabs_music_compose.json"
+handler = "music:compose"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_compose_plan"
+toolset = "elevenlabs_music"
+emoji = "🎼"
+description = """Make music from a composition plan: an ordered list of chunks, each either new audio (text with section name and lyrics, duration, styles) or a kept slice of a stored song (song_id + range). Use it for exact lyrics and structure, and to edit, extend, loop or re-style a song from an earlier result: keep its slices, regenerate the rest. 1-30 chunks, 3 s to 10 min total. Put each media_tag line from the result on its own line in your reply to deliver the audio (it plays on every surface). Billed to the user's ElevenLabs account by length."""
+parameters = "schemas/elevenlabs_music_compose_plan.json"
+handler = "music:compose_plan"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_draft_plan"
+toolset = "elevenlabs_music"
+emoji = "📝"
+description = """Free (no credits): have ElevenLabs write a composition plan from a prompt, with sections, lyrics, durations and styles. Show or edit it, then pass its chunks to elevenlabs_music_compose_plan. source_chunks revises an existing plan instead."""
+parameters = "schemas/elevenlabs_music_draft_plan.json"
+handler = "music:draft_plan"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_upload"
+toolset = "elevenlabs_music"
+emoji = "📤"
+description = """Store an existing song (the user's own audio file) at ElevenLabs so elevenlabs_music_compose_plan can edit, extend or sample it. Returns its elevenlabs_song_id and, optionally, its composition plan and lyrics. Billed like generating a song of that length; uploads are screened for copyright."""
+parameters = "schemas/elevenlabs_music_upload.json"
+handler = "music:upload"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_stems"
+toolset = "elevenlabs_music"
+emoji = "🎚️"
+description = """Split a song into stems with ElevenLabs: two (vocals, accompaniment) or six (vocals, drums, bass, guitar, piano, other). Works on a track from these tools or any audio file. Put each media_tag line from the result on its own line in your reply to deliver the audio (it plays on every surface). Billed to the user's ElevenLabs account by length."""
+parameters = "schemas/elevenlabs_music_stems.json"
+handler = "music:stems"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_from_video"
+toolset = "elevenlabs_music"
+emoji = "🎬"
+description = """Score a video with ElevenLabs: background music timed to 1-10 video files on this machine (joined in order, 200 MB and 10 min total). Optional description and style tags steer it; add_sfx adds sound effects for on-screen events. Put each media_tag line from the result on its own line in your reply to deliver the audio (it plays on every surface). Billed to the user's ElevenLabs account by length."""
+parameters = "schemas/elevenlabs_music_from_video.json"
+handler = "music:from_video"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_finetunes"
+toolset = "elevenlabs_music"
+emoji = "🎛️"
+description = """Free: list the Music finetunes this ElevenLabs account can use (own, workspace, ElevenLabs-curated) with their ids."""
+parameters = "schemas/elevenlabs_music_finetunes.json"
+handler = "music:finetunes"
+available = "elevenlabs_api:available"
+
+[[tool]]
+name = "elevenlabs_music_job"
+toolset = "elevenlabs_music"
+emoji = "⏳"
+description = """Check a music job these tools started in the background (by job_id), optionally waiting up to wait_seconds for it to finish. A finished job returns the same result as the tool that started it."""
+parameters = "schemas/elevenlabs_music_job.json"
+handler = "music:job"
+available = "elevenlabs_api:available"
+
+[[rpc]]
+method = "tracks.list"
+handler = "rpc:tracks"
+
+[[rpc]]
+method = "tracks.get"
+handler = "rpc:track"
+
+[[rpc]]
+method = "tracks.audio"
+handler = "rpc:audio"
