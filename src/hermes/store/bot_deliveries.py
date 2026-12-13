@@ -34,6 +34,8 @@ class Delivery:
     """The teammate's Bot Chat the message went into; empty until admitted."""
     call: str = ""
     """The `message_agent` call: its teammates' answers wake the sender once, together."""
+    index: int = 0
+    """Its place among the call's targets: the wake lists them in the order they were named."""
 
 
 def record(db: Database, delivery: Delivery) -> None:

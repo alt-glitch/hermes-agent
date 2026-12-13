@@ -100,8 +100,11 @@ class GatewayDoor:
         running = live.running_request(self.session)
         call = _digest([self.app.services.home.profile.name, self.session, running[1] if running else "", text])
         delivery = DeliveryId("bot:" + _digest([call, route.recipient]))
-        receipt = Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call)
         db = self.app.services.state
+        named = [r for r in bot_deliveries.pending(db) if r.call == call]
+        index = next((r.index for r in named if r.id == delivery), len(named))
+        receipt = Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
+                           index=index)
         # The receipt first: a stop right after the admission still finds what it has to wait for.
         bot_deliveries.record(db, receipt)
         try:
@@ -174,7 +177,7 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
     """Wake the sender for every call whose teammates are all done; the number of calls settled."""
     receipts = bot_deliveries.pending(app.services.state)
     calls: dict[str, list[Delivery]] = {}
-    for receipt in receipts:
+    for receipt in sorted(receipts, key=lambda r: r.index):
         calls.setdefault(receipt.call or receipt.id, []).append(receipt)
     settled = 0
     for call, members in calls.items():
