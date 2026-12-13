@@ -20,6 +20,7 @@ from hermes.plugins.installation import records as _records
 from hermes.plugins.installation.records import Record
 from hermes.plugins.runtime import discover
 from hermes.plugins.runtime.discover import Found, Origin
+from hermes.plugins.scope import plugin_id
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -37,6 +38,7 @@ class State(enum.StrEnum):
     INVALID = "invalid"
     PREVIOUS_API = "previous API"
     NEWER_API = "needs newer Hermes"
+    LEFT_OUT = "not in this version"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +94,8 @@ class Lists:
 
 
 def _names(raw: Any) -> tuple[str, ...]:
-    return tuple(v for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
+    """The list's names; `main`'s core-era keys read as the plugin they became (`google_meet` -> `google-meet`)."""
+    return tuple(plugin_id(v) for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
 
 
 # The backend families this build lets a plugin provide (the SDK names four; each opens when its owner binds it).
@@ -110,6 +113,8 @@ def unbound_backends(manifest: Manifest) -> tuple[str, ...]:
 def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     from hermes_plugin import API_VERSION
 
+    if found.left_out:
+        return State.LEFT_OUT, found.problems
     if found.previous_api:
         return State.PREVIOUS_API, found.problems
     if found.manifest is None or found.problems:

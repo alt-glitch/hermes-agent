@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.scalars import parse_bool
 from hermes.plugins.resources import release_root
+from hermes.plugins.scope import CORE_ERA, left_out, plugin_id
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -63,7 +64,9 @@ def port_of(plugin_id: str) -> Path | None:
 @dataclass(frozen=True, slots=True)
 class Found:
     """One plugin directory as discovery saw it. `manifest` is None when it could not be read; `problems`
-    says why (or what else is wrong). `previous_api` marks a plugin written for `main`'s API."""
+    says why (or what else is wrong). `previous_api` marks a plugin written for `main`'s API;
+    `left_out` one this version leaves out (installed, or only named in `plugins.enabled`: then `path` does not
+    exist)."""
 
     id: str
     path: Path
@@ -71,6 +74,7 @@ class Found:
     manifest: Manifest | None
     problems: tuple[str, ...] = ()
     previous_api: bool = False
+    left_out: bool = False
 
 
 def plugins_root(home: Home) -> Path:
@@ -98,8 +102,9 @@ def has_any(home: Home) -> bool:
     return bool(enabled_bundled(home))
 
 
-def enabled_bundled(home: Home) -> tuple[str, ...]:
-    """The bundled plugins the profile's `plugins.enabled` names (an unreadable config names none)."""
+def enabled_names(home: Home) -> tuple[str, ...]:
+    """The plugin ids the profile's `plugins.enabled` names, core-era keys read as the plugin they became (an
+    unreadable config names none)."""
     try:
         section = ConfigStore(home.path).user().get("plugins")
     except (Unreadable, OSError):
@@ -107,8 +112,13 @@ def enabled_bundled(home: Home) -> tuple[str, ...]:
     enabled = section.get("enabled") if isinstance(section, dict) else None
     if not isinstance(enabled, list):
         return ()
-    return tuple(name for name in enabled if isinstance(name, str) and _candidate(name) and "/" not in name
-                 and "\\" not in name and (bundled_root() / name / "plugin.toml").is_file())
+    return tuple(dict.fromkeys(plugin_id(name) for name in enabled if isinstance(name, str)))
+
+
+def enabled_bundled(home: Home) -> tuple[str, ...]:
+    """The bundled plugins the profile's `plugins.enabled` names."""
+    return tuple(name for name in enabled_names(home) if _candidate(name) and "/" not in name and "\\" not in name
+                 and (bundled_root() / name / "plugin.toml").is_file())
 
 
 UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
@@ -126,7 +136,7 @@ def unloaded(home: Home, name: str) -> str | None:
     if not name or not _candidate(name) or "/" in name or "\\" in name:
         return None
     if _previous(plugins_root(home) / name):
-        return None if port_of(name) is not None else UNLOADED_NOTE
+        return None if port_of(name) is not None else left_out(name) or UNLOADED_NOTE
     for plugin_id in previous_api(home):
         if _registers(plugins_root(home) / plugin_id, name):
             return f"{UNLOADED_NOTE} ({plugin_id})"
@@ -134,24 +144,35 @@ def unloaded(home: Home, name: str) -> str | None:
 
 
 def previous_api(home: Home) -> tuple[str, ...]:
-    """The profile's plugins written for `main`'s plugin API that this build does not load (no shipped port)."""
+    """The profile's plugins written for `main`'s plugin API that this build does not load (no shipped port) and
+    does not leave out on purpose."""
+    return tuple(n for n in _previous_folders(home) if port_of(n) is None and left_out(n) is None)
+
+
+def left_out_here(home: Home) -> tuple[str, ...]:
+    """The left-out plugins the profile has installed (a previous-API folder) or names in `plugins.enabled`."""
+    named = [n for n in (*_previous_folders(home), *enabled_names(home)) if left_out(n) and port_of(n) is None]
+    return tuple(dict.fromkeys(named))
+
+
+def _previous_folders(home: Home) -> list[str]:
     try:
         with os.scandir(plugins_root(home)) as entries:
             names = sorted(e.name for e in entries if _candidate(e.name) and e.is_dir())
     except OSError:
-        return ()
-    return tuple(n for n in names if _previous(plugins_root(home) / n) and port_of(n) is None)
+        return []
+    return [n for n in names if _previous(plugins_root(home) / n)]
 
 
 def previous_api_notice(home: Home) -> str:
-    """One line naming the plugins `previous_api` finds and what to do, or "" when there are none."""
-    found = previous_api(home)
-    if not found:
-        return ""
-    names = ", ".join(found)
-    what = WHAT_TO_DO.format(id=found[0] if len(found) == 1 else "<name>")
-    return (f"Not loaded: {len(found)} plugin{'s' if len(found) != 1 else ''} written for the previous plugin API "
-            f"({names}): {what}")
+    """The start-up notice: one line naming the plugins `previous_api` finds and what to do, and one per left-out
+    plugin the profile has; "" when there are none."""
+    lines = [f"Not loaded: {name}: {left_out(name)}" for name in left_out_here(home)]
+    if found := previous_api(home):
+        what = WHAT_TO_DO.format(id=found[0] if len(found) == 1 else "<name>")
+        lines.insert(0, f"Not loaded: {len(found)} plugin{'s' if len(found) != 1 else ''} written for the previous "
+                        f"plugin API ({', '.join(found)}): {what}")
+    return "\n".join(lines)
 
 
 def _previous(folder: Path) -> bool:
@@ -183,7 +204,24 @@ def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tup
             seen.add(found.id)
             out.append(found)
     out.extend(found for found in _scan_root(bundled_root(), Origin.BUNDLED) if found.id not in seen)
+    seen.update(found.id for found in out)
+    out.extend(_named_only(home, seen))
     return tuple(out)
+
+
+def _named_only(home: Home, seen: set[str]) -> list[Found]:
+    """What `plugins.enabled` names with nothing installed under that id: the port a core-era key became (`main`
+    installed that plugin on upgrade, `google_meet` -> `google-meet`), or a left-out plugin, listed with why."""
+    out = []
+    became = set(CORE_ERA.values())
+    for name in enabled_names(home):
+        if name in seen or not _candidate(name):
+            continue
+        if name in became and (port := port_of(name)) is not None and (found := read(port, Origin.PORT)) is not None:
+            out.append(found)
+        elif reason := left_out(name):
+            out.append(Found(name, plugins_root(home) / name, Origin.USER, None, (reason,), left_out=True))
+    return out
 
 
 def _candidate(name: str) -> bool:
@@ -220,6 +258,8 @@ def read(path: Path, origin: Origin) -> Found | None:
 
     name = path.name
     if not (path / MANIFEST_NAME).is_file():
+        if any((path / old).is_file() for old in PREVIOUS_MANIFESTS) and (reason := left_out(name)):
+            return Found(name, path, origin, None, (reason,), previous_api=True, left_out=True)
         if any((path / old).is_file() for old in PREVIOUS_MANIFESTS):
             return Found(name, path, origin, None, ("written for the previous plugin API (plugin.yaml); it needs "
                                                     f"porting to plugin.toml: `hermes plugins doctor {name}` shows "
