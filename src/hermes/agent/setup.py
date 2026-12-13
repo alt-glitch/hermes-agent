@@ -32,7 +32,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import MemorySection, SkillsSection
-from hermes.core.endpoint import Endpoint, provider_id
+from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner, require_local
@@ -47,7 +47,6 @@ from hermes.model import (
     RetryPolicy,
     Route,
     RouteError,
-    RouteProblem,
     RouteRequest,
     Usage,
     auxiliary_request,
@@ -284,24 +283,12 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
         level = resume.history.reasoning
         if level and not saved.reasoning and level in supported_efforts(saved.provider or "", resume.history.model):
             saved = replace(saved, reasoning=level)
-        custom = (saved.provider or "").strip().lower().partition(":")[0] == "custom"
         try:
-            route = resolve(_route_request(config, saved), environ, auth=auth, table=table)
+            # As on main, history follows the profile's configured destination: the user's own config.yaml
+            # (or the administrator's overlay) names it, never the stored row, so a moved endpoint resumes.
+            return resolve(_route_request(config, saved), environ, auth=auth, table=table), saved
         except RouteError:
-            if custom:
-                raise
             log.warning("Saved session route unavailable. Using the configured model.")
-        else:
-            # Never use a URL from history as a request target. Only the currently
-            # configured route may supply credentials, and its destination must match.
-            if custom and resume.history.billing_base_url:
-                try:
-                    previous = Endpoint.parse(resume.history.billing_base_url)
-                except ValueError:
-                    previous = None
-                if route.endpoint != previous:
-                    raise RouteError(RouteProblem.CHANGED, "This chat's endpoint changed. Select a model to continue.")
-            return route, saved
     return resolve(_route_request(config, options), environ, auth=auth, table=table), options
 
 
