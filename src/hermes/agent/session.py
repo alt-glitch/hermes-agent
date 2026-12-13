@@ -76,7 +76,7 @@ from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
-from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
+from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
@@ -404,7 +404,8 @@ class Session:
                 if prepared:
                     message = message.plus(PluginContext(prepared))
                 turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                     turn_images=tuple(i.named for i in message.images if i.hinted))
+                                     turn_images=tuple(i.named for i in message.images if i.hinted),
+                                     budget=Budget.for_window(self._compaction.policy.context_length))
                 result = run_turn(turn, message, uid)
             turn_hooks.finish(turn, result)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):

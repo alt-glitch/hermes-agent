@@ -57,7 +57,7 @@ from hermes.model import (
     Waiting,
     repetition,
 )
-from hermes.tools import TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import TextPart, ToolContext, ToolOutcome, ToolSurface, fit_batch, normalize, result_chars, run_tool
 
 
 class Phase(enum.Enum):
@@ -571,15 +571,19 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
             outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
+        outcomes = fit_batch(list(zip(calls, outcomes, strict=True)), turn.tools)
         for call, outcome in zip(calls, outcomes, strict=True):
             _answer(turn, state, call, outcome)
     else:
+        settled = 0  # characters already answered in this batch: each result is fitted as it arrives
         for call in calls:
             if turn.cancel.is_set:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, state, call, _run(turn, state, call))
+            outcome = fit_batch([(call, _run(turn, state, call))], turn.tools, settled)[0]
+            settled += result_chars(outcome)
+            _answer(turn, state, call, outcome)
     state.calls = ()
     return Continue(Phase.REQUEST)
 

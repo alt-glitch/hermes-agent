@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
+from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
@@ -371,6 +372,7 @@ class ToolContext:
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
     delegated: bool = False            # a child keeps its interpreter between cells until its task ends
+    budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
