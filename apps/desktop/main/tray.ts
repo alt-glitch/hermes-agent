@@ -5,8 +5,10 @@
  * host is checked first; without one the windows behave as usual, never stranded invisible.
  */
 
+import type { TrayStatus } from '@hermes/desktop-ipc'
 import { Menu, nativeImage, Tray } from 'electron'
 import type { ChildRegistry } from './children.ts'
+import type { FeatureHandlers } from './handlers.ts'
 import type { Logger } from './log.ts'
 
 export interface TrayDeps {
@@ -16,12 +18,17 @@ export interface TrayDeps {
   readonly log: Logger
   readonly show: () => void
   readonly quit: () => void
+  /** After each settled change, with what is now true (`tray.changed`). */
+  readonly changed: (status: TrayStatus) => void
 }
 
 export class TrayMode {
   readonly #deps: TrayDeps
   #tray: Tray | null = null
   #enabled = false
+  /** Changes run one at a time: every settings write re-applies, and two overlapping enables
+   * would each see no tray while the host check runs and create two icons. */
+  #queue: Promise<void> = Promise.resolve()
 
   constructor(deps: TrayDeps) {
     this.#deps = deps
@@ -32,7 +39,41 @@ export class TrayMode {
     return this.#enabled && this.#tray !== null
   }
 
-  async apply(enabled: boolean): Promise<void> {
+  get status(): TrayStatus {
+    return { enabled: this.#enabled, available: this.#tray !== null }
+  }
+
+  /** `persist` stores the choice and re-applies the settings, which queues the change here. */
+  handlers(persist: (enabled: boolean) => Promise<void>): Pick<FeatureHandlers, 'tray.status' | 'tray.set'> {
+    return {
+      'tray.status': () => this.status,
+      'tray.set': async ({ enabled }) => {
+        await persist(enabled)
+        await this.#queue
+        return this.status
+      },
+    }
+  }
+
+  /** Turns tray mode on or off; resolves once this change (and any before it) has settled. */
+  apply(enabled: boolean): Promise<void> {
+    this.#queue = this.#queue.then(() => this.#change(enabled))
+    return this.#queue
+  }
+
+  async #change(enabled: boolean): Promise<void> {
+    const before = this.status
+    try {
+      await this.#apply(enabled)
+    } catch (error) {
+      // A tray that cannot be made leaves ordinary windows; the next change tries again.
+      this.#deps.log.warn('tray', 'tray change failed', { error: String(error) })
+    }
+    const after = this.status
+    if (after.enabled !== before.enabled || after.available !== before.available) this.#deps.changed(after)
+  }
+
+  async #apply(enabled: boolean): Promise<void> {
     this.#enabled = enabled
     if (!enabled) {
       // A Linux StatusNotifier item stays exported after destroy, so a second Tray in this

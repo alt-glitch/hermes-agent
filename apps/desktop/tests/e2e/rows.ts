@@ -13,6 +13,7 @@ import { powerRows } from './rows/power.ts'
 import { preferencesRows } from './rows/preferences.ts'
 import { connectionsRows } from './rows/connections.ts'
 import { runtimeRows } from './rows/runtime.ts'
+import { trayRows } from './rows/tray.ts'
 import { windowRows } from './rows/windows.ts'
 import { workspaceRows } from './rows/workspace.ts'
 
@@ -31,5 +32,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...appearanceRows(driver),
     ...gatewayRows(driver),
     ...browserRows(driver),
+    ...trayRows(driver),
   }
 }
