@@ -57,4 +57,6 @@ def test_a_job_whose_next_run_passed_unfired_reads_as_overdue(cron: Any) -> None
     assert "  Overdue: 2026-01-01T00:00:00+00:00  (" in listed and "is the scheduler running?)" in listed
     assert "      Overdue: 2026-01-01T00:00:00+00:00" in say("/cron")
     say(f"/cron pause {ref.group(1)}")
+    refused = say(f"/cron run {ref.group(1)}")   # main 63f09c2d2c: a refused run-now never reads as triggered
+    assert refused.startswith(f"(x_x) Did not run job: ") and "Triggered" not in refused
     assert "  Next run: 2026-01-01T00:00:00+00:00" in say("/cron list --all")
