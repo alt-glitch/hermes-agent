@@ -62,6 +62,11 @@ def keys(spec: PlatformSpec) -> tuple[str, ...]:
                                     or key in spec.setup_env)))
 
 
+def editable(key: str) -> bool:
+    """A setting a setup surface may write into the profile's `.env`."""
+    return not write_denied(key) and NAME.fullmatch(key) is not None
+
+
 def field(spec: PlatformSpec, key: str, values: Mapping[str, str], raw: Mapping[str, str]) -> Field:
     source: Literal["profile", "environment", "missing"] = (
         "profile" if raw.get(key) else "environment" if values.get(key) else "missing")

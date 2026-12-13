@@ -11,6 +11,12 @@ class ChannelField:
     required: bool
     source: Literal["profile", "environment", "missing"]
     value: str | None
+    label: str = ""
+    """main's prompt for the setting; "" where main names none (the client labels it by its name)."""
+    help: str = ""
+    url: str | None = None
+    """Where to find the value (a page that issues the token or shows the id)."""
+    advanced: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,11 +31,24 @@ class MessagingChannel:
     revision: str
     fields: tuple[ChannelField, ...]
     relay: Literal["shared", "exclusive"] | None = None
+    description: str = ""
+    docs_url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogPlatform:
+    """A messaging platform the catalogue offers as a plugin, not installed for this profile."""
+
+    name: str
+    title: str
+    summary: str
+    badge: Literal["official", "verified"]
 
 
 @dataclass(frozen=True, slots=True)
 class MessagingChannels:
     channels: tuple[MessagingChannel, ...]
+    available: tuple[CatalogPlatform, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
