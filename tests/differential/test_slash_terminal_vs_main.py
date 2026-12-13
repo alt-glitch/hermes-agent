@@ -261,6 +261,7 @@ def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
             text, prefill, sent = shown(main, side.command(line))
             if main and sent:
                 side.turn(sent)
+                side.settled()   # main's server says "session busy" until the turn's after-work ends
             elif not main and answers[True][n][2]:
                 side.server.wait("turn.finished")
             answers[main].append((normalized(text, home, side.session), prefill, sent))
