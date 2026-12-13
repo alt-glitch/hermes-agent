@@ -489,12 +489,6 @@ class Live:
         with live.lock:
             return self._interrupt_locked(key, live, turn)
 
-    def queued(self, key: SessionId) -> list[RequestId]:
-        """The inputs waiting in *key*'s queue, in order (not the local results it will store)."""
-        live = self.session(key)
-        with live.lock:
-            return [entry.request for entry in live.inbox if entry.note is None]
-
     def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
         if turn is None and live.compacting is not None:
             live.compacting.set()
