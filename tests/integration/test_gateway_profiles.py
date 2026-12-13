@@ -604,3 +604,20 @@ def test_simultaneous_chat_commands_use_the_serving_profiles_language_and_catalo
     finally:
         default.sock.close()
         peer.sock.close()
+
+
+def test_a_served_profiles_older_config_is_upgraded_before_it_is_read(root) -> None:
+    """`hermes gateway run` brings every served profile's config.yaml to this build's schema before reading it
+    (the launch profile's is upgraded by the command line's start), with a dated copy of the old file beside it,
+    so a satellite profile left at an older version by `main` is read as this build reads its own."""
+    from hermes.core.config.schema import CONFIG_VERSION
+
+    path, start = root
+    work = path / "profiles" / "work"
+    (work / "config.yaml").write_text((work / "config.yaml").read_text() + f"_config_version: {CONFIG_VERSION - 1}\n")
+    start()
+    assert f"_config_version: {CONFIG_VERSION}" in (work / "config.yaml").read_text()
+    assert [p.name for p in work.glob("config.yaml.bak-*")], sorted(p.name for p in work.iterdir())
+    work_chat = Chat(work)
+    work_chat.send("hi", "m1")
+    assert work_chat.answer() == "from default"   # the profile is served after the upgrade

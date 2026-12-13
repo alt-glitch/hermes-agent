@@ -16,6 +16,7 @@ which iMessage renders, unless the text holds a URL or `PHOTON_MARKDOWN` is off:
 `/react`. 8,000 characters per message; no edits.
 """
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -59,6 +60,7 @@ TARGET_NOT_ALLOWED = ("shared/free-tier Photon lines cannot initiate outbound se
                       "a dedicated line or use another delivery channel")
 _URL = re.compile(r"https?://[^\s)'\"<>]+", re.IGNORECASE)
 _KEEP_BLOBS = 64
+_KEEP_REACTED = 200   # messages whose reaction we may still take back
 
 
 def render(text: str, *, markdown: bool) -> str:
@@ -79,6 +81,7 @@ class PhotonAdapter:
                                 files=frozenset(MediaKind) - {MediaKind.STICKER})
         self.memory = Memory()
         self._blobs: OrderedDict[str, bytes] = OrderedDict()
+        self._reacted: OrderedDict[tuple[str, str], None] = OrderedDict()
         self._closing = False
 
     async def connect(self) -> Identity:
@@ -131,9 +134,10 @@ class PhotonAdapter:
     async def _attachment(self, space: str, out: Outbound) -> SendResult:
         assert out.file is not None
         path = Path(out.file.path)
-        if not path.is_file():
+        resolved = await asyncio.to_thread(_existing, path)
+        if resolved is None:
             return SendResult.refused(f"file not found: {path}")
-        body: dict[str, Any] = {"spaceId": space, "path": str(path.resolve()),
+        body: dict[str, Any] = {"spaceId": space, "path": str(resolved),
                                 "kind": "voice" if out.file.kind is MediaKind.VOICE else "attachment"}
         if kind := mimetypes.guess_type(path.name)[0]:
             body["mimeType"] = kind
@@ -169,10 +173,21 @@ class PhotonAdapter:
             await self.sidecar.web.request("POST", "/typing", json_body={"spaceId": chat.chat_id, "state": "start"})
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
-        path, body = (("/react", {"spaceId": chat.chat_id, "messageId": message_id, "emoji": emoji}) if emoji
-                      else ("/unreact", {"spaceId": chat.chat_id, "messageId": message_id}))
+        """Our reaction on a message, replacing the one we set before: that one is taken back first
+        (`main`'s remove-then-add, 4fe5410d57), because the sidecar keeps one handle per message and
+        an emoji that is not a native tapback (👀) stays beside the next one unless it is unsent."""
+        key = (chat.chat_id, str(message_id))
         with contextlib.suppress(NotSent, Lost):
-            await self.sidecar.web.request("POST", path, json_body=body)
+            if key in self._reacted or emoji is None:
+                self._reacted.pop(key, None)
+                await self.sidecar.web.request("POST", "/unreact",
+                                               json_body={"spaceId": chat.chat_id, "messageId": message_id})
+            if emoji:
+                await self.sidecar.web.request("POST", "/react", json_body={
+                    "spaceId": chat.chat_id, "messageId": message_id, "emoji": emoji})
+                self._reacted[key] = None
+                while len(self._reacted) > _KEEP_REACTED:
+                    self._reacted.popitem(last=False)
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         data = self._blobs.pop(media.ref, None)
@@ -191,6 +206,10 @@ class PhotonAdapter:
     async def close(self) -> None:
         self._closing = True
         await self.sidecar.stop()
+
+
+def _existing(path: Path) -> Path | None:
+    return path.resolve() if path.is_file() else None
 
 
 def credentials(settings: PlatformSettings, home: Home) -> tuple[str, Secret | None]:

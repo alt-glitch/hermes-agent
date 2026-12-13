@@ -10,6 +10,7 @@ import functools
 import logging
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cron.deliver import BOT_CHAT, INBOX, ROOM, Report, Sent, Target
@@ -25,7 +26,7 @@ type Peers = Callable[[str], App | None]
 """A profile's name -> its rpc app when this gateway serves that profile, else None."""
 
 
-def lanes(home: Home, peers: Peers, cwd: str) -> dict[str, Lane]:
+def lanes(home: Home, peers: Peers, cwd: Path) -> dict[str, Lane]:
     """The lanes of the profile at *home*; *cwd*: where a Bot Chat created here works (`main`: the
     user's home directory)."""
     return {BOT_CHAT: functools.partial(_bot_chat, home, peers, cwd),
@@ -50,7 +51,7 @@ def _served(home: Home, peers: Peers, name: str) -> App | str:
     return app
 
 
-async def _bot_chat(home: Home, peers: Peers, cwd: str, target: Target, report: Report) -> Sent:
+async def _bot_chat(home: Home, peers: Peers, cwd: Path, target: Target, report: Report) -> Sent:
     from hermes.gateway.bots.botchat import admit, cron_message, delivery_id
 
     name = target.chat_id or home.profile.name
@@ -86,15 +87,18 @@ async def _inbox(home: Home, peers: Peers, target: Target, report: Report) -> Se
 
 async def _local(home: Home, peers: Peers, target: Target, report: Report) -> Sent:
     """A creating chat receives the finished result as a note, even across restarts."""
-    from hermes.gateway.bots.inbox import deliver_note
+    from hermes.gateway.bots.inbox import NoRoute, deliver_note
 
+    where = f"local chat {target.chat_id}"   # `main`'s words for each outcome (`gateway/session_cron.py`)
     app = peers(home.profile.name)
     if app is None:
-        return Sent(False, "local chat: this profile is not served by this gateway")
+        return Sent(False, f"{where}: no gateway in this process owns its session")
     try:
         await asyncio.to_thread(deliver_note, app, target.chat_id, report)
+    except NoRoute:
+        return Sent(False, f"{where}: delivery refused: the chat has no committed route")
     except Exception as error:
-        return Sent(False, f"local chat delivery failed: {error}")
+        return Sent(False, f"{where}: delivery not confirmed: {error!r}")
     return Sent(True)
 
 

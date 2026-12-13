@@ -10,7 +10,7 @@ from hermes.gateway.adapter import PlatformSpec
 SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="telegram", label="Telegram", factory="hermes.gateway.platforms.telegram:create",
                  env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",), allowlist_silences_pairing=True,
-                 reactions=("👀", "👍", "👎"),
+                 reactions=("👀", "👍", "👎"), extra="telegram",
                  display={"tool_progress": "off", "busy_ack_detail": False}),
     PlatformSpec(name="slack", label="Slack", factory="hermes.gateway.platforms.slack:create", env_prefix="SLACK",
                  env=("SLACK_BOT_TOKEN",), allowlist_silences_pairing=True, tier="medium", lock_env="SLACK_APP_TOKEN",
@@ -72,7 +72,7 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env_prefix="SIMPLEX", env=("SIMPLEX_WS_URL",), tier="", lock="identity"),
     PlatformSpec(name="photon", label="iMessage via Photon", factory="hermes.gateway.platforms.photon:create",
                  env_prefix="PHOTON", env=("PHOTON_PROJECT_ID", "PHOTON_PROJECT_SECRET"), tier="low",
-                 reactions=("", "👍", "👎")),
+                 reactions=("👀", "👍", "👎")),
     PlatformSpec(name="buzz", label="Buzz", factory="hermes.gateway.platforms.buzz:create", env_prefix="BUZZ",
                  env=("BUZZ_RELAY_URL",), tier="medium", lock="identity"),
     PlatformSpec(name="a2a", label="A2A", factory="hermes.gateway.platforms.a2a:create", env_prefix="A2A",

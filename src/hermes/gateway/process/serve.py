@@ -63,6 +63,13 @@ class Options:
     quiet: bool = False
     force: bool = False     # a named profile's own gateway, beside the root's
     ensure: bool = False    # started for a client of this profile: start whichever gateway serves it
+    upgrade: Upgrade | None = None
+    """Brings a served profile's config.yaml to this build's schema before it is read (the command line passes
+    `hermes.services.config_upgrade.on_start`; the gateway may not import services)."""
+
+
+type Upgrade = Callable[[Home, Mapping[str, str]], None]
+"""(profile home, its environment): upgrade that profile's config.yaml in place when a pass is due; never raises."""
 
 
 @dataclass(slots=True)
@@ -216,7 +223,7 @@ def notify(environ: Mapping[str, str], message: str) -> None:
 
 
 async def serve(process: Process, environ: Mapping[str, str], port: int, *, multiplex: bool,
-                reason: str | None) -> None:
+                reason: str | None, upgrade: Upgrade | None = None) -> None:
     """Run until stopped; `process.code` says how it ended."""
     from hermes.gateway.process.host import Host
 
@@ -241,7 +248,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         process.stop.set()
 
     host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
-                restart=restart)
+                restart=restart, upgrade=upgrade)
     await host.start()
     listener = await _listen(host)
     _signals(asyncio.get_running_loop(), process)
@@ -423,7 +430,8 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     with contextlib.suppress(OSError), (home.path / "gateway-starts.log").open("a") as starts:
         starts.write(f"{time.time()}\n")
     try:
-        asyncio.run(serve(process, environ, port, multiplex=reason is None, reason=reason))
+        asyncio.run(serve(process, environ, port, multiplex=reason is None, reason=reason,
+                          upgrade=options.upgrade))
     except Exception:
         log.exception("the gateway failed")
         process.code = EXIT_FAILED

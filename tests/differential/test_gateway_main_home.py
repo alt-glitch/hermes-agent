@@ -192,8 +192,10 @@ class Adapters:
         """The `Inbound` the rewrite's adapter makes of *event*, or None when it drops it."""
         adapter = self.adapters[platform]
         if platform == "telegram":
-            adapter.me = dict(TELEGRAM_BOT)
-            return asyncio.run(adapter._inbound(event))
+            from telegram import Update, User
+
+            adapter.me = User(TELEGRAM_BOT["id"], TELEGRAM_BOT["first_name"], True, username=TELEGRAM_BOT["username"])
+            return asyncio.run(adapter._inbound(Update.de_json(event, adapter.bot)))
         if platform == "signal":
             from hermes.gateway.platforms.signal.inbound import translate
 

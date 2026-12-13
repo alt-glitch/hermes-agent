@@ -252,3 +252,31 @@ def test_runs_start_stream_report_replay_and_stop(api) -> None:
     assert client.call("GET", "/health/detailed", auth=False)[0] == 401
     detailed = json.loads(client.call("GET", "/health/detailed")[2])
     assert detailed["status"] == "ok" and detailed["readiness"]["status"] == "ready"
+
+
+def test_a_session_id_that_could_name_a_file_outside_the_sessions_directory_is_refused(api) -> None:
+    """`main` ea1372d2af (security): `X-Hermes-Session-Id` is refused before anything is read under it when it
+    could leave the sessions directory as a file name, or is over 256 characters; nothing reaches the model."""
+    client, log = api([{"text": "never sent"}])
+    for named, message in (("../../etc/passwd", "Invalid session ID"), ("a/b", "Invalid session ID"),
+                           ("C:evil", "Invalid session ID"), ("x" * 257, "Session ID too long")):
+        status, _headers, body = client.call("POST", "/v1/chat/completions", {
+            "messages": [{"role": "user", "content": "hi"}]}, headers={"X-Hermes-Session-Id": named})
+        assert status == 400, named
+        assert json.loads(body) == {"error": {"message": message, "type": "invalid_request_error"}}
+    assert model_calls(log) == []
+
+
+def test_an_agent_error_is_masked_before_it_leaves_the_api(api) -> None:
+    """`main` dbbd1d0f48 (security): a turn's error text crosses the HTTP boundary only after secret redaction, in
+    the plain reply, its `X-Hermes-Error` header and the streamed final chunk alike."""
+    secret = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
+    client, _log = api([{"status": 400, "error": f"bad request for key {secret}"}] * 8)
+    status, headers, body = client.call("POST", "/v1/chat/completions", {
+        "messages": [{"role": "user", "content": "hi"}]})
+    seen = body.decode() + json.dumps(dict(headers))
+    assert status == 200 and "The model call failed" in seen
+    status, _headers, body = client.call("POST", "/v1/chat/completions", {
+        "stream": True, "messages": [{"role": "user", "content": "hi again"}]})
+    seen += body.decode()
+    assert "error" in seen and secret not in seen, seen
