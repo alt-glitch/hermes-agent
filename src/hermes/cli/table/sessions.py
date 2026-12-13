@@ -1,9 +1,8 @@
 """`hermes sessions`: its command paths, in the order its help lists them."""
 
-from pathlib import Path
 from typing import Annotated, Literal
 
-from hermes.cli.spec import A, Args, C, S, T, handlers
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class SessionsList(Args):
@@ -153,18 +152,28 @@ class SessionsOptimizeStorage(Args):
 
 
 class SessionsRecover(Args):
-    source: Annotated[Path, A('--source', type=T('pathlib:Path'), required=True, help='Source state.db or preserved backup to inspect/recover')]
-    output: Annotated[Path | None, A('--output', type=T('pathlib:Path'), help='New recovery database path (required unless --inspect-only)')]
+    source: Annotated[str, A('--source', required=True, help='Source state.db or preserved backup to inspect/recover')]
+    output: Annotated[str | None, A('--output', help='New recovery database path (required unless --inspect-only)')]
     inspect_only: Annotated[bool, A('--inspect-only', action='store_true', help='Only report canonical table readability; do not create an output database')]
-    work_dir: Annotated[Path | None, A('--work-dir', type=T('pathlib:Path'), help='Existing directory for the disposable source copy (defaults beside the output)')]
+    work_dir: Annotated[str | None, A('--work-dir', help='Existing directory for the disposable source copy (defaults beside the output)')]
     chunk_size: Annotated[int, A('--chunk-size', default=1000, type=int, help='Rows committed per recovery batch (default: 1000)')]
     allow_partial: Annotated[bool, A('--allow-partial', action='store_true', help='Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded')]
-    report: Annotated[Path | None, A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)')]
+    report: Annotated[str | None, A('--report', help='JSON report path (defaults to <output>.recovery.json)')]
 
 
 class SessionsRefreshPrompts(Args):
     session: Annotated[str | None, A('--session', help='Refresh only this session (id or unique prefix)', metavar='SESSION_ID')]
     json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output')]
+
+
+class SessionsDiscard(Args):
+    session: Annotated[str, A('session', help='Session ID or title')]
+    admission: Annotated[list[str] | None, A('--admission', action='append', help='Discard only this unknown admission (repeatable; default: every unknown admission)', metavar='ID')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Do not ask for confirmation (required when stdin is not a TTY)')]
+
+
+class SessionsAdopt(Args):
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='Only count what would be adopted')]
 
 
 class SessionsRepairPrompts(Args):
@@ -194,6 +203,7 @@ _maintenance = handlers('hermes.cli.commands.sessions.maintenance')
 _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
 _browse = handlers('hermes.cli.commands.sessions.browse')
+_gateway = handlers('hermes.cli.commands.sessions.gateway_verbs')
 
 NODES = (
     C(('sessions',),
@@ -290,19 +300,15 @@ NODES = (
       help="Set or change a session's title",
       arguments=SessionsRename),
     C(('sessions', 'discard'),
+      handler=_gateway('discard'),
       help='Acknowledge turns lost in a gateway crash (unknown admissions) so the session runs again',
       description="After a gateway crash mid-turn, the lost turn is fenced 'unknown' and blocks the session: `hermes chat --resume <id> -q` exits 3 until it is acknowledged. This is the non-interactive form of `/discard <admission>`. The lost input is not replayed.",
-      arguments=(
-        A('session', help='Session ID or title'),
-        A('--admission', action='append', help='Discard only this unknown admission (repeatable; default: every unknown admission)', metavar='ID'),
-        A('--yes', '-y', action='store_true', help='Do not ask for confirmation (required when stdin is not a TTY)'),
-    )),
+      arguments=SessionsDiscard),
     C(('sessions', 'adopt'),
+      handler=_gateway('adopt'),
       help="Bring this profile's pre-gateway chats under its gateway (run on the host)",
       description="Chats written before the gateway owned sessions become gateway sessions the first time a native client on this host opens them. This adopts them all at once, so remote clients such as the Webapp can continue them. Run it as the gateway's OS user; use `hermes -p <profile> sessions adopt` for another profile.",
-      arguments=(
-        A('--dry-run', action='store_true', help='Only count what would be adopted'),
-    )),
+      arguments=SessionsAdopt),
     C(('sessions', 'pin'),
       handler=_sessions('pin'),
       help='Pin session(s) — durable keep flag, exempt from auto-archive',

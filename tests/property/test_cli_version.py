@@ -81,6 +81,8 @@ def check(template: Path, ops: list[str]) -> None:
     try:
         shutil.copytree(template, world, dirs_exist_ok=True, symlinks=True)
         co, home = world / "co", Home.at(world / "home")
+        # The home holds this install (PM and the installers make its folder): only then is the stamp kept.
+        (world / "home" / "installs" / install.install_id(str(co))).mkdir(parents=True)
         git(co, "remote", "set-url", "origin", str(world / "origin.git"))
         for op in ["start", *ops]:
             if op != "start":

@@ -9,7 +9,6 @@ directory, with the stored prompt cleared, and with an old trailer-less prompt: 
 replay in the others. Skipped without `HERMES_MAIN`.
 """
 
-import json
 import shutil
 import sqlite3
 import subprocess

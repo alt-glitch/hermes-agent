@@ -247,12 +247,15 @@ def optimize_storage(ctx: Context[SessionsOptimizeStorage]) -> int:
 def recover(ctx: Context[SessionsRecover]) -> int:
     """`main`'s offline recovery: on a disposable copy of the source, never touching the active database."""
     args = ctx.args
-    report_path = args.report
-    if not args.inspect_only and args.output is not None and report_path is None:
-        report_path = args.output.with_name(args.output.name + ".recovery.json")
-    usage = ((args.inspect_only and args.output is not None, "--output cannot be used with --inspect-only."),
+    source = Path(args.source)
+    output = Path(args.output) if args.output is not None else None
+    work_dir = Path(args.work_dir) if args.work_dir is not None else None
+    report_path = Path(args.report) if args.report is not None else None
+    if not args.inspect_only and output is not None and report_path is None:
+        report_path = output.with_name(output.name + ".recovery.json")
+    usage = ((args.inspect_only and output is not None, "--output cannot be used with --inspect-only."),
              (args.inspect_only and args.allow_partial, "--allow-partial cannot be used with --inspect-only."),
-             (not args.inspect_only and args.output is None, "--output is required unless --inspect-only is used."),
+             (not args.inspect_only and output is None, "--output is required unless --inspect-only is used."),
              (report_path is not None and os.path.lexists(report_path.expanduser()),
               f"refusing to overwrite existing report: {report_path}"))
     for bad, message in usage:
@@ -261,12 +264,12 @@ def recover(ctx: Context[SessionsRecover]) -> int:
             return 2
     try:
         if args.inspect_only:
-            report = recovery.inspect(args.source, work_dir=args.work_dir)
+            report = recovery.inspect(source, work_dir=work_dir)
         else:
             print("Recovering canonical session data into a new database…")
             progress = _Progress()
-            assert args.output is not None
-            report = recovery.recover(args.source, args.output, work_dir=args.work_dir, batch_rows=args.chunk_size,
+            assert output is not None
+            report = recovery.recover(source, output, work_dir=work_dir, batch_rows=args.chunk_size,
                                       allow_partial=args.allow_partial, progress=progress)
             progress.finish()
     except (recovery.RecoveryError, OSError, sqlite3.DatabaseError) as error:
@@ -289,7 +292,7 @@ def recover(ctx: Context[SessionsRecover]) -> int:
         case recovery.InspectReport():
             return 0 if report.recoverable else 1
         case recovery.RecoverReport():
-            return _verdict(report, args.output, args.allow_partial)
+            return _verdict(report, output, args.allow_partial)
 
 
 class _Progress:
@@ -367,7 +370,8 @@ def refresh_prompts(ctx: Context[SessionsRefreshPrompts]) -> int:
 
 def _pin_names(document: str) -> list[str] | None:
     """The tool names of a stored tools[] pin (a versioned object or an older bare list; names or full
-    definitions); None for a missing or malformed pin, which is never evidence (`main`'s `_repair_prompts_pin_names`)."""
+    definitions); None for a missing or malformed pin, which is never evidence (`main`'s
+    `_repair_prompts_pin_names`)."""
     try:
         pin = json.loads(document) if document else None
     except ValueError:

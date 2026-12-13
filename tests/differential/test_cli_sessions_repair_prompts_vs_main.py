@@ -47,12 +47,12 @@ import json, sys
 from pathlib import Path
 from hermes_state import SessionDB
 db = SessionDB(Path(json.load(sys.stdin)) / "state.db")
-for name in %r:
+for name in NAMES:
     db.create_session(name, "cli", model="m")
     db.append_message(name, "user", "hello " + name)
 db.close()
 print("{}")
-""" % (list(ROWS),)
+""".replace("NAMES", repr(list(ROWS)))
 CASES = {
     "report": [],
     "json": ["--json"],
@@ -78,7 +78,8 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
         for n, (name, (prompt, pin, how)) in enumerate(ROWS.items()):
             for text in (prompt, pin if how == "hash" else None):
                 if text is not None:
-                    conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (_hash(text), text))
+                    conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                                 (_hash(text), text))
             conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?, "
                          "last_activity_at = ? WHERE id = ?",
                          (prompt and _hash(prompt), pin if how == "inline" else pin and _hash(pin), 1000.0 + n, name))
