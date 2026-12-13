@@ -472,7 +472,7 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
     match reply.effect:
         case Effect.SKILL:
             key = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-            create = None if params.session else (params.create or m.NewSession())
+            create = params.create or (None if params.session else m.NewSession())
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, skill=True, create=create))
             return _typed(reply, key if create else None, f"Invoked {reply.payload.split()[0]}.")
         case Effect.RESUME:
@@ -491,7 +491,8 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
                        skill_replay=reply.payload.replay)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
             mode = "steer" if reply.effect is Effect.STEER else "queue"
-            turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode))
+            turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode,
+                                    create=params.create if reply.effect is Effect.SUBMIT else None))
         case _:
             pass
     return _typed(reply)

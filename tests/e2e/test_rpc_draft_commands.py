@@ -56,3 +56,19 @@ def test_a_drafts_folder_must_exist(stdio: Any, tmp_path: Path) -> None:
                                           "create": {"source": "tui", "cwd": str(tmp_path / "gone")}})
     peer.pump(lambda: ident in peer.replies)
     assert peer.replies[ident]["error"]["data"]["path"] == "$.create.cwd"
+
+
+def test_a_draft_that_keeps_its_own_id_is_created_with_its_options(stdio: Any, tmp_path: Path) -> None:
+    """The terminal UI keeps a draft's own id when it has launch options (a picked model, `--base-url`...): a turn
+    a command starts creates that conversation with the draft's NewSession, not a bare one and not elsewhere."""
+    home, project = tmp_path / "home", tmp_path / "project"
+    project.mkdir()
+    peer, _log = stdio([{"text": "Wrote AGENTS.md."}, {"text": "Logged."}])
+    draft = {"source": "tui", "cwd": str(project)}
+    peer.call("commands.run", {"session": "draft-1", "request": "k-1", "line": "/init", "create": draft})
+    assert _row(home, "draft-1") == (str(project), "tui")
+    path = home / "skills/route-log/SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: route-log\ndescription: Travel\n---\nRecord each halt.")
+    peer.call("commands.run", {"session": "draft-2", "request": "k-2", "line": "/route-log Go.", "create": draft})
+    assert _row(home, "draft-2") == (str(project), "tui")
