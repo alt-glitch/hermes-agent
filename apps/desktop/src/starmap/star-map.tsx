@@ -291,7 +291,15 @@ export const StarMap = ({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (ignoresSpace(event, document.activeElement)) return
+      const target = event.target instanceof Element ? event.target : null
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (
+        ignoresSpace(
+          { code: event.code, key: event.key, defaultPrevented: event.defaultPrevented, target },
+          active,
+        )
+      )
+        return
       event.preventDefault()
       togglePlay()
     }

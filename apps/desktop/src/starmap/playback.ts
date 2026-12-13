@@ -26,22 +26,28 @@ export const unease = (y: number): number => {
   return (lo + hi) / 2
 }
 
+/** What `ignoresSpace` reads of an element. */
+export type Focused = Pick<HTMLElement, 'closest' | 'isContentEditable' | 'tagName'>
+
 /**
  * Whether a window keydown must leave playback alone: not Space, already handled, typed into a field
  * or pressed on a control that takes Space itself, or inside a menu (menu items are `div`s; Space on
  * one must not also toggle playback, main fedaad0cc4).
  */
 export const ignoresSpace = (
-  event: Pick<KeyboardEvent, 'code' | 'defaultPrevented' | 'key' | 'target'>,
-  active: Element | null,
+  event: Pick<KeyboardEvent, 'code' | 'defaultPrevented' | 'key'> & {
+    readonly target: Pick<Element, 'closest'> | null
+  },
+  active: Focused | null,
 ): boolean => {
   if (event.code !== 'Space' && event.key !== ' ') return true
   if (event.defaultPrevented) return true
-  if (active instanceof HTMLElement) {
-    if (['INPUT', 'TEXTAREA', 'BUTTON'].includes(active.tagName) || active.isContentEditable) return true
-    if (active.closest('[role=menu]')) return true
-  }
-  return event.target instanceof Element && event.target.closest('[role=menu]') !== null
+  if (
+    active !== null &&
+    (['INPUT', 'TEXTAREA', 'BUTTON'].includes(active.tagName) || active.isContentEditable)
+  )
+    return true
+  return (active?.closest('[role=menu]') ?? event.target?.closest('[role=menu]') ?? null) !== null
 }
 
 /** macOS smart zoom (two-finger double tap): a ctrl wheel with no movement. */

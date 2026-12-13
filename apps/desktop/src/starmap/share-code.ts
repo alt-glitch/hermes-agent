@@ -197,10 +197,12 @@ const readGraph = (input: Reader): DecodedMap => {
     const source = SOURCES[input.uint(2)] ?? 'none'
     const author = AUTHORS[input.uint(2)] ?? 'none'
     const pinned = input.bit() === 1
+    // The 12 time bits are written whenever a stamp is, even with no span. Main's reader skips them then,
+    // so a map whose stamps are all equal misreads every field after its first node; reading them always
+    // decodes main's codes right and changes no code.
+    const position = input.bit() === 1 ? input.uint(TIME_BITS) : null
     const timestamp =
-      input.bit() === 1
-        ? minTs + (span > 0 ? Math.round((input.uint(TIME_BITS) / TIME_MAX) * span) : 0)
-        : null
+      position === null ? null : minTs + (span > 0 ? Math.round((position / TIME_MAX) * span) : 0)
     const memorySource = source === 'profile' ? 'profile' : 'memory'
     return {
       id: kind === 'memory' ? `memory:${memorySource}:${i}` : `s${i}`,

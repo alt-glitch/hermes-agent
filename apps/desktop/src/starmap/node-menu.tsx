@@ -6,12 +6,11 @@
  */
 
 import type { WireClient } from '@hermes/wire'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { ConfirmDialog } from '../menus/dialogs'
 import { Button } from '../ui/button'
-import { CodeEditor } from '../ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import {
   DropdownMenu,
@@ -20,6 +19,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
+
+/** The editor loads with the first edit, as the other editors in the app do. */
+const CodeEditor = lazy(async () => ({ default: (await import('../ui/code-editor')).CodeEditor }))
 
 export interface MenuTarget {
   readonly id: string
@@ -174,14 +176,18 @@ export const NodeMenu = ({
           </DialogHeader>
           <div className="h-80">
             {editing !== null && (
-              <CodeEditor
-                filename={noun === 'skill' ? 'SKILL.md' : 'memory.md'}
-                initial={editing.content}
-                key={editing.id}
-                onChange={content => setEditing(previous => (previous ? { ...previous, content } : previous))}
-                onSave={() => void save()}
-                readOnly={false}
-              />
+              <Suspense fallback={null}>
+                <CodeEditor
+                  filename={noun === 'skill' ? 'SKILL.md' : 'memory.md'}
+                  initial={editing.content}
+                  key={editing.id}
+                  onChange={content =>
+                    setEditing(previous => (previous ? { ...previous, content } : previous))
+                  }
+                  onSave={() => void save()}
+                  readOnly={false}
+                />
+              </Suspense>
             )}
           </div>
           {error !== null && editing !== null && <p className="text-xs text-destructive">{error}</p>}
