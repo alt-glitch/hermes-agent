@@ -47,6 +47,8 @@ import { errorMessage } from '../errors'
 import { trace } from './trace'
 
 const PAGE = 200
+/** Command output longer than this many lines is printed into the transcript rather than as a notice. */
+const NOTICE_LINES = 12
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -290,6 +292,11 @@ export class TerminalApp {
           'warning',
           `Hermes's backend stopped (${c.code === null ? 'a signal' : `exit ${c.code}`}); restarting…`,
         )
+        if (this.session.lost(Date.now() / 1000))
+          this.note(
+            'warning',
+            '■ the running turn was lost with the backend · ↑ then enter sends your message again',
+          )
         break
       case 'failed':
         this.note('error', `${c.reason}. /logs shows what it said; restart hermes to try again`)
@@ -745,7 +752,11 @@ export class TerminalApp {
       }))
     if (this.stopped || owner !== this.navigation) return
     if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
-    if (result.output !== '')
+    // The user asked for this text: a long answer (/help, /config) goes into the transcript in full, where it
+    // scrolls like any message; a short one is a notice above the composer (designer #30).
+    if (result.output.split('\n').length > NOTICE_LINES)
+      this.session.addLocal('system', result.output, Date.now() / 1000)
+    else if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
     if (result.session !== null && result.session !== this.session.id) {
       const target = result.session

@@ -152,6 +152,22 @@ export class SessionState {
     return out
   }
 
+  /**
+   * The backend stopped while a turn ran (designer #28, SPEC §12): the turn ends as interrupted with that
+   * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
+   * user's message stays in the transcript and in the history (Up then Enter sends it again).
+   */
+  lost(now: number): boolean {
+    if (this.turn.kind !== 'running') return false
+    this.turn = { kind: 'idle', finished: { at: now, outcome: 'interrupted', error: null } }
+    for (const [call, t] of this.tools)
+      if (t.state === 'running')
+        this.tools.set(call, { ...t, state: 'error', finishedAt: now, end: 'interrupted' })
+    this.prompts = []
+    this.store.revision++
+    return true
+  }
+
   apply(event: Event, now: number): void {
     switch (event.kind) {
       case 'reset': {
