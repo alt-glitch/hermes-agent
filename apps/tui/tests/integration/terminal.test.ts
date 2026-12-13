@@ -7,6 +7,7 @@ import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { isJsonObject, parseJson } from '@hermes/wire'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -94,6 +95,29 @@ describe('the new terminal UI against the real backend', () => {
     // The turn's end says how long it ran and what it did (SPEC §7.2), not a bare `done`.
     const end = await waitFor(pty, /✓ [\d.]+s · 1 tool/)
     expect(end).not.toContain('✓ done')
+  }, 60_000)
+
+  test('/undo takes the last exchange back and gives the message back to edit, not sent', async () => {
+    const { pty, world } = await start('undo', [{ text: 'Noted: kiwi.' }, { text: 'unused' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'remember the word kiwi\r')
+    await waitFor(pty, /✓ [\d.]+s/)
+    await type(pty, '/undo\r')
+    // main's TUI `_cmd_undo`: the exchange leaves the transcript and the message is the draft again.
+    const after = await waitFor(
+      pty,
+      t => !t.includes('Noted: kiwi.') && /❯ remember the word kiwi\s*$/m.test(t),
+    )
+    expect(after.split('remember the word kiwi').length - 1).toBe(1)
+    // Nothing was sent again: one conversation request (with tools) in the model's log.
+    const sent = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .map(l => parseJson(l))
+      .filter(r => {
+        const body = isJsonObject(r) ? r['body'] : null
+        return isJsonObject(body) && Array.isArray(body['tools']) && body['tools'].length > 0
+      })
+    expect(sent).toHaveLength(1)
   }, 60_000)
 
   test('a clarifying question answered with a number', async () => {

@@ -12,6 +12,7 @@ import {
   parseId,
   type Answer,
   type Command,
+  type CommandResult,
   type Event,
   type NewSession,
   type QueuedInput,
@@ -771,6 +772,7 @@ export class TerminalApp {
       .catch((error: unknown) => ({
         output: error instanceof Error ? error.message : String(error),
         session: null,
+        effect: null,
       }))
     if (this.stopped || owner !== this.navigation) return
     if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
@@ -780,6 +782,7 @@ export class TerminalApp {
       this.session.addLocal('system', result.output, Date.now() / 1000)
     else if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
+    this.applyEffect(result.effect)
     if (result.session !== null && result.session !== this.session.id) {
       const target = result.session
       // A session the command is still creating (a skill sent as a draft's first turn) has no row to read yet.
@@ -788,6 +791,36 @@ export class TerminalApp {
       await this.open(target).catch(() => (this.navigation === before + 1 ? this.adopt(target) : undefined))
     }
     this.render()
+  }
+
+  /**
+   * What a command answered for the client to do (`CommandResult.effect`, main's slash effects): `/undo` gives
+   * back the undone message to edit (main's TUI `_cmd_undo` and REPL: editable, not sent); a setting or a redraw
+   * re-reads the profile; an exit quits. A confirm is asked only by `/new` and `/clear`, which this terminal
+   * asks itself before they reach the server; new_session and clear likewise come from those.
+   */
+  private applyEffect(effect: CommandResult['effect']): void {
+    if (effect === null) return
+    switch (effect.kind) {
+      case 'draft':
+        if (effect.value !== '') this.draft.set(effect.value)
+        return
+      case 'setting':
+      case 'redraw':
+        void this.readProfile()
+        return
+      case 'exit':
+        this.quit(0)
+        return
+      case 'new_session':
+      case 'clear':
+      case 'confirm':
+        return
+      default: {
+        const _exhaustive: never = effect
+        return _exhaustive
+      }
+    }
   }
 
   /**
