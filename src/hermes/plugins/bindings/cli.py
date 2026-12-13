@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core import worktrees
-from hermes.plugins.runtime.facts import HostModelFacts, TerminalUI, profiles
+from hermes.plugins.runtime.facts import TerminalUI
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -65,9 +65,7 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
         context = CliContext(plugin=plugins.activation(entry.id).handle, hermes=hermes_argv(home),
                              environ=dict(environ), home=home.path,
                              new_worktree=lambda cwd: worktrees.chat(environ, cwd),
-                             ui=TerminalUI() if sys.stdin.isatty() else None,
-                             models=HostModelFacts(home, plugins.store.load(lookup=environ.get).data, environ),
-                             profiles=profiles(home))
+                             ui=TerminalUI() if sys.stdin.isatty() and sys.stdout.isatty() else None)
         result = plugins.call(entry.id, command.handler, namespace, context)
         if isinstance(result, Failed):
             if isinstance(result.error, SystemExit):

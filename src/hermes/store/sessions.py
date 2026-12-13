@@ -250,7 +250,8 @@ class SessionStore:
         tools_hash = text_hash(tool_surface)
 
         def change(conn: sqlite3.Connection) -> None:
-            conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (tools_hash, tool_surface))
+            conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                         (tools_hash, tool_surface))
             conn.execute("UPDATE sessions SET tool_names = ? WHERE id = ?", (tools_hash, session_id))
 
         self.db.write(change)

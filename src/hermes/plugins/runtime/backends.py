@@ -79,6 +79,11 @@ class HostBackends:
         if apply_now:
             self._plugins.request_rebuild(session_id)
 
+    def section(self, family: str) -> Mapping[str, Any]:
+        key = FAMILIES[self._family(family)]
+        value: Any = self._plugins.store.user().get(key.split(".")[0])
+        return deepcopy(value) if isinstance(value, dict) else {}
+
     def _own(self, name: str) -> tuple[str, ...]:
         for backend in self._manifest.backends:
             if backend.name == name and backend.family in OWN_BLOCK:

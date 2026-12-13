@@ -12,7 +12,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes_plugin import Backends, Completion, Manifest, NoModel, PluginError, Setting
+from hermes_plugin import Backends, Completion, Manifest, ModelFacts, NoModel, PluginError, Profiles, Setting
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
@@ -246,6 +246,18 @@ class PluginHandle:
         except runtime.Missing as missing:
             raise PluginError(str(missing)) from None
         return Path(found) if found else None
+
+    @cached_property
+    def models(self) -> ModelFacts:
+        from hermes.core.config.store import ConfigStore
+        from hermes.plugins.runtime.facts import HostModelFacts
+
+        return HostModelFacts(self._home, ConfigStore(self._home.path).load(lookup=self._lookup).data, self._environ)
+
+    def profiles(self) -> Profiles:
+        from hermes.plugins.runtime.facts import profiles
+
+        return profiles(self._home)
 
     @property
     def backends(self) -> Backends:

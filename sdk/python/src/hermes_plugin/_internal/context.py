@@ -133,6 +133,11 @@ class Backends(Protocol):
         subagent's). Raises `PluginError` for a backend that cannot run, before anything is written."""
         ...
 
+    def section(self, family: str) -> Mapping[str, Any]:
+        """The family's whole config section (`delegation`, `terminal`) as config.yaml has it now, read-only:
+        what the family's backends are handed when they route."""
+        ...
+
     def config(self, name: str) -> Mapping[str, Any]:
         """The settings block of backend *name*, one this plugin declares (a delegation backend's is
         `delegation.backends.<name>`), as config.yaml has it now; empty when unset."""
@@ -142,6 +147,43 @@ class Backends(Protocol):
         """Read-modify-write that block: *change* edits a copy in place, and the result is saved in one
         transaction. Only a backend this plugin declares; anything else raises `PluginError`."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderRow:
+    """(API 1.6) A model provider the profile can use now: Hermes' own or a plugin's with credentials present, or
+    a custom endpoint (`custom` True, `base_url` set)."""
+
+    id: str
+    label: str
+    custom: bool = False
+    base_url: str = ""
+
+
+class ModelFacts(Protocol):
+    """(API 1.6) What Hermes knows about models, for a plugin's own model pickers (never a copy of the catalog)."""
+
+    def providers(self) -> tuple[ProviderRow, ...]: ...
+
+    def models(self, provider: str) -> tuple[str, ...]:
+        """The models Hermes lists for *provider* (the catalog's, or the endpoint's when it lists them)."""
+        ...
+
+    def efforts(self, provider: str, model: str) -> tuple[str, ...]:
+        """The reasoning levels *model* takes on *provider* (empty: none, or unknown)."""
+        ...
+
+    def known(self, provider: str) -> bool:
+        """Whether *provider* names a provider or custom endpoint Hermes can resolve."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Profiles:
+    """(API 1.6) The Hermes profiles on this machine and the one this command runs in."""
+
+    names: tuple[str, ...]
+    active: str
 
 
 class Plugin(Protocol):
@@ -236,6 +278,16 @@ class Plugin(Protocol):
         """(API 1.6) Backend selection and the plugin's own backends' settings."""
         ...
 
+    @property
+    def models(self) -> ModelFacts:
+        """(API 1.6) The profile's model providers, their models and reasoning levels, for the plugin's own
+        pickers and checks."""
+        ...
+
+    def profiles(self) -> Profiles:
+        """(API 1.6) The Hermes profiles on this machine, and this one."""
+        ...
+
     def on_close(self, callback: Callable[[], None]) -> None:
         """Run *callback* when the plugin stops in this process (disabled, updated, the process ends).
         Callbacks run newest first; one that raises is logged and the rest still run."""
@@ -313,47 +365,9 @@ class CliUI(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderRow:
-    """(API 1.6) A model provider the profile can use now: Hermes' own or a plugin's with credentials present, or
-    a custom endpoint (`custom` True, `base_url` set)."""
-
-    id: str
-    label: str
-    custom: bool = False
-    base_url: str = ""
-
-
-class ModelFacts(Protocol):
-    """(API 1.6) What Hermes knows about models, for a plugin's own model pickers (never a copy of the catalog)."""
-
-    def providers(self) -> tuple[ProviderRow, ...]: ...
-
-    def models(self, provider: str) -> tuple[str, ...]:
-        """The models Hermes lists for *provider* (the catalog's, or the endpoint's when it lists them)."""
-        ...
-
-    def efforts(self, provider: str, model: str) -> tuple[str, ...]:
-        """The reasoning levels *model* takes on *provider* (empty: none, or unknown)."""
-        ...
-
-    def known(self, provider: str) -> bool:
-        """Whether *provider* names a provider or custom endpoint Hermes can resolve."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class Profiles:
-    """(API 1.6) The Hermes profiles on this machine and the one this command runs in."""
-
-    names: tuple[str, ...]
-    active: str
-
-
-@dataclass(frozen=True, slots=True)
 class CliContext:
     """`hermes <command>` running. `hermes` is how to run this same Hermes for this profile (argv), for a
-    program the plugin starts that calls back into Hermes. (1.6) `ui`, `models` and `profiles` serve an
-    interactive editor; `ui` is None without a terminal to ask on."""
+    program the plugin starts that calls back into Hermes. (1.6) `ui` asks on the terminal (None without one)."""
 
     plugin: Plugin
     hermes: tuple[str, ...]
@@ -362,5 +376,3 @@ class CliContext:
     new_worktree: Callable[[Path], Path] | None = None
     """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""
     ui: CliUI | None = None
-    models: ModelFacts | None = None
-    profiles: Profiles = Profiles((), "")
