@@ -145,6 +145,6 @@ def test_cache_dir_hands_out_hermes_own_media_folders_only(tmp_path: Path) -> No
     audio = plugin.cache_dir("generated/audio")
     assert audio == tmp_path / "cache" / "generated" / "audio" and audio.is_dir()
     assert plugin.cache_dir("web") == tmp_path / "cache" / "web"
-    with pytest.raises(PluginError, match="asked for the cache folder '../sessions'"):
+    with pytest.raises(PluginError, match=r"asked for the cache folder '\.\./sessions'"):
         plugin.cache_dir("../sessions")
     plugins.close()
