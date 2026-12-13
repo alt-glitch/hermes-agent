@@ -28,6 +28,10 @@ OPENCODE_GO_USAGE = "https://opencode.ai/zen/go/v1/usage"   # literal: /usage ex
 _TIMEOUT = units.seconds(10)
 
 
+class AuthError(Exception):
+    """No credential where `main`'s fetch path raised its `AuthError` (the OpenCode Go hook) instead of saying so."""
+
+
 class NotReady(Exception):
     """A credential is configured for a provider whose fetch this build does not make yet."""
 
@@ -82,6 +86,9 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
     if not has_usage(provider):
         return None
     key, base_url = _credential(provider, environ, config, auth)
+    if not key and provider == "opencode-go":
+        # main's provider hook asks its runtime resolver, which raises for a missing key: a failed fetch there.
+        raise AuthError("no OpenCode Go API key is configured")
     if not key:
         return None
     if provider == "openrouter":
@@ -222,4 +229,4 @@ def describe(error: BaseException) -> str:
     return name
 
 
-__all__ = ["NotReady", "Snapshot", "Window", "describe", "document", "fetch", "has_usage", "lines"]
+__all__ = ["AuthError", "NotReady", "Snapshot", "Window", "describe", "document", "fetch", "has_usage", "lines"]

@@ -28,7 +28,7 @@ def main(ctx: Context[Usage]) -> int:
         snapshot = account_usage.fetch(provider, environ, config.data, AuthStore.at(ctx.home.path).read())
     except account_usage.NotReady:
         raise NotBuilt(f"hermes usage (the {provider} account limits)") from None
-    except (httpx.HTTPError, OSError, ValueError) as error:
+    except (httpx.HTTPError, OSError, ValueError, account_usage.AuthError) as error:
         print(f"No account usage available for provider '{provider}': the fetch failed: "
               f"{account_usage.describe(error)}.", file=sys.stderr)
         return 1
