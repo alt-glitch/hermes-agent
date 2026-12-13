@@ -30,6 +30,7 @@ from hermes.core.home import (
     ProfileStore,
 )
 from hermes.core.profiles import archive, clone, names
+from hermes.core.units import Seconds
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import avatars, config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
@@ -266,7 +267,8 @@ def _other_profile(home: Home, raw: str, verb: str) -> ProfileId:
 
 
 @contextmanager
-def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -> Generator[None]:
+def _release_profile(call: Call[Services], home: Home, *,
+                     timeout: Seconds = liveness.RELEASE_TIMEOUT) -> Generator[None]:
     """Wait for the host to close its secondary runtime before touching the directory.
 
     A standalone gateway must be stopped explicitly. Wait before ProfileStore records a
