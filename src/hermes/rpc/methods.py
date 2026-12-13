@@ -599,6 +599,10 @@ class NewSession:
     project: str | None = None
     """The selected project in this profile, including projects with no working folder."""
     model: ModelChoice | None = None
+    base_url: str | None = None
+    """`--base-url`: the endpoint this session talks to instead of the profile's."""
+    api_key: str | None = None
+    """`--api-key`: the key for this session's requests; held in memory, never stored."""
     title: str | None = None
     reasoning: str | None = None
     toolsets: tuple[str, ...] | None = None

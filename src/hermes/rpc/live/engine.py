@@ -399,7 +399,7 @@ class AgentEngine:
         options = SessionOptions(source=source, platform=self._platform(source),
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
-            options = replace(options, project=create.project,
+            options = replace(options, project=create.project, base_url=create.base_url, api_key=create.api_key,
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,

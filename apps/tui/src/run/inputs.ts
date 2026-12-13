@@ -183,7 +183,11 @@ export class ChatInputs {
     }
   }
 
-  async send(create: NewSession, retry = false): Promise<void> {
+  /**
+   * Send the draft (or, with `literal`, that text: the launcher's `-q`, never parsed as a command, the
+   * draft left as typed) with the attached files. `retry` resends the input the last attempt kept.
+   */
+  async send(create: NewSession, retry = false, literal?: string): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
@@ -194,7 +198,7 @@ export class ChatInputs {
     }
     const item = retry
       ? this.pending.values().next().value
-      : this.item(this.draft.text(), this.attached, null)
+      : this.item(literal ?? this.draft.text(), this.attached, null)
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
@@ -202,7 +206,7 @@ export class ChatInputs {
       await deliver(this.journal, this.journal.home, item, {
         clear: () => {
           if (!retry) {
-            this.draft.clear()
+            if (literal === undefined) this.draft.clear()
             this.attached = []
           }
         },

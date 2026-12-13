@@ -34,6 +34,16 @@ export interface Launch {
   readonly tmux: boolean
   /** `HERMES_TUI_NO_CONFIRM`: `/new` and `/clear` do not ask first. */
   readonly noConfirm: boolean
+  /** What the conversation starts with (`hermes -q TEXT --image PATH` on a terminal), sent once it is ready. */
+  readonly seed: Seed | null
+  /** `hermes -v` / `-Q`: tool calls drawn in full or not at all, instead of folded. */
+  readonly toolProgress: 'verbose' | 'off' | null
+}
+
+/** The launcher's `-q`/`--query-file` text (sent literally, never as a command) and its images. */
+export interface Seed {
+  readonly text: string
+  readonly images: readonly string[]
 }
 
 /** The launcher's OSC 7577 facts: the pane's token, its own pid, and the argv that brings this home back. */
@@ -62,6 +72,14 @@ const UI_ONLY = [
   'HERMES_TUI_ACCEPT_HOOKS',
   'HERMES_TUI_IGNORE_RULES',
   'HERMES_TUI_YOLO',
+  'HERMES_TUI_IGNORE_USER_CONFIG',
+  'HERMES_TUI_QUERY',
+  'HERMES_TUI_IMAGES',
+  'HERMES_TUI_TOOL_PROGRESS',
+  'HERMES_TUI_REASONING',
+  'HERMES_TUI_BASE_URL',
+  'HERMES_TUI_API_KEY',
+  'HERMES_TUI_SOURCE',
 ]
 
 const isStringList = (value: unknown): value is string[] =>
@@ -136,8 +154,14 @@ function creationOptions(env: NodeJS.ProcessEnv): NewSession {
   }
   const skills = [...new Set(names(env['HERMES_TUI_SKILLS'] ?? ''))]
   const toolsets = env['HERMES_TUI_TOOLSETS']
+  const text = (name: string) => env[name]?.trim() ?? ''
   return Object.freeze({
+    ...(text('HERMES_TUI_SOURCE') ? { source: text('HERMES_TUI_SOURCE') } : {}),
     ...(model || provider ? { model: { model, provider } } : {}),
+    ...(text('HERMES_TUI_REASONING') ? { reasoning: text('HERMES_TUI_REASONING') } : {}),
+    ...(text('HERMES_TUI_BASE_URL') ? { base_url: text('HERMES_TUI_BASE_URL') } : {}),
+    ...(text('HERMES_TUI_API_KEY') ? { api_key: text('HERMES_TUI_API_KEY') } : {}),
+    ...(truthy(env['HERMES_TUI_IGNORE_USER_CONFIG']) ? { ignore_user_config: true } : {}),
     ...(max === undefined ? {} : { max_turns: max }),
     ...(toolsets === undefined ? {} : { toolsets: names(toolsets) }),
     ...(skills.length ? { skills } : {}),
@@ -179,7 +203,30 @@ export function parseLaunch(
     inline: truthy(env['HERMES_TUI_NATIVE']) || (toggle(env['HERMES_TUI_INLINE']) ?? termux(env)),
     tmux: (env['TMUX'] ?? '') !== '',
     noConfirm: truthy(env['HERMES_TUI_NO_CONFIRM']),
+    seed: parseSeed(env),
+    toolProgress: parseToolProgress(env['HERMES_TUI_TOOL_PROGRESS']),
   })
+}
+
+function parseSeed(env: NodeJS.ProcessEnv): Seed | null {
+  const text = env['HERMES_TUI_QUERY'] ?? ''
+  let images: unknown = []
+  try {
+    images = JSON.parse(env['HERMES_TUI_IMAGES'] ?? '[]')
+  } catch {
+    throw new LaunchError('HERMES_TUI_IMAGES is not a JSON list of strings')
+  }
+  if (!isStringList(images)) throw new LaunchError('HERMES_TUI_IMAGES is not a JSON list of strings')
+  if (text.trim() === '' && images.length === 0) return null
+  // main's Ink TUI: an image alone asks what it shows.
+  return Object.freeze({ text: text.trim() === '' ? 'What do you see in this image?' : text, images })
+}
+
+function parseToolProgress(raw: string | undefined): 'verbose' | 'off' | null {
+  const value = (raw ?? '').trim().toLowerCase()
+  if (value === '') return null
+  if (value === 'verbose' || value === 'off') return value
+  throw new LaunchError(`invalid HERMES_TUI_TOOL_PROGRESS: ${raw}`)
 }
 
 /** The environment the backend child gets: ours, with the home pinned. */

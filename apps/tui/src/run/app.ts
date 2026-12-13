@@ -22,7 +22,7 @@ import { readSession, resolveResume, SessionStream } from '../wire/session-strea
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
-import type { Launch } from '../launch'
+import type { Launch, Seed } from '../launch'
 import { Viewport } from '../transcript/viewport'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
@@ -184,6 +184,18 @@ export class TerminalApp {
     this.render()
     this.trace('ready')
     this.checkDisk()
+    if (first && this.launch.seed !== null) await this.sendSeed(this.launch.seed)
+  }
+
+  /** `hermes -q TEXT [--image PATH]`: the images attached, then the text sent as typed (main's Ink TUI). */
+  private async sendSeed(seed: Seed): Promise<void> {
+    this.inputs.error = null
+    for (const image of seed.images) {
+      await this.inputs.attach(image)
+      if (this.inputs.error !== null) return this.render()
+    }
+    await this.inputs.send(this.create(), false, seed.text)
+    this.render()
   }
 
   private create(): NewSession {

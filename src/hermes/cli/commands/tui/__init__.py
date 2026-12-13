@@ -12,6 +12,7 @@ config parser for an empty home and no subprocess machinery.
 """
 
 import contextlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING
 from hermes.cli.context import NotBuilt
 from hermes.cli.gateway_demand import ensure_behind
 from hermes.cli.repl import directory
-from hermes.cli.repl.launch import options
+from hermes.cli.repl.launch import QueryError, attachments, options, read_query
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,42 +33,36 @@ if TYPE_CHECKING:
 BUNDLE = Path("dist") / "hermes-tui.js"
 TERMINAL_BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
-# Refused by main before anything starts (exit 2): dropping them would run the session on the
-# profile's own endpoint, credentials or effort.
-_UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
-# Flags main hands to the UI's session that this UI and its backend do not take yet.
-_NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image",
-                "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
-                "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
 _HANDOFFS = ("HERMES_TUI_PROVIDER", "HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
              "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
              "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_TUI_MAX_TURNS", "HERMES_TUI_CHECKPOINTS",
-             "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO")
+             "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO",
+             "HERMES_TUI_QUERY", "HERMES_TUI_IMAGES", "HERMES_TUI_TOOL_PROGRESS", "HERMES_TUI_REASONING",
+             "HERMES_TUI_BASE_URL", "HERMES_TUI_API_KEY", "HERMES_TUI_SOURCE", "HERMES_TUI_IGNORE_USER_CONFIG")
 
 
-def wanted(ctx: Context) -> bool:
-    """Whether this chat launch is the terminal UI. Bare `hermes` on a terminal is (plans/terminal.md: one
-    terminal UI); `--native` uses the main screen without tracking the mouse. Classic stays for what the UI
-    does not carry yet: `--format stream-json`, `--cli`, `-q`, `--oneshot`, a launch without a terminal,
-    and the flags in `_NOT_CARRIED`/`_UNFORWARDED`; `--safe-mode`/`--ignore-user-config` without `--tui`."""
+def interactive(ctx: Context) -> bool:
+    """Whether this chat launch is a conversation a person holds (the terminal UI, or its line fallback
+    without a terminal), rather than one query answered and exited. As `main` decides: `--format
+    stream-json` answers one query; `-q`/`--query-file` answers and exits with `-Q`, `--oneshot` or no
+    terminal, and on a terminal seeds the conversation with its text. `--cli`, `--tui` and `--native`
+    all open the one terminal UI (`--cli` was `main`'s classic prompt: an old alias keeps working)."""
     args = ctx.args
-    explicit = bool(getattr(args, "tui", False)) or bool(getattr(args, "tui_native", False))
     if getattr(args, "output_format", "text") == "stream-json":
         return False
-    if not explicit and (getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)):
-        return False
-    if getattr(args, "cli", False):
-        return False
-    if explicit:
+    if getattr(args, "cli", False) and _terminal():
+        return False  # the classic prompt, until its judges are ported and it is deleted (plans/terminal-v1.md)
+    if not (getattr(args, "query", None) or getattr(args, "query_file", None)):
         return True
+    return not (getattr(args, "quiet", False) or getattr(args, "oneshot_exit", False) or not _terminal())
+
+
+def _terminal() -> bool:
     try:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            return False
+        return sys.stdin.isatty() and sys.stdout.isatty()
     except (AttributeError, ValueError, OSError):
         return False
-    carried = not any(getattr(args, dest, None) for dest in (*_NOT_CARRIED, *_UNFORWARDED))
-    return carried and ctx.environ.get("HERMES_TERMINAL") != "0"
 
 
 def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
@@ -82,33 +77,30 @@ def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
 
 def main(ctx: Context) -> int:
     args = ctx.args
-    refused = [flag for dest, flag in _UNFORWARDED.items() if getattr(args, dest, None)]
-    if refused:
-        sys.stderr.write(f"Error: Unsupported --tui options: {', '.join(refused)}. No session was started.\n"
-                         f"  Use classic chat for this launch: hermes chat --cli {' '.join(refused)} ...\n"
-                         "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the TUI).\n")
-        return 2
-    unbuilt = next((flag for dest, flag in _NOT_CARRIED.items() if getattr(args, dest, None)), None)
-    if unbuilt:
-        raise NotBuilt(f"hermes --tui {unbuilt}")
+    if getattr(args, "run_budget", None) is not None:
+        raise NotBuilt("hermes --run-budget")  # the agent has no wall-clock budget yet (agent.run_budget_seconds)
     tui_dir = ctx.environ.get("HERMES_TUI_DIR")
     if getattr(args, "tui_dev", False) and tui_dir:
         sys.stderr.write(f"Error: --dev is incompatible with HERMES_TUI_DIR={tui_dir}\n"
                          "The prebuilt TUI has no source code to hot-reload.\n"
                          "Unset HERMES_TUI_DIR (e.g. `unset HERMES_TUI_DIR`) to use --dev from a checkout.\n")
         return 1
+    try:
+        seed = _seed(ctx)
+    except QueryError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
     if (in_dir := getattr(args, "in_dir", None)) and not directory.enter(in_dir):
         return 1
     go, session = _session(ctx)
     if not go:
         return 1
-    if _bypass(ctx.environ, args):
-        if session is None and not getattr(args, "model", None) and not ctx.environ.get("HERMES_MODEL", "").strip():
-            sys.stderr.write("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no "
-                             "profile default model: pass --model explicitly.\n  Example: hermes --tui --safe-mode "
-                             "--provider openrouter --model anthropic/claude-sonnet-4\n")
-            return 1
-        raise NotBuilt("hermes --tui --safe-mode")
+    if _bypass(ctx.environ, args) and session is None and not getattr(args, "model", None) \
+            and not ctx.environ.get("HERMES_MODEL", "").strip():
+        sys.stderr.write("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no "
+                         "profile default model: pass --model explicitly.\n  Example: hermes --tui --safe-mode "
+                         "--provider openrouter --model anthropic/claude-sonnet-4\n")
+        return 1
     if getattr(args, "worktree", False):
         try:
             ctx = directory.isolate(ctx)
@@ -120,7 +112,20 @@ def main(ctx: Context) -> int:
     if not hooks.prompt(ctx):
         return 1
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
-    return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
+    return _launch(ctx, session, seed, dev=bool(getattr(args, "tui_dev", False)))
+
+
+def _seed(ctx: Context) -> dict[str, str]:
+    """What the conversation starts with, as the UI's hand-off: the `-q`/`--query-file` text sent as the
+    first message (literally: never a slash command), the `--image` (and a pasted image path leading the
+    query) attached to it. `main`'s classic prompt and its TUI both seed a terminal session this way."""
+    query, images = attachments(read_query(ctx.args), getattr(ctx.args, "image", None), ctx.environ)
+    env: dict[str, str] = {}
+    if query:
+        env["HERMES_TUI_QUERY"] = query
+    if images:
+        env["HERMES_TUI_IMAGES"] = json.dumps([str(path) for path in images])
+    return env
 
 
 def _bypass(environ: Mapping[str, str], args: Any) -> bool:
@@ -169,10 +174,11 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
     return True, found
 
 
-def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
+def _launch(ctx: Context, session: str | None, seed: Mapping[str, str], *, dev: bool) -> int:
     import tempfile
 
     env = _environment(ctx, session)
+    env.update(seed)
     command = _command(ctx.environ, env, dev=dev)
     if command is None:
         return 1
@@ -181,7 +187,7 @@ def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
     env["HERMES_TUI_ACTIVE_SESSION_FILE"] = active
     try:
         code = _run(command, env)
-        if code in (0, 130):
+        if code in (0, 130) and _terminal():  # off a terminal (the line fallback) stdout is the replies alone
             from hermes.cli.commands.tui import sessions as sessions
 
             sessions.epilogue(ctx.home, ctx.environ, _shown(active) or session)
@@ -225,8 +231,20 @@ def _creation_options(ctx: Context) -> dict[str, str]:
 
     selected = options(ctx.args, ctx.environ, source="tui")
     flags = {"CHECKPOINTS": selected.checkpoints, "PASS_SESSION_ID": selected.pass_session_id,
-             "ACCEPT_HOOKS": selected.accept_hooks, "IGNORE_RULES": selected.ignore_rules, "YOLO": selected.yolo}
+             "ACCEPT_HOOKS": selected.accept_hooks, "IGNORE_RULES": selected.ignore_rules, "YOLO": selected.yolo,
+             "IGNORE_USER_CONFIG": selected.ignore_user_config}
     env = {f"HERMES_TUI_{key}": "1" for key, value in flags.items() if value}
+    if getattr(ctx.args, "safe_mode", False):
+        env["HERMES_SAFE_MODE"] = "1"  # main's `_apply_safe_mode`: MCP servers stay off in the backend too
+    for key, value in (("REASONING", selected.reasoning), ("BASE_URL", selected.base_url),
+                       ("API_KEY", selected.api_key), ("SOURCE", getattr(ctx.args, "source", None))):
+        if value:
+            env[f"HERMES_TUI_{key}"] = value
+    # main's `--tui -v` / `-Q`: the session's tool progress (verbose / off), as `/verbose` sets it.
+    if getattr(ctx.args, "verbose", False):
+        env["HERMES_TUI_TOOL_PROGRESS"] = "verbose"
+    elif getattr(ctx.args, "quiet", False):
+        env["HERMES_TUI_TOOL_PROGRESS"] = "off"
     model = (selected.model or ctx.environ.get("HERMES_MODEL")
              or ctx.environ.get("HERMES_INFERENCE_MODEL") or "").strip()
     provider = (selected.provider or "").strip()
