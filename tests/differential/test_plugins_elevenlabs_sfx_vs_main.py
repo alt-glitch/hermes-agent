@@ -49,7 +49,8 @@ def _calls(*arguments: dict) -> list[dict]:
 
 
 def _normalize(text: str, home: Path, url: str = "$ELEVENLABS") -> str:
-    text = text.replace(url, "$ELEVENLABS").replace(str(home.resolve()), "$HERMES_HOME").replace(str(home), "$HERMES_HOME")
+    text = text.replace(url, "$ELEVENLABS").replace(str(home.resolve()), "$HERMES_HOME")
+    text = text.replace(str(home), "$HERMES_HOME")
     return _ID.sub("<id>", _STAMP.sub("_<stamp>_", text))
 
 
@@ -82,7 +83,8 @@ def _run(tmp_path: Path, side: str, steps: list[dict], replies: list[tuple], aud
     results = [json.JSONDecoder().raw_decode(_normalize(m["content"], home, standin.url))[0]
                for m in requests[-1]["messages"] if m["role"] == "tool"]
     audio_dir = home / "cache" / "generated" / "audio"
-    files = {_normalize(p.name, home): p.read_bytes() for p in sorted(audio_dir.iterdir())} if audio_dir.is_dir() else {}
+    made = sorted(audio_dir.iterdir()) if audio_dir.is_dir() else []
+    files = {_normalize(p.name, home): p.read_bytes() for p in made}
     # `main` keeps a plugin's data in `plugin-data/agent-plugin-<slug>-<sha256(id)[:8]>/`, plugin API 1 in
     # `plugin-data/<id>/` (requested of the host under "From ports (elevenlabs-sound-effects)"); the records match.
     log = home / "plugin-data" / (MAIN_DATA if side == "main" else PLUGIN) / "sounds.jsonl"
@@ -164,11 +166,13 @@ def test_mp3_calls_and_refusals_match_main(tmp_path: Path, monkeypatch: pytest.M
     assert ours["mode"] == main["mode"] == 0o600
 
 
-@pytest.mark.parametrize(("output_format", "audio"), [("wav_48000", wav(1.5)), ("opus_48000_128", opus(48000, offset=312))])
+@pytest.mark.parametrize(("output_format", "audio"),
+                         [("wav_48000", wav(1.5)), ("opus_48000_128", opus(48000, offset=312))])
 def test_wav_and_opus_sounds_match_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output_format: str,
                                         audio: bytes) -> None:
     steps = _calls({"prompt": "rain on a tin roof", "duration_seconds": 1.5, "loop": True})
-    main, ours = _both(tmp_path, monkeypatch, steps, [(200, audio, {"content-type": "audio/x", "character-cost": "45"})],
+    reply = (200, audio, {"content-type": "audio/x", "character-cost": "45"})
+    main, ours = _both(tmp_path, monkeypatch, steps, [reply],
                        output_format=output_format)
     assert main["results"][1]["success"], main["results"]
     assert ours["results"] == main["results"]

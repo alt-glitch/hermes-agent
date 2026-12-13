@@ -161,7 +161,7 @@ def _wav(data: bytes) -> float | None:
 def _pages(data: bytes) -> Iterator[tuple[int, list[bytes]]]:
     """`(granule position, packets that end on this page)` for each Ogg page in order."""
     at = data.find(b"OggS")
-    while 0 <= at and at + 27 <= len(data):
+    while at >= 0 and at + 27 <= len(data):
         granule, segments = struct.unpack_from("<q", data, at + 6)[0], data[at + 26]
         lacing = data[at + 27:at + 27 + segments]
         start = body = at + 27 + segments

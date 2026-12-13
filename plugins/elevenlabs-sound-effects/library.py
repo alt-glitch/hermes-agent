@@ -1,13 +1,15 @@
 """What made each sound: one JSON line per generation in `<profile>/plugin-data/elevenlabs-sound-effects/sounds.jsonl`.
 
-The previous plugin's Desktop sound library and sound card read this file, and earlier sounds are already in
-it, so the file, its fields and its encoding stay as they were. Lines are only appended (`O_APPEND`, one
+The previous plugin's Desktop sound library and sound card read this file, so its fields and encoding stay
+as they were (the previous Hermes kept it in `plugin-data/agent-plugin-elevenlabs-sound-effects-3de37d3f/`;
+adopting that folder is requested of the plugin API). Lines are only appended (`O_APPEND`, one
 short line per write): the CLI, the gateway and Desktop can generate at once without losing each other's
 records. Only the file's name is stored, never a path.
 """
 
 import datetime
 import json
+import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -31,8 +33,8 @@ def record(plugin: Plugin, entry: Mapping[str, Any]) -> None:
     line = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     try:
         _append(plugin.data_dir / FILE_NAME, line)
-    except OSError:
-        pass
+    except OSError as exc:
+        logging.getLogger(__name__).warning("sound library record not written (%s): %s", FILE_NAME, exc)
 
 
 def _append(path: Path, line: bytes) -> None:
@@ -44,7 +46,7 @@ def _append(path: Path, line: bytes) -> None:
             return
         # Windows emulates O_APPEND with a seek and a write, so two writers can overwrite each other: they
         # take a byte lock first (mandatory there, hence a byte no reader of the records ever reaches).
-        import msvcrt  # noqa: PLC0415 -- Windows only
+        import msvcrt  # Windows only
 
         os.lseek(fd, _LOCK_AT, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]

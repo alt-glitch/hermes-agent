@@ -241,7 +241,7 @@ def _download(request: Request, key: str) -> tuple[int, bytes, str, httpx.Header
     def work() -> None:
         try:
             outcome.append(_fetch(client, request, key))
-        except Exception as exc:  # noqa: BLE001 -- raised again on the caller's thread below
+        except Exception as exc:  # raised again on the caller's thread below
             outcome.append(exc)
 
     worker = threading.Thread(target=work, name="elevenlabs-sfx-download", daemon=True)
