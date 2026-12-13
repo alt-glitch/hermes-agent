@@ -36,8 +36,14 @@ HERMES = str(Path(sys.executable).parent / "hermes")
 class Chat:
     """One side: its gateway, its stand-in, and what the user was shown in the private chat."""
 
-    def __init__(self, standin: TelegramStandIn, stop: Callable[[], None]) -> None:
-        self.standin, self.stop = standin, stop
+    def __init__(self, standin: TelegramStandIn, stop: Callable[[], None], log: Path) -> None:
+        self.standin, self.stop, self.log = standin, stop, log
+
+    def asked(self) -> list[str]:
+        """The newest user message of each turn the model was asked (requests with tools)."""
+        bodies = [json.loads(line)["body"] for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user")
+                for b in bodies if b.get("tools")]
 
     def shown(self) -> list[str]:
         texts = []
@@ -92,7 +98,7 @@ def chats(tmp_path: Path) -> Iterator[Callable[[bool], Chat]]:
             ensure_sites()
             gateway = MainGateway(base, home, {})
             gateway.start()
-            chat = Chat(standin, gateway.stop)
+            chat = Chat(standin, gateway.stop, base / "requests.jsonl")
         else:
             env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "BENCH_"))}
             env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"), "TZ": "UTC"}
@@ -103,7 +109,7 @@ def chats(tmp_path: Path) -> Iterator[Callable[[bool], Chat]]:
                 proc.terminate()
                 proc.wait(timeout=60)
 
-            chat = Chat(standin, stop)
+            chat = Chat(standin, stop, base / "requests.jsonl")
         started.append(chat)
         until(lambda: any(name == "getUpdates" for name, _ in standin.calls), timeout=180,
               why=f"{'main' if main else 'new'}'s gateway never polled Telegram")
@@ -146,3 +152,24 @@ def test_undo_and_retry_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -
     hidden = theirs[10][1][0].replace("(3 message(s))", "(2 message(s))")
     assert hidden != theirs[10][1][0]
     assert ours == [*theirs[:10], (theirs[10][0], [hidden]), *theirs[11:]]
+
+
+def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -> None:
+    """`/approvals` shows and saves the profile's mode; `/plan` acknowledges, then the chat's next turn
+    is main's plan-mode prompt and its answer comes back."""
+    shown: dict[bool, list[list[str]]] = {}
+    asked: dict[bool, list[str]] = {}
+    for main in (True, False):
+        chat = chats(main)
+        shown[main] = []
+        for text, answers in (("hello", 1), ("/approvals", 1), ("/approvals off", 1), ("/approvals", 1),
+                              ("/approvals bogus", 1), ("/plan add tests", 2)):
+            chat.idle()
+            shown[main].append(chat.say(text, answers))
+        asked[main] = chat.asked()
+    assert shown[True][2] == ["Approval mode: off (persistent profile setting)."]
+    assert shown[True][5] == ["Planning: add tests", "Second answer."]
+    assert shown[False] == shown[True]
+    # The first turn differs on purpose here: main appends its first-message onboarding note
+    # (agent/onboarding.py), which the rewrite does not have yet (reported to the gateway workstream).
+    assert asked[False][-1] == asked[True][-1] and asked[True][-1].startswith("[/plan — plan mode]")

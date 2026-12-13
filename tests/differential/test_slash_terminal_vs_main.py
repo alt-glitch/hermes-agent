@@ -163,12 +163,12 @@ def environ(user: Path) -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool], tuple[Side, Path, list[str]]]]:
+def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool], tuple[Side, Path, Path]]]:
     """A started side per call, on its own home and provider; stopped at the end of the module."""
     root = tmp_path_factory.mktemp("slash-terminal")
     started: list[tuple[Server, Any, Path]] = []
 
-    def start(main: bool) -> tuple[Side, Path, list[str]]:
+    def start(main: bool) -> tuple[Side, Path, Path]:
         base = root / f"{'main' if main else 'new'}-{len(started)}"
         home, user = base / "home", base / "user"
         home.mkdir(parents=True)
@@ -192,7 +192,7 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool],
         started.append((server, provider, base))
         side = Side(server)
         side.open()
-        return side, home, [line for line in log.read_text().splitlines()] if log.exists() else []
+        return side, home, log
 
     yield start
     for server, provider, base in started:
@@ -211,14 +211,15 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[bool],
 type Answer = tuple[str, str | None, str | None]
 
 
-def run(sides: Callable[[bool], tuple[Side, Path, list[str]]], turns: tuple[str, ...],
+def run(sides: Callable[[bool], tuple[Side, Path, Path]], turns: tuple[str, ...],
         lines: tuple[str, ...]) -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
     itself, and the next line waits for that turn on both sides."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, _log = sides(main)
+        side, home, log = sides(main)
+        LOGS[main] = log
         for text in turns:
             side.turn(text)
         side.settled()
@@ -231,6 +232,15 @@ def run(sides: Callable[[bool], tuple[Side, Path, list[str]]], turns: tuple[str,
                 side.server.wait("turn.finished")
             answers[main].append((normalized(text, home, side.session), prefill, sent))
     return [(line, answers[True][n], answers[False][n]) for n, line in enumerate(lines)]
+
+
+LOGS: dict[bool, Path] = {}   # each side's provider log, from the newest `run`
+
+
+def asked(main: bool) -> list[str]:
+    """The newest user message of each turn the side's model was asked (requests with tools)."""
+    bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
+    return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user") for b in bodies if b.get("tools")]
 
 
 READS = ("/status", "/usage", "/config", "/context")
@@ -275,5 +285,21 @@ def test_undo_then_retry_rewind_as_mains_terminal_ui(sides: Any) -> None:
     assert found[2][1][2] == "hello"
     for line, theirs, ours in found:
         if theirs[2]:   # main hands the message back for its client to send; the rewrite's server sends it
+            theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
+
+
+def test_approvals_and_plan_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """`/approvals` shows and saves the profile's mode in main's words; `/plan` sends main's plan-mode
+    prompt as the next turn (main hands it to its client to send; the rewrite's server sends it)."""
+    from hermes.slash.workflows import plan_prompt
+
+    lines = ("/approvals", "/approvals off", "/approvals", "/approvals bogus", "/plan add tests")
+    found = run(sides, ("hello",), lines)
+    assert found[1][1] == ("  Approval mode: off (persistent profile setting).", None, None)
+    assert found[4][1] == ("", None, plan_prompt("add tests"))
+    assert asked(False)[-1] == asked(True)[-1]
+    for line, theirs, ours in found:
+        if theirs[2]:
             theirs = (theirs[0], theirs[1], None)
         assert ours == theirs, line

@@ -14,7 +14,7 @@ SPEECH = Group[SlashHost]({"voice": voice.voice, "wake": voice.wake})
 
 TABLE = bind(SlashHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN, SPEECH)
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, OWN, SPEECH)
 
 __all__ = ["TABLE"]
 

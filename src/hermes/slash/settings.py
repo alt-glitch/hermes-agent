@@ -5,11 +5,12 @@ to config.yaml here (`display.busy_input_mode`, `display.timestamps`,
 for the chat only, as in main."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Protocol
 
-from hermes.slash.config import save
+from hermes.slash.config import current, save
 from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Effect, Host, Line, Reply, Span, Tone, indent
+from hermes.tools.approval import parse_mode
 
 _BUSY = ("queue", "steer", "interrupt")
 _PROGRESS = ("off", "new", "all", "verbose")
@@ -166,3 +167,53 @@ def _reasoning_status(call: Call[Host]) -> Reply:
     return Reply((_accent(t("cli.commands.reasoning.effort_line", level=level)),
                   _accent(t("cli.commands.reasoning.display_line", display=display, full=state)),
                   _dim(t("cli.commands.reasoning.usage", levels="|".join(("none", *_EFFORTS))))))
+
+
+# --- /approvals -------------------------------------------------------------------------------------
+
+_APPROVAL_MODES = ("manual", "smart", "off")
+
+
+def _approval_mode(host: Host) -> str:
+    """The mode the terminal guard enforces now: config.yaml as it is, else the profile's effective value."""
+    approvals = host.config.get("approvals")
+    started = approvals.get("mode", "manual") if isinstance(approvals, Mapping) else "manual"
+    return parse_mode(current(host, ("approvals", "mode"), started))
+
+
+def _approvals(host: Host, requested: str) -> str:
+    """`/approvals [manual|smart|off]`: show or save the profile's dangerous-command approval mode, in
+    `main`'s words (`hermes_cli/approval_mode.run_approval_mode_command`). The running conversation
+    keeps its prompt and tools: the guard reads the mode at each check."""
+    requested = requested.strip().lower()
+    before = _approval_mode(host)
+    if not requested:
+        return f"Approval mode: {before} (persistent profile setting)."
+    if requested not in _APPROVAL_MODES:
+        return "Usage: /approvals [manual|smart|off]"
+    if not save(host, ("approvals", "mode"), requested):
+        return "Failed to save approval mode: config.yaml could not be written."
+    after = _approval_mode(host)
+    if after != requested:
+        return f"Approval mode remains {after}; the requested value did not become effective."
+    return f"Approval mode: {after} (persistent profile setting)."
+
+
+def approvals(call: Call[Host]) -> Reply:
+    """In a terminal: the line indented, as `main`'s CLI prints it."""
+    return Reply.indented(_approvals(call.host, call.args))
+
+
+class ChatHost(Host, Protocol):
+    """A chat whose sender may or may not change the profile's security settings (`main`'s gateway
+    re-checks the admin list at each side-effect boundary, `slash_access`)."""
+
+    @property
+    def admin(self) -> bool: ...
+
+
+def approvals_chat(call: Call[ChatHost]) -> Reply:
+    """`/approvals` in a chat: a change by someone not on the admin list is refused."""
+    if call.args.strip() and not call.host.admin:
+        return Reply.say(call.host.strings("gateway.approvals.admin_only"))
+    return Reply.say(_approvals(call.host, call.args))

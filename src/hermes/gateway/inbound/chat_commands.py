@@ -142,7 +142,8 @@ class Commands:
                 from hermes.gateway.inbound import slash_host
 
                 answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
-                                                             f"/{typed} {rest}".rstrip(), running=running)
+                                                             f"/{typed} {rest}".rstrip(), running=running,
+                                                             admin=self._admin(served, inbound))
                 if asked is not None:
                     await self._ask(served, inbound, target, route, Confirm(
                         secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
@@ -166,6 +167,14 @@ class Commands:
             if denied := self._refused(served, inbound, command, ""):
                 return denied
         return skill.problem
+
+    @staticmethod
+    def _admin(served: Platform, inbound: Inbound) -> bool:
+        """The sender is on the chat's admin list, or the chat has none (`slash_access`)."""
+        from hermes.gateway import slash_access
+
+        rule = slash_access.policy(served.settings.extra, inbound.chat.chat_type)
+        return rule.is_admin(inbound.sender.id) or rule.is_admin(inbound.sender.id_alt)
 
     @staticmethod
     def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:

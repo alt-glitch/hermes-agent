@@ -5,7 +5,7 @@ A surface passes the groups its host can serve to `Table.build`; the type checke
 whose capability the host lacks, and `build` refuses a command the surface does not offer.
 """
 
-from hermes.slash import automations, info, insights, queue, reports, session, settings, skills, write_approval
+from hermes.slash import automations, info, insights, queue, reports, session, settings, skills, workflows, write_approval
 from hermes.slash.reply import Host, Queued, Rewinds
 from hermes.slash.table import Group
 
@@ -49,3 +49,8 @@ CONTEXT = Group[reports.Breakdowns]({"context": reports.context})
 APP_CONTEXT = Group[reports.Breakdowns]({"context": reports.context_app})
 TOOLSETS = Group[reports.ToolsetHost]({"toolsets": reports.toolsets})
 PLATFORMS = Group[reports.PlatformHost]({"platforms": reports.platforms})
+# The terminal UI's and the desktop's prompt workflows (sent with no line), and a chat's (acknowledged first).
+APP_WORKFLOWS = Group[Host]({"plan": workflows.plan_app, "learn": workflows.learn_app})
+APPROVALS = Group[Host]({"approvals": settings.approvals})
+CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
+CHAT_SETTINGS = Group[settings.ChatHost]({"approvals": settings.approvals_chat})

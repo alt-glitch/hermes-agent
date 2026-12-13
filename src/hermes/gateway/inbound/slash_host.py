@@ -32,7 +32,8 @@ class GatewayHost(ServerHost):
     (`rpc.handlers.slash.ServerHost`) over the route's live session, with the chat's page size and busy
     rule. A chat is busy while its turn runs and until `/stop` has been answered (`chat_commands`)."""
 
-    def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool) -> None:
+    def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool,
+                 admin: bool = False) -> None:
         from hermes.core.i18n import Strings
 
         environ = _environ(runtime)
@@ -40,6 +41,7 @@ class GatewayHost(ServerHost):
                          Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
                          runtime.home.path)
         self._running = running
+        self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -52,7 +54,8 @@ class GatewayHost(ServerHost):
 CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "busy", "sethome", "status", "platforms",
                   "restart"})
 
-TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND, elsewhere=CHAT)
+TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
+                                groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:
@@ -66,14 +69,14 @@ def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, 
 
 
 def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
-        *, running: bool) -> tuple[str, str | None, Confirm | None]:
+        *, running: bool, admin: bool = False) -> tuple[str, str | None, Confirm | None]:
     """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
     question), and the question to ask before a destructive command runs."""
     from hermes.slash import Effect, dispatch
 
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
-    host = GatewayHost(runtime, chat.platform, session, running=running)
+    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin)
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",

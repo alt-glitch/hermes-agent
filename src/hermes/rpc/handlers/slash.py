@@ -198,7 +198,7 @@ class RpcHost(ServerHost):
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
-                             elsewhere=CLIENT | OWN)
+                             groups.APP_WORKFLOWS, groups.APPROVALS, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
