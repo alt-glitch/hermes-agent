@@ -422,7 +422,8 @@ class Api:
                         yield event
                     case ev.ToolFinished(call=call) if call in turn.tools:
                         yield event
-                    case ev.TurnFinished(turn=ident) if ident == turn.turn:
+                    # By its request too: a turn whose conversation could not open ends without a start.
+                    case ev.TurnFinished(turn=ident, request=request) if ident == turn.turn or request == turn.request:
                         yield event
                         return
                     case _:
