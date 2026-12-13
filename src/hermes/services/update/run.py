@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
 from hermes.services.update import parked
-from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateway
+from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateways
 from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Refused, Return
 from hermes.services.update.target import Relation, SourceError, Target, place, resolve
 
@@ -61,6 +61,7 @@ class Run(NamedTuple):
     label: Callable[[], str]  # the installed version's label, read again after the move
     argv: tuple[str, ...]
     snapshot: Callable[[Say], str | None] | None = None  # the pre-update backup (None: off); says what it saved
+    interrupt: bool = False  # `--force`: restarting gateways interrupts live turns instead of refusing
     parked: Policy = Policy()  # a checkout on another branch than `branch` (`hermes.services.update.parked`)
     #: Once the new code answers and before the gateway restarts: what `main`'s post-update maintenance
     #: migrates in every profile (the Relay exporter variables). Best effort: it never fails the update.
@@ -228,10 +229,9 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
             receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
             say(f"  ⚠ Post-update migration failed: {error}")
     if run.restart_gateway:
-        restarted = _restart_gateway(run)
-        if restarted is not None:
-            receipt.step(Phase.RESTART, restarted)
-            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail)
+        for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
+            receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
+            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail + ("" if name == "default" else f" ({name})"))
     say("")
     if not settled:
         say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")
@@ -367,11 +367,6 @@ def _drop(tree: Tree, stash: str) -> None:
     listed = tree.git("reflog", "--format=%H", "refs/stash").stdout.split()
     if stash in listed:
         tree.git("stash", "drop", "--quiet", f"stash@{{{listed.index(stash)}}}")
-
-
-def _restart_gateway(run: Run) -> Outcome | None:
-    """Restart a gateway this home runs, on the new code; None when none is running."""
-    return restart_gateway(run.tree.launcher, run.home, run.environ)
 
 
 def _quiet(_line: str) -> None:

@@ -97,6 +97,7 @@ def main(ctx: Context) -> int:
         official=checkout.official,
         keep_stash=args.keep_stash,
         restart_gateway=not args.no_gateway_restart,
+        interrupt=bool(args.force),
         python=getattr(sys, "_base_executable", sys.executable),
         environ=environ,
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],

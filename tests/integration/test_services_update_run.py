@@ -578,3 +578,28 @@ def test_post_update_maintenance_runs_once_the_new_code_answers(setup: tuple[Pat
     steps = [step for receipt in (home / "logs" / "update_receipts").glob("update_*.json")
              for step in json.loads(receipt.read_text())["steps"] if step["name"] == "post_update_maintenance"]
     assert sorted(step["ok"] for step in steps) == [False, True]
+
+
+def test_every_running_gateway_under_the_root_is_restarted_once(setup: tuple[Path, Path, Tree]) -> None:
+    """`main`'s fleet restart: the default profile's gateway and a profile running its own, each once (a profile
+    the default serves names the same process and is not restarted twice); `--force` interrupts live turns."""
+    work, home, tree = setup
+    default, own = subprocess.Popen(["sleep", "30"]), subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "running", "pid": {default.pid}}}')
+        for name, pid in (("served", default.pid), ("solo", own.pid)):
+            (home / "profiles" / name).mkdir(parents=True)
+            (home / "profiles" / name / "gateway_state.json").write_text(
+                f'{{"gateway_state": "running", "pid": {pid}}}')
+        _commit(work, "ok", "second")
+        lines: list[str] = []
+        assert update(_run(tree, home)._replace(interrupt=True), lines.append) == 0, lines
+        calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+        restarts = sorted(c for c in calls if "gateway restart" in c)
+        assert restarts == sorted([f"{home} gateway restart --detach --interrupt",
+                                   f"{home / 'profiles' / 'solo'} gateway restart --detach --interrupt"]), calls
+        assert "  ✓ Gateway restarted on the new version (solo)" in lines
+    finally:
+        for process in (default, own):
+            process.kill()
+            process.wait()
