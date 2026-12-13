@@ -202,8 +202,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
-                      tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ),
-                      hooks=await asyncio.to_thread(Hooks.load, home.path))
+                      tree=tree, environ=environ, transcribe=_transcriber(home, environ),
+                      speaker=partial(speech, home, environ), hooks=await asyncio.to_thread(Hooks.load, home.path))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,

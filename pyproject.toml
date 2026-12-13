@@ -56,6 +56,7 @@ dependencies = [
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
   "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
   "snowballstemmer==3.1.1",
+  "tomli-w==1.2.0",  # relay-plugins.toml as main writes it (`hermes migrate relay`; main's pin)
   # TLS trust from the OS certificate store (hermes.core.tls), so a corporate or internal root installed on
   # the machine verifies. Exact: core.tls reaches truststore's private original SSLContext for an endpoint's
   # own CA bundle, as main's ssl_verify does.

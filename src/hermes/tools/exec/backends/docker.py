@@ -3,7 +3,13 @@
 The container carries `main`'s labels (`hermes-agent=1`, `hermes-task-id`, `hermes-profile`,
 `hermes-egress`), so a later conversation (or a later Hermes) finds and reuses it. With
 `container_persistent` (the default) the task id is `default` and the container outlives the
-conversation; otherwise it belongs to the conversation and is removed when it closes."""
+conversation; otherwise it belongs to the conversation and is removed when it closes.
+
+With `proxy.enabled` the container is routed through the egress firewall (`hermes.tools.exec.egress.sandbox`):
+its `hermes-egress` label is the posture's fingerprint (`main`'s, so a container is reused only under the same
+proxy, tokens and CA), and settings that would bypass the proxy refuse the sandbox under `enforce_on_docker`.
+Environment values travel in the docker client's environment with name-only `-e NAME` arguments, never in the
+world-readable argv (`main` d10ef89ee5)."""
 
 import os
 import re
@@ -15,6 +21,8 @@ from typing import TYPE_CHECKING
 
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec.egress import daemon, sandbox
+from hermes.tools.exec.egress.state import ProxyState, read_mappings
 from hermes.tools.exec.policy import docker_binary, docker_host_access
 
 if TYPE_CHECKING:
@@ -78,10 +86,28 @@ def _label(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "-", value)[:63] or "default"
 
 
-def _labels(policy: TerminalPolicy, setup: Setup) -> list[tuple[str, str]]:
+def _labels(policy: TerminalPolicy, setup: Setup, egress: sandbox.Plan) -> list[tuple[str, str]]:
     task = "default" if policy.container_persistent else _label(setup.conversation)
     return [("hermes-agent", "1"), ("hermes-task-id", task), ("hermes-profile", _label(setup.profile)),
-            ("hermes-egress", "off")]
+            (sandbox.LABEL, egress.label)]
+
+
+def _egress(policy: TerminalPolicy, setup: Setup, forward: tuple[str, ...]) -> tuple[sandbox.Plan, dict[str, str]]:
+    """The container's egress plan and its environment (docker_env merged with the plan); `BackendError` when
+    the proxy is required and missing, half set up or bypassed by a setting."""
+    if not policy.egress_enabled:
+        return sandbox.OFF, dict(policy.docker_env)
+    mappings = read_mappings(ProxyState.of(setup.home))
+    try:
+        plan = sandbox.plan(enabled=True, enforce=policy.egress_enforce,
+                            status=daemon.status(setup.home, setup.environ), mappings=mappings)
+        if plan.env:
+            sandbox.check_forward_env(plan, forward)
+            sandbox.check_docker_env(plan, dict(policy.docker_env), [m.real_env_name for m in mappings])
+            sandbox.check_extra_args(plan, policy.docker_extra_args)
+    except sandbox.Refused as refused:
+        raise BackendError(str(refused)) from None
+    return plan, sandbox.merge_env(dict(policy.docker_env), plan)
 
 
 def _ready(binary: str, env: Mapping[str, str]) -> None:
@@ -110,7 +136,7 @@ def _existing(binary: str, env: Mapping[str, str], labels: list[tuple[str, str]]
 
 
 def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tuple[str, str]], cwd: str,
-              env: Mapping[str, str]) -> list[str]:
+              env: Mapping[str, str], egress: sandbox.Plan, container_env: Mapping[str, str]) -> list[str]:
     entry = _call([binary, "image", "inspect", policy.docker_image, "--format", "{{json .Config.Entrypoint}}"], env, 30)
     s6 = entry[0] == 0 and '"/init"' in entry[1]
     argv = [binary, "run", "-d", *([] if s6 or policy.docker_snap_compat else ["--init"]),
@@ -143,7 +169,8 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
         argv += ["-v", os.path.expanduser(volume) if volume.startswith("~") else volume]
     if (skills := setup.home / "skills").is_dir():
         argv += ["-v", f"{skills}:/root/.hermes/skills:ro"]
-    argv += [a for k, v in policy.docker_env for a in ("-e", f"{k}={v}")]
+    argv += [*egress.volumes, *egress.hosts]
+    argv += [a for name in container_env for a in ("-e", name)]
     return [*argv, *policy.docker_extra_args, policy.docker_image, "sleep", "infinity"]
 
 
@@ -155,11 +182,13 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     forward = tuple(dict.fromkeys((*policy.docker_forward_env, *policy.env_passthrough)))
     env = {**setup.environ, **{n: setup.secrets[n] for n in forward if n in setup.secrets}}
     _ready(binary, env)
-    labels = _labels(policy, setup)
+    egress, container_env = _egress(policy, setup, forward)
+    labels = _labels(policy, setup, egress)
     cwd = "/workspace" if policy.docker_mount_cwd_to_workspace else "/root"
     container = _existing(binary, env, labels, policy)
     if container is None:
-        code, out = _call(_run_argv(binary, policy, setup, labels, cwd, env), env, 600)
+        argv = _run_argv(binary, policy, setup, labels, cwd, env, egress, container_env)
+        code, out = _call(argv, {**env, **container_env}, 600)
         if code != 0:
             raise BackendError(f"docker run failed: {out[-800:]}")
         container = out.splitlines()[-1].strip()

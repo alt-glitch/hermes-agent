@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from hermes.core.text import sanitize_display_text
 from hermes.slash.reply import Call, Host, Reply
+from hermes.tools.exec.egress import report
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
@@ -86,7 +87,7 @@ def status(call: Call[Reports]) -> Reply:
             lines.append(t("cli.shared.label_value", label=label, value=value))
     lines += [f"Created: {created.strftime(_STAMP)}", f"Last Activity: {last.strftime(_STAMP)}",
               f"Tokens: {tokens:,}", f"Agent Running: {'Yes' if host.busy else 'No'}"]
-    return Reply.say(*lines, word_wrap=True)
+    return Reply.say(*lines, *report.status_section(host.home.path, host.environ, host.config), word_wrap=True)
 
 
 def _shown(call: Call) -> str:
