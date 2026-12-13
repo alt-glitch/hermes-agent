@@ -7,7 +7,7 @@ import contextlib
 import importlib
 import os
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from hermes.tools.exec.backends.contract import Backend
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, unknown_backend
-from hermes.tools.exec.processes import Processes, recover
+from hermes.tools.exec.processes import Processes, claim, orphaned, recover
 from hermes.tools.registry.types import ConversationState, Provisioner, ToolContext
 
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"
@@ -184,6 +184,22 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs
+
+
+def reattach(ctx: ToolContext, owners: Set[str]) -> tuple[Process, ...]:
+    """Take over the processes a dead program (a backend killed and restarted, a crashed gateway) left for this
+    conversation, whose segments are *owners*: what still runs joins the conversation's processes as reattached
+    (listed, stoppable, one end); what ended meanwhile is settled `Lost(owner_died)`. The conversation's next owner
+    calls this when it opens it. Returns the processes taken over. Cheap when nothing was left (one read)."""
+    home = Path(os.fspath(ctx.home))
+    if not orphaned(home, owners):
+        return ()
+    recover(home)
+    taken = claim(home, owners)
+    if not taken:
+        return ()
+    procs = processes(ctx)
+    return tuple(procs.value(procs.adopt(orphan)) for orphan in taken)
 
 
 def existing_processes(state: ConversationState) -> Processes | None:

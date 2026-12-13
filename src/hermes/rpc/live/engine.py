@@ -102,7 +102,7 @@ from hermes.rpc.types import (
 from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
-from hermes.tools.exec import process_history, process_values, stop_process
+from hermes.tools.exec import orphaned, process_history, process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -246,11 +246,18 @@ class AgentEngine:
         return opened.session.surface.selected_toolsets() if opened else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
-        """Read-only results survive eviction, compaction and a fresh server."""
+        """Read-only results survive eviction, compaction and a fresh server. Processes a dead server left
+        running in this conversation are reattached first: the conversation is opened for them (opening it takes
+        them over), so they are listed running and can be stopped, never dropped."""
         opened = self._opened(key)
+        owners = set(self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key))))
+        if orphaned(self.home.path, owners):
+            if opened is None:
+                opened, _ = self._session(key, None)
+            else:
+                opened.session.reattach_processes()
         live = () if opened is None else process_values(opened.session.tool_state)
-        owners = self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key)))
-        return process_history(self.home.path, set(owners), live)
+        return process_history(self.home.path, owners, live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         """Every level: the conversation's own calls, then each child's that delegated in turn (a tree's `parent`

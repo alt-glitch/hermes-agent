@@ -468,8 +468,11 @@ def test_a_background_process_reaches_the_stream_as_one_value_from_start_to_its_
     def changes() -> list[dict[str, Any]]:
         return [e["event"]["process"] for e in peer.events if e["event"]["kind"] == "process.changed"]
     started = [p for p in changes() if p["state"]["kind"] == "running"]
-    assert len(started) == 2 and all(p["started_by"] == {"session": "chat-1", "turn": 1, "via": "terminal"}
-                                     for p in started)
+    calls = [e["event"]["call"] for e in peer.events if e["event"]["kind"] == "tool.started"]
+    assert len(started) == 2 and len(calls) == 2
+    assert sorted(p["started_by"]["call"] for p in started) == sorted(calls)  # each under the call that started it
+    assert all(p["started_by"] == {"session": "chat-1", "turn": 1, "call": p["started_by"]["call"], "via": "terminal"}
+               for p in started)
     quick, slow = sorted(started, key=lambda p: "sleep 60" in p["command"])
     peer.pump(lambda: any(p["id"] == quick["id"] and p["state"]["kind"] != "running" for p in changes()))
     stopped = peer.call("processes.stop", {"session": "chat-1", "process": slow["id"]})

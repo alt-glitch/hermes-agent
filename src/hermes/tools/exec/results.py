@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.background import TAIL_CHARS, Output, Process, StartedBy, Watch, from_receipt, proc_id
+from hermes.core.ids import ToolCallId
 from hermes.core.json import as_int, as_str, as_strings, parse_object
 from hermes.core.text import strip_ansi
 from hermes.core.units import epoch_seconds
@@ -79,13 +80,16 @@ def _read(path: Path, modified: float, owners: Set[str]) -> Receipt | None:
     process = Process(
         id=proc_id(path.stem), command=command, cwd=as_str(data.get("cwd")) or "",
         backend=as_str(data.get("backend")) or "unknown", pty=data.get("pty") is True,
-        started_by=StartedBy(session=parent, turn=as_int(data.get("turn")) or 0), started_at=started,
+        started_by=StartedBy(session=parent, turn=as_int(data.get("turn")) or 0,
+                             call=ToolCallId(call) if (call := as_str(data.get("tool_call_id"))) else None),
+        started_at=started,
         notify=data.get("notify_on_complete") is True, heartbeat_s=as_int(data.get("heartbeat_seconds")) or 0,
         persist=data.get("persist_on_release") is True, state=state,
         output=Output(seen=seen, kept=kept, tail=tail, tail_cut=cut, truncated=seen > kept,
                       receipt=str(path), read=data.get("consumed") is True),
         watch=Watch(patterns=as_strings(data.get("watch_patterns")) or (), hits=as_int(data.get("watch_hits")) or 0,
-                    off=as_str(data.get("watch_off"))))
+                    off=as_str(data.get("watch_off"))),
+        reattached_at=epoch_seconds(data["reattached_at"]) if data.get("reattached_at") is not None else None)
     return Receipt(process, text)
 
 

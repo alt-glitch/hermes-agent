@@ -10,7 +10,8 @@ process_manage tools.
 - `shell`: the wrapper that carries `cd` and exports between commands on every backend.
 - `environment`: the conversation's backend, shell state and processes; teardown and notices.
 - `processes`, `completion`: background processes and their once-only completion; `process_values` and
-  `stop_process`, what a host shows and does (the value is `hermes.core.background.Process`).
+  `stop_process`, what a host shows and does (the value is `hermes.core.background.Process`); `orphaned` and
+  `reattach`, what the next owner of a conversation does with processes a dead program left running.
 - `terminal`, `processes_tool`: the tool handlers. `output`, `hints`, `guards`: what the model
   sees of a command, the recovery hint, the foreground refusals.
 - `foreground`: bounded helper runs for other tool families (ripgrep, git, node).
@@ -25,6 +26,7 @@ from hermes.tools.exec.completion import (
     process_values,
     stop_process,
 )
+from hermes.tools.exec.environment import reattach
 from hermes.tools.exec.foreground import run_bounded, run_text
 from hermes.tools.exec.policy import (
     BACKENDS,
@@ -35,12 +37,13 @@ from hermes.tools.exec.policy import (
     policy,
     unavailable,
 )
+from hermes.tools.exec.processes import orphaned
 from hermes.tools.exec.results import history as process_history
 
 __all__ = [
     "BACKENDS", "BackendSpec", "Notice", "PolicyError", "TerminalPolicy", "child_environ", "completions", "expecting",
-    "isolated", "next_completion", "policy", "process_history", "process_values", "run_bounded", "run_text",
-    "stop_process", "unavailable",
+    "isolated", "next_completion", "orphaned", "policy", "process_history", "process_values", "reattach",
+    "run_bounded", "run_text", "stop_process", "unavailable",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

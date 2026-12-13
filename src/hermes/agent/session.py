@@ -66,6 +66,7 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids, units
+from hermes.core.background import Process
 from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
@@ -73,13 +74,14 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
-from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
+from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
+from hermes.tools.exec import reattach
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
@@ -339,6 +341,8 @@ class Session:
             elif reopen:
                 setup.store.reopen(sid, bind=record if setup.route.provider == "custom" else None)
             restore_todos(transcript.messages, session._tools.state)
+            if reopen or adopt is not None:
+                session.reattach_processes()
             if unchanged:
                 setup.store.track_usage(sid, sent)
             transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
@@ -622,6 +626,14 @@ class Session:
         """The current profile's skill permissions and this conversation's readiness grants."""
         require_local(self._setup.owner)
         return _open.skill_context(self._setup, self.id, self.cwd)
+
+    def reattach_processes(self) -> tuple[Process, ...]:
+        """Take over the background processes a dead program (a killed backend, a crashed gateway) left running
+        in this conversation, any of its segments: they join its processes, listed and stoppable, and reach their
+        one end. Done when the conversation is resumed; a host calls it again when it finds more
+        (`hermes.tools.exec.orphaned`). Returns what was taken over."""
+        owners = set(self._setup.store.db.read(lambda conn: lineage.conversation(conn, self.id)))
+        return reattach(self._tools, owners)
 
     @property
     def tool_state(self) -> ConversationState:

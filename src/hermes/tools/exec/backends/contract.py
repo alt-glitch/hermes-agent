@@ -11,9 +11,9 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
-from hermes.tools.exec.spawn import Finished
+from hermes.tools.exec.spawn import Finished, Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
@@ -47,6 +47,15 @@ class Capabilities:
     stdin: bool                 # a background process can be written to
 
 
+@dataclass(frozen=True, slots=True)
+class ExitUnseen:
+    """A job's process ended where nobody could collect its exit status (it was reattached after the program that
+    started it died, so it is not this program's child)."""
+
+
+EXIT_UNSEEN: Final = ExitUnseen()
+
+
 class Job(Protocol):
     """A background process. `read` and `poll` never block."""
 
@@ -54,13 +63,22 @@ class Job(Protocol):
     stdin: str | None           # "pty", "pipe" or None (no input channel)
     interval: float             # how often the monitor reads it when it has no descriptor
 
+    @property
+    def tree(self) -> Tree | None:
+        """The process tree on this host, for a job whose processes run here (what a later program needs to find
+        and end it again); None for one inside a sandbox."""
+        ...
+
     def fileno(self) -> int | None: ...
 
     def read(self) -> bytes | None:
         """Output that arrived since the last read (b"" when none); None once it is all read."""
         ...
 
-    def poll(self) -> int | None: ...
+    def poll(self) -> int | ExitUnseen | None:
+        """The exit status once it has ended (`EXIT_UNSEEN` when it ended but the status cannot be had); None while
+        it runs."""
+        ...
 
     def kill(self, grace: float) -> bool:
         """End the process tree; True when it is proven gone."""
@@ -99,6 +117,7 @@ class FileJob:
 
     stdin = None
     interval = 2.0
+    tree = None
 
     def __init__(self, backend: Backend, script: str, cwd: str) -> None:
         self._backend, self._offset, self._code, self._eof, self._misses = backend, 0, None, False, 0
