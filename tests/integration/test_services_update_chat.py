@@ -56,7 +56,9 @@ def test_nothing_ran_yet(tmp_path: Path) -> None:
     ("git", None),
     ("nix", "does not apply to this install (nix). Update it with:\n  Update Hermes through the Nix source"),
     ("docker", "doesn't apply inside the Docker container"),
-    ("managed", "does not apply to this install (homebrew-tap). Update it with:\n  hermes update"),
+    ("managed", "Cannot update Hermes Agent: this Hermes installation is managed by homebrew-tap.\n"
+                "Use your package manager to upgrade or reinstall Hermes."),
+    ("unknown", "✗ Not a git repository. Please reinstall:\n  curl -fsSL https://hermes-agent.nousresearch.com/"),
 ])
 def test_the_refusal_a_chat_shows_names_what_updates_this_install(tmp_path: Path, kind: str,
                                                                   expected: str | None) -> None:
@@ -74,9 +76,10 @@ def test_the_refusal_a_chat_shows_names_what_updates_this_install(tmp_path: Path
     elif kind == "docker":
         (root / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
         (root / ".install_method").write_text("docker\n")
-    else:
+    elif kind != "unknown":
         (root / ".install_method").write_text(f"{kind}\n")
     home = Home.of(home_root, ProfileId.DEFAULT)
     facts, _stamp = install.read(str(root), home, environ)
     refusal = install.update_refusal(facts, home, environ)
     assert refusal is None if expected is None else (refusal is not None and expected in refusal), refusal
+    assert refusal is None or "Update it with:\n  hermes update" not in refusal  # never points at itself

@@ -477,15 +477,23 @@ def update_command(install: Install, home: Home, environ: Mapping[str, str]) -> 
 
 
 def update_refusal(install: Install, home: Home, environ: Mapping[str, str]) -> str | None:
-    """Why `hermes update` does not apply to this install, with the command that updates it; None for a git
-    checkout, which it updates. The command line prints it, and a chat's `/update` answers with it (`main`'s
-    is_managed / detect_install_method refusals)."""
+    """Why `hermes update` does not apply to this install and what updates it instead; None for a git
+    checkout, which it updates. The command line prints it, and a chat's `/update` answers with it. `main`'s
+    order and texts: a managed install (format_managed_message), the image, a steward's own command, else a
+    tree that is no git checkout is reinstalled (update_cmd._prepare_git_command)."""
+    managed = managed_system(home, environ)
+    if managed is not None:
+        return (f"Cannot update Hermes Agent: this Hermes installation is managed by {managed}.\n"
+                "Use your package manager to upgrade or reinstall Hermes.")
     if install.method == "docker":
         return DOCKER_MESSAGE
-    if install.method != "git" or not install.root_is_checkout:
-        return (f"✗ `hermes update` does not apply to this install ({install.method}). Update it with:\n  "
-                f"{update_command(install, home, environ)}")
-    return None
+    if install.method == "git" and install.root_is_checkout:
+        return None
+    command = update_command(install, home, environ)
+    if command != "hermes update":
+        return f"✗ `hermes update` does not apply to this install ({install.method}). Update it with:\n  {command}"
+    return ("✗ Not a git repository. Please reinstall:\n"
+            "  curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash")
 
 
 def _load(root: str, home: Home, environ: Mapping[str, str], force: bool) -> tuple[Install, Stamp]:
