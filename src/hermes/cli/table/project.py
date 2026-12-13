@@ -1,12 +1,12 @@
 """`hermes project`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from hermes.cli.spec import A, C, S, group_help
 
 _PROJECTS = 'hermes.services.projects:command'
 
 NODES = (
     C(('project',),
-      handler='hermes.cli.commands.group_help:main',
+      handler=group_help('main'),
       help='Manage projects (named, multi-folder workspaces)',
       description='Projects are human-named workspaces that can span multiple folders / repos. They anchor desktop session grouping and, when bound to a kanban board, give tasks a deterministic worktree + branch convention. State is per-profile.',
       arguments=(
