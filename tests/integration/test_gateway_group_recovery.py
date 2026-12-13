@@ -309,12 +309,12 @@ def test_a_member_approval_is_answered_once_from_the_group(tmp_path: Path) -> No
                 if turn is None:
                     return None
                 activity = GroupActivity.of(turn, groups.member_state(ROOM, turn.request, turn.attempt))
-                return activity if activity.approvals else None
+                return activity if activity.answering and activity.answering.approvals else None
             try:
                 await _until(lambda: asked() is not None)
                 activity = asked()
-                assert activity is not None and activity.started_at is not None
-                (approval,) = activity.approvals
+                assert activity is not None and activity.answering is not None
+                (approval,) = activity.answering.approvals
                 assert (approval.title, approval.detail, approval.choices) == (
                     "dangerous command", "rm -rf /tmp/x", ("once", "deny"))
                 assert not groups.approve(ROOM, activity.task, activity.attempt + 1, approval.prompt, "once")

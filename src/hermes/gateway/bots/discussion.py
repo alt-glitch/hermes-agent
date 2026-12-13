@@ -20,7 +20,7 @@ from hermes.core.units import seconds
 from hermes.gateway.bots.rooms import MemberRun
 from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
-from hermes.rpc.live.sessions import BusyElsewhere
+from hermes.rpc.host import BusyElsewhere
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
 from hermes.store.admissions import Status

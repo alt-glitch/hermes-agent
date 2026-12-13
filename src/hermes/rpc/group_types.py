@@ -34,6 +34,26 @@ class GroupApproval:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class MemberAnswering:
+    """The member's conversation runs this attempt now."""
+
+    started_at: float
+    tool: str | None = None
+    """The tool it runs now, as its line shows it."""
+    approvals: tuple[GroupApproval, ...] = ()
+
+    @classmethod
+    def of(cls, live: LiveState, request: str) -> MemberAnswering | None:
+        running = live.turn
+        if running is None or running.request != request:
+            return None   # it answers something else first
+        tools = [t for t in running.tools if t.status == "running"]
+        return cls(started_at=running.started_at, tool=(tools[-1].preview or tools[-1].name) if tools else None,
+                   approvals=tuple(GroupApproval.of(p) for p in live.prompts
+                                   if isinstance(p, ApprovalPrompt) and p.turn == running.id))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class GroupActivity:
     task: str
     attempt: int
@@ -43,28 +63,19 @@ class GroupActivity:
     round_index: int = 0
     held: bool = False
     """The gateway stopped during this turn and its outcome is unknown: Retry or Discard."""
-    started_at: float | None = None
-    """When the member began answering; None while it has not."""
-    tool: str | None = None
-    """The tool the member runs now, as its line shows it."""
-    approvals: tuple[GroupApproval, ...] = ()
+    answering: MemberAnswering | None = None
+    """None until the member has begun."""
 
     @classmethod
     def of(cls, turn: Discussion | Routing, live: LiveState | None = None) -> GroupActivity:
         """*live*: the member conversation's state while this attempt runs in it."""
-        running, tools, approvals = None, [], ()
-        if live is not None and live.turn is not None and live.turn.request == turn.run_request:
-            running = live.turn   # else the member answers something else first
-            tools = [t for t in running.tools if t.status == "running"]
-            approvals = tuple(GroupApproval.of(p) for p in live.prompts
-                              if isinstance(p, ApprovalPrompt) and p.turn == running.id)
         if isinstance(turn, Routing):
             member, round_index = (turn.lead.profile if turn.lead else None), 0
         else:
             member, round_index = turn.member.profile, turn.round_index
         return cls(task=turn.request, attempt=turn.attempt, discussion=turn.post.event_id, member=member,
-                   round_index=round_index, held=turn.held, started_at=running.started_at if running else None,
-                   tool=(tools[-1].preview or tools[-1].name) if tools else None, approvals=approvals)
+                   round_index=round_index, held=turn.held,
+                   answering=MemberAnswering.of(live, turn.run_request) if live is not None else None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

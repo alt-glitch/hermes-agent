@@ -456,10 +456,10 @@ const memberName = (group: Group, profile: string | null) => {
 
 /** Who answers now, as main's typing line; before any member has started, the group as a whole. */
 const working = (t: Translator, group: Group, activity: GroupActivity | null) => {
-  if (!activity?.member || activity.started_at === null) return 'Waiting for replies…'
+  if (!activity?.member || !activity.answering) return 'Waiting for replies…'
   const name = memberName(group, activity.member)
-  return activity.tool
-    ? t.t('plugins.hermesBots.canonical.typingTool', { name, tool: activity.tool })
+  return activity.answering.tool
+    ? t.t('plugins.hermesBots.canonical.typingTool', { name, tool: activity.answering.tool })
     : t.t('plugins.hermesBots.canonical.typing', { name })
 }
 
@@ -476,7 +476,7 @@ const Approvals = ({
   readonly decide: (activity: GroupActivity, approval: GroupApproval, decision: 'once' | 'deny') => void
 }) => {
   const { t } = useServices()
-  return activity.approvals.map(approval => (
+  return (activity.answering?.approvals ?? []).map(approval => (
     <div
       className="group-held group-approval"
       role="alert"
