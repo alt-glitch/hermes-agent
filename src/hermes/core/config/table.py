@@ -1612,6 +1612,12 @@ TABLE = {
 }
 
 UNSEEDED = {
+    "secrets.sources": F([], "Apply order of the enabled secret sources (e.g. [onepassword, bitwarden]); default "
+                         "registration order. Mapped sources always beat bulk ones.", kind=Kind.LIST),
+    "secrets.preserve_existing": F([], "Variable names whose existing .env/shell value no secret source replaces.",
+                                   kind=Kind.LIST),
+    "secrets.profile_alias": F(True, "Under a named profile, a credential-shaped FOO_<PROFILE> from a source also "
+                               "fills FOO."),
     "model.default": F("", "Model id the main agent uses.", kind=Kind.TEXT),
     "model.provider": F("", "Provider id that serves model.default.", kind=Kind.TEXT),
     "model.base_url": F("", "Endpoint URL for a custom or self-hosted provider.", kind=Kind.TEXT),

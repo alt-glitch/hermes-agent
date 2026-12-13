@@ -1,0 +1,364 @@
+"""External secret sources (`secrets.*`): API keys pulled from Bitwarden Secrets Manager (`bws`) and 1Password
+(`op read`) into a profile's environment, after its `.env` and before anything reads a credential.
+
+As `main`'s agent/secret_sources (registry.apply_all, bitwarden.py, onepassword.py): a disabled source never runs
+a binary; a source never prompts and never stops a start (its failure is one warning, the session goes on with
+what `.env` and the shell had). Precedence per variable, most specific intent first: a name in
+`secrets.preserve_existing` keeps the value it already has; an existing `.env`/shell value wins unless the source's
+`override_existing` (default true); mapped sources (1Password's `env:` map) before bulk ones (a Bitwarden project),
+each shape in `secrets.sources` order; the first source to supply a name keeps it and a later one is reported as a
+conflict. A source's own bootstrap token and Hermes' launch-only keys are never overwritten. Under a named profile a
+credential-shaped `FOO_<PROFILE>` also fills `FOO`. Complete pulls are cached in memory and in the home
+(`bws_cache.json`, `op_cache.json`: values only, auth material fingerprinted) for `cache_ttl_seconds`.
+"""
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.views import SecretsBitwardenSection, SecretsOnepasswordSection, SecretsSection
+from hermes.core.units import Seconds, seconds
+from hermes.secrets import bitwarden as bws
+
+logger = logging.getLogger(__name__)
+_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_LAUNCH_ONLY = frozenset({"HERMES_MANAGED_DIR", "HERMES_HOME", "GATEWAY_STATUS_REPORT_URL", "HERMES_INSTALL_STATE_DIR",
+                          "HERMES_POOL_CLAIM_SECRET"})
+_ALIAS_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY", "_PASSWORD")
+_OP_TIMEOUT_S = 30
+_OP_ENV_ALLOW = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TMPDIR", "TMP", "TEMP",
+                 "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "OP_CONFIG_DIR", "OP_ACCOUNT", "OP_CONNECT_HOST",
+                 "OP_CONNECT_TOKEN", "OP_LOAD_DESKTOP_APP_SETTINGS", "LANG", "LC_ALL", "SSL_CERT_FILE",
+                 "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")
+Shape = Literal["mapped", "bulk"]
+
+
+@dataclass(frozen=True, slots=True)
+class Fetched:
+    """One source's pull: what it would contribute, what it warned about, or why it failed."""
+
+    secrets: Mapping[str, str] = field(default_factory=dict)
+    warnings: tuple[str, ...] = ()
+    error: str | None = None
+
+
+@dataclass
+class Outcome:
+    """One source in a report: its pull and what happened to each name."""
+
+    name: str
+    label: str
+    fetched: Fetched
+    applied: list[str] = field(default_factory=list)
+    kept_existing: list[str] = field(default_factory=list)   # `.env`/shell won
+    claimed: list[str] = field(default_factory=list)         # an earlier source won
+    protected: list[str] = field(default_factory=list)       # a bootstrap token or a launch-only key
+
+
+@dataclass
+class Report:
+    sources: list[Outcome] = field(default_factory=list)
+    provenance: dict[str, str] = field(default_factory=dict)  # name -> the source that set it
+    conflicts: list[str] = field(default_factory=list)
+
+    def warnings(self) -> list[str]:
+        """One plain line per problem, for the log and the status commands."""
+        lines = [f"{o.label}: {o.fetched.error}" for o in self.sources if o.fetched.error]
+        lines += [f"{o.label}: {w}" for o in self.sources for w in o.fetched.warnings]
+        return lines + self.conflicts
+
+
+def _fingerprint(material: str) -> str:
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+
+
+class _Cache:
+    """Complete pulls by key: in this process, and in one file per source in the home (values only, 0600). A TTL of
+    zero disables both. The process's one instance owns the memory table."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._memory: dict[tuple[str, str, str], tuple[float, dict[str, str]]] = {}
+
+    def get(self, home: Path, basename: str, key: str, ttl: Seconds) -> dict[str, str] | None:
+        if ttl <= 0:
+            return None
+        now = time.time()
+        with self._lock:
+            hit = self._memory.get((str(home), basename, key))
+        if hit is not None and now - hit[0] < ttl:
+            return dict(hit[1])
+        try:
+            entry = json.loads((home / basename).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(entry, dict) or entry.get("key") != key or not isinstance(entry.get("secrets"), dict):
+            return None
+        fetched = entry.get("fetched_at")
+        if not isinstance(fetched, (int, float)) or not 0 <= now - fetched < ttl:
+            return None
+        secrets = {k: v for k, v in entry["secrets"].items() if isinstance(k, str) and isinstance(v, str)}
+        with self._lock:
+            self._memory[(str(home), basename, key)] = (float(fetched), secrets)
+        return dict(secrets)
+
+    def put(self, home: Path, basename: str, key: str, ttl: Seconds, secrets: Mapping[str, str]) -> None:
+        if ttl <= 0:
+            return
+        now = time.time()
+        with self._lock:
+            self._memory[(str(home), basename, key)] = (now, dict(secrets))
+        path = home / basename
+        partial = path.with_name(f".{basename}.{os.getpid()}.tmp")
+        try:
+            fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                json.dump({"key": key, "secrets": dict(secrets), "fetched_at": now}, out)
+            os.replace(partial, path)
+        except OSError:
+            partial.unlink(missing_ok=True)
+
+
+CACHE = _Cache()
+
+
+type Section = SecretsBitwardenSection | SecretsOnepasswordSection
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """A secret backend as the orchestrator sees it."""
+
+    name: str
+    label: str
+    shape: Shape
+    section: Callable[[SecretsSection], Section]
+    token_env: Callable[[Section], str]   # its bootstrap token's variable: never overwritten by a source
+    fetch: Callable[[Section, Path, Mapping[str, str]], Fetched]
+
+
+def _bitwarden_token(section: Section) -> str:
+    name = section.access_token_env if isinstance(section, SecretsBitwardenSection) else ""
+    return name.strip() or "BWS_ACCESS_TOKEN"
+
+
+def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetched:
+    assert isinstance(section, SecretsBitwardenSection)
+    token_env = _bitwarden_token(section)
+    token = environ.get(token_env, "").strip()
+    if not token:
+        return Fetched(error=f"secrets.bitwarden.enabled is true but {token_env} is not set.  "
+                             "Run `hermes secrets bitwarden setup`.")
+    if not section.project_id:
+        return Fetched(error="secrets.bitwarden.project_id is empty.  Run `hermes secrets bitwarden setup`.")
+    try:
+        project = bws.project(section.project_id)
+    except bws.SecretsError as error:
+        return Fetched(error=str(error))
+    server = section.server_url.strip()
+    ttl = seconds(section.cache_ttl_seconds)
+    key = "|".join((_fingerprint(token), project, server))
+    if (cached := CACHE.get(home, "bws_cache.json", key, ttl)) is not None:
+        return Fetched(cached)
+    if not section.auto_install and not shutil.which("bws", path=environ.get("PATH")):
+        return Fetched(error="bws binary not available and auto-install is disabled.  "
+                             "Run `hermes secrets bitwarden setup` to install.")
+    try:
+        secrets = bws.fetch(home, environ, access_token=token, project=project, server_url=server)
+    except bws.SecretsError as error:
+        message = str(error)
+        if any(s in message.lower() for s in ("unauthorized", "invalid token", "access token", "invalid_client",
+                                              "invalid_grant")):
+            message = (f"Bitwarden rejected the machine-account access token ({token_env}) — it was likely revoked, "
+                       f"expired, or belongs to another region.  ({message})")
+        return Fetched(error=message)
+    CACHE.put(home, "bws_cache.json", key, ttl, secrets)
+    return Fetched(secrets, () if secrets else ("bws returned no output (empty project?)",))
+
+
+def _op_references(raw: Mapping[str, object]) -> tuple[dict[str, str], list[str]]:
+    valid: dict[str, str] = {}
+    warnings: list[str] = []
+    for name, ref in raw.items():
+        if not _NAME.match(name):
+            warnings.append(f"Skipping {name!r}: not a valid env-var name")
+        elif not isinstance(ref, str):
+            warnings.append(f"Skipping {name!r}: reference is not a string")
+        elif not ref.strip().startswith("op://"):
+            warnings.append(f"Skipping {name!r}: {ref!r} is not an op:// secret reference")
+        else:
+            valid[name] = ref.strip()
+    return valid, warnings
+
+
+def _op_read(op: str, reference: str, account: str, env: Mapping[str, str]) -> str:
+    argv = [op, "read", *(["--account", account] if account else []), "--", reference]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(env),
+                              stdin=subprocess.DEVNULL, timeout=_OP_TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"op read timed out after {_OP_TIMEOUT_S}s for {reference!r}") from error
+    except OSError as error:
+        raise RuntimeError(f"op read failed for {reference!r}: {error}") from error
+    if done.returncode != 0:
+        err = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", done.stderr or "").replace("\x1b", "").strip()[:200]
+        raise RuntimeError(f"op read failed for {reference!r}: {err}" if err
+                           else f"op read exited {done.returncode} for {reference!r}")
+    value = (done.stdout or "").rstrip("\r\n")
+    if not value.strip():
+        raise RuntimeError(f"op read returned an empty value for {reference!r}")
+    return value
+
+
+def _onepassword_token(section: Section) -> str:
+    name = section.service_account_token_env if isinstance(section, SecretsOnepasswordSection) else ""
+    return name.strip() or "OP_SERVICE_ACCOUNT_TOKEN"
+
+
+def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fetched:
+    assert isinstance(section, SecretsOnepasswordSection)
+    valid, warnings = _op_references(section.env)
+    if not valid:
+        return Fetched(warnings=tuple(warnings), error=None if warnings else (
+            "secrets.onepassword.enabled is true but the env: map is empty.  Add ENV_VAR: op://vault/item/field "
+            "entries."))
+    pinned = section.binary_path
+    op = pinned if pinned and os.access(pinned, os.X_OK) else (None if pinned else shutil.which(
+        "op", path=environ.get("PATH")))
+    if op is None:
+        return Fetched(warnings=tuple(warnings), error=(
+            f"secrets.onepassword.binary_path ({pinned!r}) is not an executable op binary." if pinned else
+            "secrets.onepassword.enabled is true but the op CLI was not found on PATH.  Install it "
+            "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path."))
+    token = environ.get(_onepassword_token(section), "").strip()
+    sessions = {k: v for k, v in environ.items() if k.startswith("OP_SESSION_")}
+    auth = "\n".join([f"token={token}", f"account={environ.get('OP_ACCOUNT', '')}",
+                      f"connect_host={environ.get('OP_CONNECT_HOST', '')}",
+                      f"connect_token={environ.get('OP_CONNECT_TOKEN', '')}",
+                      *(f"{k}={sessions[k]}" for k in sorted(sessions))])
+    refs = "\n".join(f"{name}={valid[name]}" for name in sorted(valid))
+    key = "|".join((_fingerprint(auth), section.account, _fingerprint(refs)))
+    ttl = seconds(section.cache_ttl_seconds)
+    if (cached := CACHE.get(home, "op_cache.json", key, ttl)) is not None:
+        return Fetched(cached, tuple(warnings))
+    env = {k: environ[k] for k in _OP_ENV_ALLOW if k in environ} | sessions | {"NO_COLOR": "1"}
+    if token:
+        env["OP_SERVICE_ACCOUNT_TOKEN"] = token
+    secrets: dict[str, str] = {}
+    errors = 0
+    for name in sorted(valid):
+        try:
+            secrets[name] = _op_read(op, valid[name], section.account, env)
+        except RuntimeError as error:
+            warnings.append(str(error))
+            errors += 1
+    if not errors and secrets:
+        CACHE.put(home, "op_cache.json", key, ttl, secrets)
+    return Fetched(secrets, tuple(warnings))
+
+
+# Registration order is the default apply order within a shape.
+SOURCES = (Source("bitwarden", "Bitwarden Secrets Manager", "bulk", lambda s: s.bitwarden, _bitwarden_token,
+                  _bitwarden),
+           Source("onepassword", "1Password", "mapped", lambda s: s.onepassword, _onepassword_token, _onepassword))
+
+
+def enabled(section: SecretsSection) -> list[Source]:
+    """The enabled sources, `secrets.sources` order first, then registration order."""
+    first = [n for n in section.sources if isinstance(n, str)]
+    by_name = {s.name: s for s in SOURCES}
+    order = dict.fromkeys([n for n in first if n in by_name] + list(by_name))
+    return [by_name[n] for n in order if by_name[n].section(section).enabled]
+
+
+def _profile(home: Path) -> str:
+    return home.name if home.parent.name == "profiles" else ""
+
+
+def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> tuple[dict[str, str], Report]:
+    """*environ* (the launch environment with `.env` over it) with the enabled sources applied, and what happened."""
+    env = dict(environ)
+    report = Report()
+    sources = enabled(section)
+    if not sources:
+        return env, report
+    preserve = {n.strip() for n in section.preserve_existing if isinstance(n, str)}
+    profile = _profile(home) if section.profile_alias else ""
+    ordered = [s for s in sources if s.shape == "mapped"] + [s for s in sources if s.shape == "bulk"]
+    pulls = [(s, s.section(section), s.fetch(s.section(section), home, env)) for s in ordered]
+    protected = {s.token_env(own): s.name for s, own, _ in pulls}
+    direct = {name for _, _, f in pulls if f.error is None for name in f.secrets}
+    claimed: dict[str, str] = {}
+
+    def put(outcome: Outcome, source: Source, override: bool, name: str, value: str) -> bool:
+        if not _NAME.match(name):
+            return False
+        if name in protected or name.upper() in _LAUNCH_ONLY:
+            outcome.protected.append(name)
+            return False
+        if name in claimed:
+            outcome.claimed.append(name)
+            report.conflicts.append(f"{name}: kept value from {claimed[name]}; {source.name} also supplies it (first "
+                                    "source wins — remove one binding or reorder secrets.sources)")
+            return False
+        if env.get(name) and not (override and name not in preserve):
+            outcome.kept_existing.append(name)
+            return False
+        env[name] = value
+        claimed[name] = source.name
+        outcome.applied.append(name)
+        report.provenance[name] = source.name
+        return True
+
+    for source, own, fetched in pulls:
+        outcome = Outcome(source.name, source.label, fetched)
+        report.sources.append(outcome)
+        if fetched.error is not None:
+            continue
+        suffix = "_" + profile.replace("-", "_").upper()
+        for name, value in fetched.secrets.items():
+            if not put(outcome, source, own.override_existing, name, value) or not profile or not name.endswith(suffix):
+                continue
+            alias = name[: -len(suffix)]
+            if (alias and _NAME.match(alias) and alias.endswith(_ALIAS_SUFFIXES) and alias not in direct
+                    and alias not in claimed):
+                put(outcome, source, own.override_existing, alias, value)
+    return env, report
+
+
+def any_enabled(section: SecretsSection) -> bool:
+    """At least one source switched on (the cheap check before any work)."""
+    return section.bitwarden.enabled or section.onepassword.enabled
+
+
+def for_home(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
+    """*environ* (with the home's `.env` over it) with the home's enabled sources applied: for the places that
+    build a profile's environment without its loaded config (the gateway's profiles, the CLI's commands, ACP).
+    A config that does not parse, or no source enabled, leaves it as it is; problems go to the log."""
+    try:
+        section = ConfigStore(home).load(lookup=environ.get, keep_good=True).view(SecretsSection)
+    except (OSError, Unreadable):   # a broken config.yaml is reported by whoever loads it for real
+        return dict(environ)
+    if not any_enabled(section):
+        return dict(environ)
+    applied, report = overlay(home, section, environ)
+    for line in report.warnings():
+        logger.info("secret source: %s", line)
+    return applied
+
+
+__all__ = ["CACHE", "SOURCES", "Fetched", "Outcome", "Report", "Source", "any_enabled", "enabled", "for_home",
+           "overlay"]
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["bitwarden"]

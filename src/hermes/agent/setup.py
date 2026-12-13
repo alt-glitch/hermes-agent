@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.memory import is_core_memory_provider
 
+from hermes import secrets as secret_sources
 from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import Message, ToolResult, stub_of
 from hermes.agent.delegation import backends as delegation_backends
@@ -33,7 +34,7 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
-from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SkillsSection
+from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SecretsSection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -165,6 +166,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get, keep_good=True)
+        environ, config = _with_secret_sources(home, config, environ)
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
     try:
@@ -266,6 +268,21 @@ def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) ->
     from hermes.plugins.runtime.shared import shared
 
     return shared(home, environ, Path.cwd())
+
+
+def _with_secret_sources(home: Home, config: Config, environ: dict[str, str]) -> tuple[dict[str, str], Config]:
+    """The enabled external secret sources (`secrets.*`: Bitwarden, 1Password) over `.env`, as `main` applies them
+    at start-up; a failing source is logged and the session goes on. The config is read again when a source set
+    a variable, since config.yaml may name it (`${VAR}`)."""
+    section = config.view(SecretsSection)
+    if not secret_sources.any_enabled(section):
+        return environ, config
+    applied, report = secret_sources.overlay(home.path, section, environ)
+    for line in report.warnings():
+        log.info("secret source: %s", line)
+    if not report.provenance:
+        return applied, config
+    return applied, ConfigStore(home.path).load(lookup=applied.get, keep_good=True)
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:

@@ -4171,14 +4171,20 @@ class SecretsOnepasswordSection(Section):
 class SecretsSection(Section):
     """`secrets`."""
 
-    __slots__ = ("bitwarden", "onepassword")
+    __slots__ = ("bitwarden", "onepassword", "preserve_existing", "profile_alias", "sources")
     PATH = ("secrets",)
     FIELDS = (
         ("bitwarden", "bitwarden", SecretsBitwardenSection),
         ("onepassword", "onepassword", SecretsOnepasswordSection),
+        ("sources", "sources", None),
+        ("preserve_existing", "preserve_existing", None),
+        ("profile_alias", "profile_alias", None),
     )
     bitwarden: SecretsBitwardenSection
     onepassword: SecretsOnepasswordSection
+    sources: tuple[JsonValue, ...]
+    preserve_existing: tuple[JsonValue, ...]
+    profile_alias: bool
 
 
 class BotDesktopSection(Section):

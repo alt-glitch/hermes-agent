@@ -28,6 +28,7 @@ from acp.schema import (
     UserMessageChunk,
 )
 
+from hermes import secrets as secret_sources
 from hermes.rpc.acp import tool_calls
 from hermes.rpc.types import (
     Message,
@@ -84,7 +85,7 @@ def route(home: Home) -> Any:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(os.environ)
     except FileNotFoundError:
         dotenv = {}
-    environ = {**os.environ, **dotenv}
+    environ = secret_sources.for_home(home.path, {**os.environ, **dotenv})
     config = ConfigStore(home.path).load(lookup=environ.get)
     try:
         request = RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {}), config=config.data)

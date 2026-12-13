@@ -4,6 +4,7 @@ Nothing is written: no migration, no lock, no backup."""
 
 from typing import TYPE_CHECKING
 
+from hermes import secrets as secret_sources
 from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ def environment(home: Home, environ: Mapping[str, str]) -> tuple[dict[str, str],
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except (FileNotFoundError, NotADirectoryError):
         dotenv = {}
-    return {**environ, **dotenv}, None
+    return secret_sources.for_home(home.path, {**environ, **dotenv}), None
 
 
 def config(ctx: Context[object], what: str, seen: dict[str, str] | None = None) -> Config:
