@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from hermes.agent import failures
+from hermes.agent import call_ids, failures
 from hermes.agent.conversation.parts import Bare, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
@@ -491,7 +491,9 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
                           notice=failures.truncated(turn.caller.route, partial=_acted(turn, state)))
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
-    calls = tuple(normalize(call, turn.surface) for call in reply.tool_calls)
+    taken = (str(call.get("id") or "") for row in turn.transcript.messages if row.get("role") == "assistant"
+             for call in row.get("tool_calls") or ())
+    calls = tuple(normalize(call, turn.surface) for call in call_ids.settle(reply.tool_calls, taken))
     # The transcript keeps the model's own argument text (requests send the canonical form); the
     # handler reads it as written (key order is content: an output_schema is quoted back to a child).
     state.sent = {call.id: call.arguments for call in calls}
