@@ -55,3 +55,24 @@ def test_a_start_that_wedges_exits_for_a_restart_with_its_stacks(tmp_path: Path)
     record = json.loads(dump.splitlines()[0])
     assert record["event"] == "gateway_startup_watchdog" and record["exit_code"] == 75 and record["pid"] == child.pid
     assert "Thread 0x" in dump and "find_spec" in dump   # every thread's stack, the parked one included
+
+
+def test_a_run_that_ends_before_the_loop_leaves_no_watchdog_behind(tmp_path: Path) -> None:
+    """`hermes gateway run` from a named profile no gateway serves is refused (exit 78) before any loop runs; the
+    watchdog armed for it stands down, or it would end this process minutes later."""
+    import threading
+    from types import SimpleNamespace
+
+    from hermes.core.home import Home
+    from hermes.gateway import commands
+
+    root = tmp_path / "root"
+    named = root / "profiles" / "lab"
+    named.mkdir(parents=True)
+    (root / "config.yaml").write_text("model:\n  default: m\n")
+    (named / "config.yaml").write_text("model:\n  default: m\n")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "HERMES_HOME": str(named),
+           "HERMES_GATEWAY_NO_SUPERVISE": "1"}
+    ctx = SimpleNamespace(home=Home.at(named), environ=env, args=SimpleNamespace())
+    assert commands.run(ctx) == 78
+    assert not [t for t in threading.enumerate() if t.name == "gateway-startup-watchdog" and t.is_alive()]

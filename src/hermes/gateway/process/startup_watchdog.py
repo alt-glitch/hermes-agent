@@ -67,10 +67,14 @@ class StartupWatchdog:
         return watchdog
 
     def disarm(self) -> None:
-        """Start-up reached a live loop. Idempotent."""
+        """Start-up reached a live loop (or ended before one). Idempotent; the thread is gone when this returns,
+        unless it is already firing."""
         with self._lock:
-            if not self._fired:
-                self._settled.set()
+            if self._fired:
+                return
+            self._settled.set()
+        if self._thread.is_alive() and threading.current_thread() is not self._thread:
+            self._thread.join()
 
     def _watch(self) -> None:
         extensions, cpu = 0, time.process_time()
