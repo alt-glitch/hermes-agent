@@ -1,0 +1,155 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- text: Shift-click a chat to pin
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Compression cost"
+- time: 30m
+- button "Session actions"
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Compression cost" [selected]:
+    - text: Compression cost
+    - button "Close"
+  - button "New session tab"
+- button "Edit message": How does context compression decide when to run, and what does one pass cost?
+- time: 11:29 AM
+- button "Restore checkpoint"
+- paragraph:
+  - text: Compression runs when the prompt reaches a share
+  - math: ρ
+  - text: of the model's context window
+  - math: W
+  - text: (
+  - code: compression.threshold
+  - text: ","
+  - math: ρ = 0.50
+  - text: by default). With
+  - math: T i
+  - text: the tokens of message
+  - math: i
+  - text: ", a pass starts once"
+- math: ∑ i = 1 n T i ≥ ρ W
+- paragraph:
+  - text: "The recent tail is kept verbatim:"
+  - code: target_ratio
+  - text: keeps
+  - math: τ = 0.20
+  - text: of the threshold, so the tail holds about
+  - math: τ ρ W = 0.1 W
+  - text: tokens and the rest is summarized.
+- paragraph:
+  - text: Cost of one pass. With input price
+  - math: p in
+  - text: and output price
+  - math: p out
+  - text: per million tokens and a summary of
+  - math: S
+  - text: "tokens:"
+- math: C = p in ∑ i = 1 n − k T i + p out S 10 6
+- paragraph:
+  - text: For a 200K window at 3 and 15 USD per million tokens that is
+  - math: 0.4 ⋅ 10 5 ⋅ 3 + 2000 ⋅ 15 10 6 ≈ 0.15
+  - text: USD.
+- paragraph:
+  - text: Failure backoff. A failed hygiene pass cools down in rungs of
+  - math: × 1 , × 3 , × 9
+  - text: ", capped at an hour:"
+- math: d 0 = 300 s d j + 1 = min ⁡ ( 3 d j , 3600 s )
+- paragraph:
+  - text: Provider fallback. The fallback chain moves a request between providers
+  - math: A
+  - text: ","
+  - math: B
+  - text: and
+  - math: C
+  - text: with
+- math: P = ( 0.90 0.08 0.02 0 0.95 0.05 0 0 1 )
+- paragraph:
+  - text: so a request that starts on
+  - math: A
+  - text: is on
+  - math: C
+  - text: after two hops with probability
+  - math: ( P 2 ) A C = 0.042
+  - text: .
+- time: 11:30 AM
+- button "Branch in new chat":
+  - img
+- button "Copy":
+  - img
+- button "Read aloud":
+  - img
+- button "Refresh":
+  - img
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "How does context compression decide when to run, and what does one pass cost?"
+- button "Add context"
+- textbox "Message": Start with a goal
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice dictation"
+- button "Start voice conversation":
+  - img
+- button "Voice chat engine":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "project":
+    - img
+    - text: project
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

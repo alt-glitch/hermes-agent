@@ -461,6 +461,118 @@
    "composer.placeholder": 0.19190555019304156
   }
  },
+ "reply-code-classic": {
+  "end": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "middle": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "top": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "reply-code-dark-classic": {
+  "end": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "middle": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "top": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "reply-code-dark-portal": {
+  "end": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "middle": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "top": {
+   "composer.placeholder": 0.8126537748612463
+  }
+ },
+ "reply-code-portal": {
+  "end": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "middle": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "top": {
+   "composer.placeholder": 0.8126537748612463
+  }
+ },
+ "reply-long-stream-classic": {
+  "table-half": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "fence-open": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "scrolled-up": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "done": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "reply-long-stream-portal": {
+  "table-half": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "fence-open": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "scrolled-up": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "done": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "reply-math-classic": {
+  "opened": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "top": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "reply-math-portal": {
+  "opened": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "top": {
+   "composer.placeholder": 0.8126537748612463
+  }
+ },
  "routes-classic": {
   "chat": {
    "search.hint": 0.2617428053636104,
@@ -829,6 +941,74 @@
   },
   "command-palette": {
    "composer.placeholder": 0.898851542500779
+  }
+ },
+ "tool-states-classic": {
+  "running": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "failed": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "diff": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "long-output": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "settled": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "awaiting-approval": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "interrupted": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "expanded": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "tool-states-portal": {
+  "running": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "failed": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "diff": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "long-output": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "settled": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "awaiting-approval": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "interrupted": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "expanded": {
+   "composer.placeholder": 0.2617428053636104
   }
  },
  "window-hud-classic": {

@@ -1,0 +1,83 @@
+{
+  "name": "reply-math-portal",
+  "description": "A stored reply with inline and display math (sums, fractions, a matrix, aligned equations), portal shell.",
+  "seed": "base",
+  "seedPatch": {
+    "sessions": [
+      {
+        "id": "s-math",
+        "title": "Compression cost",
+        "createdAt": "2026-12-01T10:00:00Z",
+        "updatedAt": "2026-12-01T11:30:00Z",
+        "messages": [
+          {
+            "role": "user",
+            "at": "2026-12-01T11:29:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "How does context compression decide when to run, and what does one pass cost?"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "at": "2026-12-01T11:30:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "Compression runs when the prompt reaches a share $\\rho$ of the model's context window $W$ (`compression.threshold`, $\\rho = 0.50$ by default). With $T_i$ the tokens of message $i$, a pass starts once\n\n$$\n\\sum_{i=1}^{n} T_i \\ge \\rho \\, W\n$$\n\nThe recent tail is kept verbatim: `target_ratio` keeps $\\tau = 0.20$ of the threshold, so the tail holds about $\\tau \\rho W = 0.1\\,W$ tokens and the rest is summarized.\n\n**Cost of one pass.** With input price $p_{\\text{in}}$ and output price $p_{\\text{out}}$ per million tokens and a summary of $S$ tokens:\n\n$$\nC = \\frac{p_{\\text{in}} \\sum_{i=1}^{n-k} T_i + p_{\\text{out}}\\, S}{10^{6}}\n$$\n\nFor a 200K window at 3 and 15 USD per million tokens that is $\\frac{0.4 \\cdot 10^5 \\cdot 3 + 2000 \\cdot 15}{10^6} \\approx 0.15$ USD.\n\n**Failure backoff.** A failed hygiene pass cools down in rungs of $\\times 1, \\times 3, \\times 9$, capped at an hour:\n\n$$\n\\begin{aligned}\nd_0 &= 300\\,\\text{s} \\\\\nd_{j+1} &= \\min\\left(3\\, d_j,\\ 3600\\,\\text{s}\\right)\n\\end{aligned}\n$$\n\n**Provider fallback.** The fallback chain moves a request between providers $A$, $B$ and $C$ with\n\n$$\nP = \\begin{pmatrix}\n0.90 & 0.08 & 0.02 \\\\\n0 & 0.95 & 0.05 \\\\\n0 & 0 & 1\n\\end{pmatrix}\n$$\n\nso a request that starts on $A$ is on $C$ after two hops with probability $(P^2)_{AC} = 0.042$."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Compression cost",
+        "exact": true
+      }
+    },
+    {
+      "do": "wait",
+      "until": "math",
+      "count": 22
+    },
+    {
+      "do": "capture",
+      "name": "opened",
+      "description": "A reply with inline and display math, typeset by KaTeX."
+    },
+    {
+      "do": "scroll",
+      "target": {
+        "text": "Provider fallback."
+      },
+      "deltaY": -3000
+    },
+    {
+      "do": "wait",
+      "until": "math",
+      "count": 22
+    },
+    {
+      "do": "capture",
+      "name": "top",
+      "description": "The same reply scrolled to its first formulas."
+    }
+  ]
+}
