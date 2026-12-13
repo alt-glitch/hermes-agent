@@ -192,7 +192,17 @@ __all__ = [
 class ModelSection(Section):
     """`model`."""
 
-    __slots__ = ("aliases", "api_key", "api_mode", "base_url", "context_length", "default", "key_env", "provider")
+    __slots__ = (
+        "aliases",
+        "api_key",
+        "api_mode",
+        "base_url",
+        "context_length",
+        "default",
+        "key_env",
+        "openai_runtime",
+        "provider",
+    )
     PATH = ("model",)
     FIELDS = (
         ("default", "default", None),
@@ -202,6 +212,7 @@ class ModelSection(Section):
         ("key_env", "key_env", None),
         ("api_mode", "api_mode", None),
         ("context_length", "context_length", None),
+        ("openai_runtime", "openai_runtime", None),
         ("aliases", "aliases", None),
     )
     default: str
@@ -211,6 +222,7 @@ class ModelSection(Section):
     key_env: str
     api_mode: str
     context_length: int | None
+    openai_runtime: str
     aliases: JsonObject
 
 

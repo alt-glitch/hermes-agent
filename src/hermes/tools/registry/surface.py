@@ -55,6 +55,7 @@ class ToolSurface:
     registered: frozenset[str] = frozenset()
     search: tool_search.SearchConfig = field(default_factory=tool_search.SearchConfig)
     late: Callable[[], tuple[ToolSpec, ...]] | None = field(default=None, compare=False)
+    delegation_backend: str = "default"    # the delegation backend delegate_task was built from (pinned with it)
     names: frozenset[str] = field(init=False)
     wire: str = field(init=False, repr=False, compare=False)
 
@@ -114,7 +115,10 @@ class ToolSurface:
 
     def to_json(self, version: str) -> str:
         """The `sessions.tool_names` pin; *version* is the code identity that built it."""
-        return json.dumps({"version": version, "tools": list(self.tools)})
+        pin: dict[str, Any] = {"version": version, "tools": list(self.tools)}
+        if self.delegation_backend != "default":  # main's key: the session routes on it
+            pin["delegation_backend"] = self.delegation_backend
+        return json.dumps(pin)
 
     def pinned(self, text: str) -> ToolSurface:
         """This build's surface sending the tools[] pinned in *text* (a `to_json` document) byte for
@@ -125,7 +129,9 @@ class ToolSurface:
         by_name = {tool_search.fn_name(d): d for d in (*self.tools, *self.reachable)}
         tools = tuple(item if isinstance(item, dict) else by_name[item]
                       for item in pinned or () if isinstance(item, dict) or item in by_name)
-        return replace(self, tools=tools)
+        backend = saved.get("delegation_backend") if isinstance(saved, dict) else None
+        return replace(self, tools=tools, delegation_backend=backend if isinstance(backend, str) and backend
+                       else "default")
 
 
 def available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
@@ -187,7 +193,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
                         toolsets=MappingProxyType({**{n: s.toolset for n, s in table.items()},
                                                    **{s.name: s.toolset for s in extra}}),
                         registered=frozenset(table) | {s.name for s in extra},
-                        late=offer.late if offer is not None else None)
+                        late=offer.late if offer is not None else None, delegation_backend=ctx.delegation.backend)
     if (not names and not extra) or search.enabled == "off":  # an empty selection reaches nothing: no bridge
         return plain
     hidden = {name for name, spec in by_name.items() if tool_search.is_deferrable(name, spec.toolset, search.defer)}

@@ -22,10 +22,9 @@ from hermes.core.config.yaml import parse
 
 pytestmark = requires_main
 
-# Compared above with a stand-in plugin, but no real import can run yet: the catalog's agent-importers pin
-# (hermes-official-plugins@f814c83) is a plugin.yaml plugin for `main`'s API, which the rewrite refuses at
-# install, so on a real home these end in "could not be installed". The ledger reads them as failing until
-# `test_the_catalog_importers_still_cannot_install` stops holding.
+# Compared above with a stand-in plugin for each side's API: the importers themselves are left out of this
+# version (operator, 2026-12-13; `test_agent_import_is_left_out_and_says_so`), so on a real home these say that
+# plainly. The ledger reads them as not at parity.
 PENDING_CLI = frozenset({"hermes migrate", "hermes migrate openclaw", "hermes migrate claude-code",
                          "hermes migrate codex", "hermes migrate cursor", "hermes migrate grok-bot",
                          "hermes migrate openbot"})
@@ -285,12 +284,25 @@ def test_relay_env_becomes_plugins_toml(tmp_path: Path, dotenv: str | None, args
         tomllib.loads(text)
 
 
-def test_the_catalog_importers_still_cannot_install(tmp_path: Path) -> None:
-    """The gap behind PENDING_CLI, on the real catalog pin (fetched from GitHub): when this fails, the plugin
-    installs, and the paths come off the list to be proven against `main` with the real importers."""
-    _home(tmp_path, "rewrite", plugin=False)
+@pytest.mark.parametrize("installed", [False, True])
+def test_agent_import_is_left_out_and_says_so(tmp_path: Path, installed: bool) -> None:
+    """Left out of this version (operator, 2026-12-13): without an importer plugin for this API (none at all, or
+    `main`'s catalog plugin still in the profile), `hermes migrate <agent>` and the bare offer say so plainly,
+    install nothing from the catalog, and leave the other agent's files and `main`'s plugin folder untouched."""
+    home = _home(tmp_path, "rewrite", plugin=False)
+    (tmp_path / "user" / ".codex").mkdir(parents=True)
+    (tmp_path / "user" / ".codex" / "config.toml").write_text("model = 'x'\n")
+    if installed:
+        for name, text in {**_MAIN_PLUGIN, "stub.py": _STUB}.items():
+            (home / "plugins" / "agent-importers").mkdir(parents=True, exist_ok=True)
+            (home / "plugins" / "agent-importers" / name).write_text(text)
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    plain = ("Importing other agents is not available in this version of Hermes, so nothing was imported; the "
+             "other agent's files are left as they are.")
     code, out, err = _run(tmp_path, "rewrite", "migrate", "codex", "--dry-run")
-    if "needs porting to plugin.toml" not in out + err and "could not be installed" in out + err:
-        pytest.skip(f"the catalog could not be fetched: {out + err}")
-    assert code == 1 and "needs porting to plugin.toml" in out, (out, err, "remove these from PENDING_CLI")
-    assert not (tmp_path / "home" / "plugins" / "agent-importers").exists()
+    assert code == 1 and plain in out and "Traceback" not in err, (out, err)
+    code, out, err = _run(tmp_path, "rewrite", "migrate", env={"HERMES_NONINTERACTIVE": "1"})
+    assert code == 0 and out == f"  Found: Codex CLI. {plain}\n", (out, err)
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+    assert (tmp_path / "user" / ".codex" / "config.toml").read_text() == "model = 'x'\n"
+

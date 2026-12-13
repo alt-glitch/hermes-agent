@@ -47,15 +47,20 @@ def resolve(tree: Tree, channel: str, branch: str) -> Target:
         fetched = tree.git("fetch", "--quiet", "origin", branch, timeout=300)
         _fetched_or_raise(fetched.returncode, fetched.stderr)
         ref, sha = f"origin/{branch}", _sha(tree, "FETCH_HEAD")
+    return place(tree, Target(channel, ref, sha, Relation.CURRENT, 0))
+
+
+def place(tree: Tree, target: Target) -> Target:
+    """`target` placed relative to the checkout's HEAD as it is now (again, after a branch switch)."""
     head = _sha(tree, "HEAD")
-    behind = int(tree.git("rev-list", "--count", f"HEAD..{sha}").stdout.strip() or 0)
+    behind = int(tree.git("rev-list", "--count", f"HEAD..{target.sha}").stdout.strip() or 0)
     if behind == 0:
         relation = Relation.CURRENT
-    elif tree.git("merge-base", "--is-ancestor", head, sha).returncode == 0:
+    elif tree.git("merge-base", "--is-ancestor", head, target.sha).returncode == 0:
         relation = Relation.BEHIND
     else:
         relation = Relation.DIVERGED
-    return Target(channel, ref, sha, relation, behind)
+    return target._replace(relation=relation, behind=behind)
 
 
 def _fetched_or_raise(code: int, stderr: str) -> None:

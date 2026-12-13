@@ -8,8 +8,10 @@ refuses the whole call, placeholder and template goals are refused in a fan-out,
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from hermes_plugin.delegation import RESERVED_TASK_PARAMETERS
 
 from hermes.agent.delegation import schema
 from hermes.agent.delegation.texts import text
@@ -28,6 +30,7 @@ class Task:
     schema: Mapping[str, Any] | None = None
     images: tuple[str, ...] = ()
     group: str | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)  # the session's delegation backend's own fields
 
 
 class Refused(Exception):
@@ -58,8 +61,9 @@ def parse(args: Mapping[str, Any], max_children: int) -> tuple[Task, ...]:
             images = args.get("images")
         context = item.get("context")
         group = item.get("group")
+        params = {k: v for k, v in item.items() if k not in RESERVED_TASK_PARAMETERS}
         tasks.append(Task(i, str(item["goal"]), str(context) if context else None, coerced, _images(images, i),
-                          str(group) if group not in (None, "") else None))
+                          str(group) if group not in (None, "") else None, params))
     return tuple(tasks)
 
 

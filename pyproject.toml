@@ -259,6 +259,48 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/spotify/*.md",
   "plugins/spotify/*.toml",
 ]
+"share/hermes-agent/plugins/advanced-delegation" = [
+  "plugins/advanced-delegation/*.py",
+  "plugins/advanced-delegation/*.md",
+  "plugins/advanced-delegation/*.toml",
+  "plugins/advanced-delegation/LICENSE",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing" = [
+  "plugins/advanced-delegation/skills/model-routing/SKILL.md",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing/references" = [
+  "plugins/advanced-delegation/skills/model-routing/references/*.md",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing/scripts" = [
+  "plugins/advanced-delegation/skills/model-routing/scripts/*.py",
+]
+"share/hermes-agent/plugins/byterover" = [
+  "plugins/byterover/*.py",
+  "plugins/byterover/*.toml",
+]
+"share/hermes-agent/plugins/elevenlabs-music" = [
+  "plugins/elevenlabs-music/*.py",
+  "plugins/elevenlabs-music/*.md",
+  "plugins/elevenlabs-music/*.toml",
+  "plugins/elevenlabs-music/LICENSE",
+]
+"share/hermes-agent/plugins/elevenlabs-music/schemas" = [
+  "plugins/elevenlabs-music/schemas/*.json",
+]
+"share/hermes-agent/plugins/elevenlabs-music/skills/elevenlabs-music" = [
+  "plugins/elevenlabs-music/skills/elevenlabs-music/SKILL.md",
+]
+"share/hermes-agent/plugins/elevenlabs-sound-effects" = [
+  "plugins/elevenlabs-sound-effects/*.py",
+  "plugins/elevenlabs-sound-effects/*.md",
+  "plugins/elevenlabs-sound-effects/*.toml",
+]
+"share/hermes-agent/plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design" = [
+  "plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/SKILL.md",
+]
+"share/hermes-agent/plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/scripts" = [
+  "plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/scripts/*.py",
+]
 "share/hermes-agent/plugins/bundled/disk-cleanup" = [
   "plugins/bundled/disk-cleanup/*.py",
   "plugins/bundled/disk-cleanup/*.md",

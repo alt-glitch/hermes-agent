@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.gateway.inbound.profile_routes import ProfileRoute
+from hermes.gateway.listener import plugin_routes
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 from hermes.gateway.relay_chat import RelayChat
 
@@ -481,6 +482,12 @@ class Host:
         if request.path.startswith("/p/"):
             name = request.path.split("/", 3)[2]
             path = "/" + request.path.split("/", 3)[3] if request.path.count("/") >= 3 else "/"
+        if path.startswith(plugin_routes.PREFIX):
+            prefixed = name if request.path.startswith("/p/") else None
+            settings = self.api_settings()
+            shared = (settings.key if settings is not None else "", plugin_routes.session_token(self.environ))
+            return await plugin_routes.answer(request, path, prefixed, self.launch.profile.name, shared,
+                                              self._plugin_target)
         if self._active(name) is None:
             return _json(404, _UNKNOWN)
         mounted = await self.mounts.handle(name, request, path)
@@ -502,6 +509,24 @@ class Host:
                 return _json(200, {"status": "ok", "platform": "hermes-agent"})
             return _json(401, _AUTH_FAILED)
         return await api.handle(request)
+
+    def _plugin_target(self, name: str) -> plugin_routes.Target | None:
+        """A served profile's plugin routes (`[[http]]`) and its own API key, for `/api/plugins/...`."""
+        scope = self._active(name)
+        if scope is None:
+            return None
+        api = scope.running.api
+        return plugin_routes.Target(api.settings.key if api is not None else "", scope.running.runtime.plugins)
+
+    def http_plugins(self) -> list[str]:
+        """`<plugin>` (the launch profile's) or `<profile>/<plugin>` of each enabled plugin with `[[http]]` rows."""
+        launch, owners = self.launch.profile.name, []
+        for name in self.served():
+            plugins = self.scopes[name].running.runtime.plugins
+            if plugins is not None:
+                owners += [entry.id if name == launch else f"{name}/{entry.id}" for entry in plugins.enabled
+                           if entry.manifest is not None and entry.manifest.http]
+        return owners
 
     def api_settings(self) -> Any:
         """Where the one listener binds: the launch profile's API settings, else the first served
