@@ -331,6 +331,7 @@ def test_rollback_answers_as_mains_gateway(chats: Callable[..., Chat], tmp_path:
     for main in (True, False):
         work = tmp_path / ("work-main" if main else "work-new")
         work.mkdir()
+        (work / "readme.txt").write_text("kept\n")   # main snapshots nothing of an empty tree
         chat = chats(main, script, {"checkpoints": {"enabled": True}, "terminal": {"cwd": str(work)}},
                      {"TERMINAL_CWD": str(work)})
         answers = [chat.say("write a note", 1)]
