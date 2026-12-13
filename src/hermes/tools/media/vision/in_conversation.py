@@ -20,7 +20,7 @@ from typing import Any
 
 from hermes.tools.media.vision import pixels
 from hermes.tools.media.vision import source as _source
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
+from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
@@ -156,8 +156,7 @@ def _load(source: str, question: Any, region: Any, ctx: ToolContext) -> ToolOutc
     if note := pixels.scale_note(scale, offset):
         text += f"\n\nNote: {note}"
     summary = f"Image attached natively for the main model ({len(data) / 1024:.1f} KB). Answer using built-in vision."
-    return ToolOutcome(summary, Status.OK, ({"type": "text", "text": text},
-                                            {"type": "image_url", "image_url": {"url": url}}))
+    return ToolOutcome(summary, Status.OK, (TextPart(text), ImagePart(url)))
 
 
 def embed(data: bytes, mime: str, ctx: ToolContext) -> tuple[str, pixels.Scale | None]:

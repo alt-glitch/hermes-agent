@@ -134,7 +134,7 @@ def tool_message(outcome: ToolOutcome, tool: str, *, sees: bool, takes_parts: bo
     """What the tool row carries for *outcome* on a route whose model *sees* images and whose provider
     *takes_parts* in a tool message: the pictures, else the text (for `computer_use` on a model that
     sees nothing, an error naming the text, as `main` refuses a desktop it cannot show)."""
-    if not any(part.get("type") in IMAGE_PARTS for part in outcome.parts):
+    if not outcome.pictures:
         return replace(outcome, parts=()) if outcome.parts else outcome
     if sees and takes_parts:
         return outcome

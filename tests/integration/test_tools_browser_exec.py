@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from tests.integration.standin_http import Reply, StandIn
 
+from hermes.agent.conversation.wire import tool_sent
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
@@ -274,7 +275,7 @@ def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_pa
         assert isinstance(outcome, ToolOutcome), outcome
         result = json.loads(outcome.content)
         assert result["success"] is True and Path(result["screenshot_path"]).is_file()
-        text, image = outcome.parts
+        text, image = tool_sent(outcome.content, outcome.parts)
         assert text == {"type": "text", "text": outcome.content + "\n\nThe screenshot from this call is attached — "
                                                                   "inspect it with your native vision."}
         url = image["image_url"]["url"]
