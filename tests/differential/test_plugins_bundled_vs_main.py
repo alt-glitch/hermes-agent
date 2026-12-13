@@ -77,7 +77,7 @@ def test_the_kill_switch_silences_it(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_block_mode_refuses_the_write_with_mains_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SECURITY_GUIDANCE_BLOCK", "1")
     seen = _both(tmp_path, [_write("loader.py", "x = pickle.loads(b)\n"), {"text": "done"}], GUIDANCE)
-    for side, (text, work) in seen.items():
+    for side, (_text, work) in seen.items():
         assert not (work / "loader.py").exists(), side
     start = "security-guidance refused this write: "
     end = "To override, unset SECURITY_GUIDANCE_BLOCK and retry."

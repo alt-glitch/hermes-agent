@@ -85,6 +85,7 @@ __all__ += [
     "optional",
     "preload",
     "project",
+    "publish",
     "sync",
     "tools",
     "view",

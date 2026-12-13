@@ -12,9 +12,9 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
@@ -33,7 +33,7 @@ class Offer:
     upstream: str = ""
     path: str = ""
     source: str = "official"
-    metadata: Mapping[str, Any] = dataclasses.field(default_factory=dict, compare=False)  # the lock row's `metadata`
+    metadata: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)  # lock row `metadata`
 
     @property
     def trust(self) -> str:
@@ -54,8 +54,8 @@ class Package:
     def name(self) -> str:
         if self.override:
             return self.override
-        return self.offer.name if self.offer.identifier.startswith(("https://", "http://")) else (
-            self.offer.identifier.rsplit("/", 1)[-1])
+        named = self.offer.identifier.startswith(("https://", "http://")) or self.source in hub_registries.REGISTRIES
+        return self.offer.name if named else self.offer.identifier.rsplit("/", 1)[-1]
 
     @property
     def source(self) -> str:
@@ -264,7 +264,7 @@ def well_known_index(query: str) -> str | None:
     return query.rstrip("/") + WELL_KNOWN + "/index.json"
 
 
-def well_known_entries(index_url: str, http: Http) -> list[Mapping[str, Any]]:
+def well_known_entries(index_url: str, http: Http) -> list[Mapping[str, object]]:
     """The index's `skills` rows (an index that is not JSON with a `skills` list has none)."""
     try:
         data = json.loads(http.get(index_url, max_bytes=4 * 1024 * 1024).body)
@@ -274,7 +274,7 @@ def well_known_entries(index_url: str, http: Http) -> list[Mapping[str, Any]]:
     return [row for row in skills if isinstance(row, dict)] if isinstance(skills, list) else []
 
 
-def well_known_offer(base_url: str, row: Mapping[str, Any], *, description: str = "") -> Offer:
+def well_known_offer(base_url: str, row: Mapping[str, object], *, description: str = "") -> Offer:
     target = WellKnown(base_url, str(row.get("name") or ""))
     files = row.get("files")
     return Offer(target.identifier, target.skill, description or str(row.get("description") or ""), "",
@@ -291,12 +291,36 @@ def _well_known(target: WellKnown, http: Http) -> tuple[Offer, dict[str, bytes]]
         raise ValueError(f"{target.index_url} lists no skill named {target.skill!r}.")
     offer = well_known_offer(target.base_url, row)
     files: dict[str, bytes] = {}
-    for listed in offer.metadata["files"]:
+    listed_files = offer.metadata["files"]
+    for listed in listed_files if isinstance(listed_files, list) else ():
         if not isinstance(listed, str) or not listed:
             continue
         relative = relative_path(listed)
         files[relative] = http.get(f"{target.skill_url}/{relative}", max_bytes=8 * 1024 * 1024).body
     return offer, files
+
+
+def _safe(relative: str) -> bool:
+    try:
+        return relative_path(relative) == relative
+    except ValueError:
+        return False
+
+
+def _registry(registry: str, identifier: str, http: Http, endpoints: Endpoints) -> tuple[Offer, dict[str, bytes]]:
+    """A ClawHub, LobeHub or browse.sh skill; file names that leave the skill are dropped (`main`'s rule for
+    archive members)."""
+    metadata: dict[str, object] = {}
+    if registry == "clawhub":
+        recorded, name, files = hub_registries.clawhub(identifier, http, endpoints)
+    elif registry == "lobehub":
+        recorded, name, files = hub_registries.lobehub(identifier, http, endpoints)
+    else:
+        recorded, name, files, metadata = hub_registries.browse_sh(identifier, http, endpoints)
+    if not _safe(name) or "/" in name:
+        raise ValueError(f"Unsafe skill name: {name}")
+    return (Offer(recorded, name, "", "", source=registry, metadata=metadata),
+            {relative: data for relative, data in files.items() if _safe(relative)})
 
 
 def _direct(identifier: str, http: Http, name: str) -> tuple[Offer, dict[str, bytes]]:
@@ -317,6 +341,8 @@ def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: 
     try:
         if not offline and (target := well_known(identifier)) is not None:
             offer, files = _well_known(target, http)
+        elif not offline and (registry := hub_registries.registry_of(identifier)) is not None:
+            offer, files = _registry(registry, identifier, http, endpoints)
         elif not offline and identifier.startswith(("https://", "http://")):
             offer, files = _direct(identifier, http, name)
         elif not offline and "/" in identifier and not identifier.startswith("official/"):
@@ -354,6 +380,10 @@ def pinned_identifier(source: str, identifier: str) -> str:
         return identifier
     if source == "well-known" and (target := well_known(identifier)) is not None:
         return target.identifier
+    if source == "clawhub" and (parsed := hub_registries.clawhub_id(identifier)) is not None:
+        return f"clawhub/@{parsed[1]}/{parsed[0]}" if parsed[1] else f"clawhub/{parsed[0]}"
+    if source in ("lobehub", "browse-sh"):
+        return identifier if identifier.startswith(source + "/") else f"{source}/{identifier}"
     if source in ("github", "skills.sh", "skills-sh"):
         kind = "github" if source == "github" else "skills-sh"
         body = identifier.removeprefix(source + "/").removeprefix(kind + "/")

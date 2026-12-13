@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
+from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.hub_sources import (
     Offer,
     catalog,
@@ -140,6 +141,11 @@ def _remote(rows: Iterable[Any], source: str, query: str) -> Iterable[Offer]:
         description = str(row.get("description") or "")
         identifier = str(row.get("identifier") or "")
         if query not in f"{name} {description} {identifier} {provider} {row.get('tags', '')}".casefold():
+            continue
+        if raw in hub_registries.REGISTRIES:
+            # A registry skill installs from its registry under the identifier the index gives it.
+            if name and hub_registries.registry_of(identifier) == raw:
+                yield Offer(identifier, name, description, "", source=raw)
             continue
         # Fetch the concrete directory in the index. Do not substitute a different package
         # from the same repository if the indexed path moved or disappeared.
