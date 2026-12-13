@@ -566,7 +566,11 @@ test('queue editing retains draft and files, lost races leave the draft untouche
   chat.turn = parseId('TurnId', 't1')
   function queue(request: string, text: string, attachments: Json[] = []) {
     chat.apply(
-      decode('Event', { kind: 'queue.changed', queue: [{ request, text, attachments, mode: 'queue' }] }),
+      decode('Event', {
+        kind: 'queue.changed',
+        held: false,
+        queue: [{ request, text, attachments, mode: 'queue' }],
+      }),
     )
   }
   chat.draft.set('My text')

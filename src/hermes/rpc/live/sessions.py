@@ -205,6 +205,9 @@ class Claim:
     generation: int
     admission: AdmissionId | None = None
     contributors: list[RequestId] = field(default_factory=list)
+    stopped: bool = False   # a person stopped it (`turn.interrupt`), not a send that cut in
+    hold: bool = False      # ... and asked that what is queued wait
+    returned: bool = False  # it handed steers back undelivered
 
 
 type Unanswered = Literal["withdrawn", "expired"]
@@ -256,6 +259,7 @@ class SessionLive:
     prompts: dict[PromptId, Pending] = field(default_factory=dict)
     generation: int = 0
     lease: Held | None = None
+    held: bool = False   # a person's Stop holds the inbox: nothing starts until new input or `resume`
 
     def release_if_idle(self) -> None:
         if self.claim is None and self.lease is not None:
@@ -373,6 +377,12 @@ class Live:
             if params.mode == "interrupt":
                 self._interrupt_locked(params.session, live, None)
             live.inbox.append(entry)
+            if live.held:   # new input lifts a person's hold: the held inputs run first, then this one
+                live.held = False
+                try:
+                    self._start_next_locked(params.session, live)
+                except (BusyElsewhere, _Closing):   # another process holds it, or shutting down: they stay queued
+                    log.info("held inputs of %s stay queued", params.session)
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
 
@@ -479,10 +489,35 @@ class Live:
             return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
         return _receipt(params.request, stored, duplicate=True)
 
-    def interrupt(self, key: SessionId, turn: TurnId | None) -> TurnId | None:
+    def interrupt(self, key: SessionId, turn: TurnId | None, *, hold: bool = False) -> TurnId | None:
+        """A person's Stop. With *hold* what is queued waits after the turn ends (until new input or `resume`);
+        steers the turn hands back always wait."""
         live = self.session(key)
         with live.lock:
+            claim = live.claim
+            if claim is not None and (turn is None or claim.turn == turn):
+                claim.stopped, claim.hold = True, claim.hold or hold
             return self._interrupt_locked(key, live, turn)
+
+    def resume(self, key: SessionId) -> TurnId | None:
+        """Lift a held queue: its oldest input starts now (or after the running turn). None when nothing was held."""
+        live = self.session(key)
+        with live.lock:
+            if not live.held:
+                return None
+            live.held = False
+            started = self._start_next_locked(key, live)
+            self._queue_changed_locked(key, live)
+            return started
+
+    def _start_next_locked(self, key: SessionId, live: SessionLive) -> TurnId | None:
+        """Start the inbox's head when the session is free."""
+        if live.claim is not None or not live.inbox or self.closed:
+            return None
+        with self._held_locked(key, live):
+            turn = self._start_locked(key, live, live.inbox[0])
+        live.inbox.popleft()
+        return turn
 
     def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
         if turn is None and live.compacting is not None:
@@ -519,6 +554,7 @@ class Live:
         for entry in live.inbox:
             if entry.request == request and entry.note is None:
                 live.inbox.remove(entry)
+                live.held = live.held and any(e.note is None for e in live.inbox)
                 admission = self.ledger.find(key, request)
                 if admission is not None:
                     self.ledger.finish(admission.id, "cancelled")
@@ -782,6 +818,10 @@ class Live:
                 self.ledger.finish(admission, ended.outcome)
             if live.claim is claim:
                 live.claim = None
+            if claim.stopped and ended.outcome == "interrupted" and any(e.note is None for e in live.inbox) and (
+                    claim.hold or claim.returned or any(e.mode == "steer" for e in live.inbox)):
+                live.held = True
+                self._queue_changed_locked(key, live)
             notes = []
             while live.claim is None and live.inbox and not self.closed and (note := live.inbox[0].note):
                 live.inbox.popleft()
@@ -790,7 +830,8 @@ class Live:
                         notes.append(event)
                 except Exception:  # its ledger row stays queued for recovery
                     log.exception("could not write queued completion %s of %s", note.request, key)
-            following = live.inbox[0] if live.claim is None and live.inbox and not self.closed else None
+            following = live.inbox[0] if live.claim is None and live.inbox and not self.closed \
+                and not live.held else None
             if following is None:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
                 # through another process at once.
@@ -837,7 +878,7 @@ class Live:
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments)
                       for e in live.inbox if e.note is None and not e.completion)
-        self.streams.emit(key, ev.QueueChanged(queue=queue))
+        self.streams.emit(key, ev.QueueChanged(queue=queue, held=live.held))
 
 
 def _silent(claim: Claim) -> bool:
@@ -1002,6 +1043,7 @@ class TurnHost:
         entries = [self._steers.pop(request) for request, _text in steers if request in self._steers]
         if not entries:
             return
+        self.claim.returned = True   # after a person's Stop they wait (`Live._finish`): never a turn unsent
         with self.session.lock:
             self.session.inbox.extendleft(reversed(entries))
             self.live._queue_changed_locked(self.key, self.session)

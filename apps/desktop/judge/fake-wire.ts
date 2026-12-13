@@ -768,7 +768,9 @@ export class FakeBackend {
     const rows = stored === undefined ? [] : this.rowsOf(stored)
     const last = rows.at(-1)?.id ?? null
     const state =
-      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
+      key === SERVER_STREAM
+        ? null
+        : { session: key, turn: null, queue: [], held: false, prompts: [], last_message: last }
     const frame = {
       session: key === SERVER_STREAM ? null : key,
       epoch: EPOCH,

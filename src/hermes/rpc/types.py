@@ -384,6 +384,8 @@ class LiveState:
     """The running turn, or None when the session is idle."""
     queue: tuple[QueuedInput, ...] = ()
     """Inputs waiting for the next turn, in the order they will run."""
+    held: bool = False
+    """A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`."""
     prompts: tuple[Prompt, ...] = ()
     """Questions waiting for an answer."""
     last_message: MessageId | None = None

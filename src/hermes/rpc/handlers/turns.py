@@ -28,6 +28,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TURN_SEND)(send)
     handlers.add(m.TURN_INTERRUPT)(interrupt)
     handlers.add(m.TURN_UNQUEUE)(unqueue)
+    handlers.add(m.TURN_RESUME)(resume)
     handlers.add(m.TURN_RESPOND)(respond)
 
 
@@ -121,7 +122,12 @@ def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
 
 
 def interrupt(call: Call[Services], params: m.Interrupt) -> m.Interrupted:
-    return m.Interrupted(turn=call.services.live.interrupt(_conversation(call, params.session), params.turn))
+    return m.Interrupted(turn=call.services.live.interrupt(_conversation(call, params.session), params.turn,
+                                                           hold=params.hold))
+
+
+def resume(call: Call[Services], params: m.Resume) -> m.Resumed:
+    return m.Resumed(turn=call.services.live.resume(_conversation(call, params.session)))
 
 
 def unqueue(call: Call[Services], params: m.Unqueue) -> m.Unqueued:

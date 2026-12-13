@@ -98,6 +98,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
             stopping: false,
           },
     queue: [],
+    held: false,
     prompts: [],
     last_message: null,
   })
