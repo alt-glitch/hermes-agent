@@ -104,3 +104,24 @@ def test_without_a_door_neither_is_offered(tmp_path: Path) -> None:
     body = json.loads(log.read_text().splitlines()[0])["body"]
     assert PROTOCOL_HEADING not in body["messages"][0]["content"]
     assert "message_agent" not in {t["function"]["name"] for t in body.get("tools", [])}
+
+
+def test_with_a_door_a_conversation_that_is_not_the_bot_chat_offers_neither(tmp_path: Path) -> None:
+    """The gateway hands every conversation a door; only the Bot Chat may use it (main's message_agent_authorized:
+    the session title is `Bot Chat` on a Bot Mode install)."""
+    log = tmp_path / "model.jsonl"
+    model = fake_provider.serve([{"text": "Hi."}], log)
+    try:
+        root = _root(tmp_path, model.server_address[1])
+        environ = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "OPENAI_API_KEY": "sk-fake"}
+        door = Door()
+        with Session.open(Home.at(root), environ=environ, cwd=tmp_path,
+                          options=SessionOptions(bot_door=door)) as session:
+            assert session.run_turn("hello").text == "Hi."
+    finally:
+        model.shutdown()
+        model.server_close()
+    body = json.loads(log.read_text().splitlines()[0])["body"]
+    assert PROTOCOL_HEADING not in body["messages"][0]["content"]
+    assert "message_agent" not in {t["function"]["name"] for t in body.get("tools", [])}
+    assert door.sent == []
