@@ -1,5 +1,6 @@
 """`hermes auth` with no action: every pool, then a menu to add, remove, reset or pick a strategy."""
 
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -102,7 +103,6 @@ def _add(auth: pool.Auth) -> None:
 
 
 def _remove(auth: pool.Auth) -> None:
-    import time
 
     from hermes.cli.commands.auth import remove
     from hermes.cli.commands.auth.add import ask

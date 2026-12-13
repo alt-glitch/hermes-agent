@@ -39,6 +39,7 @@ from pathlib import Path
 from hermes.core.home import account_home
 from hermes.core.proc import Lease, acquire
 from hermes.core.secret import MASK, Secret
+from hermes.core.units import Seconds
 from hermes.gateway.adapter import Adapter, Command, Fatal, Sink
 from hermes.gateway.types import Identity
 
@@ -140,7 +141,7 @@ class Link:
         while self.state is LinkState.PAUSED:
             await self._changed.wait()
 
-    async def wait_up(self, timeout: float) -> bool:
+    async def wait_up(self, timeout: Seconds) -> bool:
         """Until the link is up (True), down for good or *timeout* seconds pass (False)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout

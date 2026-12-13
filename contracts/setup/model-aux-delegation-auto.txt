@@ -1,0 +1,194 @@
+scenario: model-aux-delegation-auto
+what: hermes model: auxiliary models, Delegation pinned to OpenRouter: back to auto (inherit), then Back
+command: hermes model
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\nauxiliary:\n  vision:\n    provider: custom\n    model: llava\n    base_url: http://127.0.0.1:8080/v1\n    api_key: ${AUXILIARY_VISION_API_KEY}\n    timeout: 90\n  compression:\n    provider: openrouter\n    model: google/gemini-3-flash\n    reasoning_effort: low\ndelegation:\n  provider: openrouter\n  model: x/sub\n  max_iterations: 30\n'
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-test\nAUXILIARY_VISION_API_KEY=sk-aux-0123456789\n'
+answers:
+  wait: Select provider
+  keys: up up up up enter
+  wait: Reset all to auto
+  keys: down down down down down down down down down down down down down down enter
+  wait: auto (inherit main agent)
+  keys: enter
+  wait: Reset all to auto
+  keys: up enter
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+ → (●) OpenRouter (Pay-per-use API aggregator)  ← currently active
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== screen 2 (at 'Reset all to auto') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+ → (●) Vision                (image/screenshot analysis)               custom (127.0.0.1:8080/v1) ·
+   (○) Compression           (context summarization)                   openrouter · google/gemini-3
+   (○) Approval              (smart command approval)                  auto
+   (○) MCP                   (MCP tool reasoning)                      auto
+   (○) Title generation      (session titles)                          auto
+   (○) Review                (/review reviewer subagent)               auto
+   (○) Memory query rewrite  (memory retrieval queries)                auto
+   (○) TTS audio tags        (Gemini TTS tag insertion)                auto
+   (○) Voice chat            (spoken voice-mode replies)               auto · none
+   (○) Triage specifier      (kanban spec fleshing)                    auto
+   (○) Kanban decomposer     (task decomposition)                      auto
+   (○) Profile describer     (auto profile descriptions)               auto
+   (○) Curator               (skill-usage review pass)                 auto
+   (○) Group router          (who answers in auto-routed Group Chats)  auto
+   (○) Delegation            (subagent model (delegate_task))          openrouter · x/sub
+   (○) Reset all to auto
+   (○) Back
+
+=== screen 3 (at 'auto (inherit main agent)') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+ → (●) auto (inherit main agent)
+   (○) openrouter — 47 models  ← current
+   (○) Custom endpoint (direct URL)
+   (○) Back
+
+=== screen 4 (at 'Reset all to auto') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+ → (●) Vision                (image/screenshot analysis)               custom (127.0.0.1:8080/v1) ·
+   (○) Compression           (context summarization)                   openrouter · google/gemini-3
+   (○) Approval              (smart command approval)                  auto
+   (○) MCP                   (MCP tool reasoning)                      auto
+   (○) Title generation      (session titles)                          auto
+   (○) Review                (/review reviewer subagent)               auto
+   (○) Memory query rewrite  (memory retrieval queries)                auto
+   (○) TTS audio tags        (Gemini TTS tag insertion)                auto
+   (○) Voice chat            (spoken voice-mode replies)               auto · none
+   (○) Triage specifier      (kanban spec fleshing)                    auto
+   (○) Kanban decomposer     (task decomposition)                      auto
+   (○) Profile describer     (auto profile descriptions)               auto
+   (○) Curator               (skill-usage review pass)                 auto
+   (○) Group router          (who answers in auto-routed Group Chats)  auto
+   (○) Delegation            (subagent model (delegate_task))          auto
+   (○) Reset all to auto
+   (○) Back
+
+=== terminal after exit ===
+  Current model:    anthropic/claude-sonnet-4
+  Active provider:  OpenRouter
+
+
+
+  Auxiliary models — side-task routing
+
+  Side tasks (vision, compression, title generation, etc.) default
+  to your main chat model.  "auto" means "use my main model" —
+  Hermes only falls back to a lightweight backend (OpenRouter,
+  Nous Portal) if the main model is unavailable.  Override a
+  task below if you want it pinned to a specific provider/model.
+
+
+
+  Configure Delegation — current: openrouter · x/sub
+
+
+Delegation: reset to auto.
+
+  Auxiliary models — side-task routing
+
+  Side tasks (vision, compression, title generation, etc.) default
+  to your main chat model.  "auto" means "use my main model" —
+  Hermes only falls back to a lightweight backend (OpenRouter,
+  Nous Portal) if the main model is unavailable.  Override a
+  task below if you want it pinned to a specific provider/model.
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-test
+AUXILIARY_VISION_API_KEY=sk-aux-0123456789
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "credential_pool": {
+    "openrouter": [
+      {
+        "id": "341edc",
+        "label": "OPENROUTER_API_KEY",
+        "auth_type": "api_key",
+        "priority": 0,
+        "source": "env:OPENROUTER_API_KEY",
+        "last_status": null,
+        "last_status_at": null,
+        "last_error_code": null,
+        "last_error_reason": null,
+        "last_error_message": null,
+        "last_error_reset_at": null,
+        "base_url": "https://openrouter.ai/api/v1",
+        "request_count": 0,
+        "secret_fingerprint": "sha256:ea3c6d8604252029"
+      }
+    ]
+  },
+  "updated_at": "<time>"
+}
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+auxiliary:
+  vision:
+    provider: custom
+    model: llava
+    base_url: http://127.0.0.1:8080/v1
+    api_key: ${AUXILIARY_VISION_API_KEY}
+    timeout: 90
+  compression:
+    provider: openrouter
+    model: google/gemini-3-flash
+    reasoning_effort: low
+delegation:
+  provider: ''
+  model: ''
+  max_iterations: 30
+_config_version: 57
+
+=== file provider_models_cache.json ===

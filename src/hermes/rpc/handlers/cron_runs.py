@@ -68,7 +68,7 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
         with closing(open_executions(services.home.path)) as ledger:
             rows = ledger.history(key, params.limit)
     chats = admissions.recent_runs(services.state, params.id, params.limit)
-    sessions = {chat.execution: chat for chat in chats}
+    sessions = {chat.execution: chat for chat in chats if isinstance(chat, admissions.RunSession)}
     runs = []
     for row in rows:
         chat = sessions.get(row.id)
@@ -76,15 +76,16 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
         runs.append(replace(run, preview=chat.title) if chat else run)
     matched = {row.id for row in rows}
     for chat in chats:
-        if chat.execution not in matched:
+        execution = chat.execution if isinstance(chat, admissions.RunSession) else None
+        if execution not in matched:
             # Older sessions have no execution id. Match one unclaimed ledger
             # entry by the time it ran, never by a reused job id alone.
-            if chat.execution is None:
+            if execution is None:
                 index = _writer(runs, chat.started, allow_session=False)
                 if index is not None:
                     runs[index] = replace(runs[index], session=session_ref(chat.id), preview=chat.title)
                     continue
-            runs.append(ct.CronAttempt(id=params.id, session=session_ref(chat.id), execution=chat.execution,
+            runs.append(ct.CronAttempt(id=params.id, session=session_ref(chat.id), execution=execution,
                                        preview=chat.title,
                                        started_at=chat.started, finished_at=chat.ended,
                                        status="completed" if chat.ended is not None else "unknown",

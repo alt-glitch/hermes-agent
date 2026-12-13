@@ -27,6 +27,12 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+def recorded(session: Path) -> list[dict[str, Any]]:
+    """Every call the stand-in bridge for `session` received, also after it stopped."""
+    path = session / "standin-calls.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
 class StandIn:
     def __init__(self, port: int) -> None:
         self.port = port

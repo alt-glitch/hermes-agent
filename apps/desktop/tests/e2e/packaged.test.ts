@@ -8,13 +8,13 @@
 
 import { afterAll, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FIXTURE, freePort, Page, TMP, until } from './harness.ts'
+import { alive, FIXTURE, freePort, Page, stopStandins, TMP, until } from './harness.ts'
 
 const BINARY = join(import.meta.dir, '..', '..', 'release', 'linux-unpacked', 'Hermes')
 const present = process.platform === 'linux' && existsSync(BINARY)
-let stop = (): void => undefined
+let stop = async (): Promise<void> => undefined
 
 afterAll(() => stop())
 
@@ -45,8 +45,19 @@ test.skipIf(!present)(
         STANDIN_DIR: join(dir, 'standin'),
       },
     })
-    stop = () => {
+    stop = async () => {
       if (child.exitCode === null) child.kill('SIGKILL')
+      // The test can end while the app's `gateway ensure` is still starting the stand-in backend,
+      // which outlives the app by design: let every ensure client finish, then stop what it started.
+      const standin = join(dir, 'standin')
+      const ensuring = (): number[] =>
+        existsSync(standin)
+          ? readdirSync(standin)
+              .filter(name => name.startsWith('ensure-'))
+              .map(name => Number(readFileSync(join(standin, name), 'utf8')))
+          : []
+      await until(() => !ensuring().some(alive) || null, 10_000, 'the ensure clients to finish')
+      stopStandins(dir)
     }
     const targets = await until(
       async () => (await listening(argPort))?.find(t => t.url.endsWith('index.html')),

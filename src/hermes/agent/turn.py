@@ -57,7 +57,7 @@ from hermes.model import (
     Waiting,
     repetition,
 )
-from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
 
 class Phase(enum.Enum):
@@ -607,7 +607,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> 
         state.budget_warned = True
         notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls, maximum=limit)))
         sent = replace(sent, content=f"{sent.content}\n\n{notice}",
-                       parts=(*sent.parts, {"type": "text", "text": notice}) if sent.parts else ())
+                       parts=(*sent.parts, TextPart(notice)) if sent.parts else ())
     if turn.transcript.add_result(call.id, sent):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)

@@ -1,0 +1,6 @@
+{
+  "dir": "ltr",
+  "lang": "en",
+  "title": "Hermes",
+  "focus": "- button \"Ran python -m pytest tests/test_config.py -v 48 items 1.8s\" [expanded]"
+}

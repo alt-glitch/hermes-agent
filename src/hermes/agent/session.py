@@ -66,6 +66,7 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids
+from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.metrics import DISCARD, Recorder
@@ -681,7 +682,7 @@ class Session:
         the first reason wins, and resuming clears it. False when it had ended already or was never
         stored (no message yet). The surface closing it reports the conversation's shared metrics."""
         self._meter.end()
-        return self._setup.store.end(self.id, reason, time.time())
+        return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
         """`/rollback`'s list: the snapshots of this conversation's directory, newest first; every

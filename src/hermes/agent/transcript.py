@@ -313,7 +313,7 @@ class Transcript:
         # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
         # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
-        content: str | list[JsonObject] = [dict(part) for part in outcome.parts] or outcome.content
+        content = wire.tool_sent(outcome.content, outcome.parts)
         if outcome.status is Status.UNKNOWN_TOOL:
             row = {"role": "tool", "tool_call_id": call_id, "content": content}
         else:

@@ -1,7 +1,9 @@
 """skills_list, skill_view, skill_manage."""
 
+from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.tools.registry.types import ToolSpec
 from hermes.tools.specs import RenderContext, availability, fragments
 
@@ -30,7 +32,7 @@ def render_skill_manage(fn: dict[str, Any], rctx: RenderContext) -> dict[str, An
     return {**fn, "description": fragments()["skill_manage"].replace("{limit}", str(limit))}
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("skills_list", "skills", s["skills_list"], handler="hermes.tools.knowledge.skills.tools:skills_list",
                  parallel_safe=True),

@@ -3,10 +3,11 @@
 from hermes.cli.spec import SUPPRESS, A, C, S, handlers
 
 _gateway = handlers('hermes.gateway.commands')
+_gateway_run = handlers('hermes.cli.commands.gateway_run')
 
 NODES = (
     C(('gateway',),
-      handler=_gateway('run'),
+      handler=_gateway_run('run'),
       help='Messaging gateway management',
       description='Manage the messaging gateway (Telegram, Discord, WhatsApp, Weixin, and more)',
       arguments=(
@@ -14,7 +15,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'run'),
-      handler=_gateway('run'),
+      handler=_gateway_run('run'),
       config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
       arguments=(

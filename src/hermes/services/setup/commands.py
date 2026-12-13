@@ -1,12 +1,14 @@
 """The `setup` and `model` rows' handlers: argv to a `Request`, the run drawn on this terminal."""
 
+import getpass
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.services.setup import terminal
 from hermes.services.setup.flow import Ctx, Wizard
-from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed
+from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed, Tone
 from hermes.services.setup.wizard import CANCELLED, Request, model_only
 from hermes.services.setup.wizard import setup as setup_flow
 
@@ -62,7 +64,7 @@ def start(home: Path, environ: Mapping[str, str], request: Request = Request.SET
     flow finished (`hermes.setup.completed`)."""
     ctx = Ctx(home, environ, metrics=metrics)
     if request is Request.MODEL:
-        return Wizard(ctx, model_only(ctx), cancelled=(Line("  No change."),))
+        return Wizard(ctx, model_only(ctx), cancelled=(Line(""), Line("  No change.", Tone.INFO)))
     return Wizard(ctx, setup_flow(ctx, request, interactive=interactive, reset=reset, cli=cli), cancelled=CANCELLED)
 
 
@@ -99,8 +101,6 @@ def terminal_sign_in(home: Path, environ: Mapping[str, str]) -> Callable[[SignIn
     stores the login as `main` does); a failure comes back in `main`'s words, naming the step's command."""
 
     def run(ask: SignIn) -> Answer:
-        import getpass
-        from pathlib import Path
 
         from hermes.model import AuthStore, SignInOptions, SignInSources, sign_in
         from hermes.model.credentials.login import Console

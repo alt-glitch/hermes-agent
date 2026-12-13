@@ -74,15 +74,7 @@ def api(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
         client = Client(port)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                if client.call("GET", "/health", auth=False)[0] == 200:
-                    break
-            except OSError:
-                pass
-            assert time.monotonic() < deadline and procs[-1].poll() is None, "the API never answered"
-            time.sleep(0.05)
+        _until(lambda: _answers(client), procs[-1], "the API never answered")
         return client, log
 
     yield start
@@ -92,6 +84,20 @@ def api(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
     for server in servers:
         server.shutdown()
         server.server_close()
+
+
+def _answers(client: Client) -> bool:
+    try:
+        return client.call("GET", "/health", auth=False)[0] == 200
+    except OSError:
+        return False
+
+
+def _until(check: Callable[[], bool], proc: subprocess.Popen[bytes], what: str, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline and proc.poll() is None, what
+        time.sleep(0.05)
 
 
 def model_calls(log: Path) -> list[dict[str, Any]]:
@@ -252,3 +258,55 @@ def test_runs_start_stream_report_replay_and_stop(api) -> None:
     assert client.call("GET", "/health/detailed", auth=False)[0] == 401
     detailed = json.loads(client.call("GET", "/health/detailed")[2])
     assert detailed["status"] == "ok" and detailed["readiness"]["status"] == "ready"
+
+
+def test_a_session_id_that_could_name_a_file_outside_the_sessions_directory_is_refused(api) -> None:
+    """`main` ea1372d2af (security): `X-Hermes-Session-Id` is refused before anything is read under it when it
+    could leave the sessions directory as a file name, or is over 256 characters; nothing reaches the model."""
+    client, log = api([{"text": "never sent"}])
+    for named, message in (("../../etc/passwd", "Invalid session ID"), ("a/b", "Invalid session ID"),
+                           ("C:evil", "Invalid session ID"), ("x" * 257, "Session ID too long")):
+        status, _headers, body = client.call("POST", "/v1/chat/completions", {
+            "messages": [{"role": "user", "content": "hi"}]}, headers={"X-Hermes-Session-Id": named})
+        assert status == 400, named
+        assert json.loads(body) == {"error": {"message": message, "type": "invalid_request_error"}}
+    assert model_calls(log) == []
+
+
+def test_an_agent_error_is_masked_before_it_leaves_the_api(api) -> None:
+    """`main` dbbd1d0f48 (security): a turn's error text crosses the HTTP boundary only after secret redaction, in
+    the plain reply, its `X-Hermes-Error` header and the streamed final chunk alike."""
+    secret = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
+    client, _log = api([{"status": 400, "error": f"bad request for key {secret}"}] * 8)
+    status, headers, body = client.call("POST", "/v1/chat/completions", {
+        "messages": [{"role": "user", "content": "hi"}]})
+    seen = body.decode() + json.dumps(dict(headers))
+    assert status == 200 and "The model call failed" in seen
+    status, _headers, body = client.call("POST", "/v1/chat/completions", {
+        "stream": True, "messages": [{"role": "user", "content": "hi again"}]})
+    seen += body.decode()
+    assert "error" in seen and secret not in seen, seen
+
+
+def test_a_placeholder_key_keeps_the_api_closed(tmp_path: Path) -> None:
+    """`main` 683059feb5 (security): an `API_SERVER_KEY` that is a placeholder or too short does not open the API;
+    the log says why. Here the gateway starts without it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    (home / ".env").write_text(f"API_SERVER_KEY=changeme\nAPI_SERVER_PORT={port}\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
+    env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+    proc = subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    try:
+        log = home / "logs" / "gateway.log"
+        _until(lambda: log.exists() and "Press Ctrl+C to stop" in log.read_text(), proc, "the gateway did not start")
+        assert "Refusing to start: API_SERVER_KEY is a placeholder" in log.read_text()
+        with pytest.raises(OSError):
+            Client(port).call("GET", "/health", auth=False)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)

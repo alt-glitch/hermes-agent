@@ -8,9 +8,10 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Iterator
-from typing import Any
+from dataclasses import dataclass
 
 from hermes.core.ids import SessionId
+from hermes.core.json import JsonObject, as_str
 from hermes.store import lineage
 
 API_BINDING_PREFIX = "gateway.api.binding.v1."
@@ -21,6 +22,20 @@ _WORKER = "gateway.terminal_worker.v1."
 _RESULT = "gateway.admission.result.v1."
 _ROUTE_KEYS = (API_BINDING_PREFIX, "gateway.api.settings.v1.", "gateway.viewer_close.v1:")
 _TRANSCRIPT = ("messages", "last_reasoning", "tools", "_turn_user_row")
+
+type Cell = str | int | float | bytes | None
+type Row = dict[str, Cell]
+
+
+@dataclass(frozen=True, slots=True)
+class RetiredAdmission:
+    """What a retired session keeps of an admitted request: enough to answer an exact retry."""
+
+    seq: int
+    admission_id: str
+    intent: str
+    outcome: str | None
+    payload_digest: str | None
 
 
 class DeleteRefused(Exception):
@@ -44,14 +59,16 @@ def _identity(principal: str, session: str, request: str) -> str:
     return _IDENTITY + _fingerprint(session, principal=principal, request=request)
 
 
-def _object(text: str) -> dict[str, Any]:
+def _object(text: Cell) -> JsonObject:
+    if not isinstance(text, str | bytes):
+        raise TypeError("Expected receipt text")
     value = json.loads(text)
     if not isinstance(value, dict):
         raise ValueError("Expected a receipt object")
     return value
 
 
-def previous(conn: sqlite3.Connection, principal: str, session: str, request: str) -> dict[str, Any] | None:
+def previous(conn: sqlite3.Connection, principal: str, session: str, request: str) -> RetiredAdmission | None:
     """Look up a retired request without its original user content."""
     key = _identity(principal, session, request)
     saved = conn.execute("SELECT value FROM state_meta WHERE key=?", (key,)).fetchone()
@@ -62,19 +79,28 @@ def previous(conn: sqlite3.Connection, principal: str, session: str, request: st
         row = conn.execute("SELECT value FROM state_meta WHERE key=?", (_ADMISSION + ident,)).fetchone()
         if row:
             data = _object(row[0])
+            seq, intent, outcome = data.get("seq"), data.get("intent"), data.get("outcome")
             if (data.get("admission_id") == ident and data.get("principal_id") == principal
                     and data.get("target_session_id") == session and data.get("request_id") == request
-                    and data.get("status") == "terminal" and type(data.get("seq")) is int
-                    and isinstance(data.get("intent"), str) and isinstance(data.get("outcome"), str | None)):
-                return data
+                    and data.get("status") == "terminal" and type(seq) is int
+                    and isinstance(intent, str) and isinstance(outcome, str | None)):
+                return RetiredAdmission(seq, ident, intent, outcome, as_str(data.get("payload_digest")))
     raise ValueError("Damaged retired admission")
 
 
-def _rows(conn: sqlite3.Connection, query: str, key: str) -> Iterator[dict[str, Any]]:
+def _rows(conn: sqlite3.Connection, query: str, key: str) -> Iterator[Row]:
     cursor = conn.execute(query, (key,))
     cursor.row_factory = sqlite3.Row
     for row in cursor:
         yield dict(row)
+
+
+def _text(row: Row, column: str) -> str:
+    """A TEXT NOT NULL column; anything else cannot be fingerprinted (as `_encode` would refuse it)."""
+    value = row[column]
+    if not isinstance(value, str):
+        raise TypeError(f"{column} is not text")
+    return value
 
 
 def _compact(conn: sqlite3.Connection, ident: str) -> None:
@@ -92,16 +118,17 @@ def _compact(conn: sqlite3.Connection, ident: str) -> None:
     # final_response. Preserve user-defined _stored fields through the same escape.
     if "_stored" in receipt:
         envelope = receipt["_stored"]
-        versioned = isinstance(envelope, dict) and type(envelope.get("v")) is int and envelope["v"] == 1
-        ref = envelope.get("reply_ref") if versioned else None
+        versioned = envelope if (isinstance(envelope, dict) and type(envelope.get("v")) is int
+                                 and envelope["v"] == 1) else None
+        ref = versioned.get("reply_ref") if versioned is not None else None
         messages = result.get("messages")
-        if (type(ref) is int and envelope.keys() == {"v", "reply_ref"}
-                and isinstance(messages, list) and 0 <= ref < len(messages)
+        reply = messages[ref] if type(ref) is int and isinstance(messages, list) and 0 <= ref < len(messages) else None
+        if (versioned is not None and versioned.keys() == {"v", "reply_ref"}
                 and isinstance(result.get("final_response"), str)
-                and isinstance(messages[ref], dict) and messages[ref].get("role") == "assistant"
-                and messages[ref].get("content", 0) is None):
+                and isinstance(reply, dict) and reply.get("role") == "assistant"
+                and reply.get("content", 0) is None):
             del receipt["_stored"]
-        elif not (versioned and envelope.keys() == {"v", "raw"}):
+        elif not (versioned is not None and versioned.keys() == {"v", "raw"}):
             receipt["_stored"] = {"v": 1, "raw": envelope}
     for field in _TRANSCRIPT:
         result.pop(field, None)
@@ -109,14 +136,15 @@ def _compact(conn: sqlite3.Connection, ident: str) -> None:
     conn.execute("UPDATE state_meta SET value=? WHERE key=?", (_encode(receipt), key))
 
 
-def _admissions(conn: sqlite3.Connection, ids: str, now: float) -> None:
+def _admissions(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float) -> None:
     where = " WHERE target_session_id IN (SELECT value FROM json_each(?))"
+    ids = json.dumps(targets)
     for row in _rows(conn, "SELECT * FROM session_admissions" + where, ids):
         if row["status"] != "terminal":
             raise DeleteRefused("A session has unfinished requests.")
         _object(row["payload_json"])
-        ident = row["admission_id"]
-        key = _identity(row["principal_id"], row["target_session_id"], row["request_id"])
+        ident = _text(row, "admission_id")
+        key = _identity(_text(row, "principal_id"), _text(row, "target_session_id"), _text(row, "request_id"))
         _compact(conn, ident)
         row.update(payload_json="{}", lineage_json="[]", retired_at=now)
         conn.execute("INSERT INTO state_meta(key,value) VALUES (?,?),(?,?)",
@@ -124,35 +152,38 @@ def _admissions(conn: sqlite3.Connection, ids: str, now: float) -> None:
     conn.execute("DELETE FROM session_admissions" + where, (ids,))
 
 
-def _workers(conn: sqlite3.Connection, ids: str, now: float) -> None:
+def _workers(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float) -> None:
     where = " WHERE session_id IN (SELECT value FROM json_each(?))"
+    ids = json.dumps(targets)
     for worker in _rows(conn, "SELECT * FROM worker_executions" + where, ids):
         if worker["status"] != "terminal":
             raise DeleteRefused("A session has unfinished workers.")
-        execution = worker["execution_id"]
-        completed = _fingerprint(worker["session_id"], operation="execution.finish", payload={})
+        execution = _text(worker, "execution_id")
+        completed = _fingerprint(_text(worker, "session_id"), operation="execution.finish", payload={})
         receipts = list(_rows(conn, "SELECT sequence,payload_digest,result_json FROM worker_receipts"
                              " WHERE execution_id=? ORDER BY sequence", execution))
         for receipt in receipts:
             # A failed worker can end on a context read. Only an explicit finish is replayable.
             if receipt["payload_digest"] != completed:
                 receipt["result_json"] = None
-        worker.update(receipts=receipts, retired_at=now)
-        conn.execute("INSERT INTO state_meta(key,value) VALUES (?,?)", (_WORKER + execution, _encode(worker)))
+        retired_worker = {**worker, "receipts": receipts, "retired_at": now}
+        conn.execute("INSERT INTO state_meta(key,value) VALUES (?,?)", (_WORKER + execution, _encode(retired_worker)))
         conn.execute("DELETE FROM worker_receipts WHERE execution_id=?", (execution,))
     conn.execute("DELETE FROM worker_executions" + where, (ids,))
 
 
-def _mutations(conn: sqlite3.Connection, ids: str) -> None:
+def _mutations(conn: sqlite3.Connection, targets: tuple[SessionId, ...]) -> None:
     fields = ("session_id", "target_message.session_id", "target_session_id", "previous_target_session_id")
     match = " OR ".join(f"json_extract(value,'$.result.{path}') IN (SELECT value FROM json_each(?1))"
                         for path in fields)
     rows = conn.execute(
         "SELECT key,value FROM state_meta WHERE key GLOB 'gateway.mutation.v1.*'"
-        f" AND CASE WHEN json_valid(value) THEN ({match}) END", (ids,)).fetchall()
+        f" AND CASE WHEN json_valid(value) THEN ({match}) END", (json.dumps(targets),)).fetchall()
     for key, text in rows:
         receipt = _object(text)
         result = receipt["result"]
+        if not isinstance(result, dict):  # unreachable: the query matched a field inside it
+            raise TypeError("Malformed mutation receipt")
         fields_to_clear = result.keys() & {"target_message", "summary", "title"}
         if fields_to_clear:
             result.update(dict.fromkeys(fields_to_clear))
@@ -162,9 +193,9 @@ def _mutations(conn: sqlite3.Connection, ids: str) -> None:
 def _retire(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float) -> None:
     ids = json.dumps(targets)
     try:
-        _admissions(conn, ids, now)
-        _workers(conn, ids, now)
-        _mutations(conn, ids)
+        _admissions(conn, targets, now)
+        _workers(conn, targets, now)
+        _mutations(conn, targets)
     except (sqlite3.IntegrityError, TypeError, ValueError, RecursionError) as error:
         raise DeleteRefused("Cannot safely retire a malformed or conflicting request receipt.") from error
     conn.execute("""DELETE FROM gateway_routing WHERE CASE WHEN json_valid(entry_json)

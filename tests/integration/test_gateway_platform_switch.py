@@ -152,7 +152,8 @@ def test_the_same_home_with_enabled_written_and_no_disable_starts_both(tmp_path:
     assert "plugins.disabled" not in text
     assert f":{port} — routes: ci" in text
     assert platforms["telegram"]["state"] == "retrying"
-    assert str(platforms["telegram"]["error_message"]).startswith("getMe: ConnectionRefused")
+    # main's text for a start that failed (plugins/platforms/telegram/adapter.py), here a refused connection
+    assert str(platforms["telegram"]["error_message"]).startswith("Telegram startup failed: httpx.ConnectError")
     assert (platforms["webhook"]["state"], platforms["webhook"]["error_message"]) == ("connected", None)
     assert platforms["discord"] == platforms["discord"] | {"state": "fatal",
                                                            "error_message": "Discord needs DISCORD_BOT_TOKEN"}

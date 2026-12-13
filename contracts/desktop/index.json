@@ -1748,6 +1748,390 @@
     "window": "secondary"
   },
   {
+    "capture": "end",
+    "description": "The reply's end: JSON, a diff and an unknown language, highlighted.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "middle",
+    "description": "Scrolled up: the Rust, Bash and JSON blocks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The reply's start: the long Python block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "end",
+    "description": "The reply's end: JSON, a diff and an unknown language, highlighted.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "middle",
+    "description": "Scrolled up: the Rust, Bash and JSON blocks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The reply's start: the long Python block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "end",
+    "description": "The reply's end: JSON, a diff and an unknown language, highlighted.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "middle",
+    "description": "Scrolled up: the Rust, Bash and JSON blocks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The reply's start: the long Python block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "end",
+    "description": "The reply's end: JSON, a diff and an unknown language, highlighted.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "middle",
+    "description": "Scrolled up: the Rust, Bash and JSON blocks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The reply's start: the long Python block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-code?profile=default",
+    "scenario": "reply-code-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "table-half",
+    "description": "Streaming: the table has its header and two rows.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "fence-open",
+    "description": "Streaming: a code fence is open and not yet closed.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "scrolled-up",
+    "description": "The user scrolled up while the reply streams; new text arrives below.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "done",
+    "description": "The reply finished: the table and the highlighted code block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "table-half",
+    "description": "Streaming: the table has its header and two rows.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "fence-open",
+    "description": "Streaming: a code fence is open and not yet closed.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "scrolled-up",
+    "description": "The user scrolled up while the reply streams; new text arrives below.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "done",
+    "description": "The reply finished: the table and the highlighted code block.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "reply-long-stream-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "opened",
+    "description": "A reply with inline and display math, typeset by KaTeX.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-math?profile=default",
+    "scenario": "reply-math-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The same reply scrolled to its first formulas.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-math?profile=default",
+    "scenario": "reply-math-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "opened",
+    "description": "A reply with inline and display math, typeset by KaTeX.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-math?profile=default",
+    "scenario": "reply-math-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "top",
+    "description": "The same reply scrolled to its first formulas.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-math?profile=default",
+    "scenario": "reply-math-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
     "capture": "chat",
     "description": "Chat route, no chat open.",
     "locale": "en",
@@ -3436,6 +3820,262 @@
     "scenario": "theme-dark-portal",
     "shell": "portal",
     "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "running",
+    "description": "A tool call is running.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "failed",
+    "description": "A completed call and a failed one.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "diff",
+    "description": "A file edit with its diff.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "long-output",
+    "description": "A call with long output.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settled",
+    "description": "The turn finished; its calls settled.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "awaiting-approval",
+    "description": "A call waits for the user's approval.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "interrupted",
+    "description": "The user stopped the turn while the call waited.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "expanded",
+    "description": "A test run's card opened to its output.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "running",
+    "description": "A tool call is running.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "failed",
+    "description": "A completed call and a failed one.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "diff",
+    "description": "A file edit with its diff.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "long-output",
+    "description": "A call with long output.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settled",
+    "description": "The turn finished; its calls settled.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "awaiting-approval",
+    "description": "A call waits for the user's approval.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "interrupted",
+    "description": "The user stopped the turn while the call waited.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "expanded",
+    "description": "A test run's card opened to its output.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "tool-states-portal",
+    "shell": "portal",
+    "theme": "light",
     "viewport": {
       "deviceScaleFactor": 1,
       "height": 800,

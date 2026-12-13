@@ -8,9 +8,9 @@ from hermes.cli.commands.sessions import (
     _confirm,
     _dim,
     _plugin_hooks,
-    _with_reader,
     _with_store,
     filters,
+    with_reader,
 )
 from hermes.cli.context import NotBuilt
 from hermes.core import liveness
@@ -46,7 +46,7 @@ def prune(ctx: Context[SessionsPrune]) -> int:
         days = seconds / 86400
         empty = f"No never-active keyed sessions older than {days:g} day(s)."
         criteria = SessionMatch()
-        found = _with_reader(ctx, "prune", lambda reader: reader.db.read(
+        found = with_reader(ctx, "prune", lambda reader: reader.db.read(
             lambda conn: retention.preview(conn, criteria, policy)), empty=empty)
         if isinstance(found, int):
             return found
@@ -107,7 +107,7 @@ def _run(ctx: Context[SessionsArchive] | Context[SessionsPrune], policy: retenti
     profile = ProfileOwner.bind(ctx.home.path)
     description = filters.describe(criteria)
     empty = f"No sessions match ({description})."
-    found = _with_reader(ctx, action, lambda reader: reader.db.read(
+    found = with_reader(ctx, action, lambda reader: reader.db.read(
         lambda conn: retention.preview(conn, criteria, policy)), empty=empty)
     if isinstance(found, int):
         return found

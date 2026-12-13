@@ -10,6 +10,7 @@ a named profile `run`, `start`, `restart` and `install` therefore attach to it o
 the host (`process.fleet`).
 """
 
+import os
 import sys
 import time
 from collections.abc import Mapping
@@ -20,6 +21,7 @@ from hermes.core.profiles.ownership import marker
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import ProcessId
+    from hermes.gateway.process.serve import Upgrade
 
 
 class Invocation(Protocol):
@@ -33,7 +35,8 @@ class Invocation(Protocol):
     def args(self) -> Any: ...
 
 
-def run(ctx: Invocation) -> int:
+def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
+    """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
     from hermes.gateway.service import s6
@@ -43,7 +46,6 @@ def run(ctx: Invocation) -> int:
                   or getattr(args, "external_supervisor", False) or ctx.environ.get("HERMES_S6_SUPERVISED_CHILD")
                   or ctx.environ.get("HERMES_GATEWAY_NO_SUPERVISE", "").lower() in ("1", "true", "yes"))
     if not foreground and s6.managed(ctx.home):
-        import os
 
         result = start(ctx)
         if result:
@@ -51,7 +53,8 @@ def run(ctx: Invocation) -> int:
         print("Gateway running under s6 supervision. Use --no-supervise to run in the foreground.", file=sys.stderr)
         os.execl("/usr/bin/sleep", "sleep", "infinity")
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
-                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)))
+                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
+                      upgrade=upgrade)
     return serve(ctx.home, ctx.environ, options)
 
 

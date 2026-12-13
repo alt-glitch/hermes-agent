@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from hermes.agent.conversation.wire import tool_sent
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.desktop.computer_use import computer_use
@@ -151,7 +152,7 @@ def test_a_capture_hands_a_model_that_sees_the_picture(tmp_path: Path, display: 
     try:
         shot = computer_use({"action": "capture", "mode": "som"}, ctx)
         assert isinstance(shot, ToolOutcome), shot
-        text, image = shot.parts
+        text, image = tool_sent(shot.content, shot.parts)
         assert text == {"type": "text", "text": shot.content}
         assert shot.content.startswith("capture mode=som ") and "app=Xmessage" in shot.content
         saved = Path(shot.content.split("shareable screenshot saved to ", 1)[1].split(")", 1)[0])

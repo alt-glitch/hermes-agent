@@ -5,6 +5,7 @@ work on one provider's pool; `status`, `logout` and `disconnect` on its sign-in 
 `hermes auth` alone shows every pool and offers the same actions as a menu (`auth.menu`).
 """
 
+import sys
 import time
 from typing import TYPE_CHECKING
 
@@ -125,7 +126,6 @@ def reset(auth: pool.Auth, args: pool.Args) -> None:
 
 
 def report_priority(auth: pool.Auth, provider: str, moved: pool.PoolRow, requested: int, verb: str, prep: str) -> None:
-    import sys
 
     from hermes.model.credentials import Strategy
 

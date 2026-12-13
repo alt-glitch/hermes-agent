@@ -19,12 +19,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from cryptography.fernet import InvalidToken
 
 from hermes.core import fs
+from hermes.core.json import JsonMapping, JsonObject, as_object, as_str
 from hermes.tools.browser.vault.keys import Backend, Keys, Location, VaultError
 
 KINDS = ("login", "payment", "address")
@@ -111,6 +111,14 @@ def totp(seed: str, at: float | None = None) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class Identifier:
+    """What a login signs in with: metadata the model may see. `kind` is one of `IDENTIFIER_TYPES` as stored."""
+
+    value: str
+    kind: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Item:
     """An item's metadata: never a secret value."""
 
@@ -119,17 +127,16 @@ class Item:
     label: str
     origin: str | None
     created_at: str
-    identifier_type: str | None = None
-    identifier: str | None = None
+    identifier: Identifier | None = None
     has_otp: bool = False
 
     @classmethod
-    def of(cls, record: dict[str, Any]) -> Item:
-        identifier = record.get("identifier") or None
+    def of(cls, record: JsonMapping) -> Item:
+        value = as_str(record.get("identifier"))
+        identifier = Identifier(value, as_str(record.get("identifier_type"))) if value else None
         return cls(str(record.get("id", "")), str(record.get("kind", "")), str(record.get("label", "")),
-                   record.get("origin"), str(record.get("created_at", "")),
-                   record.get("identifier_type") if identifier else None, identifier,
-                   bool((record.get("secret") or {}).get("otp_secret")))
+                   as_str(record.get("origin")), str(record.get("created_at", "")), identifier,
+                   bool((as_object(record.get("secret")) or {}).get("otp_secret")))
 
 
 class VaultStore:
@@ -151,7 +158,7 @@ class VaultStore:
             self.keys.migrate(target)
             return self.keys.location()
 
-    def _read(self) -> list[dict[str, Any]]:
+    def _read(self) -> list[JsonObject]:
         if not self.path.exists() or not self.path.stat().st_size:
             return []
         try:
@@ -166,7 +173,7 @@ class VaultStore:
             raise VaultError("vault file is corrupted (invalid items)")
         return items
 
-    def _write(self, items: list[dict[str, Any]]) -> None:
+    def _write(self, items: list[JsonObject]) -> None:
         payload = json.dumps({"version": 1, "items": items}).encode()
         fs.write_secret(self.path, self.keys.cipher().encrypt(payload))
 
@@ -174,14 +181,14 @@ class VaultStore:
         with self._lock():
             return [Item.of(r) for r in self._read()]
 
-    def snapshot(self) -> dict[str, tuple[Item, dict[str, Any]]]:
+    def snapshot(self) -> dict[str, tuple[Item, JsonObject]]:
         """Every item with its secret from one locked read: a fill checks and resolves the same edit."""
         with self._lock():
-            return {str(r.get("id")): (Item.of(r), dict(r.get("secret") or {})) for r in self._read()}
+            return {str(r.get("id")): (Item.of(r), dict(as_object(r.get("secret")) or {})) for r in self._read()}
 
-    def add(self, kind: str, label: str, secret: dict[str, Any], origin: str | None) -> Item:
-        record = {"id": f"vault_{uuid.uuid4().hex[:12]}", "kind": kind, **_validated(kind, label, secret, origin),
-                  "created_at": datetime.now(UTC).isoformat()}
+    def add(self, kind: str, label: str, secret: JsonMapping, origin: str | None) -> Item:
+        record: JsonObject = {"id": f"vault_{uuid.uuid4().hex[:12]}", "kind": kind,
+                              **_validated(kind, label, secret, origin), "created_at": datetime.now(UTC).isoformat()}
         with self._lock():
             items = self._read()
             self._write([*items, record])
@@ -196,9 +203,11 @@ class VaultStore:
                 if item.get("id") != handle:
                     continue
                 current = Item.of(item)
-                fields = dict(item.get("secret") or {})
+                fields: JsonObject = dict(as_object(item.get("secret")) or {})
                 if current.kind == "login":
-                    fields.update(identifier_type=current.identifier_type, identifier=current.identifier)
+                    login = current.identifier
+                    fields.update(identifier_type=login.kind if login else None,
+                                  identifier=login.value if login else None)
                 fields.update(secret or {})
                 next_label = current.label if label is None else label
                 next_origin = current.origin if origin is None else origin
@@ -218,13 +227,13 @@ class VaultStore:
             return True
 
 
-def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None) -> dict[str, Any]:
+def _validated(kind: str, label: str, secret: JsonMapping, origin: str | None) -> JsonObject:
     if kind not in KINDS:
         raise VaultError(f"unknown vault kind {kind!r} (expected one of {KINDS})")
     if not (label or "").strip():
         raise VaultError("label is required")
-    payload, fields = dict(secret), {"label": label.strip(), "origin": None, "identifier_type": None,
-                                     "identifier": None}
+    payload = dict(secret)
+    fields: JsonObject = {"label": label.strip(), "origin": None, "identifier_type": None, "identifier": None}
     if kind == "login":
         if not origin:
             raise VaultError("origin is required for login items")
@@ -235,9 +244,10 @@ def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None
             raise VaultError("login items require identifier and password")
         otp = normalize_otp(str(payload.get("otp_secret") or ""))
         fields.update(origin=normalize_origin(origin), identifier_type=id_type, identifier=identifier)
-        return {**fields, "secret": {"password": payload["password"], **({"otp_secret": otp} if otp else {})}}
+        login: JsonObject = {"password": payload["password"], **({"otp_secret": otp} if otp else {})}
+        return {**fields, "secret": login}
     allowed = PAYMENT_FIELDS if kind == "payment" else ADDRESS_FIELDS
-    kept = {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}
+    kept: JsonObject = {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}
     missing = [f for f in REQUIRED_FIELDS[kind] if f not in kept]
     if missing:
         raise VaultError(f"{kind} items require {', '.join(missing)}")

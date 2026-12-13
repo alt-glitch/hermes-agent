@@ -84,7 +84,8 @@ def list_items(ctx: Context) -> int:
             for column in ("Handle", "Source", "Kind", "Label", "Identifier", "Origin"):
                 table.add_column(column, style="bold" if column == "Handle" else None)
             for item in items:
-                row = (item.id, "Hermes vault", item.kind, item.label, item.identifier or "-", item.origin or "-")
+                shown = item.identifier.value if item.identifier else "-"
+                row = (item.id, "Hermes vault", item.kind, item.label, shown, item.origin or "-")
                 table.add_row(*(escape(value) for value in row))
             c.print(table)
             c.print("[dim]Passwords are never shown; the agent fills them server-side from the handle.[/]")

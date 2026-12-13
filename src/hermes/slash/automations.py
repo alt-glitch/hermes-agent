@@ -28,7 +28,7 @@ def _schedule(host: Host, spec: JsonMapping, suggestion: str | None = None) -> s
     from hermes.core.config.store import Config
     from hermes.core.config.views import ModelSection
     from hermes.tools.registry.types import ConversationState, ToolContext
-    from hermes.tools.scheduling.tool.manage import OperatorOptions, cronjob_manage
+    from hermes.tools.scheduling.tool.manage import ModelEdit, OperatorOptions, cronjob_manage
 
     platform = host.setting("platform") or host.surface.value
     context = ToolContext(home=host.home, config=Config(host.config), environ=host.environ, cwd=host.cwd,
@@ -47,7 +47,7 @@ def _schedule(host: Host, spec: JsonMapping, suggestion: str | None = None) -> s
     if (not host.session_id and platform in ("desktop", "web")
             and fields.get("deliver") in (None, "origin") and not fields.get("no_agent")):
         fields["deliver"] = "inbox"
-    options = OperatorOptions(pin=pin, suggestion=suggestion or "")
+    options = OperatorOptions(ModelEdit(pin), suggestion=suggestion or "")
     result = json.loads(cronjob_manage({"action": "create", **fields}, context, editor=options))
     if not result.get("success"):
         raise ValueError(result.get("error") or "The job could not be scheduled.")

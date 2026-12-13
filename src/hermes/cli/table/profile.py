@@ -1,8 +1,14 @@
 """`hermes profile`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S, handlers
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S, handlers
 
 _manage = handlers('hermes.cli.commands.profile.manage')
+
+
+class ProfileInfo(Args):
+    profile_name: Annotated[str, A('profile_name', help='Profile to inspect')]
 
 NODES = (
     C(('profile',),
@@ -122,8 +128,7 @@ NODES = (
         A('-y', '--yes', action='store_true', help='Skip confirmation'),
     )),
     C(('profile', 'info'),
+      handler='hermes.cli.commands.profile.distribution:info_profile',
       help="Show a profile's distribution manifest (version, requirements, source)",
-      arguments=(
-        A('profile_name', help='Profile to inspect'),
-    )),
+      arguments=ProfileInfo),
 )

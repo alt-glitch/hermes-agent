@@ -1,0 +1,37 @@
+scenario: moa-delete-unknown
+what: hermes moa delete nope
+command: hermes moa delete nope
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\nmoa:\n  default_preset: review\n  presets:\n    fast:\n      reference_models:\n        - provider: openrouter\n          model: a/one\n      aggregator:\n        provider: openrouter\n        model: a/two\n    review:\n      reference_models:\n        - provider: nous\n          model: b/one\n        - provider: moa\n          model: default\n        - provider: openrouter\n          model: b/two\n          reasoning_effort: high\n      aggregator:\n        provider: anthropic\n'
+answers:
+exit: 1
+
+=== terminal after exit ===
+Unknown MoA preset: nope
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+moa:
+  default_preset: review
+  presets:
+    fast:
+      reference_models:
+        - provider: openrouter
+          model: a/one
+      aggregator:
+        provider: openrouter
+        model: a/two
+    review:
+      reference_models:
+        - provider: nous
+          model: b/one
+        - provider: moa
+          model: default
+        - provider: openrouter
+          model: b/two
+          reasoning_effort: high
+      aggregator:
+        provider: anthropic

@@ -1,17 +1,18 @@
 """Show a cached low-disk estimate before the terminal takes over input."""
 
-import threading
 from typing import TYPE_CHECKING
 
 from hermes.core.config import retention
 from hermes.core.config.store import Unreadable
+from hermes.core.owner import Background
 from hermes.store.prune_advisor import Offer, offer
 
 if TYPE_CHECKING:
     from hermes.cli.repl.conversation import Conversation
 
 
-def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
+def offer_before_chat(conversation: Conversation, *, query: str | None, jobs: Background) -> None:
+    """The cached estimate's question, if one is due; a stale estimate is refreshed on *jobs* (the REPL's)."""
     from hermes.cli.repl.consent import should_offer
 
     if not should_offer(conversation.home, conversation.environ, query=query,
@@ -21,7 +22,7 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
     if current is None:
         return
     if current.stale:
-        threading.Thread(target=current.refresh, name="auto-prune-estimate", daemon=True).start()
+        jobs.thread("auto-prune-estimate", lambda _stop: current.refresh())
     if current.cached is not None:
         ask(current)
 

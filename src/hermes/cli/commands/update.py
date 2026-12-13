@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from hermes.cli import install
 from hermes.core import fs
+from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -161,35 +162,23 @@ def _profiles(root: Path) -> list[str]:
     return ["default", *names]
 
 
-_OFF, _FULL = frozenset({"off", "false", "none", "disabled"}), frozenset({"full", "zip", "true"})
-PRE_UPDATE_MAX_FILE = 1 << 30  # main: a snapshot protects small state, never copies a 24 GB state.db per update
-
-
-def _snapshot(args: object, home: Home) -> Callable[[], str | None] | None:
-    """`updates.pre_update_backup` (quick, the default; full; off; main's legacy booleans) under
-    `--no-backup` / `--backup`: the quick state snapshot of this home, or None when off."""
-    if getattr(args, "no_backup", False):
-        return None
+def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
+    """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
+    / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
     from hermes.core.config.store import ConfigStore
 
     try:
         updates = ConfigStore(home.path).user().get("updates") or {}
-        raw = updates.get("pre_update_backup", "quick") if isinstance(updates, dict) else "quick"
-    except Exception:  # an unreadable config keeps the default, as main does
-        raw = "quick"
-    mode = "off" if raw is False or str(raw).strip().lower() in _OFF else "quick"
-    if mode == "off" and not getattr(args, "backup", False):
+    except Exception:  # an unreadable config keeps the defaults, as main does
+        updates = {}
+    updates = updates if isinstance(updates, dict) else {}
+    backup, no_backup = bool(getattr(args, "backup", False)), bool(getattr(args, "no_backup", False))
+    mode = mode_of(updates, backup=backup, no_backup=no_backup)
+    if mode is Mode.OFF:
+        if getattr(args, "no_backup", False):
+            print("◆ Pre-update backup: skipped (--no-backup)")
+            print()
         return None
-    if getattr(args, "backup", False) or raw is True or str(raw).strip().lower() in _FULL:
-        print(
-            "  ℹ A full pre-update zip is not in this build yet; taking the quick snapshot. "  # noqa: RUF001
-            "For a full copy run `hermes backup` first."
-        )
-
-    def take() -> str | None:
-        from hermes.services.backup import take_snapshot
-
-        taken = take_snapshot(home.path, "pre-update", keep=1, max_file_size=PRE_UPDATE_MAX_FILE, prune_label_only=True)
-        return taken.id if taken is not None else None
-
-    return take
+    keep = updates.get("backup_keep", DEFAULT_KEEP)
+    keep = keep if isinstance(keep, int) and not isinstance(keep, bool) else DEFAULT_KEEP
+    return lambda say: save(home.root, home.path, mode, keep, say).snapshot

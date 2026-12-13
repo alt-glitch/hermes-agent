@@ -28,7 +28,6 @@ class RouteProblem(enum.Enum):
     UNSUPPORTED = "unsupported"        # no row for this provider
     MISSING = "missing"                # the config lacks a value the provider needs
     INVALID = "invalid"                # a value the config gives cannot be used (a base_url that is no URL)
-    CHANGED = "changed"                # history belongs to a different endpoint
 
 
 class RouteError(Exception):
@@ -41,8 +40,6 @@ class RouteError(Exception):
 
     def guidance(self) -> str:
         """Safe to show before a chat opens. A malformed base URL may include credentials."""
-        if self.problem is RouteProblem.CHANGED:
-            return str(self)
         return "The selected model is unavailable. Check the provider and endpoint in the profile settings."
 
 
@@ -159,7 +156,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         # lookup here would resurrect a removed or throttled key, bypassing its pool row.
         key = _env_key(row, endpoint, environ, checked=auth is not None)
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire, api_key=Secret(key),
-                 named_provider=named.pools[0] if named else None,
+                 named_provider=named.pools[0] if named else "",
                  credential=None if request.api_key else found, reasoning=reasoning,
                  quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),

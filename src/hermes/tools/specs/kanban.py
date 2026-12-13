@@ -1,7 +1,8 @@
 """Worker tools belong to the assigned session. Board routing belongs to an opted-in orchestrator."""
 
-from typing import Any
+from collections.abc import Mapping
 
+from hermes.core.json import JsonObject
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 
@@ -29,7 +30,7 @@ def available(ctx: SurfaceContext) -> bool:
     return orchestrator(ctx)
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return tuple(
         ToolSpec(
             name,

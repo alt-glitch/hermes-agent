@@ -12,6 +12,7 @@
   only) and sent inline; on this host a path is read where it is.
 """
 
+import base64
 import json
 import logging
 from collections.abc import Mapping
@@ -63,7 +64,6 @@ def _inline(ref: str, ctx: ToolContext) -> str:
     """A local path as a `data:` URL (credential and confinement rules of vision); URLs pass through."""
     if ref.lower().startswith(("http://", "https://", "data:")):
         return ref
-    import base64
 
     media = source.resolve(ref, ctx)
     return f"data:{media.mime or 'application/octet-stream'};base64,{base64.b64encode(media.data).decode('ascii')}"

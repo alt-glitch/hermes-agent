@@ -20,7 +20,8 @@ class ForeignOrigin:
 
 def find_import(conn: sqlite3.Connection, origin: ForeignOrigin) -> SessionId | None:
     """Use main's origin, including its path fallback for logs without an id."""
-    field, key = ("foreign_session_id", origin.foreign_session_id) if origin.foreign_session_id else ("path", origin.path)
+    field, key = (("foreign_session_id", origin.foreign_session_id) if origin.foreign_session_id
+                  else ("path", origin.path))
     row = conn.execute(
         "SELECT id FROM sessions WHERE source = ? AND json_valid(origin_json)"
         " AND json_extract(origin_json, '$.imported_from.tool') = ?"

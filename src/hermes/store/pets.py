@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.config.store import ConfigStore
+from hermes.core.json import JsonObject
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
@@ -70,7 +71,7 @@ def valid_name(name: str) -> bool:
     return bool(name and not name.startswith(".") and not re.search(r"[\\/:\x00-\x1f\x7f]", name))
 
 
-def _metadata(folder: Path) -> dict[str, Any]:
+def _metadata(folder: Path) -> JsonObject:
     path = folder / "pet.json"
     if path.is_symlink() or not path.is_file() or path.stat().st_size > _LIMIT_METADATA:
         return {}

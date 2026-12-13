@@ -6,6 +6,7 @@ of a command's name expands to it (an exact name wins, then the shortest, as com
 otherwise the unknown-command lines. Handlers are imported only when chosen.
 """
 
+import difflib
 import importlib
 from collections.abc import Callable, Mapping
 
@@ -192,7 +193,6 @@ def _expand(typed: str, args: str, host: Host, extra: set[str]) -> SlashCommand 
     if len(matches) > 1:
         return Reply(((Span(t("cli.command.ambiguous", command=typed), Tone.ACCENT),),
                       (Span(t("cli.command.did_you_mean_many", candidates=", ".join(matches)), Tone.DIM),)))
-    import difflib
 
     close = difflib.get_close_matches(typed, sorted(known), n=1, cutoff=0.6)
     hint = " " + t("cli.command.did_you_mean_one", suggestion=close[0]) if close else ""

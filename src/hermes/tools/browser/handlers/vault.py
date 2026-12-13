@@ -48,7 +48,7 @@ def _list(ctx: ToolContext) -> dict[str, Any]:
         if item.has_otp:
             entry["two_factor"] = "automatic"
         if item.identifier:
-            entry["identifier"], entry["identifier_type"] = item.identifier, item.identifier_type
+            entry["identifier"], entry["identifier_type"] = item.identifier.value, item.identifier.kind
         items.append(entry)
     out: dict[str, Any] = {"success": True, "items": items}
     if not items:
@@ -136,8 +136,9 @@ def _fill(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str, Any]:
             return _fail(f"No {item.kind} form fields were found on the current page.")
         if item.kind == "login":
             password, identifier = _vault_page.login_fields(controls)
+            login = item.identifier.value if item.identifier else ""
             fills = [(c.index, v) for c, v in ((password, str(secret.get("password") or "")),
-                                               (identifier, item.identifier or "")) if c is not None and v]
+                                               (identifier, login)) if c is not None and v]
             tokens: list[str] = []
             state.secrets.add(str(secret.get("password") or ""))
         else:

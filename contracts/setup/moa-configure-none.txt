@@ -1,0 +1,30 @@
+scenario: moa-configure-none
+what: hermes moa configure on a new home: no provider is set up
+command: hermes moa configure
+answers:
+exit: 1
+
+=== terminal after exit ===
+Configure MoA preset: default
+Pick at least one reference model; choose Done when finished.
+Traceback (most recent call last):
+  File "/home/dev/workspaces/_refs/baseline-home/installs/d556304942465951/environments/7157f3a74a71
+4911bda81c415b8b479c/venv/bin/hermes", line 12, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/main.py", line 3274, in main
+    rc = run_command(args)
+  File "/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/main_ignored_config.py", line 35, in r
+un_command
+    return args.func(args)
+           ~~~~~~~~~^^^^^^
+  File "/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/moa_cmd.py", line 191, in cmd_moa
+    handler(cfg, args)
+    ~~~~~~~^^^^^^^^^^^
+  File "/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/moa_cmd.py", line 136, in _cmd_configu
+re
+    picked: dict[str, Any] = dict(_pick_slot(base))
+                                  ~~~~~~~~~~^^^^^^
+  File "/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/moa_cmd.py", line 52, in _pick_slot
+    raise RuntimeError("No configured model providers found. Run `hermes model` first.")
+RuntimeError: No configured model providers found. Run `hermes model` first.

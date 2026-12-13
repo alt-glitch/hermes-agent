@@ -7,6 +7,7 @@ runs the model layer's sign-in on this console.
 """
 
 import codecs
+import getpass
 import os
 import re
 import sys
@@ -124,7 +125,6 @@ def _line(label: str) -> Answer:
 def _masked(label: str) -> Answer:
     """`main`'s masked prompt: a `*` per character typed, Backspace erases one, Enter ends."""
     if os.name == "nt" or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        import getpass
 
         try:
             return Keyed(Secret(getpass.getpass(label, echo_char="*").strip()))

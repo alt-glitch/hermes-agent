@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import psutil
+
 from hermes.core.proc import lease_holder, python_target
 
 if TYPE_CHECKING:
@@ -82,7 +84,6 @@ def _possible_owner(process: psutil.Process) -> bool:
 
 
 def _scan(watched: set[str], identities: set[tuple[int, int]], recheck: set[int], delayed: set[int]) -> int | None:
-    import psutil
 
     if recheck:
         # Check these PIDs directly. Absence from a later enumeration is not
@@ -122,7 +123,6 @@ def _scan(watched: set[str], identities: set[tuple[int, int]], recheck: set[int]
 
 def refusal(path: Path, command: str) -> str | None:
     """Report only a pid, never the process's command line or the paths of unrelated files."""
-    import psutil
 
     watched = {str(path.resolve()) + suffix for suffix in ("", "-wal", "-shm", "-journal")}
     delayed: set[int] = set()

@@ -17,13 +17,15 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from hermes.core import ids
 from hermes.core.clock import Instant
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
+from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
-from hermes.rpc.types import SessionId, Usage
+from hermes.rpc.types import Usage
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -103,14 +105,17 @@ class Create:
     lock: Lock
 
 
+type Flag = Literal["pinned", "archived", "hidden", "unread"]
+FLAGS: tuple[Flag, ...] = ("pinned", "archived", "hidden", "unread")
+
+
 @dataclass(frozen=True, slots=True)
 class Patch:
+    """What a PATCH changes: only the flags it names are in `flags`."""
+
     title: str | _Unset | None = UNSET
     end_reason: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
-    hidden: bool | None = None
-    unread: bool | None = None
+    flags: Mapping[Flag, bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +142,7 @@ class _Run:
     seq: int = 0
     after_tool: bool = False
 
-    def frame(self, name: str, payload: dict[str, Any]) -> bytes:
+    def frame(self, name: str, payload: JsonObject) -> bytes:
         self.seq += 1
         data = {**payload, **{k: v for k, v in (("session_id", self.session), ("run_id", self.run),
                                                   ("seq", self.seq), ("ts", time.time())) if k not in payload}}
@@ -227,8 +232,8 @@ class Sessions:
             page = read_messages(self.state, session, query)
         except KeyError:
             return _refuse(_missing(session))
-        pagination: dict[str, Any] = {"limit": query.limit, "offset": query.offset,
-                                      "order": "latest" if query.latest else "oldest", "returned": len(page.rows)}
+        pagination: JsonObject = {"limit": query.limit, "offset": query.offset,
+                                  "order": "latest" if query.latest else "oldest", "returned": len(page.rows)}
         if query.latest:
             from hermes.store.session_rows import encode_cursor
 
@@ -303,26 +308,27 @@ class Sessions:
                 store.rename(session, patch.title or None)
             except TitleRefused as refused:
                 return Refusal(400, str(refused), "invalid_title")
-        if patch.archived is not None:
-            self.catalog.update(session, archived=patch.archived)
-        if patch.hidden is not None and not patch.pinned:
-            set_flags(self.state, session, hidden=patch.hidden)
-        if patch.pinned is not None:  # a pin shows the row again: it wins over a hidden in the same request
-            store.set_pinned(session, patch.pinned)
-            if patch.pinned:
+        flags = patch.flags
+        if "archived" in flags:
+            self.catalog.update(session, archived=flags["archived"])
+        if "hidden" in flags and not flags.get("pinned"):
+            set_flags(self.state, session, hidden=flags["hidden"])
+        if "pinned" in flags:  # a pin shows the row again: it wins over a hidden in the same request
+            store.set_pinned(session, flags["pinned"])
+            if flags["pinned"]:
                 set_flags(self.state, session, hidden=False)
-        if patch.unread is not None:
-            set_flags(self.state, session, unread=patch.unread,
-                      read_at=None if patch.unread else Instant.now().epoch_seconds)
+        if "unread" in flags:
+            set_flags(self.state, session, unread=flags["unread"],
+                      read_at=None if flags["unread"] else Instant.now().epoch_seconds)
         if patch.end_reason:
-            store.end(session, patch.end_reason, time.time())
+            store.end(session, patch.end_reason, Instant.now().epoch_seconds)
         return None
 
     def delete(self, session: ids.SessionId) -> Response:
         row = self._row(session)
         if isinstance(row, Response):
             return row
-        if self.live.running(SessionId(session)) is not None:
+        if self.live.running(session) is not None:
             return _refuse(Refusal(409, f"A turn is running in session {session}; stop it first",
                                    "session_active_turn"))
         from hermes.store.session_rows import retire
@@ -354,7 +360,8 @@ class Sessions:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         except TitleTaken:
             return _refuse(Refusal(400, f"Title '{title}' is already in use", "invalid_title"))
-        SessionStore(self.state).end(session, "branched", time.time())  # CLI /branch: the original ends here
+        # CLI /branch: the original ends here
+        SessionStore(self.state).end(session, "branched", Instant.now().epoch_seconds)
         self._changed(parsed.id, "created")  # the branch's row is the id the body asked for
         forked = read_session(self.state, parsed.id)
         assert forked is not None
@@ -399,15 +406,16 @@ class Sessions:
                 case ev.TextDelta(message=message, text=delta):
                     texts.setdefault(message, []).append(delta)
                 case ev.TurnFinished(outcome=done, error=failure, usage=spent):
+                    failure = agent_error(failure)
                     outcome, error, usage = done, failure, spent
                 case _:
                     pass
         text = "".join(next(reversed(texts.values()), [])) if texts else ""
         status = _STATUS.get(outcome, "failed")
-        body: dict[str, Any] = {"object": "hermes.session.chat.completion", "status": status, "session_id": session,
-                                "message": {"role": "assistant", "content": text if status != "failed" else
-                                            text or f"The model call failed: {error}"},
-                                "usage": _usage(usage), "runtime": _runtime(route)}
+        body: JsonObject = {"object": "hermes.session.chat.completion", "status": status, "session_id": session,
+                            "message": {"role": "assistant", "content": text if status != "failed" else
+                                        text or f"The model call failed: {error}"},
+                            "usage": _usage(usage), "runtime": _runtime(route)}
         return _reply(200, body, _session_headers(session, chat.key))
 
     async def chat_stream(self, session: ids.SessionId, request: Request) -> Response | Stream:
@@ -423,7 +431,7 @@ class Sessions:
                             ("X-Accel-Buffering", "no"), *_session_headers(session, chat.key)),
                       self._frames(chat, turn, run, runtime, before), lambda: self.api.stop(turn))
 
-    async def _frames(self, chat: Chat, turn: Turn, run: _Run, runtime: dict[str, Any],
+    async def _frames(self, chat: Chat, turn: Turn, run: _Run, runtime: JsonObject,
                       before: int) -> AsyncGenerator[bytes]:
         texts: dict[str, list[str]] = {}
         yield run.frame("run.started", {"user_message": {"role": "user", "content": chat.text}, "runtime": runtime})
@@ -442,6 +450,7 @@ class Sessions:
                     yield run.frame("tool.failed" if failed else "tool.completed", {
                         "message_id": run.message, "tool_name": turn.tools.get(call), "preview": None, "args": None})
                 case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                    error = agent_error(error)
                     for frame in self._finish(run, texts, outcome, error, usage, runtime, before):
                         yield frame
                 case None:
@@ -449,18 +458,18 @@ class Sessions:
         yield run.frame("done", {})
 
     def _finish(self, run: _Run, texts: dict[str, list[str]], outcome: str, error: str | None, usage: Usage,
-                runtime: dict[str, Any], before: int) -> list[bytes]:
+                runtime: JsonObject, before: int) -> list[bytes]:
         from hermes.store.session_rows import After, MessageQuery, read_messages
 
         status = {"completed": "completed", "cancelled": "cancelled"}.get(_STATUS.get(outcome, "failed"), "failed")
-        fields: dict[str, Any] = {"completed": status == "completed", "partial": False,
-                                  "interrupted": status == "cancelled"}
+        fields: JsonObject = {"completed": status == "completed", "partial": False,
+                              "interrupted": status == "cancelled"}
         if status == "failed":
             fields["turn_exit_reason"] = outcome if outcome != "failed" else "model_error"
         text = "".join(next(reversed(texts.values()), [])) if texts else ""
         bound = After(ids.message_id(before)) if before > 0 else None  # 0: the session held no message yet
         rows = read_messages(self.state, run.session, MessageQuery(limit=500, bound=bound)).rows
-        made = [_turn_message(row) for row in rows if row.role in ("assistant", "tool")]
+        made: list[JsonValue] = [_turn_message(row) for row in rows if row.role in ("assistant", "tool")]
         frames = [run.frame("assistant.completed", {"session_id": run.session, "message_id": run.message,
                                                     "content": text, **fields, "runtime": runtime}),
                   run.frame(f"run.{status}", {"session_id": run.session, "message_id": run.message, **fields,
@@ -503,13 +512,13 @@ class Sessions:
         return row if row is not None else _refuse(_missing(session))
 
     def _changed(self, session: ids.SessionId, change: Literal["created", "updated", "deleted"]) -> None:
-        self.streams.emit(None, ev.SessionsChanged(session=SessionId(session), change=change))
+        self.streams.emit(None, ev.SessionsChanged(session=session, change=change))
 
 
 # --- parsing: each body once, into its value ----------------------------------------------------------------
 
 
-def _body(request: Request) -> dict[str, Any] | Refusal:
+def _body(request: Request) -> JsonObject | Refusal:
     try:
         value = json.loads(request.body or b"{}")
     except ValueError:
@@ -519,14 +528,12 @@ def _body(request: Request) -> dict[str, Any] | Refusal:
     return value
 
 
-def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
+def _create(body: JsonMapping, virtual_model: str) -> Create | Refusal:
     raw = body.get("id") or body.get("session_id")
-    ident = str(raw).strip() if raw else f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}"
-    if not ident or _CONTROL.search(ident) or _unsafe(ident):
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
-    if len(ident) > MAX_ID:
-        return Refusal(400, "Session ID too long", "invalid_session_id")
-    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
+    try:
+        parsed = client_session_id(str(raw) if raw else f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}")
+    except BadSessionId as refused:
+        return Refusal(400, str(refused), "invalid_session_id")
     prompt = body.get("system_prompt")
     if prompt is not None and not isinstance(prompt, str):
         return Refusal(400, "system_prompt must be a string", "invalid_system_prompt")
@@ -539,33 +546,35 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
     return Create(parsed, source, None if title is None else str(title), prompt, lock)
 
 
-def _patch(body: Mapping[str, Any]) -> Patch | Refusal:
+def _patch(body: JsonMapping) -> Patch | Refusal:
     unknown = sorted(set(body) - _PATCHABLE)
     if unknown:
         return Refusal(400, f"Unsupported session fields: {', '.join(unknown)}", "unsupported_session_field")
-    flags: dict[str, bool] = {}
-    for name in ("pinned", "archived", "hidden", "unread"):
+    flags: dict[Flag, bool] = {}
+    for name in FLAGS:
         if name in body:
-            if not isinstance(body[name], bool):
+            value = body[name]
+            if not isinstance(value, bool):
                 return Refusal(400, f"'{name}' must be a boolean", "invalid_session_field")
-            flags[name] = body[name]
+            flags[name] = value
     title: str | _Unset | None = UNSET
     if "title" in body:
         title = "" if body["title"] is None else str(body["title"])
     reason = body.get("end_reason")
-    return Patch(title=title, end_reason=str(reason) if reason else None, **flags)
+    return Patch(title=title, end_reason=str(reason) if reason else None, flags=flags)
 
 
-def _fork(body: Mapping[str, Any]) -> Fork | Refusal:
-    ident = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
-    if not ident or _CONTROL.search(ident) or _unsafe(ident) or len(ident) > MAX_ID:
+def _fork(body: JsonMapping) -> Fork | Refusal:
+    try:
+        parsed = client_session_id(str(body.get("id") or body.get("session_id")
+                                       or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}"))
+    except BadSessionId:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
-    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     title = body.get("title")
     return Fork(parsed, None if title is None else str(title))
 
 
-def _chat(body: Mapping[str, Any], key: str | None, virtual_model: str) -> Chat | Refusal:
+def _chat(body: JsonMapping, key: str | None, virtual_model: str) -> Chat | Refusal:
     text = _text(body.get("message") or body.get("input"))
     if not text.strip():
         return Refusal(400, "Missing 'message' field", "missing_message")
@@ -578,7 +587,7 @@ def _chat(body: Mapping[str, Any], key: str | None, virtual_model: str) -> Chat 
     return lock if isinstance(lock, Refusal) else Chat(text, instructions or "", lock, key)
 
 
-def _lock(body: Mapping[str, Any], virtual_model: str, *, required: bool = False) -> Lock | Refusal:
+def _lock(body: JsonMapping, virtual_model: str, *, required: bool = False) -> Lock | Refusal:
     raw_model = _clean(body.get("model") or body.get("model_id"), 200)
     provider = _clean(body.get("provider") or body.get("provider_id"), 80)
     model = raw_model
@@ -672,7 +681,7 @@ def _clean(value: object, cap: int) -> str:
     return "" if len(text) > cap or _CONTROL.search(text) else text
 
 
-def _flag(value: str | bool | None) -> bool:
+def _flag(value: object) -> bool:
     if isinstance(value, bool):
         return value
     return isinstance(value, str) and value.strip().lower() in _TRUE
@@ -684,12 +693,6 @@ def _bounded(value: str | None, default: int, cap: int) -> int:
     except ValueError:
         return default
     return default if parsed < 0 else min(parsed, cap)
-
-
-def _unsafe(ident: str) -> bool:
-    """An id that could leave the sessions directory when it names a file (`main`'s `_is_path_unsafe`)."""
-    return ".." in ident or "/" in ident or "\\" in ident or (len(ident) >= 2 and ident[0].isalpha()
-                                                              and ident[1] == ":")
 
 
 def _missing(session: str) -> Refusal:
@@ -709,7 +712,7 @@ _NOT_FOUND = Response(404, b"404: Not Found", (("Content-Type", "text/plain; cha
 
 
 def _refuse(refusal: Refusal) -> Response:
-    error: dict[str, Any] = {"message": refusal.message, "type": "invalid_request_error"}
+    error: JsonObject = {"message": refusal.message, "type": "invalid_request_error"}
     if not refusal.bare:
         error |= {"param": None, "code": refusal.code}
     return _reply(refusal.status, {"error": error})
@@ -719,7 +722,7 @@ def _session_headers(session: str, key: str | None) -> tuple[tuple[str, str], ..
     return (("X-Hermes-Session-Id", session), *((("X-Hermes-Session-Key", key),) if key else ()))
 
 
-def _columns(row: SessionColumns) -> dict[str, Any]:
+def _columns(row: SessionColumns) -> JsonObject:
     return {"id": row.id, "source": row.source, "user_id": row.user_id, "model": row.model, "title": row.title,
             "started_at": row.started_at, "ended_at": row.ended_at, "end_reason": row.end_reason,
             "message_count": row.message_count, "tool_call_count": row.tool_call_count,
@@ -730,18 +733,18 @@ def _columns(row: SessionColumns) -> dict[str, Any]:
             "parent_session_id": row.parent_session_id}
 
 
-def _flags(row: SessionColumns) -> dict[str, Any]:
+def _flags(row: SessionColumns) -> JsonObject:
     # Full system prompts and model_config never cross this API; only whether they exist.
     return {"pinned": row.pinned, "archived": row.archived, "hidden": row.hidden,
             "has_system_prompt": row.has_system_prompt, "has_model_config": row.has_model_config,
             "is_internal_child": row.delegate_child}
 
 
-def _session(row: SessionColumns) -> dict[str, Any]:
+def _session(row: SessionColumns) -> JsonObject:
     return {"object": "hermes.session", "session": {**_columns(row), **_flags(row)}}
 
 
-def _listed(row: SessionColumns) -> dict[str, Any]:
+def _listed(row: SessionColumns) -> JsonObject:
     return {**_columns(row), "last_active": row.last_active, "preview": row.preview, **_flags(row)}
 
 
@@ -758,27 +761,27 @@ def _message(row: MessageColumns) -> dict[str, Json]:
     return out
 
 
-def _turn_message(row: MessageColumns) -> dict[str, Json]:
+def _turn_message(row: MessageColumns) -> JsonObject:
     """A message the turn made, as `run.completed` lists them."""
     if row.role == "tool":
         return {"role": "tool", "content": row.content, "tool_call_id": row.tool_call_id,
                 "tool_name": row.tool_name, "timestamp": row.timestamp}
-    out: dict[str, Json] = {"role": row.role, "content": row.content}
+    out: JsonObject = {"role": row.role, "content": row.content}
     if row.tool_calls:
         out["tool_calls"] = row.tool_calls
     return out | {"timestamp": row.timestamp, "finish_reason": row.finish_reason, "reasoning": row.reasoning}
 
 
-def _usage(usage: Usage) -> dict[str, int]:
+def _usage(usage: Usage) -> JsonObject:
     return {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
             "total_tokens": usage.input_tokens + usage.output_tokens}
 
 
-def _runtime(route: Route, provider: str = "", model: str = "") -> dict[str, Any]:
+def _runtime(route: Route, provider: str = "", model: str = "") -> JsonObject:
     """`main`'s `runtime` block: what ran (it reports nothing a turn result does not carry), the route's source,
     what was asked, and `accepted` for a lock."""
-    out: dict[str, Any] = {"provider": provider, "model": model, "route_source": route.source,
-                           "requested": {"provider": route.provider, "model": route.model}}
+    out: JsonObject = {"provider": provider, "model": model, "route_source": route.source,
+                       "requested": {"provider": route.provider, "model": route.model}}
     return out | ({"model_lock": "accepted"} if route.locked else {})
 
 

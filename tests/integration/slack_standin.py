@@ -214,8 +214,13 @@ class StandIn:
                     self._send(404, b"", "text/plain")
 
             def do_GET(self) -> None:
-                path = urllib.parse.urlsplit(self.path).path
+                parts = urllib.parse.urlsplit(self.path)
+                path = parts.path
                 token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+                if path.startswith("/api/"):   # Slack takes a read method by GET too (slack_sdk's `users.info`)
+                    status, answer, headers = standin._api(path[5:], token, _args(parts.query.encode(), {}))
+                    self._send(status, json.dumps(answer).encode(), "application/json", headers)
+                    return
                 with standin.lock:
                     standin.downloads.append((path, token))
                     data = standin.files.get(path)

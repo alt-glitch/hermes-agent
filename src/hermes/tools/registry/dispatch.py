@@ -27,7 +27,7 @@ from hermes.tools.connectors import bridge, gateway
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
@@ -404,7 +404,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     outcome = _invoke(spec, args, surface, ctx, call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
-    produced = sum(len(p["text"]) for p in outcome.parts if isinstance(p.get("text"), str)) if outcome.parts \
+    produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
         else len(outcome.content)
     if outcome.parts:
         capped = _capped_parts(outcome, call, threshold, ctx)
@@ -416,16 +416,15 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
     """Each oversized text part saved to its own file (`<id>`, `<id>_part1`, ...); a long summary then
     points at the first one. Pictures are left whole."""
-    parts: list[Mapping[str, Any]] = []
+    parts: list[Part] = []
     first: str | None = None
     saved = 0
     for part in outcome.parts:
-        text = part.get("text") if part.get("type") == "text" else None
-        if isinstance(text, str):
-            capped = spillover.cap(text, call.name, call.id if not saved else f"{call.id}_part{saved}", threshold,
-                               ctx.home.path)
-            if capped != text:
-                part, first, saved = {**part, "text": capped}, first or capped, saved + 1
+        if isinstance(part, TextPart):
+            capped = spillover.cap(part.text, call.name, call.id if not saved else f"{call.id}_part{saved}",
+                                   threshold, ctx.home.path)
+            if capped != part.text:
+                part, first, saved = TextPart(capped), first or capped, saved + 1
         parts.append(part)
     if first is None:
         return outcome

@@ -145,9 +145,16 @@ class SessionsCleanMarkers(Args):
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)')]
 
 
+class SessionsBrowse(Args):
+    source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
+    limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
+    all: Annotated[bool, A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages')]
+
+
 _maintenance = handlers('hermes.cli.commands.sessions.maintenance')
 _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
+_browse = handlers('hermes.cli.commands.sessions.browse')
 
 NODES = (
     C(('sessions',),
@@ -300,12 +307,9 @@ NODES = (
     )),
     C(('sessions', 'browse'),
       config_free=True,
+      handler=_browse('main'),
       help='Interactive session picker — browse, search, and resume sessions',
-      arguments=(
-        A('--source', help='Filter by source (cli, telegram, discord, etc.)'),
-        A('--limit', default=500, type=int, help='Max sessions to load (default: 500)'),
-        A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages'),
-    )),
+      arguments=SessionsBrowse),
     C(('sessions', 'import'),
       handler='hermes.cli.commands.sessions.foreign:main',
       help='Import a Claude Code or Codex CLI session into Hermes',

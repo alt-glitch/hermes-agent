@@ -1,0 +1,17 @@
+scenario: moa-bare
+what: hermes moa on a new home: the shipped preset
+command: hermes moa
+answers:
+exit: 0
+
+=== terminal after exit ===
+Mixture of Agents presets
+Default: default
+Active in config: (off)
+
+* default
+  Reference models (advise once per user turn by default):
+    1. openai-codex:gpt-6.1-sol
+    2. openrouter:deepseek/deepseek-v4-pro
+  Aggregator: openrouter:anthropic/claude-opus-4.8 (acting model — runs every step and carries almos
+t all of the cost)

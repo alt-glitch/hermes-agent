@@ -119,14 +119,14 @@ class Forward:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
         self.runtime: Runtime | None = None
-        self.early: list[tuple[str, ev.Event]] = []
+        self.early: list[tuple[SessionId, ev.Event]] = []
 
     def __call__(self, key: SessionId | None, seq: int, event: ev.Event) -> None:
         """Called under the stream's lock on the emitting thread: hand over, never block."""
         if key is not None:
-            self.loop.call_soon_threadsafe(self._push, str(key), event)
+            self.loop.call_soon_threadsafe(self._push, key, event)
 
-    def _push(self, session: str, event: ev.Event) -> None:
+    def _push(self, session: SessionId, event: ev.Event) -> None:
         if self.runtime is None:
             self.early.append((session, event))
         else:
@@ -178,14 +178,14 @@ class Runtime:
         if self.restart is not None:
             self.restart(chat)
 
-    def feed(self, session: str) -> Feed:
+    def feed(self, session: SessionId) -> Feed:
         feed = self.feeds.get(session)
         if feed is None:
             feed = self.feeds[session] = Feed(self, session, self.settings.streaming)
             feed.start()
         return feed
 
-    def listen(self, session: str, listener: Callable[[ev.Event], None]) -> Callable[[], None]:
+    def listen(self, session: SessionId, listener: Callable[[ev.Event], None]) -> Callable[[], None]:
         """Hear every event of *session*, in order, on the loop (the API server's requests)."""
         feed = self.feed(session)
         feed.listeners.append(listener)
@@ -253,7 +253,7 @@ class Runtime:
         served = self.for_chat(chat)
         return served is not None and served.settings.typing
 
-    def turn_started(self, session: str, request: str) -> tuple[bool, Sender | None]:
+    def turn_started(self, session: SessionId, request: str) -> tuple[bool, Sender | None]:
         """A turn began: its input needs no resending, and a new conversation's row now exists, so
         stamp its peer columns."""
         origin = self.ledger.started(request)
@@ -458,7 +458,8 @@ class Runtime:
                 # Older inbound rows can predate the durable session queue. Consume only this
                 # message, including when the live registry will retire its matching admission.
                 if self.ledger.rejected(session, request):
-                    await self.say(session, target, "Cannot verify the queued skill. Resend the command to use it.")
+                    await self.say(route.session, target,
+                                   "Cannot verify the queued skill. Resend the command to use it.")
                 continue
             await self._send(route, inbound, target, [request], inbound.text,
                              "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision)
@@ -529,7 +530,7 @@ class Runtime:
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
 
-    async def _ack(self, session: str, target: ReplyTarget, status: str, mode: BusyMode) -> None:
+    async def _ack(self, session: SessionId, target: ReplyTarget, status: str, mode: BusyMode) -> None:
         if not self.settings.busy_ack:
             return
         now = time.monotonic()
@@ -542,7 +543,7 @@ class Runtime:
         self.acked[session] = now
         await self.say(session, target, text)
 
-    async def say(self, session: str | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
+    async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
             served = self.for_chat(target.chat)
@@ -566,7 +567,7 @@ class Runtime:
         return (address(origin, inbound.sender, self.router.policy)
                 == address(inbound.chat, inbound.sender, self.router.policy))
 
-    async def _answer_prompt(self, session: str, served: Platform, inbound: Inbound, target: ReplyTarget,
+    async def _answer_prompt(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
                              text: str, *, prompt: str | None = None) -> bool:
         feed = self.feeds.get(session)
         if feed is None or not feed.prompts:
@@ -607,7 +608,7 @@ class Runtime:
 
     # --- buttons -------------------------------------------------------------------------------
 
-    async def _press(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: str, kind: str,
+    async def _press(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: SessionId, kind: str,
                      choice: str, ident: str) -> None:
         """A button: `sc:` answers a `/new` confirmation, `ea:` an exec approval card."""
         if kind == "sc":
