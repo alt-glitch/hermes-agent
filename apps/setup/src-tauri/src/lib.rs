@@ -12,15 +12,26 @@
 //! window shows each stage as it runs and its live output; the installer stays the only code that
 //! changes the computer, so a terminal install and a Setup install are the same install.
 //!
-//! `HERMES_SETUP_INSTALLER` names another installer script (tests, a local checkout).
+//! Which installer runs and which revision it installs: `pin.rs` (a pinned revision's installer is
+//! downloaded, every stage gets `-Commit` / `-Branch`). Nothing runs while `hermes update` holds the
+//! install, and a finished install is recognised: `marker.rs`.
+//!
+//! `--update` (`main`'s desktop handed its updates to Setup this way) is not a Setup mode in this version:
+//! the app updates itself through `hermes update`; the window says so and installs nothing on its own.
+
+mod marker;
+mod pin;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
+
+use crate::pin::Pin;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Stage {
@@ -61,25 +72,41 @@ pub struct Options {
     pub gateway_service: bool,
 }
 
+/// A variable that is set and not empty.
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|value| !value.trim().is_empty())
+}
+
+/// The installer this attempt runs, found (or downloaded) once per Install / Try again.
+#[derive(Default)]
+struct Attempt(Mutex<Option<Installer>>);
+
+#[derive(Clone)]
 struct Installer {
     script: PathBuf,
+    pin: Pin,
 }
 
 impl Installer {
     fn locate(app: &AppHandle) -> Result<Self, String> {
-        let script = match std::env::var_os("HERMES_SETUP_INSTALLER") {
-            Some(path) => PathBuf::from(path),
-            None => app
+        let pin = Pin::resolve(env);
+        let script = match (env("HERMES_SETUP_INSTALLER"), pin.reference()?) {
+            (Some(path), _) => PathBuf::from(path),
+            (None, Some(reference)) => {
+                let source = env("HERMES_SETUP_SOURCE").unwrap_or_else(|| pin::DEFAULT_SOURCE.to_owned());
+                pin::download(&source, reference, &marker::home(env).join("bootstrap-cache"))?
+            }
+            (None, None) => app
                 .path()
                 .resource_dir()
                 .map_err(|error| format!("cannot find the app's resources: {error}"))?
                 .join("installer")
-                .join(if cfg!(windows) { "install.ps1" } else { "install.sh" }),
+                .join(pin::file_name()),
         };
         if !script.is_file() {
             return Err(format!("the installer is missing from this app: {}", script.display()));
         }
-        Ok(Self { script })
+        Ok(Self { script, pin })
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -90,8 +117,42 @@ impl Installer {
         } else {
             Command::new("sh")
         };
-        command.arg(&self.script).args(args).stdin(Stdio::null());
+        command.arg(&self.script).args(args).args(self.pin.args()).stdin(Stdio::null());
         command
+    }
+}
+
+/// Refuses while a live `hermes update` holds the install.
+fn not_held() -> Result<(), String> {
+    match marker::update_hold(&marker::root(&marker::home(env)), &marker::System) {
+        Some(pid) => Err(marker::hold_message(pid)),
+        None => Ok(()),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallState {
+    /// The install the installer last finished here, if any (the window then offers a repair).
+    installed: Option<marker::Installed>,
+    /// Why Setup will not change anything now (an update holds the install).
+    held: Option<String>,
+    /// Setup was started for something it does not do in this version, and what to do instead.
+    notice: Option<String>,
+}
+
+#[tauri::command]
+fn install_state() -> InstallState {
+    let home = marker::home(env);
+    let install = env("HERMES_INSTALL_DIR").map_or_else(|| home.join("hermes-agent"), PathBuf::from);
+    InstallState {
+        installed: marker::installed(&install),
+        held: not_held().err(),
+        notice: std::env::args().skip(1).any(|arg| arg == "--update").then(|| {
+            "Hermes Setup does not run updates in this version: Hermes updates itself from the app, or run \
+             `hermes update` in a terminal. Installing again here repairs the install."
+                .to_owned()
+        }),
     }
 }
 
@@ -100,8 +161,13 @@ fn frame_of(line: &str) -> Option<Frame> {
 }
 
 #[tauri::command]
-async fn manifest(app: AppHandle) -> Result<Manifest, String> {
-    let installer = Installer::locate(&app)?;
+async fn manifest(app: AppHandle, attempt: State<'_, Attempt>) -> Result<Manifest, String> {
+    not_held()?;
+    let locating = app.clone();
+    let installer = tauri::async_runtime::spawn_blocking(move || Installer::locate(&locating))
+        .await
+        .map_err(|error| error.to_string())??;
+    *attempt.0.lock().map_err(|error| error.to_string())? = Some(installer.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let output = installer
             .command(&["-Manifest"])
@@ -119,8 +185,19 @@ async fn manifest(app: AppHandle) -> Result<Manifest, String> {
 }
 
 #[tauri::command]
-async fn run_stage(app: AppHandle, name: String, options: Options, on_line: Channel<Line>) -> Result<Frame, String> {
-    let installer = Installer::locate(&app)?;
+async fn run_stage(
+    attempt: State<'_, Attempt>,
+    name: String,
+    options: Options,
+    on_line: Channel<Line>,
+) -> Result<Frame, String> {
+    not_held()?;
+    let installer = attempt
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or_else(|| "the installer was not found for this attempt; press Install again".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || {
         let service = if options.gateway_service { "-InstallGatewayService" } else { "-NoGatewayService" };
         let mut child = installer
@@ -175,7 +252,8 @@ async fn open_desktop() -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![manifest, run_stage, open_desktop])
+        .manage(Attempt::default())
+        .invoke_handler(tauri::generate_handler![install_state, manifest, run_stage, open_desktop])
         .run(tauri::generate_context!())
         .expect("Hermes Setup could not start its window");
 }

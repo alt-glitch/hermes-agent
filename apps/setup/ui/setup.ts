@@ -16,6 +16,12 @@ interface Frame {
   readonly skipped: boolean
   readonly reason: string | null
 }
+/** What Setup found before changing anything (src-tauri/src/marker.rs). */
+interface InstallState {
+  readonly installed: { readonly commit: string; readonly branch: string | null } | null
+  readonly held: string | null
+  readonly notice: string | null
+}
 interface Line {
   readonly stream: 'stdout' | 'stderr'
   readonly text: string
@@ -134,6 +140,24 @@ async function openDesktop(): Promise<void> {
   }
 }
 
+/** Says what is there already: a finished install (installing again repairs it), an update that holds it,
+ * or a request Setup does not handle in this version. */
+async function describe(): Promise<void> {
+  const state = await tauri.invoke<InstallState>('install_state')
+  const lines: string[] = []
+  if (state.notice !== null) lines.push(state.notice)
+  if (state.installed !== null) {
+    const { commit, branch } = state.installed
+    lines.push(`Hermes Agent is installed (${commit.slice(0, 12)}${branch === null ? '' : ` on ${branch}`}).`)
+    element('install').textContent = 'Repair'
+  }
+  if (state.held !== null) lines.push(state.held)
+  const note = element('state')
+  note.textContent = lines.join(' ')
+  note.hidden = lines.length === 0
+}
+
+void describe()
 element('install').addEventListener('click', () => void install())
 element('retry').addEventListener('click', () => void install())
 element('open-desktop').addEventListener('click', () => void openDesktop())

@@ -7,18 +7,27 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
 - A stage that fails stops the install there: the window names the stage and the installer's reason,
   later stages never start, and "Try again" runs the install again.
 - Unticking "Run Hermes in the background at login" passes `-NoGatewayService`.
+- A pin (`HERMES_SETUP_COMMIT` / `_BRANCH`, or baked in at build time) reaches every call as `-Commit` /
+  `-Branch`; without `HERMES_SETUP_INSTALLER` the installer at that revision is downloaded
+  (`<source>/<revision>/packaging/install.sh`) on every attempt, so "Try again" after a failed download
+  fetches it again.
+- While a live `hermes update` holds the install (`.hermes-update-in-progress`) the window says so and
+  runs nothing; a finished install (`.hermes-bootstrap-complete`) is named and offered as a repair;
+  `--update` says Setup does not run updates in this version.
 
 The installer is the protocol stand-in `data/setup_installer.sh` (the real installers' protocol is held by
 test_packaging_install.py). Opt-in: `HERMES_TEST_SETUP=<folder holding the built hermes-setup binary>`,
 with `HERMES_TEST_SETUP_IMAGE` the builder image (default hermes-setup-builder:1, `just setup builder`).
 """
 
+import http.server
 import json
 import os
 import selectors
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.request
 import uuid
@@ -58,9 +67,9 @@ class Window:
         with urllib.request.urlopen(request, timeout=180) as response:
             return json.loads(response.read() or b"{}").get("value")
 
-    def open(self) -> None:
+    def open(self, args: list[str]) -> None:
         answer = self.call("POST", "/session", {"capabilities": {"alwaysMatch": {
-            "tauri:options": {"application": "/setup/hermes-setup"}}}})
+            "tauri:options": {"application": "/setup/hermes-setup", "args": args}}}})
         assert isinstance(answer, dict)
         self.session = str(answer["sessionId"])
         self.call("POST", f"/session/{self.session}/timeouts", {"script": 120_000})
@@ -107,11 +116,16 @@ def _healthy(name: str, since: str, deadline: float = 240) -> None:
     raise AssertionError(f"tauri-driver never answered: {logs.stdout[-2000:]}{logs.stderr[-2000:]}")
 
 
+#: Files to put in the home (relative path: text) before the window starts; set by a test.
+files: dict[str, str] = {}
+
+
 @pytest.fixture
 def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
     names: list[str] = []
+    files.clear()
 
-    def launch(**env: str) -> tuple[Window, Path]:
+    def launch(args: list[str] | None = None, **env: str) -> tuple[Window, Path]:
         port, native = _free_port(), _free_port()
         work = tmp_path / f"run{len(names)}"
         work.mkdir()
@@ -123,7 +137,13 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
         names.append(name)
         since = subprocess.run(["docker", "info", "--format", "{{.SystemTime}}"], capture_output=True, text=True,
                                check=True).stdout.strip()
-        variables = {"SETUP_CALLS": "/work/calls", "HERMES_SETUP_INSTALLER": "/work/install.sh", **env}
+        (work / "home").mkdir()
+        os.chmod(work / "home", 0o777)
+        for relative, text in files.items():
+            (work / "home" / relative).parent.mkdir(parents=True, exist_ok=True)
+            (work / "home" / relative).write_text(text)
+        variables = {"SETUP_CALLS": "/work/calls", "HERMES_SETUP_INSTALLER": "/work/install.sh",
+                     "HERMES_HOME": "/work/home", **env}
         started = subprocess.run(
             # --init: xvfb-run as PID 1 never sees Xvfb's ready signal, so it never starts the driver.
             ["docker", "run", "-d", "--init", "--name", name, "--network", "host",
@@ -137,7 +157,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
         assert started.returncode == 0, started.stderr
         _healthy(name, since)
         window = Window(port)
-        window.open()
+        window.open(args or [])
         return window, work / "calls"
 
     yield launch
@@ -188,3 +208,110 @@ def test_the_background_choice_reaches_the_installer(start: Callable[..., tuple[
     window.wait("!document.getElementById('success').hidden")
     stages = [line for line in calls.read_text().splitlines() if line.startswith("-Stage")]
     assert stages and all(line.endswith("-NonInteractive -NoGatewayService") for line in stages)
+
+
+SHA = "02d26981d3d4ad50e142399b8476f59ad5953ff0"
+
+
+def test_a_pin_reaches_every_call(start: Callable[..., tuple[Window, Path]]) -> None:
+    window, calls = start(HERMES_SETUP_COMMIT=SHA, HERMES_SETUP_BRANCH="feature/x")
+    window.click("#install")
+    window.wait("!document.getElementById('success').hidden")
+    lines = calls.read_text().splitlines()
+    assert lines[0] == f"-Manifest -Commit {SHA} -Branch feature/x"
+    assert all(line.endswith(f"-InstallGatewayService -Commit {SHA} -Branch feature/x") for line in lines[1:])
+
+
+class Source:
+    """The repository's raw files over HTTP: what it holds, and every path asked for."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.asked = root, []
+        source = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                source.asked.append(self.path)
+                path = source.root / self.path.lstrip("/")
+                body = path.read_bytes() if path.is_file() else b"404"
+                self.send_response(200 if path.is_file() else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def publish(self, revision: str) -> None:
+        target = self.root / revision / "packaging" / "install.sh"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(INSTALLER, target)
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Iterator[Source]:
+    served = Source(tmp_path / "raw")
+    yield served
+    served.server.shutdown()
+
+
+def test_a_pinned_installer_is_downloaded_at_its_revision_and_fetched_again_on_retry(
+    start: Callable[..., tuple[Window, Path]], source: Source,
+) -> None:
+    window, calls = start(HERMES_SETUP_INSTALLER="", HERMES_SETUP_SOURCE=source.url, HERMES_SETUP_COMMIT=SHA)
+    window.click("#install")
+    window.wait("!document.getElementById('failure').hidden")
+    assert window.text("failure-reason") == (
+        f"could not download the installer for {SHA[:12]} (HTTP 404): {source.url}/{SHA}/packaging/install.sh")
+    assert calls.read_text() == ""  # nothing ran
+    source.publish(SHA)
+    window.click("#retry")
+    window.wait("!document.getElementById('success').hidden")
+    assert source.asked == [f"/{SHA}/packaging/install.sh"] * 2
+    assert calls.read_text().splitlines()[0] == f"-Manifest -Commit {SHA}"
+
+
+def test_an_update_holding_the_install_stops_setup_before_anything_runs(
+    start: Callable[..., tuple[Window, Path]],
+) -> None:
+    """The marker as `hermes update` writes it; its owner is the container's first process, alive."""
+    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
+    window, calls = start()
+    window.wait("!document.getElementById('state').hidden")
+    held = "An update is still finishing (process 1). Setup will not change Hermes while it runs"
+    assert held in window.text("state")
+    window.click("#install")
+    window.wait("!document.getElementById('failure').hidden")
+    assert held in window.text("failure-reason")
+    assert calls.read_text() == ""
+
+
+def test_a_stale_update_marker_does_not_hold(start: Callable[..., tuple[Window, Path]]) -> None:
+    """A pid that is not running (or a reused one, younger than the marker) holds nothing."""
+    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time() - 3600:.3f}\n"
+    window, _calls = start()
+    window.click("#install")
+    window.wait("!document.getElementById('success').hidden")
+
+
+def test_a_finished_install_is_named_and_offered_as_a_repair(start: Callable[..., tuple[Window, Path]]) -> None:
+    files["hermes-agent/.hermes-bootstrap-complete"] = json.dumps(
+        {"schemaVersion": 1, "pinnedCommit": SHA, "pinnedBranch": "main", "completedAt": "2026-12-14T00:00:00Z"})
+    window, _calls = start()
+    window.wait("!document.getElementById('state').hidden")
+    assert window.text("state") == f"Hermes Agent is installed ({SHA[:12]} on main)."
+    assert window.text("install") == "Repair"
+
+
+def test_update_mode_is_not_in_this_version_and_says_what_updates_hermes(
+    start: Callable[..., tuple[Window, Path]],
+) -> None:
+    window, calls = start(args=["--update"])
+    window.wait("!document.getElementById('state').hidden")
+    assert window.text("state").startswith("Hermes Setup does not run updates in this version: Hermes updates")
+    assert "`hermes update`" in window.text("state")
+    assert calls.read_text() == ""
