@@ -107,7 +107,9 @@ class ServerHost:
             return ()
         rows, _more = self._services.catalog.messages(self._session, before=None, limit=10_000)
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
-                 **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
+                 **({"tool_calls": row.tool_calls} if row.tool_calls else {}),
+                 **{key: value for key, value in (("tool_call_id", row.tool_call_id), ("tool_name", row.tool_name),
+                                                  ("display_kind", row.display_kind)) if value}} for row in rows]
 
     def setting(self, name: str) -> Any:
         return self._settings.get(name)
@@ -409,7 +411,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
-                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT,
+                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_HISTORY,
                              elsewhere=CLIENT | OWN)
 
 

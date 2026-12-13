@@ -48,11 +48,14 @@ TERMINAL = Group[Host]({
     "quit": session.quit_,
     "clear": session.clear,
     "redraw": session.redraw,
-    "history": session.history,
     "verbose": settings.verbose,
     "statusbar": settings.statusbar,
     "timestamps": settings.timestamps,
 })
+
+HISTORY = Group[Host]({"history": session.history})
+# The terminal UI's and the desktop's form (`main`'s `tui_gateway` answers it from the live session).
+APP_HISTORY = Group[Host]({"history": session.history_app})
 
 REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
 REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})

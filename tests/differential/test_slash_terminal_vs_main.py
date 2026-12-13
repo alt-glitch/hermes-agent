@@ -245,13 +245,13 @@ type Answer = tuple[str, str | None, str | None]
 
 def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
         lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT,
-        config: str = "") -> list[tuple[str, Answer, Answer]]:
+        config: str = "", ours: dict[str, str] | None = None) -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
     itself, and the next line waits for that turn on both sides."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, log = sides(main, script, config)
+        side, home, log = sides(main, script, config, None if main else ours)
         LOGS[main] = log
         for text in turns:
             side.turn(text)
@@ -544,3 +544,29 @@ def test_pause_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[3][1][0] == "  ⏸️ Hermes is already paused (reason: maintenance). Use `/pause off` to resume."
     for line, theirs, ours in found:
         assert ours == theirs, line
+
+
+BASE_LINES = ("/history", "/busy", "/busy queue", "/busy status", "/busy nonsense", "/reasoning", "/reasoning hide",
+              "/reasoning", "/reasoning full", "/reasoning bogus", "/autoprune status", "/profile", "/help")
+
+
+def test_the_shared_commands_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """The commands every surface shares, after one turn: the transcript, the busy-input mode and the reasoning
+    display (each set, read back and refused), the disk advisor's status, the profile, the help page."""
+    # main's generated home has no skills installed; the rewrite reads its bundled skills from the install,
+    # so its side is pointed at an empty bundle for the help page's skill count to compare.
+    found = run(sides, ("hello",), BASE_LINES, ours={"HERMES_BUNDLED_SKILLS": "/nonexistent/bundled-skills"})
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _unwrapped(_disk_masked(ours[0])) != _unwrapped(_disk_masked(theirs[0])) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)
+
+
+def _unwrapped(text: str) -> str:
+    """main's slash worker prints through a Rich console 80 columns wide, which breaks long help lines; the
+    rewrite sends whole lines for the terminal to wrap at its own width. Whitespace runs compare as one."""
+    return " ".join(text.split())
+
+
+def _disk_masked(text: str) -> str:
+    return re.sub(r"[\d.]+ GB free of [\d.]+ GB", "N GB free of M GB", text)   # the shared disk moves

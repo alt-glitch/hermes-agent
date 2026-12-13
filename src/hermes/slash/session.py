@@ -4,6 +4,7 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
+import json
 import math
 import sqlite3
 import time
@@ -26,6 +27,7 @@ from hermes.slash.reply import (
     indent,
     number,
 )
+from hermes.tools.preview import preview as tool_preview
 
 if TYPE_CHECKING:
     from hermes.store.records import MessageRecord
@@ -168,6 +170,44 @@ def history(call: Call[Host]) -> Reply:
         lines += [(), indent(head + stamp(row)), (Span(f"    {preview}"),)]
     flush()
     return Reply((*lines, ()))
+
+
+def history_app(call: Call[Host]) -> Reply:
+    """`main`'s terminal-UI server form (`tui_gateway` `_format_live_history_output`): one line per shown row,
+    numbered, user and assistant text cut at 400 characters, a tool row as its call's argument preview; an
+    assistant row with only tool calls, hidden rows and empty rows are left out."""
+    calls: dict[str, tuple[str, Any]] = {}
+    shown: list[str] = []
+    for row in call.host.messages():
+        role = str(row.get("role") or "")
+        if role == "assistant":
+            for item in row.get("tool_calls") or ():   # type: ignore[union-attr]
+                calls[str(item.get("id") or "")] = _call_of(item)
+        if role not in ("user", "assistant", "tool", "system") or row.get("display_kind") == "hidden":
+            continue
+        if role == "tool":
+            name, args = calls.get(str(row.get("tool_call_id") or ""), (str(row.get("tool_name") or "tool"), {}))
+            text = (tool_preview(name, args, 80) or "") if isinstance(args, dict) else ""
+        else:
+            text = "" if row.get("content") is None else str(row.get("content")).strip()
+            if not text or text.startswith("[System:"):
+                continue
+        text = f"{text[:400]}..." if len(text) > 400 else text
+        label = {"user": "You", "assistant": "Hermes"}.get(role, role.title())
+        shown.append(f"[{label} #{len(shown) + 1}] {text or '(no text)'}")
+    if not shown:
+        return Reply.say("No conversation history yet.")
+    return Reply.say("Conversation History", "─" * 40, *shown)
+
+
+def _call_of(item: Mapping[str, Any]) -> tuple[str, Any]:
+    function = item.get("function") if isinstance(item.get("function"), Mapping) else item
+    raw = function.get("arguments") if isinstance(function, Mapping) else None
+    try:
+        args = json.loads(raw) if isinstance(raw, str) else raw if isinstance(raw, Mapping) else {}
+    except ValueError:
+        args = {}
+    return str(function.get("name") or "tool") if isinstance(function, Mapping) else "tool", dict(args or {})
 
 
 def _stamper(host: Host) -> Any:
