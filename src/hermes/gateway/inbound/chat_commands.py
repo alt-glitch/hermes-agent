@@ -115,9 +115,15 @@ class Commands:
             case "start":
                 return
             case "stop":
-                stopped = await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
+                live = rt.app.services.live
+                stopped = await asyncio.to_thread(live.interrupt, route.live_session, None)
                 if stopped is not None:
                     self.stopping[session] = stopped
+                # `main` (`_hm_stop_owner_turn`): /stop cancels the turn and every follow-up the chat queued
+                for queued in await asyncio.to_thread(live.queued, route.live_session):
+                    if rt.target_of(queued) is not None and \
+                            await asyncio.to_thread(live.unqueue, route.live_session, queued):
+                        rt.ledger.bind([queued], session, None)   # never sent again after a restart
                 key = "gateway.stop.stopped" if stopped else "gateway.stop.no_active"
                 await rt.say(session, target, rt.labels(key))
             case "new":
