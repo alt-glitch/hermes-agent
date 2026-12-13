@@ -107,10 +107,10 @@ def test_doctor_rows_and_the_check_answer_as_mains_provider(tmp_path: Path) -> N
                               "restricted, workspace, network)")
 
 
-def test_the_hermes_home_is_hidden_but_what_the_user_handed_over_shows(tmp_path: Path) -> None:
+def test_the_hermes_home_is_hidden_but_what_the_user_handed_over_shows() -> None:
     """Built outside /tmp (which every sandbox replaces), so only the backend's own overlay can hide the home."""
-    root = Path(tempfile.mkdtemp(prefix="hermes-bwrap-test-", dir="/var/tmp"))
-    try:
+    with tempfile.TemporaryDirectory(prefix="hermes-bwrap-test-", dir="/var/tmp") as made:
+        root = Path(made)
         queues = {"": [terminal("cat \"$HERMES_HOME/.env\" 2>&1; ls -A \"$HERMES_HOME\" | tr '\\n' ' '; echo; "
                                 "cat \"$HERMES_HOME/attachments/a1/brief.txt\" \"$HERMES_HOME/cache/images/cat.png\"; "
                                 "touch \"$HERMES_HOME/attachments/a1/planted\" 2>&1; echo end"), {"text": "done"}]}
@@ -123,8 +123,6 @@ def test_the_hermes_home_is_hidden_but_what_the_user_handed_over_shows(tmp_path:
             with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
                 session.run_turn("Go.")
                 (result,) = tool_results(session)
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
     output = result["output"]
     assert "OPENAI_API_KEY" not in output and "No such file or directory" in output.splitlines()[0]
     listing = output.splitlines()[1].split()
