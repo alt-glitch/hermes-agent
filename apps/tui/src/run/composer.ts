@@ -17,11 +17,18 @@ export interface ComposerHost {
   render(): void
   /** Up on an empty composer with messages queued: the newest back into the draft. */
   unqueueLast(): boolean
+  interrupt(): void
+  /** The conversation is stored: there is a last message to take back. */
+  stored(): boolean
+  /** Esc Esc on an empty composer: the last message back to edit. */
+  takeBackLast(): void
+  note(text: string): void
 }
 
 export class ComposerKeys {
   /** The highlighted row of the completion list. */
   completion = 0
+  private lastEsc = 0
 
   constructor(private readonly host: ComposerHost) {}
 
@@ -112,6 +119,22 @@ export class ComposerKeys {
         void this.refreshFiles()
         return true
     }
+  }
+
+  /** Esc Esc: interrupt a running turn, or put the draft away (Up recalls it), or take the last message back. */
+  escape(busy: boolean): void {
+    const now = Date.now()
+    const twice = now - this.lastEsc < 800
+    const draft = this.draft
+    if (busy && twice) this.host.interrupt()
+    else if (!draft.empty && twice) {
+      this.host.history().add(draft.text())
+      draft.clear()
+    } else if (!busy && draft.empty && this.host.stored()) {
+      if (twice) this.host.takeBackLast()
+      else this.host.note('esc again to edit your last message')
+    }
+    this.lastEsc = twice ? 0 : now
   }
 
   private ctrl(name: string): boolean {

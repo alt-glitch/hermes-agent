@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.waiting import until
 from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Subprotocol
 
@@ -981,3 +982,44 @@ def test_skin_get_answers_the_profiles_skin_its_own_yaml_first(world: Any, stdio
                                                "dark_colors:\n  ui_accent: '#654321'\n")
     mine = peer.call("skin.get")
     assert mine["colors"]["ui_accent"] == "#123456" and mine["dark_colors"] == {"ui_accent": "#654321"}
+
+
+FAKE_AUDIO = Path(__file__).parent / "fake_audio"
+
+
+def test_voice_record_transcribes_one_take_and_stop_ends_a_long_one(world: Any, stdio: Any, monkeypatch: Any) -> None:
+    """`voice.record` (`main`'s TUI push-to-talk): a take on this machine's microphone (a stand-in PortAudio)
+    ends at silence and answers with what the profile's transcription provider heard; `stop` ends a take that
+    would go on; a second take while one runs is busy; silence answers `silent`; no provider fails in words."""
+    home, _log = world([])
+    (home / "words").write_text("turn on the lights")
+    with (home / "config.yaml").open("a") as config:
+        config.write("voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n"
+                     f"stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '{home}/words'\n")
+    monkeypatch.setenv("PYTHONPATH", str(FAKE_AUDIO))
+    monkeypatch.setenv("FAKE_MICROPHONE", "speech")
+    peer, _ = stdio(None)
+    assert peer.call("voice.record", {"action": "start"}, timeout=60)["outcome"] == {"kind": "heard",
+                                                                                     "text": "turn on the lights"}
+    assert peer.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": False}
+
+    monkeypatch.setenv("FAKE_MICROPHONE", "forever")
+    opened = home / "opened"
+    monkeypatch.setenv("FAKE_MICROPHONE_OPENED", str(opened))
+    forever, _ = stdio(None)
+    take = forever.request("voice.record", {"action": "start"})
+    second = forever.request("voice.record", {"action": "start"})
+    forever.pump(lambda: second in forever.replies, timeout=60)
+    assert forever.replies[second]["result"]["outcome"] == {"kind": "busy"}
+    until(opened.exists, timeout=60)
+    assert forever.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
+    forever.pump(lambda: take in forever.replies, timeout=60)
+    assert forever.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "turn on the lights"}
+
+    monkeypatch.setenv("FAKE_MICROPHONE", "silence")
+    quiet, _ = stdio(None)
+    assert quiet.call("voice.record", {"action": "start"}, timeout=60)["outcome"] == {"kind": "silent"}
+    config_file = home / "config.yaml"
+    config_file.write_text(config_file.read_text().replace("provider: scripted", "provider: none"))
+    failed = quiet.call("voice.record", {"action": "start"}, timeout=60)["outcome"]
+    assert failed["kind"] == "failed" and failed["reason"]

@@ -39,6 +39,7 @@ import { hasInterpolation, interpolate, shellText, spliced } from './shell'
 import { helpRows } from '../views/help'
 import { Strings } from '../strings'
 import { Confirm } from './confirm'
+import { heard, pressed, Voice } from './voice'
 import { DEFAULT_SETTINGS, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { trace } from './trace'
@@ -79,6 +80,7 @@ export class TerminalApp {
   }
   private readonly secret = new SecretEntry()
   private strings = new Strings()
+  private readonly voice = new Voice()
   private settings: Settings = DEFAULT_SETTINGS
   /** `/new TITLE`: the name the next new conversation is stored with. */
   private title: string | null = null
@@ -90,7 +92,6 @@ export class TerminalApp {
   private navigation = 0
   private stored = false
   private fetching: Promise<void> | null = null
-  private lastEsc = 0
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
   private readonly expanded = new Set<string>()
@@ -128,6 +129,13 @@ export class TerminalApp {
     cwd: () => this.launch.cwd,
     render: () => this.render(),
     unqueueLast: () => this.unqueueLast(),
+    interrupt: () => void this.interrupt(),
+    stored: () => this.stored,
+    takeBackLast: () => {
+      const chat = this.session
+      void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
+    },
+    note: text => this.note('info', text),
   })
 
   /** What the terminal's own commands (`./commands`) may do. */
@@ -173,6 +181,7 @@ export class TerminalApp {
     userHome: () => this.launch.userHome,
     sessionId: () => this.session.id,
     heapdumps: () => this.launch.heapdumps,
+    voice: () => ({ state: this.voice, key: this.settings.recordKey.label }),
   }
 
   private makeViewport(): Viewport {
@@ -237,6 +246,7 @@ export class TerminalApp {
     const [commands, info] = await Promise.all([
       client.call('commands.list').catch(() => null),
       client.call('session.info', { session: this.session.id, create: this.create() }).catch(() => null),
+      this.readProfile(), // the words, settings and skin are the profile's from the first ready frame
     ])
     if (session !== this.session || this.stopped) return
     if (commands !== null) this.commands = palette(commands.commands)
@@ -244,7 +254,6 @@ export class TerminalApp {
     this.render()
     trace('ready')
     this.checkDisk()
-    void this.readProfile()
     if (!first || this.launch.seed === null) return
     await this.inputs.sendSeed(this.create(), this.launch.seed)
     this.render()
@@ -299,13 +308,9 @@ export class TerminalApp {
     if (!(await this.stream.select(client, id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
     void this.updateWork(this.session.work.reset(client))
-    this.recordActive(id)
+    recordActive(this.launch.activeSessionFile, id)
     this.render()
     trace('session-drawn')
-  }
-
-  private recordActive(id: SessionId): void {
-    if (this.launch.activeSessionFile !== null) recordActive(this.launch.activeSessionFile, id)
   }
 
   private async updateWork(action: Promise<void>): Promise<void> {
@@ -327,7 +332,7 @@ export class TerminalApp {
     this.secret.focus(this.session.prompts[0])
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
-      this.recordActive(this.session.id) // the launcher's resume epilogue names it after exit
+      recordActive(this.launch.activeSessionFile, this.session.id) // the launcher's resume epilogue names it
       if (this.title !== null) void this.updateWork(this.rename(this.session.id, this.title))
     }
     const name = this.session.info?.title ?? 'Hermes'
@@ -405,6 +410,7 @@ export class TerminalApp {
       return this.render()
     }
     if (this.overlay !== null) return this.overlayKey(k)
+    if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
     if (k.alt && k.name === 'g' && !k.ctrl) {
       void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
       return
@@ -465,7 +471,7 @@ export class TerminalApp {
         }
         break
       case 'escape':
-        this.escape(busy)
+        this.composer.escape(busy)
         break
       case 'pageup':
       case 'pagedown': {
@@ -481,23 +487,6 @@ export class TerminalApp {
         else if (k.name === 'end') this.viewport.toBottom()
     }
     this.render()
-  }
-
-  /** Esc Esc: interrupt a running turn, or put the draft away (Up recalls it), or take the last message back. */
-  private escape(busy: boolean): void {
-    const now = Date.now()
-    const twice = now - this.lastEsc < 800
-    if (busy && twice) void this.interrupt()
-    else if (!this.draft.empty && twice) {
-      this.history.add(this.draft.text())
-      this.draft.clear()
-    } else if (!busy && this.draft.empty && this.stored) {
-      if (twice) {
-        const chat = this.session
-        void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
-      } else this.note('info', 'esc again to edit your last message')
-    }
-    this.lastEsc = twice ? 0 : now
   }
 
   /** Tool results folded to three lines, shown whole, or not at all (Ctrl+O, `/details`). */
@@ -614,6 +603,21 @@ export class TerminalApp {
     this.render()
   }
 
+  /** The record key in voice mode: a take starts (or the running one ends); what was heard is sent. */
+  private async talk(): Promise<void> {
+    const session = this.session
+    const pending = this.voice.press(this.backend.client)
+    this.render()
+    const outcome = await pending.catch(
+      (error: unknown) => ({ kind: 'failed', reason: errorMessage(error) }) as const,
+    )
+    if (outcome === null || session !== this.session || this.stopped) return this.render()
+    const said = heard(outcome, this.strings)
+    if (said.kind === 'send') await this.inputs.send(this.create(), false, said.text)
+    else if (said.kind === 'note') this.note(said.level, said.text)
+    this.render()
+  }
+
   private async command(line: string): Promise<void> {
     const local = clientCommand(this.host, line)
     if (local !== null) {
@@ -673,16 +677,11 @@ export class TerminalApp {
 
   private find(text: string): void {
     const session = this.session
-    const ask = (filter: string) =>
-      this.backend.client.call('sessions.find', { session: session.id, text: filter, limit: 100 })
-    const find = new Find(
-      text,
-      ask,
-      m => void this.updateWork(this.jump(session, m)),
-      () => this.render(),
-      () => Date.now() / 1000,
-    )
-    this.overlay = { kind: 'menu', menu: find }
+    const jump = (m: MessageId) => void this.updateWork(this.jump(session, m))
+    this.overlay = {
+      kind: 'menu',
+      menu: new Find(text, this.backend.client, session.id, jump, () => this.render()),
+    }
     this.render()
   }
 
@@ -775,6 +774,14 @@ export class TerminalApp {
         ...(error ? [{ level: 'error' as const, text: error }] : []),
         ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
         ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
+        ...(this.voice.recording
+          ? [
+              {
+                level: 'warning' as const,
+                text: this.strings.t('own.recording', this.settings.recordKey.label),
+              },
+            ]
+          : []),
       ],
       attachments: this.inputs.attachmentLabels,
     })

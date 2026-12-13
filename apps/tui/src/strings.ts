@@ -47,6 +47,16 @@ const EN = {
   'slashCmd.session.theme.switched': 'theme → {0}',
   'slashCmd.session.theme.usage': 'usage: /theme [auto|light|dark]',
   'slashCmd.core.fortune.usage': 'usage: /fortune [random|daily]',
+  'slashCmd.session.voice.disabled': 'Voice mode disabled.',
+  'slashCmd.session.voice.enabled': 'Voice mode enabled',
+  'slashCmd.session.voice.off': 'OFF',
+  'slashCmd.session.voice.offHint': '  /voice off  to disable voice mode',
+  'slashCmd.session.voice.on': 'ON',
+  'slashCmd.session.voice.recordHint': '  {0} to start/stop recording',
+  'slashCmd.session.voice.statusMode': '  Mode:       {0}',
+  'slashCmd.session.voice.statusRecordKey': '  Record key: {0}',
+  'slashCmd.session.voice.statusTitle': 'Voice Mode Status',
+  'slashCmd.session.voice.statusTts': '  TTS:        {0}',
   'session.common.interpolationFailed': 'not sent: {!…} could not run ({0}) — input retained',
   'content.fortunes.fortune01': 'you are one clean refactor away from clarity',
   'content.fortunes.fortune02': 'a tiny rename today prevents a huge bug tomorrow',
@@ -84,6 +94,11 @@ const OWN = {
   'own.details': 'tool results folded / in full / hidden',
   'own.suspend': 'suspend (fg brings it back)',
   'own.takeBack': 'empty composer: take your last message back to edit',
+  'own.voiceUsage': 'usage: /voice [on|off|status]',
+  'own.voiceTts': 'spoken replies are not in this terminal yet: the desktop app speaks them',
+  'own.recording': 'recording · {0} to stop',
+  'own.noSpeech': 'voice: no speech heard',
+  'own.voiceFailed': 'voice: {0}',
 } as const
 
 const ALL = { ...EN, ...OWN }

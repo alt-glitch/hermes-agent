@@ -539,6 +539,35 @@ test('{!command} in a message is replaced by what it printed; one that cannot ru
   expect(sent).not.toContain('rm -rf build')
 }, 60_000)
 
+test('voice mode: the record key takes one take on the microphone and what was heard is sent', async () => {
+  const words = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  writeFileSync(join(words, 'words'), 'turn on the lights')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '${join(words, 'words')}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice',
+    [{ text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model') // the model is named once the profile (its record key) is read
+  await type(pty, '/voice\r')
+  await waitFor(pty, /Voice mode enabled[\s\S]*Ctrl\+R to start\/stop recording/)
+  pty.write('\x12') // Ctrl+R, the configured record key: in voice mode it talks instead of searching history
+  await waitFor(pty, 'Lights are on.', 30_000)
+  expect(readFileSync(world.requests, 'utf8')).toContain('turn on the lights')
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +ON[\s\S]*Record key: Ctrl\+R/)
+  await type(pty, '/voice off\r')
+  await waitFor(pty, 'Voice mode disabled.')
+  pty.write('\x12')
+  await waitFor(pty, 'history')
+  rmSync(words, { recursive: true, force: true })
+}, 60_000)
+
 test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {
   const { pty } = await start('help', [])
   await waitFor(pty, '● ')

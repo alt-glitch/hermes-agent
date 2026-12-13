@@ -2,12 +2,12 @@
 
 from typing import TYPE_CHECKING
 
-from hermes.cli.repl.audio import context
 from hermes.cli.repl.voice import Phase
-from hermes.core.config.store import Unreadable
+from hermes.core.config.store import Config, Unreadable
 from hermes.model import Cancel
 from hermes.slash import Call, Reply
 from hermes.tools.media import stt
+from hermes.tools.media.microphone import context
 
 if TYPE_CHECKING:
     from hermes.cli.repl.slash_host import SlashHost
@@ -37,7 +37,9 @@ def voice(call: Call[SlashHost]) -> Reply:
              t("cli.voice.label_recording", value=recording), t("cli.voice.label_record_key", shortcut=speech.shortcut),
              t("cli.voice.label_requirements")]
     try:
-        ctx = context(speech.chat, Cancel())
+        chat = speech.chat
+        fixed = Config(chat.config) if chat.launch.options.ignore_user_config else None
+        ctx = context(chat.home, chat.environ, Cancel(), fixed=fixed)
         provider = stt.Settings.of(ctx).configured_provider()
         lines.append("  STT: " + (provider or t("cli.voice.err_stt_provider")))
         device = on if ctx.packages.available("audio-io") else "hermes pm install --extra audio-io"

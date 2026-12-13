@@ -109,7 +109,8 @@ export function imagePath(text: string): string | null {
 }
 
 /** The conversation on screen, for the launcher's resume epilogue after exit (best effort). */
-export function recordActive(file: string, id: SessionId): void {
+export function recordActive(file: string | null, id: SessionId): void {
+  if (file === null) return
   try {
     writeFileSync(file, JSON.stringify({ session_id: id }), { mode: 0o600 })
   } catch {

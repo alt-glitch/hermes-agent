@@ -5,17 +5,24 @@ import { Strings } from '../strings'
 import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
 import { DAY, NIGHT } from '../views/palette'
+import { DEFAULT_RECORD_KEY, recordKey, type RecordKey } from './voice'
 
 export interface Settings {
   /** `approvals.destructive_slash_confirm`: `/new` and `/clear` ask first (main's default: on). */
   readonly confirmDestructive: boolean
   /** `display.tui_theme`: light or dark, or `auto` (the terminal's background, as the launcher read it). */
   readonly theme: 'auto' | 'light' | 'dark'
+  /** `voice.record_key`: what starts and ends a take in voice mode. */
+  readonly recordKey: RecordKey
 }
 
-export const DEFAULT_SETTINGS: Settings = { confirmDestructive: true, theme: 'auto' }
+export const DEFAULT_SETTINGS: Settings = {
+  confirmDestructive: true,
+  theme: 'auto',
+  recordKey: DEFAULT_RECORD_KEY,
+}
 
-const KEYS = ['approvals.destructive_slash_confirm', 'display.tui_theme']
+const KEYS = ['approvals.destructive_slash_confirm', 'display.tui_theme', 'voice.record_key']
 
 export async function readSettings(client: WireClient): Promise<Settings> {
   const read = await client.call('config.get', { keys: KEYS }).catch(() => null)
@@ -24,6 +31,7 @@ export async function readSettings(client: WireClient): Promise<Settings> {
   return {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
+    recordKey: recordKey(read.values['voice.record_key']),
   }
 }
 

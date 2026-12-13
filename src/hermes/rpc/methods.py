@@ -254,6 +254,56 @@ class SkinLook:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class VoiceRecord:
+    action: Literal["start", "stop"] = "start"
+    """`start` records on this machine's microphone until silence (or `stop`) and answers with what was said;
+    `stop` ends the take that runs, which then answers."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Heard:
+    kind: Literal["heard"] = "heard"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Silent:
+    """The take ended with no speech in it."""
+
+    kind: Literal["silent"] = "silent"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeBusy:
+    """Another take runs (one microphone)."""
+
+    kind: Literal["busy"] = "busy"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeStopped:
+    """The answer to `stop`: the running take ends and answers its own call."""
+
+    kind: Literal["stopped"] = "stopped"
+    running: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeFailed:
+    kind: Literal["failed"] = "failed"
+    reason: str
+    """Why, in words a person can act on (no transcription provider, no microphone, audio dropped)."""
+
+
+type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Take:
+    outcome: TakeOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ShellExec:
     command: str
     """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
@@ -518,6 +568,8 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+VOICE_RECORD = Method("voice.record", VoiceRecord, Take,
+                      "The terminal's push-to-talk: one take on this machine's microphone, transcribed.", Lane.WRITE)
 SKIN_GET = Method("skin.get", Empty, SkinLook,
                   "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
                   " `config.changed`.")
@@ -2386,7 +2438,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET,
+    VOICE_RECORD, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND,
+    SESSIONS_GET,
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,

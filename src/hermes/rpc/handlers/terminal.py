@@ -1,10 +1,14 @@
-"""Two verbs only a terminal client asks for.
+"""The verbs only a terminal client asks for.
 
 `i18n.catalog`: the client's words in the profile's language, `main`'s TUI pack (`locales/<lang>.tui.yaml`), as
 `main`'s TUI gateway serves it.
 
 `skin.get`: the active skin's look (`display.skin`: the profile's `skins/<name>.yaml`, else a built-in, else the
 default), as `main`'s TUI gateway sends it at start and on `skin.changed`.
+
+`voice.record`: push-to-talk on this machine's microphone, as `main`'s TUI gateway records (`voice.record`): one
+take at a time, ended by silence (`voice.silence_threshold`, `silence_duration`, `max_recording_seconds`) or by
+`stop`, transcribed by the profile's provider; the client sends what was heard as a message.
 
 `shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
 `shell.exec`): a person typed it, so it runs in a shell (pipes and redirects are the feature) in the terminal's
@@ -14,18 +18,23 @@ printed is masked for secrets before it crosses to the client and tailed to 4,00
 """
 
 import subprocess
+import threading
 from typing import TYPE_CHECKING
 
 from hermes.core import skins
 from hermes.core.i18n import Strings
 from hermes.core.redact import Mode, Redactor
+from hermes.model import Cancel
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Fail
 from hermes.tools.approval.detect import Context, scan
 from hermes.tools.exec import child_environ
+from hermes.tools.media import microphone
+from hermes.tools.media.stt.cache import LocalModels
 
 if TYPE_CHECKING:
+    from hermes.core.home import Home
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call, Handlers
 
@@ -33,7 +42,50 @@ TIMEOUT_S = 30
 _MASK = Mode(force=True, urls=True)
 
 
+class Microphone:
+    """The one take that runs on this machine's microphone, and the transcription models it keeps warm."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._stop: threading.Event | None = None
+        self._models = LocalModels()
+
+    def record(self, call: Call[Services], params: m.VoiceRecord) -> m.Take:
+        if params.action == "stop":
+            with self._lock:
+                running = self._stop is not None
+                if self._stop is not None:
+                    self._stop.set()
+            return m.Take(outcome=m.TakeStopped(running=running))
+        with self._lock:
+            if self._stop is not None:
+                return m.Take(outcome=m.TakeBusy())
+            stop = self._stop = threading.Event()
+        try:
+            return m.Take(outcome=self._take(call.services.home, stop))
+        finally:
+            with self._lock:
+                self._stop = None
+
+    def _take(self, home: Home, stop: threading.Event) -> m.TakeOutcome:
+        environ = config_files.environ(home)
+        strings = Strings.for_profile(home.path, config_files.read(home).merged, environ)
+        try:
+            speech = microphone.context(home, environ, Cancel())
+            microphone.check(speech, strings)
+            text = microphone.record(speech, self._models, stop, started=_nothing, partial=_nothing,
+                                     processing=_nothing)
+        except microphone.AudioError as error:
+            return m.TakeFailed(reason=str(error))
+        return m.Heard(text=text) if text else m.Silent()
+
+
+def _nothing(*_: object) -> None:
+    """A take's progress nobody watches: the call answers when it ends."""
+
+
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.VOICE_RECORD)(Microphone().record)
     handlers.add(m.SKIN_GET)(skin)
     handlers.add(m.I18N_CATALOG)(catalog)
     handlers.add(m.SHELL_EXEC)(shell_exec)

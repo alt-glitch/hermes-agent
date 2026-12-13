@@ -5,7 +5,7 @@
  * terminal's own scrollback.
  */
 
-import type { FoundMessages, MessageId, Span } from '@hermes/wire'
+import type { FoundMessages, MessageId, SessionId, Span, WireClient } from '@hermes/wire'
 import type { Picker } from '../views/screen'
 import { ago } from '../views/switcher'
 import type { Key } from './key'
@@ -28,10 +28,10 @@ export class Find implements Picker {
 
   constructor(
     public filter: string,
-    private readonly ask: (text: string) => Promise<FoundMessages>,
+    private readonly client: WireClient,
+    private readonly session: SessionId,
     private readonly jump: (message: MessageId) => void,
     private readonly render: () => void,
-    private readonly now: () => number,
   ) {
     void this.search()
   }
@@ -67,7 +67,7 @@ export class Find implements Picker {
     this.render()
     let found: FoundMessages
     try {
-      found = await this.ask(text)
+      found = await this.client.call('sessions.find', { session: this.session, text, limit: 100 })
     } catch (error) {
       if (asked !== this.asked) return
       this.items = []
@@ -75,7 +75,7 @@ export class Find implements Picker {
       return this.render()
     }
     if (asked !== this.asked) return
-    const now = this.now()
+    const now = Date.now() / 1000
     this.items = found.hits.map(hit => ({
       label: `${ROLE[hit.role]} ${hit.snippet}`,
       lit: hit.ranges.map(r => ({ start: r.start + 2, end: r.end + 2 })),

@@ -7,6 +7,7 @@
 import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
+import type { Voice } from './voice'
 
 export interface ClientHost {
   quit(code: number): void
@@ -40,6 +41,8 @@ export interface ClientHost {
   note(level: 'info' | 'warning' | 'error', text: string): void
   /** The conversation on screen (the daily fortune's seed). */
   sessionId(): string
+  /** Voice mode (the record key starts and ends a take while it is on) and the key. */
+  voice(): { readonly state: Voice; readonly key: string }
   /** Where `/heapdump` writes and how much it keeps. */
   heapdumps(): { readonly dir: string; readonly maxBytes: number }
   /** The user's home directory (a leading `~/` in a path means it). */
@@ -135,6 +138,42 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       `${s.t('slashCmd.debug.heapdump.heapPath', done.heapPath)}\n${s.t('slashCmd.debug.heapdump.diagPath', done.diagPath)}`,
     )
   }),
+  voice: command(
+    'Voice mode: the record key talks to Hermes',
+    (host, word) => {
+      const s = host.strings()
+      const { state: voice, key } = host.voice()
+      const action = word.toLowerCase() || (voice.on ? 'off' : 'on')
+      if (action === 'on') {
+        voice.on = true
+        return host.note(
+          'info',
+          [
+            s.t('slashCmd.session.voice.enabled'),
+            s.t('slashCmd.session.voice.recordHint', key),
+            s.t('slashCmd.session.voice.offHint'),
+          ].join('\n'),
+        )
+      }
+      if (action === 'off') {
+        voice.on = false
+        return host.note('info', s.t('slashCmd.session.voice.disabled'))
+      }
+      if (action === 'tts') return host.note('info', s.t('own.voiceTts'))
+      if (action !== 'status') return host.note('info', s.t('own.voiceUsage'))
+      const mode = s.t(voice.on ? 'slashCmd.session.voice.on' : 'slashCmd.session.voice.off')
+      host.note(
+        'info',
+        [
+          s.t('slashCmd.session.voice.statusTitle'),
+          s.t('slashCmd.session.voice.statusMode', mode),
+          s.t('slashCmd.session.voice.statusTts', s.t('slashCmd.session.voice.off')),
+          s.t('slashCmd.session.voice.statusRecordKey', key),
+        ].join('\n'),
+      )
+    },
+    '[on|off|status]',
+  ),
   skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
   theme: command(
     'Show or set light or dark',
