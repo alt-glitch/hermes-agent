@@ -293,7 +293,7 @@ test('portal: a project with the largest stored history mounts only the chats ne
     await first.waitFor(`${heading}?.ariaExpanded==='true'`, 'expanded project')
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const db = new Database(join(w.home, 'state.db'))
