@@ -150,6 +150,12 @@ class SessionsRepair(Args):
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
 
 
+class SessionsSetJournalMode(Args):
+    mode: Annotated[Literal["delete", "wal"], A('mode', choices=('delete', 'wal'), help='Target journal mode')]
+    db: Annotated[str | None, A('--db', help="Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's state.db", metavar='PATH')]
+    force: Annotated[bool, A('--force', action='store_true', help='Proceed when the holder scan itself fails (cannot prove the store is quiet) after stopping every Hermes process yourself; a process the scan does find is still refused')]
+
+
 class SessionsBrowse(Args):
     source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
     limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
@@ -215,13 +221,10 @@ NODES = (
       description="Recover a state.db whose schema is malformed (e.g. 'table messages_fts already exists'), which makes Desktop/Dashboard show no sessions. A backup is made first; sessions and messages are preserved and the FTS search index is rebuilt if needed.",
       arguments=SessionsRepair),
     C(('sessions', 'set-journal-mode'),
+      handler=_maintenance('set_journal_mode'),
       help='Convert state.db between journal_mode=WAL and DELETE offline (every holder stopped)',
       description='Switch the on-disk journal mode of the session store. Hermes never live-downgrades a WAL database at startup (other processes may hold uncheckpointed commits), so `database.journal_mode: delete` cannot self-apply to an existing WAL store. Run this with the gateway, dashboard and every CLI stopped: it refuses while any process holds the file, switches the mode, and verifies the file header.',
-      arguments=(
-        A('mode', choices=('delete', 'wal'), help='Target journal mode'),
-        A('--db', help="Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's state.db", metavar='PATH'),
-        A('--force', action='store_true', help='Proceed when the holder scan itself fails (cannot prove the store is quiet) after stopping every Hermes process yourself; a process the scan does find is still refused'),
-    )),
+      arguments=SessionsSetJournalMode),
     C(('sessions', 'repair-routing'),
       help='Re-stamp gateway sessions that lost their routing identity',
       description='Find gateway conversations stranded in session rows whose routing identity (session_key/chat_id/origin) was never written — the damage a corrupt state.db write path leaves behind (#82616). Such a row is invisible to restart recovery, so the chat resumes an older session instead. Re-stamps each orphan from the keyed predecessor it continues, and only when that predecessor is unambiguous. Reports without touching the database unless --apply is given.',

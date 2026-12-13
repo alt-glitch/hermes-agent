@@ -6,13 +6,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.sessions import _with_store, with_reader
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.views import DatabaseSection
 from hermes.store import StoreError, holders, maintenance
 from hermes.store import repair as state_repair
 from hermes.store.sessions import upgrade_state
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.sessions import SessionsCleanMarkers, SessionsOptimize, SessionsRepair
+    from hermes.cli.table.sessions import (
+        SessionsCleanMarkers,
+        SessionsOptimize,
+        SessionsRepair,
+        SessionsSetJournalMode,
+    )
     from hermes.store.sessions import SessionStore
 
 _MIB = 1024 ** 2
@@ -144,3 +151,37 @@ def _repaired(path: Path, backup: Path | None, strategy: str) -> int:
         return 0
     print(f"✓ Repaired — {count} sessions recovered.")
     return 0
+
+
+def set_journal_mode(ctx: Context[SessionsSetJournalMode]) -> int:
+    """`main`'s offline conversion of a store's journal mode (#100896): `database.journal_mode: delete` never
+    applies itself to a WAL file, since other processes may hold uncheckpointed commits."""
+    target = ctx.args.mode
+    path = Path(ctx.args.db) if ctx.args.db else ctx.home.path / "state.db"
+    if not path.exists():
+        print(f"No database at {path} (nothing to convert).")
+        return 1
+    try:
+        current, after = maintenance.set_journal_mode(path, target, force=ctx.args.force)
+    except maintenance.JournalRefused as refused:
+        print(f"✗ {refused}")
+        return 1
+    if current == after:
+        print(f"✓ {path} is already journal_mode={target}.")
+        return 0
+    print(f"✓ {path}: journal_mode {current} → {after} (header verified).")
+    configured = _configured_journal_mode(ctx)
+    if configured != target:
+        print(f"  Note: config.yaml has database.journal_mode: {configured} — the next open would switch the file "
+              f"back. Set `database.journal_mode: {target}` in config.yaml to keep it.")
+    return 0
+
+
+def _configured_journal_mode(ctx: Context[SessionsSetJournalMode]) -> str:
+    """`database.journal_mode`, `wal` when unset, unreadable or invalid (`main`'s `resolve_journal_mode`)."""
+    try:
+        raw = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).view(DatabaseSection).journal_mode
+    except (OSError, Unreadable):
+        return "wal"
+    mode = raw.strip().lower() if isinstance(raw, str) else ""
+    return mode if mode in ("wal", "delete") else "wal"
