@@ -788,13 +788,14 @@ class Session:
         self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
         return [*self._delegations.notices(), *self._waiting]
 
-    def deliver(self, notice: Notice, on_event: EventSink | None = None) -> TurnResult | None:
+    def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
+                ) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
         (`POLICY[kind].display_kind`). A delegation result is delivered exactly once, also against
         another process on this profile and across a crash: None when it is already in the
         conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`."""
         def run(held: Notice) -> TurnResult:
-            return self.run_turn(held, on_event)
+            return self.run_turn(held, on_event, uid=uid)
         if notice.kind is not Kind.DELEGATION:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)

@@ -152,10 +152,12 @@ class Processes:
 
     def __init__(self, *, home: Home, owner: str, redactor: Redactor, grace: float,
                  observe: Callable[[Process], None] | None = None,
-                 printed: Callable[[], Callable[[OutputChunk], None] | None] | None = None) -> None:
+                 printed: Callable[[], Callable[[OutputChunk], None] | None] | None = None,
+                 posted: Callable[[], None] | None = None) -> None:
         self.home, self.owner, self.redactor, self.grace = home, owner, redactor, grace
         self.observe = observe              # told the value at start, at the end, at each watch match
         self.printed = printed              # who is told what a process prints now (throttled, whole lines, redacted)
+        self.posted = posted                # told after each notice is left for the conversation
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
@@ -388,6 +390,8 @@ class Processes:
         with self._arrived:
             self._inbox.append(notice)
             self._arrived.notify_all()
+        if self.posted is not None:
+            self.posted()
 
     # --- the monitor ----------------------------------------------------------------------
 

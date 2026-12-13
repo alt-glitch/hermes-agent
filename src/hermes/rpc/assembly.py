@@ -182,8 +182,11 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 streams.emit(key, ev.DelegationChanged(delegation=value))
 
     metrics = recorder(home, config_files.environ(home))
+    def completion(key: SessionId) -> None:   # `live` is bound below, before any session opens
+        live.completion(key)
+
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -215,8 +218,10 @@ class _Engine:
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
                  background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None,
-                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
+                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
+                 completions: Callable[[SessionId], None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
+        self.completions = completions
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
@@ -270,9 +275,9 @@ class _Engine:
             if self._engine is None:
                 self._engine = (
                     factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
-                            background=self.background) if self.environ is None else
+                            background=self.background, completions=self.completions) if self.environ is None else
                     factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
-                            background=self.background, environ=self.environ))
+                            background=self.background, completions=self.completions, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine

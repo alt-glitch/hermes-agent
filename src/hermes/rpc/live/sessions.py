@@ -119,6 +119,7 @@ class Job:
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
     queued_revision: str | None = None
+    completion: bool = False   # run the conversation's oldest waiting notification, not an input (`Live.completion`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +244,7 @@ class Entry:
     skill_revision: str = ""
     queued_revision: str | None = None
     note: Admission | None = None   # a finished local result, stored in order without a model turn
+    completion: bool = False        # a waiting notification's turn (`Live.completion`), not a person's input
 
 
 @dataclass(slots=True)
@@ -279,6 +281,8 @@ def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, An
             payload["skill_revision"] = revision
     if item.notice:
         payload["notice"] = True
+    if isinstance(item, Entry | Job) and item.completion:
+        payload["completion"] = True
     if item.widget:
         payload["widget"] = {"identity": item.widget.identity, "message": item.widget.message}
     if item.instructions:
@@ -371,6 +375,27 @@ class Live:
             live.inbox.append(entry)
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
+
+    def completion(self, key: SessionId) -> None:
+        """A notification waits for this conversation (a background delegation's result, a background process's
+        completion or watch match): it runs as a turn of its own once the conversation is free, after what was
+        queued before it, as `main` puts a completion in the session's queue. One waiting entry stands for every
+        notification: its turn runs the oldest, and the engine asks again while more wait. Another process holding
+        the conversation runs them there."""
+        live = self.session(key)
+        with live.lock:
+            if self.closed or any(entry.completion for entry in live.inbox):
+                return
+            entry = Entry(request=RequestId(f"completion-{uuid.uuid4().hex}"), text="", mode="queue",
+                          completion=True)
+            if live.claim is not None or live.inbox:
+                live.inbox.append(entry)
+                return
+            try:
+                with self._held_locked(key, live):
+                    self._start_locked(key, live, entry)
+            except (BusyElsewhere, _Closing):
+                log.info("a notification for %s waits for the process that holds it", key)
 
     def note(self, key: SessionId, request: RequestId, text: str, *, diagnostic: bool) -> None:
         """Admit a local scheduled result to the same FIFO as turns. No model call."""
@@ -606,6 +631,9 @@ class Live:
             self.ledger.finish(admission.id, "unknown")
             return Receipt(request=request, status="done", duplicate=True)
         payload = admission.payload
+        if payload.get("completion") is True:   # the notification stays with its source; the next open runs it
+            self.ledger.finish(admission.id, "unknown")
+            return Receipt(request=request, status="done", duplicate=True)
         if payload.get("note") is True:
             with self._held_locked(key, live):
                 self._place_note_locked(key, live, admission)
@@ -712,7 +740,7 @@ class Live:
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
                   skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
-                  context_paths=entry.context_paths)
+                  context_paths=entry.context_paths, completion=entry.completion)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim
@@ -739,7 +767,8 @@ class Live:
         if claim.job.cancel.is_set and ended.outcome == "answered":
             ended = Ended("interrupted")
         self._finish(key, live, claim, ended, host)
-        if ended.outcome == "answered" and self.after_answered is not None and not self.closed:
+        if ended.outcome == "answered" and self.after_answered is not None and not self.closed \
+                and not _silent(claim):
             self.after_answered(key, started)
 
     def _finish(self, key: SessionId, live: SessionLive, claim: Claim, ended: Ended, host: TurnHost) -> None:
@@ -766,9 +795,10 @@ class Live:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
                 # through another process at once.
                 live.release_if_idle()
-            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
-                                                   outcome=ended.outcome, error=ended.error, usage=host.total,
-                                                   failure=ended.failure))
+            if not _silent(claim):
+                self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
+                                                       outcome=ended.outcome, error=ended.error, usage=host.total,
+                                                       failure=ended.failure))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:
@@ -806,8 +836,13 @@ class Live:
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments)
-                      for e in live.inbox if e.note is None)
+                      for e in live.inbox if e.note is None and not e.completion)
         self.streams.emit(key, ev.QueueChanged(queue=queue))
+
+
+def _silent(claim: Claim) -> bool:
+    """A notification's turn that found nothing to run (never began): no turn to announce or end on the wire."""
+    return claim.job.completion and claim.admission is None
 
 
 def _receipt(request: RequestId, admission: Admission, *, duplicate: bool) -> Receipt:
