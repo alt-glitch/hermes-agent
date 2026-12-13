@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from hermes.core.json import JsonObject
+from hermes.core.json import JsonMapping, JsonObject
 
 
 def tool_marker(text: object) -> bool:
@@ -27,14 +27,14 @@ class SessionRecord:
     tool_surface: str                  # the pinned tools[] document, stored the same way
     billing_provider: str
     billing_base_url: str
-    model_config: Mapping[str, Any] = field(default_factory=dict)
+    model_config: JsonMapping = field(default_factory=dict)
     parent_session_id: str | None = None   # the session this one continues (compression)
     chat: ChatColumns | None = None    # the messaging chat a gateway session belongs to
     cron: tuple[str, str] | None = None   # scheduler job and execution id of a run
     project: str | None = None
     reasoning: str | None = None
 
-    def config(self) -> dict[str, Any]:
+    def config(self) -> JsonObject:
         values = dict(self.model_config)
         if self.reasoning:
             values["_reasoning"] = effort_pin(self.model, self.billing_provider, self.reasoning)
@@ -45,7 +45,7 @@ def effort_pin(model: str, provider: str, level: str) -> JsonObject:
     return {"model": model, "provider": provider, "level": level}
 
 
-def pinned_effort(config: Mapping[str, Any], model: str | None, provider: str | None) -> str | None:
+def pinned_effort(config: JsonMapping, model: str | None, provider: str | None) -> str | None:
     """Never apply a previous model's override to another route, even after external edits."""
     value = config.get("_reasoning")
     if isinstance(value, dict) and value.get("model") == model and value.get("provider") == (provider or ""):
@@ -64,7 +64,7 @@ class ChatColumns:
     chat_type: str | None = None       # dm, group, channel, thread
     thread_id: str | None = None
     display_name: str | None = None
-    origin: Mapping[str, Any] | None = None   # `origin_json`: the delivery origin as the gateway records it
+    origin: JsonMapping | None = None   # `origin_json`: the delivery origin as the gateway records it
 
 
 def decode_metadata(raw: str | None) -> JsonObject | None:

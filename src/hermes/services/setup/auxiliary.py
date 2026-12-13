@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from hermes.core.config import schema
 from hermes.core.secret import Secret
+from hermes.model import inventory
 from hermes.services.setup.changes import Change, DropValue, SetKey, SetSecretRef, SetValue
 from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Flow, ask
@@ -127,7 +128,6 @@ def menu(ctx: Ctx, files: Files) -> Flow[None]:
 
 def _task(ctx: Ctx, files: Files, task: str) -> Flow[None]:
     """One task: auto, a provider already set up (then one of its models), or a direct URL."""
-    from hermes.model import inventory
 
     now = route(files.store.user(), task)
     name = _name(task)

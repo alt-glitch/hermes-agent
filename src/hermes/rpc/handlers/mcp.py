@@ -11,6 +11,9 @@ from hermes.rpc import mcp_types as mt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.tools.mcp import commands
+from hermes.tools.mcp.config import Context, ToolFilter, parse, server_enabled
+from hermes.tools.mcp.manage import McpTarget, validate
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
@@ -45,7 +48,6 @@ def _entries(tree: Mapping[str, object]) -> Mapping[str, object]:
 
 
 def _parse(home: Home, name: str, raw: object, env: Mapping[str, str]) -> tuple[ServerConfig | None, str]:
-    from hermes.tools.mcp.config import Context, parse
 
     ctx = Context(env, os.getcwd(), env.get("HOME", ""), str(home.path))
     try:
@@ -64,8 +66,6 @@ def _parse(home: Home, name: str, raw: object, env: Mapping[str, str]) -> tuple[
 
 
 def _summary(home: Home, name: str, raw: object, env: Mapping[str, str]) -> mt.McpServer:
-    from hermes.tools.mcp.commands import signed_in
-    from hermes.tools.mcp.config import ToolFilter, server_enabled
 
     cfg, problem = _parse(home, name, raw, env)
     entry = raw if isinstance(raw, Mapping) else {}
@@ -82,7 +82,7 @@ def _summary(home: Home, name: str, raw: object, env: Mapping[str, str]) -> mt.M
         except ValueError:
             target, problem = "", "Invalid server URL."
     return mt.McpServer(name=name, enabled=server_enabled(entry), transport=str(cfg.transport) if cfg else "",
-                        target=target, oauth=oauth, signed_in=oauth and signed_in(home, name),
+                        target=target, oauth=oauth, signed_in=oauth and commands.signed_in(home, name),
                         include=filters.include, exclude=filters.exclude, problem=problem)
 
 
@@ -112,7 +112,6 @@ def _write(call: Call[Services], params: mt.McpRef, change: Callable[[Document],
 
 
 def add(call: Call[Services], params: mt.AddMcp) -> m.Ok:
-    from hermes.tools.mcp.manage import McpTarget, validate
 
     _local(call.services.home)
     name = params.name
@@ -143,12 +142,11 @@ def add(call: Call[Services], params: mt.AddMcp) -> m.Ok:
 
 
 def enable(call: Call[Services], params: mt.EnableMcp) -> m.Ok:
-    from hermes.tools.mcp.commands import set_entry_enabled
 
     def change(doc: Document) -> None:
         if not isinstance(_entry(doc.data, params.name), Mapping):
             raise Fail("invalid_params", "Invalid MCP server configuration.", path="$.name")
-        set_entry_enabled(doc, params.name, params.enabled)
+        commands.set_entry_enabled(doc, params.name, params.enabled)
 
     return _write(call, params, change)
 
@@ -172,11 +170,10 @@ def filter_tools(call: Call[Services], params: mt.FilterMcp) -> m.Ok:
 
 
 def remove(call: Call[Services], params: mt.McpRef) -> m.Ok:
-    from hermes.tools.mcp.commands import delete_entry, logout
 
     _local(call.services.home)
-    result = _write(call, params, lambda doc: delete_entry(doc, params.name))
-    logout(call.services.home, params.name)
+    result = _write(call, params, lambda doc: commands.delete_entry(doc, params.name))
+    commands.logout(call.services.home, params.name)
     return result
 
 
@@ -195,7 +192,6 @@ def _connection(home: Home, params: mt.McpRef, env: Mapping[str, str]) -> Server
 
 
 def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
-    from hermes.tools.mcp import commands
 
     home = call.services.home
     _local(call.services.home)
@@ -217,7 +213,6 @@ def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
 
 
 def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
-    from hermes.tools.mcp.commands import sign_in
 
     home = call.services.home
     _local(call.services.home)
@@ -225,13 +220,12 @@ def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
     if not cfg.oauth or not cfg.url:
         raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
     try:
-        return mt.McpLogin(url=sign_in(home, cfg))
+        return mt.McpLogin(url=commands.sign_in(home, cfg))
     except (OSError, ValueError):
         raise Fail("unsupported", "Could not start OAuth. Check the server URL and sign-in settings.") from None
 
 
 def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:
-    from hermes.tools.mcp import commands
 
     _local(call.services.home)
     _reviewed(call.services.home, params)

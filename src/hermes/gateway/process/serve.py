@@ -32,6 +32,7 @@ from hermes.core import liveness, tls
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
+from hermes.core.units import seconds
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -142,7 +143,7 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0, expected: os.stat_re
             time.sleep(0.1)
         if legacy_holder(home) is not None:
             return older
-    lease = liveness.claim_gateway(home, timeout=10, expected=expected)
+    lease = liveness.claim_gateway(home, timeout=seconds(10), expected=expected)
     if lease is None:
         raise ConfigError("The profile is being moved or deleted.")
     if isinstance(lease, Lease):
@@ -157,7 +158,7 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0, expected: os.stat_re
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         time.sleep(0.1)
-        lease = liveness.claim_gateway(home, timeout=10, expected=expected)
+        lease = liveness.claim_gateway(home, timeout=seconds(10), expected=expected)
         if lease is None:
             raise ConfigError("The profile is being moved or deleted.")
         if isinstance(lease, Lease):

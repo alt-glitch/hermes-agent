@@ -4,7 +4,9 @@ Commands that only look (`list`, `stats`) open the file read-only: a profile tha
 reports an empty history and keeps no `state.db`.
 """
 
+import json
 import os
+import sqlite3
 import sys
 import time
 from typing import TYPE_CHECKING
@@ -103,7 +105,6 @@ def export(ctx: Context[SessionsExport]) -> int:
 def with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionReader], T],
                     empty: str = "No sessions found.") -> T | int:
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
-    import sqlite3
 
     from hermes.store.sessions import Unsupported, inspect_history
 
@@ -168,7 +169,6 @@ def _dim(text: str, environ: Mapping[str, str]) -> str:
 
 
 def pinned(ctx: Context[SessionsPinned]) -> int:
-    import json
 
 
 
@@ -283,7 +283,6 @@ def delete(ctx: Context[SessionsDelete]) -> int:
 
 
 def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
-    import sqlite3
 
     from hermes.core.profiles.ownership import RunsElsewhere, require_local
     from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported, open_state

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
+from hermes import services
 from hermes.agent import EndReason, Event, Session, SessionOptions, ToolFinished
 from hermes.agent.review.curation import CuratorTask
 from hermes.core import fs
@@ -37,7 +38,7 @@ def _candidates(settings: SkillSettings) -> Candidates:
 
 def _prompt(rows: Candidates, protected: set[str], limit: int, *, preview: bool) -> str:
     """Use the original curator's two prompt strings and activity fields, including index_desc_limit."""
-    texts = json.loads(resources.files("hermes.services").joinpath("curator_prompts.json").read_text(encoding="utf-8"))
+    texts = json.loads(resources.files(services).joinpath("curator_prompts.json").read_text(encoding="utf-8"))
     instructions = texts["curator_review_prompt"].replace("{desc_limit}", str(limit))
     if preview:
         instructions = texts["curator_dry_run_banner"] + "\n\n" + instructions

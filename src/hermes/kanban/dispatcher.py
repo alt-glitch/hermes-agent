@@ -80,15 +80,25 @@ class Cap:
 
 
 @dataclass(frozen=True, slots=True)
+class Allow:
+    """A set of assignee names; `Allow()` admits every name."""
+
+    names: frozenset[str] | None = None
+
+    def admits(self, name: str | None) -> bool:
+        return self.names is None or name in self.names
+
+
+@dataclass(frozen=True, slots=True)
 class Caps:
-    """`kanban.max_in_progress`, `max_in_progress_per_profile`, `--max` and `dispatch_profiles` (None: every
-    profile)."""
+    """`kanban.max_in_progress`, `max_in_progress_per_profile`, `--max`, `dispatch_profiles` (`profiles`) and
+    the profiles installed here (`installed`)."""
 
     in_progress: Cap = Cap()
     per_profile: Cap = Cap()
     spawns: Cap = Cap()
-    profiles: frozenset[str] | None = None
-    installed: frozenset[str] | None = None
+    profiles: Allow = Allow()
+    installed: Allow = Allow()
     default_assignee: str | None = None
     review: bool = True
     stale_seconds: int = 0
@@ -269,10 +279,8 @@ class Dispatcher:
             if not assignee:
                 result.skipped_unassigned.append(tid)
                 continue
-            if (caps.profiles is not None and assignee not in caps.profiles) or (
-                caps.installed is not None and assignee not in caps.installed
-            ):
-                if caps.profiles is not None and assignee not in caps.profiles:
+            if not caps.profiles.admits(assignee) or not caps.installed.admits(assignee):
+                if not caps.profiles.admits(assignee):
                     result.skipped_capped.append(tid)
                 result.skipped_nonspawnable.append(tid)
                 if not dry_run:

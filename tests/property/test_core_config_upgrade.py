@@ -84,8 +84,9 @@ def test_a_stamp_main_reads_as_zero_or_none(tmp_path: Path) -> None:
 
 def test_an_unstamped_home_still_setting_agent_browser_values_is_carried_over(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("AGENT_BROWSER_HEADED=1\n")
+    browser = migrations.BrowserEnvironment(env={"AGENT_BROWSER_HEADED": "1"})
     ctx = lambda raw, text: migrations.Context(defaults=schema.defaults(), home_label="~",  # noqa: E731
-                                               browser=migrations.BrowserEnvironment(env={"AGENT_BROWSER_HEADED": "1"}), config_text=text)
+                                               browser=browser, config_text=text)
     done = upgrade.upgrade(tmp_path, ctx, environ={}, clock=lambda: NOW)
     assert done is not None and done.from_version is None and done.backups == ()   # no file was there to copy
     assert parse((tmp_path / "config.yaml").read_text())["_config_version"] == migrations.CONFIG_VERSION

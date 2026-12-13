@@ -8,18 +8,22 @@ wrote is authoritative (a deleted built-in stays deleted), an absent one is the 
 missing its provider or model, or naming `moa` itself, is dropped for the preset's default.
 """
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from hermes.core.config import schema
+from hermes.core.config.store import ConfigStore
 from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.json import JsonObject
-from hermes.services.setup import current
+from hermes.model import inventory
+from hermes.services.setup import current, terminal
 from hermes.services.setup.changes import Change, DropValue, SetRoute, SetTree, SetValue
 from hermes.services.setup.files import Files
-from hermes.services.setup.flow import Ctx, Ending, Flow, ask
+from hermes.services.setup.flow import Ctx, Ending, Flow, Wizard, ask
 from hermes.services.setup.model_setup import Facts
 from hermes.services.setup.steps import Choice, Line, Picked, Tone
 
@@ -79,7 +83,6 @@ def _preset(name: str, raw: object) -> Preset:
 
 def presets(tree: Mapping[str, object]) -> Presets:
     """The `moa` section of the user's *tree* (the file, unmerged) as `main` reads it merged."""
-    from hermes.core.config import schema
 
     given = tree.get("moa")
     raw = given if isinstance(given, Mapping) else {}
@@ -163,7 +166,6 @@ def describe(tree: Mapping[str, object]) -> list[str]:
 
 def list_command(ctx: Invocation) -> int:
     """`hermes moa` and `hermes moa list`."""
-    from hermes.core.config.store import ConfigStore
 
     for line in describe(ConfigStore(ctx.home.path).user()):
         print(line)
@@ -173,7 +175,6 @@ def list_command(ctx: Invocation) -> int:
 def delete_command(ctx: Invocation) -> int:
     """`hermes moa delete NAME`: the preset goes; the default and the active preset move off it. The last
     preset stays (MoA always has one to run)."""
-    import sys
 
     files = Files(ctx.home.path)
     found = presets(files.store.user())
@@ -209,7 +210,6 @@ def _slot_tree(slot: Slot) -> JsonObject:
 
 def _choices(ctx: Ctx, files: Files) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
     """(provider, label, models) for each provider set up on this home that has models; MoA itself is not one."""
-    from hermes.model import inventory
 
     environ = {**ctx.environ, **files.store.env().raw}
     listed = inventory(files.home, files.store.user(), environ).picker
@@ -276,8 +276,6 @@ def configure(ctx: Ctx, files: Files, name: str) -> Flow[Ending]:
 
 def configure_command(ctx: Invocation) -> int:
     """`hermes moa configure [NAME]`."""
-    from hermes.services.setup import terminal
-    from hermes.services.setup.flow import Wizard
 
     run = Ctx(ctx.home.path, ctx.environ)
     name = str(getattr(ctx.args, "name", "") or "")

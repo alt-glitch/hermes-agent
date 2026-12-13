@@ -4,6 +4,7 @@ Standard library only: the bridge imports this in an interpreter started with `-
 environment of the new tree exists.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -124,7 +125,6 @@ def current_python() -> str:
 
 def running_gateway_pid(home: Path) -> int | None:
     """The pid of a gateway this home runs (`gateway_state.json` says running and the process exists)."""
-    import json
 
     try:
         state = json.loads((home / "gateway_state.json").read_text(encoding="utf-8"))

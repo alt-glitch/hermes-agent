@@ -31,7 +31,7 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
-from hermes.core.config.views import MemorySection, SkillsSection
+from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -198,7 +198,7 @@ def _memory(home: Home, options: SessionOptions, config: Config,
             plugins: Plugins | None) -> tuple[Memory | None, str, SessionOptions]:
     child = options.child
     fork = child is not None or options.curator is not None
-    if fork and not parse_bool(config.get("compression.checkpoint_required"), False):
+    if fork and not config.view(CompressionSection).checkpoint_required:
         return None, "", options
     # Never reuse a directly injected parent provider. The selected plugin
     # creates a separate child-scoped instance for required checkpoints.
@@ -489,8 +489,7 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
 
 
 def _disabled(config: Config) -> tuple[str, ...]:
-    raw = config.get("agent.disabled_toolsets")
-    return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
+    return tuple(str(name) for name in config.view(AgentSection).disabled_toolsets)
 
 
 def scratch(home: Home) -> Path:

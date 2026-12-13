@@ -23,6 +23,7 @@ from typing import Any
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.host import human_bytes
 from hermes.cli.commands.doctor.report import Report
+from hermes.core.units import seconds
 from hermes.store.db import inspect_database, wal_header
 
 FTS = ("messages_fts", "messages_fts_trigram")
@@ -77,7 +78,7 @@ def state_db(r: Report, f: Facts, selector: str) -> None:
 @contextlib.contextmanager
 def reader(path: Path) -> Generator[sqlite3.Connection]:
     """*path* open for reading only, creating nothing beside it."""
-    with inspect_database(path, timeout=2.0) as conn:
+    with inspect_database(path, timeout=seconds(2.0)) as conn:
         yield conn
 
 

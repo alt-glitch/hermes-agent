@@ -4,6 +4,7 @@ Each refusal reads and lands where the old command put it (most on stdout, exit 
 
 import contextlib
 import os
+import re
 import sqlite3
 import sys
 from functools import partial
@@ -174,7 +175,6 @@ def _is_hermes(argv: list[str]) -> bool:
     joined, exe = " ".join(argv), os.path.basename(argv[0]).lower()
     if any(m in joined for m in ("hermes_cli.main", "hermes-gateway", "tui_gateway")) or exe.startswith("hermes"):
         return True
-    import re
 
     return (len(argv) >= 2 and re.match(r"^python[\d.]*w?(\.exe)?$", exe) is not None
             and os.path.basename(argv[1]).lower().rsplit(".", 1)[0] in {"hermes", "hermes-agent", "hermes-acp"})

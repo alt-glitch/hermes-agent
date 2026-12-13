@@ -33,7 +33,8 @@ async function publicJson(url: string, signal: AbortSignal): Promise<unknown> {
       if (length > 64 * 1024) return null
       chunks.push(chunk)
     }
-    return JSON.parse(Buffer.concat(chunks, length).toString('utf8'))
+    const parsed = s.parseJsonText(s.unknown, Buffer.concat(chunks, length).toString('utf8'))
+    return parsed.ok ? parsed.value : null
   } catch {
     return null
   }

@@ -126,9 +126,9 @@ def chromium_executable(ctx: ToolContext, settings: Settings) -> str:
     return found
 
 
-def _read_file(path: str) -> str:
+def _read_file(path: Path) -> str:
     try:
-        return Path(path).read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
 
@@ -138,11 +138,11 @@ def sandbox_unusable() -> bool:
     namespaces (Ubuntu's AppArmor default, a zero namespace quota)."""
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return True
-    if os.path.exists("/.dockerenv") or "docker" in _read_file("/proc/1/cgroup"):
+    if os.path.exists("/.dockerenv") or "docker" in _read_file(Path("/proc/1/cgroup")):
         return True
-    return (_read_file("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").strip() == "1"
-            or _read_file("/proc/sys/user/max_user_namespaces").strip() == "0"
-            or _read_file("/proc/sys/kernel/unprivileged_userns_clone").strip() == "0")
+    return (_read_file(Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")).strip() == "1"
+            or _read_file(Path("/proc/sys/user/max_user_namespaces")).strip() == "0"
+            or _read_file(Path("/proc/sys/kernel/unprivileged_userns_clone")).strip() == "0")
 
 
 def chromium_argv(executable: str, profile: str, settings: Settings, *, packaged: bool, display: bool) -> list[str]:

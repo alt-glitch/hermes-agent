@@ -49,23 +49,33 @@ def _refuse(message: str) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelEdit:
+    """The editor's change to a job's model: pin a (provider, model), reset to the profile default, or neither.
+    Asking for both is refused when the edit is applied."""
+    pin: tuple[str, str] | None = None
+    reset: bool = False
+
+    def apply(self, record: JsonObject) -> None:
+        if self.pin is not None:
+            provider, model = (part.strip() for part in self.pin)
+            if self.reset or not provider or not model:
+                raise ValueError("Select both a provider and model or use the profile default.")
+            record.update(provider=provider, model=model, base_url=None)
+        elif self.reset:
+            record.update(provider=None, model=None, base_url=None)
+
+
+@dataclass(frozen=True, slots=True)
 class OperatorOptions:
     """Explicit editor changes. A model calling the tool cannot supply a model or endpoint."""
-    pin: tuple[str, str] | None = None
-    reset_model: bool = False
+    model: ModelEdit = ModelEdit()
     catch_up: Literal["default", "run", "skip"] | None = None
     suggestion: str = ""
     enabled: bool | None = None
     resume: bool = False
 
     def apply(self, record: JsonObject) -> None:
-        if self.pin is not None:
-            provider, model = (part.strip() for part in self.pin)
-            if self.reset_model or not provider or not model:
-                raise ValueError("Select both a provider and model or use the profile default.")
-            record.update(provider=provider, model=model, base_url=None)
-        elif self.reset_model:
-            record.update(provider=None, model=None, base_url=None)
+        self.model.apply(record)
         if self.catch_up is not None:
             record["catch_up"] = {"default": None, "run": True, "skip": False}[self.catch_up]
 

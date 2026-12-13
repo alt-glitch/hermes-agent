@@ -16,6 +16,7 @@ from pathlib import Path
 
 import psutil
 from tests.e2e.fake_provider import serve
+from tests.integration.waiting import until
 
 from hermes.agent import (
     Compacted,
@@ -217,10 +218,7 @@ def _rows(db: Path, session_id: str) -> list[str]:
 
 
 def _until(check: Callable[[], bool], timeout: float = 30.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not check():
-        assert time.monotonic() < deadline, "timed out"
-        time.sleep(0.05)
+    until(check, timeout=timeout, interval=0.05, why="timed out")
 
 
 def _reading(tmp_path: Path, turns: int) -> list[dict]:
