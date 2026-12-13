@@ -43,7 +43,8 @@ def test_schema_and_payloads(tmp_path: Path) -> None:
         shapes.Generation("mountains", "video", image, ("https://example.org/ref",), duration,
                           "16:9", resolution, "rain", 0, audio)
         for image in (None, "https://example.org/frame.jpg")
-        for duration, resolution, audio in ((None, "720p", None), (23, "4K", True), (7, "480p", False), (3, "1080p", True))
+        for duration, resolution, audio in ((None, "720p", None), (23, "4K", True), (7, "480p", False),
+                                            (3, "1080p", True))
     ]
     catalog: list[JsonObject] = [
         {"id": "video", "supported_durations": [4, 6, 8], "supported_resolutions": ["768p", "480p"],

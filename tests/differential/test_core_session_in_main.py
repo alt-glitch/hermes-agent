@@ -3,11 +3,11 @@
 
 import json
 import os
-import time
 from pathlib import Path
 
 from tests.differential.baseline import requires_baseline, run_baseline
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 from hermes.agent import Session, SessionOptions
 from hermes.core.home import Home
@@ -48,16 +48,15 @@ def test_main_lists_and_resumes_our_session(tmp_path: Path) -> None:
         # Main's chat command leaves a gateway serving this home. Let it release its
         # files before pytest retires the home, including on a comparison failure.
         state = home_dir / "gateway_state.json"
-        deadline = time.monotonic() + 30
-        while True:
+
+        def stopped() -> bool:
             try:
-                if json.loads(state.read_text()).get("gateway_state") == "stopped":
-                    break
+                return json.loads(state.read_text()).get("gateway_state") == "stopped"
             except FileNotFoundError:
-                break
-            if time.monotonic() > deadline:
-                raise AssertionError("Main's session gateway did not exit after the client disconnected")
-            time.sleep(0.1)
+                return True
+
+        until(stopped, timeout=30, interval=0.1,
+              why="Main's session gateway did not exit after the client disconnected")
     assert ours_id in seen["list"]
     assert "Resumed fine." in seen["resume"]
     history = [{k: m.get(k) for k in ("role", "content")} for m in bodies[-1]["messages"][1:-1]]

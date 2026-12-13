@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from tests.integration.test_tools_computer_use import RUNTIME
+from tests.integration.waiting import until
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.typing import Subprotocol
@@ -179,9 +180,7 @@ def test_viewer_lease_and_input_on_a_private_display(tmp_path: Path, monkeypatch
             display.send(first, pointer)
         display.acquire(first, DisplayChange(generation=returned.generation))
         app.dispatcher.closed(first.connection)
-        end = time.monotonic() + 5
-        while display.status(second, Empty()).control == "other" and time.monotonic() < end:
-            time.sleep(0.01)
+        until(lambda: display.status(second, Empty()).control != "other", timeout=5)
         assert display.status(second, Empty()).control == "agent"
         assert display.detach(second, Empty()).ok
         assert not display.status(second, Empty()).running
@@ -331,10 +330,7 @@ def test_idle_stop_leaves_in_flight_actions_alone_then_restarts_a_fresh_display(
             assert opened.running
             time.sleep(0.3)
             assert display.status(viewer, Empty()) == opened
-        deadline = time.monotonic() + 3
-        while display.status(viewer, Empty()).running:
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        until(lambda: not display.status(viewer, Empty()).running, timeout=3)
         assert not Path(first.environ["HOME"]).exists()
         next_owner = replace(ctx, state=ConversationState())
         with agent_action(next_owner, "computer_use") as next_call:
@@ -415,10 +411,8 @@ root.mainloop()
 """
         with subprocess.Popen([sys.executable, "-I", "-c", client], env=env) as window:
             try:
-                deadline = time.monotonic() + 5
-                while not ready.exists():
-                    assert time.monotonic() < deadline and window.poll() is None
-                    time.sleep(0.02)
+                until(lambda: ready.exists() or window.poll() is not None, timeout=5)
+                assert window.poll() is None
                 assert display.paste(first, paste).ok
                 assert window.wait(timeout=5) == 0
             finally:
