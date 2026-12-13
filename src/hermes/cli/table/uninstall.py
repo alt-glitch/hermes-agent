@@ -4,6 +4,7 @@ from hermes.cli.spec import SUPPRESS, A, C
 
 NODES = (
     C(('uninstall',),
+      handler='hermes.cli.commands.uninstall:main',
       help='Uninstall Hermes Agent',
       description='Remove Hermes Agent from your system. Can keep configs/data for reinstall.',
       groups=(False, ),

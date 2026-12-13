@@ -1,6 +1,6 @@
 /**
- * The packaged Linux build (`just desktop package --stand-in-renderer --linux --dir`), when one is
- * present: it boots, says it is packaged, and keeps the DevTools port closed whatever
+ * The packaged Linux build (`PACKAGED` in harness.ts: an AppImage, the installed deb, or
+ * `just desktop package --linux --dir`), when one is present: it boots, says it is packaged, and keeps the DevTools port closed whatever
  * `HERMES_DESKTOP_CDP_PORT` says (as in `main`). The test gets in the way a packaged smoke test
  * does: Chromium's own `--remote-debugging-port` switch on the command line, which only someone
  * starting the binary by hand can pass.
@@ -10,10 +10,7 @@ import { afterAll, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { alive, FIXTURE, freePort, Page, stopStandins, TMP, until } from './harness.ts'
-
-const BINARY = join(import.meta.dir, '..', '..', 'release', 'linux-unpacked', 'Hermes')
-const present = process.platform === 'linux' && existsSync(BINARY)
+import { alive, FIXTURE, freePort, PACKAGED, Page, stopStandins, TMP, until } from './harness.ts'
 let stop = async (): Promise<void> => undefined
 
 afterAll(() => stop())
@@ -27,13 +24,13 @@ const listening = async (port: number): Promise<{ url: string; webSocketDebugger
   }
 }
 
-test.skipIf(!present)(
+test.skipIf(PACKAGED === null)(
   'the packaged app refuses the DevTools env port and boots packaged',
   async () => {
     mkdirSync(TMP, { recursive: true })
     const dir = mkdtempSync(join(TMP, 'packaged-'))
     const [envPort, argPort] = [await freePort(), await freePort()]
-    const child = spawn(BINARY, [`--remote-debugging-port=${argPort}`], {
+    const child = spawn(PACKAGED ?? '', [`--remote-debugging-port=${argPort}`], {
       stdio: 'ignore',
       env: {
         ...process.env,

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hermes Setup</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script type="module" src="setup.js"></script>
+  </head>
+  <body>
+    <main id="welcome" class="screen">
+      <div class="mark" aria-hidden="true">☤</div>
+      <h1>Hermes Agent</h1>
+      <p class="lede">
+        The agent that grows with you. We'll set things up in the background — takes a few minutes.
+      </p>
+      <button id="install" class="primary" type="button">Install</button>
+      <label
+        class="option"
+        title="Routines and phone connections work without opening the app. If this is off, open Hermes after you log in to use them. You can change this anytime in Settings → System → Startup."
+      >
+        <input id="gateway-service" type="checkbox" checked />
+        Run Hermes in the background at login
+      </label>
+    </main>
+
+    <main id="progress" class="screen" hidden>
+      <h1 id="progress-title">Installing Hermes</h1>
+      <ol id="stages"></ol>
+      <details id="output-box">
+        <summary>Live output</summary>
+        <pre id="output"></pre>
+      </details>
+      <section id="failure" hidden>
+        <p id="failure-stage" class="lede"></p>
+        <p id="failure-reason" class="error"></p>
+        <p class="note">An install that worked before keeps working. The output shows what went wrong.</p>
+        <button id="retry" class="primary" type="button">Try again</button>
+      </section>
+    </main>
+
+    <main id="success" class="screen" hidden>
+      <div class="mark" aria-hidden="true">☤</div>
+      <h1>Hermes is ready</h1>
+      <p class="lede">Open a new terminal and run <code>hermes</code>, or start the desktop app.</p>
+      <p id="skipped" class="note" hidden></p>
+      <button id="open-desktop" class="primary" type="button">Open Hermes</button>
+      <p id="open-error" class="error" hidden></p>
+    </main>
+  </body>
+</html>
