@@ -73,7 +73,8 @@ from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
-from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
+from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
 
@@ -221,13 +222,13 @@ class Session:
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
              packages: Provisioner | None = None, session_id: str | None = None, ask: Ask | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
-        answers for optional packages (None: none is installed or installable). *session_id* lets
+        answers for optional packages (None: this install's extras, installed on first use as the profile allows). *session_id* lets
         a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
         questions tools put to the user (None: nobody can answer)."""
         started = time.time()
         with ExitStack() as opening:
             cwd = cwd.resolve()
-            setup = _open.setup(home, environ, options, packages or NoProvisioner(), cwd=cwd)
+            setup = _open.setup(home, environ, options, packages or tool_packages.for_home(home.path, environ), cwd=cwd)
             opening.callback(setup.store.db.close)
             if setup.memory is not None:
                 opening.callback(setup.memory.discard)
@@ -283,7 +284,7 @@ class Session:
                 raise SessionNotFound(sid)
             if adopt is not None:
                 stored = replace(stored, model=None, provider=None, usage_anchor=None)
-            setup = _open.setup(home, environ, options, packages or NoProvisioner(),
+            setup = _open.setup(home, environ, options, packages or tool_packages.for_home(home.path, environ),
                                 resume=_open.Resume(store, stored, owner))
             if setup.memory is not None:
                 opening.callback(setup.memory.discard)

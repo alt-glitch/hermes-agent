@@ -72,6 +72,13 @@ class Extras:
     def load(cls, layout: Layout) -> Extras:
         return cls(layout, Project.load(layout.checkout))
 
+    @classmethod
+    def for_home(cls, home: Path, environ: Mapping[str, str]) -> Extras | None:
+        """The extras of the install serving *home*, or None for a copy of Hermes with no
+        `pyproject.toml` to read them from (pm imported from someone else's site-packages)."""
+        layout = Layout.resolve({**environ, "HERMES_HOME": str(home)})
+        return cls.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
+
     @property
     def declared(self) -> tuple[str, ...]:
         return tuple(sorted(self.project.extras))
@@ -125,6 +132,15 @@ class Extras:
         finally:
             receipt.finish(self.layout.receipts, code)
         self._adopt(generation.venv, Family(self.layout.venv_family), generation.id)
+
+    def ensure_tool(self, name: str) -> None:
+        """Install pm's tool *name* (ffmpeg, node, ...) into the store when this install does not have it
+        and lazy installs are allowed. Raises `InstallError` when refused."""
+        if find_tool(self.layout, name) is not None:
+            return
+        if not lazy_installs_allowed(self.layout):
+            raise InstallError(name, "is not installed and lazy installs are disabled", f"hermes pm install {name}")
+        ensure_tool(self.layout, name)
 
     def _adopt(self, venv: Path, family: Family, gen_id: str) -> None:
         found = site_packages(venv)

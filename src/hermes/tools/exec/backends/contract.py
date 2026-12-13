@@ -4,14 +4,18 @@ process of any backend without a local handle: started under `nohup` with its ou
 status in files inside the environment, read back through `Backend.run`."""
 
 import contextlib
+import importlib
 import shlex
 import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, Protocol
 
 from hermes.tools.exec.spawn import Finished
+from hermes.tools.registry.types import Provisioner
+from pm import InstallError
 
 
 class BackendError(Exception):
@@ -157,18 +161,17 @@ class FileJob:
                               timeout=_POLL_TIMEOUT, stop=lambda: False)
 
 
-def sdk(packages: object, extra: str, module: str) -> object:
-    """Import an optional SDK through the package provisioner (installing it when allowed). Raises
-    `BackendMissing` when it cannot be had."""
-    import importlib
-
-    available = getattr(packages, "available", None)
-    ensure = getattr(packages, "ensure", None)
-    if callable(available) and not available(extra) and callable(ensure):
-        try:
-            ensure(extra)
-        except Exception as exc:
-            raise BackendMissing(f"{module} is not installed and could not be installed: {exc}") from exc
+def sdk(packages: Provisioner, extra: str, module: str) -> ModuleType:
+    """Import an optional SDK, installing its extra through the package provisioner first when it does
+    not import (`main`'s `ensure_lazy_dep`). Raises `BackendMissing` when it cannot be had."""
+    try:
+        return importlib.import_module(module)
+    except ImportError:
+        pass
+    try:
+        packages.ensure(extra)
+    except (InstallError, OSError) as exc:
+        raise BackendMissing(f"{module} is not installed and could not be installed: {exc}") from exc
     try:
         return importlib.import_module(module)
     except ImportError as exc:

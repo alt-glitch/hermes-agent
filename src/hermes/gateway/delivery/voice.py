@@ -22,16 +22,13 @@ from hermes.rpc.types import Message
 from hermes.tools.media.stt import HomeSpeech
 from hermes.tools.media.tts import SynthesisError, voice_files
 from hermes.tools.registry import tool_search
-from pm import Extras, Layout
 
 log = logging.getLogger("hermes.gateway.voice")
 
 
 def speech(home: Home, environ: Mapping[str, str]) -> HomeSpeech:
     """The routed profile's provider settings, including optional local speech backends."""
-    layout = Layout.resolve({**environ, "HERMES_HOME": str(home.path)})
-    packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
-    return HomeSpeech.of(home, environ, packages)
+    return HomeSpeech.of(home, environ)
 
 
 @dataclass(frozen=True, slots=True)

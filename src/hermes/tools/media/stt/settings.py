@@ -262,7 +262,7 @@ class HomeSpeech:
     def of(cls, home: Home, environ: Mapping[str, str], packages: Provisioner | None = None) -> HomeSpeech:
         from hermes.core.config.store import ConfigStore
         from hermes.model import Cancel
-        from hermes.tools.registry.types import NoProvisioner
+        from hermes.tools import packages as tool_packages
 
         config = ConfigStore(home.path).load(lookup=environ.get)
-        return cls(home, environ, config, packages or NoProvisioner(), Cancel())
+        return cls(home, environ, config, packages or tool_packages.for_home(home.path, environ), Cancel())
