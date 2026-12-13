@@ -30,12 +30,14 @@ from urllib.parse import urlsplit
 
 from hermes.agent.census import provider_metric
 from hermes.agent.events import (
+    CompactionEnded,
     EndReason,
     Event,
     EventSink,
     MessageStarted,
     Replied,
     Retrying,
+    RouteChanged,
     ToolFinished,
     ToolStarted,
     TurnEnded,
@@ -43,7 +45,7 @@ from hermes.agent.events import (
 )
 from hermes.core import metrics as m
 from hermes.core import units
-from hermes.model import AssistantTurn, Finish, ReasoningDelta, Route, TextDelta, Usage
+from hermes.model import AssistantTurn, FellBack, Finish, ReasoningDelta, Route, TextDelta, Usage
 from hermes.tools import Status, ToolSurface
 from hermes.tools.toolsets import Table
 
@@ -182,6 +184,32 @@ _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: 
                   Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
 
 
+def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped", "success"], str]:
+    """A compaction attempt's (outcome, failure class) in `main`'s terms. A committed deterministic summary
+    is a success that keeps its class; a refusal because the rows changed underneath is `main`'s stale
+    snapshot (a skip); a summary that failed and left the rows, or a missing memory checkpoint, is a failure
+    whose reason this build does not classify (`other`)."""
+    match event.outcome, event.why:
+        case "compacted", _:
+            return "success", "none"
+        case "fallback", _:
+            return "success", "summary_generation_failed"
+        case "nothing", "few_messages":
+            return "skipped", "insufficient_messages"
+        case "nothing", _:
+            return "skipped", "no_compressible_window"
+        case "aborted", "changed":
+            return "skipped", "snapshot_stale"
+        case "aborted", _:
+            return "failed", "other"
+        case "grew", _:
+            return "failed", "would_grow"
+
+
+_COMPACTION_TRIGGERS: Final[Mapping[str, Literal["auto", "manual", "overflow"]]] = {
+    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "overflow": "overflow", "manual": "manual"}
+
+
 def reply_issue(reply: AssistantTurn) -> m.ReplyIssue:
     """`main`'s reply issue: a refusal or length stop by its finish reason, else nothing to show or
     run (`empty`, `reasoning_only`), else `none`."""
@@ -310,6 +338,10 @@ class Meter:
         self._typed = typed
         self._recorder.record(m.TaskStarted(who.entrypoint, who.surface, who.platform))
 
+        return self.watch(sink)
+
+    def watch(self, sink: EventSink) -> EventSink:
+        """*sink*, counting its events first: a turn's (`turn`), or work between turns (`/compress`)."""
         def watch(event: Event) -> None:
             self._observe(event)
             sink(event)
@@ -317,6 +349,16 @@ class Meter:
         return watch
 
     def _observe(self, event: Event) -> None:
+        match event:
+            case CompactionEnded():
+                self._compaction(event)
+                return
+            case RouteChanged(notice=FellBack() as fell):
+                self._recorder.record(m.Fallback(m.model_error_class(fell.reason.value),
+                                                 provider_name(fell.previous), provider_name(fell.route)))
+                return
+            case _:
+                pass
         turn = self._turn
         if turn is None:
             return
@@ -435,6 +477,12 @@ class Meter:
         session.calls += turn.calls
         session.failure = (now, turn.route or session.last_route) if outcome == "failed" else None
         self._recorder.flush()
+
+    def _compaction(self, event: CompactionEnded) -> None:
+        """`hermes.compression.count` for one attempt, in `main`'s classes (`shared_metrics_fields`)."""
+        outcome, failure = compaction_class(event)
+        trigger = _COMPACTION_TRIGGERS.get(event.trigger, "other")
+        self._recorder.record(m.Compression(m.fill_bucket(event.tokens, self._window()), failure, outcome, trigger))
 
     def _configured(self) -> tuple[str, str]:
         route = self._route()
