@@ -157,7 +157,7 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     expect(registry().primary).toBe('lab')
     expect(await first.text('[data-gateway=local]')).toContain('Current')
     await click(first, tools, 'Save and reconnect')
-    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
     await first.waitFor(`!!document.querySelector('${work}')`, 'remote secondary profile')
     await first.click(work)
     await sendPrompt(first, 'Which machine owns this work?')
@@ -970,7 +970,7 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     useLab(local, endpoint, proxy.url)
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'artifact-remote', async () => {
-      const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+      const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
       await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
       await app.click(work)
       await sendPrompt(app, 'Prepare the remote drawings')
@@ -1553,7 +1553,7 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
       'remote control',
     )
     await app.screenshot(join(local.dir, 'remote-agent-screen.png'))
-    await app.click(work + ' button:has(.codicon-add)')
+    await app.click(work + ' .portal-agent-new')
     await app.waitFor("!document.querySelector('.screen-panel')", 'private viewer detached on chat change')
     await app.waitFor(`!document.querySelector('${row}')`, 'remote Screen row removed after detach')
     await show()
@@ -1614,7 +1614,7 @@ test('portal: a large download saves original profile bytes and cancels partial 
     const held = () =>
       readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
     writeFileSync(target, 'keep me')
-    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
     await app.click(work)
     await sendPrompt(app, 'Make the report')

@@ -195,7 +195,7 @@ test('portal: active status filters count matching chats and leave an empty view
     )
     await app.click('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')
     await app.waitFor(
-      `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('.portal-machine-group')`,
+      `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('[data-slot=gateway-heading]')`,
       'empty filtered view keeps the machine available',
     )
     await app.screenshot(join(w.dir, 'status-filter-empty.png'))

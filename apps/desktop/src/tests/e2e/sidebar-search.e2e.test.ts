@@ -27,7 +27,7 @@ test('portal: agent search includes names, chats and groups and reports only set
   const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const input = "document.querySelector('.portal-chat-search input')"
   const empty = "document.querySelector('.portal-sidebar-empty[role=status]')"
-  const machine = "document.querySelector('.portal-machine-group')"
+  const machine = "document.querySelector('[data-slot=gateway-heading]')"
   const search = async (text: string) => {
     await app.eval(`${input}.select()`)
     await app.type(text)

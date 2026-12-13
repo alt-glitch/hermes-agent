@@ -310,7 +310,7 @@ test('portal: New chat splits to the chosen side with the current agent and pres
   for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
   const app = await w.launch()
   await guard(w, app, 'split-new-agent', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
     await app.click(start)
     await app.waitFor(
@@ -432,7 +432,7 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
   for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
   const app = await w.launch()
   await guard(w, app, 'agent-list-reload', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
     await app.click(start)
     await app.waitFor(

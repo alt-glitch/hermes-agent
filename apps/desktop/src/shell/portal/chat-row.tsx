@@ -80,28 +80,29 @@ export const ChatRow = ({
           ? t.t('sidebar.row.statusBackgroundSimple')
           : null
   return (
+    // The item is what a drag carries and reorders (main: the sortable ref sits on the item).
     <div
       className="portal-session-item"
+      {...reorder}
       data-actions=""
       data-selected={open.selected}
       data-session-key={session.id}
       data-state={live.state}
       data-unread={session.unread}
+      draggable={pinnable || !!reorder}
       onContextMenu={context.onContextMenu}
+      onDragStart={event => {
+        reorder?.onDragStart(event)
+        if (pinnable) pinDrag.start(event, { profile, session: session.id })
+      }}
     >
       <div
         aria-current={open.selected ? 'page' : undefined}
         className="portal-session-row"
-        {...reorder}
         data-selected={open.selected}
         data-state={live.state}
         data-unread={session.unread}
         data-working={live.state === 'working' ? 'true' : undefined}
-        draggable={pinnable || !!reorder}
-        onDragStart={event => {
-          reorder?.onDragStart(event)
-          if (pinnable) pinDrag.start(event, { profile, session: session.id })
-        }}
       >
         {/* main's row mark (PortalRowMark): the slot is always there; a live or unread chat fills it. */}
         <span

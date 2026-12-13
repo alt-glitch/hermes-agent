@@ -190,7 +190,7 @@ test('portal: an unsent draft follows a renamed agent across restart', async () 
   const box = '[data-pane-active=true] [data-composer-input]'
   const pending = `document.querySelector('${box}')?.textContent==='Unsent for scout'`
   await guard(w, first, 'agent-rename-draft', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await first.waitFor(`!!document.querySelector('${start}')`, 'agent new chat')
     await first.click(start)
     await first.waitFor(activeDraft('Scout'), 'scout draft')
