@@ -9,6 +9,7 @@ so the command table, the parser and every printed line stay the CLI's own.
 
 import re
 import shlex
+from collections.abc import Sequence
 from typing import Protocol
 
 from hermes.slash.reply import Call, Host, Reply
@@ -28,7 +29,8 @@ FOLLOWS = ("/kanban {verb} follows the board until it is stopped, so it would ne
 
 class RunsHermes(Host, Protocol):
     def hermes(self, *argv: str) -> tuple[int, str]:
-        """Run `hermes <argv>` for this host's profile: (its exit status, what it printed)."""
+        """Run `hermes <argv>` for this host's profile: (its exit status, what it printed); `USAGE_ERROR` and
+        `profile_refusal(argv)` instead when argv would choose another profile."""
         ...
 
 
@@ -47,29 +49,27 @@ def curator(call: Call[RunsHermes]) -> Reply:
         tokens = shlex.split(call.args) or ["status"]
     except ValueError as error:
         return Reply.say(call.host.strings("cli.commands.curator.failed", error=error))
-    return Reply.say(_hermes(call.host, "curator", tokens)[1].rstrip())
+    return Reply.say(call.host.hermes("curator", *tokens)[1].rstrip())
 
 
 def mcp(call: Call[RunsHermes]) -> Reply:
     """`/mcp` in the terminal UI and the desktop: the configured servers (`hermes mcp list`). `main`'s REPL opens an
     interactive picker; with no terminal to draw it in (its terminal UI's private CLI) it prints this list."""
-    return Reply.say(_hermes(call.host, "mcp", ["list"])[1].rstrip())
+    return Reply.say(call.host.hermes("mcp", "list")[1].rstrip())
 
 
-def _hermes(host: RunsHermes, command: str, tokens: list[str]) -> tuple[int, str]:
-    """`hermes <command> <tokens>` for the host's profile, refused as a usage error when the tokens carry a
-    profile flag `hermes` would read as choosing another profile."""
-    words = []
-    for index, token in enumerate(tokens):
+def profile_refusal(argv: Sequence[str]) -> str | None:
+    """The usage error for *argv* (`<command> <words>...`) when its words carry a profile flag `hermes` would read
+    as choosing another profile; None when it may run. Every `RunsHermes.hermes` checks it before it runs."""
+    words: list[str] = []
+    for index, token in enumerate(argv):
         if token == "--":
             break
         if token in PROFILE_FLAGS:
-            words.extend(tokens[index:index + 2])
+            words.extend(argv[index:index + 2])
         elif token.startswith("--profile="):
             words.append(token)
-    if words:
-        return USAGE_ERROR, PROFILE_REFUSED.format(command=command, words=" ".join(words))
-    return host.hermes(command, *tokens)
+    return PROFILE_REFUSED.format(command=argv[0], words=" ".join(words)) if words else None
 
 
 # `main`'s curated block for a bare `/kanban` (hermes_cli/kanban.py `_SLASH_KANBAN_HELP`) instead of argparse's tree.
@@ -118,15 +118,20 @@ def _action(tokens: list[str]) -> tuple[str | None, str | None]:
     return board, None
 
 
+def _forces(token: str) -> bool:
+    """`--force` as `daemon`'s parser reads it: in full or abbreviated past `--failure-limit` (argparse prefixes)."""
+    return token.startswith("--fo") and "--force".startswith(token)
+
+
 def _kanban(host: RunsHermes, tokens: list[str]) -> str:
     """`main`'s `run_slash`: the curated help for a bare or help request, a usage error marked as one (in
     `hermes kanban`'s own words, which `main`'s CLI prints too), else everything it printed (or "(no output)")."""
     if not tokens or tokens[0] in {"help", "--help", "-h", "?"}:
         return KANBAN_HELP
     verb = _action(tokens)[1]
-    if verb in FOLLOWING or (verb == "daemon" and "--force" in tokens):
+    if verb in FOLLOWING or (verb == "daemon" and any(_forces(token) for token in tokens)):
         return FOLLOWS.format(verb=verb)
-    status, text = _hermes(host, "kanban", tokens)
+    status, text = host.hermes("kanban", *tokens)
     text = text.rstrip()
     if status == USAGE_ERROR:
         return f"⚠ /kanban usage error\n{text}" if text else "⚠ /kanban usage error"

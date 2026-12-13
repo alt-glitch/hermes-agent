@@ -109,8 +109,22 @@ def test_a_slash_command_never_runs_for_another_profile(server: Any, line: str) 
     assert sorted(path.name for path in other.iterdir()) == ["config.yaml"]
 
 
-@pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch"])
+def test_the_host_itself_never_runs_for_another_profile(server: Any) -> None:
+    """The gateway's own `hermes kanban --board <b> notify-...` calls take the board from the chat's words."""
+    _app, home = server
+    other = home / "profiles" / "other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text("model:\n  default: fake-model\n")
+    status, text = _host(server).hermes("curator", "pause", "-p", "other")
+    assert status == subcommands.USAGE_ERROR and "runs for this profile" in text
+    assert _host(server).hermes("kanban", "--board", "-p", "other", "notify-list", "t_1")[0] == subcommands.USAGE_ERROR
+    assert sorted(path.name for path in other.iterdir()) == ["config.yaml"]
+
+
+@pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch",
+                                  "/kanban daemon --force", "/kanban daemon --interval 5 --fo"])
 def test_a_following_board_verb_is_refused_instead_of_never_answering(server: Any, line: str) -> None:
     answer = dispatch(line, _host(server), TABLE).plain()
     assert "follows the board until it is stopped" in answer and "hermes kanban " in answer
     assert "follows the board" not in dispatch("/kanban comment t_1 watch", _host(server), TABLE).plain()
+    assert "DEPRECATED" in dispatch("/kanban daemon", _host(server), TABLE).plain()

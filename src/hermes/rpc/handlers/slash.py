@@ -39,7 +39,7 @@ from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, SessionId
-from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
+from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
 from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.reply import SkillLine
 from hermes.slash.reports import Facts
@@ -368,6 +368,8 @@ class ServerHost:
         """`hermes <argv>` for this profile, as the desktop's maintenance verbs run it (`/curator`, `/kanban`):
         no input, so a question it asks reads as declined, as in `main`'s gateway. The conversation's
         `HERMES_SESSION_*` values go with it (a chat's own platform and chat for `kanban notify-subscribe`)."""
+        if (refused := subcommands.profile_refusal(argv)) is not None:
+            return subcommands.USAGE_ERROR, refused
         session = {key: value for key, value in self.environ.items() if key.startswith("HERMES_SESSION_")}
         try:
             done = maintenance.perform(self.home, *argv, timeout=SUBCOMMAND_TIMEOUT, session=session)
@@ -426,7 +428,8 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
-                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS, groups.CRON, groups.BACKUP,
+                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
+                             groups.CRON, groups.BACKUP,
                              elsewhere=CLIENT | OWN)
 
 
