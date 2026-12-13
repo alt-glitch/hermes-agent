@@ -182,6 +182,9 @@ def _fake_home(root: Path) -> Path:
     (home / ".config" / "nvim" / "init.vim").write_text("set nu\n")
     (home / "Documents" / "keys" / "key.txt").write_text("KEY\n")
     (home / "ro-data" / "in.txt").write_text("ro\n")
+    link = home / "swap-link"  # a read-only bind whose source a sandbox could swap (it leads into rw-data)
+    if not link.is_symlink():
+        link.symlink_to(home / "rw-data")
     return home
 
 
@@ -196,11 +199,15 @@ LOOK = ("cd ~ && ls -A | tr '\\n' ' '; echo; ls -A .config 2>&1 | tr '\\n' ' '; 
     "        home_default_deny: ALL\n",
     "        binds: [{src: '$H/ro-data'}, {src: '$H/rw-data', readonly: false}, {src: '$H/.ssh', dest: /opt/ssh}]\n",
     "        home_allow: ['.ssh']\n",
+    "        binds: [{src: '$H/rw-data', readonly: false}, {src: '$H/swap-link'}]\n",
+    "        binds: [{src: '$H/ro-data', dest: '$H/projects/mounted'}]\n        profile: restricted\n",
+    "        binds: [{src: '$H/missing-dir'}]\n",
+    "        hide: ['projects', '/etc/hostname']\n        home_allow: ['.config/secret-app']\n",
 ])
 def test_the_home_policy_and_binds_match_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
     home = _fake_home(tmp_path)
     monkeypatch.setenv("HOME", str(home))
-    steps = _calls(LOOK, "ls /opt/ssh 2>&1; echo end")
+    steps = _calls(LOOK, "ls /opt/ssh ~/projects/mounted 2>&1; cat /etc/hostname 2>&1 | wc -c; echo end")
     settings = settings.replace("$H", str(home))
     main = _run(tmp_path, "main", steps, settings, monkeypatch)
     (home / "rw-data" / "w").unlink(missing_ok=True)  # the home is shared: each side starts from the same one
