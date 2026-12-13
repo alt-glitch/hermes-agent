@@ -1,21 +1,5 @@
 /** The settings tabs, their translated labels and the grouped links on Settings Home. */
 
-import {
-  IconArchive,
-  IconBell,
-  IconChartBar,
-  IconCpu,
-  IconDeviceDesktop,
-  IconFileText,
-  IconInfoCircle,
-  IconKey,
-  IconKeyboard,
-  IconPalette,
-  IconTool,
-  IconUsers,
-  type Icon,
-} from '@tabler/icons-react'
-
 import type { MessageKey } from '../i18n/types'
 import type { Translator } from '../i18n/load'
 import type { SettingsTab } from './tabs'
@@ -222,7 +206,8 @@ export interface HomeRow {
   readonly to: SettingsTab | 'docs'
   readonly label: MessageKey
   readonly description: MessageKey
-  readonly icon: Icon
+  /** main's glyph for the row, as its Pixelarticons name (lib/icons.ts through pixel-icons). */
+  readonly icon: string
 }
 
 export interface HomeSection {
@@ -231,7 +216,7 @@ export interface HomeSection {
   readonly rows: readonly HomeRow[]
 }
 
-const row = (to: HomeRow['to'], label: MessageKey, description: MessageKey, icon: Icon): HomeRow => ({
+const row = (to: HomeRow['to'], label: MessageKey, description: MessageKey, icon: string): HomeRow => ({
   to,
   label,
   description,
@@ -247,14 +232,14 @@ export const PORTAL_HOME: readonly HomeSection[] = [
         'billing',
         'features.settingsNavigation.accountPlan',
         'features.settingsHome.rows.billing',
-        IconUsers,
+        'users',
       ),
-      row('usage', 'settings.nav.usage', 'features.settingsHome.rows.usage', IconChartBar),
+      row('usage', 'settings.nav.usage', 'features.settingsHome.rows.usage', 'coins'),
       row(
         'sessions',
         'features.settingsNavigation.sessions',
         'features.settingsHome.rows.sessions',
-        IconArchive,
+        'archive',
       ),
     ],
   },
@@ -262,17 +247,12 @@ export const PORTAL_HOME: readonly HomeSection[] = [
     title: 'features.settingsHome.sections.models.title',
     description: 'features.settingsHome.sections.models.description',
     rows: [
-      row(
-        'config:model',
-        'features.settingsHome.modelsRowLabel',
-        'features.settingsHome.rows.models',
-        IconCpu,
-      ),
+      row('config:model', 'features.settingsHome.modelsRowLabel', 'features.settingsHome.rows.models', 'cpu'),
       row(
         'providers',
         'features.agentSettingsEditor.providers',
         'features.settingsHome.rows.providers',
-        IconKey,
+        'zap',
       ),
     ],
   },
@@ -284,37 +264,32 @@ export const PORTAL_HOME: readonly HomeSection[] = [
         'config:appearance',
         'settings.sections.appearance',
         'features.settingsHome.rows.appearance',
-        IconPalette,
+        'colors-swatch',
       ),
-      row(
-        'notifications',
-        'settings.nav.notifications',
-        'features.settingsHome.rows.notifications',
-        IconBell,
-      ),
-      row('keybinds', 'settings.nav.keybinds', 'features.settingsHome.rows.keybinds', IconKeyboard),
+      row('notifications', 'settings.nav.notifications', 'features.settingsHome.rows.notifications', 'bell'),
+      row('keybinds', 'settings.nav.keybinds', 'features.settingsHome.rows.keybinds', 'keyboard'),
     ],
   },
   {
     title: 'features.settingsHome.sections.computers.title',
     description: 'features.settingsHome.sections.computers.description',
     rows: [
-      row(
-        'gateway',
-        'features.settingsNavigation.gateways',
-        'features.settingsHome.rows.gateway',
-        IconDeviceDesktop,
-      ),
-      row('system', 'settings.nav.system', 'features.settingsHome.rows.system', IconCpu),
+      row('gateway', 'features.settingsNavigation.gateways', 'features.settingsHome.rows.gateway', 'server'),
+      row('system', 'settings.nav.system', 'features.settingsHome.rows.system', 'chart-line'),
     ],
   },
   {
     title: 'features.settingsHome.sections.help.title',
     description: 'features.settingsHome.sections.help.description',
     rows: [
-      row('about', 'features.settingsNavigation.about', 'features.settingsHome.rows.about', IconInfoCircle),
-      row('docs', 'catalog.documentation', 'features.settingsHome.rows.documentation', IconFileText),
-      row('config:advanced', 'settings.sections.advanced', 'features.settingsHome.rows.advanced', IconTool),
+      row('about', 'features.settingsNavigation.about', 'features.settingsHome.rows.about', 'circle-info'),
+      row('docs', 'catalog.documentation', 'features.settingsHome.rows.documentation', 'book-open'),
+      row(
+        'config:advanced',
+        'settings.sections.advanced',
+        'features.settingsHome.rows.advanced',
+        'settings-cog',
+      ),
     ],
   },
 ]
