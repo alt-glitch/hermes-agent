@@ -102,6 +102,8 @@ export const Timeline = ({
   /** The windowed thread: most prompt rows are not in the DOM, so the rail reads and jumps through it. */
   readonly thread: ThreadWindow
 }) => {
+  // The rail's virtualizer is one mutable object: the React Compiler would keep its first items.
+  'use no memo'
   const { t } = useServices()
   const { scrollRef, contentRef, stopScroll } = scroll
   const [current, setCurrent] = useState(0)

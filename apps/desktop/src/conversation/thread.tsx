@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from 'react'
 import { stopTurn } from './stop'
-import { useStickToBottom, type StickToBottomInstance } from 'use-stick-to-bottom'
+import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
 import { useConfigValue } from '../settings/fields'
@@ -472,7 +472,7 @@ const TurnView = memo(
  */
 const TurnList = ({
   turns,
-  scroll,
+  scroller,
   bridge,
   target,
   timings,
@@ -480,14 +480,15 @@ const TurnList = ({
   pin,
 }: {
   readonly turns: readonly Turn[]
-  readonly scroll: StickToBottomInstance
+  readonly scroller: HTMLElement | null
   readonly bridge: ThreadBridge
   readonly target: MessageId | null
   readonly timings: Timings
   readonly onStop: () => void
   readonly pin: PinState | null
 }) => {
-  const { list, listRef, keep } = useThreadWindow(turns, scroll, bridge)
+  'use no memo'
+  const { list, listRef, keep } = useThreadWindow(turns, scroller, bridge)
   const shown = list.getVirtualItems()
   const margin = list.options.scrollMargin
   const before = Math.max(0, (shown[0]?.start ?? margin) - margin)
@@ -668,6 +669,17 @@ export const Thread = ({
   // reader's place when an older page lands above and when a turn above the viewport is measured.
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
   const bridge = useMemo(threadBridge, [])
+  // The scroller as state as well as the library's ref: the windowed list inside it needs the
+  // element, and its effects run before this ref is attached.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const { scrollRef: follow } = scroll
+  const scrollRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      follow(element)
+      setScroller(element)
+    },
+    [follow],
+  )
   const history = useHistoryNavigation(live, scroll, bridge)
   // History pages are cut by message count, so the oldest page read may begin inside a turn. That
   // part shows with its prompt once the page before it is read: the thread starts at a whole turn,
@@ -694,7 +706,7 @@ export const Thread = ({
       data-pinned={pin?.pinned ?? true}
       data-running={status.running}
     >
-      <div className="thread-scroll" ref={scroll.scrollRef} onWheel={event => history.wheel(event.deltaY)}>
+      <div className="thread-scroll" ref={scrollRef} onWheel={event => history.wheel(event.deltaY)}>
         {header}
         <div className="thread-body" ref={scroll.contentRef}>
           {history.button}
@@ -708,7 +720,7 @@ export const Thread = ({
                         bridge={bridge}
                         onStop={stop}
                         pin={pin}
-                        scroll={scroll}
+                        scroller={scroller}
                         target={history.target}
                         timings={timings}
                         turns={shown}

@@ -11,7 +11,6 @@
 import type { MessageId } from '@hermes/wire'
 import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { StickToBottomInstance } from 'use-stick-to-bottom'
 
 import { findQuery } from '../commands/find'
 import { useStore } from '../core/react'
@@ -175,9 +174,16 @@ export interface WindowedThread {
   readonly keep: (key: string | null) => void
 }
 
+/**
+ * The windowed list for a thread's turns. A component calling this must opt out of the React
+ * Compiler (`'use no memo'`): the virtualizer is one mutable object, so the compiler would keep the
+ * first render's items for every later render (TanStack Virtual's known incompatibility).
+ */
 export const useThreadWindow = (
   turns: readonly Turn[],
-  scroll: StickToBottomInstance,
+  /** The thread's scroller, once mounted. Passed as a value: the list mounts inside it, so its own
+   * layout effects run before the scroller's ref is attached. */
+  scroller: HTMLElement | null,
   bridge: ThreadBridge,
 ): WindowedThread => {
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -216,7 +222,7 @@ export const useThreadWindow = (
   }, [turns, keptKey, query])
   const list = useVirtualizer<HTMLElement, Element>({
     count: turns.length,
-    getScrollElement: () => scroll.scrollRef.current,
+    getScrollElement: () => scroller,
     estimateSize,
     getItemKey,
     overscan: 3,
@@ -234,7 +240,7 @@ export const useThreadWindow = (
   // Read where the turns start only when something above them or the body changes size: reading
   // geometry in a layout effect after every scroll render forces a layout each frame.
   useLayoutEffect(() => {
-    const viewport = scroll.scrollRef.current
+    const viewport = scroller
     const element = listRef.current
     if (!viewport || !element) return
     const measure = () => {
@@ -246,13 +252,13 @@ export const useThreadWindow = (
     for (const child of viewport.children) observer.observe(child)
     if (element.parentElement) observer.observe(element.parentElement)
     return () => observer.disconnect()
-  }, [scroll.scrollRef])
+  }, [scroller])
   const nav = useMemo<ThreadWindow>(
     () => ({
       reading: () => {
         // The list's own record of the offset: reading scrollTop here, right after a scroll render
         // changed the DOM, would force a layout on every scroll event.
-        const offset = list.scrollOffset ?? scroll.scrollRef.current?.scrollTop ?? 0
+        const offset = list.scrollOffset ?? scroller?.scrollTop ?? 0
         const item = list.getVirtualItemForOffset(offset + 8)
         return Math.max(0, item === undefined ? 0 : (latest.current[item.index]?.prompt ?? 0))
       },
@@ -275,7 +281,7 @@ export const useThreadWindow = (
         return null
       },
     }),
-    [list, scroll.scrollRef],
+    [list, scroller],
   )
   useLayoutEffect(() => {
     bridge.attach(nav)
