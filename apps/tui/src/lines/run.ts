@@ -149,9 +149,8 @@ export async function runLines(
     }
   }
   if (launch.seed !== null) {
-    const files: AttachmentId[] = []
-    for (const path of launch.seed.images)
-      files.push((await backend.client.call('attachments.add_path', { path })).id)
+    const added = launch.seed.images.map(path => backend.client.call('attachments.add_path', { path }))
+    const files = (await Promise.all(added)).map(file => file.id)
     await send(launch.seed.text, files)
   }
   if (out.interactive) out.write('> ')

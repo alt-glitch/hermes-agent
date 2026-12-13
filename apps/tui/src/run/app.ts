@@ -5,7 +5,7 @@
  */
 
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newRequestId,
@@ -22,7 +22,7 @@ import { readSession, resolveResume, SessionStream } from '../wire/session-strea
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
-import type { Launch, Seed } from '../launch'
+import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
@@ -31,6 +31,7 @@ import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply } from './a
 import { Switcher } from './switcher'
 import { Menu } from './menu'
 import { WorkPanel } from './work'
+import { trace } from './trace'
 
 type Overlay =
   | { readonly kind: 'work'; readonly panel: WorkPanel }
@@ -114,22 +115,12 @@ export class TerminalApp {
     })
   }
 
-  /** Milestones for the benchmark (`HERMES_TERMINAL_TRACE=<file>`): wall-clock ms since the epoch. */
-  private trace(name: string): void {
-    const file = process.env['HERMES_TERMINAL_TRACE']
-    if (file === undefined || file === '') return
-    appendFileSync(
-      file,
-      `${JSON.stringify({ name, at: performance.timeOrigin + performance.now(), rss: process.memoryUsage().rss })}\n`,
-    )
-  }
-
   start(): void {
     this.timer = setInterval(() => {
       if (this.session.turn.kind === 'running' || this.overlay?.kind === 'work') this.render()
     }, 250)
     this.render()
-    this.trace('first-frame')
+    trace('first-frame')
   }
 
   stop(): void {
@@ -182,19 +173,10 @@ export class TerminalApp {
     if (commands !== null) this.commands = commands.commands
     if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
-    this.trace('ready')
+    trace('ready')
     this.checkDisk()
-    if (first && this.launch.seed !== null) await this.sendSeed(this.launch.seed)
-  }
-
-  /** `hermes -q TEXT [--image PATH]`: the images attached, then the text sent as typed (main's Ink TUI). */
-  private async sendSeed(seed: Seed): Promise<void> {
-    this.inputs.error = null
-    for (const image of seed.images) {
-      await this.inputs.attach(image)
-      if (this.inputs.error !== null) return this.render()
-    }
-    await this.inputs.send(this.create(), false, seed.text)
+    if (!first || this.launch.seed === null) return
+    await this.inputs.sendSeed(this.create(), this.launch.seed)
     this.render()
   }
 
@@ -231,7 +213,7 @@ export class TerminalApp {
     void this.updateWork(this.session.work.reset(client))
     this.recordActive(id)
     this.render()
-    this.trace('session-drawn')
+    trace('session-drawn')
   }
 
   private recordActive(id: SessionId): void {
@@ -623,7 +605,6 @@ export class TerminalApp {
     switch (word) {
       case 'quit':
       case 'exit':
-      case 'q':
         return this.quit(0)
       case 'ps':
         return this.openWork('processes')
@@ -665,7 +646,7 @@ export class TerminalApp {
         this.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
         return this.render()
       }
-      case 'compact':
+      case 'density':
         this.look = { ...this.look, density: this.look.density === 'compact' ? 'comfortable' : 'compact' }
         return this.render()
       default:

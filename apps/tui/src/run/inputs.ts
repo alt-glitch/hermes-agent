@@ -16,6 +16,7 @@ import { ModelRoute, type ModelOwner } from '../model/route'
 import { Draft } from '../model/composer'
 import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
+import type { Seed } from '../launch'
 
 // History supplies a server attachment token, filename and media type, but no byte count.
 type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: number }
@@ -156,18 +157,24 @@ export class ChatInputs {
     return token !== null && this.files?.token === token ? this.files.items : []
   }
 
-  async attach(path: string): Promise<void> {
+  /** Adds every path at once; the draft keeps them in the order given, and the first failure is the error. */
+  async attach(...paths: readonly string[]): Promise<void> {
     this.adding++
     const hello = this.client.hello
-    try {
-      const added = await this.client.call('attachments.add_path', { path })
-      if (hello !== this.client.hello) throw new Error('Connection changed')
-      this.attached = [...this.attached, added]
-    } catch (error) {
-      this.error = 'could not attach ' + path + ': ' + errorMessage(error)
-    } finally {
-      this.adding--
-    }
+    const added = await Promise.all(
+      paths.map(path =>
+        this.client.call('attachments.add_path', { path }).then(
+          file => ({ file, path, problem: null }),
+          (error: unknown) => ({ file: null, path, problem: errorMessage(error) }),
+        ),
+      ),
+    )
+    this.adding--
+    const failed = added.find(result => result.problem !== null)
+    if (failed) this.error = 'could not attach ' + failed.path + ': ' + failed.problem
+    else if (hello !== this.client.hello)
+      this.error = 'could not attach ' + paths.join(', ') + ': Connection changed'
+    else this.attached = [...this.attached, ...added.flatMap(result => (result.file ? [result.file] : []))]
   }
 
   private item(text: string, files: readonly DraftFile[], replaces: RequestId | null): PendingInput {
@@ -181,6 +188,13 @@ export class ChatInputs {
       replaces,
       ...(files.length ? { attachments: files.map(file => file.id) } : {}),
     }
+  }
+
+  /** `hermes -q TEXT [--image PATH]`: the images attached, then the text sent as typed (main's Ink TUI). */
+  async sendSeed(create: NewSession, seed: Seed): Promise<void> {
+    this.error = null
+    if (seed.images.length) await this.attach(...seed.images)
+    if (this.error === null) await this.send(create, false, seed.text)
   }
 
   /**
