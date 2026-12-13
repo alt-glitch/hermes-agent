@@ -2,28 +2,11 @@
 
 .portal-chats-panel {
   width: 340px;
-  /* main: the panel's grain over its translucent fill, over the window's artwork. */
-  background: var(--artwork-panel-noise), linear-gradient(var(--portal-sidebar-panel-background));
   flex: none;
-  display: flex;
-  flex-direction: column;
-  padding: 31px 20px 24px;
-  overflow: auto;
-  font-size: 14px;
-  line-height: 19.6px;
 }
 
-.portal-chats-panel > * {
+.portal-sidebar-content > * {
   flex-shrink: 0;
-}
-
-.portal-chats-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  height: 36px;
-  padding: 0 8px 0 10px;
-  margin-bottom: 24px;
 }
 
 .portal-chats-title {

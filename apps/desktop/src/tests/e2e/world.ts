@@ -336,6 +336,18 @@ export class AppWindow {
     if (!ok) throw new Error(`nothing to click at ${selector}`)
   }
 
+  /** Presses Ctrl (and Shift) with a letter, as a user does for a shortcut (Linux's Mod). */
+  async chord(letter: string, shift = false): Promise<void> {
+    const base = {
+      key: letter.toLowerCase(),
+      code: 'Key' + letter.toUpperCase(),
+      windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0),
+      modifiers: shift ? 10 : 2,
+    }
+    await this.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base })
+    await this.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+  }
+
   /** Types `text` into the focused element as keystrokes (DevTools input). */
   async type(text: string): Promise<void> {
     await this.page.call('Input.insertText', { text })

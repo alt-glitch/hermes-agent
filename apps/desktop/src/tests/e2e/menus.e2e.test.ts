@@ -190,8 +190,12 @@ test('portal: active status filters count matching chats and leave an empty view
       `${count}==='1 chat' && ${current} && !${has('Read report')}`,
       'only the matching chat counts',
     )
-    await openMenu(app, filter, 'filtered chats')
-    await pick(app, 'menuitem', 'Mark all as read')
+    // main offers Mark all read in the Chats header while a chat is unread (portal-sidebar-head.tsx).
+    await app.waitFor(
+      `!!document.querySelector('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')`,
+      'Mark all read in the header',
+    )
+    await app.click('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')
     await app.waitFor(
       `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('.portal-machine-group')`,
       'empty filtered view keeps the machine available',
@@ -713,8 +717,11 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
     await openMenu(reopened, trigger, 'the active chat')
     await pick(reopened, 'menuitem', 'Mark as unread')
     await reopened.waitFor(`${row}?.dataset.unread === 'true'`, 're-mark unread')
-    await openMenu(reopened, filter, 'filters')
-    await pick(reopened, 'menuitem', 'Mark all as read')
+    await reopened.waitFor(
+      `!!document.querySelector('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')`,
+      'Mark all read in the header',
+    )
+    await reopened.click('[data-slot=portal-sidebar-head-actions] [aria-label="Mark all as read"]')
     await reopened.waitFor(`${row}?.dataset.unread === 'false'`, 'all chats marked read')
   })
 }, 120_000)

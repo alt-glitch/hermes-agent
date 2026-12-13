@@ -59,9 +59,15 @@ import { useRowMenu } from '../../menus/menu'
 import { useCommands } from '../../commands/commands'
 import { NewChatPicker } from '../../menus/new-chat-picker'
 import { AgentMenu } from '../../menus/agent-menu'
+import { markLoadedRead } from '../../menus/session-actions'
+import { Button, buttonVariants } from '../../ui/button'
+import { cn } from '../../ui/cn'
 import { Codicon } from '../../ui/icon'
+import { PixelIcon } from '../../ui/pixel-icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
+import './portal-sidebar.css'
+import './portal-sidebar-indicators.css'
 import { agentName } from '../../profiles/label'
 import { AgentOrb } from '../../ui/agent-orb'
 
@@ -515,6 +521,8 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const messaging = [...history.listed.values()].some(rows =>
     rows.some(({ session }) => messagingSource(session.source, labels)),
   )
+  // main's header offers Mark all read while any listed chat is unread (portal-sidebar-head.tsx).
+  const unread = [...history.listed.values()].some(rows => rows.some(({ session }) => session.unread))
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const { bots, draftProfile, pinDrag } = useCommands()
   const pinning = useStore(pinDrag.active)
@@ -571,199 +579,237 @@ const ChatList = ({ now }: { readonly now: number }) => {
   }
   return (
     <Announce value={setAnnouncement}>
-      <section ref={panel} data-tour="sessions-sidebar" className="portal-chats-panel">
-        <div className="portal-chats-header">
-          <span className="portal-chats-title">{t.t('simplifiedAgents.chats')}</span>
-          <FilterMenu className="portal-icon-button" hasMessaging={messaging}>
-            <Codicon name="filter" />
-          </FilterMenu>
-          <button
-            ref={searchToggle}
-            data-open-chat-search
-            aria-expanded={searchOpen}
-            aria-label={t.t('sidebar.searchAria')}
-            className="portal-icon-button"
-            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-            type="button"
-          >
-            <Codicon name="search" />
-          </button>
-        </div>
-        {searchOpen ? (
-          <div className="portal-chat-search">
-            <Codicon name="search" />
-            <input
-              aria-label={t.t('sidebar.searchAria')}
-              autoFocus
-              onChange={event => setQuery(event.currentTarget.value)}
-              onKeyDown={event => {
-                if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
-                event.preventDefault()
-                event.stopPropagation()
-                if (query === '') closeSearch()
-                else setQuery('')
-              }}
-              placeholder={t.t('sidebar.searchPlaceholder')}
-              type="text"
-              value={query}
+      <div
+        ref={panel}
+        className="portal-sidebar portal-chats-panel flex h-full w-full flex-col bg-sidebar text-sidebar-foreground"
+        data-slot="sidebar"
+        data-tour="sessions-sidebar"
+      >
+        <div
+          className="portal-sidebar-content scrollbar-fade flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto"
+          data-slot="sidebar-content"
+        >
+          <div className="portal-sidebar-head" data-window-drag="">
+            <div className="portal-sidebar-brand">
+              <span className="portal-sidebar-wordmark">{t.t('simplifiedAgents.chats')}</span>
+            </div>
+            <div
+              className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
+              data-slot="portal-sidebar-head-actions"
+            >
+              {unread && (
+                <Button
+                  aria-label={t.t('sidebar.markAllRead')}
+                  className="portal-sidebar-search-toggle"
+                  onClick={() => void markLoadedRead(services)}
+                  size="icon"
+                  title={t.t('sidebar.markAllRead')}
+                  variant="ghost"
+                >
+                  <Codicon name="check-all" size="1rem" />
+                </Button>
+              )}
+              <FilterMenu
+                className={cn(
+                  buttonVariants({ size: 'icon', variant: 'ghost' }),
+                  'portal-sidebar-search-toggle',
+                )}
+                hasMessaging={messaging}
+              >
+                <Codicon name="list-filter" size="1rem" />
+              </FilterMenu>
+              <Button
+                ref={searchToggle}
+                aria-expanded={searchOpen}
+                aria-label={t.t('sidebar.searchAria')}
+                className="portal-sidebar-search-toggle"
+                data-open-chat-search
+                onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                size="icon"
+                variant="ghost"
+              >
+                <PixelIcon name="search" />
+              </Button>
+            </div>
+          </div>
+          {searchOpen ? (
+            <div className="portal-chat-search">
+              <Codicon name="search" />
+              <input
+                aria-label={t.t('sidebar.searchAria')}
+                autoFocus
+                onChange={event => setQuery(event.currentTarget.value)}
+                onKeyDown={event => {
+                  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (query === '') closeSearch()
+                  else setQuery('')
+                }}
+                placeholder={t.t('sidebar.searchPlaceholder')}
+                type="text"
+                value={query}
+              />
+              {query !== '' && (
+                <button
+                  aria-label={t.t('sidebar.clearSearch')}
+                  className="portal-chat-search-clear"
+                  onClick={closeSearch}
+                  type="button"
+                >
+                  <Codicon name="close" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <NewChatPicker
+              profiles={all}
+              viewed={current}
+              machine={machine}
+              listed={history.listed}
+              now={now}
             />
-            {query !== '' && (
+          )}
+          <ActiveFilters />
+          {!pinned.length && !searching && !filtering && pinning && (
+            <div className="portal-pin-shelf">
+              <section aria-label={t.t('sidebar.pinned')} data-session-pin-drop="" {...pinDrag.target}>
+                <Codicon name="pinned" />
+                <div>
+                  <span>{t.t('sidebar.pinned')}</span>
+                  <small>{pinHint(t.locale)}</small>
+                </div>
+              </section>
+            </div>
+          )}
+          {pinned.length > 0 && (
+            <section
+              aria-label={t.t('sidebar.pinned')}
+              className="portal-chats-section"
+              data-session-pin-drop=""
+              data-pinning={pinning}
+              {...pinDrag.target}
+            >
               <button
-                aria-label={t.t('sidebar.clearSearch')}
-                className="portal-chat-search-clear"
-                onClick={closeSearch}
+                aria-expanded={searching || !pinnedFolded}
+                disabled={searching}
+                className="portal-section-toggle"
+                onClick={() => showSection(services, PINNED_OPEN, pinnedFolded)}
                 type="button"
               >
-                <Codicon name="close" />
+                {t.t('sidebar.pinned')}
+                <Codicon name="chevron-down" />
               </button>
-            )}
-          </div>
-        ) : (
-          <NewChatPicker
-            profiles={all}
-            viewed={current}
-            machine={machine}
-            listed={history.listed}
-            now={now}
-          />
-        )}
-        <ActiveFilters />
-        {!pinned.length && !searching && !filtering && pinning && (
-          <div className="portal-pin-shelf">
-            <section aria-label={t.t('sidebar.pinned')} data-session-pin-drop="" {...pinDrag.target}>
-              <Codicon name="pinned" />
-              <div>
-                <span>{t.t('sidebar.pinned')}</span>
-                <small>{pinHint(t.locale)}</small>
-              </div>
+              {(pinnedFolded && !searching ? [] : pinned).map(({ session, profile, reorder }) => (
+                <ChatRow
+                  agent={agentLabels.get(profile) ?? agentName(profile)}
+                  reorder={reorder}
+                  key={rowKey(backends.connection, { profile, session })}
+                  now={now}
+                  profile={profile}
+                  session={session}
+                  t={t}
+                />
+              ))}
+              <span aria-live="polite" className="sr-only" role="status" />
             </section>
-          </div>
-        )}
-        {pinned.length > 0 && (
-          <section
-            aria-label={t.t('sidebar.pinned')}
-            className="portal-chats-section"
-            data-session-pin-drop=""
-            data-pinning={pinning}
-            {...pinDrag.target}
-          >
-            <button
-              aria-expanded={searching || !pinnedFolded}
-              disabled={searching}
-              className="portal-section-toggle"
-              onClick={() => showSection(services, PINNED_OPEN, pinnedFolded)}
-              type="button"
+          )}
+          {nothingFound ? (
+            <p className="portal-sidebar-empty" role="status">
+              {t.t('sidebar.noMatch', { query: query.trim() })}
+            </p>
+          ) : (
+            <section
+              aria-label={t.t('simplifiedAgents.agents')}
+              className="portal-chats-section"
+              aria-busy={pending}
             >
-              {t.t('sidebar.pinned')}
-              <Codicon name="chevron-down" />
-            </button>
-            {(pinnedFolded && !searching ? [] : pinned).map(({ session, profile, reorder }) => (
-              <ChatRow
-                agent={agentLabels.get(profile) ?? agentName(profile)}
-                reorder={reorder}
-                key={rowKey(backends.connection, { profile, session })}
-                now={now}
-                profile={profile}
-                session={session}
-                t={t}
-              />
-            ))}
-            <span aria-live="polite" className="sr-only" role="status" />
-          </section>
-        )}
-        {nothingFound ? (
-          <p className="portal-sidebar-empty" role="status">
-            {t.t('sidebar.noMatch', { query: query.trim() })}
-          </p>
-        ) : (
-          <section
-            aria-label={t.t('simplifiedAgents.agents')}
-            className="portal-chats-section"
-            aria-busy={pending}
-          >
-            <AgentHeader searching={searching} />
-            <GroupRows {...groups} />
-            {(searching ? matched : agents).length > 0 && (
-              <div aria-label={machine} className="portal-machine-group" role="group">
-                <div className="portal-machine-header">
-                  <button
-                    aria-expanded={!collapsed}
-                    aria-label={toggleAgents}
-                    className="portal-machine-name"
-                    title={machine}
-                    disabled={searching}
-                    onClick={() => setMachineFolded(!machineFolded)}
-                    type="button"
-                  >
-                    <span>{machine}</span>
-                    {collapsed && (
-                      <small>{t.t('features.settingsPages.gateway.agents', { count: matched.length })}</small>
-                    )}
-                  </button>
-                  <button
-                    aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
-                    className="portal-machine-details portal-icon-button"
-                    onClick={() =>
-                      services.navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })
-                    }
-                    type="button"
-                  >
-                    <Codicon name="ellipsis" />
-                  </button>
-                  <BackendMenu />
-                  <button
-                    aria-label={`New agent: ${machine}`}
-                    className="portal-icon-button"
-                    onClick={bots.startCreation}
-                    type="button"
-                  >
-                    <Codicon name="add" />
-                  </button>
-                  <button
-                    aria-expanded={!collapsed}
-                    aria-label={toggleAgents}
-                    className="portal-icon-button"
-                    disabled={searching}
-                    onClick={() => setMachineFolded(!machineFolded)}
-                    type="button"
-                  >
-                    <Codicon name={collapsed ? 'chevron-down' : 'chevron-up'} />
-                  </button>
+              <AgentHeader searching={searching} />
+              <GroupRows {...groups} />
+              {(searching ? matched : agents).length > 0 && (
+                <div aria-label={machine} className="portal-machine-group" role="group">
+                  <div className="portal-machine-header">
+                    <button
+                      aria-expanded={!collapsed}
+                      aria-label={toggleAgents}
+                      className="portal-machine-name"
+                      title={machine}
+                      disabled={searching}
+                      onClick={() => setMachineFolded(!machineFolded)}
+                      type="button"
+                    >
+                      <span>{machine}</span>
+                      {collapsed && (
+                        <small>
+                          {t.t('features.settingsPages.gateway.agents', { count: matched.length })}
+                        </small>
+                      )}
+                    </button>
+                    <button
+                      aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
+                      className="portal-machine-details portal-icon-button"
+                      onClick={() =>
+                        services.navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })
+                      }
+                      type="button"
+                    >
+                      <Codicon name="ellipsis" />
+                    </button>
+                    <BackendMenu />
+                    <button
+                      aria-label={`New agent: ${machine}`}
+                      className="portal-icon-button"
+                      onClick={bots.startCreation}
+                      type="button"
+                    >
+                      <Codicon name="add" />
+                    </button>
+                    <button
+                      aria-expanded={!collapsed}
+                      aria-label={toggleAgents}
+                      className="portal-icon-button"
+                      disabled={searching}
+                      onClick={() => setMachineFolded(!machineFolded)}
+                      type="button"
+                    >
+                      <Codicon name={collapsed ? 'chevron-down' : 'chevron-up'} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-            {!collapsed && (
-              <>
-                {!searching && agents.length > 0 && !matched.length && (
-                  <p className="portal-sidebar-empty" role="status">
-                    {t.t('sidebar.noFilterMatches')}
-                  </p>
-                )}
-                <AgentSections agents={matched} searching={searching}>
-                  {(agent, order) => (
-                    <AgentGroup
-                      history={history}
-                      agentOrder={order}
-                      limit={limits.get(agent.name)}
-                      current={current === agent.name}
-                      touch={touch}
-                      isHidden={hidden.has(key(agent.name))}
-                      key={key(agent.name)}
-                      machine={machine}
-                      now={now}
-                      openDraft={route.kind === 'new-chat' && agent.name === draft}
-                      agent={agent}
-                      search={search.byProfile.get(agent.name)}
-                    />
+              )}
+              {!collapsed && (
+                <>
+                  {!searching && agents.length > 0 && !matched.length && (
+                    <p className="portal-sidebar-empty" role="status">
+                      {t.t('sidebar.noFilterMatches')}
+                    </p>
                   )}
-                </AgentSections>
-              </>
-            )}
-            {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
-          </section>
-        )}
-        {announcement !== null && <p className="sr-only">{announcement}</p>}
-      </section>
+                  <AgentSections agents={matched} searching={searching}>
+                    {(agent, order) => (
+                      <AgentGroup
+                        history={history}
+                        agentOrder={order}
+                        limit={limits.get(agent.name)}
+                        current={current === agent.name}
+                        touch={touch}
+                        isHidden={hidden.has(key(agent.name))}
+                        key={key(agent.name)}
+                        machine={machine}
+                        now={now}
+                        openDraft={route.kind === 'new-chat' && agent.name === draft}
+                        agent={agent}
+                        search={search.byProfile.get(agent.name)}
+                      />
+                    )}
+                  </AgentSections>
+                </>
+              )}
+              {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
+            </section>
+          )}
+          {announcement !== null && <p className="sr-only">{announcement}</p>}
+        </div>
+      </div>
     </Announce>
   )
 }

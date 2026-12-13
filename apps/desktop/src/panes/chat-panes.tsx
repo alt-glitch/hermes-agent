@@ -166,7 +166,7 @@ const Pane = ({
   readonly focused: boolean
   readonly options: ShellProps
 }) => {
-  const { t, workspace, route: location, backends } = useServices()
+  const { workspace, route: location, backends } = useServices()
   const shown = useStore(workspace.layout.tabs)
   const strip = useRef<HTMLDivElement>(null)
   const route = useStore(location)
@@ -199,23 +199,8 @@ const Pane = ({
             {shown && group.tabs.map(item => <Tab key={item.key} tab={item} group={group} />)}
           </div>
           {shown && <TabOverflow group={group} strip={strip} />}
-          {shown && group.tabs.some(item => item.route.kind === 'session') && (
-            <button
-              aria-label={t.t('zones.newSessionTab')}
-              className="portal-tab-new"
-              onClick={() => {
-                tabs.newTab(group)
-                requestAnimationFrame(() =>
-                  document
-                    .querySelector<HTMLElement>('[data-pane-active="true"] [data-composer-input]')
-                    ?.focus(),
-                )
-              }}
-              type="button"
-            >
-              <Codicon name="add" />
-            </button>
-          )}
+          {/* main's portal conversation zone hides the strip's "+" (portal-conversation-header.tsx
+              hideNewTab): a tab comes from Mod+T, the agent card's "+" or New chat's split. */}
         </div>
         {options.tools}
       </div>

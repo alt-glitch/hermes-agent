@@ -36,7 +36,7 @@ test('portal: a stale tab cannot displace a selected unsent draft after restart'
     await first.waitFor(`!!document.querySelector('${box}')`, 'fresh draft')
     await first.eval(`document.querySelector('${box}').focus()`)
     await first.type('First draft')
-    await first.click('.portal-tab-new')
+    await first.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await first.waitFor(`${count}===2 && ${content}===''`, 'another draft')
     await first.eval(`document.querySelector('${box}').focus()`)
     await first.type('Selected draft')
@@ -79,7 +79,7 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
         document.querySelector('${box}').dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
       }`)
     await app.waitFor(attachment, 'staged file')
-    await app.click('.portal-tab-new')
+    await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await app.waitFor(
       `${count}===2 && ${content}==='' && !document.querySelector('.composer-attachment')`,
       'separate empty tab',
@@ -160,7 +160,7 @@ test('portal: each chat restores its files and live terminal without opening a n
     await app.waitFor(live, 'first terminal')
     await sendPrompt(app, 'Keep this project open')
     await app.waitFor("document.body.innerText.includes('First reply.')", 'first chat')
-    await app.click('.portal-tab-new')
+    await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await app.waitFor(count + '===2 && ' + files + ' && ' + live, 'new chat inherits open tools')
     await app.click('button[aria-label="Hide terminal"]')
     await app.click('button[aria-label="Hide right sidebar"]')
@@ -202,7 +202,7 @@ test('portal: search overflowing chat tabs, close a result and restore a draft',
     expect(await app.eval("document.querySelector('.portal-tab').getBoundingClientRect().width")).toBe(176)
     for (const [index, label] of labels.entries()) {
       if (index > 0) {
-        await app.click('.portal-tab-new')
+        await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
         await app.waitFor(`${count}===${index + 1} && ${content}===''`, 'new tab')
       }
       await app.eval(`document.querySelector('${box}').focus()`)

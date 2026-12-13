@@ -577,7 +577,7 @@ test('portal: sent audio plays from staging and delivered video remembers positi
       "!window.clip.seeking && window.clip.currentTime>0.2 && localStorage.getItem('hermes.desktop.videoPlaybackSpeed')==='1.75'",
       'native position and speed',
     )
-    await app.click('.portal-tab-new')
+    await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await app.waitFor('!window.clip.isConnected', 'video row released')
     await app.click('[role="tablist"] [role="tab"]:not([aria-selected="true"])')
     await app.waitFor(

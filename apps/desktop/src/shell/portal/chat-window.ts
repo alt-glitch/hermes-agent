@@ -37,7 +37,7 @@ function measure(panel: HTMLElement, active: string, cards: boolean) {
 }
 
 export const useChatLimits = (active: string) => {
-  const panel = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const cards = useStore(useServices().sessionView, view => view.cards)
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map())
   useLayoutEffect(() => {
