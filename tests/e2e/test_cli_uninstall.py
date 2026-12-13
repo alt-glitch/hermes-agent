@@ -324,6 +324,18 @@ def test_code_that_cannot_be_removed_is_never_called_complete(account: Account) 
     finally:
         stuck.chmod(0o755)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert f"Uninstall did not finish: the code is still present in {who.code}" in done.stdout
+    assert f"Uninstall did not finish: the code is still present in {who.code}. Remove it with:" in done.stdout
+    assert f"    rm -rf {who.code}" in done.stdout
     assert "Uninstall Complete!" not in done.stdout
     assert (who.root / "config.yaml").exists()
+
+
+def test_a_desktop_app_stamp_names_the_app_as_the_steward(account: Account) -> None:
+    """The build stamp's `distribution` names who owns the code (`main` steward.py), whatever the method."""
+    who = account
+    shutil.rmtree(who.code / ".git")
+    (who.code / "install-stamp.json").write_text('{"distribution": "desktop-app", "payload": "bundled"}\n')
+    done = who.run("--yes")
+    assert done.returncode == 1
+    assert "Hermes is managed by the desktop app." in done.stdout
+    assert who.code.exists()

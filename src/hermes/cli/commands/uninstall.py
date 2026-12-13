@@ -48,7 +48,8 @@ _STEWARD_MESSAGES: Mapping[str, str] = {
 _STEWARD_FALLBACK = ("✗ Hermes is managed by {steward}.\n\nThe tree has no git checkout, so the uninstaller will not "
                      "remove it.\nRemove it with the tool that installed it.\n\n" + _DELETE_DATA_CLI)
 _STEWARDS: Mapping[str, str] = {"docker": "docker", "nix": "nix", "nixos": "nix", "home-manager": "nix",
-                                "termux": "apt-termux", "runtime": "desktop-app", "desktop": "desktop-app"}
+                                "termux": "apt-termux", "desktop": "desktop-app",
+                                "runtime": "a self-contained runtime"}
 _MIGRATION_ONLY = (("keep_checkout", "--keep-checkout"), ("force_stop", "--force-stop"),
                    ("no_reregister_service", "--no-reregister-service"), ("running_app_path", "--running-app-path"),
                    ("bundle_version", "--bundle-version"), ("bundle_commit", "--bundle-commit"),
@@ -97,6 +98,10 @@ def steward_of(facts: install.Install) -> str | None:
     """Who owns the code: None for a git checkout (ours to remove), else the tool that installed it."""
     if facts.method == "git" and facts.root_is_checkout:
         return None
+    # The build stamp names its steward (`main`'s steward.py reads `distribution` the same way).
+    distribution = facts.packaged.get("distribution")
+    if isinstance(distribution, str) and distribution:
+        return _STEWARDS.get(distribution, distribution)
     return _STEWARDS.get(facts.method, facts.method or "an external steward")
 
 

@@ -11,6 +11,7 @@ home, the dependency environments and the tool store (a reinstall at the same pa
 """
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -78,8 +79,9 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
     _step(say, "Removing managed runtime trees...", lambda: remove_legacy_runtimes(install.home),
           "Removed {}", "No legacy runtime trees to remove")
     if not code_gone:  # said above with git's or the OS's reason; never reported as a finished uninstall
-        say(f"⚠ Uninstall did not finish: the code is still present in {install.code}. Remove it by hand, "
-            "then run `hermes uninstall` again if anything else is left.")
+        # The `hermes` command is gone by now, so the way out is the folder itself.
+        say(f"⚠ Uninstall did not finish: the code is still present in {install.code}. Remove it with:")
+        say(f"    rm -rf {shlex.quote(str(install.code))}")
         return False
     if not full:
         say(f"→ Keeping configuration and data in {install.home}")
