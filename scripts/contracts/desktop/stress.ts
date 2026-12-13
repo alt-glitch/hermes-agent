@@ -191,6 +191,40 @@ const takeFrames = (page: Page) =>
     }
   })
 
+/** Press the agent list's "Show more" until about 600 chat rows are listed (or it is gone); the rows listed. */
+const CHAT_ROW = /^Chat \d+:/
+const listed = (page: Page) =>
+  page.evaluate(
+    pattern =>
+      [...document.querySelectorAll('button')].filter(b =>
+        new RegExp(pattern).test(b.textContent?.trim() ?? ''),
+      ).length,
+    CHAT_ROW.source,
+  )
+const showMore = async (page: Page, rounds = 60): Promise<number> => {
+  const before = await listed(page)
+  if (before >= 600 || rounds === 0) return before
+  const pressed = await page.evaluate(() => {
+    const more = [...document.querySelectorAll('button')].find(
+      b => b.textContent?.trim() === 'Show more' && !b.disabled,
+    )
+    more?.click()
+    return more !== undefined
+  })
+  if (!pressed) return before
+  await page
+    .waitForFunction(
+      ([pattern, count]) =>
+        [...document.querySelectorAll('button')].filter(b =>
+          new RegExp(pattern).test(b.textContent?.trim() ?? ''),
+        ).length > count,
+      [CHAT_ROW.source, before] as const,
+      { timeout: 10_000 },
+    )
+    .catch(() => undefined)
+  return showMore(page, rounds - 1)
+}
+
 /** Wheel the scroller holding `text` by 120 steps of `dy`, one a frame. */
 /** The thread's own scroller in each app (main's assistant-ui viewport, the rewrite's thread). Found by
  * walking up from the text, a nested scroller (a wide table, a code block) took the wheel instead. */
@@ -285,7 +319,10 @@ const run = async (
       const { profile: taken } = await cdp.send('Profiler.stop')
       await Bun.write(`${profile}/${which}-scroll.cpuprofile`, JSON.stringify(taken))
     }
-    const sidebarScroll = await wheel(page, 'Chat 0: notes', 400)
+    // Both apps fold an agent's chats to a few rows and "Show more": open the list out to hundreds of
+    // rows first, so the sidebar scroll moves through a long (windowed, in the rewrite) list.
+    const rows = await showMore(page)
+    const sidebarScroll = { rows, ...(await wheel(page, 'Chat 0: notes', 400)) }
     phase = 'stream'
     console.error(which, phase, Date.now())
     // Stream a reply the size of the largest stored message.
@@ -315,8 +352,9 @@ const run = async (
     const streamed = Date.now()
     await target.push([page], { type: 'turn.started', turn: 't1' } as never)
     const body = `${huge()}\n\nStream end kiwi-77.`
-    for (let offset = 0; offset < body.length; offset += 2000) {
-      // oxlint-disable-next-line no-await-in-loop -- one delta a frame, in order
+    // One delta a frame, in order.
+    const deliver = async (offset: number): Promise<void> => {
+      if (offset >= body.length) return
       await target.push([page], {
         type: 'text.delta',
         turn: 't1',
@@ -324,9 +362,10 @@ const run = async (
         offset,
         text: body.slice(offset, offset + 2000),
       } as never)
-      // oxlint-disable-next-line no-await-in-loop
       await page.evaluate(() => new Promise(requestAnimationFrame))
+      return deliver(offset + 2000)
     }
+    await deliver(0)
     await target.push([page], { type: 'turn.completed', turn: 't1', text: body } as never)
     await page.waitForFunction(() => document.body.textContent?.includes('Stream end kiwi-77.'), null, {
       timeout: 120_000,
@@ -361,19 +400,22 @@ const run = async (
 const scenario = await seedScenario()
 const browser = await chromium.launch({ executablePath: CHROMIUM })
 const results: Record<'main' | 'new', unknown[]> = { main: [], new: [] }
-try {
-  for (let i = 0; i < runs * 2; i++) {
-    const which = i % 2 === 0 ? 'main' : 'new'
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- runs are sequential by design
-      const result = await run(which, scenario, browser)
-      results[which].push(result)
-      console.log(which, JSON.stringify(result))
-    } catch (error) {
-      results[which].push({ error: String(error) })
-      console.log(which, 'error', String(error))
-    }
+// Runs are sequential by design: main, new, main, new...
+const runFrom = async (i: number): Promise<void> => {
+  if (i >= runs * 2) return
+  const which = i % 2 === 0 ? 'main' : 'new'
+  try {
+    const result = await run(which, scenario, browser)
+    results[which].push(result)
+    console.log(which, JSON.stringify(result))
+  } catch (error) {
+    results[which].push({ error: String(error) })
+    console.log(which, 'error', String(error))
   }
+  return runFrom(i + 1)
+}
+try {
+  await runFrom(0)
 } finally {
   await browser.close()
 }
