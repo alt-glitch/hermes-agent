@@ -687,6 +687,11 @@ class Session:
         self.finish("reset" if reason == "new_session" else "closed")
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
+    @property
+    def started(self) -> bool:
+        """Whether the conversation has a user message (stored before this Session opened it, or a turn since)."""
+        return bool(self._users_before or self._turns)
+
     def finish(self, reason: str) -> None:
         """Tell plugins the conversation ended (`session.end`: `closed`, `reset`, `deleted`, `expired`), once.
         Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and

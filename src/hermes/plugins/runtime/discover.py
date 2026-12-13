@@ -15,9 +15,10 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.fs import CorruptFile, update_json
 from hermes.core.scalars import parse_bool
 from hermes.plugins.resources import release_root
 from hermes.plugins.scope import CORE_ERA, left_out, plugin_id
@@ -92,14 +93,14 @@ def roots(home: Home, environ: Mapping[str, str], cwd: Path | None) -> tuple[tup
 
 def has_any(home: Home) -> bool:
     """Whether the profile could have a plugin to load: one listdir, else whether `plugins.enabled` names a
-    bundled plugin. Lets a process with no plugins skip importing the plugin API."""
+    bundled plugin or a port a core-era key became. Lets a process with no plugins skip importing the plugin API."""
     try:
         with os.scandir(plugins_root(home)) as entries:
             if any(_candidate(entry.name) and entry.is_dir() for entry in entries):
                 return True
     except OSError:
         pass
-    return bool(enabled_bundled(home))
+    return bool(enabled_bundled(home)) or any(n in CORE_ERA.values() and port_of(n) for n in enabled_names(home))
 
 
 def enabled_names(home: Home) -> tuple[str, ...]:
@@ -137,9 +138,9 @@ def unloaded(home: Home, name: str) -> str | None:
         return None
     if _previous(plugins_root(home) / name):
         return None if port_of(name) is not None else left_out(name) or UNLOADED_NOTE
-    for plugin_id in previous_api(home):
-        if _registers(plugins_root(home) / plugin_id, name):
-            return f"{UNLOADED_NOTE} ({plugin_id})"
+    for other in previous_api(home):
+        if _registers(plugins_root(home) / other, name):
+            return f"{UNLOADED_NOTE} ({other})"
     return None
 
 
@@ -164,15 +165,40 @@ def _previous_folders(home: Home) -> list[str]:
     return [n for n in names if _previous(plugins_root(home) / n)]
 
 
+LEFT_OUT_TOLD = "left_out_plugins.json"  # under `<home>/state/`: the left-out plugins the start-up notice named
+
+
 def previous_api_notice(home: Home) -> str:
     """The start-up notice: one line naming the plugins `previous_api` finds and what to do, and one per left-out
-    plugin the profile has; "" when there are none."""
-    lines = [f"Not loaded: {name}: {left_out(name)}" for name in left_out_here(home)]
+    plugin the profile enables, the first time only (`main` enabled some by default, such as weixin, so a line at
+    every start would nag; `hermes plugins list` keeps saying it); "" when there is nothing to say."""
+    lines = [f"Not loaded: {name}: {left_out(name)}" for name in _not_yet_told(home)]
     if found := previous_api(home):
         what = WHAT_TO_DO.format(id=found[0] if len(found) == 1 else "<name>")
         lines.insert(0, f"Not loaded: {len(found)} plugin{'s' if len(found) != 1 else ''} written for the previous "
                         f"plugin API ({', '.join(found)}): {what}")
     return "\n".join(lines)
+
+
+def _not_yet_told(home: Home) -> list[str]:
+    enabled = set(enabled_names(home))
+    named = [n for n in left_out_here(home) if n in enabled]
+    if not named:
+        return []
+    told: list[str] = []
+
+    def mark(record: dict[str, Any]) -> None:
+        before = record.get("told")
+        if isinstance(before, list):
+            told.extend(n for n in before if isinstance(n, str))
+        record["told"] = sorted({*told, *named})
+
+    try:
+        (home.path / "state").mkdir(parents=True, exist_ok=True)
+        update_json(home.path / "state" / LEFT_OUT_TOLD, mark, default=dict)
+    except (OSError, CorruptFile):
+        return named  # cannot remember: say it again rather than never
+    return [n for n in named if n not in told]
 
 
 def _previous(folder: Path) -> bool:

@@ -18,6 +18,7 @@ from hermes.plugins.installation.commands import (
     update_plugins,
     validate,
 )
+from hermes.plugins.scope import left_out
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -37,6 +38,8 @@ GATEWAY_HINT = ("No running gateway answered. If one is running, restart it for 
 
 
 def unknown(name: str) -> str:
+    if reason := left_out(name):
+        return reason
     return (f"No plugin named '{name}'. Run `hermes plugins list` to see the exact names. To add one: "
             "`hermes plugins install <owner/repo>`.")
 

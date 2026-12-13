@@ -83,7 +83,7 @@ def setup(
     if not plugins:
         say("\n  No memory provider plugins detected.")
         say(
-            "  Install one from the plugin catalog (e.g. `hermes plugins install honcho`; "
+            "  Install one from the plugin catalog (e.g. `hermes plugins install byterover`; "
             "`hermes plugins browse` lists them) and try again.\n"
         )
         return 0

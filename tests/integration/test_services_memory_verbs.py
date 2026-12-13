@@ -65,17 +65,20 @@ def test_setup_reports_and_changes_nothing(tmp_path: Path) -> None:
     root = home(tmp_path)
     none = hermes(tmp_path, "setup")
     assert (none.returncode, none.stdout) == (0, "\n  No memory provider plugins detected.\n  Install one from the "
-                                              "plugin catalog (e.g. `hermes plugins install honcho`; `hermes plugins "
+                                              "plugin catalog (e.g. `hermes plugins install byterover`; `hermes plugins "
                                               "browse` lists them) and try again.\n\n")
     missing = hermes(tmp_path, "setup", "no-such-provider")
     assert missing.stdout == ("\n  Memory provider 'no-such-provider' not found.\n"
                               "  Run 'hermes memory setup' to see available providers.\n\n")
-    plugin = root / "plugins" / "honcho"
+    plugin = root / "plugins" / "acme"
     plugin.mkdir(parents=True)
-    (plugin / "__init__.py").write_text("class HonchoMemoryProvider(MemoryProvider): ...\n")
-    found = hermes(tmp_path, "setup", "honcho")
+    (plugin / "__init__.py").write_text("class AcmeMemoryProvider(MemoryProvider): ...\n")
+    found = hermes(tmp_path, "setup", "acme")
     assert found.returncode == 1
-    assert "Memory provider 'honcho' is installed, but this build cannot set it up." in found.stdout
+    assert "Memory provider 'acme' is installed, but this build cannot set it up." in found.stdout
+    left_out = hermes(tmp_path, "setup", "honcho")  # operator, 2026-12-13: external providers left out of v1.0
+    assert left_out.returncode == 1
+    assert "The Honcho memory provider is not available in this version of Hermes" in left_out.stdout
     assert hermes(tmp_path, "setup").returncode == 0  # nothing failed, nothing changed (main's closed picker)
     assert (root / "config.yaml").read_text() == CONFIG
 

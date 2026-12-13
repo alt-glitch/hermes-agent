@@ -343,11 +343,13 @@ class AgentEngine:
         threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
 
     def close(self) -> None:
-        """The process is ending: every open conversation's plugins hear `session.end` (`closed`)."""
+        """The process is ending: the plugins of every open conversation that has messages hear `session.end`
+        (`closed`); one opened ahead and never used never started."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
-            entry.session.finish("closed")
+            if entry.session.started:
+                entry.session.finish("closed")
             entry.session.close()
 
     def ended(self, key: SessionId, reason: str) -> None:

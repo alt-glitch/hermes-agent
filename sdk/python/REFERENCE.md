@@ -175,7 +175,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 | Event | Class (fields) | Rule |
 |---|---|---|
 | `session.start` | `SessionStart(session_id, platform, model, cwd, parent_id)` | notify |
-| `session.end` | `SessionEnd(session_id, reason)`: once, when the conversation ends: `closed` (the terminal exits, a cron run or subagent finishes, the server stops), `reset` (`/new`), `deleted`. Never when Hermes only puts an idle conversation away from memory (`session.start` comes again, as in `main`, when it is opened for its next turn) | notify |
+| `session.end` | `SessionEnd(session_id, reason)`: once, when the conversation ends: `closed` (the terminal or a one-shot exits, a cron run, kanban task or subagent finishes, the server stops: for each open conversation that has a message), `reset` (`/new`), `deleted`. Never when Hermes only puts an idle conversation away from memory (`session.start` comes again, as in `main`, when it is opened for its next turn) | notify |
 | `curator.end` | `CuratorEnd(run_dir, run_json_path, report_md_path, dry_run)` | notify |
 | `turn.start` | `TurnStart(session_id, turn, message, platform, sender)` | contribute: return text |
 | `turn.end` | `TurnEnd(session_id, turn, reply, reason)` | notify |

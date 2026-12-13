@@ -114,3 +114,44 @@ def test_lsp_commands_say_they_are_left_out(tmp_path: Path, verb: tuple[str, ...
     assert done.returncode == code and done.stdout.startswith("LSP diagnostics are not available in this version"), (
         done.stdout + done.stderr)
     assert (home / "config.yaml").read_text() == config
+
+
+def test_the_start_up_notice_names_an_enabled_left_out_plugin_once(tmp_path: Path) -> None:
+    """`main` enabled weixin and qqbot by default: the start-up notice (the REPL's, the desktop's) says it the
+    first time, not at every start; `hermes plugins list` keeps saying it. An installed, never-enabled one is only
+    listed."""
+    from hermes.core.home import Home
+    from hermes.plugins import previous_api_notice
+
+    home = tmp_path / "home"
+    previous_plugin(home, "weixin")
+    previous_plugin(home, "qqbot")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [weixin]\n")
+    profile = Home.at(home)
+    assert previous_api_notice(profile) == (
+        "Not loaded: weixin: The Weixin chat platform is not available in this version of Hermes: the plugin stays "
+        "off. Its folder, settings and data are kept as they are.")
+    assert previous_api_notice(profile) == ""
+    rows = {r["name"]: r["status"] for r in json.loads(hermes(home, "plugins", "list", "--json").stdout)}
+    assert rows["weixin"] == rows["qqbot"] == "not in this version"
+
+
+def test_disabling_by_id_also_takes_the_core_era_key_out(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("plugins:\n  enabled: [observability/langfuse, other]\n")
+    done = hermes(home, "plugins", "disable", "langfuse")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (home / "config.yaml").read_text() == "plugins:\n  enabled: [other]\n  disabled:\n    - langfuse\n"
+    enabled = hermes(home, "plugins", "enable", "langfuse")
+    assert enabled.returncode == 1 and "is not available in this version" in enabled.stdout + enabled.stderr
+
+
+@pytest.mark.parametrize("plugin_id", ["langfuse", "honcho", "agent-importers"])
+def test_installing_a_left_out_plugin_fetches_nothing(tmp_path: Path, plugin_id: str) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    done = hermes(home, "plugins", "install", plugin_id)
+    assert done.returncode == 1 and done.stdout.startswith("Not installed: ") and "not available in this version" \
+        in done.stdout, done.stdout + done.stderr
+    assert not (home / "plugins").exists()

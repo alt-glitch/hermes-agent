@@ -270,6 +270,10 @@ def _unknown_hint(prog: str, value: str, home: Home) -> str:
         return ""
     if not memory:
         return ""
+    from hermes.plugins import left_out
+
+    if reason := left_out(value):
+        return reason
     install = _command_for(home, f"plugins install {value}")
     return f"The '{value}' memory plugin is not installed. Install it with: {install}"
 

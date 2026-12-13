@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.fs import FileLock, read_json, write_json
-from hermes.plugins import requirements
+from hermes.plugins import requirements, scope
 from hermes.plugins.installation import catalog, fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
@@ -211,14 +211,15 @@ def _remove(home: Home, plugin_id: str, step: Step) -> None:
 
 def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:
     """`True`: in `plugins.enabled`, out of `plugins.disabled`. `False`: the reverse. `None`: in neither.
-    Only this id's entries change; a list the user never wrote is created only when the id joins it."""
+    Only this id's entries change (with `main`'s core-era keys for it: `google_meet` for `google-meet`); a list
+    the user never wrote is created only when the id joins it."""
     def change(doc: Document) -> None:
         section = doc.data.get("plugins")
         section = section if isinstance(section, dict) else {}
         for key, joins in (("enabled", enabled is True), ("disabled", enabled is False)):
             current = section.get(key)
             current = list(current) if isinstance(current, list) else None
-            kept = [v for v in current or [] if v != plugin_id]
+            kept = [v for v in current or [] if not isinstance(v, str) or scope.plugin_id(v) != plugin_id]
             wanted = [*kept, plugin_id] if joins else kept
             if wanted != (current or []) or (joins and current is None):
                 doc.set(("plugins", key), wanted)
@@ -243,34 +244,6 @@ def enable(home: Home, plugin_id: str, environ: Mapping[str, str] | None = None)
         raise PluginOpError(f"{plugin_id} was not enabled: its Python packages could not be prepared ({error}).") \
             from None
     set_lists(home, plugin_id, enabled=True)
-
-
-def prepare_enabled_ports(home: Home, environ: Mapping[str, str]) -> list[str]:
-    """Prepare the Python packages of each enabled port whose pins are unmet, where `main` installed a plugin's
-    dependencies by itself (at boot after an update, at gateway start: `left_core_migration`). The user consented
-    when they installed or enabled the plugin in `main`; a profile that comes from `main` never ran `hermes plugins
-    enable` here. Called at a command's start, never inside a turn. Returns one line per port it prepared or could
-    not prepare (that port stays listed with the reason); nothing when there is nothing to do."""
-    from hermes.plugins.runtime.host import Plugins
-
-    if not discover.has_any(home) and not discover.enabled_names(home):
-        return []
-    plugins = Plugins.open(home, environ)
-    lines = []
-    for entry in plugins.enabled:
-        manifest = entry.manifest
-        if entry.origin is not discover.Origin.PORT or manifest is None or not requirements.pins(manifest):
-            continue
-        if not requirements.unmet(manifest, home, plugins.environ):
-            continue
-        try:
-            requirements.prepare(manifest, home, plugins.environ)
-        except InstallError as error:
-            lines.append(f"Plugin {entry.id}: its Python packages could not be prepared ({error}); it stays off "
-                         f"until `hermes plugins enable {entry.id}` succeeds.")
-            continue
-        lines.append(f"Plugin {entry.id}: prepared its Python packages.")
-    return lines
 
 
 def disable(home: Home, plugin_id: str) -> None:

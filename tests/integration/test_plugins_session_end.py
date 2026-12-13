@@ -1,21 +1,21 @@
 """Plugin `session.end` means the conversation ended, as `main`'s `on_session_finalize` did (google-meet leaves its
-call on it): through the server's agent engine with a real plugin in the profile.
+call on it): through the real RPC server (`python -m hermes.rpc --stdio`) with a real plugin in the profile and a
+scripted model.
 
-A server keeps eight idle conversations open and closes the rest from memory; those conversations go on, so their
-plugins hear nothing. A `/new`-style reset or a delete of a conversation tells them once (`reset`, `deleted`),
-whether or not the server still has it open, and stopping the server tells every open one (`closed`).
+The server keeps eight idle conversations open and puts the rest away from memory; those conversations go on, so
+their plugins hear nothing. Deleting a conversation tells them once (`deleted`), whether or not the server still
+had it open, and stopping the server tells every open conversation that has a message (`closed`). A `-z` one-shot
+ends its conversation with its process.
 """
 
 import json
-from contextlib import closing
+import os
+import subprocess
+import sys
 from pathlib import Path
 
-from hermes.core.home import Home
-from hermes.rpc.live.engine import KEEP_OPEN, AgentEngine
-from hermes.rpc.methods import NewSession
-from hermes.rpc.types import SessionId
-from hermes.store.catalog import Catalog
-from hermes.store.sessions import open_state
+from tests.e2e import fake_provider
+from tests.e2e.test_rpc_conversation import Peer
 
 MANIFEST = """\
 [plugin]
@@ -37,6 +37,7 @@ def ended(event, plugin) -> None:
     with (plugin.data_dir / "ended.jsonl").open("a") as log:
         log.write(json.dumps([event.session_id, event.reason]) + "\\n")
 """
+CHATS = 11  # three more than the server keeps open
 
 
 def heard(home: Path) -> list[list[str]]:
@@ -44,29 +45,62 @@ def heard(home: Path) -> list[list[str]]:
     return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
-def test_session_end_only_at_a_real_end(tmp_path: Path) -> None:
-    plugin = tmp_path / "plugins" / "watcher"
+def profile(tmp_path: Path, replies: int) -> tuple[Path, dict[str, str], object]:
+    home = tmp_path / "home"
+    plugin = home / "plugins" / "watcher"
     plugin.mkdir(parents=True)
     (plugin / "plugin.toml").write_text(MANIFEST)
     (plugin / "hooks.py").write_text(CODE)
-    (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [watcher]\n"
-                                          "model:\n  provider: custom\n  default: m\n  base_url: http://127.0.0.1:9/v1\n")
-    keys = [SessionId(f"chat{i}") for i in range(KEEP_OPEN + 3)]
-    with closing(open_state(tmp_path)) as db:
-        engine = AgentEngine(Home.at(tmp_path), Catalog(db), environ={})
-        try:
-            for key in keys:
-                engine._session(key, NewSession(source="telegram"))
-            engine._evict()
-            assert engine.peek(keys[0]) is None  # put away from memory: its conversation goes on
-            assert heard(tmp_path) == []
-            engine.ended(keys[0], "reset")  # not open: told through the profile's plugins
-            engine.ended(keys[-1], "deleted")  # open: told by its Session, once
-            engine.ended(keys[-1], "deleted")
-        finally:
-            engine.close()
-        engine.close()
-    closed = [[str(k), "closed"] for k in keys[len(keys) - KEEP_OPEN:-1]]
-    events = heard(tmp_path)
-    assert events[:2] == [["chat0", "reset"], [str(keys[-1]), "deleted"]]
-    assert sorted(events[2:]) == sorted(closed)
+    server = fake_provider.serve([{"text": "Noted."}] * replies, tmp_path / "requests.jsonl")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [watcher]\nmodel:\n  provider: custom\n  default: m\n"
+                                      f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+    (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env.update(HERMES_HOME=str(home), NO_COLOR="1", TZ="UTC")
+    return home, env, server
+
+
+def test_only_a_real_end_tells_plugins(tmp_path: Path) -> None:
+    home, env, model = profile(tmp_path, CHATS)
+    proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=tmp_path)
+    assert proc.stdin is not None and proc.stdout is not None
+    stdin, stdout = proc.stdin, proc.stdout
+
+    def send(text: str) -> None:
+        stdin.write(text.encode() + b"\n")
+        stdin.flush()
+
+    try:
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        for i in range(CHATS):
+            peer.call("session.follow", {"session": f"chat-{i}"})
+            peer.call("turn.send", {"session": f"chat-{i}", "request": f"r{i}", "text": "Remember this.",
+                                    "create": {"source": "desktop"}})
+            assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+        assert heard(home) == []  # three conversations were put away from memory; none ended
+        assert peer.call("sessions.delete", {"session": "chat-0"})["deleted"] is True   # put away
+        assert peer.call("sessions.delete", {"session": "chat-10"})["deleted"] is True  # still open
+    finally:
+        stdin.close()
+        proc.wait(timeout=30)
+        model.shutdown()
+        model.server_close()
+    # Delivered in order once the server has stopped (an open conversation's plugins hear it on their queue):
+    # nothing for the three put away, then the deletes, then `closed` for the seven still open.
+    events = heard(home)
+    assert events[:2] == [["chat-0", "deleted"], ["chat-10", "deleted"]]
+    assert sorted(events[2:]) == sorted([f"chat-{i}", "closed"] for i in range(CHATS - 8, CHATS - 1))
+
+
+def test_a_one_shot_ends_its_conversation(tmp_path: Path) -> None:
+    home, env, model = profile(tmp_path, 1)
+    try:
+        done = subprocess.run([str(Path(sys.executable).with_name("hermes")), "-z", "Hi."], env=env, cwd=tmp_path,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+    finally:
+        model.shutdown()
+        model.server_close()
+    assert done.returncode == 0, done.stderr
+    assert [reason for _id, reason in heard(home)] == ["closed"]
