@@ -33,7 +33,7 @@ export class LinePrinter {
         return
       case 'tool.started':
         this.line(
-          `· ${e.name} ${sanitize(toolPreview(e.name, e.arguments)).replace(/\s+/g, ' ').slice(0, 160)}`,
+          `· ${e.name} ${sanitize(toolPreview(e.arguments)).replace(/\s+/g, ' ').slice(0, 160)}`.trimEnd(),
         )
         return
       case 'tool.finished':

@@ -23,7 +23,7 @@ import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
 import { READING, treeHead, treeRows } from '../views/delegation'
-import { duration, processRows } from '../views/process'
+import { duration, processRows, took } from '../views/process'
 
 export type Density = 'comfortable' | 'compact'
 
@@ -200,7 +200,7 @@ function clip(block: string, width: number): string {
 }
 
 /** One line saying what a call does: its command, path or query, not its JSON. */
-export function toolPreview(name: string, args: string): string {
+export function toolPreview(args: string): string {
   const value = parseJson(args)
   if (!isJsonObject(value)) return args.replace(/\s+/g, ' ')
   const get = (k: string): string | undefined => {
@@ -213,8 +213,17 @@ export function toolPreview(name: string, args: string): string {
   const pattern = get('pattern') ?? get('query') ?? get('url')
   if (pattern !== undefined) return path === undefined ? pattern : `${pattern}  in ${path}`
   if (path !== undefined) return get('offset') === undefined ? path : `${path}:${get('offset')}`
-  const strings = Object.values(value).filter(v => typeof v === 'string')
-  return strings.length > 0 ? strings.join(' · ') : name
+  // clarify asks `questions: [{question, choices}]`: the first question, and how many follow.
+  const questions = value['questions']
+  if (Array.isArray(questions)) {
+    const first = questions[0]
+    const asked = isJsonObject(first) && typeof first['question'] === 'string' ? first['question'] : ''
+    if (asked !== '') return questions.length > 1 ? `${asked} (+${questions.length - 1} more)` : asked
+  }
+  // Nothing worth saying beside the name: say nothing, never the name twice (designer #19, #32).
+  return Object.values(value)
+    .filter(v => typeof v === 'string')
+    .join(' · ')
 }
 
 /**
@@ -244,17 +253,16 @@ export function resultText(content: string): string {
   if (typeof out === 'string' && out !== '') parts.push(out)
   if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
   if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
-  if (parts.length > 0) return parts.join('\n')
-  return 'output' in value || 'exit_code' in value ? 'no output' : content
+  // A command the user let run says so in words, not as the note written for the model (SPEC §7.1).
+  const note = value['approval']
+  const approved =
+    typeof note === 'string' && note.includes('approved by the user') ? 'approved by you' : null
+  if (parts.length > 0) return [...parts, ...(approved === null ? [] : [approved])].join('\n')
+  if (!('output' in value || 'exit_code' in value)) return content
+  return approved === null ? 'no output' : `no output · ${approved}`
 }
 
 const SPIN = ['◐', '◓', '◑', '◒']
-
-/** A duration as a row's right column says it: `0.2s` under 10 s (never `0.0s`), then `14s`, `1m 05s`. */
-export function took(seconds: number): string {
-  if (seconds < 10) return `${Math.max(0.1, seconds).toFixed(1)}s`
-  return duration(seconds)
-}
 
 /**
  * Whether a result the tool returned as a success is an error in its own words (`{"error": "..."}`:
@@ -380,7 +388,7 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
     return [...out, ...resultRows(result === undefined ? '' : resultText(result.content), false, whole, o)]
   }
   const e = ending(live, result, t)
-  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
+  const args = sanitize(toolPreview(call.arguments)).replace(/\s+/g, ' ')
   const out: Line[] = [
     head(
       e,
@@ -536,10 +544,9 @@ function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptio
       if (placed.has(c.name)) continue
       placed.add(c.name)
       const secs = group.reduce((n, g) => n + (input.tool(g.call)?.seconds ?? 0), 0)
-      const first = sanitize(toolPreview(c.name, c.arguments)).replace(/\s+/g, ' ')
+      const first = sanitize(toolPreview(c.arguments)).replace(/\s+/g, ' ')
       const last = group.at(-1)
-      const end =
-        last === undefined ? '' : sanitize(toolPreview(last.name, last.arguments)).replace(/\s+/g, ' ')
+      const end = last === undefined ? '' : sanitize(toolPreview(last.arguments)).replace(/\s+/g, ' ')
       out.push(
         head(
           { mark: '✓', style: { fg: t.ok } },

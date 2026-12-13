@@ -10,7 +10,7 @@ import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import type { Theme } from '../view/theme'
-import { duration } from './process'
+import { duration, took } from './process'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
@@ -253,7 +253,7 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
       case 'failed':
       case 'interrupted':
       case 'timed_out':
-        return duration(state.duration_s)
+        return took(state.duration_s)
       default: {
         const _exhaustive: never = state
         return _exhaustive

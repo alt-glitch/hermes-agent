@@ -340,6 +340,38 @@ test('a result reads as what it says, never as its JSON', () => {
   })
   expect(silent[1]).toContain('⎿ no output')
   expect(silent.join('\n')).not.toContain('{')
+  // The note written for the model becomes who let it run (SPEC §7.1).
+  const approved = rows(assistant('terminal', { command: 'rm -rf build' }), {
+    result: () =>
+      result(
+        JSON.stringify({
+          output: '',
+          exit_code: 0,
+          error: null,
+          approval: 'Command required approval (delete in root path) and was approved by the user.',
+        }),
+        'succeeded',
+      ),
+  })
+  expect(approved[1]).toContain('⎿ no output · approved by you')
+  expect(approved.join('\n')).not.toContain('Command required approval')
+})
+
+test('a call names itself once: a clarify shows its question, a call with nothing to show only its name', () => {
+  const asked = rows(
+    assistant('clarify', {
+      questions: [
+        { question: 'Which listing should the switcher use?', choices: ['Recent', 'Created'] },
+        { question: 'Anything else to keep?', choices: [] },
+      ],
+    }),
+  )
+  expect(asked[0]).toMatch(/^ {2}■ clarify Which listing should the switcher use\? \(\+1 more\)/)
+  const bare = rows(assistant('unavailable_tool', {}), {
+    result: () => result("Tool 'unavailable_tool' does not exist.", 'refused'),
+  })
+  expect(bare[0]?.split('unavailable_tool')).toHaveLength(2)
+  expect(bare[0]).toContain('⊘ unavailable_tool')
 })
 
 function userRow(text: string): Message {

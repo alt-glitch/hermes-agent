@@ -15,6 +15,7 @@ import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
+import { took } from './process'
 import { litText } from './switcher'
 
 export type StatusStyle = 'line' | 'header'
@@ -111,17 +112,17 @@ function outTokens(n: number): string {
  * and output; a stop, a cut or the budget in amber with what did it; a failure says so (its error is drawn in
  * the transcript). */
 export function ended(f: Finished, t: Theme): Line {
-  // Under a second reads `0.4s` (never `0s` or `0.0s`), as a call's own clock does.
-  const took = f.took < 1 ? `${Math.max(0.1, f.took).toFixed(1)}s` : elapsed(f.took)
+  // The clock a call's row uses: `0.4s` under 10 s (never `0s` or `0.0s`), then `12s`, `1m 15s`.
+  const time = took(f.took)
   if (f.error === null && f.outcome === 'answered') {
     const parts = [
-      took,
+      time,
       ...(f.tools > 0 ? [plural(f.tools, 'tool')] : []),
       ...(f.output > 0 ? [`${outTokens(f.output)} out`] : []),
     ]
     return [sp('✓ ', { fg: t.ok }), sp(parts.join(' · '), { fg: t.muted })]
   }
-  const amber = (words: string): Line => [sp('■ ', { fg: t.warn }), sp(`${words} · ${took}`, { fg: t.warn })]
+  const amber = (words: string): Line => [sp('■ ', { fg: t.warn }), sp(`${words} · ${time}`, { fg: t.warn })]
   switch (f.outcome) {
     case 'interrupted':
       return amber('stopped by you')
@@ -133,7 +134,7 @@ export function ended(f: Finished, t: Theme): Line {
       return amber(`stopped at the turn budget (${plural(f.tools, 'tool')})`)
     case 'answered':
     case 'failed':
-      return [sp('✗ ', { fg: t.error }), sp(`failed · ${took}`, { fg: t.muted })]
+      return [sp('✗ ', { fg: t.error }), sp(`failed · ${time}`, { fg: t.muted })]
     default: {
       const _exhaustive: never = f.outcome
       return _exhaustive

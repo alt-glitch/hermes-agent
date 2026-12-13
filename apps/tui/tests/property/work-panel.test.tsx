@@ -147,7 +147,7 @@ test('agents: one row per live child, the model only when it differs, the select
   const lines = shown.split('\n')
   const at = lines.findIndex(l => l.includes('Benchmark the query'))
   expect(lines[at + 1]).toContain('Port the REST endpoint')
-  expect(shown).toContain('other-model · 2s')
+  expect(shown).toContain('other-model · 2.0s')
   expect(shown).toContain('HTTP 400: ImportError')
   expect(shown).toContain('1m 01s')
   expect(lines.filter(l => l.includes('main-model')).length).toBe(1) // the detail pane names it once
