@@ -20,7 +20,10 @@ test(`inbox: portal: schedule a result, open it, reply and reopen after restart`
   const first = await w.launch()
   await guard(w, first, `inbox-portal`, async () => {
     await first.eval('location.hash = "#/inbox"')
-    await first.waitFor("!!document.querySelector('.inbox-body [data-page-surface] button')", 'the empty Inbox')
+    await first.waitFor(
+      "!!document.querySelector('.inbox-body [data-page-surface] button')",
+      'the empty Inbox',
+    )
     await first.click('.inbox-body [data-page-surface] button')
     const create = '.routines-new'
     await first.waitFor(`!!document.querySelector('${create}')`, 'the new job button')
