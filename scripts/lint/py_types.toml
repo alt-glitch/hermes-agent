@@ -1,0 +1,13 @@
+# What `scripts/lint/py_types.py` allows on purpose. Each entry is a design decision: add one only with its reason,
+# in the same commit, and expect the overall lead to ask why.
+
+[patch_types]
+# Update requests in which every optional field means "leave this value unchanged when absent". That is a patch,
+# not a bag of states, so `optional_bag` does not count it (overall lead, 2026-12-13 20:05 UTC). A request where an
+# absent field means "use the default" (a create request) or a record whose optional fields stand for states does
+# not belong here. Key: "module:Class" (the qualified name, never the bare class name). Value: the reason.
+"hermes.rpc.methods:UpdateSession" = "sessions.update: each absent field leaves the session's title, folder, pin, archive, read state, project, model or effort as it is"
+"hermes.rpc.methods:UpdateProject" = "projects.update: null leaves the name, icon or color unchanged (empty clears a choice)"
+"hermes.rpc.methods:UpdateProfile" = "profiles.update: each absent field leaves the profile's identity, look, pin or groups as stored"
+"hermes.rpc.methods:UpdateVaultItem" = "vault.update: an absent label, origin or secret keeps the saved one"
+"hermes.rpc.methods:SaveCronJob" = "cron.save: an absent model, skills, catch-up, run limit or remember choice preserves the saved setting"

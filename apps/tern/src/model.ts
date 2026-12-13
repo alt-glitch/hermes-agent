@@ -105,10 +105,12 @@ export async function changeModel(client: WireClient, chat: Conversation, change
 export async function modelCommand(client: WireClient, chat: Conversation, args: string) {
   const current = currentModel(chat)
   const plan = await client.call('models.plan', { args, current })
-  const { choice, provider: named, persist: global, reasoning, revision } = plan
-  if (choice) {
+  const { step, persist: global, revision } = plan
+  if (step.kind === 'apply') {
+    const { choice, reasoning } = step
     return changeModel(client, chat, { model: choice, revision, ...(reasoning && { reasoning }) }, global)
   }
+  const named = step.provider
   const { providers } = await client.call('models.list')
   const offered = providers.filter(
     p => (p.configured || p.id === current.provider) && (!named || named === p.id),

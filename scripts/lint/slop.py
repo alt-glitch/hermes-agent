@@ -17,7 +17,10 @@ What is counted, by reading the syntax tree (strings in comments never count):
   (`"hermes.cli.commands.cron:main"`, `"hermes.model.wire.chat"`), outside the declared tables
   (`[module_tables]`). Docstrings and `logging.getLogger("hermes.x")` names are not counted, nor a dotted string
   that names no module of the tree (`"hermes.exe"` a file, `"hermes.session.deleted"` a wire event): the name
-  counts when its first two or more parts are a module or package under `src/` or the SDK.
+  counts when its first two or more parts are a module or package under `src/` or the SDK. A module the product
+  starts as a separate process is not counted where it stands right after `"-m"` in a list or tuple
+  (`[sys.executable, "-m", "hermes.gateway"]`) and is declared in `[detached_entries]`; the same name anywhere
+  else, or an undeclared `-m` target, still counts.
 - `broad_except`: `except:`, `except Exception` or `except BaseException` (alone or in a tuple) whose
   body has no `raise`. Catch the exceptions the call can raise, or re-raise; a declared boundary that
   must hear everything (a thread's run loop, a request handler) is listed in `[broad_except]`.
@@ -57,6 +60,7 @@ the minimum of the baseline and today. A change that adds one removes one in the
 import argparse
 import ast
 import fnmatch
+import itertools
 import json
 import re
 import shutil
@@ -160,6 +164,7 @@ class Config:
     background_owners: tuple[str, ...]
     environ_readers: tuple[str, ...]
     config_readers: tuple[str, ...] = ()
+    detached_entries: tuple[str, ...] = ()  # exact module names, each started as `python -m <module>`
 
 
 def load_config(path: Path = CONFIG) -> Config:
@@ -170,7 +175,7 @@ def load_config(path: Path = CONFIG) -> Config:
 
     return Config(
         names("lazy_seams"), names("module_tables"), names("broad_except"), names("background"), names("environ"),
-        names("config_reads"),
+        names("config_reads"), names("detached_entries"),
     )
 
 
@@ -240,6 +245,7 @@ class _Scan(ast.NodeVisitor):
         self.from_threading: set[str] = set()
         self.module_names: set[str] = set()
         self.docstrings: set[int] = set()
+        self.spawned: set[int] = set()  # declared detached entries standing right after "-m"
 
     def add(self, kind: str, node: ast.AST, what: str) -> None:
         self.sites.append(Site(kind, self.path, getattr(node, "lineno", 0), what))
@@ -450,11 +456,25 @@ class _Scan(ast.NodeVisitor):
             self.add("module_state", node, f"{node.value.id}[...] = in {'.'.join(self.functions)}")
         self.generic_visit(node)
 
+    def _argv(self, node: ast.List | ast.Tuple) -> None:
+        for flag, target in itertools.pairwise(node.elts):
+            if (isinstance(flag, ast.Constant) and flag.value == "-m" and isinstance(target, ast.Constant)
+                    and target.value in self.config.detached_entries):
+                self.spawned.add(id(target))
+        self.generic_visit(node)
+
+    def visit_List(self, node: ast.List) -> None:
+        self._argv(node)
+
+    def visit_Tuple(self, node: ast.Tuple) -> None:
+        self._argv(node)
+
     def visit_Constant(self, node: ast.Constant) -> None:
         if (
             not self.is_test
             and isinstance(node.value, str)
             and id(node) not in self.docstrings
+            and id(node) not in self.spawned
             and _MODULE_STRING.match(node.value)
             and _names_a_module(node.value, self.roots)
             and not self.allowed(self.config.module_tables)
