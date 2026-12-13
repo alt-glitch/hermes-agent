@@ -81,7 +81,8 @@ hermes -p port-test plugins doctor my-plugin --ci
 | Old hook | API 1 event |
 |---|---|
 | `on_session_start` | `session.start` |
-| `on_session_end`, `on_session_finalize`, `on_session_reset` | `session.end` (`reason`: closed, reset, deleted, expired) |
+| `on_session_finalize`, `on_session_reset` | `session.end` (`reason`: closed, reset, deleted, expired) |
+| `on_session_end` (`main` fired it at the end of every turn, not of the session) | `turn.end` |
 | `pre_llm_call` (context) | `turn.start` (returned text is added to the model's copy of the message) |
 | `post_llm_call` | `turn.end` |
 | `pre_api_request`, `pre_auxiliary_call` | `model.request` (`purpose` says main or the side task) |
@@ -96,7 +97,7 @@ hermes -p port-test plugins doctor my-plugin --ci
 
 | Old import (what it was for) | API 1 |
 |---|---|
-| `hermes_constants.get_hermes_home` and friends (paths, profile) | `plugin.data_dir`, `plugin.profile`, `ctx.home` (CLI) |
+| `hermes_constants.get_hermes_home` and friends (paths, profile) | `plugin.data_dir`, `plugin.profile`, `plugin.home` (1.4), `ctx.home` (CLI) |
 | `hermes_cli.config.load_config`, `cfg_get` (read your settings) | `plugin.settings` |
 | `hermes_cli.config.save_*` (write settings) | `plugin.set_setting`; nothing writes other parts of Hermes' config |
 | `agent.secret_scope.get_secret` | `plugin.secret(name)` (declared names only) |

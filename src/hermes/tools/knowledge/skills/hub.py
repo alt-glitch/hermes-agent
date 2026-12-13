@@ -111,7 +111,8 @@ def _row(package: Package, checked: Review, relative: str) -> dict[str, Any]:
     now = datetime.now(UTC).isoformat()
     return {"identifier": package.offer.identifier, "source": package.source, "trust_level": checked.trust,
             "scan_verdict": checked.verdict, "install_path": relative, "content_hash": package.content_hash,
-            "installed_at": now, "updated_at": now, "metadata": {}, "files": sorted(package.files)}
+            "installed_at": now, "updated_at": now, "metadata": dict(package.offer.metadata),
+            "files": sorted(package.files)}
 
 
 def _backup(local: Path, name: str) -> Path:

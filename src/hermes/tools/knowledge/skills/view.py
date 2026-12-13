@@ -22,6 +22,7 @@ from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.knowledge.skills.writes import document
 from hermes.tools.questions.types import Secret, SecretReply
 from hermes.tools.registry.types import Provisioner, ToolContext
+from pm import InstallError
 
 logger = logging.getLogger(__name__)
 
@@ -390,8 +391,8 @@ def ensure_deps(declared: Any, packages: Provisioner) -> str | None:
     failed = []
     for dep in [str(d).strip() for d in declared if str(d).strip()]:
         try:
-            packages.ensure(dep)
-        except Exception as exc:  # any provisioning failure becomes the note, never a failed view
+            packages.ensure_tool(dep)
+        except (InstallError, OSError) as exc:  # a provisioning failure becomes the note, never a failed view
             failed.append(f"{dep}: {exc}")
     if not failed:
         return None

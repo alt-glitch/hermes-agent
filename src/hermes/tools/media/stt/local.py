@@ -21,6 +21,7 @@ from hermes.tools.media.stt.audio import to_wav, transcode
 from hermes.tools.media.stt.cloud import Job
 from hermes.tools.media.stt.settings import LOCAL_COMMAND_ENV, Transcript, local_command
 from hermes.tools.media.tts import CommandFailed, render, run_command
+from pm import InstallError
 
 _ALIASES = {"繁體中文": "zh", "繁体中文": "zh", "简体中文": "zh",
             "簡體中文": "zh"}
@@ -106,8 +107,8 @@ def faster_whisper(job: Job, models: MutableMapping[str, Any] | None = None) -> 
     if not packages.available("stt-whisper"):
         try:
             packages.ensure("stt-whisper")
-        except Exception:
-            return Transcript.failed("faster-whisper not installed")
+        except InstallError as exc:
+            return Transcript.failed(f"faster-whisper not installed ({exc})")
     own = job.settings.own("local")
     try:
         model = _model(job.model, own, models)

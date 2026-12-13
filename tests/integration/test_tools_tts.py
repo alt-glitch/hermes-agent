@@ -25,6 +25,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.media.tts import text_to_speech
 from hermes.tools.registry.types import ConversationState, ToolContext
+from pm import InstallError
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="ffmpeg is not on PATH")
@@ -127,7 +128,10 @@ class Packages:
         return True
 
     def ensure(self, name: str) -> None:
-        raise RuntimeError(f"cannot install {name} in a test")
+        raise InstallError(name, "cannot install in a test")
+
+    def ensure_tool(self, name: str) -> None:
+        raise InstallError(name, "cannot install in a test")
 
 
 def context(home: Path, config: str = "", env: Mapping[str, str] | None = None, platform: str = "cli",
