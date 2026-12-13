@@ -458,7 +458,8 @@ class Runtime:
                 # Older inbound rows can predate the durable session queue. Consume only this
                 # message, including when the live registry will retire its matching admission.
                 if self.ledger.rejected(session, request):
-                    await self.say(route.session, target, "Cannot verify the queued skill. Resend the command to use it.")
+                    await self.say(route.session, target,
+                                   "Cannot verify the queued skill. Resend the command to use it.")
                 continue
             await self._send(route, inbound, target, [request], inbound.text,
                              "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision)

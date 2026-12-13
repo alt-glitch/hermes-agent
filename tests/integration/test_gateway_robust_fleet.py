@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_fleet", REPO / "tests" / "e2e" / "fake_provider.py")
@@ -118,10 +119,7 @@ def hermes(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _until(check: Callable[[], bool], timeout: float = 20, why: Callable[[], object] = lambda: None) -> None:
-    deadline = time.monotonic() + timeout
-    while not check():
-        assert time.monotonic() < deadline, f"condition never held: {why()}"
-        time.sleep(0.05)
+    until(check, timeout=timeout, interval=0.05, why=lambda: f"condition never held: {why()}")
 
 
 def _cpu(pid: int) -> float:

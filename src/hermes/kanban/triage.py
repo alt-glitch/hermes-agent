@@ -17,7 +17,7 @@ from hermes.core.units import Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import Boards
 from hermes.store import StoreError
 from hermes.store.kanban import Task, open_board
-from hermes.store.kanban_triage import Child, Plan, apply
+from hermes.store.kanban_triage import Child, Decompose, Plan, Specify, apply
 from hermes.store.kanban_writes import KanbanRefused
 
 _SPEC = """Write a concrete task specification for a worker. Return just a JSON object with title and body.
@@ -82,7 +82,7 @@ def _parse(
             raise KanbanRefused("LLM returned malformed JSON") from None
         if not reply:
             raise KanbanRefused("LLM returned an empty response") from None
-        return Plan(None, reply, None)
+        return Specify(None, reply)
     if not isinstance(data, dict):
         raise KanbanRefused("LLM returned malformed JSON")
     if not decompose or not data.get("fanout"):
@@ -91,7 +91,7 @@ def _parse(
         if not title and not body:
             raise KanbanRefused("decomposer returned fanout=false with no title/body" if decompose
                                 else "LLM response missing title and body")
-        return Plan(title, body, choose(data.get("assignee")) if decompose and not task.assignee else None)
+        return Specify(title, body, choose(data.get("assignee")) if decompose and not task.assignee else "")
     entries = data.get("tasks")
     if not isinstance(entries, list) or not entries:
         raise KanbanRefused("decomposer returned fanout=true but no tasks")
@@ -107,7 +107,7 @@ def _parse(
             if isinstance(parents, list) else ()
         children.append(Child(title.strip()[:200], (_text(item.get("body")) or "").strip(),
                               choose(item.get("assignee")), edges))
-    return Plan(None, None, design, tuple(children), promote)
+    return Decompose(design, tuple(children), promote)
 
 
 class Triage:
@@ -150,7 +150,8 @@ class Triage:
             return Outcome(key, False, str(error))
         if ids:
             return Outcome(key, True, f"decomposed into {len(ids)} children", fanout=True, child_ids=list(ids))
-        return Outcome(key, True, "single task (no fanout)" if decompose else "specified", new_title=plan.title)
+        return Outcome(key, True, "single task (no fanout)" if decompose else "specified",
+                       new_title=plan.title if isinstance(plan, Specify) else None)
 
     def _propose(self, task: Task, decompose: bool) -> Plan:
         files = ConfigStore(self.home.path)

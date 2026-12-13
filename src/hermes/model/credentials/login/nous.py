@@ -280,7 +280,8 @@ def _issuer(home: Mapping[str, object]) -> str:
     return endpoint.url
 
 
-def _for_owner(spec: RefreshSpec, root: Path) -> tuple[RefreshSpec, Places]:
+def _for_owner(spec: RefreshSpec, root: Path, places: Places) -> tuple[RefreshSpec, Places]:
+    """The owner's own environment decides its places; the caller's *places* do not carry over."""
     if marker(root):
         raise ValueError("The login owner runs elsewhere.")
     env = owner_env(root / ".env")

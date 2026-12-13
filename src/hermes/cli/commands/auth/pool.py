@@ -5,6 +5,7 @@ A change is one locked read-modify-write of `auth.json` (`AuthStore.transact`) o
 file holds at that moment; nothing is written back from an earlier read.
 """
 
+import difflib
 import math
 import sys
 import time
@@ -103,7 +104,6 @@ def typed(auth: Auth, raw: str, *, listed: bool = False) -> str:
 
 
 def unknown_provider(auth: Auth, provider: str) -> Exit:
-    import difflib
 
     names = {*known.auth_ids(), "openrouter", *(e["name"].strip() for e in known.custom_entries(auth.config))}
     close = difflib.get_close_matches(provider, sorted(names), n=3, cutoff=0.5)

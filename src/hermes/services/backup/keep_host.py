@@ -32,6 +32,7 @@ from typing import Any
 
 from hermes.core import fs, scalars
 from hermes.core.config import yaml
+from hermes.core.home import ProfileId, ProfileStore
 from hermes.services.backup import archive as _archive
 from hermes.services.backup import exclusions, routines
 from hermes.services.backup.restore import Fate, Member
@@ -384,7 +385,6 @@ class KeepHost:
         return []
 
     def _remove_created(self) -> list[str]:
-        from hermes.core.home import ProfileId, ProfileStore
 
         problems = []
         for name in sorted(self.created):
@@ -492,7 +492,6 @@ class KeepHost:
 
 
 def _profile_names(home: Path) -> set[str]:
-    from hermes.core.home import ProfileStore
 
     try:
         return {p.name for p in ProfileStore(home).profiles()}

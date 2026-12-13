@@ -81,8 +81,8 @@ UNSET: Final = Unset.TOKEN
 class SessionRow:
     """One conversation as a list shows it; usage is summed over every row of the lineage."""
 
-    id: str                            # lineage root
-    tip: str                           # newest row of the lineage
+    id: SessionId                      # lineage root
+    tip: SessionId                     # newest row of the lineage
     title: str | None
     title_source: str | None           # "derived", "llm" or "user": who named it
     source: str
@@ -276,8 +276,8 @@ def rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Sessio
     return _rows_by_id(conn, ids)
 
 
-def _root(conn: sqlite3.Connection, session_id: str) -> SessionId:
-    root = lineage.root_of(conn, SessionId(session_id))  # looked up as given: an unknown id is a KeyError
+def _root(conn: sqlite3.Connection, session_id: SessionId) -> SessionId:
+    root = lineage.root_of(conn, session_id)  # looked up as given: an unknown id is a KeyError
     if root is None:
         raise KeyError(session_id)
     return root
@@ -350,7 +350,7 @@ class Catalog:
     def get(self, session_id: str) -> SessionRow | None:
         def query(conn: sqlite3.Connection) -> SessionRow | None:
             try:
-                return _row(conn, _root(conn, session_id))
+                return _row(conn, _root(conn, SessionId(session_id)))  # looked up as given
             except KeyError:
                 return None
 
@@ -362,20 +362,20 @@ class Catalog:
             f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id = ?", (rowid,)).fetchone())
         return _stored_message(row) if row is not None else None
 
-    def last_message(self, session_id: str) -> int:
+    def last_message(self, session_id: SessionId) -> int:
         """The newest `messages.id` the session holds, archived rows included (0 when none): a
         writer that remembers it can tell whether anyone else wrote since."""
         row = self.db.read(lambda conn: conn.execute(
             "SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,)).fetchone())
         return row[0] or 0
 
-    def active_message(self, session_id: str, uid: str) -> bool:
+    def active_message(self, session_id: SessionId, uid: str) -> bool:
         """Whether the current model history still contains a particular displayed message."""
         return self.db.read(lambda conn: conn.execute(
             "SELECT 1 FROM messages WHERE session_id = ? AND message_uid = ? AND active = 1"
             " AND _compressed_summary = 0", (session_id, uid)).fetchone() is not None)
 
-    def visible_message(self, session_id: str, uid: str) -> StoredMessage | None:
+    def visible_message(self, session_id: SessionId, uid: str) -> StoredMessage | None:
         """Look up a delivery by message uid, with the same visibility and content as history."""
         def query(conn: sqlite3.Connection) -> StoredMessage | None:
             try:
@@ -389,7 +389,7 @@ class Catalog:
 
         return self.db.read(query)
 
-    def reply_to(self, session_id: str, uid: str) -> str:
+    def reply_to(self, session_id: SessionId, uid: str) -> str:
         """The final assistant text after this visible user message, before any later request.
 
         Use the same displayed order as history, even for a turn archived during compression.
@@ -417,7 +417,7 @@ class Catalog:
 
         return self.db.read(query)
 
-    def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
+    def messages(self, session_id: SessionId, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` messages of the conversation older than message `before` (None: the
         newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
         archived, each once, where and as it was first stored (`_SHOWN`). Compression summaries are
@@ -439,7 +439,7 @@ class Catalog:
         return self.db.read(lambda c: c.execute("SELECT 1 FROM sessions WHERE project_id = ? LIMIT 1",
                                                (project,)).fetchone() is not None)
 
-    def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
+    def update(self, session_id: SessionId, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None,
                cwd: str | None = None, unread: bool | None = None, project: ProjectMove | str | None = None,
                seen_through: str | None = None, effort: EffortChange | None = None) -> SessionRow:
@@ -502,13 +502,13 @@ class Catalog:
 
         return self.db.write(change)
 
-    def user_turns(self, session_id: str) -> int:
+    def user_turns(self, session_id: SessionId) -> int:
         """The user messages the conversation holds."""
         return self.db.read(lambda conn: conn.execute(
             f"SELECT COUNT(*) FROM messages WHERE role = 'user' AND active = 1 AND session_id IN ({_LINEAGE})",
             (_members(conn, _root(conn, session_id)),)).fetchone()[0])
 
-    def auto_title(self, session_id: str, title: str, source: TitleSource) -> SessionRow | None:
+    def auto_title(self, session_id: SessionId, title: str, source: TitleSource) -> SessionRow | None:
         """Title the conversation at *source* authority (`derived` < `llm` < `user`), as `main`'s
         provenance rule says: never over a title of equal or higher authority. A name another
         conversation holds gets `#2`, `#3`... for a model title and is skipped for a derived one.
@@ -532,7 +532,7 @@ class Catalog:
 
         return self.db.write(change)
 
-    def delete(self, session_id: str) -> bool:
+    def delete(self, session_id: SessionId) -> bool:
         """Delete the whole conversation. Branches taken from it stay, as conversations of their own."""
         def change(conn: sqlite3.Connection) -> bool:
             try:
@@ -544,7 +544,7 @@ class Catalog:
 
         return self.db.write(change)
 
-    def branch(self, session_id: str, *, new_id: str, through: str | None, title: str | None,
+    def branch(self, session_id: SessionId, *, new_id: SessionId, through: str | None, title: str | None,
                now: float) -> SessionRow:
         """An independent copy of the displayed history through the requested message and its
         tool results (None: all), configured as its tip. An older fork must not inherit a later
@@ -633,7 +633,7 @@ def _config(raw: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str, title_source: str,
+def _insert_branch(conn: sqlite3.Connection, tip: SessionId, new_id: SessionId, title: str, title_source: str,
                    now: float) -> None:
     # `_branched_from` keeps a branch its own conversation (`lineage.continues`) even when its
     # parent ended in compression.

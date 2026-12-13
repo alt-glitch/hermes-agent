@@ -30,10 +30,11 @@ from hermes.core.home import (
     ProfileStore,
 )
 from hermes.core.profiles import archive, clone, names
+from hermes.core.units import Seconds
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import avatars, config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
-from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.transport import codec
 from hermes.rpc.types import AgentSection, Profile
 from hermes.store import StoreBusy, StoreError, open_existing_state, profile_moves
@@ -73,7 +74,7 @@ def profiles_list(call: Call[Services], params: m.Empty) -> m.Profiles:
 
 
 def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
-    profile = _profile_id(params.name, "$.name")
+    profile = _profile_id(params.name, ParamPath("$.name"))
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     if params.no_skills and params.clone_from is not None:
@@ -155,14 +156,17 @@ def _prepare_clone(home: Home, raw_source: str, share_auth: bool | None) -> clon
     """A clone leaves the source's bot tokens, allowlists and platform sections behind."""
     from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 
-    source = live_profile(home.store, raw_source, "$.clone_from")
+    source = live_profile(home.store, raw_source, ParamPath("$.clone_from"))
     request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS,
                                  isolated_auth=share_auth is False,
                                  copy_logins=_copy_logins if share_auth is not None else None)
     return clone.prepare(request, config_files.environ())
 
 
-def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:
+NAME = ParamPath("$.name")
+
+
+def live_profile(store: ProfileStore, name: str, path: ParamPath = NAME) -> Home:
     profile = _profile_id(name, path)
     if store.state(profile) is not ProfileState.LIVE:
         raise Fail("not_found", f"no profile named {name!r}", path=path)
@@ -171,7 +175,9 @@ def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:
 
 def roster_home(call: Call[Services], profile: str | None) -> Home:
     home = call.services.home
-    return home if profile is None or profile == home.profile.name else live_profile(home.store, profile, "$.profile")
+    if profile is None or profile == home.profile.name:
+        return home
+    return live_profile(home.store, profile, ParamPath("$.profile"))
 
 
 @contextmanager
@@ -200,7 +206,7 @@ def profiles_delete(call: Call[Services], params: m.ProfileRef) -> m.Deleted:
 def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     home = call.services.home
     old = _other_profile(home, params.name, "renamed")
-    new = _profile_id(params.to, "$.to")
+    new = _profile_id(params.to, ParamPath("$.to"))
     if new.is_default or new.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{new.name!r} is reserved; choose another name", path="$.to")
     if os.path.lexists(home.store.home(new).path):
@@ -241,14 +247,14 @@ def _route_store(call: Call[Services]) -> Generator[Database | None]:
 
 def profiles_activate(call: Call[Services], params: m.ProfileRef) -> Profile:
     store = call.services.home.store
-    profile = _profile_id(params.name, "$.name")
+    profile = _profile_id(params.name, ParamPath("$.name"))
     if store.state(profile) is not ProfileState.LIVE:
         raise Fail("not_found", f"no profile named {profile.name!r}", path="$.name")
     store.write_sticky(profile)
     return _profile(store, profile, profile.name)
 
 
-def _profile_id(raw: str, path: str) -> ProfileId:
+def _profile_id(raw: str, path: ParamPath) -> ProfileId:
     try:
         return ProfileId.parse(raw)
     except InvalidProfileName as error:
@@ -256,7 +262,7 @@ def _profile_id(raw: str, path: str) -> ProfileId:
 
 
 def _other_profile(home: Home, raw: str, verb: str) -> ProfileId:
-    profile = _profile_id(raw, "$.name")
+    profile = _profile_id(raw, ParamPath("$.name"))
     if profile.is_default:
         raise Fail("invalid_params", f"the default profile cannot be {verb}", path="$.name")
     if profile == home.profile:
@@ -266,7 +272,8 @@ def _other_profile(home: Home, raw: str, verb: str) -> ProfileId:
 
 
 @contextmanager
-def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -> Generator[None]:
+def _release_profile(call: Call[Services], home: Home, *,
+                     timeout: Seconds = liveness.RELEASE_TIMEOUT) -> Generator[None]:
     """Wait for the host to close its secondary runtime before touching the directory.
 
     A standalone gateway must be stopped explicitly. Wait before ProfileStore records a

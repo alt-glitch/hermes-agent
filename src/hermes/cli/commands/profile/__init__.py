@@ -17,7 +17,9 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -242,7 +244,6 @@ def _config_notice(message: str, details: str) -> None:
 def _backup_corrupt(path: Path, raw: bytes) -> Path | None:
     """`backups/config/config.yaml.corrupt.<stamp>` holding *raw* (0600), unless the newest such copy
     already does; only the newest five are kept. None when skipped or not writable."""
-    import time
 
     folder, prefix = path.parent / "backups" / "config", f"{path.name}.corrupt."
     if not raw:
@@ -457,7 +458,6 @@ def _cmdline(pid: int) -> str | None:
         return raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip() or None
     if sys.platform == "win32":
         return None
-    import subprocess
 
     try:  # a kernel thread (empty cmdline) or no /proc: ps prints `[name]` or the command
         result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,

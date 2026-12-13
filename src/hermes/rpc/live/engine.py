@@ -66,6 +66,7 @@ from hermes.agent import (
 )
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
+from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
@@ -188,9 +189,8 @@ class AgentEngine:
                     if opened.cwd:
                         ctx = opened.session.skill_context()
                         route = opened.session.route
-                        length = ctx.config.get("model.context_length")
                         window = context_window(route.model, route.provider,
-                                                length if isinstance(length, int) else None)
+                                                ctx.config.view(ModelSection).context_length)
                         extra = prompt_context.expand(ctx, job.text, job.context_paths, window, job.cancel)
                     else:
                         extra = "No workspace was selected. Workspace references were not read."

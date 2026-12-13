@@ -29,9 +29,9 @@ from hermes.agent.events import (
 from hermes.agent.memory import CheckpointUnavailable
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core import units
+from hermes.core.config.views import CompressionSection
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import require_local
-from hermes.core.scalars import parse_bool
 from hermes.model import (
     Cancel,
     ChatRequest,
@@ -135,7 +135,7 @@ class Compaction:
         memory = self.setup.memory
         before = entries(self.transcript.messages, self.transcript.typed, self.transcript.uids)
         written = self.transcript.written()
-        required = parse_bool(self.setup.config.get("compression.checkpoint_required"), False)
+        required = self.setup.config.view(CompressionSection).checkpoint_required
         if required and memory is None:
             return refuse("Compression requires a completed memory checkpoint.")
         context = ""

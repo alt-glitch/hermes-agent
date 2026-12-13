@@ -4,7 +4,11 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
+import math
+import sqlite3
+import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
@@ -155,7 +159,6 @@ def history(call: Call) -> Reply:
 
 def _stamper(host: Host) -> Any:
     """`  [HH:MM]` after a row's header when timestamps are on and the row holds its time."""
-    from datetime import datetime
 
     on = bool(host.setting("timestamps"))
     display = host.config.get("display")
@@ -176,8 +179,6 @@ def _stamper(host: Host) -> Any:
 
 def relative_time(ts: float | None, now: float) -> str:
     """`just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, else the local date; `?` when unknown."""
-    import datetime
-    import math
 
     if not ts or not isinstance(ts, (int, float)) or math.isnan(ts) or not 0.0 <= ts <= 4_200_000_000.0:
         return "?"
@@ -189,14 +190,13 @@ def relative_time(ts: float | None, now: float) -> str:
         return "yesterday"
     if delta < 604800:
         return f"{int(delta / 86400)}d ago"
-    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
 # --- the stored conversations ---------------------------------------------------------------------
 
 def _reader_do[T](host: Host, use: Callable[[SessionReader], T], empty: T) -> T:
     """*use*(SessionReader) over state.db opened read-only; *empty* when there is none to read."""
-    import sqlite3
 
     from hermes.store import StoreError
     from hermes.store.sessions import Unsupported, inspect_history
@@ -218,7 +218,6 @@ def _recent(host: Host) -> list[ListedSession]:
 
 
 def _recent_lines(host: Host, reason: str) -> list[Line]:
-    import time
 
     rows = _recent(host)
     if not rows:

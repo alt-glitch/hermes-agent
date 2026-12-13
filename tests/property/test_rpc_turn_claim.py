@@ -28,6 +28,7 @@ import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
+from tests.integration.waiting import until
 
 from hermes.rpc.live.busy import SessionLeases
 from hermes.rpc.live.sessions import Ended, Host, Job, Live
@@ -166,9 +167,7 @@ class TurnClaims(RuleBasedStateMachine):
         if claim is None:
             return
         self.agent.gates.setdefault(claim.job.request, threading.Event()).set()
-        deadline = time.monotonic() + 5
-        while self.live.session(SESSION).claim is claim and time.monotonic() < deadline:
-            time.sleep(0.002)
+        until(lambda: self.live.session(SESSION).claim is not claim, timeout=5, interval=0.002)
         self._settle()
 
     @rule(request=st.sampled_from(REQUESTS))
@@ -250,9 +249,7 @@ def test_shutdown_between_finish_and_promotion_releases_the_session_for_recovery
 
     try:
         machine.send(REQUESTS[0], "queue")
-        deadline = time.monotonic() + 5
-        while not machine.world.session_exists() and time.monotonic() < deadline:
-            time.sleep(0.002)
+        until(machine.world.session_exists, timeout=5, interval=0.002)
         machine.send(REQUESTS[1], "queue")
         assert [row.request for row in registry.ledger.queued()] == [REQUESTS[1]]
         registry.describe = describe
@@ -260,10 +257,7 @@ def test_shutdown_between_finish_and_promotion_releases_the_session_for_recovery
         assert refreshing.wait(5)
         closing = threading.Thread(target=registry.close)
         closing.start()
-        deadline = time.monotonic() + 5
-        while not registry.closed and time.monotonic() < deadline:
-            time.sleep(0.002)
-        assert registry.closed
+        until(lambda: registry.closed, timeout=5, interval=0.002)
         resume.set()
         closing.join(5)
         assert not closing.is_alive()

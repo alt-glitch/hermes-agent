@@ -4,11 +4,13 @@ import os
 import secrets
 import subprocess
 import sys
+from contextlib import ExitStack
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from hermes.core import fs
 from hermes.core.redact import Mode, Redactor
+from hermes.core.units import Seconds, seconds
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -27,7 +29,6 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def reset_memory(call: Call[Services], params: m.ResetMemory) -> m.Memory:
-    from contextlib import ExitStack
 
     from hermes.rpc.handlers.capabilities import _MEMORY_FILES, _memory
 
@@ -50,7 +51,12 @@ def reset_memory(call: Call[Services], params: m.ResetMemory) -> m.Memory:
     return _memory(home)
 
 
-def _perform(home: Home, *args: str, timeout: int = 180, worker: bool = False) -> subprocess.CompletedProcess[str]:
+PERFORM_TIMEOUT = seconds(180)
+"""How long a `hermes` subcommand run for a maintenance verb may take unless the verb says otherwise."""
+
+
+def _perform(home: Home, *args: str, timeout: Seconds = PERFORM_TIMEOUT,
+             worker: bool = False) -> subprocess.CompletedProcess[str]:
     command = (["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli"])
     env = {**os.environ, "HERMES_HOME": str(home.path), "NO_COLOR": "1", "HERMES_NO_UPDATE_CHECK": "1"}
     return subprocess.run([sys.executable, "-I", *command, *args], env=env, check=False,
@@ -69,7 +75,7 @@ def run(call: Call[Services], params: m.MaintenanceAction) -> m.MaintenanceResul
             prefix = "hermes-transfer" if params.routines_paused else "hermes-backup"
             path = home.mkdir("backups") / f"{prefix}-{stamp}-{secrets.token_hex(8)}.zip"
             options = ["--routines-paused"] if params.routines_paused else []
-            process = _perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=1800)
+            process = _perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=seconds(1800))
         elif params.action == "doctor":
             process = _perform(home, "doctor")
         elif params.action == "security_audit":
@@ -112,7 +118,7 @@ def review(call: Call[Services], params: m.Empty) -> m.CuratorStatus:
 
     try:
         args = review_skills.worker_args(call.services.profile_owner)
-        process = _perform(call.services.home, *args, worker=True, timeout=900)
+        process = _perform(call.services.home, *args, worker=True, timeout=seconds(900))
         call.services.profile_owner.check()
     except ValueError as error:
         raise Fail("conflict", str(error)) from None

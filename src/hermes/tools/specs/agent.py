@@ -2,8 +2,10 @@
 
 import copy
 import os
+from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.core.scalars import parse_bool
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability, fragments
@@ -128,7 +130,7 @@ def render_delegate_task(fn: dict[str, Any], rctx: RenderContext) -> dict[str, A
     return {**fn, "description": desc, "parameters": {**fn["parameters"], "properties": props}}
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("clarify", "clarify", s["clarify"], handler="hermes.tools.questions.clarify:clarify"),
         ToolSpec("cronjob_manage", "cronjob", s["cronjob_manage"],

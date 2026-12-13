@@ -21,7 +21,6 @@ environment, never a file in the home); after each run the run directory is sear
 import os
 import re
 import shutil
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -162,7 +161,7 @@ def status_row(term: Terminal) -> str:
 def settle(term: Terminal) -> None:
     """Wait for the turn to end: no spinner on the screen and nothing drawn for 3 s (a running turn's
     spinner repaints many times a second; the status line may be too long to show its idle clock)."""
-    time.sleep(1.0)
+    term.wait_idle(1000, timeout=60)   # the turn's first frames, then the stronger check below
     term.wait_for(lambda t: t.idle_for() >= 3.0 and not any(differential.SPINNER.search(row)
                                                               for row in t.screen_lines()),
                   timeout=180, what="the turn to end")
@@ -174,9 +173,9 @@ def act(term: Terminal, run: Run, verb: str, arg: Any, clean: Callable[[str], st
         term.wait_idle(1000, timeout=60)
     elif verb == "type":
         term.type(str(arg), per_key=0.01)
-        time.sleep(differential.KEY_GAP)
+        term.wait_idle(int(differential.KEY_GAP * 1000))   # the echo has settled
     elif verb == "keys":
-        time.sleep(differential.KEY_GAP)
+        term.wait_idle(int(differential.KEY_GAP * 1000))
         term.press(*arg, gap=differential.KEY_GAP)
     elif verb == "paste":
         term.paste(str(arg))
@@ -186,8 +185,8 @@ def act(term: Terminal, run: Run, verb: str, arg: Any, clean: Callable[[str], st
         term.wait_text(arg, timeout=120, screen_only=True)
     elif verb == "idle":
         term.wait_idle(int(arg), timeout=120)
-    elif verb == "sleep":
-        time.sleep(float(arg))
+    elif verb == "sleep":   # a pause in the person's typing: the screen holds still that long
+        term.wait_idle(int(float(arg) * 1000), timeout=120)
     elif verb == "settle":
         settle(term)
     elif verb == "resize":

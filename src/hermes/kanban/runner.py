@@ -20,7 +20,7 @@ from hermes.core.owner import Background
 from hermes.core.profiles.ownership import marker
 from hermes.core.units import epoch_seconds
 from hermes.kanban.boards import Boards
-from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, claimer, dispatch_lock
+from hermes.kanban.dispatcher import Allow, Cap, Caps, Dispatcher, TickResult, claimer, dispatch_lock
 from hermes.kanban.launch import Launch, Local
 from hermes.kanban.triage import Ask, Triage
 from hermes.store import StoreError
@@ -155,8 +155,8 @@ class Runner:
                         in_progress=Cap(_positive(settings.max_in_progress) or cap),
                         per_profile=Cap(_positive(settings.max_in_progress_per_profile)),
                         spawns=Cap(maximum),
-                        profiles=_profiles(config),
-                        installed=frozenset(installed),
+                        profiles=Allow(_profiles(config)),
+                        installed=Allow(frozenset(installed)),
                         default_assignee=settings.default_assignee.strip().lower() or None,
                         review=settings.review_dispatch,
                         stale_seconds=settings.dispatch_stale_timeout_seconds,
@@ -168,7 +168,7 @@ class Runner:
                     if not result.spawned and not result.paused:
                         result.ready_pending = bool(result.skipped_unassigned) or any(
                             task.assignee in installed
-                            and (caps.profiles is None or task.assignee in caps.profiles)
+                            and caps.profiles.admits(task.assignee)
                             and not task.claim_lock
                             for task in store.tasks(status=TaskStatus.READY)
                         )

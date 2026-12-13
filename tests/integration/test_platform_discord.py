@@ -23,6 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from discord_standin import ALICE, BOB, BOT, CHAT, DM, GENERAL, StandIn
+from tests.integration.waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_dc", REPO / "tests" / "e2e" / "fake_provider.py")
@@ -237,10 +238,7 @@ def test_a_picture_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model(wo
                                block="agent:\n  image_input_mode: native\n")
     _ready(standin, home)
     standin.user_says("first")
-    deadline = time.monotonic() + 20
-    while not _model_calls(log):
-        assert time.monotonic() < deadline, "the model was never asked"
-        time.sleep(0.02)
+    until(lambda: _model_calls(log), timeout=20, why="the model was never asked")
     picture = standin.attachment("dot.png", PNG, "image/png")
     asked = standin.user_says("what about this?", attachments=[picture])
     standin.wait(lambda: "a red dot" in _texts(standin, DM))

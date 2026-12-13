@@ -115,7 +115,7 @@ def prune(ctx: Context[Prune]) -> int:
         print(error)
         return 1
     if args.json:
-        print(json.dumps(asdict(result), indent=2))
+        print(json.dumps(result.as_json(), indent=2))
         return 0
     if not args.branches_only:
         print(f"{'TREE':40} {'IDLE':>7}  {'DECISION':20} REASON")
