@@ -5,8 +5,6 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from hermes.cli.context import NotBuilt
-
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.cli.repl.stream_json import Stream
@@ -29,7 +27,7 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         return 1 if stream else code
     if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
         print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
-    if tui.wanted(ctx):
+    if stream is None and tui.interactive(ctx):
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):
         if not directory.enter(in_dir):
@@ -59,8 +57,6 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
             stream.error = refusal
         sys.stderr.write(refusal + "\n")
         return 1
-    if launch.mode is Mode.REPL and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise NotBuilt("hermes (the chat REPL) without a terminal")
     if getattr(ctx.args, "worktree", False) and not conversation.missing:
         try:
             conversation.environ = directory.isolate(ctx).environ

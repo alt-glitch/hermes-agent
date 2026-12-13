@@ -124,6 +124,8 @@ class SessionOptions:
     stream_deltas: bool = False        # a one-shot caller consumes live events (e.g. JSON lines)
     model: str | None = None
     provider: str | None = None
+    base_url: str | None = None        # `--base-url`: this launch's endpoint (stored as the billing URL, as main)
+    api_key: str | None = None         # `--api-key`: this launch only, never stored
     reasoning: str | None = None
     max_turns: int | None = None       # None inherits agent.max_turns, <= 0 disables the limit
     toolsets: tuple[str, ...] | None = None

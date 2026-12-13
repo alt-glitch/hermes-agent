@@ -87,6 +87,12 @@ export class Pty {
     return new Promise(resolve => this.term.write('', resolve))
   }
 
+  /** The mouse reports the program asked the terminal for (`none` when it tracks no mouse). */
+  async mouseTracking(): Promise<string> {
+    await this.flush()
+    return this.term.modes.mouseTrackingMode
+  }
+
   idleFor(): number {
     return Date.now() - this.lastOutput
   }

@@ -1,6 +1,7 @@
-"""Skins: colors, branding, spinner faces and art as data. A skin is `<home>/skins/<name>.yaml`,
-else the built-in `skins/<name>.yaml` beside this module, else `default`; its `colors`,
-`spinner` and `branding` sections fill in from the default skin's."""
+"""Skins: colors, branding, spinner faces and art as data (`main`'s `hermes_cli/skin_engine.py`). A skin is
+`<home>/skins/<name>.yaml`, else the built-in `<name>.yaml` beside this module, else `default`; its `colors`,
+`spinner` and `branding` sections fill in from the default skin's; `light_colors` and `dark_colors` are what a
+light or a dark terminal prefers over `colors`."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -8,8 +9,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from hermes.cli import repl
 from hermes.core.config import yaml
+
+__all__ = ["ORDER", "Skin", "builtin_names", "builtin_order", "load"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +20,7 @@ class Skin:
     description: str = ""
     colors: Mapping[str, str] = field(default_factory=dict)
     light_colors: Mapping[str, str] = field(default_factory=dict)
+    dark_colors: Mapping[str, str] = field(default_factory=dict)
     spinner: Mapping[str, Any] = field(default_factory=dict)
     branding: Mapping[str, str] = field(default_factory=dict)
     tool_prefix: str = "┊"
@@ -42,7 +45,7 @@ def builtin_order() -> list[str]:
 
 
 def builtin_names() -> list[str]:
-    return sorted(entry.name.removesuffix(".yaml") for entry in files(repl).joinpath("skins").iterdir()
+    return sorted(entry.name.removesuffix(".yaml") for entry in files(__name__).iterdir()
                   if entry.name.endswith(".yaml"))
 
 
@@ -55,7 +58,7 @@ def _read(text: str) -> dict[str, Any] | None:
 
 
 def _builtin(name: str) -> dict[str, Any] | None:
-    resource = files(repl).joinpath("skins", f"{name}.yaml")
+    resource = files(__name__).joinpath(f"{name}.yaml")
     return _read(resource.read_text(encoding="utf-8")) if resource.is_file() else None
 
 
@@ -79,7 +82,8 @@ def load(name: str, home: Path | None = None) -> Skin:
         return {**(base if isinstance(base, dict) else {}), **section(key)}
 
     return Skin(name=str(data.get("name", name)), description=str(data.get("description", "")),
-                colors=merged("colors"), light_colors=section("light_colors"), spinner=merged("spinner"),
+                colors=merged("colors"), light_colors=section("light_colors"), dark_colors=section("dark_colors"),
+                spinner=merged("spinner"),
                 branding=merged("branding"), tool_prefix=str(data.get("tool_prefix", default.get("tool_prefix", "┊"))),
                 tool_emojis=section("tool_emojis"), banner_logo=str(data.get("banner_logo", "")),
                 banner_hero=str(data.get("banner_hero", "")))

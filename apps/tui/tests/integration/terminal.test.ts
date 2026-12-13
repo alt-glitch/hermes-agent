@@ -5,7 +5,8 @@
  */
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -30,8 +31,9 @@ async function start(
   model: unknown[],
   env: Record<string, string> = {},
   size: [number, number] = [100, 30],
+  config = '',
 ) {
-  const world = await makeWorld(`term-${name}`, model, '')
+  const world = await makeWorld(`term-${name}`, model, config)
   worlds.push(world)
   const launch = launchFor('new', world, [], size, env)
   const pty = new Pty({ ...launch, argv: NEW })
@@ -43,11 +45,22 @@ async function text(pty: Pty): Promise<string> {
   return (await pty.screen()).text.join('\n')
 }
 
-async function waitFor(pty: Pty, wanted: string | RegExp, timeout = 20_000): Promise<string> {
+async function waitFor(
+  pty: Pty,
+  wanted: string | RegExp | ((screen: string) => boolean),
+  timeout = 20_000,
+): Promise<string> {
   const deadline = Date.now() + timeout
   for (;;) {
     const t = await text(pty)
-    if (typeof wanted === 'string' ? t.includes(wanted) : wanted.test(t)) return t
+    if (
+      typeof wanted === 'string'
+        ? t.includes(wanted)
+        : typeof wanted === 'function'
+          ? wanted(t)
+          : wanted.test(t)
+    )
+      return t
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${String(wanted)}:\n${t}`)
     await Bun.sleep(50)
   }
@@ -114,7 +127,9 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
     await type(pty, '/new\r')
-    await waitFor(pty, /❯\s*\n.*● /s)
+    await waitFor(pty, 'Start a new session?')
+    pty.write('y')
+    await waitFor(pty, 'new session started')
     pty.write('\x18')
     await waitFor(pty, 'Sessions')
     await type(pty, 'zanz')
@@ -176,11 +191,14 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '↓ new below')
   }, 60_000)
 
-  test('typing while busy queues; Up takes the queued message back into the draft', async () => {
-    const { pty } = await start('queue', [
-      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
-      { text: 'second answer' },
-    ])
+  test('busy_input_mode queue: typing while busy queues; Up takes it back into the draft', async () => {
+    const { pty } = await start(
+      'queue',
+      [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }, { text: 'second answer' }],
+      {},
+      [100, 30],
+      'display:\n  busy_input_mode: queue\n',
+    )
     await waitFor(pty, '● ')
     await type(pty, 'first\r')
     await waitFor(pty, 'esc to interrupt')
@@ -188,6 +206,25 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'queued follow-up text')
     pty.write('\x1b[A')
     await waitFor(pty, /❯ follow-up text/)
+  }, 60_000)
+
+  test("a message sent while a turn runs interrupts it by default (main's busy_input_mode)", async () => {
+    const { pty, world } = await start('interrupt', [
+      { text: 'slow answer '.repeat(80), chunk_delay: 0.05 },
+      { text: 'Redirected answer.' },
+    ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'esc to interrupt')
+    await type(pty, 'actually do this instead\r')
+    await waitFor(pty, 'Redirected answer.', 30_000)
+    // The second request carries the first answer as far as it got: cut short, not the whole of it (queue mode
+    // would wait for all 80 repeats).
+    const ask = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .find(line => line.includes('actually do this instead'))
+    const before = (ask ?? '').split('slow answer').length - 1
+    expect(before).toBeLessThan(80)
   }, 60_000)
 
   test('a long paste becomes one chip in the draft and is sent whole', async () => {
@@ -234,7 +271,7 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'details: tool results in full')
     pty.write('\x0f')
     await waitFor(pty, 'details: tool results hidden')
-    await type(pty, '/details some\r')
+    await type(pty, '/verbose details collapsed\r')
     await waitFor(pty, 'details: tool results folded to 3 lines')
   }, 60_000)
 
@@ -368,7 +405,9 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
     await type(pty, '/new\r')
-    await waitFor(pty, /❯\s*\n● /)
+    await waitFor(pty, 'Start a new session?')
+    pty.write('y')
+    await waitFor(pty, 'new session started')
     pty.write('\x18')
     await waitFor(pty, '1 conversations')
     pty.write('\x04')
@@ -476,6 +515,327 @@ for (const action of ['stop', 'steer'] as const) {
     expect(await waitFor(pty, 'Review finished.')).toContain('parent draft')
   }, 60_000)
 }
+
+test('Ctrl+F finds a message scrolled out of sight and Enter opens the transcript there', async () => {
+  const replies = [
+    'Zebras sleep standing up.',
+    ...Array.from({ length: 6 }, (_, i) => `Reply number ${i + 1}.`),
+  ]
+  const { pty } = await start(
+    'find',
+    replies.map(reply => ({ text: reply })),
+    {},
+    [90, 16],
+  )
+  await waitFor(pty, '● ')
+  const asks = ['Tell me about zebra habits.', ...Array.from({ length: 6 }, (_, i) => `Question ${i + 1}?`)]
+  for (const [i, ask] of asks.entries()) {
+    await type(pty, ask + '\r')
+    await waitFor(pty, replies[i] ?? '')
+  }
+  expect(await text(pty)).not.toContain('zebra habits')
+  pty.write('\x06')
+  await waitFor(pty, 'find in this chat')
+  await type(pty, 'zebra')
+  const list = await waitFor(pty, '2 matches')
+  expect(list).toContain('Zebras sleep standing up.')
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸ ❯ Tell me about zebra habits/)
+  pty.write('\r')
+  const opened = await waitFor(pty, /❯ Tell me about zebra habits\.[\s\S]*Zebras sleep standing up\./)
+  expect(opened).not.toContain('find in this chat')
+  expect(opened).not.toContain('Reply number 6.')
+}, 90_000)
+
+test('{!command} in a message is replaced by what it printed; one that cannot run keeps the message', async () => {
+  const { pty, world } = await start('interpolate', [{ text: 'Noted the branch.' }])
+  await waitFor(pty, '● ')
+  await type(pty, 'refuse {!rm -rf build} please\r')
+  await waitFor(pty, 'not sent: {!…} could not run (blocked: recursive delete.')
+  expect(await text(pty)).toContain('refuse {!rm -rf build} please')
+  pty.write('\x15') // Ctrl+U: clear the kept draft
+  await type(pty, 'the word is {!echo zebra-out} today\r')
+  await waitFor(pty, 'Noted the branch.')
+  const sent = readFileSync(world.requests, 'utf8')
+  expect(sent).toContain('the word is zebra-out today')
+  expect(sent).not.toContain('rm -rf build')
+}, 60_000)
+
+test('voice mode: the record key takes one take on the microphone and what was heard is sent', async () => {
+  const words = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  writeFileSync(join(words, 'words'), 'turn on the lights')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '${join(words, 'words')}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice',
+    [{ text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model') // the model is named once the profile (its record key) is read
+  await type(pty, '/voice\r')
+  await waitFor(pty, /Voice mode enabled[\s\S]*Ctrl\+R to start\/stop recording/)
+  pty.write('\x12') // Ctrl+R, the configured record key: in voice mode it talks instead of searching history
+  await waitFor(pty, 'Lights are on.', 30_000)
+  expect(readFileSync(world.requests, 'utf8')).toContain('turn on the lights')
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +ON[\s\S]*Record key: Ctrl\+R/)
+  await type(pty, '/voice off\r')
+  await waitFor(pty, 'Voice mode disabled.')
+  pty.write('\x12')
+  await waitFor(pty, 'history')
+  rmSync(words, { recursive: true, force: true })
+}, 60_000)
+
+test("main's retired names point at /verbose; /verbose density switches compact display", async () => {
+  const { pty } = await start('verbose', [])
+  await waitFor(pty, '● ')
+  await type(pty, '/density\r')
+  await waitFor(pty, '`/density` is now `/verbose density`.')
+  await type(pty, '/details\r')
+  await waitFor(pty, '`/details` is now `/verbose details`.')
+  await type(pty, '/verbose density on\r')
+  await waitFor(pty, 'density on')
+  await type(pty, '/verbose density sideways\r')
+  await waitFor(pty, 'usage: /verbose density [on|off|toggle]')
+  await type(pty, '/verbose details expanded\r')
+  await waitFor(pty, 'details: tool results in full')
+}, 60_000)
+
+test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
+  const { pty } = await start('mouse', [])
+  await waitFor(pty, '● ')
+  expect(await pty.mouseTracking()).not.toBe('none')
+  await type(pty, '/mouse off\r')
+  await waitFor(pty, 'mouse tracking off')
+  expect(await pty.mouseTracking()).toBe('none')
+  await type(pty, '/mouse\r')
+  await waitFor(pty, 'mouse tracking on')
+  expect(await pty.mouseTracking()).not.toBe('none')
+  await type(pty, '/mouse sideways\r')
+  await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
+}, 60_000)
+
+test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
+  const { pty, world } = await start('indicator', [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }])
+  await waitFor(pty, '● ')
+  await type(pty, '/indicator\r')
+  await waitFor(pty, 'indicator: kaomoji')
+  await type(pty, 'go\r')
+  const busy =
+    (await waitFor(pty, 'esc to interrupt')).split('\n').find(row => row.includes('esc to interrupt')) ?? ''
+  const kaomoji = [
+    '(｡•́︿•̀｡)',
+    '(◔_◔)',
+    '(¬‿¬)',
+    '( •_•)>⌐■-■',
+    '(⌐■_■)',
+    '(´･_･`)',
+    '◉_◉',
+    '(°ロ°)',
+    '( ˘⌣˘)♡',
+  ]
+  const more = ['ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ']
+  expect([...kaomoji, ...more].some(face => busy.trimStart().startsWith(face))).toBe(true)
+  await type(pty, '/indicator sparkles\r')
+  await waitFor(pty, 'usage: /statusbar indicator [ascii|emoji|kaomoji|unicode]')
+  await type(pty, '/indicator ascii\r')
+  await waitFor(pty, 'indicator → ascii')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_status_indicator: ascii/)
+}, 60_000)
+
+test('/verbose focus shows only the prompts and the answers', async () => {
+  const { pty } = await start('focus', [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'echo focus-tool-output' } }] },
+    { text: 'The command printed its line.' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'run the command\r')
+  expect(await waitFor(pty, 'The command printed its line.')).toContain('focus-tool-output')
+  await type(pty, '/verbose focus\r')
+  const focused = await waitFor(pty, 'focus view enabled — just your prompt and the final response')
+  expect(focused).not.toContain('focus-tool-output')
+  expect(focused).toContain('❯ run the command')
+  await type(pty, '/verbose focus off\r')
+  expect(await waitFor(pty, 'focus view disabled')).toContain('focus-tool-output')
+}, 60_000)
+
+test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {
+  const { pty } = await start('help', [])
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Common commands')
+  expect(help).toContain('? quick help')
+  expect(help).toMatch(/Ctrl\+F\s+find in this conversation/)
+  pty.write('\x7f')
+  await waitFor(pty, screen => !screen.includes('Common commands'))
+}, 60_000)
+
+test("the quick help speaks the profile's language with main's TUI pack", async () => {
+  const { pty } = await start('help-de', [], {}, [100, 30], 'display:\n  language: de\n')
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Tastenkürzel')
+  expect(help).toContain('? Schnellhilfe')
+  expect(help).not.toContain('Common commands')
+}, 60_000)
+
+test('!command runs in a shell here and shows what it printed; a dangerous one is refused', async () => {
+  const { pty, world } = await start('shell', [])
+  await waitFor(pty, '● ')
+  await type(pty, '!echo hello-from-the-shell; exit 4\r')
+  const ran = await waitFor(pty, /· hello-from-the-shell\s*\n\s+exit 4/)
+  expect(ran).toContain('❯ !echo hello-from-the-shell; exit 4')
+  mkdirSync(join(world.work, 'build'))
+  await type(pty, '!rm -rf build\r')
+  await waitFor(pty, 'error: blocked: recursive delete. Use the agent for dangerous commands.')
+  expect(existsSync(join(world.work, 'build'))).toBe(true)
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('hello-from')
+}, 60_000)
+
+test('/new asks first (the safe answer selected), a running turn is left running, and /new TITLE names it', async () => {
+  const { pty, world } = await start('new-confirm', [
+    { text: 'First answer.' },
+    { text: 'A long answer that streams slowly.', chunk_delay: 0.5 },
+    { text: 'Named answer.' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'First answer.')
+  await type(pty, '/new\r')
+  await waitFor(
+    pty,
+    /⚠ Start a new session\?[\s\S]*This ends the current conversation[\s\S]*▸ No, keep going/,
+  )
+  pty.write('\r')
+  expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
+  await type(pty, 'stream please\r')
+  await waitFor(pty, 'A long')
+  await type(pty, '/new\r')
+  const kept = await waitFor(pty, 'the previous one keeps running in the background')
+  expect(kept).not.toContain('Start a new session?')
+  await type(pty, '/new Release notes\r')
+  await waitFor(pty, 'Start a new session?')
+  pty.write('y')
+  await waitFor(pty, 'new session started')
+  await type(pty, 'write them\r')
+  await waitFor(pty, 'Named answer.')
+  const titles = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query('SELECT title FROM sessions WHERE title IS NOT NULL')
+    .all()
+  expect(titles).toContainEqual({ title: 'Release notes' })
+}, 60_000)
+
+test('approvals.destructive_slash_confirm: false starts a new conversation without asking', async () => {
+  const config = 'approvals:\n  destructive_slash_confirm: false\n'
+  const { pty } = await start('new-noconfirm', [{ text: 'First answer.' }], {}, [100, 30], config)
+  await waitFor(pty, '● ')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'First answer.')
+  await type(pty, '/new\r')
+  const fresh = await waitFor(pty, 'new session started')
+  expect(fresh).not.toContain('Start a new session?')
+  expect(fresh).not.toContain('First answer.')
+}, 60_000)
+
+test('/skin switches the look live and saves it; /theme says and sets light or dark', async () => {
+  const { pty, world } = await start('skin', [])
+  await waitFor(pty, '● ')
+  await type(pty, '/skin\r')
+  await waitFor(pty, 'skin: default')
+  await type(pty, '/skin ares\r')
+  await waitFor(pty, 'skin → ares')
+  // The skin's prompt symbol and colour (ares: ⚔ in #F1E6CF) replace the default ❯.
+  const prompt = async () => (await pty.screen()).styled.findLast(row => row.includes('⚔')) ?? ''
+  const deadline = Date.now() + 20_000
+  while (!(await prompt()).includes('fg=#f1e6cf')) {
+    if (Date.now() > deadline) throw new Error(`no ares prompt: ${(await pty.screen()).styled.join('\n')}`)
+    await Bun.sleep(50)
+  }
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/skin: ares/)
+  await type(pty, '/theme\r')
+  await waitFor(pty, 'theme: auto')
+  await type(pty, '/theme sepia\r')
+  await waitFor(pty, 'usage: /theme [auto|light|dark]')
+  await type(pty, '/theme light\r')
+  await waitFor(pty, 'theme → light')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
+}, 60_000)
+
+test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump writes a snapshot and its sidecar", async () => {
+  const dumps = mkdtempSync(join(tmpdir(), 'tui-heapdumps-'))
+  const { pty } = await start('ink-only', [], { HERMES_HEAPDUMP_DIR: dumps })
+  await waitFor(pty, '● ')
+  const told = /(?:🔮|🌟) [^\n]*\S/u
+  await type(pty, '/fortune daily\r')
+  const first = (await waitFor(pty, told)).match(told)?.[0] ?? ''
+  await type(pty, '/fortune sometimes\r')
+  await waitFor(pty, 'usage: /fortune [random|daily]')
+  await type(pty, '/fortune daily\r')
+  expect((await waitFor(pty, told)).match(told)?.[0]).toBe(first)
+  await type(pty, '/mem\r')
+  await waitFor(pty, /heap used\s+\d/)
+  await type(pty, '/theme-info\r')
+  await waitFor(pty, /Theme[\s\S]*HERMES_TUI_THEME[\s\S]*detected mode +dark[\s\S]*skin +default/)
+  await type(pty, '/heapdump\r')
+  expect(await waitFor(pty, `diagnostics: ${dumps}`, 60_000)).toContain(`heapdump: ${dumps}`)
+  const written = readdirSync(dumps).toSorted()
+  expect(written.map(name => name.replace(/^hermes-.*-manual/, 'X'))).toEqual([
+    'X.diagnostics.json',
+    'X.heapsnapshot',
+  ])
+  expect(JSON.parse(readFileSync(join(dumps, written[0] ?? ''), 'utf8')).trigger).toBe('manual')
+  rmSync(dumps, { recursive: true, force: true })
+}, 90_000)
+
+const delegate = (goal: string) => ({ tool_calls: [{ name: 'delegate_task', arguments: { goal } }] })
+
+test('a delegation three levels deep is drawn under its call and nested in the agents panel', async () => {
+  const { pty } = await start(
+    'nested',
+    [
+      { when: 'Map the project', ...delegate('Survey alpha') },
+      { when: 'Survey alpha', ...delegate('Survey beta') },
+      { when: 'Survey beta', ...delegate('Survey gamma') },
+      { when: 'Survey gamma', text: 'Gamma holds 3 files.' },
+      { when: 'Survey beta', text: 'Beta is done.' },
+      { when: 'Survey alpha', text: 'Alpha is done.' },
+      { when: 'Map the project', text: 'The survey runs in the background.' },
+    ],
+    {},
+    [110, 40],
+    'delegation:\n  max_spawn_depth: 3\n',
+  )
+  await waitFor(pty, '● ')
+  await type(pty, 'Map the project.\r')
+  // Under the call: each level indented under the child that made it, every child done with its summary.
+  const inline = await waitFor(
+    pty,
+    /✓ Survey alpha[\s\S]*✓ Survey beta[\s\S]*✓ Survey gamma[^\n]*\n[^\n]*Gamma holds 3/,
+    60_000,
+  )
+  const rows = inline.split('\n')
+  const column = (goal: string) => rows.find(r => r.includes(`✓ ${goal}`))?.indexOf('✓') ?? -1
+  expect(column('Survey alpha')).toBeGreaterThan(0)
+  expect(column('Survey beta')).toBeGreaterThan(column('Survey alpha'))
+  expect(column('Survey gamma')).toBeGreaterThan(column('Survey beta'))
+  expect(inline).toContain('Alpha is done.')
+  await type(pty, '/agents\r')
+  const panel = await waitFor(pty, /Agents[\s\S]*Survey alpha[\s\S]*Survey beta[\s\S]*Survey gamma/)
+  const lines = panel.split('\n')
+  const indent = (goal: string) =>
+    lines.find(r => /[✓▸]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▸]/) ?? -1
+  expect(indent('Survey beta')).toBeGreaterThan(indent('Survey alpha'))
+  expect(indent('Survey gamma')).toBeGreaterThan(indent('Survey beta'))
+  // The cursor walks depth first: alpha, then the child it made, then that child's.
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸[^\n]*Survey beta/)
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸[^\n]*Survey gamma/)
+}, 90_000)
 
 test('a skill credential reaches the profile without appearing on screen or in prompt history', async () => {
   const world = await makeWorld(
