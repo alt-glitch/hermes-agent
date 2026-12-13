@@ -35,6 +35,7 @@ def table() -> Handlers[Services]:
         sessions,
         settings,
         starmap,
+        telemetry,
         turns,
         workspace,
     )
@@ -61,6 +62,7 @@ def table() -> Handlers[Services]:
     plugins.register(handlers)
     starmap.register(handlers)
     processes.register(handlers)
+    telemetry.register(handlers)
     return handlers
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

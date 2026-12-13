@@ -30,6 +30,7 @@ from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
 from hermes.rpc import starmap_types as sm
+from hermes.rpc import telemetry_types as tm
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -2278,6 +2279,32 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
+# Shared metrics (`hermes.telemetry`): the profile's answer, and what a client reports about itself.
+
+SHARED_METRICS_STATUS = Method("shared_metrics.status", Empty, tm.SharedMetricsConsent,
+                               "The profile's shared-metrics answer, read from its config.yaml alone.")
+SHARED_METRICS_SET = Method("shared_metrics.set", tm.SetSharedMetrics, tm.SharedMetricsConsent,
+                            "Save the shared-metrics answer (both opt-ins) and settle the consent windows.",
+                            Lane.WRITE, (ev.ConfigChanged,))
+SHARED_METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", tm.SlashCommandUsed, Ok,
+                                      "Count a slash command the person typed.", Lane.WRITE)
+SHARED_METRICS_STARTUP_LATENCY = Method("shared_metrics.startup_latency", tm.StartupMeasured, Ok,
+                                        "Count the client's launch-to-ready time, once per launch.", Lane.WRITE)
+SHARED_METRICS_UPDATE_RUN = Method("shared_metrics.update_run", tm.UpdateRunReported, Ok,
+                                   "Count one packaged Desktop self-update.", Lane.WRITE)
+SHARED_METRICS_DESKTOP_FEATURE_USE = Method("shared_metrics.desktop_feature_use", tm.FeatureUsed, Ok,
+                                            "Count a Desktop area the person opened, once a UTC day.", Lane.WRITE)
+SHARED_METRICS_DESKTOP_FRICTION = Method("shared_metrics.desktop_friction", tm.FrictionSeen, Ok,
+                                         "Count one Desktop friction event (capped per day).", Lane.WRITE)
+SHARED_METRICS_DESKTOP_ONBOARDING = Method("shared_metrics.desktop_onboarding", tm.OnboardingStepped, Ok,
+                                           "Count one Desktop first-run step, once per profile.", Lane.WRITE)
+SHARED_METRICS_DESKTOP_DAILY = Method("shared_metrics.desktop_daily", tm.DesktopDay, tm.DayRecorded,
+                                      "Count one finished Desktop day of mode use.", Lane.WRITE)
+SHARED_METRICS_DESKTOP_LONG_FRAMES = Method("shared_metrics.desktop_long_frames", tm.LongFramesDay, tm.DayRecorded,
+                                            "Count one finished Desktop day of long frames.", Lane.WRITE)
+SHARED_METRICS_DESKTOP_CONNECTIONS = Method("shared_metrics.desktop_connections", tm.ConnectionsDay, tm.DayRecorded,
+                                            "Count one finished Desktop day of machine connections.", Lane.WRITE)
+
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
@@ -2332,4 +2359,8 @@ METHODS: tuple[Method, ...] = (
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
+    SHARED_METRICS_STATUS, SHARED_METRICS_SET, SHARED_METRICS_SLASH_COMMAND, SHARED_METRICS_STARTUP_LATENCY,
+    SHARED_METRICS_UPDATE_RUN, SHARED_METRICS_DESKTOP_FEATURE_USE, SHARED_METRICS_DESKTOP_FRICTION,
+    SHARED_METRICS_DESKTOP_ONBOARDING, SHARED_METRICS_DESKTOP_DAILY, SHARED_METRICS_DESKTOP_LONG_FRAMES,
+    SHARED_METRICS_DESKTOP_CONNECTIONS,
 )

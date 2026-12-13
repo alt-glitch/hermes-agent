@@ -9,56 +9,32 @@ is written; a "No thanks" written before offer version 2 may never have been see
 during start-up could answer it), so it is asked once more with the reason. Escape on a first
 question leaves it unanswered (asked again next time); on that second asking it keeps "No thanks".
 
-This build collects and sends no metrics: recording the user's answer is the whole feature here.
+The answer, its copy and its writer are `hermes.telemetry.consent`'s, shared with `hermes setup` and the Desktop.
 """
 
 import contextlib
 import os
 import sys
-from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.telemetry.consent import (
+    NO_THANKS,
+    OFFER_CHOICES,
+    OFFER_DESCRIPTION,
+    OFFER_TITLE,
+    OFFER_VERSION,
+    REASK_NOTE,
+    Consent,
+    save,
+)
 
 if TYPE_CHECKING:
     from hermes.cli.repl.conversation import Conversation
 
-OFFER_VERSION = 2
-TITLE = "Help improve Hermes?"
-CHOICES = (("Share with Nous", True), ("No thanks", False))   # (label, opted in)
-NO_THANKS = 1
-DOCS_URL = "https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics"
-DESCRIPTION = (
-    "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
-    "fixed-list reason when a memory write, compression, update or install fails),",
-    "model routes, token totals, feature use, which settings differ from their defaults",
-    "(by name; an on/off setting's name shows which way it is set, and one left at a",
-    "value an older Hermes shipped is marked as such) and coarse machine facts. Never",
-    "prompts, files, paths, error text or other setting values. Sharing sends them to",
-    "Nous once a day. Apart from a one-time install note,",
-    "data from before you opt in is never sent.",
-    f"Details: {DOCS_URL}",
-    "Change it any time: hermes setup telemetry",
-)
-REASK = "Asking once more: an earlier version could save \"No thanks\" before you saw this question."
+TITLE, CHOICES, DESCRIPTION, REASK = OFFER_TITLE, OFFER_CHOICES, OFFER_DESCRIPTION, REASK_NOTE
 HINT = "  ↑↓ navigate  ENTER/SPACE select  ESC cancel"
-_SECTION = ("telemetry", "shared_metrics")
-
-
-@dataclass(frozen=True, slots=True)
-class Standing:
-    """The profile's answer as its raw config.yaml holds it (defaults are not an answer)."""
-
-    decided: bool
-    reask: bool
-
-    @classmethod
-    def of(cls, raw: Mapping[str, Any]) -> Standing:
-        telemetry = raw.get("telemetry")
-        section = telemetry.get("shared_metrics") if isinstance(telemetry, Mapping) else None
-        section = section if isinstance(section, Mapping) else {}
-        answered = "enabled" in section or "send" in section
-        reask = answered and section.get("enabled") is not True and section.get("offer_version") != OFFER_VERSION
-        return cls(answered and not reask, reask)
+Standing = Consent   # the answer as config.yaml holds it: `decided`, `reask` (hermes.telemetry.consent)
 
 
 def should_offer(conversation: Conversation, *, query: str | None) -> bool:
@@ -77,7 +53,6 @@ def should_offer(conversation: Conversation, *, query: str | None) -> bool:
 
 def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
     """Ask the question when this profile has not answered it; record and report the answer."""
-    from hermes.core.config.store import ConfigStore, Unreadable
 
     if not should_offer(conversation, query=query):
         return
@@ -105,15 +80,9 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
         _say(f"✓ Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.", "32")
 
 
-def record(store: Any, opted_in: bool) -> None:
-    """Both opt-ins and the offer version, in one write of config.yaml (only these keys change)."""
-
-    def change(doc: Any) -> None:
-        doc.set((*_SECTION, "enabled"), opted_in)
-        doc.set((*_SECTION, "send"), opted_in)
-        doc.set((*_SECTION, "offer_version"), OFFER_VERSION)
-
-    store.update(change)
+def record(store: ConfigStore, opted_in: bool) -> None:
+    """Both opt-ins and the offer version, through the one writer (`hermes.telemetry.consent.save`)."""
+    save(store, store.config_path.parent, opted_in, opted_in)
 
 
 def ask(*, reask: bool) -> int | None:

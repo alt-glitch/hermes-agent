@@ -19,6 +19,7 @@ import { latestResult, trayStore } from './tray'
 import type { MessageKey } from '../i18n/types'
 import { Codicon } from '../ui/icon'
 import './notification-tray.css'
+import { useUsageStatsNotice } from '../telemetry/usage-offer'
 
 interface Notice {
   readonly id: Guide
@@ -93,6 +94,7 @@ const useRoutineResult = () => {
 export const NotificationTray = () => {
   const { t, kv, navigate, clock } = useServices()
   const { result, agent, refresh } = useRoutineResult()
+  const usage = useUsageStatsNotice()
   const [guide, show] = useState<Guide | null>(null)
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
@@ -105,22 +107,25 @@ export const NotificationTray = () => {
     action: t.t(item.action),
     open: () => show(item.id),
   }))
-  const notices = result
-    ? [
-        {
-          id: result.id,
-          title: result.title,
-          glyph: 'clock',
-          description: t.t('features.discovery.routineResult.description', {
-            agent,
-            when: clockTime(result.at, t.locale, clock()),
-          }),
-          action: t.t('features.discovery.routineResult.action'),
-          open: () => navigate({ kind: 'page', page: 'cron', query: result.query }),
-        },
-        ...introductions,
-      ]
-    : introductions
+  const notices = [
+    ...(usage.notice ? [usage.notice] : []),
+    ...(result
+      ? [
+          {
+            id: result.id,
+            title: result.title,
+            glyph: 'clock',
+            description: t.t('features.discovery.routineResult.description', {
+              agent,
+              when: clockTime(result.at, t.locale, clock()),
+            }),
+            action: t.t('features.discovery.routineResult.action'),
+            open: () => navigate({ kind: 'page', page: 'cron', query: result.query }),
+          },
+          ...introductions,
+        ]
+      : introductions),
+  ]
   const listed = notices.filter(notice => !record.cleared.includes(notice.id))
   const unseen = listed.filter(notice => !record.seen.includes(notice.id))
   const [open, setOpen] = useState(false)
@@ -142,6 +147,7 @@ export const NotificationTray = () => {
   }
   return (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
+      {usage.dialog}
       {guide && (
         <Introduction
           guide={guide}
@@ -202,7 +208,9 @@ export const NotificationTray = () => {
                     <button
                       aria-label={t.t('features.discovery.tray.dismiss')}
                       className="tray-card-clear"
-                      onClick={() => tray.clear(notice.id)}
+                      onClick={() =>
+                        notice.id === usage.notice?.id ? usage.notice.clear() : tray.clear(notice.id)
+                      }
                       type="button"
                     >
                       <Codicon name="close" />

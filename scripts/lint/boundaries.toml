@@ -48,6 +48,13 @@ layer = 2
 reaches = 4
 owner = "plugins"
 
+# Shared metrics sit beside layers 2 to 4 like plugins: the agent, the surfaces and the services record into
+# them, and the conversation observer reads the agent's turn events (it imports up to layer 3).
+[package."hermes.telemetry"]
+layer = 2
+reaches = 3
+owner = "telemetry"
+
 [package."hermes.agent"]
 layer = 3
 owner = "agent"
@@ -80,6 +87,7 @@ owner = "cli"
 # Kanban tools resolve the same shared board and workspace as the CLI and desktop.
 "hermes.tools" = ["hermes.model", "hermes.kanban"]
 "hermes.plugins" = ["hermes.model", "hermes.tools"]
+"hermes.telemetry" = ["hermes.model", "hermes.tools"]
 "hermes.rpc" = ["hermes.slash"]
 "hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron"]
 "hermes.services" = ["hermes.cron", "hermes.gateway"]

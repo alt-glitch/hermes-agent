@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
+    from hermes.telemetry.record import Telemetry
     from hermes.tools import ConversationState
     from hermes.tools.desktop.screen import Display
     from hermes.tools.toolsets import Selection
@@ -59,6 +60,7 @@ class Services:
     groups: GroupHost | None = None
     messaging: MessagingHost | None = None
     pet_studio: Studio | None = None
+    telemetry: Telemetry | None = None   # shared metrics' per-process latches (`handlers.telemetry`)
     screen: Display | None = None
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
 

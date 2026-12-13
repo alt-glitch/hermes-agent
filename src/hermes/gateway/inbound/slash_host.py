@@ -12,6 +12,9 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.rpc.types import SessionId
+from hermes.slash.registry import registry
+from hermes.telemetry.contract import Surface
+from hermes.telemetry.record import Telemetry
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -87,6 +90,8 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str, *, ru
         "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
+    Telemetry(runtime.app.services.home.path, host.environ).slash_typed(text, Surface.GATEWAY,
+                                                                         registry().resolve)
     reply = dispatch(text, host)
     return mentions(reply.plain().strip("\n"), chat.platform), reply.payload if reply.effect is Effect.SUBMIT else None
 
