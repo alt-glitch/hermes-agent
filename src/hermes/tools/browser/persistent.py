@@ -9,6 +9,7 @@ import socket
 import stat
 import threading
 import weakref
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -70,7 +71,7 @@ class _Profile:
         self.lock = threading.Lock()
         self.current: _Launch | None = None
 
-    def acquire(self, ctx: ToolContext, settings: Settings) -> ProfileUse:
+    def acquire(self, ctx: ToolContext, settings: Settings, hooks: Hooks | None = None) -> ProfileUse:
         with self.lock:
             ctx.check_profile()
             if ctx.cancel.is_set:
@@ -79,26 +80,41 @@ class _Profile:
                 stale, self.current = self.current, None
                 stale.stop(self.folder)
             if self.current is None:
-                self.current = self._start(ctx, settings)
+                self.current = self._start(ctx, settings, hooks)
             elif not self.current.owns(self.folder):
                 raise LaunchError("The shared Chromium profile changed. Reopen the browser and try again.")
             self.current.users += 1
             return ProfileUse(self, self.current)
 
-    def _start(self, ctx: ToolContext, settings: Settings) -> _Launch:
+    def _start(self, ctx: ToolContext, settings: Settings, hooks: Hooks | None) -> _Launch:
+        # Inside the profile's lock: nothing else launches on, or prepares, this folder meanwhile.
+        if hooks is not None and (refused := hooks.prepare()):
+            raise LaunchError(refused)
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         directory = self.folder.lstat()
         with ExitStack() as cleanup:
             pinned = replace(settings, user_data_dir=str(self.folder))
-            browser = launch_chromium(ctx, pinned, f"profile:{self.folder}")
+            browser = launch_chromium(ctx, pinned, f"profile:{self.folder}", own_binary=hooks is not None)
             cleanup.callback(browser.stop)
             if not isinstance(browser.endpoint, DevToolsEndpoint):
                 raise LaunchError("The Chromium endpoint could not be verified.")
             launch = _Launch(browser, directory, browser.endpoint.identity, _singleton(self.folder, browser))
             if not launch.owns(self.folder):
                 raise LaunchError("The Chromium profile changed during launch.")
+            if hooks is not None and (refused := hooks.verify(browser.cdp_url)):
+                raise LaunchError(refused)
             cleanup.pop_all()
             return launch
+
+
+@dataclass(frozen=True, slots=True)
+class Hooks:
+    """A launch that is the user's own browser (real-profile browsing): *prepare* fills the folder before the
+    start, *verify* checks the started browser by its CDP URL; either refuses with its message. The browser
+    starts with its own sandbox, always."""
+
+    prepare: Callable[[], str | None]
+    verify: Callable[[str], str | None]
 
 
 @dataclass
@@ -150,14 +166,25 @@ class _Profiles:
         with self._guard:
             return self._table.setdefault(folder, _Profile(folder))
 
+    def stop_below(self, root: Path) -> None:
+        """Stop every browser this process started on a folder below *root*, whoever still uses it (their
+        sessions find it dead and are replaced): the consent it ran under was withdrawn."""
+        with self._guard:
+            profiles = [p for folder, p in self._table.items() if folder.is_relative_to(root)]
+        for profile in profiles:
+            with profile.lock:
+                launch, profile.current = profile.current, None
+            if launch is not None:
+                launch.stop(profile.folder)
+
 
 PROFILES = _Profiles()
 
 
-def acquire(ctx: ToolContext, settings: Settings) -> ProfileUse:
+def acquire(ctx: ToolContext, settings: Settings, hooks: Hooks | None = None) -> ProfileUse:
     try:
         folder = Path(settings.user_data_dir).resolve()
         profile = PROFILES.get(folder)
-        return profile.acquire(ctx, settings)
+        return profile.acquire(ctx, settings, hooks)
     except OSError as error:
         raise LaunchError(f"Could not open the Chromium profile: {error}") from error

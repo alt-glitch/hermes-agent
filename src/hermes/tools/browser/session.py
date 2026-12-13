@@ -14,9 +14,10 @@ import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from hermes.tools.browser import cloud as _cloud
-from hermes.tools.browser import harness, persistent
+from hermes.tools.browser import harness, persistent, real_profile
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
 from hermes.tools.browser.settings import Settings, read
 from hermes.tools.browser.supervisor import Supervisor
@@ -26,6 +27,7 @@ from hermes.tools.registry.types import ConversationState, ToolContext
 logger = logging.getLogger(__name__)
 
 LOCAL_SUFFIX = "::local"
+REAL_PROFILE_SUFFIX = "::real-profile"   # browser_exec's `local=true` under a cloud provider
 _KEY = "browser"
 PROVIDER_CLASS = {"browser-use": "BrowserUseBrowserProvider", "browserbase": "BrowserbaseBrowserProvider",
                   "firecrawl": "FirecrawlBrowserProvider"}
@@ -48,6 +50,8 @@ class Session:
     cloud: tuple[_cloud.CloudSession, _cloud.Release] | None = None
     environ: Mapping[str, str] = field(default_factory=dict)   # what the release request may use
     fallback_reason: str | None = None
+    real_profile_note: str | None = None   # the consented profile could not load: this is a fresh browser
+    shared_profile: bool = False           # the home's real-profile browser: other conversations use it too
 
     def stop(self) -> None:
         if self.local is not None:
@@ -99,6 +103,9 @@ class BrowserConnection:
         self.daemons: set[harness.Daemon] = set()
         self.supervisor: Supervisor | None = None
         self.sidecar_routes: dict[str, bool] = {}
+        # browser_exec routes whose `local=true` real profile could not load: they stay on the fresh local
+        # browser they fell back to instead of swapping browsers mid-task once the profile frees up.
+        self.real_profile_fell_back: set[str] = set()
 
     def _remove_dead(self, session: Session) -> None:
         with self.lock:
@@ -163,7 +170,9 @@ class BrowserConnection:
                 with self.lock:
                     if self.closed or ctx.cancel.is_set:
                         raise LaunchError("Browser connection closed or interrupted.")
-                    if isinstance(created.local, persistent.ProfileUse):
+                    # The home's real-profile browser stays on its session (its lease is released with it);
+                    # a `browser.user_data_dir` browser is the connection's one shared browser.
+                    if isinstance(created.local, persistent.ProfileUse) and not created.shared_profile:
                         created.local.verify(settings.user_data_dir)
                         # Transfer the new process to the connection only on publication.
                         self.shared, created.local = created.local, None
@@ -173,6 +182,8 @@ class BrowserConnection:
 
     def _create(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
         self._check(ctx)
+        if key.endswith(REAL_PROFILE_SUFFIX):
+            return self._create_real_profile(ctx, settings, key)
         if settings.cdp_override and not key.endswith(LOCAL_SUFFIX):
             return Session(key, Kind.OVERRIDE, resolve_cdp(settings.cdp_override, ctx), ctx.turn)
         if key.endswith(LOCAL_SUFFIX) or settings.cloud is None:
@@ -194,7 +205,37 @@ class BrowserConnection:
         return Session(key, Kind.CLOUD, made[0].cdp_url, ctx.turn, cloud=made, environ=dict(ctx.environ))
 
     def _create_local(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
+        """The one place the real profile or a fresh browser is decided. A consented profile that cannot
+        load gives a fresh browser carrying the reason, so the first result tells the model it is signed out.
+        The private-URL sidecar never loads the profile: the user's cookies must not reach a host the model
+        chose."""
         self._check(ctx)
+        note = None
+        if not settings.real_profile:
+            real_profile.revoke(Path(ctx.home.path))
+        elif not key.endswith(LOCAL_SUFFIX):
+            try:
+                return self._create_real_profile(ctx, settings, key)
+            except LaunchError as exc:
+                logger.warning("real-profile unavailable for %s, using a fresh browser: %s", key, exc)
+                note = real_profile.fallback_note(str(exc))
+        made = self._create_fresh(ctx, settings, key)
+        made.real_profile_note = note
+        return made
+
+    def _create_real_profile(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
+        """The profile's real-profile browser (one per home, shared by its conversations); LaunchError says why
+        it cannot serve."""
+        with real_profile.home_lock(Path(ctx.home.path)):
+            launch, error = real_profile.plan(ctx, settings, settings.real_profile_pin,
+                                              settings.real_profile_autoclose)
+            if launch is None:
+                raise LaunchError(error or "")
+            lease = persistent.acquire(ctx, launch.settings, persistent.Hooks(launch.prepare, launch.verify))
+        logger.info("Created real-profile local session for %s (%s)", key, launch.browser)
+        return Session(key, Kind.CHROMIUM, lease.cdp_url, ctx.turn, local=lease, shared_profile=True)
+
+    def _create_fresh(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
         if settings.engine == "lightpanda":
             name = "lp_" + key.replace(":", "_").replace("@", "_")[:48]
             browser = launch_lightpanda(ctx, name, block_private=not settings.local_backend)
