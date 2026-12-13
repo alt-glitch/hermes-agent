@@ -59,18 +59,26 @@ export class Direct implements Front {
   }
 }
 
-/** `script` between the terminal and the program, its log and the program's status kept in files. */
+/**
+ * `script` between the terminal and the program, its log and the program's status kept in files.
+ * Both process groups (the shell running `script`, and the program, which `script` makes a session
+ * leader on its own pty) record their ids, so `close` ends them even when the core's pane outlives
+ * neither: a WezTerm or kitty pane closed or killed leaves `script` and the program running.
+ */
 export class Tap implements Front {
   readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-tap-'))
   private readonly log = join(this.dir, 'log')
   private readonly status = join(this.dir, 'status')
+  private readonly groups = [join(this.dir, 'outer.pid'), join(this.dir, 'program.pid')] as const
 
   /** `settle`: seconds to wait first, for a pane whose size its multiplexer has not set yet. */
   constructor(private readonly settle = 0) {}
 
   argv(program: readonly string[]): string[] {
-    const body = `sleep ${this.settle}; SHELL=/bin/sh script -qfec "$0" "$1"; echo $? > "$2.tmp"; mv "$2.tmp" "$2"`
-    return ['sh', '-c', body, program.map(quote).join(' '), this.log, this.status]
+    const [outer, inner] = this.groups
+    const command = `echo $$ > ${quote(inner)}; exec ${program.map(quote).join(' ')}`
+    const body = `echo $$ > "$3"; sleep ${this.settle}; SHELL=/bin/sh script -qfec "$0" "$1"; echo $? > "$2.tmp"; mv "$2.tmp" "$2"`
+    return ['sh', '-c', body, command, this.log, this.status, outer]
   }
 
   release(): Promise<void> {
@@ -92,6 +100,20 @@ export class Tap implements Front {
   }
 
   close(): Promise<void> {
+    for (const file of this.groups) {
+      if (!existsSync(file)) continue
+      const pid = Number(readFileSync(file, 'utf8').trim())
+      if (!Number.isInteger(pid) || pid <= 1) continue
+      // The group first (the program's helpers share it), then the process in case it leads none.
+      for (const target of [-pid, pid]) {
+        try {
+          process.kill(target, 'SIGKILL')
+        } catch (error) {
+          // ESRCH: it has already ended, which is the outcome close wants.
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+        }
+      }
+    }
     rmSync(this.dir, { recursive: true, force: true })
     return Promise.resolve()
   }
