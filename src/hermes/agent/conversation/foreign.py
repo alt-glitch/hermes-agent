@@ -87,7 +87,7 @@ class Log:
         return self.info.st_mtime_ns, self.handle
 
     def read(self, *, limit: int | None = MAX_LOG_BYTES) -> Conversation:
-        def regular(path: str, flags: int) -> int:
+        def regular(path: str | os.PathLike[str], flags: int) -> int:
             # If the file was replaced by a pipe, reach fstat without blocking on a writer.
             return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
