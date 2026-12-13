@@ -259,6 +259,17 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/spotify/*.md",
   "plugins/spotify/*.toml",
 ]
+"share/hermes-agent/plugins/elevenlabs-sound-effects" = [
+  "plugins/elevenlabs-sound-effects/*.py",
+  "plugins/elevenlabs-sound-effects/*.md",
+  "plugins/elevenlabs-sound-effects/*.toml",
+]
+"share/hermes-agent/plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design" = [
+  "plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/SKILL.md",
+]
+"share/hermes-agent/plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/scripts" = [
+  "plugins/elevenlabs-sound-effects/skills/elevenlabs-sound-design/scripts/*.py",
+]
 "share/hermes-agent/plugins/bundled/disk-cleanup" = [
   "plugins/bundled/disk-cleanup/*.py",
   "plugins/bundled/disk-cleanup/*.md",
