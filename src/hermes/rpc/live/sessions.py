@@ -304,6 +304,9 @@ class Live:
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self.closed = False
+        # Told after each answered turn, on its thread once `turn.finished` went out: the session and
+        # when the turn started (the standing goal's judge, `goal_loop`).
+        self.after_answered: Callable[[SessionId, float], None] | None = None
 
     def session(self, key: SessionId) -> SessionLive:
         with self._lock:
@@ -704,6 +707,7 @@ class Live:
         return turn
 
     def _run(self, key: SessionId, live: SessionLive, claim: Claim, entry: Entry) -> None:
+        started = time.time()
         host = TurnHost(self, key, live, claim, entry)
         try:
             if entry.skill and not entry.skill_revision and entry.queued_revision == "":
@@ -716,6 +720,8 @@ class Live:
         if claim.job.cancel.is_set and ended.outcome == "answered":
             ended = Ended("interrupted")
         self._finish(key, live, claim, ended, host)
+        if ended.outcome == "answered" and self.after_answered is not None and not self.closed:
+            self.after_answered(key, started)
 
     def _finish(self, key: SessionId, live: SessionLive, claim: Claim, ended: Ended, host: TurnHost) -> None:
         with live.lock:

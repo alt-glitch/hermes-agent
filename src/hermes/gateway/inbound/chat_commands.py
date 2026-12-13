@@ -171,9 +171,7 @@ class Commands:
     @staticmethod
     def _admin(served: Platform, inbound: Inbound) -> bool:
         """The sender is on the chat's admin list, or the chat has none (`slash_access`)."""
-        from hermes.gateway import slash_access
-
-        rule = slash_access.policy(served.settings.extra, inbound.chat.chat_type)
+        rule = policy(served.settings.extra, inbound.chat.chat_type)
         return rule.is_admin(inbound.sender.id) or rule.is_admin(inbound.sender.id_alt)
 
     @staticmethod

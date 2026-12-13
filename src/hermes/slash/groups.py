@@ -8,6 +8,7 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 from hermes.slash import (
     automations,
     compress,
+    goal_command,
     info,
     insights,
     queue,
@@ -70,3 +71,5 @@ APP_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_app})
 CHAT_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_chat})
 APP_QUEUE = Group[Host]({"queue": queue.queue_app})
 APP_YOLO = Group[settings.Bypasses]({"yolo": settings.yolo_app})
+APP_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_app})
+CHAT_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_chat})

@@ -143,6 +143,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import table
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.live import goal_loop
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
     from hermes.store import profile_moves
@@ -179,6 +180,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version())
+    live.after_answered = goal_loop.after_turn(services, notice)
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)

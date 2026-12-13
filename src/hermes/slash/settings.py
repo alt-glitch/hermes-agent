@@ -7,6 +7,7 @@ for the chat only, as in main."""
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from hermes.core.config.views import ApprovalsSection
 from hermes.slash.config import current, save
 from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Effect, Host, Line, Reply, Span, Tone, indent
@@ -176,9 +177,7 @@ _APPROVAL_MODES = ("manual", "smart", "off")
 
 def _approval_mode(host: Host) -> str:
     """The mode the terminal guard enforces now: config.yaml as it is, else the profile's effective value."""
-    approvals = host.config.get("approvals")
-    started = approvals.get("mode", "manual") if isinstance(approvals, Mapping) else "manual"
-    return parse_mode(current(host, ("approvals", "mode"), started))
+    return parse_mode(current(host, ("approvals", "mode"), ApprovalsSection.of(host.config).mode or "manual"))
 
 
 def _approvals(host: Host, requested: str) -> str:

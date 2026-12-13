@@ -23,8 +23,11 @@ from hermes.model import context_window
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
 from hermes.rpc.handlers.records import message_ref
+from hermes.rpc.handlers.sessions import compact_now, rewind_through
+from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
+from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.reports import Facts
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
@@ -146,8 +149,6 @@ class ServerHost:
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """Take back the newest *turns* typed user turns (fewer when there are fewer), as
         `sessions.rewind` does, so every client following the conversation drops them."""
-        from hermes.rpc.handlers.sessions import rewind_through
-
         key = self._session
         if key is None or not self._stored():
             return None
@@ -160,9 +161,6 @@ class ServerHost:
 
     def compress(self, focus: str | None) -> CompactionReport:
         """`sessions.compress` without its client's review check (the user typed the command just now)."""
-        from hermes.rpc.handlers.sessions import compact_now
-        from hermes.rpc.server import Fail
-
         key = self._session
         if key is None or not self._stored():
             raise ValueError("no active session for /compress")
@@ -170,6 +168,19 @@ class ServerHost:
             return compact_now(self._services, key, focus)
         except Fail as failure:
             raise ValueError(failure.message) from None
+
+    def goals(self) -> GoalManager | None:
+        """The conversation's standing goal, in this profile's state.db (`goals.max_turns` its budget)."""
+        if self._session is None:
+            return None
+        return GoalManager(self._services.catalog.db, stored_session_id(self._session), goal_budget(self.config))
+
+    def last_user_message(self) -> str:
+        for message in reversed(self.messages()):
+            if message.get("role") == "user":
+                content = message.get("content")
+                return content if isinstance(content, str) else ""
+        return ""
 
     def toggle_yolo(self) -> bool | None:
         """The open conversation's bypass (a new chat is open before its first message is stored)."""
@@ -186,8 +197,6 @@ class ServerHost:
         return self._services.engine.use(key, flip) if self._stored() else None
 
     def platform_homes(self) -> dict[str, str | None]:
-        from hermes.rpc.server import Fail
-
         messaging = self._services.messaging
         if messaging is None:
             raise Fail("unsupported", "Connect to a running gateway to inspect messaging.")
@@ -226,7 +235,7 @@ class RpcHost(ServerHost):
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
-                             groups.APP_QUEUE, groups.APP_YOLO, elsewhere=CLIENT | OWN)
+                             groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
