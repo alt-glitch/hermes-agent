@@ -9,7 +9,7 @@ from hermes.core.home import Home
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.records import session_of
-from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.store.projects import (
     DuplicateName,
     DuplicatePrimary,
@@ -42,14 +42,14 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROJECTS_DELETE)(delete)
 
 
-def directory(raw: str, *, path: str = "$.cwd") -> Path:
+def directory(raw: str, *, path: ParamPath = ParamPath("$.cwd")) -> Path:
     folder = Path(raw)
     if not folder.is_absolute() or not folder.is_dir():
         raise Fail("invalid_params", "Choose an existing absolute directory.", path=path)
     return folder
 
 
-def require_project(home: Path, project: str, *, path: str = "$.project") -> None:
+def require_project(home: Path, project: str, *, path: ParamPath = ParamPath("$.project")) -> None:
     with closing(open_projects(home)) as projects:
         target = projects.project(project)
     if target is None or target.archived or target.id != project:
@@ -119,7 +119,8 @@ def _name(raw: str) -> str:
 def create(call: Call[Services], params: m.CreateProject) -> Project:
     """Creating a named project leaves the active folder and active project alone."""
     name = _name(params.name)
-    folder = None if params.folder is None else FolderPath(str(directory(params.folder, path="$.folder").resolve()))
+    chosen = None if params.folder is None else directory(params.folder, path=ParamPath("$.folder"))
+    folder = None if chosen is None else FolderPath(str(chosen.resolve()))
     new = NewProject(name, slug_from_name(name), () if folder is None else (folder,), folder)
     with _writer(call) as store:
         try:
@@ -140,7 +141,7 @@ def update(call: Call[Services], params: m.UpdateProject) -> Project:
 
 
 def add_folder(call: Call[Services], params: m.AddProjectFolder) -> Project:
-    folder = FolderPath(str(directory(params.path, path="$.path").resolve()))
+    folder = FolderPath(str(directory(params.path, path=ParamPath("$.path")).resolve()))
     with _writer(call) as store:
         return store.add_folder(ProjectId(params.id), folder, label=params.label, primary=params.is_primary,
                                 expected=params.expected)
