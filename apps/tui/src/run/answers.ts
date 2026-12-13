@@ -4,6 +4,7 @@
  * dropped image file.
  */
 
+import { writeFileSync } from 'node:fs'
 import { parseId, type Answer, type Prompt, type SessionId } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { TranscriptStore } from '../transcript/store'
@@ -105,4 +106,13 @@ export function imagePath(text: string): string | null {
   const t = text.trim().replace(/^file:\/\//, '')
   const unquoted = /^(['"]).*\1$/.test(t) ? t.slice(1, -1) : t.replace(/\\ /g, ' ')
   return unquoted.includes('\n') || !unquoted.startsWith('/') || !IMAGE.test(unquoted) ? null : unquoted
+}
+
+/** The conversation on screen, for the launcher's resume epilogue after exit (best effort). */
+export function recordActive(file: string, id: SessionId): void {
+  try {
+    writeFileSync(file, JSON.stringify({ session_id: id }), { mode: 0o600 })
+  } catch {
+    // the launcher's epilogue is best effort
+  }
 }

@@ -20,7 +20,8 @@ import type {
   TurnPhase,
   Usage,
 } from '@hermes/wire'
-import type { ToolCall, ToolLive, ToolState } from '../transcript/layout'
+import type { Delegated, ToolCall, ToolLive, ToolState } from '../transcript/layout'
+import { Forest } from '../views/delegation'
 import { TranscriptStore } from '../transcript/store'
 
 export type Turn =
@@ -68,6 +69,7 @@ export class SessionState {
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
+  private forest = new Forest([])
 
   constructor(readonly id: SessionId) {
     this.work = new SessionActivity(id, value => {
@@ -84,6 +86,15 @@ export class SessionState {
       progress: t.progress,
       seconds: Math.max(0, end - t.startedAt),
     }
+  }
+
+  /** The delegation a `delegate_task` call made, with the trees its children made, to draw under the call. */
+  delegated(call: ToolCallId, now: number): Delegated | undefined {
+    if (this.forest.delegations !== this.activity.delegations)
+      this.forest = new Forest(this.activity.delegations)
+    const forest = this.forest
+    const tree = forest.made(call)
+    return tree === undefined ? undefined : { tree, sub: session => forest.sub(session), now }
   }
 
   /** Tool calls the live turn started for a message, in the order they started. */

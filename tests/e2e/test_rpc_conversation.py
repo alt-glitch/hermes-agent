@@ -7,8 +7,10 @@ from the client's cursor."""
 import importlib.util
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -124,7 +126,18 @@ def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]] | None], tuple[
             stdin.write(text.encode() + b"\n")
             stdin.flush()
 
-        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        lines: queue.Queue[bytes] = queue.Queue()
+        # Read on a thread that ends with the server's stdout, so a wait for an event that never comes times
+        # out (an assertion) instead of blocking in readline.
+        threading.Thread(target=lambda: [lines.put(line) for line in iter(stdout.readline, b"")], daemon=True).start()
+
+        def recv(timeout: float) -> str:
+            try:
+                return lines.get(timeout=timeout).decode()
+            except queue.Empty:
+                raise TimeoutError(f"nothing from the server for {timeout:.0f}s") from None
+
+        peer = Peer(send, recv)
         peer.call("hello", {"protocol": 1, "client": "e2e"})
         return peer, log
 
@@ -528,6 +541,66 @@ def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_
     assert history[-1]["parts"][0]["text"] == child["state"]["summary"]
 
 
+def _delegate(goal: str) -> dict[str, Any]:
+    return {"tool_calls": [{"name": "delegate_task", "arguments": {"goal": goal}}]}
+
+
+NESTED_TURN = [  # each agent's steps keyed by its brief: the parent and its children run at once
+    {"when": "Map the project", **_delegate("Survey alpha")},
+    {"when": "Survey alpha", **_delegate("Survey beta")},
+    {"when": "Survey beta", **_delegate("Survey gamma")},
+    {"when": "Survey gamma", "text": "Gamma holds 3 files."},
+    {"when": "Survey beta", "text": "Beta is done."},
+    {"when": "Survey alpha", "text": "Alpha is done."},
+    {"when": "Map the project", "text": "The survey runs in the background."}]
+
+
+def test_a_childs_own_delegations_reach_the_watched_conversation_three_levels_deep(world: Any, stdio: Any) -> None:
+    """With `delegation.max_spawn_depth: 3` a child delegates and so does its child: the conversation a person
+    watches gets every level's tree on its own stream, each joined to the level above by `parent` (the child that
+    delegated), and `delegations.list` (live, then from the ledger on a fresh server) returns all three."""
+    home, _log = world(NESTED_TURN)
+    with (home / "config.yaml").open("a") as config:
+        config.write("delegation:\n  max_spawn_depth: 3\n")
+    peer, _ = stdio(None)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Map the project.",
+                            "create": {"source": "tui"}})
+
+    def latest() -> dict[str, dict[str, Any]]:
+        trees: dict[str, dict[str, Any]] = {}
+        for e in peer.events:
+            if e["event"]["kind"] == "delegation.changed":
+                trees[e["event"]["delegation"]["id"]] = e["event"]["delegation"]
+        return trees
+
+    def settled() -> bool:
+        trees = latest().values()
+        return len(trees) == 3 and all(c["state"]["kind"] == "succeeded" for t in trees for c in t["children"])
+    peer.pump(settled, timeout=90)
+    by_parent = {t["parent"]: t for t in latest().values()}
+    top = by_parent["chat-1"]
+    middle = by_parent[top["children"][0]["session"]]
+    bottom = by_parent[middle["children"][0]["session"]]
+    assert [t["children"][0]["goal"] for t in (top, middle, bottom)] == ["Survey alpha", "Survey beta", "Survey gamma"]
+    assert [t["children"][0]["state"]["summary"] for t in (top, middle, bottom)] == [
+        "Alpha is done.", "Beta is done.", "Gamma holds 3 files."]
+    assert (top["mode"], middle["mode"], bottom["mode"]) == ("background", "sync", "sync")
+    peer.until("turn.finished", since=0)
+    ids = {t["id"] for t in (top, middle, bottom)}
+    assert {t["id"] for t in peer.call("delegations.list", {"session": "chat-1"})["delegations"]} == ids
+    fresh, _ = stdio(None)
+    stored = fresh.call("delegations.list", {"session": "chat-1"})["delegations"]
+    assert {t["id"] for t in stored} == ids
+    assert {t["id"]: t["children"][0]["state"]["kind"] for t in stored} == dict.fromkeys(ids, "succeeded")
+    # Each tree names the delegate_task call that made it, live and stored, so a reopened chat draws it there.
+    calls = [p["call"] for m in fresh.call("sessions.messages", {"session": "chat-1"})["messages"]
+             for p in m["parts"] if p["kind"] == "tool_call"]
+    assert calls and top["call"] == calls[0]
+    assert {t["id"]: t["call"] for t in stored} == {t["id"]: t["call"] for t in (top, middle, bottom)}
+    assert all(t["call"] for t in stored)
+
+
 @pytest.mark.parametrize("action", ["stop", "steer"])
 def test_control_names_the_live_child_in_the_owning_chat(stdio: Any, action: str) -> None:
     # The parent and its child race for the second and third model requests.
@@ -788,3 +861,58 @@ def test_recovery_never_guesses_a_skill_target(world: Any, state: str) -> None:
             client.close()
     finally:
         db.close()
+
+
+def test_find_answers_inside_one_conversation_newest_first_with_its_words_lit(stdio: Any) -> None:
+    """`sessions.find` (the terminal's Ctrl+F): every message of the conversation the words match, newest first,
+    each with one line around the match and the matched characters as offsets; a word being typed matches as a
+    prefix, three characters or more inside a word; another conversation's messages are never answered."""
+    peer, _log = stdio([{"text": "Zebras sleep standing up."}, {"text": "Penguins huddle for warmth."},
+                        {"text": "Nothing about animals here."}])
+    for session, request, text in (("chat-1", "r1", "Tell me about zebra habits."),
+                                   ("chat-1", "r2", "And penguins? Compare with the zebra."),
+                                   ("chat-2", "r3", "zebra in another chat")):
+        since = len(peer.events)
+        peer.call("session.follow", {"session": session})
+        peer.call("turn.send", {"session": session, "request": request, "text": text, "create": {"source": "tui"}})
+        peer.until("turn.finished", since=since)
+
+    found = peer.call("sessions.find", {"session": "chat-1", "text": "zebra"})
+    assert [h["role"] for h in found["hits"]] == ["user", "assistant", "user"] and found["more"] is False
+    assert [h["snippet"] for h in found["hits"]] == [
+        "And penguins? Compare with the zebra.", "Zebras sleep standing up.", "Tell me about zebra habits."]
+    for hit in found["hits"]:
+        assert all(hit["snippet"][r["start"]:r["end"]].lower() == "zebra" for r in hit["ranges"]) and hit["ranges"]
+    history = peer.call("sessions.messages", {"session": "chat-1"})["messages"]
+    assert {h["message"] for h in found["hits"]} <= {m["id"] for m in history}
+    assert [h["snippet"] for h in peer.call("sessions.find", {"session": "chat-1", "text": "pengu"})["hits"]] == [
+        "Penguins huddle for warmth.", "And penguins? Compare with the zebra."]
+    assert [h["snippet"] for h in peer.call("sessions.find", {"session": "chat-1", "text": "uddl"})["hits"]] == [
+        "Penguins huddle for warmth."]
+    assert peer.call("sessions.find", {"session": "chat-1", "text": "  "})["hits"] == []
+    limited = peer.call("sessions.find", {"session": "chat-1", "text": "zebra", "limit": 2})
+    assert len(limited["hits"]) == 2 and limited["more"] is True
+
+
+def test_shell_exec_runs_a_typed_command_and_refuses_a_dangerous_one(stdio: Any, tmp_path: Path) -> None:
+    """The terminal's `!command` (`main`'s TUI gateway `shell.exec`): a shell in the given directory, its output
+    and exit code with secrets masked; a command the dangerous-command rules flag is refused with the rule's
+    description and never runs; the child does not see the credentials the server holds."""
+    peer, _log = stdio([])
+    work = tmp_path / "work"
+    work.mkdir()
+    key = "sk-proj-" + "Q7f2" * 10
+    ran = peer.call("shell.exec", {"command": f"pwd; echo {key}; echo oops 1>&2; echo \"key=$OPENAI_API_KEY\"; exit 3",
+                                   "cwd": str(work)})["outcome"]
+    assert ran["kind"] == "ran" and ran["code"] == 3 and ran["stderr"] == "oops\n"
+    lines = ran["stdout"].splitlines()
+    assert lines[0] == str(work) and key not in ran["stdout"] and lines[2] == "key="
+    (work / "build").mkdir()
+    refused = peer.call("shell.exec", {"command": "rm -rf build", "cwd": str(work)})["outcome"]
+    assert refused == {"kind": "refused", "reason": "recursive delete", "hardline": False}
+    assert (work / "build").is_dir()
+    hard = peer.call("shell.exec", {"command": "rm -rf /", "cwd": str(work)})["outcome"]
+    assert hard["kind"] == "refused" and hard["hardline"] is True
+    gone = peer.request("shell.exec", {"command": "true", "cwd": str(tmp_path / "missing")})
+    peer.pump(lambda: gone in peer.replies)
+    assert peer.replies[gone]["error"]["data"]["path"] == "$.cwd"

@@ -30,8 +30,9 @@ async function start(
   model: unknown[],
   env: Record<string, string> = {},
   size: [number, number] = [100, 30],
+  config = '',
 ) {
-  const world = await makeWorld(`term-${name}`, model, '')
+  const world = await makeWorld(`term-${name}`, model, config)
   worlds.push(world)
   const launch = launchFor('new', world, [], size, env)
   const pty = new Pty({ ...launch, argv: NEW })
@@ -476,6 +477,83 @@ for (const action of ['stop', 'steer'] as const) {
     expect(await waitFor(pty, 'Review finished.')).toContain('parent draft')
   }, 60_000)
 }
+
+test('Ctrl+F finds a message scrolled out of sight and Enter opens the transcript there', async () => {
+  const replies = [
+    'Zebras sleep standing up.',
+    ...Array.from({ length: 6 }, (_, i) => `Reply number ${i + 1}.`),
+  ]
+  const { pty } = await start(
+    'find',
+    replies.map(reply => ({ text: reply })),
+    {},
+    [90, 16],
+  )
+  await waitFor(pty, '● ')
+  const asks = ['Tell me about zebra habits.', ...Array.from({ length: 6 }, (_, i) => `Question ${i + 1}?`)]
+  for (const [i, ask] of asks.entries()) {
+    await type(pty, ask + '\r')
+    await waitFor(pty, replies[i] ?? '')
+  }
+  expect(await text(pty)).not.toContain('zebra habits')
+  pty.write('\x06')
+  await waitFor(pty, 'find in this chat')
+  await type(pty, 'zebra')
+  const list = await waitFor(pty, '2 matches')
+  expect(list).toContain('Zebras sleep standing up.')
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸ ❯ Tell me about zebra habits/)
+  pty.write('\r')
+  const opened = await waitFor(pty, /❯ Tell me about zebra habits\.[\s\S]*Zebras sleep standing up\./)
+  expect(opened).not.toContain('find in this chat')
+  expect(opened).not.toContain('Reply number 6.')
+}, 90_000)
+
+const delegate = (goal: string) => ({ tool_calls: [{ name: 'delegate_task', arguments: { goal } }] })
+
+test('a delegation three levels deep is drawn under its call and nested in the agents panel', async () => {
+  const { pty } = await start(
+    'nested',
+    [
+      { when: 'Map the project', ...delegate('Survey alpha') },
+      { when: 'Survey alpha', ...delegate('Survey beta') },
+      { when: 'Survey beta', ...delegate('Survey gamma') },
+      { when: 'Survey gamma', text: 'Gamma holds 3 files.' },
+      { when: 'Survey beta', text: 'Beta is done.' },
+      { when: 'Survey alpha', text: 'Alpha is done.' },
+      { when: 'Map the project', text: 'The survey runs in the background.' },
+    ],
+    {},
+    [110, 40],
+    'delegation:\n  max_spawn_depth: 3\n',
+  )
+  await waitFor(pty, '● ')
+  await type(pty, 'Map the project.\r')
+  // Under the call: each level indented under the child that made it, every child done with its summary.
+  const inline = await waitFor(
+    pty,
+    /✓ Survey alpha[\s\S]*✓ Survey beta[\s\S]*✓ Survey gamma[^\n]*\n[^\n]*Gamma holds 3/,
+    60_000,
+  )
+  const rows = inline.split('\n')
+  const column = (goal: string) => rows.find(r => r.includes(`✓ ${goal}`))?.indexOf('✓') ?? -1
+  expect(column('Survey alpha')).toBeGreaterThan(0)
+  expect(column('Survey beta')).toBeGreaterThan(column('Survey alpha'))
+  expect(column('Survey gamma')).toBeGreaterThan(column('Survey beta'))
+  expect(inline).toContain('Alpha is done.')
+  await type(pty, '/agents\r')
+  const panel = await waitFor(pty, /Agents[\s\S]*Survey alpha[\s\S]*Survey beta[\s\S]*Survey gamma/)
+  const lines = panel.split('\n')
+  const indent = (goal: string) =>
+    lines.find(r => /[✓▸]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▸]/) ?? -1
+  expect(indent('Survey beta')).toBeGreaterThan(indent('Survey alpha'))
+  expect(indent('Survey gamma')).toBeGreaterThan(indent('Survey beta'))
+  // The cursor walks depth first: alpha, then the child it made, then that child's.
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸[^\n]*Survey beta/)
+  pty.write('\x1b[B')
+  await waitFor(pty, /▸[^\n]*Survey gamma/)
+}, 90_000)
 
 test('a skill credential reaches the profile without appearing on screen or in prompt history', async () => {
   const world = await makeWorld(

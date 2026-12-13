@@ -54,6 +54,7 @@ from hermes.store.queries import (
     pinned_first,
 )
 from hermes.store.queries import MessageMatch as StoredMessageMatch
+from hermes.store.queries import find as find_messages
 from hermes.store.queries import query as run
 from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported
 
@@ -70,6 +71,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_LIST)(list_sessions)
     handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
+    handlers.add(m.SESSIONS_FIND)(find)
     handlers.add(m.SESSIONS_GET)(get)
     handlers.add(m.SESSION_CONTEXT_BREAKDOWN)(context_breakdown)
     handlers.add(m.SESSION_COMPRESS)(compress)
@@ -151,6 +153,18 @@ def search(call: Call[Services], params: m.SearchSessions) -> m.SearchResult:
         SearchHit(session=session_of(row.session), message=message_ref(found.message), role=_role(found.role),
                   snippet=_marked(found.snippet, found.ranges), at=found.at)
         for row in page.rows if isinstance(found := row.match, StoredMessageMatch) and found.message is not None))
+
+
+def find(call: Call[Services], params: m.FindInSession) -> m.FoundMessages:
+    """A search inside one conversation, answered from the store's full-text index (older pages need not be
+    loaded)."""
+    _row(call.services.catalog, params.session)
+    found, more = call.services.state.read(
+        lambda conn: find_messages(conn, stored_session_id(params.session), params.text, params.roles,
+                                   _limit(params.limit)))
+    return m.FoundMessages(hits=tuple(
+        m.FoundMessage(message=message_ref(hit.message), role=_role(hit.role), snippet=hit.snippet,
+                       ranges=hit.ranges, at=hit.at) for hit in found), more=more)
 
 
 def _marked(snippet: str, ranges: tuple[Span, ...]) -> str:

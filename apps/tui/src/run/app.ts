@@ -5,7 +5,6 @@
  */
 
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
-import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newRequestId,
@@ -14,6 +13,7 @@ import {
   type Command,
   type Event,
   type NewSession,
+  type MessageId,
   type SessionId,
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
@@ -24,21 +24,25 @@ import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
+import { FULL_DETAILS, type Density } from '../transcript/layout'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
-import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
+import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply, recordActive } from './answers'
 import { Switcher } from './switcher'
 import { Menu } from './menu'
 import { WorkPanel } from './work'
+import { clientCommand, palette, type ClientHost } from './commands'
+import { Find } from './find'
 import { trace } from './trace'
 
 type Overlay =
   | { readonly kind: 'work'; readonly panel: WorkPanel }
   | { readonly kind: 'sessions'; readonly switcher: Switcher }
-  | { readonly kind: 'menu'; readonly menu: Menu }
+  | { readonly kind: 'menu'; readonly menu: Menu | Find }
 
 const PAGE = 200
+const flip = (d: Density): Density => (d === 'compact' ? 'comfortable' : 'compact')
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -75,7 +79,7 @@ export class TerminalApp {
   private readonly stream = new SessionStream(() => this.render())
   private navigation = 0
   private stored = false
-  private fetching = false
+  private fetching: Promise<void> | null = null
   private lastEsc = 0
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
@@ -107,11 +111,34 @@ export class TerminalApp {
     this.history = new History(join(launch.home, '.hermes_history'))
   }
 
+  /** What the terminal's own commands (`./commands`) may do. */
+  private readonly host: ClientHost = {
+    quit: code => this.quit(code),
+    openWork: tab => this.openWork(tab),
+    openSessions: () => this.openSessions(),
+    resume: target => this.updateWork(this.open(resolveResume(this.backend.client, target))),
+    openModels: args => this.updateWork(this.openModels(args)),
+    fresh: async () => {
+      this.activate(newLocalSessionId(), false)
+      await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
+    },
+    reply: n => nthReply(this.session.store, n),
+    copy: text => this.chrome.copy(text),
+    cycleDetails: level => this.cycleDetails(level),
+    attach: path => this.attach(path),
+    logs: () => this.backend.lines(),
+    toggleDensity: () => void (this.look = { ...this.look, density: flip(this.look.density) }),
+    find: text => this.find(text),
+    note: (level, text) => this.note(level, text),
+    userHome: () => this.launch.userHome,
+  }
+
   private makeViewport(): Viewport {
     const s = this.session
     return new Viewport(s.store, {
       tool: call => s.tool(call, Date.now() / 1000),
       calls: id => s.callsOf(id),
+      delegated: call => s.delegated(call, Date.now() / 1000),
     })
   }
 
@@ -170,7 +197,7 @@ export class TerminalApp {
       client.call('session.info', { session: this.session.id, create: this.create() }).catch(() => null),
     ])
     if (session !== this.session || this.stopped) return
-    if (commands !== null) this.commands = commands.commands
+    if (commands !== null) this.commands = palette(commands.commands)
     if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
     trace('ready')
@@ -217,12 +244,7 @@ export class TerminalApp {
   }
 
   private recordActive(id: SessionId): void {
-    if (this.launch.activeSessionFile === null) return
-    try {
-      writeFileSync(this.launch.activeSessionFile, JSON.stringify({ session_id: id }), { mode: 0o600 })
-    } catch {
-      // the launcher's epilogue is best effort
-    }
+    if (this.launch.activeSessionFile !== null) recordActive(this.launch.activeSessionFile, id)
   }
 
   private async updateWork(action: Promise<void>): Promise<void> {
@@ -258,22 +280,23 @@ export class TerminalApp {
     this.render()
   }
 
-  private async older(): Promise<void> {
+  /** The next older page; a caller while one is on its way waits for that one. */
+  private older(): Promise<void> {
+    this.fetching ??= this.fetchOlder().finally(() => (this.fetching = null))
+    return this.fetching
+  }
+
+  private async fetchOlder(): Promise<void> {
     const session = this.session
     const before = session.oldest()
-    if (this.fetching || before === undefined || !this.session.store.more) return
-    this.fetching = true
-    try {
-      const page = await this.backend.client.call('sessions.messages', {
-        session: this.session.id,
-        before,
-        limit: PAGE,
-      })
-      if (session !== this.session) return
-      session.page(page.messages, page.more, true)
-    } finally {
-      this.fetching = false
-    }
+    if (before === undefined || !session.store.more) return
+    const page = await this.backend.client.call('sessions.messages', {
+      session: session.id,
+      before,
+      limit: PAGE,
+    })
+    if (session !== this.session) return
+    session.page(page.messages, page.more, true)
     this.render()
   }
 
@@ -376,6 +399,8 @@ export class TerminalApp {
           break
         case 'o':
           return this.cycleDetails()
+        case 'f':
+          return this.find('')
         case 'g':
           void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
           return
@@ -498,7 +523,7 @@ export class TerminalApp {
 
   /** Tool results folded to three lines, shown whole, or not at all (Ctrl+O, `/details`). */
   private cycleDetails(to?: 'some' | 'all' | 'none'): void {
-    const order = { some: 3, all: 100_000, none: 0 } as const
+    const order = { some: 3, all: FULL_DETAILS, none: 0 } as const
     const now = this.look.toolLines === 3 ? 'some' : this.look.toolLines === 0 ? 'none' : 'all'
     const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
     this.look = { ...this.look, toolLines: order[next] }
@@ -601,56 +626,10 @@ export class TerminalApp {
   }
 
   private async command(line: string): Promise<void> {
-    const [word = ''] = line.slice(1).split(/\s+/)
-    switch (word) {
-      case 'quit':
-      case 'exit':
-        return this.quit(0)
-      case 'ps':
-        return this.openWork('processes')
-      case 'agents':
-        return this.openWork('agents')
-      case 'resume': {
-        const target = line.slice(7).trim()
-        if (!target) return this.openSessions()
-        return this.updateWork(this.open(resolveResume(this.backend.client, target)))
-      }
-      case 'sessions':
-        return this.openSessions()
-      case 'model':
-        return this.updateWork(this.openModels(line.slice(6).trim()))
-      case 'new':
-      case 'clear':
-        this.activate(newLocalSessionId(), false)
-        await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
-        return this.render()
-      case 'copy': {
-        const n = Number(line.trim().split(/\s+/)[1] ?? '1')
-        const text = nthReply(this.session.store, Number.isInteger(n) && n > 0 ? n : 1)
-        const ok = text !== null && this.chrome.copy(text)
-        this.note(ok ? 'info' : 'warning', ok ? `copied ${text.length} characters` : 'nothing to copy')
-        return this.render()
-      }
-      case 'details': {
-        const arg = line.trim().split(/\s+/)[1]
-        return this.cycleDetails(arg === 'all' || arg === 'none' || arg === 'some' ? arg : undefined)
-      }
-      case 'image': {
-        const path = line.trim().slice('/image'.length).trim()
-        if (path === '') this.note('info', 'usage: /image PATH (or paste or drop an image file)')
-        else await this.attach(path.replace(/^~(?=\/)/, this.launch.userHome))
-        return this.render()
-      }
-      case 'logs': {
-        const lines = this.backend.lines()
-        this.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
-        return this.render()
-      }
-      case 'density':
-        this.look = { ...this.look, density: this.look.density === 'compact' ? 'comfortable' : 'compact' }
-        return this.render()
-      default:
-        break
+    const local = clientCommand(this.host, line)
+    if (local !== null) {
+      await local()
+      return this.render()
     }
     const owner = this.navigation
     const result = await this.backend.client
@@ -700,6 +679,34 @@ export class TerminalApp {
     })
     if (!sw || this.stopped || owner !== this.session || this.overlay) return
     this.overlay = { kind: 'sessions', switcher: sw }
+    this.render()
+  }
+
+  private find(text: string): void {
+    const session = this.session
+    const ask = (filter: string) =>
+      this.backend.client.call('sessions.find', { session: session.id, text: filter, limit: 100 })
+    const find = new Find(
+      text,
+      ask,
+      m => void this.updateWork(this.jump(session, m)),
+      () => this.render(),
+      () => Date.now() / 1000,
+    )
+    this.overlay = { kind: 'menu', menu: find }
+    this.render()
+  }
+
+  /** The transcript opened at *message*, older pages loaded until it is there. */
+  private async jump(session: SessionState, message: MessageId): Promise<void> {
+    if (session !== this.session) return
+    if (session.store.stub(message) === undefined) {
+      const before = session.oldest()
+      if (session.store.more) await this.older()
+      if (session.oldest() === before) return this.note('warning', 'that message is no longer in this chat')
+      return this.jump(session, message)
+    }
+    this.viewport.anchor = { kind: 'at', id: message, row: 0 }
     this.render()
   }
 

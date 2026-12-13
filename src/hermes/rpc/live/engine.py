@@ -249,10 +249,19 @@ class AgentEngine:
         return process_history(self.home.path, set(owners), live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
-        """A running call can have finished siblings already in the ledger. Show the live tree once."""
+        """Every level: the conversation's own calls, then each child's that delegated in turn (a tree's `parent`
+        joins it to its child). A running call can have finished siblings already in the ledger. Show the live
+        tree once."""
         opened = self._opened(key)
         ledger = DelegationLedger(self.catalog.db)
-        trees = {tree.id: tree for tree in ledger.history(ids.SessionId(key))}
+        trees: dict[str, Delegation] = {}
+        asked, ask = set[ids.SessionId](), [ids.SessionId(key)]
+        while ask:
+            session = ask.pop()
+            asked.add(session)
+            for tree in ledger.history(session):
+                trees[tree.id] = tree
+                ask.extend(c.session for c in tree.children if c.session is not None and c.session not in asked)
         if opened is not None:
             trees.update(opened.session.tool_state.delegations)
         return tuple(sorted(trees.values(), key=lambda tree: tree.started_at))

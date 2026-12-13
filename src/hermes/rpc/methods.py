@@ -70,7 +70,7 @@ from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
-from hermes.store.queries import BotActivity
+from hermes.store.queries import BotActivity, Span
 from hermes.store.queries import SessionQuery as StoreQuery
 from hermes.store.rooms import (
     Group,
@@ -220,6 +220,75 @@ class SearchSessions:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SearchResult:
     hits: tuple[SearchHit, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellExec:
+    command: str
+    """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
+    cwd: str
+    """Where it runs: the terminal's working directory."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRan:
+    kind: Literal["ran"] = "ran"
+    stdout: str
+    """Its last 4,000 characters, secrets masked."""
+    stderr: str
+    """Its last 2,000 characters, secrets masked."""
+    code: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRefused:
+    kind: Literal["refused"] = "refused"
+    reason: str
+    """The dangerous-command rule it matched (`main`'s description); the agent can run it with approval."""
+    hardline: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellTimedOut:
+    kind: Literal["timed_out"] = "timed_out"
+    seconds: int
+
+
+type ShellOutcome = ShellRan | ShellRefused | ShellTimedOut
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellResult:
+    outcome: ShellOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FindInSession:
+    session: SessionId
+    text: str
+    """Words (the last one a prefix); three characters or more also match inside words."""
+    roles: tuple[SearchRole, ...] = ("user", "assistant")
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessage:
+    message: MessageId
+    """Open the transcript here."""
+    role: SearchRole
+    snippet: str
+    """One line around the match."""
+    ranges: tuple[Span, ...]
+    """The matched characters of `snippet` as [start, end) offsets: draw these highlighted."""
+    at: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessages:
+    hits: tuple[FoundMessage, ...]
+    """Newest first."""
+    more: bool
+    """More messages matched than `limit`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -418,6 +487,11 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
+                    "The terminal's `!command`: run it in a shell on this machine, refused when it is dangerous.",
+                    Lane.WRITE)
+SESSIONS_FIND = Method("sessions.find", FindInSession, FoundMessages,
+                       "The messages of one conversation (every compression segment) a text matches, newest first.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSION_CONTEXT_BREAKDOWN = Method(
     "session.context_breakdown", SessionRef, SessionContext,
@@ -2276,7 +2350,9 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
+    SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND, SESSIONS_GET, SESSIONS_MESSAGES,
+    SESSIONS_UPDATE,
+    SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
