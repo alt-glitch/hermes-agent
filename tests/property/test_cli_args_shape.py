@@ -92,10 +92,15 @@ def _needs(declared: Arg | Sub) -> list[object]:
 def test_each_field_is_argparse_dest_and_admits_what_argparse_stores(spec: CommandSpec) -> None:
     assert spec.shape is not None
     kinds = _annotations(spec.shape)
-    assert list(kinds) == [dest_of(a) for a in spec.arguments]
-    for declared, (name, kind) in zip(spec.arguments, kinds.items(), strict=True):
+    dests = [dest_of(a) for a in spec.arguments]
+    # One field per dest, in order; flags sharing a dest (`--restart`, `--no-restart`) are one field's, adjacent.
+    assert list(kinds) == list(dict.fromkeys(dests))
+    assert all(dests.index(d) == i or dests[i - 1] == d for i, d in enumerate(dests))
+    for declared in spec.arguments:
+        name = dest_of(declared)
+        assert name is not None
         for value in _needs(declared):
-            assert _admits(kind, value), f"{' '.join(spec.path)}: {name}: {kind} does not admit {value!r}"
+            assert _admits(kinds[name], value), f"{' '.join(spec.path)}: {name}: {kinds[name]} does not admit {value!r}"
 
 
 def _argv(spec: CommandSpec, data: st.DataObject) -> list[str]:
