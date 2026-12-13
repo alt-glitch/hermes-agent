@@ -116,9 +116,11 @@ def main(ctx: Context) -> int:
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
     from hermes.cli.commands import hooks
+    from hermes.cli.repl import consent
 
     if not hooks.prompt(ctx):
         return 1
+    consent.offer_before_chat(ctx.home, ctx.environ)   # main asks before `hermes --tui` too
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
 

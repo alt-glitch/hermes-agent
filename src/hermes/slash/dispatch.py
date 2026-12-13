@@ -9,7 +9,7 @@ offer says where it runs instead.
 """
 
 import difflib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from hermes.slash.registry import SlashCommand, Surface, normalize, registry
 from hermes.slash.reply import Call, Confirm, Effect, Host, Reply, Span, Tone
@@ -27,16 +27,25 @@ def not_built(name: str) -> Reply:
     return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
 
 
-def dispatch[H: Host](line: str, host: H, table: Table[H]) -> Reply:
+def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[[str], None] | None = None) -> Reply:
+    """*counted* hears what `hermes.slash_command.count` calls the typed command, once (`main`'s
+    `slash_command_metric_name`): a registered command's canonical name (an alias counts as its
+    command), `plugin` or `skill`, else `unknown` (a retired name, a prefix, a typo)."""
     word, args = split(line)
     found = registry()
     command = found.resolve(word)
-    if command is None:
+    count = counted or _uncounted
+    if command is not None:
+        count(command.name)
+    else:
         if (replacement := found.replacement(word)) is not None:
+            count("unknown")
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
         if (answered := _plugin_command(word, args, host)) is not None:
+            count("plugin")
             return answered
         unregistered = _unregistered(word, args, host)
+        count("skill" if isinstance(unregistered, Reply) and unregistered.effect is Effect.SKILL else "unknown")
         if isinstance(unregistered, Reply):
             return unregistered
         command = unregistered
@@ -45,6 +54,10 @@ def dispatch[H: Host](line: str, host: H, table: Table[H]) -> Reply:
     if (refusal := table.refused.get(command.name)) is not None:
         return Reply.say(refusal.words(host.strings, f"/{command.name}"), tone=Tone.DIM)
     return elsewhere(word, host)
+
+
+def _uncounted(_name: str) -> None:
+    return None
 
 
 def elsewhere(word: str, host: Host) -> Reply:

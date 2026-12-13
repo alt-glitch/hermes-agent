@@ -6,11 +6,13 @@ answered, 130 when interrupted, 1 otherwise.
 """
 
 import sys
+import time
 from typing import TYPE_CHECKING
 
 from hermes.agent import EndReason, ToolStarted, TurnEnded
 from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
+from hermes.core import units
 from hermes.model import RouteError
 
 if TYPE_CHECKING:
@@ -47,6 +49,7 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
             print(line.plain, file=sys.stderr)
         else:
             view.write(line.styled)
+    conversation.ready(units.epoch_seconds(time.time()))   # the query is dispatched
     try:
         host.submit(launch.query or "", images=launch.images)
         try:
@@ -57,6 +60,7 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         host.session.end("cli_close")
     finally:
         host.session.close()
+        conversation.close()
     if stream:
         stream.session = host.session.id
     elif quiet:

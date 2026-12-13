@@ -938,6 +938,59 @@ class SetSecret:
     """None removes it."""
 
 
+# Shared metrics: the profile's consent (the desktop's settings switch and first-run strip) and what a client
+# measures itself.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MetricsConsent:
+    """The profile's shared-metrics answer as its own config.yaml holds it (defaults are not an answer)."""
+
+    enabled: bool
+    """Counters are kept locally."""
+    send: bool
+    """They are uploaded to Nous once a day (never without `enabled`)."""
+    decided: bool
+    """The profile answered; false: offer the question."""
+    reask: bool
+    """An old "No thanks" that may never have been seen: offer it once more, with the reason."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetMetricsConsent:
+    enabled: bool
+    send: bool = False
+    """Forced off when `enabled` is off: sending cannot outlive collection."""
+    first_run: bool = False
+    """The desktop's first-run answer: also counts `hermes.setup.completed` for the desktop."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SlashCommandTyped:
+    command: str
+    """What the person typed (`/model gpt-5`, `model`): only its registry name (or `skill`, `plugin`,
+    `unknown`) is counted."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClientReady:
+    surface: Literal["tui", "desktop", "desktop_attach"]
+    elapsed_ms: int
+    """Launch to usable, as the client measured it."""
+    launch_id: str = ""
+    """The client's per-launch id: a reconnect to this backend never counts twice."""
+
+
+METRICS_STATUS = Method("shared_metrics.status", Empty, MetricsConsent, "The profile's shared-metrics answer.")
+METRICS_SET = Method("shared_metrics.set", SetMetricsConsent, MetricsConsent,
+                     "Write both opt-ins and the offer version in one locked write; reconcile the send window.",
+                     Lane.WRITE)
+METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", SlashCommandTyped, Ok,
+                               "Count one slash command a person typed in the client, a locally handled one too.",
+                               Lane.WRITE)
+METRICS_STARTUP = Method("shared_metrics.startup_latency", ClientReady, Ok,
+                         "Count the client's launch-to-ready time once per launch.", Lane.WRITE)
+
 CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
 CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
                     Lane.WRITE, (ev.ConfigChanged,))
@@ -2324,6 +2377,7 @@ METHODS: tuple[Method, ...] = (
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
+    METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
