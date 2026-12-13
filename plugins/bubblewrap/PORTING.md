@@ -26,3 +26,7 @@ plugin's own; what changed is how it plugs in.
   where Hermes was started, as before; for the desktop and the gateway it is their conversation directory.
 - **A JSON string** stored for a list setting (`binds`, `home_allow`, `hide`) by hand is refused with the key named;
   `hermes config set ... '[...]'` stores a list, as main's did.
+- **Chat inputs** show read-only from where this Hermes stages them: `attachments/` (desktop) and `cache/images`,
+  `cache/audio`, `cache/videos`, `cache/documents` (gateway media), as `TerminalSetup.staging_dirs` lists them. The
+  backend no longer creates `images/` and `composer-pastes/` in the Hermes home (main's folders, which nothing here
+  writes); files a previous version left there stay hidden like the rest of the Hermes home.

@@ -98,11 +98,17 @@ def _both(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: list[dict], se
     return (_run(tmp_path, "main", steps, settings, monkeypatch), _run(tmp_path, "ours", steps, settings, monkeypatch))
 
 
+# main made and bound `images` and `composer-pastes` in the Hermes home for chat inputs; this Hermes stages them in
+# `attachments` and `cache/*` (TerminalSetup.staging_dirs), so those two empty mount points exist on main's side only
+# (PORTING.md). Listings of the Hermes home leave out exactly those two names on both sides.
+NOT_MAINS_STAGING = "grep -vx -e images -e composer-pastes"
+
+
 def test_the_sandbox_shows_the_model_what_main_showed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     steps = _calls(
         "pwd; cat notes.txt; echo tmp=$TMPDIR",
         "touch made-here && ls made-here; touch /etc/hermes-probe 2>&1; echo root=$?",
-        "ls ~/.ssh 2>&1; echo ssh=$?; ls \"$HERMES_HOME\" 2>&1 | head -3; echo hh=$?",
+        f"ls ~/.ssh 2>&1; echo ssh=$?; ls \"$HERMES_HOME\" 2>&1 | {NOT_MAINS_STAGING} | head -3; echo hh=$?",
         "echo sock=${SSH_AUTH_SOCK:-none}; ulimit -v; ulimit -t",
         "echo scratch > \"$TMPDIR/mine.txt\" && cat \"$TMPDIR/mine.txt\"; ls /tmp | wc -l",
         "cd /usr && pwd",
@@ -239,7 +245,8 @@ def test_the_profile_home_is_bound_writable_as_main_bound_it(tmp_path: Path, mon
     monkeypatch.setenv("HOME", str(home))
     # Only what the backend decides: the profile home bound read-write over the hidden Hermes home. (Which HOME
     # commands get under terminal.home_mode: profile is the terminal's own setting: this tree keeps the account's.)
-    steps = _calls("touch \"$HERMES_HOME/home/made\" && ls \"$HERMES_HOME/home\"; ls \"$HERMES_HOME\"")
+    steps = _calls(f"touch \"$HERMES_HOME/home/made\" && ls \"$HERMES_HOME/home\"; "
+                   f"ls \"$HERMES_HOME\" | {NOT_MAINS_STAGING}")
     results = []
     for side in ("main", "ours"):
         results.append(_run(tmp_path, side, steps, "", monkeypatch, terminal="  home_mode: profile\n",
