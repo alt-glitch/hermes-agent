@@ -50,6 +50,7 @@ import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
+import { Telemetry, telemetryHandlers } from './telemetry.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
@@ -145,6 +146,7 @@ export async function start(
     flags: { local: startup.args.local, freshInstall: startup.args.freshInstall },
     translucency: { ...look.support, state: look.translucency },
   })
+  const telemetry = new Telemetry(app.getPath('userData'))
   const windows: Windows = new Windows({
     platform,
     renderer,
@@ -169,6 +171,7 @@ export async function start(
       if (windows.main === null) deepLinks.reset()
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
+    onRendererGone: (windowId, reason) => telemetry.rendererGone(windowId, reason),
   })
   const features = windowFeatures({
     windows,
@@ -449,6 +452,7 @@ export async function start(
           }),
           ...editing.handlers(),
           ...powerHandlers(() => power),
+          ...telemetryHandlers(telemetry),
           ...features.handlers,
           ...connections.handlers(),
           ...workspace.handlers,
