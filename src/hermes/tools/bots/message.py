@@ -23,6 +23,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from hermes.core.json import JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
 from hermes.tools.registry.surface import ToolSurface
@@ -30,7 +31,7 @@ from hermes.tools.registry.types import ToolContext, ToolSpec
 
 MESSAGE_MAX_CHARS = 16000
 FAN_OUT_MAX = 8
-SCHEMA: dict[str, Any] = json.loads((Path(__file__).parent / "message_agent.json").read_text(encoding="utf-8"))
+SCHEMA: JsonObject = json.loads((Path(__file__).parent / "message_agent.json").read_text(encoding="utf-8"))
 _PEER_TARGET = re.compile(r"^([a-z0-9][a-z0-9_-]{0,63})/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$")
 _LOCAL_TARGET = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 _STATUS = r"(?:error code:?\s*|status(?:\s*code)?:?\s*|http\s*)"
@@ -52,11 +53,11 @@ def reason(text: str) -> str:
 
 
 def refused(message: str, *, teammates: list[str] | None = None, peers: list[str] | None = None) -> str:
-    out: dict[str, Any] = {"error": message, "reason": reason(message)}
+    out: JsonObject = {"error": message, "reason": reason(message)}
     if teammates is not None:
-        out["teammates"] = teammates
+        out["teammates"] = list[JsonValue](teammates)
     if peers is not None:
-        out["peers"] = peers
+        out["peers"] = list[JsonValue](peers)
     return json.dumps(out)
 
 
@@ -177,7 +178,7 @@ def route(sender: Sender, raw_target: str) -> Route | str:
     return Route("local", resolved, f"@{roster.handle(resolved)}")
 
 
-Deliver = Callable[[Route, str, bool], dict[str, Any]]
+Deliver = Callable[[Route, str, bool], JsonObject]
 """Send one signed message along a route (wake: whether a reply is wanted); the ack as main shapes it."""
 
 
@@ -186,15 +187,15 @@ class BotDoor(Protocol):
     teammate's Bot Chat or hands it to a peer, and carries the reply back to the sender as its wake-up. The tool
     and the Bot Chat prompt section are offered only where a door exists."""
 
-    def deliver(self, route: Route, text: str, reply: bool) -> dict[str, Any]: ...
+    def deliver(self, route: Route, text: str, reply: bool) -> JsonObject: ...
 
-    def cancel(self, delivery_id: str, target: str) -> dict[str, Any]: ...
+    def cancel(self, delivery: str, target: str) -> JsonObject: ...
 
 UNAVAILABLE = ("canonical Bot Chat target is unavailable (profile authority is not ready) — the message was NOT "
                "sent; it is safe to resend once the target is up.")
 
 
-def no_owner(route: Route, text: str, _reply: bool) -> dict[str, Any]:
+def no_owner(route: Route, text: str, _reply: bool) -> JsonObject:
     """The answer when no live owner can admit the message into the teammate's Bot Chat (no gateway serves it
     here): nothing is sent, and a resend once it is up is safe (main admits local messages only that way)."""
     digest = hashlib.sha256(f"{route.kind}:{route.recipient}:{text}".encode()).hexdigest()

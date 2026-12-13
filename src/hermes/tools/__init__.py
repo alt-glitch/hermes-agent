@@ -93,6 +93,7 @@ __all__ = [
 __all__ += [
     "a2a",
     "approval",
+    "bots",
     "browser",
     "connectors",
     "delegation",
