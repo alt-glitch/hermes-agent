@@ -132,9 +132,26 @@ export const sortEntries = (
       ? entries.toSorted((a, b) => relevance(a, query) - relevance(b, query) || a.name.localeCompare(b.name))
       : [...entries]
 
-/** The hero slides (main featuredPicks): no curated ranks reach the desktop from the release
- *  catalogue, so it is main's fallback, the first official entry. */
-export const featuredPicks = (entries: readonly CatalogEntry[]): CatalogEntry[] => {
+/** main's curated hero picks for plugins (apps/shared/src/catalog-curation.json `featured.plugins`), in
+ *  rank order; the hero rotates through those the feed holds, weekly. */
+const CURATED = [
+  'claude-subscription-directsdk',
+  'hermes-memory-wiki',
+  'blender',
+  'touchdesigner',
+  'hermes-telegram-business',
+] as const
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+/** The hero slides (main featuredPicks): the curated picks starting at this week's; with none in the
+ *  feed, main's fallback, the first official entry. */
+export const featuredPicks = (entries: readonly CatalogEntry[], now = Date.now()): CatalogEntry[] => {
+  const curated = CURATED.flatMap(name => entries.filter(entry => entry.name === name))
+  if (curated.length) {
+    const start = Math.floor(now / WEEK_MS) % curated.length
+    return [...curated.slice(start), ...curated.slice(0, start)]
+  }
   const official = entries.find(entry => pluginTier(entry) === 'official')
   return official === undefined ? [] : [official]
 }

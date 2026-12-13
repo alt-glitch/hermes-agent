@@ -39,22 +39,21 @@ import {
   type PluginTier,
 } from './entries'
 
-/** The release catalogue's tiers, read whole (each is small) except community, read a few pages at a
- *  time: the wire pages at 50 (`plugins.search`). `included` is the ports this release ships. */
+/** The release catalogue, read whole as main's feed was (it searches, filters and counts on all of it):
+ *  the wire pages at 50 (`plugins.search`). `included` is the ports this release ships. */
 const PAGE = 50
-const COMMUNITY_PAGES = 3
 
 type Tier = 'included' | 'official' | 'verified' | 'community'
 
-const readTier = async (client: WireClient, tier: Tier, pages: number): Promise<PluginOffer[]> => {
+const readTier = async (client: WireClient, tier: Tier): Promise<PluginOffer[]> => {
   const first = await client.call('plugins.search', { tier, limit: PAGE, page: 1 })
-  const more = Math.min(pages, Math.ceil(first.total / PAGE)) - 1
+  // The server's plugin lane runs these a few at a time; the renderer only waits for all of them.
   const rest = await Promise.all(
-    Array.from({ length: Math.max(0, more) }, (_, index) =>
+    Array.from({ length: Math.max(0, Math.ceil(first.total / PAGE) - 1) }, (_, index) =>
       client.call('plugins.search', { tier, limit: PAGE, page: index + 2 }),
     ),
   )
-  return [first, ...rest].flatMap(page => page.plugins)
+  return [first, ...rest].flatMap(result => result.plugins)
 }
 
 type Feed =
@@ -64,64 +63,32 @@ type Feed =
 
 const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** The catalogue for one agent: the included ports, official and verified whole, the first community
- *  pages; and, while searching, the release's best matches for the query across every tier (the
- *  community shelf holds only its first pages, main's feed held all of it). */
-const useCatalogFeed = (profile: string, query: string) => {
+/** The catalogue for one agent: the curated tiers first (they draw the discovery page), then the
+ *  community tier behind them. */
+const useCatalogFeed = (profile: string) => {
   const { backends } = useServices()
   const [feed, setFeed] = useState<Feed>({ status: 'loading' })
-  const [found, setFound] = useState<readonly PluginOffer[]>([])
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     setFeed(previous => (previous.status === 'ready' ? previous : { status: 'loading' }))
-    backends
-      .client(profile)
-      .then(client =>
-        Promise.all([
-          readTier(client, 'included', 1),
-          readTier(client, 'official', 1),
-          readTier(client, 'verified', 1),
-          readTier(client, 'community', COMMUNITY_PAGES),
-        ]),
-      )
-      .then(
-        tiers => live && setFeed({ status: 'ready', offers: tiers.flat() }),
-        (error: unknown) => live && setFeed({ status: 'failed', message: describe(error) }),
-      )
+    const load = async () => {
+      const client = await backends.client(profile)
+      const curated = (
+        await Promise.all((['included', 'official', 'verified'] as const).map(tier => readTier(client, tier)))
+      ).flat()
+      if (live) setFeed({ status: 'ready', offers: curated })
+      const community = await readTier(client, 'community')
+      if (live) setFeed({ status: 'ready', offers: [...curated, ...community] })
+    }
+    load().catch((error: unknown) => {
+      if (live) setFeed({ status: 'failed', message: describe(error) })
+    })
     return () => {
       live = false
     }
   }, [backends, profile, attempt])
-  const needle = query.trim()
-  useEffect(() => {
-    if (!needle || feed.status !== 'ready') {
-      setFound([])
-      return
-    }
-    let live = true
-    const timer = setTimeout(() => {
-      void backends
-        .client(profile)
-        .then(client => client.call('plugins.search', { query: needle, limit: PAGE }))
-        .then(
-          result => live && setFound(result.plugins),
-          () => live && setFound([]),
-        )
-    }, 150)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [backends, profile, needle, feed.status])
-  const offers = useMemo(
-    () =>
-      feed.status === 'ready'
-        ? [...feed.offers, ...found.filter(offer => !feed.offers.some(known => known.id === offer.id))]
-        : [],
-    [feed, found],
-  )
-  return { feed, offers, retry: () => setAttempt(value => value + 1) }
+  return { feed, retry: () => setAttempt(value => value + 1) }
 }
 
 const OptionsMenu = ({ onReload }: { readonly onReload: () => void }) => {
@@ -159,11 +126,14 @@ export const PluginsMarket = ({
   const { t } = useServices()
   const [panel, show] = usePluginPanel(profile)
   const [query, setQuery] = useState('')
-  const { feed, offers, retry } = useCatalogFeed(profile, query)
+  const { feed, retry } = useCatalogFeed(profile)
   const [facets, setFacets] = useState<CatalogFacets>(NO_FACETS)
   const [sortChoice, setSortChoice] = useState<CatalogSort | null>(null)
   const installed = catalog.value
-  const entries = useMemo(() => mergeEntries(installed ?? [], offers), [installed, offers])
+  const entries = useMemo(
+    () => mergeEntries(installed ?? [], feed.status === 'ready' ? feed.offers : []),
+    [installed, feed],
+  )
   const options = sortOptions(query)
   const sort = sortChoice !== null && options.includes(sortChoice) ? sortChoice : (options[0] ?? 'discover')
   const filtered = sortEntries(

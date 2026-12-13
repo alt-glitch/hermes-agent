@@ -148,6 +148,9 @@ export class World {
           HERMES_DESKTOP_SKIP_QUIT_CONFIRM: '1',
           ...(packaged ? {} : { HERMES_DESKTOP_DEV_SERVER: url, HERMES_DESKTOP_CDP_PORT: String(port) }),
           TZ: 'UTC',
+          // No test reaches the real Nous Portal (Connections reads its public app catalogue on open): a
+          // closed local port unless the test brings its own stand-in.
+          HERMES_PORTAL_BASE_URL: 'http://127.0.0.1:9',
           ...options.env,
         },
       },

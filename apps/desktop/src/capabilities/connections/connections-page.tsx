@@ -236,11 +236,15 @@ const ConnectionsView = ({
   const hosted = useHosted(profile, true)
   const local = useInventory(profile, servers)
   const messaging = useInventory(profile, channels)
+  const { accounts } = useProviderAccounts(profile)
+  // main's useConnectorsCount: the apps listed under Connected (hosted, local servers, signed-in
+  // provider apps), from the same cards the directory draws.
   const connected =
-    hosted.value === null && local.value === null
+    hosted.value === null || local.value === null
       ? null
-      : (hosted.value?.connectors.filter(app => app.connected).length ?? 0) +
-        (local.value?.servers.length ?? 0)
+      : buildCards(hosted.value.connectors, local.value.servers, accounts ?? []).filter(
+          card => card.connected,
+        ).length
   return (
     <PageSearchShell
       activeTab={tab}
@@ -254,7 +258,9 @@ const ConnectionsView = ({
         {
           id: 'messaging',
           label: t.t('sidebar.nav.messaging'),
-          meta: messaging.value === null ? null : messaging.value.filter(channel => channel.enabled).length,
+          // main's useMessagingCount: the platforms this agent has set up.
+          meta:
+            messaging.value === null ? null : messaging.value.filter(channel => channel.configured).length,
         },
       ]}
     >
