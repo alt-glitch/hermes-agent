@@ -442,9 +442,11 @@ class StartupLatency(Counter):
 
 
 class Milestone(enum.StrEnum):
+    FIRST_DELEGATION = "first_delegation"
     FIRST_LONG_SESSION = "first_long_session"
     FIRST_TASK_STARTED = "first_task_started"
     FIRST_TASK_SUCCESS = "first_task_success"
+    FIRST_TOOL_SUCCESS = "first_tool_success"
     FIRST_GATEWAY_MESSAGE = "first_gateway_message"
     FIRST_SCHEDULED_TASK = "first_scheduled_task"
     SETUP_COMPLETED = "setup_completed"

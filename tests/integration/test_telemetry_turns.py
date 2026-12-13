@@ -67,7 +67,7 @@ def test_a_turn_counts_its_task_its_model_call_and_its_tokens(tmp_path: Path) ->
     assert (session["turn_count_bucket"], session["model_call_count_bucket"], session["tool_call_count_bucket"]) == \
         ("1", "2", "1")
     milestones = {json.loads(k[1])["milestone"] for k in rows if k[0] == "hermes.install.milestone"}
-    assert milestones == {"first_task_started", "first_task_success"}
+    assert milestones == {"first_task_started", "first_task_success", "first_tool_success"}
     # Everything counted is a package `main` would send.
     store = Store(home.path, now=lambda: datetime.now(UTC) + timedelta(days=1))
     store.package_now()

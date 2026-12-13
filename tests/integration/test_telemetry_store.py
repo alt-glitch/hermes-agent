@@ -129,7 +129,7 @@ def test_a_day_of_counters_becomes_one_package_main_would_send(tmp_path: Path) -
     assert rows[("hermes.slash_command.count", '{"command": "skill", "execution_surface": "desktop"}')] == 1
     assert rows[("hermes.model_tokens.sum", json.dumps({"aux_task": "none", "call_role": "primary", "model":
                  "anthropic/claude-x", "provider": "openrouter", "token_type": "input"}, sort_keys=True))] == 1234
-    assert rows[("hermes.install.milestone", '{"install_age_bucket": "unknown", "milestone": "setup_completed"}')] == 1
+    assert rows[("hermes.install.milestone", '{"install_age_bucket": "lt_1h", "milestone": "setup_completed"}')] == 1
     # The day is packaged once; a second run the same day adds nothing.
     assert telemetry.store.package_if_due() == []
     assert len(packages(home)) == 1

@@ -61,7 +61,8 @@ _MILESTONES: Final[dict[type[c.Counter], Callable[[c.Counter], tuple[c.Milestone
 
 
 def first_session_at(home: Path) -> float | None:
-    """When the profile's first conversation started (its install age), from `state.db`, read-only."""
+    """When the profile's first conversation started (its install age), from `state.db`, read-only;
+    None when none is stored yet."""
     path = home / "state.db"
     if not path.exists():
         return None
@@ -149,13 +150,20 @@ class Telemetry:
 
     def _milestones(self, counter: c.Counter) -> None:
         reach = _MILESTONES.get(type(counter))
-        if reach is None:
-            return
-        reached = [m for m in reach(counter) if m not in self.store.latched(MILESTONE_PREFIX)]
+        if reach is not None:
+            self.milestones(*reach(counter))
+
+    def milestones(self, *reached: c.Milestone) -> None:
+        """Latch each install milestone reached, once per install ever, with the install's age."""
         if not reached:
             return
-        first = first_session_at(self.home)
-        age = c.install_age_bucket(None if first is None else seconds(max(0.0, time.time() - first)))
+        latched = self.store.latched(MILESTONE_PREFIX)
+        reached = tuple(m for m in reached if m not in latched)
+        if not reached:
+            return
+        # No conversation stored yet: this is the first one, starting now (`main` reads it the same way).
+        first = first_session_at(self.home) or time.time()
+        age = c.install_age_bucket(seconds(max(0.0, time.time() - first)))
         for milestone in reached:
             self.store.record_once_ever(f"{MILESTONE_PREFIX}{milestone}", c.InstallMilestone(age, milestone),
                                         self.resource)

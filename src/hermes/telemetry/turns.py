@@ -38,6 +38,7 @@ from hermes.model import Classified, ReasoningDelta, TextDelta, Usage
 from hermes.telemetry import contract as c
 from hermes.telemetry import names
 from hermes.telemetry.record import Telemetry
+from hermes.tools import Status
 
 EXIT_FAILURES = (
     ("empty_response", c.TaskFailure.EMPTY_RESPONSE), ("all_retries_exhausted", c.TaskFailure.EMPTY_RESPONSE),
@@ -186,6 +187,12 @@ class Conversation:
     def open(cls, home: Path, environ: Mapping[str, str], options: Options) -> Conversation:
         return cls(Telemetry(home, environ), Where.of(options), counted=options.curator is None)
 
+    @property
+    def summarized(self) -> bool:
+        """Whether closing counts the conversation: a top-level one a person kept open (`main` closes no
+        one-shot and counts no delegated child)."""
+        return self.where.entrypoint not in (c.Entrypoint.ONE_SHOT, c.Entrypoint.DELEGATED)
+
     def watch(self, sink: Callable[[Event], None], route: Callable[[], Route]) -> Callable[[Event], None]:
         """*sink*, observed for this turn when collection is on."""
         if not self.counted or not self.telemetry.enabled():
@@ -211,8 +218,11 @@ class Conversation:
             case Retrying(reason=reason):
                 turn.retries += 1
                 self._call(turn, route(), c.CallOutcome.FAILED, _reason(reason), None)
-            case ToolFinished():
+            case ToolFinished(call=call, status=status):
                 self.tally.tools += 1
+                if status is Status.OK:   # `main` reads these off its tool-usage rows
+                    self.telemetry.milestones(c.Milestone.FIRST_TOOL_SUCCESS, *(
+                        (c.Milestone.FIRST_DELEGATION,) if call.name == "delegate_task" else ()))
             case TurnEnded(result=result):
                 self._ended(turn, result, route())
             case _:
@@ -222,10 +232,9 @@ class Conversation:
               usage: Usage | None) -> None:
         provider = names.provider(route.provider)
         model = names.model(route.model, provider)
-        if turn.request_at is None:
+        if turn.request_at is None or turn.first_piece is None:
+            # A turn that shows nothing (a one-shot) streams without telling the host: unknown, not "not streamed".
             ttft = c.Ttft.UNKNOWN
-        elif turn.first_piece is None:
-            ttft = c.Ttft.NOT_STREAMED
         else:
             ttft = c.ttft_bucket(seconds(max(0.0, turn.first_piece - turn.request_at)))
         self.tally.calls += 1
@@ -259,7 +268,7 @@ class Conversation:
     def close(self) -> None:
         """Count the conversation (when it ran a turn while collecting) and stop any send pass."""
         tally = self.tally
-        if tally.turns and self.counted and self.telemetry.enabled():
+        if tally.turns and self.counted and self.summarized and self.telemetry.enabled():
             self.telemetry.count(c.SessionCount(
                 c.session_duration_bucket(millis((tally.last - tally.first) * 1000)), self.where.entrypoint,
                 self.where.surface, c.count_bucket(tally.failed), tally.outcome,

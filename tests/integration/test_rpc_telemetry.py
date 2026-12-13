@@ -46,7 +46,7 @@ def test_the_desktop_answer_is_the_terminals_answer(tmp_path: Path) -> None:
     assert "enabled: true" in text and "send: true" in text and "offer_version: 2" in text
     counted = rows(tmp_path)
     assert counted[("hermes.setup.completed", '{"provider": "openrouter", "surface": "desktop"}')] == 1
-    assert counted[("hermes.install.milestone", '{"install_age_bucket": "unknown", "milestone": "setup_completed"}')] \
+    assert counted[("hermes.install.milestone", '{"install_age_bucket": "lt_1h", "milestone": "setup_completed"}')] \
         == 1
 
 

@@ -4,7 +4,6 @@ Each field is one of `main`'s closed values (`client_resource` in its contract):
 name outside the taxonomy reads `unknown`, as does an install method `main` does not name.
 """
 
-import os
 from collections.abc import Mapping
 from importlib import metadata
 from pathlib import Path
@@ -57,7 +56,7 @@ def install_method(home: Path, environ: Mapping[str, str]) -> str:
         method = managed.lower().replace(" ", "-") if managed else None
     if method is None and str(_CODE_ROOT).startswith("/nix/store/"):
         method = "nixos"
-    if method is None and os.path.isdir(_CODE_ROOT / ".git"):
+    if method is None and (_CODE_ROOT / ".git").exists():   # a worktree's .git is a file
         method = "git"
     method = "nixos" if method == "nix" else method
     return method if method in _METHODS else "unknown"
