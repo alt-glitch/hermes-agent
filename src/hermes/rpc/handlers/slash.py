@@ -11,6 +11,7 @@ is sent as a turn under the command's own request id (so a retried command sends
 
 import hashlib
 import sqlite3
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -19,13 +20,14 @@ from hermes.agent import context_usage
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
-from hermes.model import context_window
+from hermes.model import ModelError, RouteError, context_window
+from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
 from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through
 from hermes.rpc.server import Fail
-from hermes.rpc.types import Command, SessionId
+from hermes.rpc.types import Command, NoticeId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
 from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.reports import Facts
@@ -182,6 +184,28 @@ class ServerHost:
                 return content if isinstance(content, str) else ""
         return ""
 
+    def ask_aside(self, question: str) -> str | None:
+        """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
+        its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
+        `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
+        `error: <why>`). The task's id, None without a stored conversation."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        task = f"btw_{uuid.uuid4().hex[:6]}"
+        services = self._services
+
+        def answer() -> None:
+            try:
+                text = services.engine.use(key, lambda session: session.side_question(question))
+            except (ModelError, RouteError, KeyError, OSError) as error:
+                text = f"error: {error}"
+            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
+                                                 text=f'[btw "{question}"] {text}'))
+
+        services.live.aside(key, answer)
+        return task
+
     def toggle_yolo(self) -> bool | None:
         """The open conversation's bypass (a new chat is open before its first message is stored)."""
         def flip(session: Session) -> bool:
@@ -235,7 +259,8 @@ class RpcHost(ServerHost):
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
-                             groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL, elsewhere=CLIENT | OWN)
+                             groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
+                             groups.APP_ASIDE, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,

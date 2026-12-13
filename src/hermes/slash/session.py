@@ -9,12 +9,11 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
 
 if TYPE_CHECKING:
-    from hermes.slash.reply import Host
     from hermes.store.records import MessageRecord
     from hermes.store.sessions import ListedSession, SessionReader
 
@@ -579,3 +578,21 @@ def _autoprune(call: Call[Host]) -> str:
         return "Auto-prune is off and you will not be asked again. `hermes sessions prune` still works any time."
     except (OSError, Unreadable, ValueError):
         return retention.SAVE_FAILED
+
+
+class Asides(Host, Protocol):
+    def ask_aside(self, question: str) -> str | None:
+        """Start answering *question* beside the conversation; the task's id, None without a conversation."""
+        ...
+
+
+def btw_app(call: Call[Asides]) -> Reply:
+    """`/btw <question>` in the terminal UI and the desktop (`main`'s ui-tui `btw`, `prompt.btw`): a side
+    question answered from a snapshot of the conversation while it carries on; the answer comes later."""
+    question = call.args.strip()
+    if not question:
+        return Reply.say("/btw <question>")
+    task = call.host.ask_aside(question)
+    if task is None:
+        return Reply.say("no active session for /btw", tone=Tone.ERROR)
+    return Reply.say(f"btw {task} — answering from a conversation snapshot")

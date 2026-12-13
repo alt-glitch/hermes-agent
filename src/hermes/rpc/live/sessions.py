@@ -641,6 +641,18 @@ class Live:
             with live.lock:
                 self._interrupt_locked(key, live, None)
 
+    def aside(self, key: SessionId, work: Callable[[], None]) -> None:
+        """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server
+        owns: `join` waits for it like a turn. Raises `_Closing` once the server is shutting down."""
+        from hermes.core.home import carry
+
+        thread = threading.Thread(target=carry(work), name=f"aside-{key}", daemon=True)
+        with self._lock:
+            if self.closed:
+                raise _Closing("the server is shutting down")
+            thread.start()
+            self._threads = {t for t in self._threads if t.is_alive()} | {thread}
+
     def join(self, timeout: float | None = None) -> None:
         """Wait for running turns and manual summaries (tests and shutdown)."""
         deadline = None if timeout is None else time.monotonic() + timeout
