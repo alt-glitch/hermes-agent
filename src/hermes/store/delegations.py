@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from hermes.core.delegation import Child, ChildQueued, ChildRunning, Delegation, finished
-from hermes.core.ids import SessionId, stored_session_id
+from hermes.core.ids import SessionId, stored_session_id, tool_call_id
 from hermes.core.json import JsonObject, as_array, as_float, as_int, as_object, as_str, parse_json, parse_object
 from hermes.core.proc import ProcessId, Verdict, verdict
 from hermes.core.redact import Mode, Redactor
@@ -51,7 +51,7 @@ def _run(tree: Delegation, index: int, outcome: object) -> dict[str, object]:
     child = tree.children[index]
     if isinstance(child.state, ChildQueued | ChildRunning):
         raise ValueError("cannot archive a running child")
-    return {"id": tree.id, "mode": tree.mode, "started_at": tree.started_at,
+    return {"id": tree.id, "mode": tree.mode, "started_at": tree.started_at, "call": tree.call,
             "index": index, "goal": child.goal, "model": child.model, "status": outcome,
             **asdict(child.state)}
 
@@ -69,6 +69,7 @@ def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) 
         duration = as_float(run.get("duration_s"))
         started = epoch_seconds(run.get("started_at"))
         at = epoch_seconds(run.get("at"))
+        made_by = tool_call_id(run["call"]) if run.get("call") else None
     except (ValueError, OverflowError):
         return None
     if duration is None or duration < 0 or not math.isfinite(duration):
@@ -77,7 +78,7 @@ def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) 
     if end.kind != run.get("kind"):
         return None
     child = Child(index=index, goal=goal, model=as_str(run.get("model")), subagent=subagent, session=session, state=end)
-    return Delegation(id=call, parent=parent, mode=mode, started_at=started, children=(child,))
+    return Delegation(id=call, parent=parent, mode=mode, started_at=started, children=(child,), call=made_by)
 
 
 def _dispatch_link(task: JsonObject, session: str) -> tuple[str, int, str] | None:

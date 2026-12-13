@@ -402,6 +402,11 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
             for key in ("base_url", "api_key", "default_headers", "extra_headers"):
                 section.pop(key, None)
         section["provider"] = options.provider
+    if options.base_url:  # main's explicit endpoint for this launch (`_explicit_base_url`)
+        section["base_url"] = options.base_url
+        section.pop("api_key", None)  # a configured key belongs to the configured endpoint
+    if options.api_key:  # `--api-key` wins over every stored credential and is never written
+        section["api_key"] = options.api_key
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         section["reasoning_effort"] = options.reasoning

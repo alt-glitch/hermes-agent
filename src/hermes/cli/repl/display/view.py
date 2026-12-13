@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 from hermes.cli.repl.display.markdown import width as cells
-from hermes.cli.repl.display.skins import Skin, load
+from hermes.core.skins import Skin, load
 
 if TYPE_CHECKING:
     from hermes.cli.repl.conversation import Conversation

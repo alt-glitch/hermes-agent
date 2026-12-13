@@ -22,7 +22,7 @@ from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.texts import text
-from hermes.agent.delegation.tree import Tree, queued
+from hermes.agent.delegation.tree import Tree, queued, relay
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
@@ -120,7 +120,7 @@ class Delegations:
             return error(refusal)
         context = args.get("context")
         return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None,
-                          routed=routed, state=ctx.state)
+                          routed=routed, state=ctx.state, call=ctx.call_id)
 
     def route(self) -> ChildRoute:
         """Where this call's children talk to (`routing`). Raises `Unroutable`."""
@@ -146,8 +146,9 @@ class Delegations:
 
     def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
               routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None,
-              state: ConversationState | None = None) -> str:
-        """Build every child on this thread, in task order, then join them or dispatch them."""
+              state: ConversationState | None = None, call: str = "") -> str:
+        """Build every child on this thread, in task order, then join them or dispatch them. *call* is the
+        `delegate_task` call's id, kept on the tree."""
         started = time.monotonic()
         delegation_id = f"deleg_{secrets.token_hex(4)}"
         logs = LiveLogs(self.cache(), delegation_id, tasks, self.family.route.model)
@@ -164,6 +165,8 @@ class Delegations:
         window = window_of(section(self.family.config).get("child_timeout_seconds"))
         for child in children:
             child.window, child.clock = window, self.clock
+            if state is not None:
+                relay(child.session.tool_state, state)
             child.native_images = bool(child.task.images) and self._sees_pictures(child)
         goals = tuple(t.goal for t in tasks)
         background = self.background()
@@ -173,7 +176,7 @@ class Delegations:
         dispatch = background and not at_capacity
         tree = Tree(delegation_id, self.family.parent_id, "background" if dispatch else "sync",
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
-                     for c in children], state)
+                     for c in children], state, call)
         unit = Unit(delegation_id, tuple(tasks), children, logs, tree, goals, context=context)
         with self.lock:
             self._calls[delegation_id] = (len(children), [])
@@ -209,10 +212,17 @@ class Delegations:
             if request in self._accepted:
                 return self._accepted[request] == target
             child = self.active_child(subagent, delegation)
-            if child is None or not child.apply(action):
-                return False
-            self._accepted[request] = target
-            return True
+            done = child.apply(action) if child is not None else self._below(delegation, subagent, action, request)
+            if done:
+                self._accepted[request] = target
+            return done
+
+    def _below(self, delegation: str, subagent: str, action: ChildAction, request: str) -> bool:
+        """A grandchild (or deeper): the running child whose own delegation holds it acts on it. The watched
+        conversation's stream shows every level, so a person can address any of them from it."""
+        with self.lock:
+            running = [child for _, child in self.live.values() if child.running]
+        return any(child.session.control_child(delegation, subagent, action, request) for child in running)
 
     def active_child(self, subagent: str, delegation: str | None = None) -> Child | None:
         """A continued child reuses its subagent id. A previous run cannot control it."""

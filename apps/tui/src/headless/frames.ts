@@ -63,6 +63,7 @@ export function render(rec: Recording, o: FrameOptions): Screen {
   const viewport = new Viewport(session.store, {
     tool: call => session.tool(call, rec.now),
     calls: id => session.callsOf(id),
+    delegated: call => session.delegated(call, rec.now),
   })
   const draft = new Draft()
   if (o.draft !== undefined) draft.set(o.draft)

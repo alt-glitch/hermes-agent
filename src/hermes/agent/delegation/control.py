@@ -98,4 +98,4 @@ def resume(owner: Delegations, args: Mapping[str, Any], ctx: ToolContext) -> str
                                  options=options, packages=family.packages)
         return Child(replace(task, context=None), sid, session, log, family.home, brief=message)
 
-    return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state)
+    return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state, call=ctx.call_id)

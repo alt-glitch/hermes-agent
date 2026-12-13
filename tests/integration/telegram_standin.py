@@ -113,6 +113,40 @@ class StandIn:
             self.lock.notify_all()
             return message_id
 
+    def user_shares_location(self, latitude: float, longitude: float, *, venue: dict[str, str] | None = None,
+                             live_period: int | None = None) -> int:
+        """A location pin (`location`), a place (`venue`: its title and address around the pin), or the start of
+        a live location (*live_period* seconds), as Telegram sends each."""
+        with self.lock:
+            message_id = self.next_message
+            self.next_message += 1
+            location: dict[str, Any] = {"latitude": latitude, "longitude": longitude}
+            if live_period is not None:
+                location["live_period"] = live_period
+            message: dict[str, Any] = {
+                "message_id": message_id, "date": int(time.time()), "location": location,
+                "from": {"id": 111, "is_bot": False, "first_name": "Alice"},
+                "chat": {"id": 111, "type": "private", "first_name": "Alice"}}
+            if venue is not None:
+                message["venue"] = {"location": location, **venue}
+            self.updates.append({"update_id": self.next_update, "message": message})
+            self.next_update += 1
+            self.lock.notify_all()
+            return message_id
+
+    def location_moves(self, message_id: int, latitude: float, longitude: float, *, after: int,
+                       live: bool = True) -> None:
+        """Telegram editing a live location *after* seconds into the share (`edited_message`); `live=False` is
+        the share stopping (the last edit carries no `live_period`)."""
+        with self.lock:
+            original = next(u for u in self.delivered if u.get("message", {}).get("message_id") == message_id)
+            message = dict(original["message"])
+            location = {"latitude": latitude, "longitude": longitude, **({"live_period": 900} if live else {})}
+            message |= {"location": location, "edit_date": message["date"] + after}
+            self.updates.append({"update_id": self.next_update, "edited_message": message})
+            self.next_update += 1
+            self.lock.notify_all()
+
     def replay(self, message_id: int) -> None:
         """Telegram sends an update it already sent again (as after an unacknowledged poll)."""
         with self.lock:
