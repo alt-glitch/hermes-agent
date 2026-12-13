@@ -137,7 +137,7 @@ test('starmap: an empty home shows the empty state and no map', async () => {
       ),
     ).toBe(true)
     expect(await app.eval<number>("document.querySelectorAll('.panel canvas').length")).toBe(0)
-    expect(await app.eval<boolean>("!!document.querySelector('.panel-empty-card')")).toBe(true)
+    expect(await app.eval<boolean>("!!document.querySelector('.panel-empty')")).toBe(true)
   })
 })
 
