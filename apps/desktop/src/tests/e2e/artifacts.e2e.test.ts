@@ -177,8 +177,9 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
     await app.click('button[aria-label="Chat items"]')
     await library(app)
     await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===20', 'image bytes')
-    expect(await app.eval("!!document.querySelector('.overlay-page .library-page')")).toBe(true)
-    expect(await app.eval("!!document.querySelector('.portal-frame')")).toBe(false)
+    // main draws the Library across the frame beside the rail, without the Chats panel.
+    expect(await app.eval("!!document.querySelector('.portal-frame-page .library-page')")).toBe(true)
+    expect(await app.eval("!!document.querySelector('.portal-chats-panel')")).toBe(false)
     await app.screenshot(w.dir + '/library-list-portal.png')
     await app.click('.library-tile')
     await app.waitFor(
@@ -193,7 +194,7 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
     expect(await app.text(fit + '[aria-pressed=true]')).toBe('Fit')
     await app.press('Escape')
     await app.waitFor('!document.querySelector(".library-preview")', 'closed image')
-    await app.eval('document.querySelector(".library-filter input").focus()')
+    await app.eval('document.querySelector(".library-search input").focus()')
     await app.type('brief.md')
     await app.waitFor(
       'document.querySelectorAll(".library-table tbody tr").length===1 && !document.querySelector(".library-tile")',
@@ -231,7 +232,7 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
   const next = await w.launch()
   await guard(w, next, 'library-reopen-portal', async () => {
     await library(next)
-    await next.eval('document.querySelectorAll(".library-filter [role=tab]")[3].click()')
+    await next.eval('document.querySelectorAll(".portal-page-tabs [role=tab]")[3].click()')
     await next.waitFor(
       'location.hash.includes("tab=link") && !!document.querySelector(\'.library-table button[title="notes"]\')',
       'persisted link',
@@ -411,7 +412,7 @@ test('portal: an in-progress passive download stops when its original agent disa
     renameSync(peer, retired)
     await app.eval('location.hash = "#/profiles"')
     await app.waitFor(
-      "document.querySelectorAll('.agent-directory-agent').length===1",
+      "document.querySelectorAll('.agent-directory-card').length===1",
       'work removed from the roster',
     )
     await until(() => !held() || null, 5000, 'retirement cancels the partial download')
@@ -483,7 +484,7 @@ test('portal: artifact library pages and zooms without losing the active collect
       'saved drawings',
     )
     await library(app)
-    const selected = '.library-filter [role=tab][aria-selected=true]'
+    const selected = '.portal-page-tabs [role=tab][aria-selected=true]'
     await app.eval(`document.querySelector('${selected}').focus()`)
     const move = async (key: string, label: string) => {
       await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key })
@@ -494,7 +495,7 @@ test('portal: artifact library pages and zooms without losing the active collect
       )
       expect(
         await app.eval(
-          'Array.from(document.querySelectorAll(".library-filter [role=tab]")).filter(tab=>tab.tabIndex===0).length',
+          'Array.from(document.querySelectorAll(".portal-page-tabs [role=tab]")).filter(tab=>tab.tabIndex===0).length',
         ),
       ).toBe(1)
     }
@@ -503,14 +504,14 @@ test('portal: artifact library pages and zooms without losing the active collect
     await move('ArrowRight', 'All, 27')
     await move('ArrowLeft', 'Links, 0')
     await move('Home', 'All, 27')
-    await app.eval('document.querySelector(".library-filter").dir = "rtl"')
+    await app.eval('document.querySelector(".portal-page-tabs").dir = "rtl"')
     await move('ArrowRight', 'Links, 0')
     await move('ArrowLeft', 'All, 27')
-    await app.eval('document.querySelector(".library-filter").removeAttribute("dir")')
-    await app.eval('document.querySelector(".library-filter input").focus()')
+    await app.eval('document.querySelector(".portal-page-tabs").removeAttribute("dir")')
+    await app.eval('document.querySelector(".library-search input").focus()')
     await app.type('brief.md')
     await app.waitFor('!document.querySelector(".library-tile")', 'all tab filtered')
-    await app.click('.library-filter [aria-label="Images, 26"]')
+    await app.click('.portal-page-tabs [aria-label="Images, 26"]')
     await app.waitFor(
       'document.querySelectorAll(".library-tile").length===24',
       '24 drawings on the first page',
@@ -562,12 +563,12 @@ test('portal: artifact library pages and zooms without losing the active collect
       'document.activeElement?.matches(".library-tile")',
       'focus restored to the selected tile',
     )
-    await app.click('.library-filter [aria-label="All, 27"]')
+    await app.click('.portal-page-tabs [aria-label="All, 27"]')
     await app.waitFor(
-      'document.querySelector(".library-filter input")?.value==="brief.md" && !document.querySelector(".library-tile")',
+      'document.querySelector(".library-search input")?.value==="brief.md" && !document.querySelector(".library-tile")',
       'all tab search restored',
     )
-    await app.click('.library-filter [aria-label="Images, 26"]')
+    await app.click('.portal-page-tabs [aria-label="Images, 26"]')
     await app.waitFor(
       'document.querySelectorAll(".library-tile").length===2',
       'image page restored across tabs',

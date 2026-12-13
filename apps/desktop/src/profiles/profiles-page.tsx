@@ -11,9 +11,12 @@ import { useCommands } from '../commands/commands'
 import { ConfirmDialog, DialogFrame } from '../menus/dialogs'
 import type { MenuEntry } from '../menus/menu'
 import { OverlayFrame } from '../overlay/frame'
-import { Outcome, PageHeader, type PageOutcome } from '../overlay/panel'
+import { Outcome, PageHeader, PanelEmpty, type PageOutcome } from '../overlay/panel'
 import { useGateways } from '../gateways/use-gateways'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
+import { PageCard, PageSection, PageSectionHeader } from '../ui/page/page-section'
+import { SearchField } from '../ui/search-field'
 import { agentChanges, expandedSidebarRow, expandSidebarRow } from '../sessions/agent-list'
 import { runAction } from '../menus/session-actions'
 import { SoulEditor } from './soul-editor'
@@ -256,7 +259,7 @@ const DirectoryAgent = ({
       <ContextMenu.Trigger asChild>
         <button
           aria-label={`${label} · ${machine}`}
-          className="agent-directory-agent"
+          className="agent-directory-card"
           draggable={filing.sections.length > 0 && !filing.busy}
           onDragStart={event => {
             start()
@@ -274,11 +277,11 @@ const DirectoryAgent = ({
           type="button"
         >
           <AgentOrb className="agent-directory-orb" profile={profile.name} />
-          <span className="agent-directory-copy">
-            <span className="agent-directory-name">{label}</span>
-            <span className="agent-directory-meta">{subtitle}</span>
+          <span className="agent-directory-card-copy">
+            <span className="agent-directory-card-name">{label}</span>
+            <span className="agent-directory-card-meta">{subtitle}</span>
           </span>
-          <Codicon className="agent-directory-chevron" name="chevron-right" />
+          <Codicon className="agent-directory-card-chevron" name="chevron-right" />
         </button>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -332,6 +335,14 @@ const DirectoryAgent = ({
   )
 }
 
+/** A short roster is scanned, not searched: the field appears once the list outgrows a glance (main). */
+const SEARCH_FROM = 9
+/* main's directory draws these four in English in every language (agent-settings/directory.tsx). */
+const YOUR_AGENTS = 'Your agents'
+const ALL_AGENTS = 'All agents'
+const ACCOUNTS_AND_KEYS = 'AI accounts & keys'
+const ACCOUNTS_AND_KEYS_DESCRIPTION = 'Shared by all your agents. Managed in Settings.'
+
 export const ProfilesPage = () => {
   useFreshProfiles()
   const services = useServices()
@@ -361,173 +372,168 @@ export const ProfilesPage = () => {
     drag.current = null
     setHover(null)
   }
+  const cards = (items: readonly Profile[]) => (
+    <PageCard>
+      <div className="agent-directory-grid">
+        {items.map(profile => (
+          <DirectoryAgent
+            key={profile.name}
+            profile={profile}
+            machine={machine}
+            isDefault={profile === saved}
+            entries={profileMenu(t, profile, actions, dialogs, profile === saved)}
+            filing={filing}
+            start={() => {
+              drag.current = profile
+            }}
+            finish={finish}
+          />
+        ))}
+      </div>
+    </PageCard>
+  )
+  const grouped = filing.sections.length > 0
   return (
     <OverlayFrame closeLabel={t.t('profiles.close')} hideClose>
-      <div className="panel agent-directory">
-        <PageHeader
-          actions={
-            <div className="agent-directory-actions">
-              <button
-                className="agent-directory-button"
-                disabled={filing.busy}
-                onClick={() => filing.create()}
-                type="button"
-              >
-                <Codicon name="new-folder" />
-                {t.t('features.agentDirectory.addSection')}
-              </button>
-              <button
-                className="agent-directory-button"
-                onClick={() => void actions.transfer.pickImport()}
-                type="button"
-              >
-                <Codicon name="cloud-download" />
-                {t.t('features.agentDirectory.importAgent')}
-              </button>
-              <button className="agent-directory-button" onClick={dialogs.create} type="button">
-                <Codicon name="add" />
-                {t.t('features.agentDirectory.createAgent')}
-              </button>
+      <div className="management-panel agent-directory page-stage">
+        <div className="agent-directory-scroll" data-scrolls="">
+          <PageHeader
+            actions={
+              <div className="flex flex-wrap items-center gap-3">
+                <Button disabled={filing.busy} onClick={() => filing.create()} variant="secondary">
+                  <Codicon name="new-folder" />
+                  {t.t('features.agentDirectory.addSection')}
+                </Button>
+                <Button onClick={() => void actions.transfer.pickImport()} variant="secondary">
+                  <Codicon name="cloud-download" />
+                  {t.t('features.agentDirectory.importAgent')}
+                </Button>
+                <Button onClick={dialogs.create} variant="secondary">
+                  <Codicon name="add" />
+                  {t.t('features.agentDirectory.createAgent')}
+                </Button>
+              </div>
+            }
+            className="agent-directory-header"
+            description={t.t('features.pageFrame.agentsDescription')}
+            title={t.t('profiles.title')}
+          />
+          <Outcome outcome={actions.outcome} />
+          {state.status === 'failed' && (
+            <div role="alert">
+              {t.t('profiles.failedLoad')}
+              <Button onClick={() => void profiles.load(backends.home())} size="sm" variant="secondary">
+                {t.t('common.retry')}
+              </Button>
             </div>
-          }
-          description={t.t('features.pageFrame.agentsDescription')}
-          title={t.t('profiles.title')}
-        />
-        <Outcome outcome={actions.outcome} />
-        {state.status === 'failed' && (
-          <div role="alert">
-            {t.t('profiles.failedLoad')}
-            <button
-              className="agent-directory-link"
-              type="button"
-              onClick={() => void profiles.load(backends.home())}
-            >
-              {t.t('common.retry')}
-            </button>
-          </div>
-        )}
-        <input
-          className="app-dialog-input"
-          type="search"
-          aria-label={t.t('profiles.search')}
-          placeholder={t.t('profiles.search')}
-          value={query}
-          onChange={event => search(event.target.value)}
-        />
-        {groups.map(({ section, items }) => {
-          if (!items.length && (!section || needle)) return null
-          const title =
-            section?.name ??
-            (filing.sections.length ? t.t('plugins.hermesBots.sections.unassigned') : machine)
-          const key = section?.id ?? ''
-          const disclosure = JSON.stringify([
-            'agents-page-section',
-            section?.id ?? null,
-            ...(backends.connection === 'local' ? [] : [backends.connection]),
-          ])
-          const grouped = filing.sections.length > 0
-          const open = !grouped || !!needle || expandedSidebarRow(prefs, disclosure)
-          return (
-            <section
-              aria-label={title}
-              role="group"
-              key={key}
-              className="agent-directory-section"
-              data-drop-hover={hover === key}
-              onDragLeave={event => {
-                if (
-                  !(event.relatedTarget instanceof Node) ||
-                  !event.currentTarget.contains(event.relatedTarget)
-                )
-                  setHover(null)
-              }}
-              onDragOver={event => {
-                if (!drag.current || !event.dataTransfer.types.includes(CARD) || filing.busy) return
-                event.preventDefault()
-                event.dataTransfer.dropEffect = 'move'
-                setHover(key)
-              }}
-              onDrop={event => {
-                const current = drag.current
-                finish()
-                if (current && current.name === event.dataTransfer.getData(CARD)) {
-                  event.preventDefault()
-                  void filing.move(current, section)
-                }
-              }}
-            >
-              <div className="agent-directory-section-head">
-                <h2>
-                  {grouped ? (
-                    <button
-                      type="button"
-                      className="agent-directory-toggle"
-                      aria-expanded={open}
-                      aria-label={`${open ? t.t('common.collapse') : t.t('common.expand')}: ${title}`}
-                      disabled={!!needle}
-                      onClick={() => expandSidebarRow(services, disclosure, !open)}
+          )}
+          {all.length >= SEARCH_FROM && (
+            <SearchField
+              aria-label={t.t('profiles.title')}
+              containerClassName="mb-6"
+              escapeClears
+              onChange={search}
+              placeholder={t.t('titlebar.search')}
+              value={query}
+              variant="box"
+            />
+          )}
+          <div className="agent-directory-sections">
+            <PageSection meta={list.length} title={YOUR_AGENTS}>
+              {needle && !list.length ? (
+                <PanelEmpty title={t.t('commandCenter.noResults')} />
+              ) : grouped ? (
+                groups.map(({ section, items }) => {
+                  if (!items.length && (!section || needle)) return null
+                  const name = section?.name ?? t.t('plugins.hermesBots.sections.unassigned')
+                  const key = section?.id ?? ''
+                  const disclosure = JSON.stringify([
+                    'agents-page-section',
+                    section?.id ?? null,
+                    ...(backends.connection === 'local' ? [] : [backends.connection]),
+                  ])
+                  const open = !!needle || expandedSidebarRow(prefs, disclosure)
+                  return (
+                    <div
+                      aria-label={name}
+                      className="agent-directory-group"
+                      data-drop-hover={hover === key ? 'true' : undefined}
+                      key={key}
+                      onDragLeave={event => {
+                        if (
+                          !(event.relatedTarget instanceof Node) ||
+                          !event.currentTarget.contains(event.relatedTarget)
+                        )
+                          setHover(null)
+                      }}
+                      onDragOver={event => {
+                        if (!drag.current || !event.dataTransfer.types.includes(CARD) || filing.busy) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        setHover(key)
+                      }}
+                      onDrop={event => {
+                        const current = drag.current
+                        finish()
+                        if (current && current.name === event.dataTransfer.getData(CARD)) {
+                          event.preventDefault()
+                          void filing.move(current, section)
+                        }
+                      }}
+                      role="group"
                     >
-                      {title}
-                      <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
-                    </button>
-                  ) : (
-                    title
-                  )}
-                </h2>
-                <span>{items.length}</span>
-                {section && <SectionOptions filing={filing} section={section} />}
-              </div>
-              {open && (
-                <div className="agent-directory-card">
-                  <div className="agent-directory-grid">
-                    {!items.length && (
-                      <span className="agent-directory-empty">
-                        {t.t('plugins.hermesBots.sections.emptyHint')}
-                      </span>
-                    )}
-                    {items.map(profile => (
-                      <DirectoryAgent
-                        key={profile.name}
-                        profile={profile}
-                        machine={machine}
-                        isDefault={profile === saved}
-                        entries={profileMenu(t, profile, actions, dialogs, profile === saved)}
-                        filing={filing}
-                        start={() => {
-                          drag.current = profile
-                        }}
-                        finish={finish}
+                      <PageSectionHeader
+                        action={section && <SectionOptions filing={filing} section={section} />}
+                        heading="h3"
+                        meta={items.length}
+                        title={
+                          <button
+                            aria-expanded={open}
+                            aria-label={`${open ? t.t('common.collapse') : t.t('common.expand')}: ${name}`}
+                            className="agent-directory-group-toggle"
+                            disabled={!!needle}
+                            onClick={() => expandSidebarRow(services, disclosure, !open)}
+                            type="button"
+                          >
+                            <span className="agent-directory-group-name">{name}</span>
+                            <Codicon className="agent-directory-group-chevron" name="chevron-down" />
+                          </button>
+                        }
                       />
-                    ))}
-                  </div>
-                </div>
+                      {open &&
+                        (items.length > 0 ? (
+                          cards(items)
+                        ) : (
+                          <span className="agent-directory-empty">
+                            {t.t('plugins.hermesBots.sections.emptyHint')}
+                          </span>
+                        ))}
+                    </div>
+                  )
+                })
+              ) : (
+                cards(list)
               )}
-            </section>
-          )
-        })}
-        {needle && !list.length && <div role="status">{t.t('profiles.noProfiles')}</div>}
-        <section className="agent-directory-section">
-          <div className="agent-directory-section-head">
-            <h2>{t.t('profiles.allProfiles')}</h2>
+            </PageSection>
+            <PageSection title={ALL_AGENTS}>
+              <PageCard>
+                <div className="agent-directory-shared-row">
+                  <div className="agent-directory-card-copy">
+                    <span className="agent-directory-card-name">{ACCOUNTS_AND_KEYS}</span>
+                    <span className="agent-directory-card-meta">{ACCOUNTS_AND_KEYS_DESCRIPTION}</span>
+                  </div>
+                  <button
+                    className="agent-directory-settings-link"
+                    onClick={() => navigate({ kind: 'page', page: 'settings', query: { tab: 'billing' } })}
+                    type="button"
+                  >
+                    {t.t('features.agentOverview.openInSettings')}
+                  </button>
+                </div>
+              </PageCard>
+            </PageSection>
           </div>
-          <div className="agent-directory-card">
-            <div className="agent-directory-shared">
-              <div className="agent-directory-copy">
-                <span className="agent-directory-name">{t.t('features.agentOverview.providers')}</span>
-                <span className="agent-directory-meta">
-                  {t.t('features.agentOverview.providersDescription')}
-                </span>
-              </div>
-              <button
-                className="agent-directory-link"
-                onClick={() => navigate({ kind: 'page', page: 'settings', query: { tab: 'providers' } })}
-                type="button"
-              >
-                {t.t('features.agentOverview.openInSettings')}
-              </button>
-            </div>
-          </div>
-        </section>
+        </div>
       </div>
       {dialogs.dialogs}
       {filing.dialog}

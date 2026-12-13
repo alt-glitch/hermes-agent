@@ -178,7 +178,7 @@ const Browser = ({ profile }: { readonly profile: string }) => {
           <main className="session-import-preview">
             {!current ? (
               portal ? (
-                <div className="panel-empty-card">
+                <div className="panel-empty">
                   <EmptyState
                     description={t.t('sessionImport.chooseHelp')}
                     title={t.t('sessionImport.choose')}
@@ -187,7 +187,6 @@ const Browser = ({ profile }: { readonly profile: string }) => {
               ) : (
                 <PanelEmpty
                   description={t.t('sessionImport.chooseHelp')}
-                  icon="comment-discussion"
                   title={t.t('sessionImport.choose')}
                 />
               )
@@ -282,8 +281,8 @@ const ContinueChat = ({
     <footer>
       <p>{t.t(existing ? 'sessionImport.snapshot' : 'sessionImport.copyNotice')}</p>
       <PanelAction
-        primary
         icon="arrow-right"
+        primary
         disabled={status === 'pending' || !ready}
         onClick={() => void resume()}
       >

@@ -25,7 +25,7 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 const json = (value: string): string => JSON.stringify(value)
 /** A row or card of the page names `text` (the outcome line may still quote it). */
 const listed = (text: string): string =>
-  `[...document.querySelectorAll('.panel-row-title, .routines-card h2, .agent-directory-name')].some(e => e.textContent === ${JSON.stringify(text)})`
+  `[...document.querySelectorAll('.panel-row-title, .routines-card h2, .agent-directory-card-name')].some(e => e.textContent === ${JSON.stringify(text)})`
 
 /** The first element matching `selector` whose text is `text` (a JS expression). */
 const byText = (selector: string, text: string): string =>
@@ -46,7 +46,7 @@ const fill = async (window: AppWindow, field: string, text: string, what: string
 
 /** Radix opens a dropdown from the keyboard, a context menu from a right click. */
 const menuOf = (label: string): string =>
-  `[...document.querySelectorAll('.agent-directory-agent')].find(c => c.innerText.includes(${json(label)}))`
+  `[...document.querySelectorAll('.agent-directory-card')].find(c => c.innerText.includes(${json(label)}))`
 
 const openMenu = async (window: AppWindow, trigger: string, what: string): Promise<void> => {
   await window.waitFor(`!!(${trigger})`, what)
@@ -161,7 +161,7 @@ test('portal: reusing an agent name does not bring back a retired chat, project 
     await fill(app, "document.querySelector('.profile-form input')", 'ranger', 'the new name field')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(`!document.querySelector('.profile-form') && ${has('ranger')}`, 'renamed')
-    await clickText(app, '.agent-directory-button', 'Create agent')
+    await clickText(app, '.agent-directory-header button', 'Create agent')
     await fill(app, "document.querySelector('.profile-form input')", 'scout', 'new agent with former name')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(`!document.querySelector('.profile-form') && ${has('scout')}`, 'new agent created')
@@ -238,7 +238,7 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
     )
   await guard(w, window, `profiles-portal`, async () => {
     await window.eval('location.hash = "#/profiles"')
-    await clickText(window, '.agent-directory-button', 'Create agent')
+    await clickText(window, '.agent-directory-header button', 'Create agent')
     await fill(window, `document.querySelector('.profile-form input')`, 'scout', 'the name field')
     await window.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await window.waitFor(`!document.querySelector('.profile-form')`, 'the dialog to close')
@@ -302,7 +302,7 @@ test('pages: portal: account sharing resets on each create and keeps rotating lo
     const checkbox = '.profile-form input[name="share_auth"]'
     const empty = '.profile-form input[name="no_skills"]'
     for (const name of ['snapshot', 'shared']) {
-      await clickText(window, '.agent-directory-button', 'Create agent')
+      await clickText(window, '.agent-directory-header button', 'Create agent')
       await fill(window, `document.querySelector('.profile-form input[name="name"]')`, name, 'the name field')
       await window.waitFor(`document.querySelector('${checkbox}')?.checked`, 'sharing on by default')
       await window.waitFor(
@@ -523,7 +523,7 @@ test('portal: a deleted startup profile does not block launch or return on name 
       other: 12,
     })
     await app.eval('location.hash = "#/profiles"')
-    await clickText(app, '.agent-directory-button', 'Create agent')
+    await clickText(app, '.agent-directory-header button', 'Create agent')
     await fill(app, "document.querySelector('.profile-form input')", 'gone', 'previous name')
     await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
     await app.waitFor(

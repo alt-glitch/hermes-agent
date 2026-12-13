@@ -44,8 +44,9 @@ const openRow = async (window: AppWindow, title: string): Promise<void> => {
 }
 
 /** Click the button whose accessible name is `name`. */
-const press = async (window: AppWindow, name: string): Promise<void> => {
-  const selector = `[aria-label=${JSON.stringify(name)}]`
+/** Click the control named `name`, or, for a named box that holds its control (a status bar chip), `target`. */
+const press = async (window: AppWindow, name: string, target?: string): Promise<void> => {
+  const selector = target ?? `[aria-label=${JSON.stringify(name)}]`
   await window.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, `the ${name} button`)
   await window.click(selector)
 }
@@ -98,7 +99,7 @@ test('portal: the context meter shows the measured turn after restart and clears
   const w = await World.create([{ text: 'A measured response.' }], { aux: 'Measured chat' })
   world = w
   appendFileSync(join(w.home, 'config.yaml'), '  context_length: 64000\n')
-  const meter = '[aria-label="Context usage"]'
+  const meter = '[data-status-item="context-usage"] button'
   const panel = '[data-slot="context-usage-panel"]'
   const reading = `document.querySelector('${meter}')?.innerText.trim() === '15/64K'`
   const first = await w.launch()
@@ -156,7 +157,7 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
     const used = await app.eval<string>(reading)
     const local = `document.querySelector('.portal-usage-source + .portal-usage-source span:last-child')?.textContent`
     const ask = async () => {
-      await press(app, 'Context usage')
+      await press(app, 'Context usage', '[data-status-item="context-usage"] button')
       await app.waitFor(has('Provider reading + estimate'), 'opening turn plus the seeded rows')
       const estimate = await app.eval<string>(local)
       await press(app, 'Compact conversation')
@@ -172,7 +173,7 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
     await app.click('.app-dialog-footer button:last-child')
     await app.waitFor(`!${dialog} && !!${reading} && ${reading} !== ${JSON.stringify(used)}`, 'new reading')
     // The provider measured the opening turn only. Compare like-for-like local totals.
-    await press(app, 'Context usage')
+    await press(app, 'Context usage', '[data-status-item="context-usage"] button')
     await app.waitFor(has('Local estimate'), 'retired provider measurement')
     const estimated = await app.eval<string>(local)
     expect(thousands(estimated)).toBeLessThan(thousands(original))

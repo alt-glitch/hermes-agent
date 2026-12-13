@@ -56,10 +56,10 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     await first.eval(`${JSON.stringify(Object.keys(legacy))}.forEach(key => localStorage.removeItem(key))`)
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(
-      "!!document.querySelector('.agent-directory-button:has(.codicon-cloud-download)')",
+      "!!document.querySelector('.agent-directory-header button:has(.codicon-cloud-download)')",
       'the import button',
     )
-    await first.click('.agent-directory-button:has(.codicon-cloud-download)')
+    await first.click('.agent-directory-header button:has(.codicon-cloud-download)')
     await first.waitFor(
       "!!document.querySelector('.profile-form input')",
       'a new name for the default profile',
@@ -124,18 +124,16 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     await until(async () => readFileSync(soul, 'utf8') === 'Study rivers.' || null, 10_000, 'identity saved')
     expect(readFileSync(join(w.home, 'SOUL.md'), 'utf8')).toBe(original)
     await second.press('Escape')
-    await second.waitFor("!!document.querySelector('.agent-directory input[type=search]')", 'find an agent')
-    await second.eval("document.querySelector('.agent-directory input[type=search]').focus()")
-    await second.type('geography')
+    // A two-agent roster is scanned, not searched (main shows the field from nine agents).
+    const importedCard =
+      "[...document.querySelectorAll('.agent-directory-card')].find(c => c.innerText.includes('geography'))"
+    await second.waitFor(`!!${importedCard}`, 'the imported agent')
+    expect(await second.eval("!!document.querySelector('.agent-directory input')")).toBe(false)
     await second.waitFor(
-      "document.querySelectorAll('.agent-directory-agent').length === 1",
-      'the imported agent',
-    )
-    await second.waitFor(
-      "!!document.querySelector('.agent-directory-orb[data-mask=green]')",
+      `!!${importedCard}?.querySelector('.agent-directory-orb[data-mask=green]')`,
       'the exported color under the new name',
     )
-    await second.click('.agent-directory-agent')
+    await second.eval(`${importedCard}.click()`)
     await second.waitFor(
       "document.querySelector('[data-agent-link=skills]')?.textContent.includes(' of ') && document.querySelector('[data-agent-link=model]')?.textContent.includes('fake-model')",
       'the agent’s model and skill count',
@@ -174,12 +172,12 @@ test('portal: organize agents in sections from the directory, then unfile after 
     meta,
     '# keep me\nui_meta:\n  hermes-bots:\n    sectionId: old\n    sectionName: Research\n    pinned: true\n',
   )
-  const card = "document.querySelector('.agent-directory-agent')"
+  const card = "document.querySelector('.agent-directory-card')"
   const first = await w.launch()
   await guard(w, first, 'directory-section', async () => {
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(`${group('Research')}?.contains(${card})`, 'section adopted from profile.yaml')
-    const add = '.agent-directory-button:has(.codicon-new-folder)'
+    const add = '.agent-directory-header button:has(.codicon-new-folder)'
     await first.click(add)
     await first.waitFor("!!document.activeElement?.closest('.agent-section-form')", 'name the section')
     await first.type('Cancelled')
@@ -206,7 +204,7 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await first.eval(`(${move}).click()`)
     await first.waitFor(`${group('Clients')}?.contains(${card})`, 'the agent under Clients')
     expect(readFileSync(meta, 'utf8')).toContain('Clients')
-    await first.click('[aria-label="Clients"] .agent-directory-toggle')
+    await first.click('[aria-label="Clients"] .agent-directory-group-toggle')
     await first.waitFor(`!${card}`, 'collapse the populated section')
   })
   const second = await w.launch()
@@ -226,7 +224,7 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await second.eval(`${search}.select()`)
     await second.type(' ')
     await second.waitFor(`!${card} && !!${group('Research')}`, 'clearing search restores the collapsed state')
-    await second.click('[aria-label="Clients"] .agent-directory-toggle')
+    await second.click('[aria-label="Clients"] .agent-directory-group-toggle')
     await second.waitFor(`${group('Clients')}?.contains(${card})`, 'reopen Clients')
     const option = async (section: string, icon: string) => {
       const trigger = `${group(section)}?.querySelector('.agent-directory-options:enabled')`
@@ -347,7 +345,7 @@ test('portal: agent artwork rejects stale edits, keeps draft names and persists 
       "document.querySelector('.agent-directory-orb img')?.naturalHeight===256",
       'custom avatar after restart',
     )
-    await second.click('.agent-directory-agent')
+    await second.click('.agent-directory-card')
     await second.waitFor("!!document.querySelector('[data-agent-link=identity]')", 'identity controls')
     await second.click('[data-agent-link=identity]')
     await second.waitFor("!!document.querySelector('.avatar-preview img')", 'custom avatar preview')

@@ -1177,7 +1177,7 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'agent-overview-remote', async () => {
     await app.eval('location.hash = "#/profiles"')
-    const work = `[...document.querySelectorAll('.agent-directory-agent')].find(el => el.getAttribute('aria-label').toLowerCase().startsWith('work'))`
+    const work = `[...document.querySelectorAll('.agent-directory-card')].find(el => el.getAttribute('aria-label').toLowerCase().startsWith('work'))`
     await app.waitFor(`!!(${work})`, 'the remote work agent')
     await app.eval(`(${work}).click()`)
     await app.waitFor(

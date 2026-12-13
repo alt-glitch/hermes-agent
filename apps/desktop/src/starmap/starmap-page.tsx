@@ -12,12 +12,8 @@ export const StarmapPage = () => {
   return (
     <OverlayFrame closeLabel={t.t('starmap.close')}>
       <div className="panel">
-        <PanelHeader hideInClassic title={t.t('starmap.title')} />
-        <PanelEmpty
-          description={t.t('starmap.emptyDesc')}
-          icon="lightbulb"
-          title={t.t('starmap.emptyTitle')}
-        />
+        <PanelHeader title={t.t('starmap.title')} />
+        <PanelEmpty description={t.t('starmap.emptyDesc')} title={t.t('starmap.emptyTitle')} />
       </div>
     </OverlayFrame>
   )
