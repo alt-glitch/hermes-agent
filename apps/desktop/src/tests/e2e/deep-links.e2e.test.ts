@@ -85,16 +85,21 @@ test(`portal: OS deep links review a plugin, skill and MCP server in the current
     expect(hash).not.toContain('linknotes')
     await app.click('input[name=consent]')
     await choose(app, 'Add server')
+    // Added off, as the link asked for review: its card is on Connections, its switch in its dialog.
+    await app.waitFor(`!!document.querySelector('[data-app="linknotes"]')`, 'server card')
+    await app.click('[data-app="linknotes"] .conn-app-trigger')
     await app.waitFor(
-      `!!document.querySelector('[data-server="linknotes"] [aria-checked=false]')`,
+      `!!document.querySelector('[role=dialog] [role=switch][aria-label="linknotes"][aria-checked=false]')`,
       'server added disabled',
     )
+    await app.press('Escape')
+    await app.waitFor(`!${dialog}`, 'server dialog closed')
     expect(readFileSync(config, 'utf8')).toContain('linknotes')
 
     w.openLink('hermes://open/settings?tab=about&connection=other')
     await app.waitFor(`location.hash === '#/settings?tab=about'`, 'ordinary route')
     await app.eval(`location.hash=${JSON.stringify(hash)}`)
-    await app.waitFor(`!!document.querySelector('[data-server="linknotes"]')`, 'return to server list')
+    await app.waitFor(`!!document.querySelector('[data-app="linknotes"]')`, 'return to server list')
     expect(await app.eval(`!!${dialog}`)).toBe(false)
   })
 }, 120_000)

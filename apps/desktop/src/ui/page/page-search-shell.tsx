@@ -33,6 +33,13 @@ interface StickySlots {
 
 const StickySlotsContext = createContext<StickySlots | null>(null)
 
+/** A page's own search and filters in the bar's main row, beside the tabs (in flow without a bar). */
+export const PageStickyControls = ({ children }: { readonly children: ReactNode }) => {
+  const slot = useContext(StickySlotsContext)
+  if (!slot) return <>{children}</>
+  return slot.node ? createPortal(children, slot.node) : null
+}
+
 /** A tab's own tools in the bar's second row (in flow where the shell has no such row). */
 export const PageStickySecondaryControls = ({ children }: { readonly children: ReactNode }) => {
   const slot = useContext(StickySlotsContext)
@@ -68,6 +75,8 @@ interface PageSearchShellProps extends Omit<ComponentProps<'section'>, 'children
   readonly onTabChange?: (id: string) => void
   /** Passing it mounts the bar's second row; the tab portals its tools into it. */
   readonly secondaryAction?: ReactNode
+  /** A control at the end of the bar's main row, after the page's own controls (an inventory's agent). */
+  readonly searchTrailingAction?: ReactNode
 }
 
 export const PageSearchShell = ({
@@ -78,6 +87,7 @@ export const PageSearchShell = ({
   pageActions,
   pageDescription,
   pageTitle,
+  searchTrailingAction,
   secondaryAction,
   tabs,
   ...props
@@ -164,6 +174,7 @@ export const PageSearchShell = ({
               title={pageTitle}
             >
               <div className="page-sticky-slot" ref={setStickySlot} />
+              {searchTrailingAction}
               <div
                 className="page-sticky-tab-actions"
                 data-slot="page-sticky-row-tab-trailing"

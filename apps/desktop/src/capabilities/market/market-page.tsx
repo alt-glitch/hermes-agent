@@ -6,6 +6,7 @@
  * tab here so a saved deep link keeps working.
  */
 
+import '../capabilities.css'
 import './catalog.css'
 import './catalog-discovery.css'
 import './market-page.css'
