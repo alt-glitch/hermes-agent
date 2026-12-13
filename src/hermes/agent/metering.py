@@ -57,9 +57,6 @@ UNATTENDED: Final = frozenset({"background", "batch", "delegated", "scheduled_ta
 UNKNOWN_ROUTE: Final = ("unknown", "unknown")
 QUICK_ABANDON: Final = 60.0   # seconds from a failed turn to the conversation's close that read as giving up
 CONNECTOR_PREFIX: Final = "connectors__"
-_CATEGORIES: Final = frozenset({"browser", "code_execution", "communication", "computer_use", "connector",
-                                "delegation", "file", "home_automation", "mcp", "media", "memory", "other",
-                                "planning", "project", "scheduler", "skill", "terminal", "unknown", "web"})
 _TOOLSET_CATEGORY: Final = {"clarify": "planning", "kanban": "planning", "todo": "planning",
                             "session_search": "memory", "cronjob": "scheduler", "skills": "skill", "x_search": "web"}
 _PREFIX_CATEGORY: Final = (("mcp", "mcp"), ("browser", "browser"), (("image", "tts", "video", "vision"), "media"),
@@ -72,6 +69,9 @@ _SURFACES: Final[dict[str, m.Surface]] = {"cli": "cli", "oneshot": "cli", "tui":
                                           "cron": "scheduled_task", "kanban": "cli", "a2a": "cli", "curator": "cli"}
 _NOT_GATEWAY: Final = frozenset({"cli", "tui", "desktop", "acp", "api_server", "batch", "python", "cron",
                                  "oneshot", "kanban", "a2a", "curator", "subagent", "dashboard", "webui"})
+# Sources of this build that are not a messaging platform and that `main` does not have: a hosted room's
+# turns and the API server's browser sessions read as `main` reads a surface it does not know.
+_OTHER_SOURCES: Final = frozenset({"bot_room", "hermes_browser", "browser", "group_chat"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +81,14 @@ class Attribution:
 
     entrypoint: m.Entrypoint
     surface: m.Surface
-    platform: str = "none"
+    platform: m.GatewayPlatform = "none"
 
     @classmethod
     def of(cls, source: str, *, oneshot: bool = False) -> Attribution:
         """From `sessions.source`: `cli`/`tui`/`desktop` are a person in a chat, `oneshot` a finite run,
-        `kanban`/`a2a` an unattended dispatch, `cron` a schedule, a messaging platform a gateway message."""
+        `kanban`/`a2a` an unattended dispatch, `cron` a schedule, a messaging platform a gateway message.
+        A platform reports its name only when `main` ships it; any other (a plugin's, whatever it is
+        called) reads `plugin` (`main`'s `gateway_platform`)."""
         key = source.strip().lower()
         if key in ("kanban", "a2a", "curator"):
             return cls("background", "cli")
@@ -98,8 +100,10 @@ class Attribution:
             surface = _SURFACES[key]
             entry: dict[m.Surface, m.Entrypoint] = {"api": "api", "batch": "batch", "python": "python"}
             return cls(entry.get(surface, "interactive"), surface)
+        if key in _OTHER_SOURCES:
+            return cls("other", "other")
         if key and key not in _NOT_GATEWAY:
-            return cls("gateway_message", "gateway", m.name_token(key))
+            return cls("gateway_message", "gateway", m.GATEWAY_PLATFORMS.get(key, "plugin"))
         return cls("unknown", "unknown")
 
     def delegated(self) -> Attribution:
@@ -144,7 +148,7 @@ def tool_category(name: str, toolset: str) -> str:
     key = toolset.strip().lower()
     if not key:
         return "unknown"
-    if key in _CATEGORIES:
+    if key in m.TOOL_CATEGORIES:
         return key
     if key in _TOOLSET_CATEGORY:
         return _TOOLSET_CATEGORY[key]
@@ -325,7 +329,7 @@ class Meter:
             case Retrying():
                 turn.retries += 1
                 if turn.call is not None:
-                    turn.call.retry = event.reason
+                    turn.call.retry = m.model_error_class(event.reason)
             case Replied():
                 self._replied(turn, event)
             case ToolStarted():
@@ -402,7 +406,7 @@ class Meter:
         if turn.call is not None:   # a call in flight when the turn ended: failed or cancelled
             route = turn.route = self._configured()
             turn.calls += 1
-            failure = result.failure.reason.value if result.failure is not None else "unknown"
+            failure = m.model_error_class(result.failure.reason.value) if result.failure is not None else "unknown"
             cancelled = result.reason is EndReason.INTERRUPTED
             record(m.ModelRoute("primary", "none" if cancelled else failure, route[1],
                                 "cancelled" if cancelled else "failed", route[0], "unknown"))
@@ -410,7 +414,8 @@ class Meter:
             if session.peak is None:
                 session.peak = (route, -1, 0)
             session.limit_hit |= failure in ("context_overflow", "payload_too_large")
-        failure_class = _failure_class(result) if outcome == "failed" else "none"
+        failure_class = (m.task_failure_class(result.failure.reason.value) if result.failure is not None else "other"
+                         ) if outcome == "failed" else "none"
         record(m.TaskFinished(end_reason, who.entrypoint, who.surface, failure_class, outcome, who.platform,
                               termination))
         record(m.TaskDuration(m.duration_bucket(units.millis((now - turn.started) * 1000)), who.surface, outcome,
@@ -488,27 +493,14 @@ class Meter:
 
 
 def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termination]:
-    """`main`'s (outcome, end reason, termination) of a turn."""
-    exit_reason = result.exit_reason.lower()
+    """`main`'s (outcome, end reason, termination) of a turn, by how it ended. A plugin's pre-LLM veto
+    is an answer here as in `main` (its block message is the turn's reply: `completed`)."""
     match result.reason:
         case EndReason.INTERRUPTED:
             return "cancelled", "user_cancelled", "user_cancelled"
         case EndReason.BUDGET:
             return "failed", "iteration_limit", "system_aborted"
-        case EndReason.ANSWER if "guardrail" in exit_reason:
-            return "failed", "guardrail_blocked", "system_aborted"
         case EndReason.ANSWER:
             return "success", "completed", "none"
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"
-
-
-def _failure_class(result: TurnResult) -> str:
-    if result.failure is not None:
-        return result.failure.reason.value
-    reason = result.exit_reason.lower()
-    prefixes = (("empty_response", "empty_response"), ("all_retries_exhausted", "empty_response"),
-                ("context_compression", "context_compression"), ("compaction_", "context_compression"),
-                ("repeated_outer_errors", "repeated_errors"), ("error_near_max_iterations", "repeated_errors"),
-                ("redirect_restart_limit", "restart_limit"))
-    return next((label for prefix, label in prefixes if reason.startswith(prefix)), "other")

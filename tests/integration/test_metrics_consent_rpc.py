@@ -39,27 +39,25 @@ def test_status_reads_an_unanswered_profile_and_set_writes_both_keys(tmp_path: P
         assert _section(tmp_path) == {"enabled": True, "send": True, "offer_version": 2}
         [(opened, closed)] = _windows(tmp_path)
         assert opened and closed is None
-        assert ("hermes.setup.completed", '{"provider":"openrouter","surface":"desktop"}', 1) in _counted(tmp_path)
         client.ok("shared_metrics.slash_command", {"command": "/compress now"})
         client.ok("shared_metrics.slash_command", {"command": "my-private-skill do it"})
         client.ok("shared_metrics.startup_latency", {"surface": "desktop", "elapsed_ms": 700, "launch_id": "a"})
         client.ok("shared_metrics.startup_latency", {"surface": "desktop", "elapsed_ms": 700, "launch_id": "a"})
-        rows = _counted(tmp_path)
-        assert ("hermes.slash_command.count", '{"command":"compress","execution_surface":"tui"}', 1) in rows
-        assert ("hermes.slash_command.count", '{"command":"unknown","execution_surface":"tui"}', 1) in rows
-        assert ("hermes.startup.latency", '{"latency_bucket":"500ms_to_1s","surface":"desktop_attach"}', 1) in rows
-        assert "private" not in str(rows)
 
         off = client.ok("shared_metrics.set", {"enabled": False, "send": True})
         assert off == {"enabled": False, "send": False, "decided": True, "reask": False}
         assert _section(tmp_path) == {"enabled": False, "send": False, "offer_version": 2}
         [(_opened, closed)] = _windows(tmp_path)
         assert closed is not None   # the window closed with the answer, not at the next turn
-        before = _counted(tmp_path)
-        client.ok("shared_metrics.slash_command", {"command": "/compress"})
-        assert _counted(tmp_path) == before   # collection off: nothing more is counted
+        client.ok("shared_metrics.slash_command", {"command": "/compress"})   # collection off: not counted
     finally:
-        client.close()
+        client.close()   # the server's recorder writes what it queued before it exits
+    rows = _counted(tmp_path)
+    assert ("hermes.setup.completed", '{"provider":"openrouter","surface":"desktop"}', 1) in rows
+    assert ("hermes.slash_command.count", '{"command":"compress","execution_surface":"tui"}', 1) in rows
+    assert ("hermes.slash_command.count", '{"command":"unknown","execution_surface":"tui"}', 1) in rows
+    assert ("hermes.startup.latency", '{"latency_bucket":"500ms_to_1s","surface":"desktop_attach"}', 1) in rows
+    assert "private" not in str(rows)
 
 
 def test_collect_only_is_not_a_sending_answer_and_an_old_no_is_asked_again(tmp_path: Path) -> None:

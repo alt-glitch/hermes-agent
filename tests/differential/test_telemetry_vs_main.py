@@ -2,7 +2,8 @@
 the same rows on the wire to a local stand-in for the Nous ingest service (`tests/e2e/metrics_capture.py`;
 no real network).
 
-Each case is one `hermes -z` conversation on a profile that opted in three days ago (its store seeded with
+Each case is one `hermes -z` conversation (and, for the chat path, one `hermes chat -Q -q`) on a profile
+that opted in three days ago (its store seeded with
 the consent window a consented store records). A package is sent only once its whole
 UTC day lies inside a consent window, so the day is closed the only way a test can close it: the store,
 whose file and schema `main` and this build share, is aged by one day, and a second `hermes -z` (the
@@ -13,6 +14,8 @@ What is not compared, and why:
 - `resource.hermes_version`: each binary's own version.
 - the install snapshot's `behind_bucket`, `release_channel` and `version_age_bucket`: facts about each
   binary's own install (its checkout, branch and commit date), not about the user's actions.
+- `hermes.startup.latency`'s `latency_bucket` (its `surface` and count are compared): each binary's own
+  start-up time, which this build means to beat.
 - `main`'s CLI turns run through its local gateway, which records `hermes.startup.latency`
   (`gateway_boot`), `hermes.platform.delivery` and `hermes.gateway.reply_latency` for platform `local`.
   This build's one-shot prints its own reply; the gateway it keeps behind `-z` records nothing yet
@@ -55,6 +58,9 @@ CASES = {
     "rejected": ([{"status": 400, "error": "bad request: nope"}], ""),
     "cap": ([READ, {"text": "summary"}], "agent:\n  max_turns: 1\n"),
 }
+# How the user asks: `-z` (the one-shot), and the chat command's single query (`-q`, quiet).
+ASKS = {"oneshot": ("-z", "go"), "query": ("chat", "-Q", "-q", "go")}
+QUERY_CASES = ("answer", "tool", "two_tools", "unknown_tool")
 
 
 def _config(port: int, endpoint: str, extra: str) -> str:
@@ -64,7 +70,8 @@ def _config(port: int, endpoint: str, extra: str) -> str:
             f"    endpoint: {endpoint}\n{extra}")
 
 
-def _run(side: str, home: Path, work: Path, steps: list[dict], endpoint: str, extra: str = "") -> str:
+def _run(side: str, home: Path, work: Path, steps: list[dict], endpoint: str, extra: str = "",
+         ask: tuple[str, ...] = ASKS["oneshot"]) -> str:
     log = home.parent / f"requests-{len(list(home.parent.glob('requests-*')))}.jsonl"
     server = fake_provider.serve(steps, log, "Fake title", measured=True)
     try:
@@ -73,7 +80,7 @@ def _run(side: str, home: Path, work: Path, steps: list[dict], endpoint: str, ex
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
         argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN)] if side == "main" else [
             str(Path(sys.executable).parent / "hermes")]
-        proc = subprocess.run([*argv, "-z", "go"], env=env, cwd=work, stdin=subprocess.DEVNULL,
+        proc = subprocess.run([*argv, *ask], env=env, cwd=work, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=300)
     finally:
         server.shutdown()
@@ -125,7 +132,8 @@ def age(database: Path, days: int = 1) -> None:
     db.close()
 
 
-def wire(side: str, root: Path, steps: list[dict], extra: str) -> tuple[Counter, list[dict]]:
+def wire(side: str, root: Path, steps: list[dict], extra: str,
+         ask: tuple[str, ...] = ASKS["oneshot"]) -> tuple[Counter, list[dict]]:
     """The aged day's rows *side* sent, summed by (metric, dimensions), and every package it sent."""
     home, work = root / side / "home", root / side / "work"
     home.mkdir(parents=True)
@@ -134,7 +142,7 @@ def wire(side: str, root: Path, steps: list[dict], extra: str) -> tuple[Counter,
     MetricsStore(home).reconcile(True, datetime.now(UTC) - timedelta(days=3))   # opted in three days ago
     capture = metrics_capture.serve()
     try:
-        _run(side, home, work, steps, capture.url, extra)
+        _run(side, home, work, steps, capture.url, extra, ask)
         stop_gateway(home)
         age(home / "telemetry" / "shared_metrics" / "metrics.sqlite3")
         day = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
@@ -150,17 +158,20 @@ def wire(side: str, root: Path, steps: list[dict], extra: str) -> tuple[Counter,
             dims = metric["dimensions"]
             if metric["name"] == "hermes.install.snapshot":
                 dims = {k: v for k, v in dims.items() if k not in INSTALL_FACTS}
+            if metric["name"] == "hermes.startup.latency":
+                dims = {k: v for k, v in dims.items() if k != "latency_bucket"}
             if any(metric["name"] == name and dims.get(key) == value for name, key, value in MAIN_GATEWAY_ROWS):
                 continue
             rows[(metric["name"], json.dumps(dims, sort_keys=True))] += metric["value"]
     return rows, sent
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_the_same_actions_send_the_same_rows_as_main(tmp_path: Path, case: str) -> None:
+@pytest.mark.parametrize(("case", "how"), [*((c, "oneshot") for c in sorted(CASES)),
+                                           *((c, "query") for c in QUERY_CASES)])
+def test_the_same_actions_send_the_same_rows_as_main(tmp_path: Path, case: str, how: str) -> None:
     steps, extra = CASES[case]
-    main_rows, main_sent = wire("main", tmp_path, steps, extra)
-    ours_rows, ours_sent = wire("ours", tmp_path, steps, extra)
+    main_rows, main_sent = wire("main", tmp_path, steps, extra, ASKS[how])
+    ours_rows, ours_sent = wire("ours", tmp_path, steps, extra, ASKS[how])
     assert main_sent, "main sent nothing: the comparison would be of two empty sets"
     validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text()))
     for package in ours_sent:

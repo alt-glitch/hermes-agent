@@ -17,10 +17,17 @@
 under a 300 s lease and a per-claim token, consent re-read before every package, 202 sent, 400/413
 never retried, 429 after its Retry-After, anything else retried 1 s/5 s/25 s (full jitter) and then
 after 15 minutes, a package abandoned after 25 attempts. `Metrics` is a profile's recorder: it drops
-every row while collection is off, and after a turn packages what is due and starts one send pass on
-its own `Background`.
+every row while collection is off, and hands the rest to its own worker thread, which writes them,
+packages what is due after a turn and starts one send pass; the turn that recorded them never waits
+on the store (`main` 806acb68ec "move shared metrics flush off turn path").
+
+Only rows `main`'s contract allows leave: a row that does not conform is dropped when it is recorded,
+and a stored counter this build cannot read back as a conforming row (an unknown metric or field set,
+or a value that drifted out of the contract) is left out of its package (`main` a1d8264f09,
+0438ca2da5).
 """
 
+import enum
 import gzip
 import http.client
 import json
@@ -28,6 +35,7 @@ import logging
 import os
 import random
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -340,13 +348,19 @@ class MetricsStore:
         rows = db.execute(f"SELECT metric_name, dimensions_json, value - packaged_value FROM counter_aggregates"
                           f" WHERE {where} AND value > packaged_value ORDER BY metric_name, dimensions_json",
                           key).fetchall()
+        metrics = [{"name": str(r[0]), "type": "counter", "dimensions": dims, "value": int(r[2])}
+                   for r in rows if (dims := m.stored_dimensions(str(r[0]), _dimensions(str(r[1])))) is not None]
+        if len(metrics) < len(rows):
+            logger.info("%d shared-metric counters for %s are not in the contract; not packaged",
+                        len(rows) - len(metrics), day)
+        if not metrics:   # nothing this period may leave: consumed, no package
+            db.execute(f"UPDATE counter_aggregates SET packaged_value = value WHERE {where}", key)
+            return True
         start = datetime.fromisoformat(day).replace(tzinfo=UTC)
         payload = {
             "schema_version": m.SCHEMA_VERSION, "package_id": str(uuid.uuid4()), "install_id": self._install_id(db),
             "period_start": stamp(start), "period_end": stamp(start + timedelta(days=1)), "generated_at": stamp(now),
-            "resource": dict(sorted(resource.items())),
-            "metrics": [{"name": str(r[0]), "type": "counter", "dimensions": json.loads(r[1]), "value": int(r[2])}
-                        for r in rows],
+            "resource": dict(sorted(resource.items())), "metrics": metrics,
         }
         db.execute("INSERT INTO package_outbox(package_id, period_start, period_end, payload_json, created_at)"
                    " VALUES (?, ?, ?, ?, ?)", (payload["package_id"], payload["period_start"], payload["period_end"],
@@ -480,6 +494,13 @@ def consent_answered(home: Path, send: bool, now: datetime | None = None) -> Non
         logger.warning("Shared-metrics consent change not recorded", exc_info=True)
 
 
+def _dimensions(stored: str) -> object:
+    try:
+        return json.loads(stored)
+    except ValueError:
+        return None
+
+
 def _package_of(payload: str) -> JsonObject | None:
     """A stored package that names an install id, else None (the row is rejected, never retried)."""
     try:
@@ -550,11 +571,28 @@ def retry_after(value: str | None, default: Seconds) -> Seconds:
     return Seconds(max(1.0, min(float(int(seconds)), 86_400.0)))
 
 
+class Result(enum.Enum):
+    """What became of one claimed package in a pass."""
+
+    SENT = "sent"
+    REJECTED = "rejected"       # never sent again (400, 413, an unusable payload)
+    DEFERRED = "deferred"       # left for a later pass
+
+
 @dataclass
 class Outcome:
     sent: int = 0
     rejected: int = 0
     deferred: int = 0
+
+    def add(self, result: Result) -> None:
+        match result:
+            case Result.SENT:
+                self.sent += 1
+            case Result.REJECTED:
+                self.rejected += 1
+            case Result.DEFERRED:
+                self.deferred += 1
 
 
 class Sender:
@@ -576,18 +614,14 @@ class Sender:
             if claimed is None:
                 break
             seen.add(claimed.package_id)
-            if isinstance(claimed, Unusable):
-                outcome.rejected += 1
-                continue
-            result = self._send(claimed)
-            setattr(outcome, result, getattr(outcome, result) + 1)
+            outcome.add(Result.REJECTED if isinstance(claimed, Unusable) else self._send(claimed))
         return outcome
 
-    def _send(self, claim: Claim) -> str:
+    def _send(self, claim: Claim) -> Result:
         reason = "attempts exhausted"
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if not self._store.renew(claim, self._now()):
-                return "deferred"
+                return Result.DEFERRED
             try:
                 reply = self._post(self._endpoint, claim.body)
             except (OSError, http.client.HTTPException, ValueError) as error:   # offline, DNS, TLS, a bad URL
@@ -595,13 +629,13 @@ class Sender:
             else:
                 if reply.status == 202:
                     self._store.settle(claim, send_state="sent", sent_at=stamp(self._now()), last_error=None)
-                    return "sent"
+                    return Result.SENT
                 if reply.status in PERMANENT:
                     logger.warning("Telemetry package %s rejected with HTTP %s; not retrying", claim.package_id,
                                    reply.status)
                     error = f"HTTP {reply.status}: {reply.text[:400]}"
                     self._store.settle(claim, send_state="rejected", last_error=error)
-                    return "rejected"
+                    return Result.REJECTED
                 if reply.status == 429:
                     return self._defer(claim, retry_after(reply.retry_after, FAILURE_BACKOFF), "rate limited")
                 reason = f"HTTP {reply.status}"
@@ -609,17 +643,29 @@ class Sender:
                 break   # the owner is stopping: leave the rest for a later pass
         return self._defer(claim, FAILURE_BACKOFF, reason)
 
-    def _defer(self, claim: Claim, delay: Seconds, reason: str) -> str:
+    def _defer(self, claim: Claim, delay: Seconds, reason: str) -> Result:
         retry_at = self._now() + timedelta(seconds=max(1, delay))
         self._store.settle(claim, send_state="pending", next_attempt_at=stamp(retry_at), last_error=reason[:500])
-        return "deferred"
+        return Result.DEFERRED
+
+
+@dataclass(frozen=True, slots=True)
+class _Activate:
+    """A consented session started (the worker records the day's install rows)."""
+
+
+type _Work = tuple[m.Metric | _Activate, datetime]
 
 
 class Metrics:
-    """A profile's recorder (`hermes.core.metrics.Recorder`). Every row is dropped while the
-    profile's config.yaml has collection off, read again for each row, so an opt-out stops counting
-    at once. `flush` (after a turn, at exit) packages what is due and runs one send pass at a time
-    on the recorder's own `Background`; `close` waits a bounded time for that pass."""
+    """A profile's recorder (`hermes.core.metrics.Recorder`).
+
+    The caller's side is in memory only: a row is dropped while the profile's config.yaml has
+    collection off (looked up again whenever the file changes, so an opt-out stops counting at once)
+    and otherwise queued with its moment. One worker thread on the recorder's own `Background` writes
+    the queue, and on `flush` (after a turn, at exit) observes the consent edge, packages what is due
+    and starts one send pass at a time; rows that do not conform to `main`'s contract are dropped
+    there. `close` drains the worker and gives the send pass a bounded time."""
 
     def __init__(self, home: Path, resource: m.Resource, *, now: Clock = lambda: datetime.now(UTC),
                  post: Post = post, install_age: Callable[[], Seconds | None] = lambda: None,
@@ -627,13 +673,22 @@ class Metrics:
         self.home, self.resource = home, resource
         self._now, self._post, self._install_age, self._census = now, post, install_age, census
         self._started = started   # when this process started, for `hermes.startup.latency`
-        self._ready: set[str] = set()
-        self._store: MetricsStore | None = None
         self._owner = Background("shared-metrics")
-        self._job: Job | None = None
+        self._lock = threading.Lock()
+        # Under the lock: the queue, the flush request, the worker, the startup latches, the consent seen.
+        self._queue: list[_Work] = []
+        self._flush_due = False
+        self._final = False
+        self._worker: Job | None = None
+        self._ready: set[str] = set()
+        self._seen: tuple[tuple[int, int, int] | None, bool] | None = None
+        # The worker's own: the store, the milestones reached, the send pass.
+        self._store: MetricsStore | None = None
         self._milestones: set[str] | None = None
+        self._job: Job | None = None
 
     def consent(self) -> m.Consent:
+        """The profile's answer, read from config.yaml now."""
         try:
             return m.Consent.parse(read_tree(config_yaml(self.home)))
         except (FileNotFoundError, Unreadable):
@@ -644,46 +699,37 @@ class Metrics:
             self._store = MetricsStore(self.home)
         return self._store
 
-    def due(self, metric_name: str) -> bool:
-        """Whether a rolling-day row would count now (a producer skips collecting one that would not)."""
-        return self.consent().enabled and self.store().due(metric_name, self._now())
+    def _collecting(self) -> bool:
+        """Whether collection is on, read again whenever config.yaml changed (its inode, size or
+        modification time), so counting a row costs a `stat`, not a parse."""
+        try:
+            info = config_yaml(self.home).stat()
+            signature: tuple[int, int, int] | None = (info.st_ino, info.st_size, info.st_mtime_ns)
+        except OSError:
+            signature = None
+        with self._lock:
+            if self._seen is not None and self._seen[0] == signature:
+                return self._seen[1]
+        enabled = self.consent().enabled
+        with self._lock:
+            self._seen = (signature, enabled)
+        return enabled
 
     def record(self, metric: m.Metric) -> None:
-        if not self.consent().enabled:
-            return
-        try:
-            store, now = self.store(), self._now()
-            store.record(metric, self.resource, now)
-            reached = [name for name in metric.milestones() if name not in self._reached(store)]
-            if reached:
-                age = m.install_age_bucket(self._install_age())
-                for name in reached:
-                    store.record(m.InstallMilestone(age, name), self.resource, now)
-                    self._reached(store).add(name)
-        except (sqlite3.Error, OSError):
-            logger.warning("Shared metric %s not recorded", metric.NAME, exc_info=True)
+        if self._collecting():
+            self._submit(metric)
 
     def activate(self) -> None:
         """A consented session started: the install's `hermes.client.active` (once per rolling day),
         and with the day's first one the configuration snapshot and the off-default census."""
-        if not self.consent().enabled:
-            return
-        self.record(m.ClientActive())
-        if self._census is None or not self.due(m.InstallSnapshot.NAME):
-            return
-        snapshot, settings = self._census()
-        self.record(snapshot)
-        for row in settings:
-            self.record(row)
+        if self._collecting():
+            self._submit(_Activate())
 
     def client_ready(self, surface: m.StartupSurface, elapsed: Millis, launch: str) -> None:
         """A client's own launch-to-ready measurement (the terminal UI, the desktop), once per surface and
         client launch in this process; the launch id is only a latch key, never recorded."""
-        key = f"{surface}:{launch[:128]}"
-        if key in self._ready or elapsed < 0:
-            return
-        self._ready.add(key)
-        self.record(m.StartupLatency(m.startup_bucket(elapsed), surface))
+        if elapsed >= 0 and self._latch(f"{surface}:{launch[:128]}"):
+            self.record(m.StartupLatency(m.startup_bucket(elapsed), surface))
 
     def slash_command(self, typed: str, surface: m.Surface) -> None:
         """A person typed a slash command; *typed* is its metric name (`hermes.slash.dispatch`'s `counted`)."""
@@ -692,25 +738,107 @@ class Metrics:
     def ready(self, surface: m.StartupSurface, at: EpochSeconds) -> None:
         """*surface* became usable at *at*: `hermes.startup.latency` from the process's start, once
         per surface and process."""
-        if surface in self._ready or self._started is None:
+        if self._started is not None and self._latch(surface):
+            self.record(m.StartupLatency(m.startup_bucket(Millis(round(max(0.0, at - self._started) * 1000))),
+                                         surface))
+
+    def _latch(self, key: str) -> bool:
+        with self._lock:
+            fresh = key not in self._ready
+            self._ready.add(key)
+        return fresh
+
+    def flush(self) -> None:
+        """Ask the worker to observe the consent edge, package what is due and start a send pass
+        (coalesced: requests that arrive while it works make one more round)."""
+        with self._lock:
+            self._flush_due = True
+            self._start()
+
+    def _submit(self, work: m.Metric | _Activate) -> None:
+        moment = self._now()
+        with self._lock:
+            self._queue.append((work, moment))
+            self._start()
+
+    def _start(self) -> None:
+        """Start the worker unless it runs (called under the lock)."""
+        if self._worker is not None:
             return
-        self._ready.add(surface)
-        self.record(m.StartupLatency(m.startup_bucket(Millis(round(max(0.0, at - self._started) * 1000))),
-                                     surface))
+        try:
+            self._worker = self._owner.thread("record", self._work)
+        except Closed:
+            self._queue.clear()   # the recorder closed: nothing more is written
+
+    def _work(self, _stop: Stop) -> None:
+        try:
+            while True:
+                with self._lock:
+                    batch, self._queue = self._queue, []
+                    flush, final, self._flush_due = self._flush_due, self._final, False
+                    if not batch and not flush:
+                        self._worker = None
+                        return
+                for work, moment in batch:
+                    self._write(work, moment)
+                if flush:
+                    self._flush(final)
+        except BaseException:
+            with self._lock:
+                self._worker = None
+            raise
+
+    def _write(self, work: m.Metric | _Activate, moment: datetime) -> None:
+        match work:
+            case _Activate():
+                self._count(m.ClientActive(), moment)
+                if self._census is None or not self._due(m.InstallSnapshot.NAME, moment):
+                    return
+                snapshot, settings = self._census()
+                for row in (snapshot, *settings):
+                    self._count(row, moment)
+            case metric:
+                self._count(metric, moment)
+
+    def _due(self, metric_name: str, moment: datetime) -> bool:
+        try:
+            return self.store().due(metric_name, moment)
+        except (sqlite3.Error, OSError):
+            logger.warning("Shared-metrics store unreadable", exc_info=True)
+            return False
+
+    def _count(self, metric: m.Metric, moment: datetime) -> None:
+        if not metric.conforms():   # `main`'s `_validate_counter`: a value outside the contract never counts
+            logger.warning("Shared metric %s holds a value outside the contract; not recorded", metric.NAME)
+            return
+        try:
+            store = self.store()
+            store.record(metric, self.resource, moment)
+            reached = [name for name in metric.milestones() if name not in self._reached(store)]
+            if reached:
+                age = m.install_age_bucket(self._install_age())
+                for name in reached:
+                    store.record(m.InstallMilestone(age, name), self.resource, moment)
+                    self._reached(store).add(name)
+        except (sqlite3.Error, OSError):
+            logger.warning("Shared metric %s not recorded", metric.NAME, exc_info=True)
 
     def _reached(self, store: MetricsStore) -> set[str]:
         if self._milestones is None:
             self._milestones = set(store.milestones())
         return self._milestones
 
-    def flush(self) -> None:
+    def _flush(self, final: bool) -> None:
         """Observe the consent edge, package what is due, and start a send pass when sending is on.
-        A profile that never opted in and has no store gets none created."""
+        A profile that never opted in and has no store gets none created. *final*: the exit flush,
+        which first writes what contention deferred."""
         consent = self.consent()
         if self._store is None and not consent.send and not store_path(self.home).exists():
             return
         try:
             store, now = self.store(), self._now()
+            if final:
+                store.drain()
             store.reconcile(consent.send, now)
             if consent.enabled:
                 store.package_due(now)
@@ -734,16 +862,17 @@ class Metrics:
             logger.warning("Shared-metrics send pass failed", exc_info=True)
 
     def close(self, timeout: Seconds = EXIT_WAIT) -> None:
-        """Write deferred rows, package what is due, give the send pass *timeout* to finish, then stop it
-        (a package it had not settled is sent by a later pass)."""
-        if self._store is not None:
-            try:
-                self._store.drain()
-            except sqlite3.Error:
-                logger.warning("Deferred shared metrics not written", exc_info=True)
-        # The exit flush, collection on or off: the consent edge is observed (a process that only saw
-        # "no" still closes the window), and what this process counted is packaged and offered once more.
-        self.flush()
+        """The exit flush, collection on or off: write every queued and deferred row, observe the
+        consent edge (a process that only saw "no" still closes the window), package what this process
+        counted and offer it once more; then give the send pass *timeout* to finish and stop it (a
+        package it had not settled is sent by a later pass)."""
+        with self._lock:
+            self._final = True
+            self._flush_due = True
+            self._start()
+            worker = self._worker
+        if worker is not None:
+            worker.wait()
         if self._job is not None:
             self._job.wait(timeout)
         self._owner.close(Seconds(1.0))

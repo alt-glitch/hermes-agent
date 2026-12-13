@@ -24,6 +24,7 @@ from hermes.services.setup.steps import (
     Ask,
     Back,
     Cancel,
+    Choice,
     Done,
     Line,
     Outcome,
@@ -194,7 +195,7 @@ class Wizard:
         assert asking is not None
         if isinstance(answer, Back) and not asking.back:
             return self.now  # Left where there is nothing to go back to: the menu stays
-        if isinstance(answer, Cancel) and isinstance(asking.ask, MENUS):
+        if isinstance(answer, Cancel) and isinstance(asking.ask, MENUS) and not _leavable(asking.ask):
             self._flow.close()
             self._ctx.pending.extend(self._cancelled)
             self.now = Done(Outcome.CANCELLED, self._ctx.take())
@@ -217,6 +218,14 @@ class Wizard:
             return Done(Outcome.CANCELLED, ctx.take(), 1)
         self._asking = asking
         return Step(asking.key, asking.ask, ctx.take(), asking.back)
+
+
+def _leavable(question: Ask) -> bool:
+    match question:
+        case Choice(leavable=True):
+            return True
+        case _:
+            return False
 
 
 def expect_skip(answer: Answer) -> bool:

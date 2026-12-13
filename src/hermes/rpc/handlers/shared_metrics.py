@@ -42,8 +42,8 @@ def set_consent(call: Call[Services], params: m.SetMetricsConsent) -> m.MetricsC
     send = enabled and params.send
 
     def change(doc: Document) -> None:
-        for path, value in mx.Consent.answer(enabled):
-            doc.set(path, send if path[-1] == "send" else value)
+        for path, value in mx.Consent.answer(enabled, send):
+            doc.set(path, value)
 
     snapshot = config_files.write(call.services.home, change)
     consent_answered(call.services.home.path, send)

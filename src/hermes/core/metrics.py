@@ -11,15 +11,22 @@ functions below (`count_bucket`, `identifier`, ...), and the store counts them p
 `telemetry.shared_metrics.enabled` (collect) and `.send` (upload), plus `offer_version`.
 
 A producer takes a `Recorder` (`hermes.store.metrics.Metrics` is the one implementation) and calls
-`record(metric)`; with collection off the recorder drops it. Pure values: importing this module does
-no I/O.
+`record(metric)`; with collection off the recorder drops it. Every dimension is annotated with the
+values `main`'s contract allows for it (a `Literal`, a `OneOf` vocabulary, an `Ident` bound or a
+shipped `Name`), and `conforms()` checks a row against them: the recorder drops a row that does not
+conform when it is recorded, and the store leaves one out when it is packaged (`main`'s
+`_validate_counter` and its package-time check, a1d8264f09, 0438ca2da5). Pure values: importing this
+module does no I/O.
 """
 
+import dataclasses
 import enum
+import functools
 import json
+import typing
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import ClassVar, Final, Literal, Protocol
+from typing import Annotated, ClassVar, Final, Literal, Protocol
 from urllib.parse import urlsplit
 
 from hermes.core.units import Millis, Seconds
@@ -38,6 +45,25 @@ _LOOPBACK: Final = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 # -- consent ------------------------------------------------------------------------------------------
+
+# The one-time offer every surface shows a profile that has not answered (`main`'s
+# `shared_metrics_consent`): "No thanks" is highlighted, so Enter never opts anyone in.
+OFFER_TITLE: Final = "Help improve Hermes?"
+OFFER_CHOICES: Final = (("Share with Nous", True), ("No thanks", False))   # (label, opted in)
+NO_THANKS: Final = 1
+OFFER_TEXT: Final = (
+    "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
+    "fixed-list reason when a memory write, compression, update or install fails),",
+    "model routes, token totals, feature use, which settings differ from their defaults",
+    "(by name; an on/off setting's name shows which way it is set, and one left at a",
+    "value an older Hermes shipped is marked as such) and coarse machine facts. Never",
+    "prompts, files, paths, error text or other setting values. Sharing sends them to",
+    "Nous once a day. Apart from a one-time install note,",
+    "data from before you opt in is never sent.",
+    f"Details: {DOCS_URL}",
+    "Change it any time: hermes setup telemetry",
+)
+REASK_NOTE: Final = "Asking once more: an earlier version could save \"No thanks\" before you saw this question."
 
 @dataclass(frozen=True, slots=True)
 class Consent:
@@ -69,10 +95,12 @@ class Consent:
                    endpoint, requested)
 
     @staticmethod
-    def answer(opted_in: bool) -> tuple[tuple[tuple[str, ...], int], ...]:
-        """The keys every consent surface writes for one answer: both opt-ins and the offer version."""
+    def answer(opted_in: bool, send: bool | None = None) -> tuple[tuple[tuple[str, ...], int], ...]:
+        """The keys every consent surface writes for one answer: both opt-ins and the offer version
+        (`main`'s `set_answer`). *send* defaults to the answer; sending never outlives collection."""
         base = ("telemetry", "shared_metrics")
-        return (((*base, "enabled"), opted_in), ((*base, "send"), opted_in), ((*base, "offer_version"), OFFER_VERSION))
+        sending = opted_in and (opted_in if send is None else send)
+        return (((*base, "enabled"), opted_in), ((*base, "send"), sending), ((*base, "offer_version"), OFFER_VERSION))
 
 
 def endpoint_allowed(endpoint: str) -> bool:
@@ -115,6 +143,11 @@ _SCHEMA_TOKENS = ((1, "0"), (2_000, "lt_2k"), (5_000, "2k_to_5k"), (10_000, "5k_
                   (40_000, "20k_to_40k"))
 _OUTPUT = ((1_000, "lt_1k"), (10_000, "1k_to_10k"), (50_000, "10k_to_50k"), (100_000, "50k_to_100k"),
            (500_000, "100k_to_500k"))
+
+
+def labels(thresholds: tuple[tuple[float, str], ...], last: str, *extra: str) -> frozenset[str]:
+    """Every label a bucket table can produce, plus the *extra* ones its producers use."""
+    return frozenset((*(label for _, label in thresholds), last, *extra))
 
 
 def count_bucket(n: int) -> str:
@@ -183,10 +216,101 @@ def output_size_bucket(chars: int) -> str:
     return bucket(max(0, chars), _OUTPUT, "gte_500k")
 
 
+# -- the contract of each dimension -----------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class OneOf:
+    """A dimension's closed set spelled as data (bucket labels, `main`'s error classes)."""
+
+    values: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Ident:
+    """A public identifier (`identifier`): a shipped provider's name or a model id, bounded."""
+
+    max_length: int
+
+
+@dataclass(frozen=True, slots=True)
+class Name:
+    """A shipped name (`name_token`) the producer takes from a table this build ships (built-in tools
+    and toolsets, slash commands, settings, locales, catalog entries)."""
+
+
+type Rule = OneOf | Ident | Name
+
+CountBucket = Annotated[str, OneOf(labels(_COUNT, "gte_11"))]
+RetryBucket = Annotated[str, OneOf(labels(_COUNT, "gte_11", "unknown"))]
+SizeBucket = Annotated[str, OneOf(labels(_SIZE, "gte_251"))]
+LongSizeBucket = Annotated[str, OneOf(labels(_LONG_SIZE, "gte_1001"))]
+ActivityBucket = Annotated[str, OneOf(labels(_ACTIVITY, "gte_101"))]
+DurationBucket = Annotated[str, OneOf(labels(_DURATION_MS, "gte_10m"))]
+LatencyBucket = Annotated[str, OneOf(labels(_LATENCY_MS, "gte_30s", "unknown"))]
+TtftBucket = Annotated[str, OneOf(labels(_TTFT_S, "gte_15s", "not_streamed", "unknown"))]
+StartupBucket = Annotated[str, OneOf(labels(_STARTUP_MS, "gte_10s"))]
+SessionBucket = Annotated[str, OneOf(labels(_SESSION_MS, "gte_8h"))]
+AgeBucket = Annotated[str, OneOf(labels(_AGE_S, "gte_90d", "unknown"))]
+TokensBucket = Annotated[str, OneOf(labels(_TOKENS, "gte_1m", "unknown"))]
+FillBucket = Annotated[str, OneOf(labels(_FILL, "gte_100", "unknown"))]
+WindowBucket = Annotated[str, OneOf(labels(_WINDOW, "gte_1m", "unknown"))]
+SchemaTokensBucket = Annotated[str, OneOf(labels(_SCHEMA_TOKENS, "gte_40k"))]
+OutputBucket = Annotated[str, OneOf(labels(_OUTPUT, "gte_500k", "unknown"))]
+RamBucket = Annotated[str, OneOf(frozenset({"lt_8g", "8g_to_16g", "16g_to_32g", "32g_to_64g", "64g_to_128g",
+                                            "gte_128g", "unknown"}))]
+VersionAgeBucket = Annotated[str, OneOf(frozenset({"lt_7d", "7d_to_30d", "30d_to_90d", "gte_90d", "unknown"}))]
+
+# `main`'s classifier reasons (`FailoverReason`), the closed set a failed model call reports.
+MODEL_ERROR_CLASSES: Final = frozenset({
+    "auth", "auth_permanent", "billing", "content_policy_blocked", "context_overflow", "data_policy_denied",
+    "format_error", "guardrail_blocked", "image_corrupt", "image_too_large", "incomplete_response",
+    "invalid_encrypted_content", "llama_cpp_grammar_pattern", "long_context_tier", "model_entitlement",
+    "model_not_found", "multimodal_tool_content_unsupported", "none", "oauth_long_context_beta_forbidden", "overloaded",
+    "payload_too_large", "provider_policy_blocked", "rate_limit", "reasoning_configuration", "reasoning_mandatory",
+    "region_blocked", "role_alternation", "server_error", "ssl_cert_verification", "thinking_signature", "timeout",
+    "unknown", "upstream_blocked", "upstream_rate_limit"})
+# Why a task failed: a model error class, or one of `main`'s local failure classes.
+TASK_FAILURE_CLASSES: Final = MODEL_ERROR_CLASSES | frozenset({
+    "context_compression", "empty_response", "exception", "local_error", "other", "persistence", "repeated_errors",
+    "restart_limit", "session_busy", "shutdown"})
+TOOL_CATEGORIES: Final = frozenset({"browser", "code_execution", "communication", "computer_use", "connector",
+                                    "delegation", "file", "home_automation", "mcp", "media", "memory", "other",
+                                    "planning", "project", "scheduler", "skill", "terminal", "unknown", "web"})
+TOOL_ERROR_CLASSES: Final = frozenset({"alias", "blocked", "connection_required", "connector_backend",
+                                       "contract_violation", "exception", "interrupted", "invalid_arguments", "none",
+                                       "not_allowed", "timeout", "tool_error", "unknown"})
+AUX_TASKS: Final = frozenset({"approval", "compression", "curator", "group_router", "kanban_decomposer", "mcp",
+                              "memory_query_rewrite", "none", "other", "profile_describer", "review",
+                              "title_generation", "triage_specifier", "tts_audio_tags", "vision", "voice_chat"})
+TERMINAL_BACKENDS: Final = frozenset({"daytona", "docker", "local", "managed_modal", "modal", "other", "singularity",
+                                      "ssh", "vercel_sandbox"})
+GPU_CLASSES: Final = frozenset({"amd", "apple_silicon", "intel", "none", "nvidia", "unknown"})
+RELEASE_CHANNELS: Final = frozenset({"dev", "main", "stable", "unknown"})
+
+ModelErrorClass = Annotated[str, OneOf(MODEL_ERROR_CLASSES)]
+TaskFailureClass = Annotated[str, OneOf(TASK_FAILURE_CLASSES)]
+ToolCategory = Annotated[str, OneOf(TOOL_CATEGORIES)]
+ToolErrorClass = Annotated[str, OneOf(TOOL_ERROR_CLASSES)]
+AuxTask = Annotated[str, OneOf(AUX_TASKS)]
+
+
+def model_error_class(reason: str) -> str:
+    """A classified error's reason as `main` reports it; one `main` does not have reads `unknown`."""
+    return reason if reason in MODEL_ERROR_CLASSES else "unknown"
+
+
+def task_failure_class(reason: str) -> str:
+    """Why a task failed, from its classified error; one `main` does not have reads `other`."""
+    return reason if reason in TASK_FAILURE_CLASSES - {"none"} else "other"
+
+
 _ID_START: Final = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
 _ID_CHARS: Final = _ID_START | frozenset("._:/@+-")
 MODEL_MAX: Final = 256
 PROVIDER_MAX: Final = 64
+Model = Annotated[str, Ident(MODEL_MAX)]
+Provider = Annotated[str, Ident(PROVIDER_MAX)]
+Shipped = Annotated[str, Name()]
 
 
 def identifier(raw: object, max_length: int) -> str:
@@ -235,9 +359,48 @@ SetupSurface = Literal["cli", "desktop", "other"]
 ReplyIssue = Literal["empty", "none", "reasoning_only", "refusal", "truncated_length"]
 ToolCallIssue = Literal["empty_arguments", "invalid_json", "none", "repaired", "schema_mismatch", "unknown_tool"]
 CostOutcome = Literal["completed", "failed", "interrupted"]
+# A gateway task's messaging platform: `main`'s core platforms and the ones it ships as bundled plugins
+# (`plugins/platforms/`), `none` off the gateway, and `plugin` for every other platform, whatever its name.
+GatewayPlatform = Literal["a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
+                          "mattermost", "none", "ntfy", "photon", "plugin", "raft", "relay", "signal", "simplex",
+                          "slack", "sms", "teams", "telegram", "webhook", "whatsapp", "whatsapp_cloud"]
+GATEWAY_PLATFORMS: Final[Mapping[str, GatewayPlatform]] = {name: name for name in typing.get_args(GatewayPlatform)}
 Milestone = Literal["first_delegation", "first_gateway_message", "first_long_session", "first_mcp_tool_success",
                     "first_scheduled_task", "first_skill_created", "first_skill_reused", "first_task_started",
                     "first_task_success", "first_tool_success", "setup_completed"]
+
+
+@functools.cache
+def _rules(cls: type) -> tuple[tuple[str, Rule | frozenset[str] | None], ...]:
+    """Each dimension field of a row class with what `main` allows in it: a `Literal`'s values, the
+    `Annotated` rule, or None for a field with neither (such a row never conforms)."""
+    rules: list[tuple[str, Rule | frozenset[str] | None]] = []
+    for name, hint in typing.get_type_hints(cls, include_extras=True).items():
+        if typing.get_origin(hint) is ClassVar or name in ("amount", "groups"):
+            continue
+        if typing.get_origin(hint) is Literal:
+            rules.append((name, frozenset(typing.get_args(hint))))
+        elif typing.get_origin(hint) is Annotated:
+            rules.append((name, next((r for r in hint.__metadata__ if isinstance(r, OneOf | Ident | Name)), None)))
+        else:
+            rules.append((name, None))
+    return tuple(rules)
+
+
+def _allowed(value: object, rule: Rule | frozenset[str] | None) -> bool:
+    if not isinstance(value, str):
+        return False
+    match rule:
+        case frozenset():
+            return value in rule
+        case OneOf(values):
+            return value in values
+        case Ident(max_length):
+            return identifier(value, max_length) == value
+        case Name():
+            return name_token(value) == value
+        case None:
+            return False
 
 
 class _Row:
@@ -245,12 +408,29 @@ class _Row:
     `amount`) are its dimensions."""
 
     __slots__ = ()
-    __match_args__: ClassVar[tuple[str, ...]] = ()   # a dataclass's fields, in order
+    __dataclass_fields__: ClassVar[dict[str, dataclasses.Field[object]]]   # every row kind is a dataclass
     NAME: ClassVar[str]
     LATCH: ClassVar[Latch] = Latch.EVERY
+    OPTIONAL: ClassVar[Mapping[str, Rule]] = {}   # dimensions a row carries all of or none of
 
     def dimensions(self) -> dict[str, str]:
-        return {name: getattr(self, name) for name in self.__match_args__ if name != "amount"}
+        return {f.name: v for f, v in zip(dataclasses.fields(self), dataclasses.astuple(self), strict=True)
+                if f.name != "amount"}
+
+    @classmethod
+    def admits(cls, dims: Mapping[str, object]) -> bool:
+        """Whether *dims* are exactly this row kind's dimensions (its `OPTIONAL` ones all or none),
+        each holding a value `main`'s contract allows for it."""
+        rules: dict[str, Rule | frozenset[str] | None] = dict(_rules(cls))
+        extra = set(dims) - set(rules)
+        if (extra and extra != set(cls.OPTIONAL)) or not set(rules) <= set(dims):
+            return False
+        if extra:
+            rules.update(cls.OPTIONAL)
+        return all(_allowed(dims[name], rule) for name, rule in rules.items())
+
+    def conforms(self) -> bool:
+        return self.admits(self.dimensions())
 
     @property
     def count(self) -> int:
@@ -275,7 +455,7 @@ class TaskStarted(_Row):
     NAME: ClassVar[str] = _name("task_run.started")
     entrypoint: Entrypoint
     execution_surface: Surface
-    platform: str = "none"
+    platform: GatewayPlatform = "none"
 
     def milestones(self) -> tuple[Milestone, ...]:
         reached: list[Milestone] = ["first_task_started"]
@@ -292,9 +472,9 @@ class TaskFinished(_Row):
     end_reason: EndReason
     entrypoint: Entrypoint
     execution_surface: Surface
-    failure_class: str
+    failure_class: TaskFailureClass
     outcome: TaskOutcome
-    platform: str
+    platform: GatewayPlatform
     termination: Termination
 
     def milestones(self) -> tuple[Milestone, ...]:
@@ -304,10 +484,10 @@ class TaskFinished(_Row):
 @dataclass(frozen=True, slots=True)
 class TaskDuration(_Row):
     NAME: ClassVar[str] = _name("task_run.duration")
-    duration_bucket: str
+    duration_bucket: DurationBucket
     execution_surface: Surface
     outcome: TaskOutcome
-    retry_count_bucket: str
+    retry_count_bucket: CountBucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,20 +496,20 @@ class ModelRoute(_Row):
 
     NAME: ClassVar[str] = _name("model_route.count")
     call_role: CallRole
-    error_class: str
-    model: str
+    error_class: ModelErrorClass
+    model: Model
     outcome: ModelOutcome
-    provider: str
-    ttft_bucket: str
+    provider: Provider
+    ttft_bucket: TtftBucket
 
 
 @dataclass(frozen=True, slots=True)
 class ModelTokens(_Row):
     NAME: ClassVar[str] = _name("model_tokens.sum")
-    aux_task: str
+    aux_task: AuxTask
     call_role: CallRole
-    model: str
-    provider: str
+    model: Model
+    provider: Provider
     token_type: TokenType
     amount: int = 1
 
@@ -342,8 +522,8 @@ class ModelTokens(_Row):
 class ModelReplyIssue(_Row):
     NAME: ClassVar[str] = _name("model_reply_issue.count")
     issue: ReplyIssue
-    model: str
-    provider: str
+    model: Model
+    provider: Provider
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,17 +531,17 @@ class ModelToolQuality(_Row):
     NAME: ClassVar[str] = _name("model_tool_quality.count")
     call_role: CallRole
     issue: ToolCallIssue
-    model: str
-    provider: str
+    model: Model
+    provider: Provider
 
 
 @dataclass(frozen=True, slots=True)
 class ToolBatch(_Row):
     NAME: ClassVar[str] = _name("tool_batch.count")
     connector_share: Literal["all", "none", "some"]
-    model: str
-    provider: str
-    size_bucket: str
+    model: Model
+    provider: Provider
+    size_bucket: CountBucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,23 +549,23 @@ class ToolCallCount(_Row):
     NAME: ClassVar[str] = _name("tool_call.count")
     approval_outcome: Literal["approved", "cancelled", "denied", "not_required", "timed_out", "unknown"]
     outcome: ToolOutcome
-    tool_category: str
+    tool_category: ToolCategory
 
 
 @dataclass(frozen=True, slots=True)
 class ToolLatency(_Row):
     NAME: ClassVar[str] = _name("tool_call.latency")
-    latency_bucket: str
-    retry_count_bucket: str
-    tool_category: str
+    latency_bucket: LatencyBucket
+    retry_count_bucket: RetryBucket
+    tool_category: ToolCategory
 
 
 @dataclass(frozen=True, slots=True)
 class ToolUsage(_Row):
     NAME: ClassVar[str] = _name("tool.usage.count")
-    error_class: str
+    error_class: ToolErrorClass
     outcome: ToolOutcome
-    tool_name: str
+    tool_name: Shipped
 
     def milestones(self) -> tuple[Milestone, ...]:
         if self.outcome != "success":
@@ -397,20 +577,20 @@ class ToolUsage(_Row):
 @dataclass(frozen=True, slots=True)
 class ToolOutputTruncation(_Row):
     NAME: ClassVar[str] = _name("tool_output_truncation.count")
-    original_size_bucket: str
-    tool: str
+    original_size_bucket: OutputBucket
+    tool: Shipped
     truncated: Literal["no", "yes"]
 
 
 @dataclass(frozen=True, slots=True)
 class TaskCost(_Row):
     NAME: ClassVar[str] = _name("task_cost.count")
-    api_calls_bucket: str
-    model: str
+    api_calls_bucket: ActivityBucket
+    model: Model
     outcome: CostOutcome
-    provider: str
-    tokens_bucket: str
-    tool_calls_bucket: str
+    provider: Provider
+    tokens_bucket: TokensBucket
+    tool_calls_bucket: ActivityBucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,16 +598,16 @@ class SessionCount(_Row):
     """One conversation, written when its surface closes it."""
 
     NAME: ClassVar[str] = _name("session.count")
-    active_duration_bucket: str
+    active_duration_bucket: SessionBucket
     entrypoint: Entrypoint
     execution_surface: Surface
-    failed_turn_count_bucket: str
+    failed_turn_count_bucket: CountBucket
     last_outcome: TaskOutcome
-    message_count_bucket: str
-    model_call_count_bucket: str
-    platform: str
-    tool_call_count_bucket: str
-    turn_count_bucket: str
+    message_count_bucket: LongSizeBucket
+    model_call_count_bucket: LongSizeBucket
+    platform: GatewayPlatform
+    tool_call_count_bucket: LongSizeBucket
+    turn_count_bucket: SizeBucket
 
     def milestones(self) -> tuple[Milestone, ...]:
         short = {"0", "1", "2", "3_to_5"}
@@ -440,10 +620,10 @@ class ContextPeak(_Row):
 
     NAME: ClassVar[str] = _name("context_peak.count")
     limit_hit: Literal["no", "yes"]
-    model: str
-    peak_fill_bucket: str
-    provider: str
-    window_bucket: str
+    model: Model
+    peak_fill_bucket: FillBucket
+    provider: Provider
+    window_bucket: WindowBucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,9 +631,9 @@ class ToolOverhead(_Row):
     """What a closed conversation paid to carry tool definitions."""
 
     NAME: ClassVar[str] = _name("tool_overhead.count")
-    enabled_tool_count_bucket: str
+    enabled_tool_count_bucket: SizeBucket
     execution_surface: Surface
-    tool_schema_tokens_bucket: str
+    tool_schema_tokens_bucket: SchemaTokensBucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,15 +641,15 @@ class ToolEnabledUnused(_Row):
     """One shipped toolset (else `custom`) a closed conversation carried, and whether a turn used it."""
 
     NAME: ClassVar[str] = _name("tool_enabled_unused.count")
-    toolset: str
+    toolset: Shipped
     used: Literal["no", "yes"]
 
 
 @dataclass(frozen=True, slots=True)
 class ModelFriction(_Row):
     NAME: ClassVar[str] = _name("model_friction.count")
-    model: str
-    provider: str
+    model: Model
+    provider: Provider
     signal: Literal["interrupt", "quick_abandon", "retry", "switch_away", "undo"]
 
 
@@ -480,8 +660,8 @@ class LoopGuard(_Row):
     NAME: ClassVar[str] = _name("loop_guard.count")
     detector: Literal["exact_failure", "idempotent_no_progress", "identical_call_streak", "identical_cycle",
                       "iteration_budget", "same_tool_failure", "subagent_cap", "web_search_cap"]
-    model: str
-    provider: str
+    model: Model
+    provider: Provider
     signal: Literal["iteration_cap", "loop_detected", "repeated_tool_call"]
 
 
@@ -489,14 +669,14 @@ class LoopGuard(_Row):
 class InstallMilestone(_Row):
     NAME: ClassVar[str] = _name("install.milestone")
     LATCH: ClassVar[Latch] = Latch.ONCE_EVER
-    install_age_bucket: str
+    install_age_bucket: AgeBucket
     milestone: Milestone
 
 
 @dataclass(frozen=True, slots=True)
 class SetupCompleted(_Row):
     NAME: ClassVar[str] = _name("setup.completed")
-    provider: str
+    provider: Provider
     surface: SetupSurface
 
     def milestones(self) -> tuple[Milestone, ...]:
@@ -506,7 +686,7 @@ class SetupCompleted(_Row):
 @dataclass(frozen=True, slots=True)
 class SlashCommand(_Row):
     NAME: ClassVar[str] = _name("slash_command.count")
-    command: str
+    command: Shipped
     execution_surface: Surface
 
 
@@ -514,14 +694,14 @@ class SlashCommand(_Row):
 class ModelSwitch(_Row):
     NAME: ClassVar[str] = _name("model_switch.count")
     execution_surface: Surface
-    from_provider: str
-    to_provider: str
+    from_provider: Provider
+    to_provider: Provider
 
 
 @dataclass(frozen=True, slots=True)
 class StartupLatency(_Row):
     NAME: ClassVar[str] = _name("startup.latency")
-    latency_bucket: str
+    latency_bucket: StartupBucket
     surface: StartupSurface
 
 
@@ -532,7 +712,7 @@ class ConfigOffDefault(_Row):
     NAME: ClassVar[str] = _name("config.off_default")
     LATCH: ClassVar[Latch] = Latch.DAILY_ONCE
     origin: Literal["custom", "former_default"]
-    setting: str
+    setting: Shipped
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,10 +720,14 @@ class GroupChats:
     """Bucketed counts of the group chats a profile's gateway hosts: live, active in 7 days, created in
     7 days, with a member served by another gateway."""
 
-    count: str
-    active_7d: str
-    created_7d: str
-    peer: str
+    count: SizeBucket
+    active_7d: SizeBucket
+    created_7d: SizeBucket
+    peer: SizeBucket
+
+    NAMES: ClassVar[Mapping[str, str]] = {
+        "count": "group_chat_count_bucket", "active_7d": "group_chat_active_7d_count_bucket",
+        "created_7d": "group_chat_created_7d_count_bucket", "peer": "group_chat_peer_count_bucket"}
 
     def dimensions(self) -> dict[str, str]:
         return {"group_chat_count_bucket": self.count, "group_chat_active_7d_count_bucket": self.active_7d,
@@ -556,32 +740,32 @@ class InstallSnapshot(_Row):
 
     NAME: ClassVar[str] = _name("install.snapshot")
     LATCH: ClassVar[Latch] = Latch.ROLLING_DAY
-    behind_bucket: str
+    OPTIONAL: ClassVar[Mapping[str, Rule]] = dict.fromkeys(GroupChats.NAMES.values(), OneOf(labels(_SIZE, "gte_251")))
+    behind_bucket: RetryBucket
     compression_prepare_ahead: Literal["off", "on"]
-    cron_job_count_bucket: str
-    display_language: str
-    gpu_class: str
+    cron_job_count_bucket: SizeBucket
+    display_language: Shipped
+    gpu_class: Annotated[str, OneOf(GPU_CLASSES)]
     hosting: Literal["nous_cloud", "self_hosted"]
-    install_age_bucket: str
+    install_age_bucket: AgeBucket
     local_model_provider_used: Literal["no", "yes"]
-    main_provider: str
-    mcp_server_count_bucket: str
-    memory_provider: str
-    messaging_platform_count_bucket: str
-    plugin_count_bucket: str
-    profile_count_bucket: str
-    ram_bucket: str
-    release_channel: str
-    skill_count_bucket: str
-    terminal_backend: str
-    version_age_bucket: str
+    main_provider: Provider
+    mcp_server_count_bucket: SizeBucket
+    memory_provider: Shipped
+    messaging_platform_count_bucket: SizeBucket
+    plugin_count_bucket: SizeBucket
+    profile_count_bucket: SizeBucket
+    ram_bucket: RamBucket
+    release_channel: Annotated[str, OneOf(RELEASE_CHANNELS)]
+    skill_count_bucket: SizeBucket
+    terminal_backend: Annotated[str, OneOf(TERMINAL_BACKENDS)]
+    version_age_bucket: VersionAgeBucket
     groups: GroupChats | None = None   # None when a store cannot be read: the fields are left out, as `main`
 
     def dimensions(self) -> dict[str, str]:
-        fields = {name: getattr(self, name) for name in self.__match_args__ if name != "groups"}
-        if self.groups is not None:
-            fields.update(self.groups.dimensions())
-        return fields
+        fields = {f.name: v for f, v in zip(dataclasses.fields(self), dataclasses.astuple(self), strict=True)
+                  if f.name != "groups"}
+        return fields | self.groups.dimensions() if self.groups is not None else fields
 
 
 type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelRoute | ModelTokens | ModelReplyIssue
@@ -589,6 +773,18 @@ type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelR
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
                | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
+
+ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
+
+
+def stored_dimensions(name: str, dims: object) -> dict[str, str] | None:
+    """A stored counter's dimensions when its metric is one this build knows and they conform to
+    `main`'s contract; None otherwise (an unknown metric or field set, or a value that drifted out of
+    the contract), and such a counter is never packaged."""
+    kind = ROWS.get(name)
+    if kind is None or not isinstance(dims, dict) or not kind.admits(dims):
+        return None
+    return {str(k): str(v) for k, v in dims.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -759,6 +955,11 @@ __all__ = [
     "DEFAULT_ENDPOINT",
     "DISCARD",
     "DOCS_URL",
+    "NO_THANKS",
+    "OFFER_CHOICES",
+    "OFFER_TEXT",
+    "OFFER_TITLE",
+    "REASK_NOTE",
     "OFFER_VERSION",
     "SCHEMA_VERSION",
     "ClientActive",
@@ -766,6 +967,7 @@ __all__ = [
     "Consent",
     "ContextPeak",
     "Discard",
+    "GATEWAY_PLATFORMS",
     "GroupChats",
     "InstallMilestone",
     "InstallSnapshot",
@@ -777,6 +979,7 @@ __all__ = [
     "ModelSwitch",
     "ModelTokens",
     "ModelToolQuality",
+    "ROWS",
     "Recorder",
     "Resource",
     "SessionCount",
@@ -812,6 +1015,9 @@ __all__ = [
     "session_duration_bucket",
     "size_bucket",
     "startup_bucket",
+    "stored_dimensions",
+    "task_failure_class",
+    "model_error_class",
     "tokens_bucket",
     "ttft_bucket",
     "window_bucket",

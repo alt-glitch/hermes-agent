@@ -20,26 +20,10 @@ from typing import Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import Home
-from hermes.core.metrics import DOCS_URL, OFFER_VERSION, Consent
+from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, OFFER_VERSION, REASK_NOTE, Consent
 from hermes.core.platform import managed_system
 from hermes.store.metrics import consent_answered
 
-TITLE = "Help improve Hermes?"
-CHOICES = (("Share with Nous", True), ("No thanks", False))   # (label, opted in)
-NO_THANKS = 1
-DESCRIPTION = (
-    "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
-    "fixed-list reason when a memory write, compression, update or install fails),",
-    "model routes, token totals, feature use, which settings differ from their defaults",
-    "(by name; an on/off setting's name shows which way it is set, and one left at a",
-    "value an older Hermes shipped is marked as such) and coarse machine facts. Never",
-    "prompts, files, paths, error text or other setting values. Sharing sends them to",
-    "Nous once a day. Apart from a one-time install note,",
-    "data from before you opt in is never sent.",
-    f"Details: {DOCS_URL}",
-    "Change it any time: hermes setup telemetry",
-)
-REASK = "Asking once more: an earlier version could save \"No thanks\" before you saw this question."
 HINT = "  ↑↓ navigate  ENTER/SPACE select  ESC cancel"
 
 
@@ -76,7 +60,7 @@ def offer_before_chat(home: Home, environ: Mapping[str, str], *, query: str | No
     if picked is None and not standing.reask:
         _say("  Not answered; Hermes will ask again. Decide any time with `hermes setup telemetry`.", "2")
         return
-    opted_in = picked is not None and CHOICES[picked][1]
+    opted_in = picked is not None and OFFER_CHOICES[picked][1]
     record(home, opted_in)
     if picked is None:
         _say("  Kept \"No thanks\". Change it any time with `hermes setup telemetry`.", "2")
@@ -102,7 +86,7 @@ def ask(*, reask: bool) -> int | None:
     import curses
     import termios
 
-    description = (REASK, *DESCRIPTION) if reask else DESCRIPTION
+    description = (REASK_NOTE, *OFFER_TEXT) if reask else OFFER_TEXT
     _flush()   # an Enter typed while Hermes started must not answer a question never seen
     chosen: list[int | None] = [None]
 
@@ -113,7 +97,7 @@ def ask(*, reask: bool) -> int | None:
             _draw(curses, screen, description, cursor)
             action = _action(curses, screen, screen.getch())
             if action in ("up", "down"):
-                cursor = (cursor + (1 if action == "down" else -1)) % len(CHOICES)
+                cursor = (cursor + (1 if action == "down" else -1)) % len(OFFER_CHOICES)
             elif action == "select":
                 chosen[0] = cursor
                 return
@@ -147,17 +131,17 @@ def _draw(curses: Any, screen: Any, description: tuple[str, ...], cursor: int) -
     a blank row, then one row per choice: an arrow at the cursor, a filled radio at the default."""
     screen.clear()
     rows, columns = screen.getmaxyx()
-    room = max(0, rows - 4 - min(len(CHOICES), 5))
+    room = max(0, rows - 4 - min(len(OFFER_CHOICES), 5))
     shown = list(description[:room])
     if len(description) > room and shown:
         shown[-1] = f"  ... {len(description) - room + 1} more description lines (enlarge terminal)"
     for row, line in enumerate(shown, start=1):
         _put(curses, screen, row, 0, line, columns - 1, curses.A_NORMAL)
     colored = curses.has_colors()
-    _put(curses, screen, 0, 0, TITLE, columns - 1, curses.A_BOLD | (curses.color_pair(2) if colored else 0))
+    _put(curses, screen, 0, 0, OFFER_TITLE, columns - 1, curses.A_BOLD | (curses.color_pair(2) if colored else 0))
     _put(curses, screen, len(shown) + 1, 0, HINT, columns - 1, curses.A_DIM)
     top = len(shown) + 3
-    for index, (label, _) in enumerate(CHOICES):
+    for index, (label, _) in enumerate(OFFER_CHOICES):
         if top + index >= rows - 1:
             break
         attr = curses.A_BOLD | (curses.color_pair(1) if colored else 0) if index == cursor else curses.A_NORMAL
