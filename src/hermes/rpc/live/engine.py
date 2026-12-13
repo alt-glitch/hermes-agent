@@ -109,6 +109,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
     from hermes.tools import ConversationState
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.toolsets import Selection
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -143,6 +144,9 @@ class AgentEngine:
     background: Callable[[SessionId, Process | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
+    bot_door: Callable[[SessionId], BotDoor] | None = None
+    """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
+    None: no live owner of the Bot Chats here, so the tool is not offered."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -405,7 +409,7 @@ class AgentEngine:
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt,
                                  options=SessionOptions(source=source, platform=self._platform(source),
-                                                        metrics=self.metrics))
+                                                        metrics=self.metrics, bot_door=self._door(key)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
@@ -424,7 +428,8 @@ class AgentEngine:
         choice = create.model if create else None
         source = create.source if create else "desktop"
         options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
-                                 model=choice.model if choice else None, provider=choice.provider if choice else None)
+                                 model=choice.model if choice else None, provider=choice.provider if choice else None,
+                                 bot_door=self._door(key))
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project, base_url=create.base_url, api_key=create.api_key,
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
@@ -440,6 +445,9 @@ class AgentEngine:
                                ask=_ask)
         return _Open(session, (session.route.model, session.route.session_provider, options.reasoning),
                      str(session.cwd) if options.record_cwd else None, 0, create)
+
+    def _door(self, key: SessionId) -> BotDoor | None:
+        return self.bot_door(key) if self.bot_door is not None else None
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)

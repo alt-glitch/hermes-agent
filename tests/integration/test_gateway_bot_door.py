@@ -1,0 +1,138 @@
+"""`message_agent`'s door in the gateway: a message to a teammate is admitted into its Bot Chat once, and the
+teammate's answer wakes the sender's Bot Chat once, with main's outcome sentence first, even across a restart.
+
+main: bots/dm_delivery.py (`_start_delivery`: ack `queued` + delivery id, notify-only ack; `_wait_live_dm`: the
+runner's output `{"outcome", status, reply, delivery_id}` is the sender's wake), bots/dm_outcome.py
+(`outcome_line`, `combined_summary`), bots/dm_coordination.py (a fan-out wakes once, when all are done).
+"""
+
+import json
+from contextlib import ExitStack, closing
+from pathlib import Path
+
+from tests.integration.test_gateway_reactions import Agent
+
+from hermes.core.home import Home, ProfileId
+from hermes.gateway.bots import botchat
+from hermes.gateway.bots.door import GatewayDoor, settle
+from hermes.rpc.handlers.records import session_ref
+from hermes.rpc.host import App, Ended, Host, Job, start
+from hermes.store import bot_deliveries
+from hermes.store.admissions import Status
+from hermes.tools.bots.message import Route
+
+
+class Recording(Agent):
+    def __init__(self, home: Path) -> None:
+        super().__init__(home)
+        self.texts: list[str] = []
+
+    def run(self, job: Job, host: Host) -> Ended:
+        self.texts.append(job.text)
+        return super().run(job, host)
+
+
+def _served(stack: ExitStack, root: Path, *names: str) -> tuple[dict[str, App], dict[str, Recording]]:
+    apps, engines = {}, {}
+    for name in names:
+        home = Home.at(root) if name == "default" else Home.of(root, ProfileId.parse(name))
+        home.path.mkdir(parents=True, exist_ok=True)
+        engine = Recording(home.path)
+        stack.enter_context(closing(engine.db))
+        apps[name] = stack.enter_context(closing(start(home, engine=engine)))
+        engines[name] = engine
+    return apps, engines
+
+
+def _door(apps: dict[str, App], root: Path) -> GatewayDoor:
+    sender = apps["default"]
+    return GatewayDoor(sender, session_ref(botchat.ensure(sender.services.state)), apps.get, root, lambda: None)
+
+
+def _settled(apps: dict[str, App], root: Path) -> int:
+    for app in apps.values():
+        app.services.live.join(5)
+    return settle(apps["default"], apps.get, root, 0.0)
+
+
+def _wake(engine: Recording) -> dict[str, object]:
+    (text,) = [t for t in engine.texts if t.startswith("[IMPORTANT: Your message to")]
+    return json.loads(text.split("Output:\n", 1)[1].removesuffix("]"))
+
+
+def test_a_message_reaches_the_teammate_once_and_its_answer_wakes_the_sender_once(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        door = _door(apps, tmp_path)
+        eve = Route("local", "eve", "@eve")
+        ack = door.deliver(eve, "Message from 🤖 Dawn (@default): check the beds", True)
+        assert (ack["status"], ack["to"], ack["detail"]) == (
+            "queued", "@eve", "Durably queued for the live Bot Chat owner. Do NOT wait or resend; finish your turn.")
+        assert door.deliver(eve, "Message from 🤖 Dawn (@default): check the beds", True) == ack   # a repeated call
+        assert _settled(apps, tmp_path) == 1
+        assert engines["eve"].texts == ["Message from 🤖 Dawn (@default): check the beds"]
+        assert _wake(engines["default"]) == {"outcome": "@eve answered.", "to": "@eve", "status": "settled",
+                                             "delivery_id": ack["delivery_id"], "reply": "ok"}
+        assert not bot_deliveries.pending(apps["default"].services.state)
+        assert _settled(apps, tmp_path) == 0    # woken once
+
+
+def test_a_fan_out_wakes_the_sender_once_with_every_answer(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve", "sam")
+        door = _door(apps, tmp_path)
+        acks = [door.deliver(Route("local", name, f"@{name}"), "Message from 🤖 Dawn (@default): status?", True)
+                for name in ("eve", "sam")]
+        assert len({ack["delivery_id"] for ack in acks}) == 2
+        assert _settled(apps, tmp_path) == 1
+        wake = _wake(engines["default"])
+        assert wake["outcome"] == "@eve answered. @sam answered."
+        assert [(e["to"], e["status"], e["reply"]) for e in wake["fan_out"]] == [  # type: ignore[union-attr]
+            ("@eve", "settled", "ok"), ("@sam", "settled", "ok")]
+
+
+def test_notify_only_waits_for_nothing_and_an_unserved_teammate_gets_nothing(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        door = _door(apps, tmp_path)
+        ack = door.deliver(Route("local", "eve", "@eve"), "[no reply needed] thanks", False)
+        assert (ack["status"], ack["expects_reply"]) == ("queued", False)
+        assert not bot_deliveries.pending(apps["default"].services.state)
+        assert _settled(apps, tmp_path) == 0
+        assert engines["eve"].texts == ["[no reply needed] thanks"]
+        missing = door.deliver(Route("local", "zed", "@zed"), "hello", True)
+        assert missing["reason"] == "runtime_unavailable" and "NOT sent" in str(missing["error"])
+        peer = door.deliver(Route("peer", "spark", "@scribe on peer 'spark'"), "hello", True)
+        assert peer["status"] == "failed" and "NOT sent" in str(peer["error"])
+        assert not any(t.startswith("[IMPORTANT") for t in engines["default"].texts)
+
+
+def test_a_wait_cut_by_a_restart_still_wakes_the_sender(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, _ = _served(stack, tmp_path, "default", "eve")
+        ack = _door(apps, tmp_path).deliver(Route("local", "eve", "@eve"), "Message from 🤖 Dawn: plan?", True)
+        apps["eve"].services.live.join(5)
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        (receipt,) = bot_deliveries.pending(apps["default"].services.state)
+        assert receipt.id == ack["delivery_id"]
+        assert _settled(apps, tmp_path) == 1
+        assert _wake(engines["default"])["outcome"] == "@eve answered."
+        assert engines["eve"].texts == []   # nothing ran twice
+
+
+def test_a_teammate_whose_gateway_stopped_mid_turn_is_reported_unknown(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        ack = _door(apps, tmp_path).deliver(Route("local", "eve", "@eve"), "Message from 🤖 Dawn: plan?", True)
+        apps["eve"].services.live.join(5)
+        target = apps["eve"].services
+        (receipt,) = bot_deliveries.pending(apps["default"].services.state)
+        admission = target.live.ledger.find(receipt.target_session, receipt.id)
+        assert admission is not None and admission.status is Status.TERMINAL
+        target.state.write(lambda conn: conn.execute(
+            "UPDATE session_admissions SET status='unknown', outcome=NULL WHERE admission_id=?", (admission.id,)))
+        assert _settled(apps, tmp_path) == 1
+        wake = _wake(engines["default"])
+        assert (wake["status"], wake["delivery_id"]) == ("ambiguous", ack["delivery_id"])
+        assert str(wake["outcome"]).startswith("@eve never answered: whether it received the request is unknown")

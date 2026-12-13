@@ -1,0 +1,206 @@
+"""Bot Mode's door into the Bot Chats this gateway serves (`message_agent`'s `BotDoor`), and the wait that
+carries each teammate's answer back to the sender.
+
+main (bots/dm_delivery.py `_start_delivery`, `_wait_live_dm`; bots/dm_outcome.py; bots/dm_coordination.py
+`fan_out`): a message to a local teammate is admitted into that teammate's Bot Chat by its live owner and
+acknowledged `queued`; a background runner waits for the teammate's turn and its output, one plain outcome
+sentence plus the record, wakes the sender's Bot Chat. A call to several teammates wakes the sender once, when
+every one of them is done, the answered ones first.
+
+Here the gateway is the live owner of every profile it serves: the door admits the message through the
+teammate's rpc registry (`botchat.admit`, once per delivery id), a receipt in the sender's `state.db` names it, and
+`watch` settles receipts from the teammate's registry and admits the wake into the sender's Bot Chat as a notice
+turn, under an id derived from the call, before it drops the receipts. A gateway that stops in between finishes the
+wait at its next start.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from hermes.core.json import JsonObject
+from hermes.gateway.bots.botchat import DeliveryId, admit
+from hermes.rpc.handlers.records import session_ref
+from hermes.store import bot_chat, bot_deliveries
+from hermes.store.admissions import Status
+from hermes.store.bot_deliveries import Delivery
+from hermes.tools.bots.message import Route, no_owner, reason
+
+if TYPE_CHECKING:
+    from hermes.gateway.bots.lanes import Peers
+    from hermes.rpc.host import App
+    from hermes.rpc.types import SessionId
+
+log = logging.getLogger("hermes.gateway.bots")
+
+QUEUED_DETAIL = "Durably queued for the live Bot Chat owner. Do NOT wait or resend; finish your turn."
+NOTIFY_ONLY_DETAIL = "Sent as notify-only: no reply comes back and nothing will wake you. Do not resend."
+WAIT_LIMIT = 30 * 60
+"""main's `_LIVE_WAIT_MAX_SECONDS`: past it the sender is told the request is still pending, not to resend."""
+NOT_YET = ("queued", "claimed", "pending")
+
+
+def outcome_line(to: str, entry: JsonObject) -> str:
+    """One plain sentence for a request's final record (main's `dm_outcome.outcome_line`)."""
+    status = entry.get("status")
+    if status == "settled":
+        return f"{to} answered." if entry.get("reply") else f"{to} finished its turn without replying."
+    why = str(entry.get("error") or entry.get("detail") or "").strip().rstrip(".")
+    if status == "cancelled":
+        return f"{to} never answered: the request was cancelled."
+    if status in NOT_YET:
+        where = {"unreachable": "its gateway is not reachable",
+                 "waiting_approval": "it is waiting for its own user to approve a command",
+                 "waiting_clarify": "it is waiting for its own user to answer a question",
+                 "paused": "it is not starting new turns (restarting or updating)",
+                 "working": "its turn is still running"}.get(str(entry.get("target_state") or ""),
+                                                             "it has not finished")
+        return (f"{to} never answered within the wait: {where}. The request is still on their side and its "
+                "answer will NOT wake you; tell your user, do not resend.")
+    if status == "ambiguous":
+        return (f"{to} never answered: whether it received the request is unknown ({why}). It may still run "
+                "once their gateway is back; do not resend.")
+    safe = "NOT sent" in why or "safe to resend" in why
+    return (f"{to} never answered: {why or 'the delivery failed'}. "
+            + ("Nothing reached them; you may resend." if safe else "Do not resend blindly."))
+
+
+def combined_summary(entries: list[JsonObject]) -> str:
+    """A fan-out's lead line: every teammate's sentence, answered ones first (main's `combined_summary`)."""
+    lines = [outcome_line(str(e.get("to") or "a teammate"), e) for e in entries]
+    return " ".join(sorted(lines, key=lambda line: " never answered" in line))
+
+
+@dataclass(slots=True)
+class GatewayDoor:
+    """The door of one Bot Chat (*session* of *app*'s profile)."""
+
+    app: App
+    session: SessionId
+    peers: Peers
+    cwd: Path
+    notify: Callable[[], None]
+
+    def deliver(self, route: Route, text: str, reply: bool) -> JsonObject:
+        if route.kind != "local":
+            return {"status": "failed", "to": route.label, "reason": "runtime_unavailable",
+                    "error": "Messaging an agent on another gateway is not available in this version — the message "
+                             "was NOT sent."}
+        target = self.peers(route.recipient)
+        if target is None:
+            return no_owner(route, text, reply) | {"to": route.label}
+        live = self.app.services.live
+        running = live.running_request(self.session)
+        call = _digest([self.app.services.home.profile.name, self.session, running[1] if running else "", text])
+        delivery = DeliveryId("bot:" + _digest([call, route.recipient]))
+        receipt = Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call)
+        db = self.app.services.state
+        # The receipt first: a stop right after the admission still finds what it has to wait for.
+        bot_deliveries.record(db, receipt)
+        try:
+            admitted = admit(target, delivery, text, self.cwd)
+        except Exception as error:
+            bot_deliveries.done(db, delivery)
+            message = f"{route.label} could not take the message ({error}) — the message was NOT sent; it is safe " \
+                      "to resend once it is up."
+            return {"status": "failed", "delivery_id": delivery, "to": route.label, "error": message,
+                    "reason": reason(str(error))}
+        if not reply:
+            bot_deliveries.done(db, delivery)
+            return {"status": "queued", "delivery_id": delivery, "to": route.label, "expects_reply": False,
+                    "detail": NOTIFY_ONLY_DETAIL}
+        bot_deliveries.record(db, replace(receipt, target_session=admitted.session))
+        self.notify()
+        return {"status": "queued", "delivery_id": delivery, "to": route.label, "detail": QUEUED_DETAIL}
+
+    def cancel(self, delivery: str, target: str) -> JsonObject:
+        return {"error": "Cancelling a request is not available in this version; the request stands.",
+                "reason": "unknown", "delivery_id": delivery}
+
+
+def _digest(parts: list[str]) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+def outcome(receipt: Delivery, peers: Peers, now: float) -> JsonObject | None:
+    """The final record of *receipt*, or None while its teammate still works on it."""
+    target = peers(receipt.target)
+    entry: JsonObject = {"to": receipt.label, "delivery_id": receipt.id}
+    if target is None:
+        if now - receipt.created_at < WAIT_LIMIT:
+            return None
+        return entry | {"status": "queued", "target_state": "unreachable"}
+    session = receipt.target_session or bot_chat.find(target.services.state)
+    admission = target.services.live.ledger.find(session, receipt.id) if session else None
+    if session is None or admission is None:
+        return entry | {"status": "failed", "error": "the message never reached its Bot Chat — it was NOT sent; it "
+                                                     "is safe to resend"}
+    if admission.status is Status.UNKNOWN:
+        return entry | {"status": "ambiguous", "error": "its gateway stopped during the turn"}
+    if admission.status is not Status.TERMINAL:
+        if now - receipt.created_at < WAIT_LIMIT:
+            return None
+        return entry | {"status": "queued", "target_state": "working"}
+    if admission.outcome == "answered":
+        try:
+            text = target.services.catalog.reply_to(session_ref(session), receipt.id)
+        except KeyError:
+            text = ""
+        return entry | {"status": "settled", **({"reply": text} if text else {})}
+    if admission.outcome == "cancelled":
+        return entry | {"status": "cancelled"}
+    return entry | {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})",
+                    "reason": "unknown"}
+
+
+def wake_text(entries: list[JsonObject]) -> str:
+    """What wakes the sender: main's completion notice of its delivery runner, the outcome first."""
+    if len(entries) == 1:
+        body: JsonObject = {"outcome": outcome_line(str(entries[0]["to"]), entries[0]), **entries[0]}
+    else:
+        body = {"outcome": combined_summary(entries), "fan_out": list(entries)}
+    names = ", ".join(str(e["to"]) for e in entries)
+    return f"[IMPORTANT: Your message to {names} is done.\nOutput:\n{json.dumps(body, ensure_ascii=False)}]"
+
+
+def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
+    """Wake the sender for every call whose teammates are all done; the number of calls settled."""
+    receipts = bot_deliveries.pending(app.services.state)
+    calls: dict[str, list[Delivery]] = {}
+    for receipt in receipts:
+        calls.setdefault(receipt.call or receipt.id, []).append(receipt)
+    settled = 0
+    for call, members in calls.items():
+        entries = [outcome(receipt, peers, now) for receipt in members]
+        finished = [entry for entry in entries if entry is not None]
+        if len(finished) != len(entries):
+            continue
+        session = members[0].sender_session
+        try:
+            admit(app, DeliveryId("wake:" + call), wake_text(finished), cwd, session=session)
+        except Exception:
+            log.exception("Could not wake %s with its teammates' answers", session)
+            continue
+        for receipt in members:
+            bot_deliveries.done(app.services.state, receipt.id)
+        settled += 1
+    return settled
+
+
+async def watch(app: App, peers: Peers, cwd: Path, wake: asyncio.Event) -> None:
+    """Settle this profile's open requests as their teammates finish, for as long as the gateway runs."""
+    while True:
+        wake.clear()
+        try:
+            await asyncio.to_thread(settle, app, peers, cwd, time.time())
+        except Exception:
+            log.exception("Bot Mode deliveries could not be settled")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(wake.wait(), timeout=1)

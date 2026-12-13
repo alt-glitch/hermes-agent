@@ -25,7 +25,7 @@ from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway import platforms
 from hermes.gateway.adapter import Fatal
-from hermes.gateway.bots import LocalGroups, drive, lanes
+from hermes.gateway.bots import GatewayDoor, LocalGroups, drive, lanes, watch
 from hermes.gateway.bots.rooms import discussion_limits
 from hermes.gateway.config import (
     GatewaySettings,
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from hermes.gateway.platforms.relay import Relay
     from hermes.gateway.relay_links import RelayLinks
     from hermes.rpc.host import App, Engine
+    from hermes.rpc.types import SessionId
     from hermes.store.db import Database
 
 log = logging.getLogger("hermes.gateway.run")
@@ -115,8 +116,19 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
+    loop, delivered = asyncio.get_running_loop(), asyncio.Event()
+    built: list[App] = []
+
+    def door(key: SessionId) -> GatewayDoor:
+        """A conversation's door into its teammates' Bot Chats; it exists once this profile's app does."""
+        return GatewayDoor(built[0], key, peer, account_home(environ), deliveries)
+
+    def deliveries() -> None:   # a request went out: its wait starts now, not at the next poll
+        loop.call_soon_threadsafe(delivered.set)
+
     runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener, scheduler,
-                           down, launch=launch, inherited=inherited)
+                           down, launch=launch, inherited=inherited, bot_door=door)
+    built.append(runtime.app)
     own = home.profile.name
 
     def peer(name: str) -> App | None:
@@ -147,6 +159,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     if isinstance(messaging, Messaging) and messaging.relay.identities:
         _team(running, messaging.relay, environ, labels, report, multiplex=multiplex)
     running.start_task("groups", drive(groups, str(account_home(environ))))
+    running.start_task("bot-deliveries", watch(runtime.app, peer, account_home(environ), delivered))
     running.start_task("recover", runtime.recover())
     running.start_task("cron", scheduler.run(runtime))
     return running
@@ -186,7 +199,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                  engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
                  listener: Listener | None = None, jobs: JobTrigger | None = None,
                  down: dict[str, str] | None = None, *, launch: bool = True,
-                 inherited: Mapping[str, str] | None = None) -> Runtime:
+                 inherited: Mapping[str, str] | None = None,
+                 bot_door: Callable[[SessionId], GatewayDoor] | None = None) -> Runtime:
     """The runtime with the platforms ready to connect; *down* gets each configured platform whose
     adapter could not be built, with why."""
     from hermes.rpc.host import start
@@ -194,7 +208,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
-                                  recover=False, environ=environ)
+                                  recover=False, environ=environ, bot_door=bot_door)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,

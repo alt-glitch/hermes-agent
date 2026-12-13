@@ -35,6 +35,7 @@ __all__ += [
     "admissions",
     "approval_history",
     "bot_chat",
+    "bot_deliveries",
     "catalog",
     "cron",
     "db",
