@@ -106,6 +106,7 @@ export class TerminalApp {
   private noticesFrom = 0
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
+  private lastTick = 0
   private everReady = false
   // Shared metrics' launch-to-ready time, once per TUI process; the backend latches on the launch id too,
   // so a restarted backend never counts it twice (`main`'s startupLatency.ts).
@@ -236,8 +237,14 @@ export class TerminalApp {
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work' || this.liveWork())
+      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
+      // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
+      // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
+      const second = Math.floor(Date.now() / 1000)
+      if (second !== this.lastTick && this.liveWork()) {
+        this.lastTick = second
         this.render()
+      }
     }, 250)
     this.render()
     trace('first-frame')
