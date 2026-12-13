@@ -69,6 +69,8 @@ from hermes.tools import (
     shell_hooks,
     sync_bundled_skills,
 )
+from hermes.tools.bots.message import with_message_agent
+from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
 from hermes.tools.knowledge.skills import preload
 
 if TYPE_CHECKING:
@@ -424,8 +426,9 @@ def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
     return replace(setup, mcp=hub)
 
 
-def surface(setup: Setup) -> ToolSurface:
-    """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
+def surface(setup: Setup, session_id: SessionId) -> ToolSurface:
+    """Sync the bundled skills first: the skills index and the skill tools read the home's copy. In a Bot Chat on a
+    Bot Mode install, `message_agent` follows the built surface (main injects it there, in no toolset)."""
     if setup.skills.pending is None and setup.options.curator is None:
         sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
     options, child = setup.options, setup.options.child
@@ -438,6 +441,8 @@ def surface(setup: Setup) -> ToolSurface:
     if options.curator:
         return options.curator.restrict(built)
     if child is None:
+        if _bot_mode(setup, session_id):
+            built = with_message_agent(built)
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
         return built
@@ -482,7 +487,7 @@ def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: flo
         # surface build instead of delaying the first request.
         probe = side.submit(toolchain_line, setup.environ) if wants_toolchain(setup.config, setup.environ) else None
         version = side.submit(_code_version)
-        tools = surface(setup)
+        tools = surface(setup, session_id)
         snapshot = prompt(setup, session_id, cwd, started, tools, probe.result() if probe else "", now)
         return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
 
@@ -514,8 +519,6 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
 def _bot_mode(setup: Setup, session_id: SessionId) -> str:
     """Bot Mode's teammate section, in a profile's canonical Bot Chat on a Bot Mode install (`main`'s
     `_bot_mode_parts`); "" elsewhere, and for a subagent or a curator review."""
-    from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
-
     if setup.options.child is not None or setup.options.curator is not None:
         return ""
     row = setup.store.row(session_id)

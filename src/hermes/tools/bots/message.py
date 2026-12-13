@@ -18,11 +18,15 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
-from hermes.tools.bots.roster import NO_REPLY_MARKER, Roster, alias_forms
+from hermes.store.sessions import SessionStore, open_state_reader
+from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
+from hermes.tools.registry.surface import ToolSurface
+from hermes.tools.registry.types import ToolContext, ToolSpec
 
 MESSAGE_MAX_CHARS = 16000
 FAN_OUT_MAX = 8
@@ -209,3 +213,33 @@ def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver) -> str
     acks = [json.loads(r) | {"to": f"@{t}"} if isinstance(r, str) else deliver(r, text, reply)
             for t, r in zip(targets, routes, strict=True)]
     return json.dumps({"status": "queued", "fan_out": acks})
+
+
+NOT_BOT_CHAT = ("message_agent is only available in a Bot Mode 'Bot Chat' session. "
+                "This session is not one; do not retry.")
+NOT_MANAGED = "This install is not Bot-Mode-managed (no bot roster); message_agent is unavailable. Do not retry."
+
+
+def tool(args: dict[str, Any], ctx: ToolContext) -> str:
+    """The `message_agent` handler: the gate again (a forged call outside a Bot Chat is refused), then the call."""
+    db = open_state_reader(ctx.home.path)
+    try:
+        row = SessionStore(db).row(ctx.session_id) if db is not None else None
+    finally:
+        if db is not None:
+            db.close()
+    if row is None or (row[0] or "").strip() != BOT_CHAT_TITLE:
+        return refused(NOT_BOT_CHAT)
+    roster = Roster.of(ctx.home)
+    if not roster.managed:
+        return refused(NOT_MANAGED)
+    return message_agent(Sender(roster, roster.peers()), args, no_owner)
+
+
+def with_message_agent(surface: ToolSurface) -> ToolSurface:
+    """*surface* with `message_agent` after its tools: a Bot Chat's (main injects it there, in no toolset)."""
+    if "message_agent" in surface.names:
+        return surface
+    spec = ToolSpec("message_agent", "bot_mode", SCHEMA, handler="hermes.tools.bots.message:tool")
+    return replace(surface, tools=(*surface.tools, {"type": "function", "function": SCHEMA}),
+                   specs=MappingProxyType({**surface.specs, "message_agent": spec}))
