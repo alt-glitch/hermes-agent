@@ -3,8 +3,8 @@ through google-auth (the `vertex` extra, `main`'s).
 
 Credentials: the service-account JSON at `VERTEX_CREDENTIALS_PATH`, else `GOOGLE_APPLICATION_CREDENTIALS` (each
 only when the file exists), read from the profile's environment, never another profile's (main 7f64cce96d); with
-neither, Application Default Credentials (`gcloud auth application-default login`; `main` refused them for a
-secondary profile whose process environment held the launch profile's `.env`, which never happens here). The project is
+neither, Application Default Credentials (`gcloud auth application-default login`), except in a gateway's non-launch
+profile, where they are the host's identity, not the profile's (main 7f64cce96d). The project is
 `VERTEX_PROJECT_ID`, else `vertex.project_id` in config.yaml, else the credentials' own; the region
 `VERTEX_REGION`, else `vertex.region`, else `global` (the bare host: Gemini 3 previews are served only there).
 
@@ -33,6 +33,7 @@ from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 
 from hermes.core.endpoint import Endpoint
+from hermes.core.environ import SERVED_PROFILE, read
 from hermes.model.errors import ModelError, classify
 
 log = logging.getLogger("hermes.model.vertex")
@@ -63,6 +64,7 @@ class Settings:
     path: Path | None     # the service-account file, when one is set and exists
     project: str | None   # the override; None: the credentials' own
     region: str
+    served: bool = False  # a gateway's non-launch profile: ADC (the host's identity) is refused
 
     @classmethod
     def read(cls, environ: Mapping[str, str], config: Mapping[str, object] | None = None) -> Settings:
@@ -75,7 +77,7 @@ class Settings:
         path = next((Path(value) for name in ("VERTEX_CREDENTIALS_PATH", "GOOGLE_APPLICATION_CREDENTIALS")
                      if (value := (environ.get(name) or "").strip()) and os.path.exists(value)), None)
         return cls(path, setting("VERTEX_PROJECT_ID", "project_id") or None,
-                   setting("VERTEX_REGION", "region") or DEFAULT_REGION)
+                   setting("VERTEX_REGION", "region") or DEFAULT_REGION, read(environ, SERVED_PROFILE) is not None)
 
 
 def signs(endpoint: Endpoint) -> bool:
@@ -163,6 +165,11 @@ def _build(settings: Settings, raw: bytes | None) -> tuple[Any, str | None]:
                      if raw is not None else
                      service_account.Credentials.from_service_account_file(str(settings.path), scopes=SCOPES))
             return creds, creds.project_id
+        if settings.served:
+            log.warning("Vertex ADC skipped for this profile: GOOGLE_APPLICATION_CREDENTIALS is set in the process "
+                        "environment (from another profile's .env) but not in this profile's own config. Set "
+                        "VERTEX_CREDENTIALS_PATH in this profile's .env instead of relying on ADC.")
+            raise VertexUnavailable()
         creds, project = google.auth.default(scopes=SCOPES)
         return creds, project
     except (GoogleAuthError, OSError, ValueError, KeyError) as error:
