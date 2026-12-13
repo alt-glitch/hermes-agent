@@ -46,6 +46,7 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, fence_reply, shown, watching
+from hermes.agent.metering import Attribution, Meter
 from hermes.agent.notices import (
     Intent,
     Kind,
@@ -70,6 +71,7 @@ from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.core.json import JsonObject
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
@@ -157,6 +159,10 @@ class SessionOptions:
     # a one-shot or a child never reviews.
     background_review: bool = True
     curator: CuratorTask | None = None  # standalone skill review, outside user history
+    # Where the conversation's shared metrics go (`hermes.store.metrics.Metrics`); who dispatched it
+    # (None: read from `source`). A delegated child inherits both, as delegated.
+    metrics: Recorder = DISCARD
+    attribution: Attribution | None = None
 
 
 _DEFAULTS = SessionOptions()
@@ -220,6 +226,11 @@ class Session:
             if setup.memory_notice and setup.options.memory is not None else ()
         if self._memory is not None:
             self._memory.initialize(session_id, cwd=cwd, model=setup.route.model)
+        options = setup.options
+        self._meter = Meter(options.metrics, options.attribution or Attribution.of(options.source,
+                                                                                   oneshot=options.oneshot),
+                            lambda: self.surface, lambda: self._caller.route,
+                            lambda: self._compaction.policy.context_length or 0)
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
@@ -378,6 +389,7 @@ class Session:
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
+        on_event = self._meter.turn(on_event, typed=not isinstance(text, Notice))
         emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
@@ -538,7 +550,7 @@ class Session:
         try:
             lease = self._lease()
             self._cancel = cancel or Cancel()
-            sink = _serialized(on_event) if on_event else _ignore
+            sink = self._meter.watch(_serialized(on_event) if on_event else _ignore)
             report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
             if report.outcome in ("compacted", "fallback"):
                 self._readings = [None, None]
@@ -687,9 +699,11 @@ class Session:
     def end(self, reason: str) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
         the first reason wins, and resuming clears it. False when it had ended already or was never
-        stored (no message yet), or a scheduled job's session (its run's mark stays)."""
+        stored (no message yet), or a scheduled job's session (its run's mark stays, nothing ran to report).
+        The surface closing it reports the conversation's shared metrics."""
         if self._scheduled:
             return False
+        self._meter.end()
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
@@ -833,8 +847,10 @@ class Session:
 
     def close(self) -> None:
         """Interrupts the running turn and every background delegation (each still records its
-        interrupted result), then closes the store."""
+        interrupted result), then closes the store. A conversation no surface ended reports its
+        shared metrics here."""
         self.interrupt("the session was closed")
+        self._meter.end()
         self._review.cancel("session ended")
         if self._built is not None:
             self._built.close()

@@ -5,6 +5,7 @@
  */
 
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -81,6 +82,10 @@ export class TerminalApp {
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private everReady = false
+  // Shared metrics' launch-to-ready time, once per TUI process; the backend latches on the launch id too,
+  // so a restarted backend never counts it twice (`main`'s startupLatency.ts).
+  private readonly launchId = randomUUID()
+  private readyReported = false
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -183,7 +188,18 @@ export class TerminalApp {
     if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
     this.trace('ready')
+    this.reportReady()
     this.checkDisk()
+  }
+
+  /** Node's process start is the earliest moment the TUI owns: its uptime at the first ready is the launch
+   *  latency. The backend buckets it and drops it unless the profile opted in; fire and forget. */
+  private reportReady(): void {
+    if (this.readyReported) return
+    this.readyReported = true
+    const elapsed = Math.round(process.uptime() * 1000)
+    const report = { surface: 'tui', elapsed_ms: elapsed, launch_id: this.launchId } as const
+    this.backend.client.call('shared_metrics.startup_latency', report).catch(() => null)
   }
 
   private create(): NewSession {
@@ -608,6 +624,9 @@ export class TerminalApp {
 
   private async command(line: string): Promise<void> {
     const [word = ''] = line.slice(1).split(/\s+/)
+    // Shared metrics count each command a person types once, locally handled ones too; the backend keeps
+    // only its registry name (`main`'s reportSlashCommand). Fire and forget.
+    this.backend.client.call('shared_metrics.slash_command', { command: line }).catch(() => null)
     switch (word) {
       case 'quit':
       case 'exit':

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.model import Cancel, ToolCall
-from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
+from hermes.tools.questions.types import Approval, ApprovalReply, Decision, NoReply, Outcome, Question, Reply
 
 if TYPE_CHECKING:
     from hermes.agent.plugin_hooks import Fired
@@ -66,6 +66,7 @@ class QuestionOpened:
 class QuestionClosed:
     id: str
     outcome: Outcome
+    decision: Decision | None = None   # an approval's answer, when the user gave one
 
 
 def outcome_of(reply: Reply) -> Outcome:
@@ -105,7 +106,8 @@ class Asking:
                 logger.warning("the host could not ask %s: %s", pending.id, error)
                 pending.answer(NoReply(Outcome.UNDELIVERED, f"the question could not be shown: {error}"))
             reply = pending._wait()
-        self.emit(QuestionClosed(pending.id, outcome_of(reply)))
+        self.emit(QuestionClosed(pending.id, outcome_of(reply),
+                                 reply.decision if isinstance(reply, ApprovalReply) else None))
         if approval is not None:
             approval.approval_answered(pending.id, _choice(reply))
         return reply

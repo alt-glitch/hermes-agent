@@ -52,13 +52,15 @@ class Line:
 @dataclass(frozen=True, slots=True)
 class Choice:
     """One of several options (a menu). `default` is the row the cursor starts on (also the one marked
-    current). `searchable`: the list is long enough to filter by typing."""
+    current). `searchable`: the list is long enough to filter by typing. `leavable`: a question the
+    person may leave unanswered (the shared-metrics offer), so Esc does not end the run."""
 
     title: str
     options: tuple[str, ...]
     default: int = 0
     description: str = ""
     searchable: bool = False
+    leavable: bool = False   # Esc answers `Cancel` to the flow instead of ending the run
 
 
 @dataclass(frozen=True, slots=True)

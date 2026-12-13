@@ -39,7 +39,9 @@ from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
 from hermes.cli.repl.voice import Voice
+from hermes.core import units
 from hermes.core.owner import Background
+from hermes.core.units import EpochSeconds
 from hermes.model import cached_windows, context_window
 from hermes.slash.reply import Confirm, Effect, Reply, SkillLine
 
@@ -131,6 +133,7 @@ class Repl:
         self._gateway_asked = False
         self._opener = threading.Thread(target=self._open, name="hermes-open", daemon=True)
         self._opened: Session | None = None
+        self._ready_at: EpochSeconds | None = None
         self._open_error = ""
 
     # -- lifecycle --------------------------------------------------------------------------------
@@ -140,7 +143,8 @@ class Repl:
         reads the prompt's files and probes the toolchain), and the first message waits for it."""
         from hermes.cli.repl import consent, retention
 
-        consent.offer_before_chat(self.conversation, query=self.launch.query)
+        consent.offer_before_chat(self.conversation.home, self.conversation.environ, query=self.launch.query,
+                                  ignore_user_config=self.launch.options.ignore_user_config)
         session = self.conversation.open(ask=_on_screen) if self.conversation.resumed else None
         if session is not None:
             self._adopt(session)
@@ -184,6 +188,7 @@ class Repl:
 
         def drawn(_: object) -> None:
             app.after_render -= drawn
+            self._ready_at = units.epoch_seconds(time.time())   # the first prompt is on screen
             if self._opener.ident is None:
                 self._opener.start()
 
@@ -199,6 +204,8 @@ class Repl:
             self._opened = self.conversation.open(self.session_id, ask=_on_screen)
         except Exception as error:  # shown in the transcript; the chat cannot start without it
             self._open_error = f"{type(error).__name__}: {error}"
+        if self._ready_at is not None:
+            self.conversation.ready(self._ready_at)
 
     def _ready(self, *, wait: bool) -> Host | None:
         """The host once the session is open (*wait*: block until it is); None while it opens or when
@@ -236,11 +243,13 @@ class Repl:
                 host.settle(event)
         self.view.write(self.view.shutting_down())
         if host is None:
+            self.conversation.close()
             self.view.write(self.view.clear_terminal() + self.view.goodbye())
             return
         session = host.session
         session.end("cli_close")
         session.close()
+        self.conversation.close()
         title = self.view.session_title(self.conversation.home, session.id, fresh=True)
         self.view.write(self.view.clear_terminal() + self.view.exit_summary(
             session.id, host.stats(), self.conversation.elapsed(), self.conversation.profile_flag, title))
@@ -580,10 +589,14 @@ class Repl:
 
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
-        reply = dispatch(line, SlashHost(self), HANDLERS)
+        reply = dispatch(line, SlashHost(self), HANDLERS, counted=self._count_command)
         if reply.lines:  # before the effect: `/retry` says "Retrying" before its message is sent again, as main
             self.view.write(self.view.reply(reply))
         self._apply(reply)
+
+    def _count_command(self, name: str) -> None:
+        if (metrics := self.conversation.metrics) is not None:
+            metrics.slash_command(name, "cli")
 
     def _apply(self, reply: Reply) -> None:
         host = self.host

@@ -55,6 +55,7 @@ __all__ += [
     "kanban_writes",
     "lineage",
     "maintenance",
+    "metrics",
     "migrate",
     "pets",
     "profile_moves",

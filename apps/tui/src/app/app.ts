@@ -6,7 +6,7 @@
  */
 
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -186,6 +186,10 @@ export class App {
     this.render()
   })
   private exiting = false
+  // Shared metrics' launch-to-ready time is reported once per TUI process; the backend latches on the
+  // launch id too, so a reconnect to the same backend never counts twice (`main`'s startupLatency.ts).
+  private readonly launchId = randomUUID()
+  private readyReported = false
   private navigation = 0
 
   /** A new request supersedes outstanding reads, even for the same stored ID. */
@@ -286,8 +290,22 @@ export class App {
     if (session !== this.session || this.exiting) return
     this.inputs.reload(request => this.delivered(request))
     this.status = 'ready'
+    this.reportReady()
     this.checkDisk()
     this.render()
+  }
+
+  /** Node's process start is the earliest moment the TUI owns: its uptime at the first ready is the launch
+   *  latency. The backend buckets it and drops it unless the profile opted in; fire and forget. */
+  private reportReady(): void {
+    if (this.readyReported) return
+    this.readyReported = true
+    const report = {
+      surface: 'tui',
+      elapsed_ms: Math.round(process.uptime() * 1000),
+      launch_id: this.launchId,
+    } as const
+    this.backend.client.call('shared_metrics.startup_latency', report).catch(() => undefined)
   }
 
   /** The server has this request: stored, running, or waiting in the queue. */

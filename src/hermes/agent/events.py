@@ -5,7 +5,7 @@ order (from the turn's thread, or from a tool's worker thread while a parallel r
 `MessageStarted` before each model request, deltas while the model streams, `ToolStarted` /
 `ToolFinished` around each call (every started call finishes, also when the turn is interrupted)
 with `ToolProgress` and `QuestionOpened` / `QuestionClosed` between them, `Retrying` before a
-backoff, `UsageReported` after each model call, `RowStored` as each row is committed,
+backoff, `Replied` and `UsageReported` after each model call, `RowStored` as each row is committed,
 `CompactionStarted` / `CompactionWarning` / `Compacted` around a compaction, and `TurnEnded` last,
 exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` events; the first turn
 of a conversation whose memory provider is unavailable opens with `MemoryUnavailable`. A sink
@@ -21,7 +21,7 @@ from typing import Any, Literal
 from hermes.agent.context_usage import ContextOccupancy
 from hermes.agent.conversation.parts import Message
 from hermes.agent.questions import QuestionClosed, QuestionOpened
-from hermes.model import Classified, ReasoningDelta, TextDelta, ToolCall, Usage
+from hermes.model import AssistantTurn, Classified, ReasoningDelta, Route, TextDelta, ToolCall, Usage
 from hermes.tools import Status
 
 
@@ -68,6 +68,8 @@ class ToolFinished:
     call: ToolCall
     status: Status
     content: str                       # what the model is told
+    produced: int | None = None        # characters the tool produced before the result cap (None: not run)
+    capped: bool = False               # the cap replaced the result with a summary and a saved file
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +88,16 @@ class Retrying:
 @dataclass(frozen=True, slots=True)
 class UsageReported:
     usage: Usage
+
+
+@dataclass(frozen=True, slots=True)
+class Replied:
+    """A primary model call answered (before the agent acts on it): the reply as the provider gave
+    it and the route that answered (a fallback, when the call fell back). The shared metrics count
+    model routes, reply issues and emitted tool calls from it."""
+
+    reply: AssistantTurn
+    route: Route
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +169,20 @@ class CompactionReport:
     error: str = ""
 
 
+type CompactionWhy = Literal["", "few_messages", "changed", "checkpoint", "summary"]
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionEnded:
+    """A compaction attempt finished, whichever way (after its `CompactionStarted`, or refused before
+    it). *why*: what kept it from a clean summary, `""` when nothing did."""
+
+    trigger: str                       # as `CompactionStarted.trigger`
+    tokens: int                        # the count that triggered it
+    outcome: Literal["compacted", "fallback", "nothing", "aborted", "grew"]
+    why: CompactionWhy = ""
+
+
 @dataclass(frozen=True, slots=True)
 class RouteChanged:
     """The model layer moved the conversation (a key rotated or refreshed, a fallback, the primary
@@ -217,7 +243,7 @@ class MemoryUnavailable:
 
 
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
-         | QuestionClosed | Retrying | UsageReported | RowStored | CompactionStarted | CompactionWarning | Compacted
-         | CompletionReady | RouteChanged | SteersLanded | TurnEnded
+         | QuestionClosed | Retrying | UsageReported | Replied | RowStored | CompactionStarted | CompactionWarning
+         | Compacted | CompactionEnded | CompletionReady | RouteChanged | SteersLanded | TurnEnded
          | ImagesAttached | ImageNoted | MemoryUnavailable)
 EventSink = Callable[[Event], None]

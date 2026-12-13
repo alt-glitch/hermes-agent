@@ -27,7 +27,6 @@ class Current:
     tool_progress: str  # display.tool_progress, "" when unset
     compression: float  # compression.threshold, 0.5 when unset
     sharing: bool  # telemetry.shared_metrics.enabled and .send both true
-    offered: bool  # the shared-metrics offer was answered (telemetry.shared_metrics.offer_version set)
     env: Mapping[str, str]  # .env as written (unexpanded)
     environ: Mapping[str, str]  # the launch environment
 
@@ -89,7 +88,6 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
         tool_progress=_text(_section(tree, "display").get("tool_progress")),
         compression=_float(_section(tree, "compression").get("threshold"), 0.5),
         sharing=shared.get("enabled") is True and shared.get("send") is True,
-        offered="offer_version" in shared,
         env=store.env().raw,
         environ=environ,
     )

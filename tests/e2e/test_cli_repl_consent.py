@@ -1,6 +1,7 @@
 """The first-run shared-metrics question, through the real `hermes` in a pseudo-terminal: asked on
 a profile that never answered, the answer recorded in config.yaml as main records it, Escape left
-unanswered (asked again), an answered profile never asked, an old unseen "No thanks" asked once more."""
+unanswered (asked again), an answered profile never asked, an old unseen "No thanks" asked once more, and
+keys typed while Hermes started never answer it (`main` 57de31f8da)."""
 
 import os
 import sys
@@ -18,10 +19,12 @@ NEW = Path(sys.executable).parent / "hermes"
 PROMPT = chr(0x276F)  # the composer glyph
 
 
-def launch(root: Path, telemetry: str | None, keys: tuple[str, ...]) -> tuple[str, dict]:
+def launch(root: Path, telemetry: str | None, keys: tuple[str, ...],
+           early: tuple[str, ...] = ()) -> tuple[str, dict]:
     """Start the chat on a home holding *telemetry* (config text; None keeps the file as the last
-    run left it, with the fake model's new port), press *keys* once the question shows (none:
-    expect no question), leave with Ctrl+D; the screen and the config written."""
+    run left it, with the fake model's new port), type *early* at once (while Hermes starts), press
+    *keys* once the question shows (none: expect no question), leave with Ctrl+D; the screen and the
+    config written."""
     home, work = root / "home", root / "work"
     home.mkdir(exist_ok=True)
     work.mkdir(exist_ok=True)
@@ -38,6 +41,8 @@ def launch(root: Path, telemetry: str | None, keys: tuple[str, ...]) -> tuple[st
                HERMES_NO_UPDATE_CHECK="1")
     try:
         with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=work, columns=100, lines=30) as term:
+            if early:
+                term.press(*early, gap=0.05)
             if keys:
                 term.wait_text("No thanks", timeout=60)
                 term.wait_idle(300)
@@ -81,3 +86,10 @@ def test_an_old_no_thanks_is_asked_once_more_and_escape_keeps_it(tmp_path: Path)
     assert "Asking once more: an earlier version could save \"No thanks\" before you saw this question." in screen
     assert "Kept \"No thanks\"." in screen
     assert metrics(config) == {"enabled": False, "send": False, "offer_version": 2}
+
+
+def test_keys_typed_while_hermes_starts_never_answer_it(tmp_path: Path) -> None:
+    screen, config = launch(tmp_path, "", ("esc",), early=("up", "enter"))
+    assert "Help improve Hermes?" in screen and "Not answered; Hermes will ask again." in screen
+    assert "✓ Shared metrics" not in screen
+    assert metrics(config) is None
