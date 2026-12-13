@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""A stand-in for iron-proxy v0.39: `--version`, and `-config FILE` binds the tunnel, plain-HTTP and management
+listeners the file names, answers `POST /v1/reload` with 200 for the bearer key in HERMES_IRON_PROXY_MGMT_KEY (401
+otherwise), and writes the names of the variables it was started with to `fake-env.json` beside the config."""
+
+import http.server
+import json
+import os
+import re
+import signal
+import socket
+import sys
+import threading
+
+if sys.argv[1:] == ["--version"]:
+    print("iron-proxy version 0.39.0 (stand-in)")
+    sys.exit(0)
+config = sys.argv[sys.argv.index("-config") + 1]
+text = open(config, encoding="utf-8").read()
+
+
+def listen(section: str, key: str) -> tuple[str, int]:
+    block = re.search(rf"^{section}:\n((?:[ ].*\n)+)", text, re.M).group(1)
+    host, port = re.search(rf"^\s+{key}: (\S+)$", block, re.M).group(1).rsplit(":", 1)
+    return host, int(port)
+
+
+extra = {k: v for k, v in os.environ.items() if k.endswith("_API_KEY")}
+with open(os.path.join(os.path.dirname(config), "fake-env.json"), "w", encoding="utf-8") as f:
+    json.dump({"names": sorted(os.environ), "credentials": extra}, f)
+sockets = []
+for key in ("tunnel_listen", "http_listen"):
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(listen("proxy", key))
+    s.listen(16)
+    sockets.append(s)
+    threading.Thread(target=lambda s=s: [s.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
+
+
+class Management(http.server.BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        ok = self.path == "/v1/reload" and self.headers.get("Authorization") == \
+            f"Bearer {os.environ.get('HERMES_IRON_PROXY_MGMT_KEY', '')}"
+        self.send_response(200 if ok else 401)
+        self.end_headers()
+        self.wfile.write(b"{}" if ok else b"unauthorized")
+
+    def log_message(self, *args: object) -> None:
+        print("management", *args, flush=True)
+
+
+server = http.server.HTTPServer(listen("management", "listen"), Management)
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+print("stand-in iron-proxy listening", flush=True)
+server.serve_forever()

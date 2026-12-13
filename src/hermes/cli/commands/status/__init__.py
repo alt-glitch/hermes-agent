@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.paint import BOLD, CYAN, DIM, GREEN, RED, YELLOW, painter
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -31,8 +32,6 @@ STATUS_LABELS = {"openai-codex": "ChatGPT or Codex Subscription", "qwen-oauth": 
 HEADER = ("┌─────────────────────────────────────────────────────────┐",
           "│                 ☤ Hermes Agent Status                  │",
           "└─────────────────────────────────────────────────────────┘")
-CYAN, GREEN, RED, YELLOW, BOLD, DIM, RESET = ("\033[36m", "\033[32m", "\033[31m", "\033[33m", "\033[1m", "\033[2m",
-                                              "\033[0m")
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +145,7 @@ def main(ctx: Context) -> int:
     from hermes.gateway.ondemand import observe
 
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
-    paint = _painter(ctx.environ)
+    paint = painter(ctx.environ)
     paused = facts.paused(ctx.home)
     out = ["", *(paint(line, CYAN) for line in HEADER)]
     if paused is not None:
@@ -175,10 +174,3 @@ def main(ctx: Context) -> int:
     return 0
 
 
-def _painter(environ: Mapping[str, str]) -> Any:
-    on = environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb" and sys.stdout.isatty()
-
-    def paint(text: str, *codes: str) -> str:
-        return "".join(codes) + text + RESET if on else text
-
-    return paint

@@ -31,17 +31,18 @@ def pinned(layout: Layout, name: str) -> str | None:
     return pin.version if pin is not None and session.supported(name) else None
 
 
-def ensure_tool(layout: Layout, name: str, progress: Progress | None = None) -> Tool:
+def ensure_tool(layout: Layout, name: str, progress: Progress | None = None, *, verify: bool = False) -> Tool:
     """The tool for *name*, installed first when this install does not have it. *progress* hears each
     artifact's (bytes done, bytes total) while it downloads; an exception it raises stops the install
-    and keeps the partial download for the next attempt."""
+    and keeps the partial download for the next attempt. *verify*: an explicit install (`hermes egress
+    install`): the store entry is checked against the lock and repaired even when present."""
     found = find_tool(layout, name)
-    if found is not None:
+    if found is not None and not verify:
         return found
     session = Session(layout, say=lambda line: print(line, file=sys.stderr))
     with session.lock_install() as lease:
         for dep in (*get(name).deps, name):
-            if find_tool(layout, dep) is None:
+            if verify or find_tool(layout, dep) is None:
                 session.install_tool(lease, dep, progress)
     found = find_tool(layout, name)
     if found is None:

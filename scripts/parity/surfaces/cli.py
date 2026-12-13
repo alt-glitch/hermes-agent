@@ -163,7 +163,8 @@ def _run_paths(file: Path, paths: frozenset[tuple[str, ...]]) -> dict[str, set[t
 
 def cli_proofs(repo: Path, rows: list[Row]) -> Proofs:
     """A comparison test proves the command paths its docstring summary names (the whole file), and those
-    whose argv appears as literals in a test function's body or the module constants it names (that test)."""
+    whose argv appears as literals in a test function's body or the module constants it names (that test).
+    A path on a comparison test's `PENDING_CLI` list is failing, whatever else passes."""
     paths = frozenset(tuple(r.id.split()[1:]) for r in rows if r.id != "hermes")
     by_id: dict[str, list[str]] = {}
     for file in comparison_files(repo):
@@ -173,10 +174,41 @@ def cli_proofs(repo: Path, rows: list[Row]) -> Proofs:
         for name, hits in _run_paths(file, paths).items():
             for path in hits:
                 by_id.setdefault(" ".join(("hermes", *path)), []).append(f"{rel}::{name}")
-    return Proofs({k: tuple(dict.fromkeys(v)) for k, v in by_id.items()})
+    pending = _pending(repo)
+    return Proofs({k: tuple(dict.fromkeys(v)) for k, v in by_id.items()},
+                  {r.id: pending[r.id] for r in rows if r.id in pending})
+
+
+def cli_flag_proofs(repo: Path, rows: list[Row]) -> Proofs:
+    """A flag of a command path on a `PENDING_CLI` list is failing with its path (the flags are proven by
+    `proofs.toml`, so only the failing side is mechanical here)."""
+    pending = _pending(repo)
+    failing = {}
+    for row in rows:
+        words = row.id.split()
+        path = " ".join(words[:next((i for i, w in enumerate(words) if w.startswith(("-", "<"))), len(words))])
+        if path in pending:
+            failing[row.id] = pending[path]
+    return Proofs({}, failing)
+
+
+def _pending(repo: Path) -> dict[str, tuple[str, ...]]:
+    """Command path -> the comparison file that lists it in `PENDING_CLI`: paths built and compared with a
+    stand-in, but which a real home cannot use yet. The file asserts each still differs from `main`, so the
+    list cannot outlive the gap."""
+    out: dict[str, list[str]] = {}
+    for file in comparison_files(repo):
+        for node in ast.parse(file.read_text(encoding="utf-8", errors="replace")).body:
+            target = node.target if isinstance(node, ast.AnnAssign) else (
+                node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None)
+            if isinstance(target, ast.Name) and target.id == "PENDING_CLI" and node.value is not None:
+                for c in ast.walk(node.value):
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                        out.setdefault(c.value, []).append(file.relative_to(repo).as_posix())
+    return {k: tuple(v) for k, v in out.items()}
 
 
 SURFACES = (
     Surface("cli", "cli", main_rows, rewrite_rows, cli_proofs, owner_of),
-    Surface("cli-flags", "cli", main_flag_rows, rewrite_flag_rows, owner_of=owner_of),
+    Surface("cli-flags", "cli", main_flag_rows, rewrite_flag_rows, cli_flag_proofs, owner_of),
 )

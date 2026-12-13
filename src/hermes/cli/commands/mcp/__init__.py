@@ -6,9 +6,10 @@ listed as disabled: the runtime never starts it, and main switches it off in con
 
 import json
 import re
-import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
+
+from hermes.cli.paint import BOLD, CYAN, DIM, GREEN, painter
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -16,8 +17,6 @@ if TYPE_CHECKING:
     from hermes.core.redact import Redactor
 
 __all__ = ["auth", "detail", "install", "list_servers", "menu", "selection"]
-
-CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\033[0m"
 
 
 _SECRET_FLAG = re.compile(r"--?[\w-]*(?:key|token|secret|password|authorization|credential)[\w-]*", re.I)
@@ -35,7 +34,7 @@ def list_servers(ctx: Context[List]) -> int:
     servers = {str(k): v for k, v in raw.items() if isinstance(v, Mapping)} if isinstance(raw, Mapping) else {}
     refused = parse(tree, McpContext(seen, ".", seen.get("HOME", ""), str(ctx.home.path))).rejected
     redactor = Redactor()
-    paint = _painter(ctx.environ)
+    paint = painter(ctx.environ)
     if ctx.args.as_json:
         rows = [{"name": name, "transport": "http" if "url" in cfg else "stdio",
                  "target": _hide(redactor, str(cfg["url"] if "url" in cfg else cfg.get("command") or "")),
@@ -105,10 +104,3 @@ def _tools(cfg: Mapping[str, Any]) -> str:
     return f"-{len(exclude)} excluded" if isinstance(exclude, list) and exclude else "all"
 
 
-def _painter(environ: Mapping[str, str]) -> Callable[..., str]:
-    on = environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb" and sys.stdout.isatty()
-
-    def paint(text: str, *codes: str) -> str:
-        return "".join(codes) + text + RESET if on else text
-
-    return paint
