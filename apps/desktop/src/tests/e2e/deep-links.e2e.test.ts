@@ -43,8 +43,12 @@ test(`portal: OS deep links review a plugin, skill and MCP server in the current
     await app.waitFor(`${dialog}?.innerText.includes('write_review_guide')`, 'review before installation')
     expect(existsSync(folder)).toBe(false)
     await choose(app, 'Install')
+    // The Market's Installed filter lists it, off until the person turns it on.
+    const installed = `[...document.querySelectorAll('[data-catalog-toolbar] [data-slot="segmented-control"] button')].find(b=>b.innerText.trim().startsWith('Installed'))`
+    await app.waitFor(`!!(${installed})`, 'Installed filter')
+    await app.eval(`(${installed}).click()`)
     await app.waitFor(
-      `!!document.querySelector('[data-plugin="hermes-tern"] [role=switch][aria-checked=false]')`,
+      `!!document.querySelector('[data-entry-id="hermes-tern"] [role=switch][aria-checked=false]')`,
       'installed disabled despite link',
     )
 

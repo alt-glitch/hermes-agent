@@ -14,19 +14,11 @@ import { Codicon } from '../ui/icon'
 import { HostedApps, useHosted } from './hosted-apps'
 import { useInventory, type Inventory } from './inventory'
 import { Mcp } from './mcp'
-import { Plugins } from './plugins'
-import { Skills } from './skills'
-import { Tools, visibleToolsets } from './tools'
 import './capabilities.css'
-
-const skills = async (client: WireClient) => (await client.call('skills.list')).skills
-const tools = async (client: WireClient) => visibleToolsets((await client.call('tools.list')).toolsets)
-const plugins = async (client: WireClient) => (await client.call('plugins.list')).plugins
 
 const servers = (client: WireClient) => client.call('mcp.list')
 
 type Surface = 'capabilities' | 'connections'
-export const CapabilitiesPage = (props: PageProps) => <Scope {...props} page="capabilities" />
 export const ConnectionsPage = (props: PageProps) => <Scope {...props} page="connections" />
 
 const Scope = ({ query, page }: PageProps & { readonly page: Surface }) => {
@@ -65,11 +57,7 @@ const Scope = ({ query, page }: PageProps & { readonly page: Surface }) => {
           </label>
         </header>
         {agent ? (
-          page === 'connections' ? (
-            <Connections key={name} profile={name} query={query} />
-          ) : (
-            <Catalog key={JSON.stringify([name, query['review']])} profile={name} query={query} />
-          )
+          <Connections key={JSON.stringify([name, query['review']])} profile={name} query={query} />
         ) : (
           <p role="alert">
             {roster.status === 'loading' ? t.t('skills.loading') : t.t('profiles.notServedHere')}
@@ -140,91 +128,6 @@ const Apps = ({
         />
       </HostedApps>
     </>
-  )
-}
-
-const Catalog = ({ query, profile }: CatalogProps) => {
-  const { t, navigate, slashCommands } = useServices()
-  const installed = useInventory(profile, skills)
-  const toolsets = useInventory(profile, tools)
-  const extensions = useInventory(profile, plugins)
-  const connectors = useInventory(profile, servers)
-  // The tabs share a profile and stay mounted across navigation. A plugin can contribute
-  // to all three other catalogs and the chat's command palette.
-  const refreshContributions = () => {
-    void installed.refresh()
-    void toolsets.refresh()
-    void connectors.refresh()
-    void slashCommands(profile).load(profile)
-  }
-  const tab = query['tab']
-  const current =
-    tab === 'hub' || tab === 'skills'
-      ? 'skills'
-      : tab === 'toolsets' || tab === 'connectors'
-        ? tab
-        : 'plugins'
-  const active = { skills: installed, toolsets, plugins: extensions, connectors }[current]
-  const [search, setSearch] = useState('')
-  const placeholder = t.t(
-    (
-      {
-        skills: 'skills.searchSkills',
-        toolsets: 'skills.searchToolsets',
-        plugins: 'catalog.searchPlugins',
-        connectors: 'connectors.search',
-      } as const
-    )[current],
-  )
-  const needle = search.trim().toLowerCase()
-  const reload = () => {
-    void active.refresh()
-    if (current === 'skills') void slashCommands(profile).load(profile)
-  }
-  return (
-    <Tabs.Root
-      value={current}
-      onValueChange={value => {
-        setSearch('')
-        navigate({ kind: 'page', page: 'capabilities', query: { ...query, tab: value } })
-      }}
-    >
-      <Tabs.List className="cap-tabs" aria-label={t.t('sidebar.nav.capabilities')}>
-        <Tabs.Trigger value="plugins">
-          {t.t('skills.tabPlugins')} <small>{extensions.value?.length}</small>
-        </Tabs.Trigger>
-        <Tabs.Trigger value="skills">
-          {t.t('skills.tabSkills')} <small>{installed.value?.length}</small>
-        </Tabs.Trigger>
-        {current === 'connectors' && (
-          <Tabs.Trigger value="connectors">{t.t('connectorsPage.title')}</Tabs.Trigger>
-        )}
-        <Tabs.Trigger value="toolsets">
-          {t.t('skills.tabToolsets')} <small>{toolsets.value?.length}</small>
-        </Tabs.Trigger>
-      </Tabs.List>
-      {current !== 'connectors' && (
-        <Search
-          active={active}
-          reload={reload}
-          placeholder={placeholder}
-          search={search}
-          setSearch={setSearch}
-        />
-      )}
-      <Tabs.Content value="connectors">
-        <Apps profile={profile} catalog={connectors} search={search} setSearch={setSearch} />
-      </Tabs.Content>
-      <Tabs.Content value="plugins">
-        <Plugins profile={profile} catalog={extensions} needle={needle} changed={refreshContributions} />
-      </Tabs.Content>
-      <Tabs.Content value="skills">
-        <Skills profile={profile} catalog={installed} needle={needle} />
-      </Tabs.Content>
-      <Tabs.Content value="toolsets">
-        <Tools profile={profile} catalog={toolsets} needle={needle} />
-      </Tabs.Content>
-    </Tabs.Root>
   )
 }
 
