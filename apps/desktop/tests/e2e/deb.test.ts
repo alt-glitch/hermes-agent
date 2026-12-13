@@ -49,6 +49,10 @@ test.skipIf(!wanted)(
       name,
       '--network',
       'host',
+      // Docker's default seccomp profile refuses the user namespace Chromium's sandbox makes, which
+      // a desktop session allows; the sandbox stays on.
+      '--security-opt',
+      'seccomp=unconfined',
       '-v',
       `${dirname(deb)}:/deb:ro`,
       IMAGE,

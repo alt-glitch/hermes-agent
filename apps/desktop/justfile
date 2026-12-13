@@ -49,11 +49,14 @@ package *args: build
 artifacts: renderer
     bun --no-install scripts/package.ts --linux AppImage deb
 
-# The packaged tests on the newest AppImage, including a clean machine installing Hermes with pm (network).
+# The packaged tests on the newest AppImage, including a clean machine installing Hermes with pm (network),
+# and the newest deb installed with apt on a stock Debian container (docker, network).
 artifacts-e2e:
     #!/usr/bin/env sh
     set -eu
     image=$(ls -t release/*.AppImage | head -n 1)
-    export HERMES_DESKTOP_PACKAGED="$PWD/$image" DESKTOP_CLEAN_INSTALL=1
+    deb=$(ls -t release/*.deb | head -n 1)
+    export HERMES_DESKTOP_PACKAGED="$PWD/$image" DESKTOP_CLEAN_INSTALL=1 HERMES_DESKTOP_DEB="$PWD/$deb"
+    bun --no-install test --timeout 800000 tests/e2e/deb.test.ts
     xvfb-run -a bun --no-install test --timeout 1500000 tests/e2e/packaged.test.ts tests/e2e/clean-install.test.ts
     xvfb-run -a bun --no-install test --timeout 120000 tests/e2e/real-backend.test.ts tests/e2e/workspace.test.ts -t packaged
