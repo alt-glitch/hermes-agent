@@ -890,7 +890,7 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
     copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
   const first = await w.launch({ env })
   const rows =
-    "Array.from(document.querySelectorAll('.portal-session-open:not(:has(.portal-chat-row-draft))'))"
+    "Array.from(document.querySelectorAll('.portal-session-open:not(.portal-chat-row-draft)'))"
   const work =
     rows +
     ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-name')?.textContent?.toLowerCase()==='work')"

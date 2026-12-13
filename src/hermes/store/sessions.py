@@ -17,6 +17,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -692,6 +693,10 @@ class SessionReader:
     def message_total(self) -> int:
         return self.db.read(lambda conn: int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]))
 
+    def last_turns(self, ids: Sequence[str]) -> dict[str, LastTurn]:
+        """How each session's newest stored message left its turn (one query; a session with none is EMPTY)."""
+        return self.db.read(lambda conn: last_turns(conn, ids))
+
     def pinned(self, admit: SessionFilter) -> list[ListedSession]:
         """Pinned conversations: the newest-started admitted one when it is pinned, then every pinned
         one (archived too: a pin is a keep), newest-started first."""
@@ -761,6 +766,39 @@ def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
         title = tip_title if tip_title is not None else _nearest_title(conn, chain[:-1], title)
     return ListedSession(chain[-1], source or "", created, title, preview(conn, chain[-1]), active, cwd, repo,
                          int(count or 0), bool(pinned))
+
+
+class LastTurn(StrEnum):
+    """What a session's newest message says about its last turn (`main`'s picker tags each row with it)."""
+
+    EMPTY = "empty"
+    COMPLETE = "complete"
+    INTERRUPTED = "interrupted"
+    ERROR = "error"
+
+
+_ERROR_FINISHES = frozenset({"error", "agent_error", "content_filter"})
+
+
+def last_turns(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, LastTurn]:
+    """An error finish is ERROR; an interrupted finish, a trailing user or tool row, or an assistant row whose
+    tool calls never got results is INTERRUPTED; anything else COMPLETE (a picker must not alarm on a shape it
+    does not know)."""
+    found = dict.fromkeys(ids, LastTurn.EMPTY)
+    rows = conn.execute(
+        "SELECT m.session_id, m.role, m.tool_calls IS NOT NULL, m.finish_reason FROM messages m"
+        " JOIN (SELECT session_id, MAX(id) AS last FROM messages WHERE session_id IN"
+        " (SELECT value FROM json_each(?)) GROUP BY session_id) n ON m.id = n.last", (json.dumps(list(ids)),))
+    for sid, role, called, finish in rows:
+        finished = str(finish or "").strip().lower()
+        said = str(role or "").strip().lower()
+        if finished in _ERROR_FINISHES:
+            found[sid] = LastTurn.ERROR
+        elif finished == "interrupted" or said in ("user", "tool") or (said == "assistant" and called):
+            found[sid] = LastTurn.INTERRUPTED
+        else:
+            found[sid] = LastTurn.COMPLETE
+    return found
 
 
 def _compression_chain(conn: sqlite3.Connection, root: str) -> list[str]:

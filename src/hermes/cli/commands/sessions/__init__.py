@@ -10,6 +10,7 @@ import time
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.store.sessions import AUTOMATED_SOURCES, SessionFilter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -37,17 +38,21 @@ def main(ctx: Context[object]) -> int:
     return list_sessions(Context(ctx.invocation, ctx.home, ctx.environ, SessionsList.defaults(), ctx.config_ignored))
 
 
-def list_sessions(ctx: Context[SessionsList]) -> int:
-    from hermes.store.sessions import AUTOMATED_SOURCES, SessionFilter
+def listing_scope(source: str | None, show_all: bool) -> SessionFilter:
+    """What `list` and `browse` admit: people's conversations with a message; `--all` adds automated and empty
+    ones, and `--source` admits its own rows of either kind (a subagent's `tool` rows still need `--all`)."""
+    excluded = () if show_all else ("tool",) if source else AUTOMATED_SOURCES
+    return SessionFilter(sources=(source,) if source else None, exclude_sources=excluded,
+                         min_messages=0 if show_all or source else 1)
 
+
+def list_sessions(ctx: Context[SessionsList]) -> int:
     args = ctx.args
     source, show_all = args.source, args.all
     limit = args.limit
-    excluded = () if show_all else ("tool",) if source else AUTOMATED_SOURCES
-    admit = SessionFilter(sources=(source,) if source else None, exclude_sources=excluded,
-                          min_messages=0 if show_all or source else 1)
+    admit = listing_scope(source, show_all)
     probe = limit + 1 if limit > 0 else limit  # one row past the cap says whether the list was cut
-    found = _with_reader(ctx, "list", lambda reader: reader.list_conversations(admit, probe))
+    found = with_reader(ctx, "list", lambda reader: reader.list_conversations(admit, probe))
     if isinstance(found, int):
         return found
     truncated = 0 < limit < len(found)
@@ -66,7 +71,7 @@ def list_sessions(ctx: Context[SessionsList]) -> int:
 
 
 def stats(ctx: Context[object]) -> int:
-    from hermes.store.sessions import SessionFilter
+
 
     def report(reader: SessionReader) -> list[str]:
         lines = [f"Total sessions: {reader.count(SessionFilter(listable_only=False))}",
@@ -80,7 +85,7 @@ def stats(ctx: Context[object]) -> int:
             lines.append(f"Database size: {path.stat().st_size / (1024 * 1024):.1f} MB")
         return lines
 
-    found = _with_reader(ctx, "stats", report, "Total sessions: 0\nTotal messages: 0")
+    found = with_reader(ctx, "stats", report, "Total sessions: 0\nTotal messages: 0")
     if isinstance(found, int):
         return found
     print("\n".join(found))
@@ -92,10 +97,10 @@ def export(ctx: Context[SessionsExport]) -> int:
     from hermes.cli.commands.sessions import jsonl_export
 
     jsonl_export.refuse_unbuilt(ctx.args)
-    return _with_reader(ctx, "export", lambda reader: jsonl_export.run(ctx, reader))
+    return with_reader(ctx, "export", lambda reader: jsonl_export.run(ctx, reader))
 
 
-def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionReader], T],
+def with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionReader], T],
                     empty: str = "No sessions found.") -> T | int:
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
     import sqlite3
@@ -165,11 +170,11 @@ def _dim(text: str, environ: Mapping[str, str]) -> str:
 def pinned(ctx: Context[SessionsPinned]) -> int:
     import json
 
-    from hermes.store.sessions import SessionFilter
+
 
     as_json = ctx.args.json
     hint = "No pinned sessions. Pin one with: hermes sessions pin <session_id>"
-    rows = _with_reader(ctx, "pinned", lambda r: r.pinned(SessionFilter(exclude_sources=("tool",))),
+    rows = with_reader(ctx, "pinned", lambda r: r.pinned(SessionFilter(exclude_sources=("tool",))),
                         "[]" if as_json else hint)
     if isinstance(rows, int):
         return rows

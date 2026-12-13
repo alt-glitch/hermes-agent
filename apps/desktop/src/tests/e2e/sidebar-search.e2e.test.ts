@@ -15,9 +15,13 @@ test('portal: agent search includes names, chats and groups and reports only set
   const w = await World.create([])
   world = w
   w.seed('Orange trees')
+  // Search matches a chat's folder too (as on main), and the seeded chat's folder is this world's
+  // home under DESKTOP_UI_TEST_TMP: the second agent's name must not occur in that path, or the
+  // Hermes chat matches the agent search (as `work` does under /home/dev/workspaces).
+  expect(w.home.toLowerCase()).not.toContain('studio')
   const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
   expect(
-    spawnSync(HERMES, ['profile', 'create', 'work'], {
+    spawnSync(HERMES, ['profile', 'create', 'studio'], {
       env: { ...process.env, ...env },
       cwd: w.dir,
       timeout: 60_000,
@@ -33,12 +37,12 @@ test('portal: agent search includes names, chats and groups and reports only set
     await app.type(text)
   }
   await guard(w, app, 'agent-search', async () => {
-    await app.waitFor(`${names}==='Hermes,Work'`, 'agents loaded')
+    await app.waitFor(`${names}==='Hermes,Studio'`, 'agents loaded')
     await app.click('[data-open-chat-search]')
     await app.waitFor(`${input}?.matches(':focus')`, 'search focused')
-    await search('  wOrK ')
+    await search('  sTuDiO ')
     await app.waitFor(
-      `${names}==='Work' && document.querySelector('.portal-agent-subtitle')?.innerText==='No chats yet'`,
+      `${names}==='Studio' && document.querySelector('.portal-agent-subtitle')?.innerText==='No chats yet'`,
       'agent name without chats',
     )
     await search('HermEs')
@@ -52,19 +56,19 @@ test('portal: agent search includes names, chats and groups and reports only set
       const send = WebSocket.prototype.send
       WebSocket.prototype.send = function (raw) {
         const frame = JSON.parse(raw)
-        if (frame.method === 'sessions.query' && frame.params.profile === 'work' && frame.params.text === 'Orchids') {
+        if (frame.method === 'sessions.query' && frame.params.profile === 'studio' && frame.params.text === 'Orchids') {
           WebSocket.prototype.send = send
           frame.params.profile = 'absent'
-          window.failWork = () => send.call(this, JSON.stringify(frame))
+          window.failStudio = () => send.call(this, JSON.stringify(frame))
           return
         }
         return send.call(this, raw)
       }
     })()`)
     await search('Orchids')
-    await app.waitFor('!!window.failWork', 'one outstanding profile')
+    await app.waitFor('!!window.failStudio', 'one outstanding profile')
     expect(await app.eval(`!!${empty}`)).toBe(false)
-    await app.eval('window.failWork()')
+    await app.eval('window.failStudio()')
     await app.waitFor(
       "document.querySelector('.session-search-more')?.innerText === 'Retry'",
       'retry a failed search',
@@ -76,15 +80,15 @@ test('portal: agent search includes names, chats and groups and reports only set
     await search('Orange')
     await app.waitFor(`${names}==='Hermes' && !${empty}`, 'chat hit clears the note')
     await app.press('Escape')
-    await app.waitFor(`${names}==='Hermes,Work' && !${empty}`, 'clearing restores the agents')
+    await app.waitFor(`${names}==='Hermes,Studio' && !${empty}`, 'clearing restores the agents')
     await app.press('Escape')
     await app.waitFor("!!document.querySelector('.group-create')", 'group creation shortcut')
     await app.click('.group-create')
-    await app.waitFor("!!document.querySelector('.group-choice input[value=work]')", 'choose members')
+    await app.waitFor("!!document.querySelector('.group-choice input[value=studio]')", 'choose members')
     await app.eval("document.querySelector('.group-editor input[name=name]').focus()")
     await app.type('Greenhouse')
     await app.click('.group-choice input[value=default]')
-    await app.click('.group-choice input[value=work]')
+    await app.click('.group-choice input[value=studio]')
     await app.click('.group-editor button[type=submit]')
     const group = "document.querySelector('.group-row')?.innerText.includes('Greenhouse')"
     await app.waitFor(group, 'new room')
@@ -96,7 +100,7 @@ test('portal: agent search includes names, chats and groups and reports only set
       'only the matching room remains',
     )
     expect(await app.eval(`!!${empty}`)).toBe(false)
-    await search('Work')
-    await app.waitFor(`${group} && ${names}==='Work' && !!${machine}`, 'group by member and matching agent')
+    await search('Studio')
+    await app.waitFor(`${group} && ${names}==='Studio' && !!${machine}`, 'group by member and matching agent')
   })
 }, 120_000)
