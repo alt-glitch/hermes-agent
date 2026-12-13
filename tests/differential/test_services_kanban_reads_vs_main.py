@@ -77,15 +77,38 @@ def test_looking_at_an_older_board_writes_nothing(boards: Path, tmp_path: Path, 
     tasks = [task for task, _ in _tasks(homes["new"])]
     with closing(sqlite3.connect(f"file:{homes['new'] / 'kanban.db'}?mode=ro", uri=True)) as conn:
         ran = [row[0] for row in conn.execute("SELECT DISTINCT task_id FROM task_runs ORDER BY task_id")]
+        commented = [row[0] for row in conn.execute("SELECT DISTINCT task_id FROM task_comments ORDER BY task_id")]
     one = (ran or tasks)[0]
     before = _files(homes["new"])
     differences: list[object] = []
-    for argv in (["kanban", "stats"], ["kanban", "stats", "--json"], ["kanban", "boards", "list"],
-                 ["kanban", "show", one], ["kanban", "show", one, "--json"], ["kanban", "runs", one],
-                 ["kanban", "context", one], ["kanban", "assignees"]):
+    looks = [["kanban", "stats"], ["kanban", "stats", "--json"], ["kanban", "boards", "list"], ["kanban", "show", one],
+             ["kanban", "show", one, "--json"], ["kanban", "runs", one], ["kanban", "context", one],
+             ["kanban", "assignees"], *(["kanban", "context", task] for task in commented)]
+    for argv in looks:
         differences += _compare(homes, argv, set(tasks))
         assert _files(homes["new"]) == before, f"`hermes {' '.join(argv)}` wrote into the home"
     assert not differences, differences
+
+
+@pytest.mark.parametrize("label", ["head"])  # the park deadline column is HEAD's
+def test_a_wake_closes_the_run_a_parked_task_left_open(boards: Path, tmp_path: Path, label: str) -> None:
+    """A parked task whose deadline passed, with a run an older writer left open: `kanban list` wakes it and closes
+    that run first (`main` fc3582b1fd), so an open run always means a running task."""
+    homes = _homes(tmp_path, boards / label)
+    for home in homes.values():
+        with closing(sqlite3.connect(home / "kanban.db", isolation_level=None)) as conn:
+            task, run = conn.execute("SELECT task_id, id FROM task_runs WHERE ended_at IS NULL ORDER BY id").fetchone()
+            conn.execute("UPDATE tasks SET status = 'scheduled', scheduled_until = 1000, current_run_id = ?,"
+                         " claim_lock = NULL, claim_expires = NULL WHERE id = ?", (run, task))
+    known = {task for task, _ in _tasks(homes["new"])}
+    assert not _compare(homes, ["kanban", "list"], known)
+    runs = {}
+    for side, home in homes.items():
+        with closing(sqlite3.connect(f"file:{home / 'kanban.db'}?mode=ro", uri=True)) as conn:
+            runs[side] = conn.execute("SELECT id, status, outcome, ended_at IS NOT NULL FROM task_runs ORDER BY id"
+                                      ).fetchall()
+    assert runs["new"] == runs["main"]
+    assert _tasks(homes["new"]) == _tasks(homes["main"])
 
 
 @pytest.mark.parametrize("label", BOARDS)
