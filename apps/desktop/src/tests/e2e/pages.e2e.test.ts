@@ -481,7 +481,8 @@ test('portal: a saved Desktop default wins on upgrade and a newer choice leaves 
     )
     if (!app.process) throw new Error('Missing Electron process')
     const exited = once(app.process, 'exit')
-    await app.eval("window.hermes.send('app.quit')")
+    // The window may close before it answers the evaluation that asked it to quit; the exit code is the result.
+    void app.eval("window.hermes.send('app.quit')").catch(() => undefined)
     expect((await exited)[0]).toBe(0)
   })
   const next = await w.launch({ env })
