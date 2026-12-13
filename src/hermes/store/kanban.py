@@ -288,16 +288,18 @@ class KanbanStore:
                 for r in self._rows("SELECT * FROM task_comments WHERE task_id = ? AND id > ? ORDER BY created_at, id",
                                     (task_id, after))]
 
-    def _history(self, table: str, task_id: str | None) -> list[sqlite3.Row]:
+    def _history(self, table: str, task_id: str | None, when: str) -> list[sqlite3.Row]:
+        """One task's rows in `main`'s order (by *when*, then id: a row written later may carry an earlier stamp),
+        else every live task's rows by id."""
         if task_id is not None:
-            return self._rows(f"SELECT * FROM {table} WHERE task_id = ? ORDER BY id", (task_id,))
+            return self._rows(f"SELECT * FROM {table} WHERE task_id = ? ORDER BY {when}, id", (task_id,))
         return self._rows(
             f"SELECT * FROM {table} WHERE task_id IN (SELECT id FROM tasks WHERE status != 'archived') ORDER BY id"
         )
 
     def events(self, task_id: str | None) -> list[TaskEvent]:
         return [TaskEvent(r["id"], r["task_id"], _text(r["kind"]), _json(r["payload"]), _epoch(r["created_at"]) or 0,
-                          r["run_id"]) for r in self._history("task_events", task_id)]
+                          r["run_id"]) for r in self._history("task_events", task_id, "created_at")]
 
     def event_head(self) -> int:
         return self._rows("SELECT COALESCE(MAX(id), 0) FROM task_events")[0][0]
@@ -320,7 +322,7 @@ class KanbanStore:
                         r["claim_lock"], _epoch(r["claim_expires"]), r["worker_pid"], r["max_runtime_seconds"],
                         _epoch(r["last_heartbeat_at"]), _epoch(r["started_at"]) or 0, _epoch(r["ended_at"]),
                         _text(r["outcome"]), _text(r["summary"]), _json(r["metadata"]), _text(r["error"]))
-                for r in self._history("task_runs", task_id)]
+                for r in self._history("task_runs", task_id, "started_at")]
 
     def recent_completions(self, profile: str, other_than: str, limit: int = 5) -> list[Completion]:
         """*profile*'s newest completed runs on tasks other than *other_than* (`main`'s role history)."""
