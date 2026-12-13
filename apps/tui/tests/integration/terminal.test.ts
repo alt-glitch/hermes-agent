@@ -21,6 +21,11 @@ const NEW = [
 const worlds: World[] = []
 const ptys: Pty[] = []
 
+test("the bundle carries one Solid runtime (two would never deliver the app's frames to its views)", () => {
+  const bundle = readFileSync(NEW[3] ?? '', 'utf8')
+  expect(bundle.match(/Symbol\("solid-proxy"\)/g)).toHaveLength(1)
+})
+
 afterEach(async () => {
   for (const pty of ptys.splice(0)) await pty.stop()
   for (const world of worlds.splice(0)) await world.close()
@@ -114,7 +119,7 @@ describe('the new terminal UI against the real backend', () => {
     ])
     await waitFor(pty, '● ')
     await type(pty, 'talk\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     pty.write('\x1b')
     await Bun.sleep(80)
     pty.write('\x1b')
@@ -126,6 +131,8 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '● ')
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
+    // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+    await waitFor(pty, '✓ done')
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -160,7 +167,8 @@ describe('the new terminal UI against the real backend', () => {
       db.close()
     }
     pty.write('\x18')
-    await waitFor(pty, 'Sessions')
+    // The frame opens at once; wait for the rows to arrive into it.
+    await waitFor(pty, /Sessions[\s\S]*TODAY/)
     // The ordinary list also continues at its lower edge.
     pty.write('\x1b[A')
     await waitFor(pty, /▌.*Other draft 53\s/, 5000)
@@ -188,7 +196,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'long please\r')
     await waitFor(pty, 'line 79')
     for (let i = 0; i < 8; i++) pty.write('\x1b[<64;10;5M')
-    await waitFor(pty, '↓ new below')
+    await waitFor(pty, '↓ more below · End')
   }, 60_000)
 
   test('busy_input_mode queue: typing while busy queues; Up takes it back into the draft', async () => {
@@ -201,7 +209,7 @@ describe('the new terminal UI against the real backend', () => {
     )
     await waitFor(pty, '● ')
     await type(pty, 'first\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     await type(pty, 'follow-up text\r')
     await waitFor(pty, 'queued follow-up text')
     pty.write('\x1b[A')
@@ -215,7 +223,7 @@ describe('the new terminal UI against the real backend', () => {
     ])
     await waitFor(pty, '● fake-model')
     await type(pty, 'first\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     await type(pty, 'actually do this instead\r')
     await waitFor(pty, 'Redirected answer.', 30_000)
     // The second request carries the first answer as far as it got: cut short, not the whole of it (queue mode
@@ -390,8 +398,8 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('\x1b')
     const deadline = Date.now() + 10_000
     while ((await text(pty)).includes('picture received') && Date.now() < deadline) await Bun.sleep(50)
-    expect(await text(pty)).toContain('⧉ rewound.png')
-    expect(await text(pty)).toContain('❯ inspect this')
+    // The transcript rewinds first, then the draft comes back with its picture.
+    expect(await waitFor(pty, /⧉ rewound\.png[\s\S]*❯ inspect this/)).toContain('⧉ rewound.png')
     await type(pty, ' again\r')
     await waitFor(pty, 'revised caption')
     const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).split('\n')
@@ -404,14 +412,16 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '● ')
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
+    // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+    await waitFor(pty, '✓ done')
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
     await waitFor(pty, 'new session started')
     pty.write('\x18')
-    await waitFor(pty, '1 conversations')
+    await waitFor(pty, '1 conversation ')
     pty.write('\x04')
-    await waitFor(pty, 'ctrl+d again to delete it')
+    await waitFor(pty, 'ctrl+d again deletes it')
     pty.write('\x04')
     await waitFor(pty, '0 conversations')
   }, 60_000)
@@ -453,16 +463,17 @@ test('background work: stop the selected process and open the delegated transcri
   await waitFor(pty, '● ')
   await type(pty, 'Please start the work\r')
   await waitFor(pty, 'There are 3 files.')
-  pty.write('\x02')
-  const jobs = await waitFor(pty, 'exit 3 ·')
+  await type(pty, '/ps\r')
+  // The process rows under the calls say `exit 3 ·` too: wait for the panel's own list.
+  const jobs = await waitFor(pty, /Processes[\s\S]*exit 3 ·/)
   // Either command may have launched first. Stop only the highlighted sleeper.
-  const first = /▸ .*sleep 60/.test(jobs)
+  const first = /▌ .*sleep 60/.test(jobs)
   if (!first) pty.write('\x1b[B')
-  await waitFor(pty, /▸ .*sleep 60/)
-  pty.write('k')
+  await waitFor(pty, /▌ .*sleep 60/)
+  pty.write('x')
   await waitFor(pty, 'stopped by you')
   pty.write('\x1b[B')
-  const shown = await waitFor(pty, /output[^\n]*\n\s+short-output/)
+  const shown = await waitFor(pty, /─── proc_[0-9a-f]+ ·[^\n]*\n\s+short-output/)
   expect(shown).toContain('exit 3')
   await pty.stop()
   const launch = launchFor('new', world, [], [100, 30])
@@ -496,19 +507,22 @@ for (const action of ['stop', 'steer'] as const) {
     await type(pty, 'Please delegate the review\r')
     await waitFor(pty, 'Review the files')
     await type(pty, 'parent draft')
+    await waitFor(pty, '1 running')
+    // Ctrl+B opens on the tab with live work: the agents, while the child runs.
     pty.write('\x02')
-    await waitFor(pty, 'Processes')
-    pty.write('\t')
+    await waitFor(pty, 'Agents')
     await waitFor(pty, 'terminal ·')
     if (action === 'steer') {
       pty.write('s')
-      await waitFor(pty, 'Steer worker')
+      await waitFor(pty, 'steer it: enter sends')
       await type(pty, 'Include the appendix.\r')
       await waitFor(pty, 'Steer queued')
       await waitFor(pty, '1 done')
       expect(readFileSync(world.requests, 'utf8')).toContain('Include the appendix.')
     } else {
+      // `k` moves, as in main's overlay; it never stops a child.
       pty.write('k')
+      pty.write('x')
       await waitFor(pty, '1 interrupted')
     }
     pty.write('\x02')
@@ -626,7 +640,9 @@ test("/indicator says and saves the busy indicator; a running turn shows main's 
   await waitFor(pty, 'indicator: kaomoji')
   await type(pty, 'go\r')
   const busy =
-    (await waitFor(pty, 'esc to interrupt')).split('\n').find(row => row.includes('esc to interrupt')) ?? ''
+    (await waitFor(pty, 'ctrl+c to interrupt'))
+      .split('\n')
+      .find(row => row.includes('ctrl+c to interrupt')) ?? ''
   const kaomoji = [
     '(｡•́︿•̀｡)',
     '(◔_◔)',
@@ -705,6 +721,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await waitFor(pty, '● ')
   await type(pty, 'hello\r')
   await waitFor(pty, 'First answer.')
+  // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+  await waitFor(pty, '✓ done')
   await type(pty, '/new\r')
   await waitFor(
     pty,
@@ -714,6 +732,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
   await type(pty, 'stream please\r')
   await waitFor(pty, 'A long')
+  // While the turn runs the composer says what Enter does (display.busy_input_mode, main's default interrupts).
+  await waitFor(pty, /❯ +enter interrupts/)
   await type(pty, '/new\r')
   const kept = await waitFor(pty, 'the previous one keeps running in the background')
   expect(kept).not.toContain('Start a new session?')
@@ -811,6 +831,9 @@ test('a delegation three levels deep is drawn under its call and nested in the a
   )
   await waitFor(pty, '● ')
   await type(pty, 'Map the project.\r')
+  // Once every child succeeded the tree folds into its call's row (designer SPEC §1.1); Ctrl+O opens it.
+  await waitFor(pty, /✓ delegate_task {2}1 agent · all done · background/, 60_000)
+  pty.write('\x0f')
   // Under the call: each level indented under the child that made it, every child done with its summary.
   const inline = await waitFor(
     pty,
@@ -827,14 +850,14 @@ test('a delegation three levels deep is drawn under its call and nested in the a
   const panel = await waitFor(pty, /Agents[\s\S]*Survey alpha[\s\S]*Survey beta[\s\S]*Survey gamma/)
   const lines = panel.split('\n')
   const indent = (goal: string) =>
-    lines.find(r => /[✓▸]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▸]/) ?? -1
+    lines.find(r => /[✓▌]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▌]/) ?? -1
   expect(indent('Survey beta')).toBeGreaterThan(indent('Survey alpha'))
   expect(indent('Survey gamma')).toBeGreaterThan(indent('Survey beta'))
   // The cursor walks depth first: alpha, then the child it made, then that child's.
   pty.write('\x1b[B')
-  await waitFor(pty, /▸[^\n]*Survey beta/)
+  await waitFor(pty, /▌[^\n]*Survey beta/)
   pty.write('\x1b[B')
-  await waitFor(pty, /▸[^\n]*Survey gamma/)
+  await waitFor(pty, /▌[^\n]*Survey gamma/)
 }, 90_000)
 
 test('a skill credential reaches the profile without appearing on screen or in prompt history', async () => {

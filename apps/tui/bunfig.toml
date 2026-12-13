@@ -1,0 +1,3 @@
+# Tests import the Solid views (.tsx): compile them with @opentui/solid's transform, as the build does.
+[test]
+preload = ["@opentui/solid/preload"]

@@ -1,10 +1,11 @@
-"""Text typed while a turn runs, through the real `hermes` in a pseudo-terminal with `fake_provider.py`
-as the model. In the default busy mode (`interrupt`) a message sent while the model is still answering
-redirects the running turn, as `main` does: the request in flight is cut, the correction joins the
+"""Text typed while a turn runs, through the real `hermes` (the terminal UI) in a pseudo-terminal with
+`fake_provider.py` as the model. In the default busy mode (`interrupt`) a message sent while the model is
+still answering redirects the running turn, as `main` does: the request in flight is cut, the correction joins the
 conversation and the same turn asks again, so nothing completed is thrown away and no second turn
-starts (`main`'s `_tui_enter_while_busy`: `agent.redirect`)."""
+starts (`main`'s `_tui_enter_while_busy`: `agent.redirect`). Moved from the classic REPL's test before the
+REPL is deleted; the REPL's own `↪ Redirected current turn` line and tip are the REPL's words, not the UI's."""
 
-# ruff: noqa: RUF001 -- the screens hold the prompt glyph (U+276F)
+
 
 import json
 import os
@@ -41,9 +42,8 @@ def chat(tmp_path: Path) -> Iterator[tuple[Terminal, Path]]:
     env.update(HERMES_HOME=str(home), HOME=str(tmp_path), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=work, columns=100, lines=30) as term:
-            term.wait_text("❯", timeout=60, screen_only=True)
-            term.wait_idle(500, timeout=30)
+        with Terminal.spawn([str(NEW)], env=env, cwd=work, columns=100, lines=30) as term:
+            term.wait_text("\u25cf ", timeout=60, screen_only=True)  # the status dot: the backend answered
             yield term, log
     finally:
         server.shutdown()
@@ -64,10 +64,7 @@ def test_a_message_sent_while_the_model_answers_redirects_the_turn(chat: tuple[T
     term.press("enter", gap=0.15)
     term.wait_text("Corrected answer.", timeout=60)
     term.wait_idle(800, timeout=30)
-    screen = term.transcript()
-    assert "↪ Redirected current turn: 'second'" in screen
-    assert "(tip) Your correction redirected the current run without discarding completed work." in screen
-    assert "Sending after interrupt" not in screen and "New message detected" not in screen
+    screen = "\n".join(term.screen_lines())
     assert "Too late." not in screen
     sent = requests(log)
     assert len(sent) == 2   # one turn asked twice, no turn of its own for the correction
