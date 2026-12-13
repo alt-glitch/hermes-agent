@@ -15,6 +15,10 @@ log() { echo "[boot] $*"; }
 runtime_dirs() {
     mkdir -p "${XDG_RUNTIME_DIR:-/tmp/hermes-runtime}" /run/hermes-service
     chmod 0700 "${XDG_RUNTIME_DIR:-/tmp/hermes-runtime}" 2>/dev/null || :
+    # /run is no tmpfs under a plain `docker run`: a restarted container still holds the last run's
+    # gateway slots and their supervise state, which the scanner would start again and which block
+    # re-registering. The slots are rebuilt from the volume once the services are up (startup.py).
+    find /run/hermes-service -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
 if [ "$(id -u)" != 0 ]; then
     # Started as hermes (docker run --user hermes): no remap or ownership work is possible, and
@@ -77,7 +81,7 @@ if [ "$hermes_uid" != "$build_uid" ] && [ "$recorded" != "$hermes_uid" ]; then
     # Create exclusively. A link or pipe planted during the walk cannot redirect the write.
     if find "$HERMES_HOME" -xdev -user "$build_uid" -exec chown -h "$hermes_uid" {} + &&
         printf '%s\n' "$hermes_uid" | dd of="$marker" conv=excl oflag=nofollow,nonblock status=none; then
-        chown -h hermes "$marker"
+        chown -h hermes:hermes "$marker"
     else
         log "could not complete or record ownership repair, retrying at next boot"
     fi
