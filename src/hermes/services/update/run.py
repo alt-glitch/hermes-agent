@@ -22,9 +22,10 @@ from typing import NamedTuple
 from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
 from hermes.services.update import parked
 from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateway
-from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Return
+from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Refused, Return
 from hermes.services.update.target import Relation, SourceError, Target, place, resolve
 
+RELEASES = ("stable", "canary")  # channels whose target is a published release tag, not a branch tip
 EXIT_HELD = 2  # main's code for "another update holds this install" (the desktop matches it)
 _RECEIPTS_KEPT = 20
 
@@ -140,8 +141,8 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
         say(f"✗ {error}")
         return receipt.finish("failure", 1)
     back: Return | None = None
-    if run.channel not in ("stable", "canary"):  # a release lands at its commit; branch policy is the branch's
-        current = tree.git("branch", "--show-current").stdout.strip()
+    current = tree.git("branch", "--show-current").stdout.strip()
+    if run.channel not in RELEASES:  # a release lands detached at its commit: branch policy is for branches
         plan = parked.decide(tree, current, run.branch, target.sha, run.parked, run.environ, say)
         if plan is Plan.SKIP:
             receipt.step(Phase.RESOLVE, Outcome(False, f"parked on {current}: code update skipped"))
@@ -150,10 +151,11 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
             return receipt.finish("skipped", 1)
         if plan is Plan.SWITCH:
             switched = parked.switch(tree, current, run.branch, target.sha, say)
-            receipt.step(Phase.SWITCH, Outcome(isinstance(switched, Return), str(switched)))
-            if not isinstance(switched, Return):
-                say(f"✗ Could not switch to {run.branch}: {switched}. Nothing was changed.")
+            if isinstance(switched, Refused):
+                receipt.step(Phase.SWITCH, Outcome(False, switched.reason))
+                say(f"✗ Could not switch to {run.branch}: {switched.reason}. Nothing was changed.")
                 return receipt.finish("failure", 1)
+            receipt.step(Phase.SWITCH, Outcome(True, f"{current or 'detached HEAD'} -> {run.branch}"))
             back, target = switched, place(tree, target)
             _prune_rescues(tree, run.branch)
     if target.relation is Relation.CURRENT and back is None:
@@ -165,32 +167,39 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
         what = "Already up to date." if run.official else "Up to date with your fork (official repo not checked)."
         say(f"✓ {what} [{run.branch} @ {tree.short()}]")
         return receipt.finish("success", 0)
-    return _move(run, receipt, target, back, say)
+    return _move(run, receipt, target, back, current, say)
 
 
-def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, say: Say) -> int:
-    """Move the checkout to the target and install it. `back` is set when the run switched branches first: then
-    the old code is the branch (or detached commit) it left, and every way out that fails returns there."""
+def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, current: str, say: Say) -> int:
+    """Move the checkout to the target and install it. `back` is set once the run has left the checkout's
+    branch (a parked-branch switch, or a release checked out detached): the old code is then where it left,
+    and every way out that fails returns there before parked edits are put back."""
     tree, before_label, previous = run.tree, run.label(), back.head if back else tree_head(run.tree)
     if target.behind:
         say(f"→ Found {target.behind} new commit(s)")
     say("→ Pulling updates...")
     stashed = _park(tree)
     receipt.step(Phase.PARK, Outcome(True, f"local edits parked in stash {stashed}" if stashed else "nothing to park"))
-    if target.relation is Relation.DIVERGED:
+    refused: str | None = None
+    if run.channel in RELEASES:
+        landed = parked.detach(tree, current, run.branch, target.sha, say)
+        refused, back = (landed.reason, back) if isinstance(landed, Refused) else (None, landed)
+    elif target.relation is Relation.DIVERGED:
         moved = _reconcile(run, target, tree_head(tree), say)
         if moved is None:
-            _unpark(tree, stashed, keep=False, say=say)
             _return(tree, back)
+            _unpark(tree, stashed, keep=False, say=say)
             receipt.step(Phase.MOVE, Outcome(False, "merge conflict"))
             return receipt.finish("failure", 1)
+        refused = moved.stderr.strip() or "git failed" if moved.returncode else None
     else:
         moved = tree.git("merge", "--ff-only", "--quiet", target.sha)
-    if moved.returncode != 0:
-        receipt.step(Phase.MOVE, Outcome(False, moved.stderr.strip()))
-        _unpark(tree, stashed, keep=False, say=say)
+        refused = moved.stderr.strip() or "git failed" if moved.returncode else None
+    if refused is not None:
+        receipt.step(Phase.MOVE, Outcome(False, refused))
         _return(tree, back)
-        say(f"✗ git could not move the checkout to {target.ref}: {moved.stderr.strip()}")
+        _unpark(tree, stashed, keep=False, say=say)
+        say(f"✗ git could not move the checkout to {target.ref}: {refused}")
         return receipt.finish("failure", 1)
     installed = receipt.step(Phase.INSTALL, tree.install(run.python, run.environ, say))
     if installed.ok:

@@ -484,3 +484,41 @@ def test_a_switch_that_creates_the_update_branch_removes_it_on_failure(setup: tu
     assert code == 1, out
     assert _git(tree.root, "branch", "--show-current") == "feature"
     assert not _git(tree.root, "branch", "--list", "main")
+
+
+def _release(work: Path, tag: str, mode: str = "ok") -> str:
+    released = _commit(work, mode, f"release {tag}")
+    _git(work, "tag", tag)
+    _git(work, "push", "-q", "origin", "--tags")
+    return released
+
+
+def test_a_release_lands_detached_and_never_writes_to_a_branch(setup: tuple[Path, Path, Tree]) -> None:
+    """The stable channel on a checkout parked on a branch with its own commits: `main` checks the release out
+    detached at its commit; the branch is neither merged into nor reset, and the update branch does not move."""
+    work, home, tree = setup
+    main_before = _git(tree.root, "rev-parse", "main")
+    _park_on(tree, "feature")
+    mine = _local_commit(tree, "feature.txt")
+    released = _release(work, "v1.0.0")
+    _commit(work, "ok", "unreleased")
+    code, out = _update(tree, home, channel="stable")
+    assert code == 0, out
+    assert tree.head() == released and _git(tree.root, "branch", "--show-current") == ""
+    assert _git(tree.root, "rev-parse", "feature") == mine
+    assert _git(tree.root, "rev-parse", "main") == main_before
+    assert not _git(tree.root, "tag", "--list", "pre-update-*")
+    assert "custom branch" not in out and "parked" not in out
+
+
+def test_a_release_that_does_not_install_goes_back_to_the_branch(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _park_on(tree, "feature")
+    mine = _local_commit(tree, "feature.txt")
+    (tree.root / "tracked.txt").write_text("line one\nmy edit\n")
+    _release(work, "v1.0.0", mode="fail-install")
+    code, out = _update(tree, home, channel="stable")
+    assert code == 1, out
+    assert _git(tree.root, "branch", "--show-current") == "feature" and tree.head() == mine
+    assert (tree.root / "tracked.txt").read_text() == "line one\nmy edit\n"  # back on the branch, then restored
+    assert "is back on" in out

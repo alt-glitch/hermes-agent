@@ -140,9 +140,11 @@ def _healthy(name: str, since: str, deadline: float = 180) -> None:
     raise AssertionError(f"the gateway never turned healthy: {_docker('logs', name).stdout[-3000:]}")
 
 
-def _now(name: str) -> str:
+def _now() -> str:
     """The daemon's clock (docker events reads `--since` against it)."""
-    return _docker("info", "--format", "{{.SystemTime}}").stdout.strip() or name
+    now = _docker("info", "--format", "{{.SystemTime}}").stdout.strip()
+    assert now, "docker info gave no daemon time"
+    return now
 
 
 @pytest.fixture
@@ -151,7 +153,7 @@ def gateway(volume: Path) -> Iterator[tuple[str, int, Path]]:
     (volume / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
     name = f"hermes-image-e2e-{uuid.uuid4().hex[:8]}"
     probe = f"curl -sf -H 'Authorization: Bearer {KEY}' http://127.0.0.1:{port}/health"
-    since = _now(name)
+    since = _now()
     started = _docker("run", "-d", "--name", name, "--network", "host", "-v", f"{volume}:/opt/data",
                       "--health-cmd", probe, "--health-interval", "2s", "--health-start-period", "120s",
                       "--health-start-interval", "1s",
@@ -169,7 +171,7 @@ def test_gateway_answers_again_after_a_restart_with_its_home_intact(gateway: tup
     marker = volume / "memories" / "kept.md"
     marker.parent.mkdir(exist_ok=True)
     marker.write_text("kept across restarts\n")
-    since = _now(name)
+    since = _now()
     restarted = _docker("restart", name)
     assert restarted.returncode == 0, restarted.stderr
     _healthy(name, since)
