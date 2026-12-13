@@ -519,8 +519,8 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
 def _bot_mode(setup: Setup, session_id: SessionId) -> str:
     """Bot Mode's teammate section, in a profile's canonical Bot Chat on a Bot Mode install (`main`'s
     `_bot_mode_parts`); "" elsewhere, and for a subagent or a curator review."""
-    if setup.options.child is not None or setup.options.curator is not None:
-        return ""
+    if setup.options.child is not None or setup.options.curator is not None or setup.options.bot_door is None:
+        return ""   # without a door into teammates' Bot Chats, the tool and the section would only mislead
     row = setup.store.row(session_id)
     if row is None or (row[0] or "").strip() != BOT_CHAT_TITLE:
         return ""
@@ -567,6 +567,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                            setup.home, setup.config, setup.environ, cwd,
                            accept=options.accept_hooks, delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
+                       bots=options.bot_door,
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 
