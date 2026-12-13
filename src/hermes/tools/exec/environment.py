@@ -120,7 +120,6 @@ def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolic
     (its spawn, deadlines and stop) to wrap. Raises `BackendError` when the plugin cannot make one."""
     from hermes_plugin.terminal import TerminalSetup
 
-    from hermes.core.paths import user_home
     from hermes.tools.exec.backends import local
     from hermes.tools.files.paths import write_denied
 
@@ -138,12 +137,23 @@ def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolic
         key=f"{built.profile}:{built.conversation or 'default'}", host_cwd=built.host_cwd,
         configured_cwd=policy.cwd, home_mode=home_mode.strip().lower(), timeout=float(policy.timeout),
         sandbox_dir=os.path.expanduser(raw_sandbox) if raw_sandbox else str(built.home / "sandboxes"),
-        user_home=user_home({}) or os.path.expanduser("~"),  # the account's, whatever HOME commands get
+        user_home=_account_home(ctx.environ, built.home),
         scratch_dir=built.environ.get("TMPDIR") or built.scratch,
         staging_dirs=tuple(str(built.home / name) for name in _STAGING),
         write_denied=denied, write_denied_prefixes=prefixes, environ=built.environ, which=built.which,
         host_shell=host_shell)
     return row.create(terminal_setup)
+
+
+def _account_home(environ: Mapping[str, str], home: Path) -> str:
+    """The OS user's home: `HOME`, unless that is the profile home (`<HERMES_HOME>/home`, which commands may get under
+    `terminal.home_mode: profile`), then the account database's (main's `get_real_home`)."""
+    from hermes.core.paths import user_home
+
+    named = user_home(environ)
+    if named and os.path.realpath(named) != os.path.realpath(home / "home"):
+        return named
+    return user_home({}) or os.path.expanduser("~")
 
 
 def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
