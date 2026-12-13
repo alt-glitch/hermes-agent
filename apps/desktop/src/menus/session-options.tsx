@@ -91,11 +91,10 @@ export const SessionProjects = ({
         {t.t('sidebar.loading')}
       </DropdownMenu.Item>
     )
-  const portal = t.shell === 'portal'
   const active = state.value.projects.filter(project => !project.archived)
   const folder = row.cwd ? projectAt(active, row.cwd)?.id : null
-  const current = portal ? (row.project ?? folder) : folder
-  const choices = portal ? active : active.filter(project => project.id !== current && project.primary_path)
+  const current = row.project ?? folder
+  const choices = active
   const move = (target: string, name: string | null) =>
     void moveChat(services, chat, { project: { expected: row.project, target } }, name)
   return (
@@ -105,10 +104,7 @@ export const SessionProjects = ({
           className="menu-item"
           key={project.id}
           onSelect={() => {
-            if (portal) {
-              if (project.id !== current) move(project.id, project.name)
-            } else if (project.primary_path)
-              void moveChat(services, chat, { cwd: project.primary_path }, project.name)
+            if (project.id !== current) move(project.id, project.name)
           }}
         >
           <Codicon className="menu-icon" name="folder" />
@@ -118,25 +114,16 @@ export const SessionProjects = ({
           {current === project.id && <Codicon name="check" />}
         </DropdownMenu.Item>
       ))}
-      {portal && current ? (
+      {current && (
         <DropdownMenu.Item className="menu-item" onSelect={() => move('', null)}>
           <Codicon className="menu-icon" name="remove" />
           Remove from project
         </DropdownMenu.Item>
-      ) : (
-        !portal &&
-        !choices.length && (
-          <DropdownMenu.Item className="menu-item" disabled>
-            {t.t('sidebar.projects.moveNoProjects')}
-          </DropdownMenu.Item>
-        )
       )}
-      {portal && (
-        <DropdownMenu.Item className="menu-item" onSelect={create}>
-          <Codicon className="menu-icon" name="add" />
-          New project…
-        </DropdownMenu.Item>
-      )}
+      <DropdownMenu.Item className="menu-item" onSelect={create}>
+        <Codicon className="menu-icon" name="add" />
+        New project…
+      </DropdownMenu.Item>
     </>
   )
 }

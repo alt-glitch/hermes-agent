@@ -17,7 +17,9 @@
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import type { BackendFailure, ProfileId } from '@hermes/desktop-ipc'
+import { parseProfileId } from '@hermes/desktop-ipc'
 import type { Endpoint } from '../backend.ts'
+import type { Captured } from '../backend.ts'
 import { answers, isFailure, lastLine, parseEnsure, runCaptured } from '../backend.ts'
 import type { Child, ChildRegistry } from '../children.ts'
 import { SpawnRefused } from '../children.ts'
@@ -26,6 +28,26 @@ import type { TerminalTarget } from '../workspace/terminal.ts'
 import type { ConnectionId, SshTarget } from './registry.ts'
 
 const ENSURE_BUDGET_MS = 75_000
+const VERSION_BUDGET_MS = 30_000
+/** main's DEFAULT_REMOTE_UPDATE_TIMEOUT_MS and DEFAULT_REMOTE_UPDATE_POLL_MS. */
+const UPDATE_BUDGET_MS = 60 * 60 * 1000
+const UPDATE_POLL_MS = 1000
+
+/**
+ * Starts `hermes update` on the host outside the ssh session: `$0` names the run, the rest is the
+ * command. Its output goes to a log in the host's temp directory and its exit code to `<log>.code`
+ * when it ends.
+ */
+const DETACH_UPDATE =
+  'log="${TMPDIR:-/tmp}/hermes-desktop-update-$0.log"; rm -f "$log" "$log.code"; ' +
+  'nohup sh -c \'"$@" > "$0" 2>&1; echo $? > "$0.code"\' "$log" "$@" </dev/null >/dev/null 2>&1 & echo started'
+/** The run's exit code then its last lines, or exit 3 while it runs. */
+const UPDATE_STATUS =
+  'log="${TMPDIR:-/tmp}/hermes-desktop-update-$0.log"; [ -f "$log.code" ] || exit 3; ' +
+  'cat "$log.code"; tail -n 4 "$log"'
+
+/** One host, whichever saved connection names it. */
+const hostKey = (t: SshTarget): string => `${t.user ?? ''}@${t.host}:${t.port ?? 22}`
 
 export interface SshOptions {
   /** The ssh client (`desktop.ssh_path`). */
@@ -96,6 +118,28 @@ export function classifySsh(target: SshTarget, stderr: string): BackendFailure {
   }
 }
 
+/**
+ * The words ssh hands the host's shell to run `hermes <args>`. A saved path runs as is (a wrong
+ * one fails, never another install). Without one, `ssh host cmd` gets a non-login PATH that
+ * misses per-user installs, so the host looks as `main` does (remote-lifecycle.ts locateHermes):
+ * its PATH, its login shell's PATH, then the installer's locations; none is exit 127.
+ */
+export const LOCATE_HERMES =
+  'h=$(command -v hermes 2>/dev/null || bash -lc "command -v hermes" 2>/dev/null | tail -n 1); ' +
+  'for c in "$h" "$HOME/.local/bin/hermes" /usr/local/bin/hermes "$HOME/.hermes/hermes-agent/venv/bin/hermes"; do ' +
+  '[ -n "$c" ] && [ -x "$c" ] && exec "$c" "$@"; done; exit 127'
+
+/** main's words (remote-lifecycle.ts), with the host named. */
+const notInstalled = (target: SshTarget): string =>
+  target.remoteHermesPath === null
+    ? `Hermes is not installed on ${who(target)}. Install it there (curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh) or set the Hermes path.`
+    : `The Hermes path you set is not an executable on ${who(target)}: "${target.remoteHermesPath}". Check the path (the full path to the \`hermes\` binary on the host), or clear it to auto-detect.`
+
+const hermesOn = (target: SshTarget, args: readonly string[]): string[] =>
+  target.remoteHermesPath === null
+    ? ['sh', '-c', LOCATE_HERMES, 'hermes', ...args]
+    : [target.remoteHermesPath, ...args]
+
 const quote = (arg: string): string =>
   /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`
 
@@ -112,6 +156,8 @@ const freePort = (): Promise<number> =>
 export class SshTunnels {
   readonly #deps: SshDeps
   readonly #forwards = new Map<string, Forward>()
+  /** Hosts with a managed update running: their attaches wait it out. */
+  readonly #updating = new Set<string>()
   #generation = 0
 
   constructor(deps: SshDeps) {
@@ -143,22 +189,19 @@ export class SshTunnels {
 
   /** Runs the host's `gateway attach --start`; the endpoint is the host's own (not forwarded). */
   async ensure(target: SshTarget, profile: ProfileId, recover = false): Promise<Endpoint | BackendFailure> {
+    // main refuses SSH startup while the remote install is being changed.
+    if (this.#updating.has(hostKey(target)))
+      return {
+        kind: 'start-failed',
+        message: `Hermes on ${who(target)} is updating; SSH startup is paused until the update finishes.`,
+        retryable: true,
+      }
     const remote = target.remoteProfile ?? profile
-    const command = [
-      target.remoteHermesPath ?? 'hermes',
-      '--profile',
-      remote,
-      'gateway',
-      'attach',
-      recover ? '--recover' : '--start',
-      '--json',
-    ]
-    const run = await runCaptured(
-      this.#deps.children,
-      `ssh attach (${who(target)})`,
-      this.#deps.options.command,
-      [...this.#base(target), target.host, '--', ...command.map(quote)],
-      { env: this.#deps.env, timeoutMs: this.#deps.options.connectTimeoutS * 1000 + ENSURE_BUDGET_MS },
+    const run = await this.#exec(
+      target,
+      'ssh attach',
+      ['--profile', remote, 'gateway', 'attach', recover ? '--recover' : '--start', '--json'],
+      ENSURE_BUDGET_MS,
     )
     if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
     if (run.kind === 'timeout')
@@ -176,8 +219,8 @@ export class SshTunnels {
     if (run.code === 255) return classifySsh(target, run.stderr)
     if (run.code === 127)
       return {
-        kind: 'not-installed',
-        message: `Hermes is not installed on ${who(target)} (or not on its PATH; set the remote Hermes path).`,
+        kind: 'host-not-installed',
+        message: notInstalled(target),
         retryable: true,
       }
     if (run.code !== 0 && !run.stdout.includes('{'))
@@ -337,6 +380,92 @@ export class SshTunnels {
       message: `The SSH forward to ${who(target)} did not answer in ${this.#deps.options.forwardTimeoutS} s.`,
       retryable: true,
     }
+  }
+
+  /** The profiles of connection `id` this app has attached (a live forward each). */
+  attached(id: ConnectionId): ProfileId[] {
+    return [...this.#forwards]
+      .filter(([key, forward]) => key.startsWith(`${id}\0`) && !forward.lifetime.signal.aborted)
+      .flatMap(([key]) => parseProfileId(key.slice(id.length + 1)) ?? [])
+  }
+
+  /** The host's `hermes --version` (its first line's `v…`), null when it cannot be read. */
+  async version(target: SshTarget): Promise<string | null> {
+    const run = await this.#exec(target, 'ssh version', ['--version'], VERSION_BUDGET_MS)
+    if (run.kind !== 'exited' || run.code !== 0) return null
+    return /Hermes Agent (v\S+)/.exec(run.stdout)?.[1] ?? null
+  }
+
+  /**
+   * Runs `hermes update --yes` on the host, detached from this ssh session (main's managed update
+   * runs its launcher outside the session for the same reason): quitting this app or losing the
+   * link mid-run never stops an update half way, between moving the checkout and installing it.
+   * New attaches to the host wait it out (`ensure` refuses while it runs). Resolves with null when
+   * it finished, else what went wrong in words for the person.
+   */
+  async update(target: SshTarget, run: string): Promise<string | null> {
+    const host = hostKey(target)
+    this.#updating.add(host)
+    try {
+      const started = await this.#remote(target, 'ssh update', [
+        'sh',
+        '-c',
+        DETACH_UPDATE,
+        run,
+        ...hermesOn(target, ['update', '--yes']),
+      ])
+      if (started.kind === 'refused') return started.message
+      if (started.kind === 'timeout' || started.code !== 0 || !started.stdout.includes('started'))
+        return started.kind === 'exited' && started.code === 255
+          ? classifySsh(target, started.stderr).message
+          : `Could not start the update on ${who(target)}.`
+      return await this.#awaitUpdate(target, run)
+    } finally {
+      this.#updating.delete(host)
+    }
+  }
+
+  /** Polls the detached run's exit file (main's correlated marker) until it lands or an hour passes. */
+  async #awaitUpdate(
+    target: SshTarget,
+    run: string,
+    deadline = Date.now() + UPDATE_BUDGET_MS,
+  ): Promise<string | null> {
+    if (Date.now() >= deadline) return `The update on ${who(target)} did not finish in an hour.`
+    const poll = await this.#remote(target, 'ssh update status', ['sh', '-c', UPDATE_STATUS, run])
+    if (poll.kind === 'exited' && poll.code === 0) {
+      const [first = '', ...rest] = poll.stdout.trim().split('\n')
+      const code = Number(first.trim())
+      if (code === 0) return null
+      if (code === 127) return notInstalled(target)
+      // The refusal `hermes update` prints names the fix on its last lines (for example the
+      // package manager's own update command): keep those, not only the last one.
+      const said = rest.join('\n').trim()
+      return said === '' ? `hermes update on ${who(target)} exited with ${first.trim()}` : said
+    }
+    // Still running (3), or the link dropped for a moment: the run goes on on the host.
+    await new Promise(resolve => setTimeout(resolve, UPDATE_POLL_MS))
+    return this.#awaitUpdate(target, run, deadline)
+  }
+
+  #remote(target: SshTarget, label: string, words: readonly string[]): Promise<Captured> {
+    return runCaptured(
+      this.#deps.children,
+      `${label} (${who(target)})`,
+      this.#deps.options.command,
+      [...this.#base(target), target.host, '--', ...words.map(quote)],
+      { env: this.#deps.env, timeoutMs: this.#deps.options.connectTimeoutS * 1000 + VERSION_BUDGET_MS },
+    )
+  }
+
+  #exec(target: SshTarget, label: string, command: readonly string[], budgetMs: number): Promise<Captured> {
+    return runCaptured(
+      this.#deps.children,
+      `${label} (${who(target)})`,
+      this.#deps.options.command,
+      [...this.#base(target), target.host, '--', ...hermesOn(target, command).map(quote)],
+      { env: this.#deps.env, timeoutMs: this.#deps.options.connectTimeoutS * 1000 + budgetMs },
+    )
   }
 
   /** Stops the forwards of every connection but `keep`. */

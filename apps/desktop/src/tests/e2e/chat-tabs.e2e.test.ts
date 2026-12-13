@@ -36,7 +36,7 @@ test('portal: a stale tab cannot displace a selected unsent draft after restart'
     await first.waitFor(`!!document.querySelector('${box}')`, 'fresh draft')
     await first.eval(`document.querySelector('${box}').focus()`)
     await first.type('First draft')
-    await first.click('.portal-tab-new')
+    await first.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await first.waitFor(`${count}===2 && ${content}===''`, 'another draft')
     await first.eval(`document.querySelector('${box}').focus()`)
     await first.type('Selected draft')
@@ -67,7 +67,7 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
   const w = await World.create([{ text: 'Delivered in the second tab.' }], { aux: 'Second tab' })
   world = w
   const app = await w.launch()
-  const first = '[role="tab"][aria-label="Unsent draft"]'
+  const first = '[role="tab"][title="Unsent draft"]'
   const attachment = 'document.querySelector(".composer-attachment")?.textContent.includes("draft.txt")'
   await guard(w, app, 'chat-tabs-portal', async () => {
     await app.waitFor(`!!document.querySelector('${box}')`, 'new chat')
@@ -79,7 +79,7 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
         document.querySelector('${box}').dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
       }`)
     await app.waitFor(attachment, 'staged file')
-    await app.click('.portal-tab-new')
+    await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await app.waitFor(
       `${count}===2 && ${content}==='' && !document.querySelector('.composer-attachment')`,
       'separate empty tab',
@@ -160,7 +160,7 @@ test('portal: each chat restores its files and live terminal without opening a n
     await app.waitFor(live, 'first terminal')
     await sendPrompt(app, 'Keep this project open')
     await app.waitFor("document.body.innerText.includes('First reply.')", 'first chat')
-    await app.click('.portal-tab-new')
+    await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
     await app.waitFor(count + '===2 && ' + files + ' && ' + live, 'new chat inherits open tools')
     await app.click('button[aria-label="Hide terminal"]')
     await app.click('button[aria-label="Hide right sidebar"]')
@@ -202,7 +202,7 @@ test('portal: search overflowing chat tabs, close a result and restore a draft',
     expect(await app.eval("document.querySelector('.portal-tab').getBoundingClientRect().width")).toBe(176)
     for (const [index, label] of labels.entries()) {
       if (index > 0) {
-        await app.click('.portal-tab-new')
+        await app.chord('T') // main: no + in the portal strip; Mod+T opens a chat tab
         await app.waitFor(`${count}===${index + 1} && ${content}===''`, 'new tab')
       }
       await app.eval(`document.querySelector('${box}').focus()`)
@@ -310,7 +310,7 @@ test('portal: New chat splits to the chosen side with the current agent and pres
   for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
   const app = await w.launch()
   await guard(w, app, 'split-new-agent', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
     await app.click(start)
     await app.waitFor(
@@ -320,7 +320,7 @@ test('portal: New chat splits to the chosen side with the current agent and pres
     await app.eval(`document.querySelector('${box}').focus()`)
     await app.type('Unsent for scout')
     await app.eval(
-      "document.querySelector('.portal-new-chat-main').dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:270,clientY:118}))",
+      "document.querySelector('.portal-new-session-main').dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:270,clientY:118}))",
     )
     await app.waitFor(`!!(${option('Open in split')})`, 'New chat split submenu')
     await app.eval(`(${option('Open in split')}).focus()`)
@@ -354,7 +354,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
   world = w
   const app = await w.launch()
   await guard(w, app, 'drag-new-chat', async () => {
-    const start = '.portal-new-chat-main'
+    const start = '.portal-new-session-main'
     const point = (selector: string, x = 0.5, y = 0.5) =>
       app.eval<{ x: number; y: number }>(
         `(()=>{const box=document.querySelector('${selector}').getBoundingClientRect();return {x:box.left+box.width*${x},y:box.top+box.height*${y}}})()`,
@@ -393,7 +393,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
     await mouse('mouseReleased', edge)
     await app.waitFor(`!${hint} && ${content}==='Preserve me'`, 'cancelled drag')
     expect(await app.eval(count)).toBe(1)
-    const outside = await point('.portal-chats-title')
+    const outside = await point('.portal-sidebar-wordmark')
     await drag(outside)
     await mouse('mouseReleased', outside)
     await drag(edge)
@@ -416,7 +416,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
       `${count}===4 && document.querySelector('[data-pane-active=true] [role=tab]')?.ariaSelected==='true'`,
       'insert before first tab',
     )
-    await app.click('[role=tab][aria-label="Preserve me"]')
+    await app.click('[role=tab][title="Preserve me"]')
     await app.waitFor(`${content}==='Preserve me'`, 'unmodified draft')
     await drag({ ...source, x: source.x + 2 })
     await mouse('mouseReleased', source)
@@ -432,7 +432,7 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
   for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
   const app = await w.launch()
   await guard(w, app, 'agent-list-reload', async () => {
-    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    const start = '.portal-agent-group[aria-label^=Scout] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
     await app.click(start)
     await app.waitFor(
@@ -492,7 +492,7 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
     await app.eval('window.allowRoster = true')
     await app.click(retry)
     await app.waitFor(`${count}===2 && ${content}==='New home draft'`, 'draft preserved during recovery')
-    await app.click('[role=tab][aria-label="Private to scout"]')
+    await app.click('[role=tab][title="Private to scout"]')
     await app.waitFor(`${content}==='Private to scout'`, 'agent draft restored')
     expect(await app.eval(stored)).toEqual(['scout', 'default'])
     // The draft is local. The named profile may still be attaching when it appears.
@@ -506,7 +506,7 @@ test('portal: a vanished session restores an unsent message into a fresh draft w
   w.seed('Temporary conversation')
   const app = await w.launch()
   const row =
-    "[...document.querySelectorAll('.portal-chat-row-main')].find(n=>n.innerText.trim()==='Temporary conversation')"
+    "[...document.querySelectorAll('.portal-session-open')].find(n=>n.innerText.trim()==='Temporary conversation')"
   const saved =
     "JSON.parse(localStorage.getItem('hermes.desktop.tabs.v1:local/default')).groups[0].tabs[0].chat"
   const file = "document.querySelector('.composer-attachment')?.textContent.includes('saved.txt')"

@@ -182,7 +182,7 @@ export const CreateProfileDialog = ({
             className="app-dialog-input"
             disabled={busy}
             onChange={event => setName(slug(event.currentTarget.value))}
-            placeholder={t.shell === 'portal' ? 'my-agent' : 'my-profile'}
+            placeholder="my-agent"
             value={name}
           />
           <span className="profile-field-hint" data-error={invalid}>

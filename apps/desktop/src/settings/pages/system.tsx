@@ -99,7 +99,7 @@ export const SystemPage = () => {
           <div className="s-sys">
             <div className="s-sys-head">
               <div className="s-sys-name">{MACHINE}</div>
-              <Button disabled={busy || !gateway?.running} onClick={restart}>
+              <Button disabled={busy} onClick={restart}>
                 {t.t('commandCenter.restartGateway')}
               </Button>
             </div>
@@ -142,19 +142,24 @@ export const SystemPage = () => {
                     {t.t('common.retry')}
                   </button>
                 </p>
-              ) : (
+              ) : current?.recent ? (
                 <div
                   className="s-sys-meta"
                   role="region"
                   aria-label={t.t('shell.gatewayMenu.recentActivity')}
                   tabIndex={0}
                 >
+                  {current.recent}
+                </div>
+              ) : (
+                // main draws an empty log as a quiet line, not a scroll region.
+                <p className="s-sys-meta">
                   {current
-                    ? current.recent || t.t('commandCenter.noLogs')
+                    ? t.t('commandCenter.noLogs')
                     : machine.online
                       ? t.t('common.loading')
                       : machine.connection}
-                </div>
+                </p>
               )}
             </section>
             <div className="s-sys-links">

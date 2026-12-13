@@ -23,7 +23,10 @@ import type {
   WindowRole,
 } from '@hermes/desktop-ipc'
 
-import type { Settings } from '../../../../scripts/contracts/desktop/scenario'
+import type { Settings } from '../../../scripts/contracts/desktop/scenario'
+
+/** The local entry's name in a fresh saved list (main/connections/registry.ts DEFAULT_LOCAL_LABEL). */
+const LOCAL_LABEL = 'This device'
 
 type Handler<K extends InvokeName> = (params: ParamsOf<K>) => ResultOf<K> | Promise<ResultOf<K>>
 type Handlers = { readonly [K in InvokeName]?: Handler<K> }
@@ -66,7 +69,7 @@ const roleFor = (settings: Settings): WindowRole => {
       return { kind: 'pet' }
     case 'wake':
       return { kind: 'wake' }
-    default:
+    case 'main':
       return { kind: 'main' }
   }
 }
@@ -217,6 +220,36 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
       return quickEntry
     },
     'updates.status': () => ({ state: 'idle', current: '0.0.0-judge', checkedAt: null }),
+    // A fresh machine's saved list: this device only, signed out of Hermes Cloud (main's stand-in
+    // has no registry either, and its portal is Nous Portal).
+    'connections.list': () => ({
+      active: 'local',
+      generation: 0,
+      launchMode: 'primary',
+      primary: 'local',
+      connections: [
+        {
+          id: 'local',
+          kind: 'local',
+          label: LOCAL_LABEL,
+          url: null,
+          authMode: null,
+          tokenSet: false,
+          headerNames: [],
+          signedIn: false,
+          host: null,
+          user: null,
+          port: null,
+          keyPath: null,
+          remoteHermesPath: null,
+          remoteProfile: null,
+        },
+      ],
+      override: null,
+      cloud: { signedIn: false, portal: 'https://portal.nousresearch.com' },
+      notices: [],
+      canRecover: false,
+    }),
     'backend.connect': ({ profile }) => ({
       ok: true,
       connection: {
@@ -248,7 +281,7 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
       if (handler === undefined) return Promise.reject(new Error(`the judge's machine has no ${channel}`))
       return Promise.resolve(handler(args[0]))
     },
-    send: <K extends SendName>(channel: K, ...args: unknown[]): void => {
+    send: (channel: SendName, ...args: unknown[]): void => {
       const handler = sends[channel] as ((params: unknown) => void) | undefined
       handler?.(args[0])
     },

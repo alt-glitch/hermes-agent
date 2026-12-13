@@ -101,6 +101,12 @@ export function deepLinkAction({ kind, name, params }: DeepLink): Action {
         const value = params[key]
         if (value && /^[a-zA-Z0-9:_-]{1,64}$/.test(value)) query[key] = value
       }
+      // The cloud agent to mark in the transfer list (the portal's move-to-cloud link): a name,
+      // shown for the user to pick, never acted on.
+      const agentKey =
+        route.page === 'move-to-cloud' ? 'agent' : route.page === 'settings' ? 'cloudAgent' : null
+      const agent = agentKey === null ? undefined : params[agentKey]?.trim()
+      if (agentKey !== null && agent && agent.length <= 128 && visible.test(agent)) query[agentKey] = agent
       return { route: { ...route, query } }
     }
     return route.kind === 'session' || route.kind === 'extension' || name === 'new' ? { route } : null

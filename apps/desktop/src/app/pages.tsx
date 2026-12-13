@@ -15,6 +15,7 @@ import { CronPage } from '../cron/cron-page'
 import { InboxPage } from '../inbox/inbox-page'
 import { KanbanPage } from '../kanban/kanban-page'
 import { MessagingPage } from '../messaging/messaging-page'
+import { MoveToCloudPage } from '../move-to-cloud/move-to-cloud-page'
 import { ProfilesPage } from '../profiles/profiles-page'
 import { SessionImportPage } from '../session-import/session-import-page'
 import { CommandCenterPage, SettingsPage } from '../settings/settings-page'
@@ -38,6 +39,7 @@ const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   groups: GroupPage,
   kanban: KanbanPage,
   messaging: MessagingPage,
+  'move-to-cloud': MoveToCloudPage,
   profiles: ProfilesPage,
   starmap: StarmapPage,
   webhooks: WebhooksPage,

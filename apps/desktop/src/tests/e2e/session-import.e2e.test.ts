@@ -63,7 +63,7 @@ test(`portal: import a coding conversation, recover a moved log and resume the s
   let route = ''
   await guard(w, first, `import-portal`, async () => {
     await openImport(first)
-    await first.click('.session-import-filter .segmented button:nth-child(2)')
+    await first.click('.session-import-filter [data-slot=segmented-control] button:nth-child(2)')
     await first.waitFor(`document.querySelectorAll('.session-import-row').length === 1`, 'Claude Code only')
     await first.eval(`document.querySelector('.session-import-filter input').focus()`)
     await first.type('unmatched')
@@ -78,7 +78,7 @@ test(`portal: import a coding conversation, recover a moved log and resume the s
     renameSync(path, moved)
     await first.click('.session-import-row')
     await first.waitFor(`!!document.querySelector('.session-import-history [role="alert"]')`, 'missing log')
-    await first.click('.overlay-tool[aria-label="Refresh"]')
+    await first.click('.overlay-page-chrome button[aria-label="Refresh"]')
     await first.waitFor(
       `!document.querySelector('.session-import-preview footer') && !!document.querySelector('.session-import-row')`,
       'recovered after refresh',

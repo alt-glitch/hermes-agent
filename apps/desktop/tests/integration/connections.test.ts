@@ -23,6 +23,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -755,6 +756,53 @@ describe('SSH with the stand-in client', () => {
       const forward = children.list()[0]?.process.pid ?? -1
       await children.drain()
       expect(existsSync(`/proc/${forward}`)).toBe(false)
+      process.kill(remote.pid, 'SIGKILL')
+    } finally {
+      await children.drain()
+    }
+  }, 30_000)
+
+  // main 74411 / remote-lifecycle.ts locateHermes: `ssh host cmd` runs with a non-login PATH that
+  // misses the installer's per-user location; a blank Hermes path still finds it there.
+  test('a host whose Hermes is only in ~/.local/bin attaches; a host without one names the install', async () => {
+    const { dir } = scratch()
+    const standin = join(dir, 'standin')
+    const home = join(dir, 'host-home')
+    const bin = join(dir, 'bin')
+    mkdirSync(bin, { recursive: true })
+    // The host's PATH has bun (the stand-ins run on it) and nothing named hermes.
+    symlinkSync(process.execPath, join(bin, 'bun'))
+    const env = { PATH: `${bin}:/usr/bin:/bin`, STANDIN_DIR: standin, HOME: home }
+    const children = new ChildRegistry(nodeSpawner)
+    try {
+      const missing = await tunnels(children, env).ensure(target, DEFAULT_PROFILE)
+      expect(missing).toEqual({
+        kind: 'host-not-installed',
+        message:
+          'Hermes is not installed on alice@box.test. Install it there (curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh) or set the Hermes path.',
+        retryable: true,
+      })
+      const wrong = await tunnels(children, env).ensure(
+        { ...target, remoteHermesPath: '/opt/none/hermes' },
+        DEFAULT_PROFILE,
+      )
+      expect(wrong).toMatchObject({ kind: 'host-not-installed' })
+      expect(isFailure(wrong) && wrong.message).toContain('"/opt/none/hermes"')
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true })
+      writeFileSync(
+        join(home, '.local', 'bin', 'hermes'),
+        `#!/bin/sh\nexec '${join(FIXTURE, 'hermes')}' "$@"\n`,
+        {
+          mode: 0o755,
+        },
+      )
+      const found = await tunnels(children, env).ensure(target, DEFAULT_PROFILE)
+      if (isFailure(found)) throw new Error(found.message)
+      const remote = JSON.parse(readFileSync(join(standin, 'remote', 'backend-default.json'), 'utf8')) as {
+        token: string
+        pid: number
+      }
+      expect(found.token).toBe(remote.token)
       process.kill(remote.pid, 'SIGKILL')
     } finally {
       await children.drain()

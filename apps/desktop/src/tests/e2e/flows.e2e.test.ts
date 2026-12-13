@@ -35,17 +35,18 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 /** Click the list row whose title is `title`. */
 const openRow = async (window: AppWindow, title: string): Promise<void> => {
   await window.waitFor(
-    `[...document.querySelectorAll('.portal-chat-row-main')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
+    `[...document.querySelectorAll('.portal-session-open')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
     `the row ${title}`,
   )
   await window.eval(
-    `[...document.querySelectorAll('.portal-chat-row-main')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
+    `[...document.querySelectorAll('.portal-session-open')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
   )
 }
 
 /** Click the button whose accessible name is `name`. */
-const press = async (window: AppWindow, name: string): Promise<void> => {
-  const selector = `[aria-label=${JSON.stringify(name)}]`
+/** Click the control named `name`, or, for a named box that holds its control (a status bar chip), `target`. */
+const press = async (window: AppWindow, name: string, target?: string): Promise<void> => {
+  const selector = target ?? `[aria-label=${JSON.stringify(name)}]`
   await window.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, `the ${name} button`)
   await window.click(selector)
 }
@@ -98,7 +99,7 @@ test('portal: the context meter shows the measured turn after restart and clears
   const w = await World.create([{ text: 'A measured response.' }], { aux: 'Measured chat' })
   world = w
   appendFileSync(join(w.home, 'config.yaml'), '  context_length: 64000\n')
-  const meter = '[aria-label="Context usage"]'
+  const meter = '[data-status-item="context-usage"] button'
   const panel = '[data-slot="context-usage-panel"]'
   const reading = `document.querySelector('${meter}')?.innerText.trim() === '15/64K'`
   const first = await w.launch()
@@ -123,7 +124,7 @@ test('portal: the context meter shows the measured turn after restart and clears
     await second.click(meter)
     await second.waitFor(`!!document.querySelector('${panel}')`, 'reopened after restart')
     await second.press('Escape')
-    await second.click('.portal-new-chat-main')
+    await second.click('.portal-new-session-main')
     await second.waitFor(`!document.querySelector('${meter}')`, 'no stale reading on a new chat')
   })
 }, 120_000)
@@ -156,7 +157,7 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
     const used = await app.eval<string>(reading)
     const local = `document.querySelector('.portal-usage-source + .portal-usage-source span:last-child')?.textContent`
     const ask = async () => {
-      await press(app, 'Context usage')
+      await press(app, 'Context usage', '[data-status-item="context-usage"] button')
       await app.waitFor(has('Provider reading + estimate'), 'opening turn plus the seeded rows')
       const estimate = await app.eval<string>(local)
       await press(app, 'Compact conversation')
@@ -172,7 +173,7 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
     await app.click('.app-dialog-footer button:last-child')
     await app.waitFor(`!${dialog} && !!${reading} && ${reading} !== ${JSON.stringify(used)}`, 'new reading')
     // The provider measured the opening turn only. Compare like-for-like local totals.
-    await press(app, 'Context usage')
+    await press(app, 'Context usage', '[data-status-item="context-usage"] button')
     await app.waitFor(has('Local estimate'), 'retired provider measurement')
     const estimated = await app.eval<string>(local)
     expect(thousands(estimated)).toBeLessThan(thousands(original))
@@ -1050,7 +1051,7 @@ run(
     ] as const) {
       await window.eval(`${box}.select()`)
       await window.type(text)
-      const row = `[...document.querySelectorAll('.portal-chat-row-main')].find(e => e.title===${JSON.stringify(text)})`
+      const row = `[...document.querySelectorAll('.portal-session-open')].find(e => e.title===${JSON.stringify(text)})`
       await window.waitFor(`!!(${row})`, 'the matching snippet for ' + text)
       expect(await window.eval<string>(`(${row}).innerText.trim()`)).toBe('Earliest question')
       await window.eval(`(${row}).click()`)

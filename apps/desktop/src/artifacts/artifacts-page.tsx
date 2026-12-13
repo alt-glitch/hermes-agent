@@ -1,43 +1,19 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { OverlayFrame } from '../overlay/frame'
-import { EmptyState, PageHeader } from '../overlay/panel'
+import { Button } from '../ui/button'
+import { EmptyState } from '../ui/empty-state'
+import { PageHeader, PageHeaderSentinel, PageStickyBar, usePageStickyTitle } from '../ui/page/page-header'
+import { PageTabs } from '../ui/page/page-tabs'
+import { PixelIcon } from '../ui/pixel-icon'
+import { SearchField } from '../ui/search-field'
 import { Codicon } from '../ui/icon'
 import { Copy, ItemPreview, openChat, openWeb, Picture } from './item-preview'
 import { distinct, type LibraryItem, type Tab } from './library'
 import './library.css'
 
 const tabs = ['all', 'image', 'file', 'link'] as const
-const moveTab = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-  if (event.ctrlKey || event.altKey || event.metaKey) return
-  const list = event.currentTarget
-  const buttons = [...list.querySelectorAll<HTMLButtonElement>('[role=tab]')]
-  const current = buttons.findIndex(button => button === event.target)
-  if (current < 0) return
-  const step = getComputedStyle(list).direction === 'rtl' ? -1 : 1
-  const positions: Record<string, number> = {
-    Home: 0,
-    End: buttons.length - 1,
-    ArrowLeft: (current + buttons.length - step) % buttons.length,
-    ArrowRight: (current + buttons.length + step) % buttons.length,
-  }
-  const next = positions[event.key]
-  if (next === undefined) return
-  event.preventDefault()
-  buttons[next]?.focus()
-  buttons[next]?.click()
-}
-
 const formatTime = (locale: string, item: LibraryItem) =>
   new Date(item.at * 1000).toLocaleString(locale, {
     month: 'short',
@@ -241,6 +217,9 @@ export const ArtifactsPage = ({ query }: PageProps) => {
   const { busy, errors, rows, updated } = useStore(library.state)
   const [queries, setQueries] = useState<Record<Tab, string>>({ all: '', image: '', file: '', link: '' })
   const [preview, select] = useState<string | null>(null)
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null)
+  const [sentinelNode, setSentinelNode] = useState<HTMLDivElement | null>(null)
+  const stickyPinned = usePageStickyTitle(scrollNode, sentinelNode)
   const tab = tabs.find(key => key === query['tab']) ?? 'all'
   const search = queries[tab]
   const needle = useDeferredValue(search.trim().toLowerCase())
@@ -302,87 +281,95 @@ export const ArtifactsPage = ({ query }: PageProps) => {
   const searchLabel = t.t(`features.library.search.${tab}`)
   const loading = busy || updated === null
   const reloadLabel = t.t(loading ? 'features.library.refreshing' : 'features.library.refresh')
-  const title = t.t('sidebar.nav.artifacts')
+  const title = t.t('simplifiedAgents.library')
+  useEffect(() => {
+    if (!item) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  const tabItems = tabs.map(kind => ({
+    id: kind,
+    label: t.t(`features.library.tabs.${kind}`),
+    meta: loading && !rows.length ? null : counts[kind],
+  }))
   return (
-    <OverlayFrame
-      hideClose
-      closeLabel={t.t('common.close')}
-      onClose={item ? close : () => navigate(services.chat.get())}
-    >
-      <div className="library-page" aria-label={title}>
-        <div className="library-content" hidden={inline}>
-          <PageHeader title={title} description={t.t('features.pageFrame.libraryDescription')} />
-          <div className="library-filter">
-            <div role="tablist" aria-label={t.t('sidebar.nav.artifacts')} onKeyDown={moveTab}>
-              {tabs.map(kind => (
-                <button
-                  key={kind}
-                  type="button"
-                  role="tab"
-                  tabIndex={kind === tab ? 0 : -1}
-                  aria-label={t.t(`features.library.tabs.${kind}`) + ', ' + counts[kind]}
-                  aria-selected={kind === tab}
-                  onClick={() => choose(kind)}
-                >
-                  {t.t(`features.library.tabs.${kind}`)}
-                  <small>{counts[kind]}</small>
-                </button>
-              ))}
-            </div>
-            <label>
-              <Codicon name="search" />
-              <input
-                ref={input}
-                type="search"
-                value={search}
-                placeholder={searchLabel}
-                aria-label={searchLabel}
-                onChange={event => {
-                  setQueries({ ...queries, [tab]: event.currentTarget.value })
-                  setPages({ ...pages, [tab]: 1 })
-                }}
-              />
-            </label>
-            <button
-              className="library-refresh"
-              type="button"
-              aria-label={reloadLabel}
-              disabled={loading}
-              onClick={() => refresh()}
-              title={
-                updated
-                  ? t.t('features.library.summary', {
-                      items: all.length,
-                      time: new Date(updated).toLocaleTimeString(t.locale, {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }),
-                    })
-                  : reloadLabel
-              }
-            >
-              <Codicon name="refresh" />
-            </button>
-          </div>
-          {loading && !rows.length && <p role="status">{t.t('artifacts.indexing')}</p>}
-          {errors.length > 0 && (
-            <div role="alert">
-              <span title={errors.join('\n')}>{t.t('features.library.errorTitle')}</span>
-              <button type="button" onClick={() => refresh()}>
-                {t.t('features.library.retry')}
-              </button>
-            </div>
-          )}
-          {!visible.length && !loading && !errors.length && (
-            <EmptyState
-              title={t.t(needle ? 'features.library.noMatchesTitle' : 'features.library.emptyTitle')}
-              description={t.t(
-                needle ? 'features.library.noMatchesDescription' : 'features.library.emptyDescription',
-                { query: search },
-              )}
+    <section aria-label={title} className="library-page" data-page-surface="">
+      <div className="library-stage page-stage" data-scrolls="" hidden={inline} ref={setScrollNode}>
+        <PageHeader description={t.t('pageDescriptions.library')} title={title} />
+        <PageHeaderSentinel ref={setSentinelNode} />
+        <PageStickyBar
+          showTitle={stickyPinned}
+          tabs={
+            <PageTabs
+              label={title}
+              onChange={id => {
+                const kind = tabs.find(key => key === id)
+                if (kind) choose(kind)
+              }}
+              tabs={tabItems}
+              value={tab}
             />
-          )}
-          {sections.map(kind => (
+          }
+          title={title}
+        >
+          <SearchField
+            aria-label={searchLabel}
+            containerClassName="library-search"
+            escapeClears
+            inputRef={input}
+            onChange={value => {
+              setQueries({ ...queries, [tab]: value })
+              setPages({ ...pages, [tab]: 1 })
+            }}
+            placeholder={searchLabel}
+            value={search}
+            variant="box"
+          />
+          <Button
+            aria-label={reloadLabel}
+            className="library-refresh"
+            data-busy={loading || undefined}
+            disabled={loading}
+            onClick={() => refresh()}
+            size="icon"
+            title={
+              updated
+                ? t.t('features.library.summary', {
+                    items: all.length,
+                    time: new Date(updated).toLocaleTimeString(t.locale, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  })
+                : reloadLabel
+            }
+            variant="secondary"
+          >
+            <PixelIcon name={loading ? 'loader' : 'refresh'} />
+          </Button>
+        </PageStickyBar>
+        {errors.length > 0 && (
+          <div role="alert" title={errors.join('\n')}>
+            <EmptyState
+              action={
+                <Button onClick={() => refresh()} variant="secondary">
+                  {t.t('features.library.retry')}
+                </Button>
+              }
+              description={t.t('features.library.errorDescription')}
+              title={t.t('features.library.errorTitle')}
+            />
+          </div>
+        )}
+        {loading && !rows.length ? (
+          <p role="status">{t.t('artifacts.indexing')}</p>
+        ) : visible.length > 0 ? (
+          sections.map(kind => (
             <Collection
               key={kind}
               requested={short ? 1 : pages[kind]}
@@ -393,17 +380,27 @@ export const ArtifactsPage = ({ query }: PageProps) => {
               open={open}
               items={visible.filter(row => row.kind === kind)}
             />
-          ))}
-        </div>
-        {item && (
-          <ItemPreview
-            inline={inline}
-            item={item}
-            images={visible.filter(row => row.kind === 'image')}
-            select={key => (key === null ? close() : select(key))}
+          ))
+        ) : errors.length > 0 ? null : (
+          <EmptyState
+            description={t.t(
+              needle ? 'features.library.noMatchesDescription' : 'features.library.emptyDescription',
+              {
+                query: search,
+              },
+            )}
+            title={t.t(needle ? 'features.library.noMatchesTitle' : 'features.library.emptyTitle')}
           />
         )}
       </div>
-    </OverlayFrame>
+      {item && (
+        <ItemPreview
+          inline={inline}
+          item={item}
+          images={visible.filter(row => row.kind === 'image')}
+          select={key => (key === null ? close() : select(key))}
+        />
+      )}
+    </section>
   )
 }

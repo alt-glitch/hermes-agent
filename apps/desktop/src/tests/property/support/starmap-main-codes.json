@@ -1,0 +1,151 @@
+[
+  {
+    "graph": { "nodes": [], "edges": [], "clusters": [], "memory": [], "stats": {} },
+    "code": "HMLA2_MYwABAA",
+    "decoded": { "clusters": [], "edges": [], "memory": [], "nodes": [], "stats": { "imported": true } }
+  },
+  {
+    "graph": {
+      "nodes": [
+        {
+          "id": "alpha",
+          "kind": "skill",
+          "label": "alpha",
+          "category": "coding",
+          "useCount": 3,
+          "state": "active",
+          "createdBy": "agent",
+          "pinned": true,
+          "timestamp": 1790000000
+        },
+        {
+          "id": "beta",
+          "kind": "skill",
+          "label": "beta",
+          "category": "research",
+          "useCount": 0,
+          "state": "archived",
+          "createdBy": "learn",
+          "pinned": false,
+          "timestamp": 1795000000
+        },
+        {
+          "id": "memory:memory:0:abc",
+          "kind": "memory",
+          "label": "Project uses pytest with xdist",
+          "category": "memory",
+          "useCount": 0,
+          "state": "active",
+          "createdBy": "memory",
+          "pinned": false,
+          "timestamp": 1800000000,
+          "memorySource": "memory"
+        },
+        {
+          "id": "memory:profile:1:def",
+          "kind": "memory",
+          "label": "User prefers concise responses — a long label that runs on past the sixty four character cap",
+          "category": "memory",
+          "useCount": 0,
+          "state": "active",
+          "createdBy": "memory",
+          "pinned": false,
+          "timestamp": 1800000100,
+          "memorySource": "profile"
+        },
+        {
+          "id": "gamma",
+          "kind": "skill",
+          "label": "gamma ünïcødé ✓",
+          "category": "coding",
+          "useCount": 200,
+          "state": "stale",
+          "createdBy": "user",
+          "pinned": false,
+          "timestamp": null
+        }
+      ],
+      "edges": [
+        { "source": "alpha", "target": "beta" },
+        { "source": "memory:memory:0:abc", "target": "alpha" },
+        { "source": "ghost", "target": "alpha" }
+      ],
+      "clusters": [],
+      "memory": [],
+      "stats": {}
+    },
+    "code": "HMLA14MFcwhbgJBFAbg2aSi2YygN_h1z1DRioqqkiY9wGP2dXeb3ZnJvCEtrk0QoEEisASBIkHgVqG4A5qEC5AscIDvS07jpd69va91J6XKF6SNy0qb3_c4UiewMAVTPHWD-2YT0RcW-EFkifgpY4HfrJSoa65dGAw_hQN84C8OAuOsKYVxPbyzN3f4m4JQOZujoh5XiAVFhL4VOAtP1_Mxp7omNFvbrEyzyZoFDrNJqu70PFH_yfOxfe0qnFudqlG7f8GHGqoHdQE",
+    "decoded": {
+      "clusters": [
+        { "category": "coding", "count": 2 },
+        { "category": "memory", "count": 2 },
+        { "category": "research", "count": 1 }
+      ],
+      "edges": [
+        { "source": "s0", "target": "s1" },
+        { "source": "memory:memory:2", "target": "s0" }
+      ],
+      "memory": [],
+      "nodes": [
+        {
+          "category": "coding",
+          "createdBy": "agent",
+          "id": "s0",
+          "kind": "skill",
+          "label": "alpha",
+          "pinned": true,
+          "state": "active",
+          "timestamp": 1790000000,
+          "useCount": 3
+        },
+        {
+          "category": "research",
+          "createdBy": "learn",
+          "id": "s1",
+          "kind": "skill",
+          "label": "beta",
+          "pinned": false,
+          "state": "archived",
+          "timestamp": 1794998829,
+          "useCount": 0
+        },
+        {
+          "category": "memory",
+          "createdBy": null,
+          "id": "memory:memory:2",
+          "kind": "memory",
+          "label": "Project uses pytest with xdist",
+          "memorySource": "memory",
+          "pinned": false,
+          "state": "active",
+          "timestamp": 1800000100,
+          "useCount": 0
+        },
+        {
+          "category": "memory",
+          "createdBy": null,
+          "id": "memory:profile:3",
+          "kind": "memory",
+          "label": "User prefers concise responses — a long label that runs on past ",
+          "memorySource": "profile",
+          "pinned": false,
+          "state": "active",
+          "timestamp": 1800000100,
+          "useCount": 0
+        },
+        {
+          "category": "coding",
+          "createdBy": "user",
+          "id": "s4",
+          "kind": "skill",
+          "label": "gamma ünïcødé ✓",
+          "pinned": false,
+          "state": "active",
+          "timestamp": null,
+          "useCount": 200
+        }
+      ],
+      "stats": { "imported": true }
+    }
+  }
+]

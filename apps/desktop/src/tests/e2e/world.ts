@@ -194,6 +194,10 @@ export class World {
 }
 
 /** One DevTools target: calls, and the console lines and uncaught errors it reported. */
+
+/** The page's JavaScript context went away under an evaluation (a reload or navigation). */
+export class ContextLost extends Error {}
+
 export class Page {
   readonly url: string
   readonly logs: string[] = []
@@ -243,6 +247,9 @@ export class Page {
       awaitPromise: true,
       returnByValue: true,
     })
+    // A reload or navigation in flight answers with a protocol error instead of a result.
+    const failure = message['error'] as { message?: string } | undefined
+    if (failure !== undefined) throw new ContextLost(failure.message ?? 'Runtime.evaluate failed')
     const result = message['result'] as {
       result?: { value?: unknown }
       exceptionDetails?: { exception?: { description?: string } }
@@ -313,9 +320,13 @@ export class AppWindow {
   waitFor<T>(expression: string, what: string, ms = 30_000): Promise<T> {
     return until(
       async () => {
-        const value = await this.page.eval<T | null | false>(
-          `(() => { try { return ${expression} } catch { return null } })()`,
-        )
+        const value = await this.page
+          .eval<T | null | false>(`(() => { try { return ${expression} } catch { return null } })()`)
+          // The page is reloading: ask again once the new document answers.
+          .catch((error: unknown) => {
+            if (error instanceof ContextLost) return null
+            throw error
+          })
         return value === false || value === '' ? null : value
       },
       ms,
@@ -334,6 +345,18 @@ export class AppWindow {
       `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true })()`,
     )
     if (!ok) throw new Error(`nothing to click at ${selector}`)
+  }
+
+  /** Presses Ctrl (and Shift) with a letter, as a user does for a shortcut (Linux's Mod). */
+  async chord(letter: string, shift = false): Promise<void> {
+    const base = {
+      key: letter.toLowerCase(),
+      code: 'Key' + letter.toUpperCase(),
+      windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0),
+      modifiers: shift ? 10 : 2,
+    }
+    await this.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base })
+    await this.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
   }
 
   /** Types `text` into the focused element as keystrokes (DevTools input). */

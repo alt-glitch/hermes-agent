@@ -1,158 +1,29 @@
-.inbox-count {
-  flex-shrink: 0;
-  min-width: 16px;
-  padding-inline: 6px;
-  border-radius: 999px;
-  background: var(--ui-control-active-background);
-  font: 600 10px/16px var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
+/* main apps/desktop/src/app/inbox/inbox.css, carried as is. */
+/* The Inbox page in the redesign (inbox/index.tsx): the routed frame around its PageHeader and the
+   list below it. The header keeps the page's top band; the list, its loading frame and its empty,
+   error and no-results states take the rest and scroll on their own. Classic never renders these
+   classes: it keeps the shared search shell unchanged. */
 
-.portal-stage-body:has(> .inbox-page),
-.classic-stage:has(> .inbox-page) {
+:where(:root[data-shell='portal']) .inbox-page {
+  position: relative;
   display: flex;
+  height: 100%;
+  min-width: 0;
   flex-direction: column;
-  align-items: stretch;
-  min-height: 0;
-  padding: 0;
+  overflow: hidden;
 }
 
-.inbox-page {
+:where(:root[data-shell='portal']) .inbox-stage {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding-block: var(--portal-page-top, 0) var(--portal-page-end-space, 0);
+  padding-block: var(--portal-page-top) var(--portal-page-end-space);
 }
 
-.inbox-page .page-header {
-  margin-inline: var(--portal-frame-inset);
-}
-
-.inbox-strip {
+:where(:root[data-shell='portal']) .inbox-body {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 8px 16px;
-}
-
-.inbox-strip h2 {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.inbox-strip h2 span,
-.inbox-refresh,
-.inbox-preview,
-.inbox-item time,
-.inbox-running {
-  color: var(--ui-text-tertiary);
-}
-
-.inbox-refresh {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-}
-
-.inbox-refresh:hover {
-  background: var(--chrome-action-hover);
-  color: var(--ui-text-primary);
-}
-
-.inbox-empty {
+  min-height: 0;
   flex: 1;
-  display: grid;
-  place-items: center;
-  text-align: center;
-  padding: 0 24px;
-}
-
-.inbox-page .empty-state {
-  max-width: 448px;
-}
-
-[data-shell='portal'] .inbox-page .empty-state {
-  background: var(--ui-bg-card);
-  border-radius: var(--portal-radius-settings-card, 15px);
-  padding: 24px 16px;
-}
-
-.inbox-body {
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.inbox-body ul {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin: 0 auto;
-  padding: 4px 12px 12px;
-  max-width: 768px;
-  list-style: none;
-}
-
-.inbox-item {
-  display: grid;
-  grid-template-columns: 6px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 2px 10px;
-  width: 100%;
-  padding: 12px 16px;
-  border-radius: var(--portal-radius-settings-card, var(--radius-xl));
-  background: var(--ui-bg-card);
-  text-align: start;
-}
-
-.inbox-item:is(:hover, :focus-visible) {
-  --hover: var(--portal-surface-row-hover, var(--chrome-action-hover));
-  background-image: linear-gradient(var(--hover), var(--hover));
-}
-
-.inbox-item time {
-  grid-column: 4;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.inbox-name {
-  color: var(--ui-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-.inbox-item[data-unread='true'] .inbox-name {
-  color: var(--ui-text-primary);
-  font-weight: 600;
-}
-
-.inbox-dot[role='status'] {
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ui-success);
-}
-
-.inbox-preview {
-  grid-column: 2 / -1;
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 12px;
-  line-height: 1.625;
-}
-
-.inbox-running {
-  text-align: center;
-  padding-block: 16px;
+  flex-direction: column;
 }
