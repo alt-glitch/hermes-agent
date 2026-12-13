@@ -29,11 +29,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import liveness, tls
+from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
+from hermes.tools import sync_bundled_skills
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -292,9 +294,6 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
 def _sync_skills(home: Home, environ: Mapping[str, str]) -> None:
     """The bundled skills into the launch home at start, as `main`'s gateway syncs them before serving
     (`run_bootstrap._start_gateway_configure_logging`), so `/v1/skills` and a first chat see them."""
-    from hermes.core.config.store import ConfigStore
-    from hermes.tools import sync_bundled_skills
-
     try:
         sync_bundled_skills(home, config=ConfigStore(home.path).load(lookup=environ.get), environ=environ)
     except OSError as error:   # best effort, as main's: the gateway serves without them

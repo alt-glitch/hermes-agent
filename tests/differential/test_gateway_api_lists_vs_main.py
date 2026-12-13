@@ -5,15 +5,11 @@ Each side runs its real gateway on its own fresh home (the harness of `test_gate
 the bundled skills both ship are what is listed. Skipped unless `HERMES_MAIN` names `main`'s checkout.
 """
 
-import os
-import signal
-import subprocess
-import time
 from pathlib import Path
 
 import pytest
 from main_tree import requires_main
-from test_gateway_api_sessions_vs_main import Exchange, Step, _call, _command, _free_port, _seed
+from test_gateway_api_sessions_vs_main import Exchange, Step, _call, _free_port, _seed, start, stop
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
@@ -27,28 +23,11 @@ def _run(side: str, root: Path) -> dict[str, Exchange]:
     root.mkdir(parents=True)
     api_port = _free_port()
     _seed(root / "home", 9, api_port)       # no model is asked: port 9 answers nothing
-    argv, env = _command(side, root / "home", root)
-    with (root / "gateway.out").open("wb") as out:
-        proc = subprocess.Popen(argv, env=env, cwd=root / "home", stdout=out, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+    proc = start(side, root / "home", root, api_port)
     try:
-        deadline = time.monotonic() + 120
-        while True:
-            try:
-                if _call(api_port, Step("health", "GET", "/health", auth=False), "/health").status == 200:
-                    break
-            except OSError:
-                pass
-            assert proc.poll() is None and time.monotonic() < deadline, f"{side}'s API never answered"
-            time.sleep(0.2)
         return {step.name: _call(api_port, step, str(step.path)) for step in SEQUENCE}
     finally:
-        os.killpg(proc.pid, signal.SIGINT)
-        try:
-            proc.wait(60)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(10)
+        stop(proc)
 
 
 @pytest.fixture(scope="module")

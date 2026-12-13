@@ -25,12 +25,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import ids
+from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId, TurnId, Usage
+from hermes.tools.knowledge.skills.tools import skills_list
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -160,10 +163,6 @@ class Api:
     def _skills(self) -> Response:
         """`main`'s `GET /v1/skills`: the skills `/skills list` shows (name, description, category; enabled and
         offered here), ordered by category then name, as the agent's own `skills_list` lists them."""
-        from hermes.core.config.store import ConfigStore
-        from hermes.tools.knowledge.skills.tools import skills_list
-        from hermes.tools.registry.types import ConversationState, ToolContext
-
         home = self.runtime.home
         config = ConfigStore(home.path).load(lookup=self.runtime.environ.get)
         context = ToolContext(home=home, cwd=Path(self.runtime.cwd or home.path), environ=self.runtime.environ,
