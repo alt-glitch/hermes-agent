@@ -214,7 +214,8 @@ def test_a_query_on_a_terminal_seeds_the_conversation(world: World, tmp_path: Pa
     with Terminal.spawn([str(NEW), "chat", "-q", "/help me with this"], env=world.env, cwd=world.work, columns=100,
                         lines=30) as term:
         term.wait_text("Hello from the fake model.", timeout=60)
-        term.wait_text("\u2713 done", timeout=60)  # the turn ended: Ctrl+C now quits instead of interrupting
+        # The turn ended (its end row): Ctrl+C now quits instead of interrupting.
+        term.wait_text(re.compile(r"\u2713 [\d.]+s"), timeout=60)
         term.press("ctrl-c")
         term.wait_exit(30)
     sent = [r["body"] for r in _requests(tmp_path / "requests.jsonl") if "messages" in r["body"]]
@@ -323,7 +324,7 @@ def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, f
         term.type("Use my terminal")
         term.press("enter")
         term.wait_text("Hello from the fake model.", timeout=60)
-        term.wait_text("✓ done", timeout=30)
+        term.wait_text(re.compile(r"\u2713 [\d.]+s"), timeout=30)  # the turn's end row
         term.press("ctrl-c")
         assert term.wait_exit(30) in (0, 130)
         output = bytes(term.raw)
