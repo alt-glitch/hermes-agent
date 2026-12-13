@@ -37,7 +37,8 @@ const SshHost = ({ draft, change }: { draft: Draft; change: (draft: Draft) => vo
   const [resolve, setResolve] = useState<string | null>(null)
   const host = draft.host ?? ''
   useEffect(() => {
-    void bridge.invoke('connections.sshHosts').then(setHosts, () => undefined)
+    // An unreadable ~/.ssh/config offers no host shortcuts; the address field still takes any host.
+    void bridge.invoke('connections.sshHosts').then(setHosts, () => setHosts([]))
   }, [bridge])
   const apply = useEffectEvent((selected: string, defaults: SshDefaults) => {
     if (selected !== host) return

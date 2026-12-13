@@ -6,6 +6,7 @@
  * main window the chat back when the HUD closes.
  */
 
+import { reportFailure } from '../notify/toasts'
 import type { WindowRole } from '@hermes/desktop-ipc'
 import { parseId } from '@hermes/wire'
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
@@ -174,7 +175,7 @@ const Stage = ({
 }
 
 const HudFrame = ({ role }: { readonly role: Role }) => {
-  const { bridge, clock } = useServices()
+  const { bridge, clock, toasts, t } = useServices()
   const route = useHudRoute(role)
   const root = useRef<HTMLDivElement>(null)
   const live = useLive(
@@ -197,7 +198,9 @@ const HudFrame = ({ role }: { readonly role: Role }) => {
       {...props}
       inConversation={route.kind === 'session'}
       onExit={() => bridge.send('hud.close')}
-      onReset={() => void bridge.invoke('hud.reset').catch(() => undefined)}
+      onReset={() =>
+        void bridge.invoke('hud.reset').then(undefined, reportFailure(toasts, t.t('common.error')))
+      }
     />
   )
   return (

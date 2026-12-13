@@ -106,7 +106,11 @@ const useProfileActions = () => {
         t.t('profiles.defaultSet', { name: profileLabel(profile) }),
         t.t('profiles.failedSetDefault'),
         '',
-      ).catch(() => undefined),
+      ).then(
+        () => true,
+        // The page's outcome line already reports the failure.
+        () => false,
+      ),
   }
 }
 

@@ -3,6 +3,7 @@
  * and the usage-stats switch (`telemetry.shared_metrics.send`).
  */
 
+import { openLink } from '../../app/open-link'
 import { IconCircleOff, IconShield, IconSquareCheck } from '@tabler/icons-react'
 
 import { useServices } from '../../app/services'
@@ -58,7 +59,8 @@ const ApprovalModes = () => {
 }
 
 export const MetricsRow = () => {
-  const { t, bridge } = useServices()
+  const services = useServices()
+  const { t } = services
   const { value, set } = useConfigValue('telemetry.shared_metrics.send')
   const label = t.t('sharedMetrics.sendLabel')
   return (
@@ -72,7 +74,7 @@ export const MetricsRow = () => {
             href={METRICS_URL}
             onClick={event => {
               event.preventDefault()
-              void bridge.invoke('shell.openExternal', { url: METRICS_URL }).catch(() => undefined)
+              openLink(services, METRICS_URL)
             }}
           >
             {t.t('sharedMetrics.whatIsCollected')}

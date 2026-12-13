@@ -1,5 +1,6 @@
 /** About, Backup & Transfer, plugin management, Web Access and archived chats. */
 
+import { openLink } from '../../app/open-link'
 import { useStore } from '../../core/react'
 import { updateLine } from '../../updates/state'
 import { RELEASES_URL } from '../../updates/updates'
@@ -23,7 +24,8 @@ import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
 export const AboutPage = () => {
-  const { t, bridge, updates } = useServices()
+  const services = useServices()
+  const { t, bridge, updates } = services
   const status = useStore(updates.status)
   const description = updateLine(status, t)
   const check = () => {
@@ -37,7 +39,7 @@ export const AboutPage = () => {
           age: status.checkedAt === null ? t.t('updates.never') : new Date(status.checkedAt).toLocaleString(),
         })
       : null
-  const open = () => void bridge.invoke('shell.openExternal', { url: RELEASES_URL }).catch(() => undefined)
+  const open = () => openLink(services, RELEASES_URL)
   return (
     <Section title={t.t('features.settingsPages.version')}>
       <Card>

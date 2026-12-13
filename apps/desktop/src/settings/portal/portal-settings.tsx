@@ -5,6 +5,7 @@
  */
 
 import type { Profile } from '@hermes/wire'
+import { openLink } from '../../app/open-link'
 import { Codicon } from '../../ui/icon'
 import { PixelIcon } from '../../ui/pixel-icon'
 import { useEffect, useRef, type ReactNode } from 'react'
@@ -90,7 +91,8 @@ export const PortalFrame = ({
 }
 
 const Home = () => {
-  const { t, navigate, bridge, backends } = useServices()
+  const services = useServices()
+  const { t, navigate, bridge, backends } = services
   const { context } = useCommands()
   const active = useChatProfile()
   const [dismissed, dismiss] = usePrefFlag('hermes.desktop.settingsHomeBannerDismissed', false)
@@ -159,7 +161,7 @@ const Home = () => {
                   key={row.to}
                   onClick={() =>
                     row.to === 'docs'
-                      ? void bridge.invoke('shell.openExternal', { url: DOCS_URL }).catch(() => undefined)
+                      ? openLink(services, DOCS_URL)
                       : row.to === 'providers'
                         ? navigate({
                             kind: 'page',
