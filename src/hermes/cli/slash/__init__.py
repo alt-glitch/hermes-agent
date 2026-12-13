@@ -8,13 +8,16 @@
 from hermes.cli.repl.slash_host import SlashHost
 from hermes.cli.slash import terminal, voice
 from hermes.slash import Group, Host, Surface, bind, groups
+from hermes.slash.table import NOT_BUILT
 
 OWN = Group[Host]({"skin": terminal.skin})
 SPEECH = Group[SlashHost]({"voice": voice.voice, "wake": voice.wake})
 
 TABLE = bind(SlashHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, OWN, SPEECH)
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, OWN, SPEECH,
+    # Built for the terminal UI only (`RpcHost`): this REPL is being deleted (plans/terminal-v1.md).
+    refused={name: NOT_BUILT for name in ("tools", "bg")})
 
 __all__ = ["TABLE"]
 

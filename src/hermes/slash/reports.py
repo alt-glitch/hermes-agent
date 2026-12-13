@@ -13,14 +13,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.agent.compaction import rough_rows
 from hermes.core.text import sanitize_display_text
+from hermes.plugins import plugin_table
+from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Host, Reply
 from hermes.tools.exec.egress import report
+from hermes.tools.toolsets import Facts as ToolFacts
+from hermes.tools.toolsets import list_text, selection
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.core.i18n import Strings
     from hermes.store.catalog import SessionRow
+    from hermes.tools.registry.surface import ToolSurface
     from hermes.tools.toolsets import Selection
 
 _STAMP = "%Y-%m-%d %H:%M"
@@ -194,8 +200,6 @@ def _masked(key: str, t: Any) -> str:
 def usage(call: Call[Reports]) -> Reply:
     """The conversation's tokens and calls, its duration, and the context the last request used.
     `/usage reset` redeems a Codex reset credit: not in this build."""
-    from hermes.slash.dispatch import not_built
-
     t, words = call.host.strings, call.args.split()
     if words and words[0].lower() == "reset":
         return not_built("usage reset")
@@ -269,10 +273,6 @@ def compact_duration(seconds: float) -> str:
 
 def preview_selection(host: Host, platform: str, enabled: tuple[str, ...] | None = None) -> Selection:
     """Show the defaults a new chat would get, without creating a session or opening a provider."""
-    from hermes.plugins import plugin_table
-    from hermes.tools.toolsets import Facts as ToolFacts
-    from hermes.tools.toolsets import selection
-
     table = plugin_table(host.home, host.environ)
     return selection(table, host.config, platform, ToolFacts.read(host.home.path, host.environ),
                      enabled=enabled, disabled=(), oneshot=False)
@@ -327,6 +327,60 @@ def toolsets(call: Call[ToolsetHost]) -> Reply:
         lines.append(f"  {marker} {name:<18} [{len(table.resolve(name)):>2} tools] - {table.description(name)}")
     return Reply.say(*lines, "", "  " + t("cli.toolsets.currently_enabled_legend"), "",
                      "  " + t("cli.toolsets.tip_enable_all"), "  " + t("cli.toolsets.example"))
+
+
+# --- /tools -----------------------------------------------------------------------------------------
+
+class Catalogs(Host, Protocol):
+    def tool_catalog(self) -> ToolSurface:
+        """The conversation's tool surface (built for this profile's configured toolsets before a
+        conversation is open)."""
+        ...
+
+
+_TOOLS_WIDTH = 78
+
+
+def tools(call: Call[Catalogs]) -> Reply:
+    """Bare: every tool the conversation can reach by toolset, deferred ones included (main's `show_tools`
+    lists the catalog before the tool_search bridge: users check an MCP install here). `list`: each toolset
+    on or off for the terminal (`hermes tools list`). `enable`/`disable` without names: how to use them;
+    with names: not in this build (main saves them and resets the session)."""
+    words = call.args.split()
+    sub = words[0] if words else ""
+    if sub == "list":
+        return _tools_list(call)
+    if sub in ("enable", "disable"):
+        if len(words) > 1:
+            return not_built(f"tools {sub}")
+        return Reply.say(f"usage: /tools {sub} <name> [name ...]", f"built-in toolset: /tools {sub} web",
+                         f"MCP tool: /tools {sub} github:create_issue")
+    surface = call.host.tool_catalog()
+    definitions = surface.reachable or surface.tools
+    t = call.host.strings
+    if not definitions:
+        return Reply.say(t("cli.tools.none_available"))
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for definition in sorted(definitions, key=lambda item: item["function"]["name"]):
+        function = definition["function"]
+        name, description = str(function["name"]), str(function.get("description") or "").split("\n")[0]
+        if ". " in description:   # the first sentence; "e.g." and "v2.0" stay whole
+            description = description[:description.index(". ") + 1]
+        grouped.setdefault(surface.toolset_of(name) or "unknown", []).append((name, description))
+    title = t("cli.tools.header")
+    pad = _TOOLS_WIDTH - len(title)
+    border = "+" + "-" * _TOOLS_WIDTH + "+"
+    lines = ["", border, "|" + " " * (pad // 2) + title + " " * (pad - pad // 2) + "|", border, ""]
+    for toolset in sorted(grouped):
+        lines += [f"  [{toolset}]", *(f"    * {name:<20} - {text}" for name, text in grouped[toolset]), ""]
+    return Reply.say(*lines, f"  {t('cli.tools.total', count=str(len(definitions)))}", "")
+
+
+def _tools_list(call: Call[Host]) -> Reply:
+    host = call.host
+    text = list_text(plugin_table(host.home, host.environ), host.config, "cli",
+                     ToolFacts.read(host.home.path, host.environ))
+    return Reply.say(*text.rstrip("\n").splitlines())
 
 
 # --- /context --------------------------------------------------------------------------------------
@@ -511,8 +565,6 @@ def usage_chat(call: Call[Readings]) -> Reply:
     category; before that a rough count over what is stored; with nothing stored, that there is no data.
     `/usage reset` redeems a Codex reset credit: refused off the openai-codex provider, not in this build on it.
     Not built: the provider's account lines, the Nous credits block, rate limits and the prompt-cache line."""
-    from hermes.slash.dispatch import not_built
-
     t, raw = call.host.strings, call.args.strip()
     words = raw.lower().split()
     if words and words[0] != "reset":
@@ -586,7 +638,8 @@ def context_chat(call: Call[Readings]) -> Reply:
     if stored is None:
         return Reply.say(t("gateway.context.no_data"))
     approx, count = stored
-    return Reply.say(t("gateway.context.header"), "", t("gateway.context.estimated", count=f"{approx:,}", messages=count),
+    return Reply.say(t("gateway.context.header"), "",
+                     t("gateway.context.estimated", count=f"{approx:,}", messages=count),
                      t("gateway.context.detail_after_first"))
 
 
@@ -615,7 +668,5 @@ def _percent(facts: Facts) -> float:
 
 def _rough(call: Call[Host]) -> tuple[int, int] | None:
     """(rough tokens, count) over the stored user and assistant messages with content; None without any."""
-    from hermes.agent.compaction import rough_rows
-
     rows = [row for row in call.host.messages() if row.get("role") in ("user", "assistant") and row.get("content")]
     return (rough_rows(rows), len(rows)) if rows else None

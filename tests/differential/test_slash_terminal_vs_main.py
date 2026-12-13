@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import launcher, requires_main, venv
+from main_tree import CHECKOUT, launcher, requires_main, venv
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -426,3 +426,62 @@ def test_version_prints_what_hermes_version_prints(sides: Any) -> None:
     assert printed[True][0].startswith("Hermes Agent v") and printed[False][0].startswith("Hermes Agent v")
     rows = {main: [line.partition(":")[0] for line in lines[1:5]] for main, lines in printed.items()}
     assert rows[False] == rows[True] == ["Install directory", "Install method", "Python", "OpenAI SDK"]
+
+
+def test_tools_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """Bare `/tools` lists every tool by toolset with its first sentence, deferred ones included; `list` says
+    which toolsets the terminal has on; `enable`/`disable` without names say how to use them.
+
+    INTENDED: main's terminal UI answers bare `/tools` from its slash worker, which lists the tools of the
+    classic CLI's configuration (there `video_analyze`, a toolset new sessions leave off) instead of the
+    conversation's; its own code calls the session's catalog the right one when it can reach it
+    (`show_tools`: `session_tools()`). The rewrite lists the conversation's tools: the terminal UI's session
+    also has `manage_catalog`, and no `video_analyze`."""
+    found = run(sides, ("hello",), ("/tools", "/tools list", "/tools disable", "/tools enable"))
+    (_, theirs, ours), rest = found[0], found[1:]
+    video = ("\n  [video]\n    * video_analyze        - Analyze a video from a URL or local file path using a "
+             "multimodal AI model.\n")
+    catalog = ("\n  [catalog]\n    * manage_catalog       - Find and install Hermes catalog plugins and hub skills "
+               "for the user.\n")
+    assert video in theirs[0] and catalog in ours[0]
+    total = re.compile(r"Total: (\d+) tools")
+    assert total.search(ours[0]).group(1) == total.search(theirs[0]).group(1)   # type: ignore[union-attr]
+    assert ours[0].replace(catalog, "") == theirs[0].replace(video, "")
+    assert found[1][2] == found[1][1]   # /tools list
+    # `enable`/`disable` never reach main's server: its terminal UI answers them (ui-tui slash/commands/ops.ts),
+    # so the comparison is with that client's words.
+    assert CHECKOUT is not None
+    words = (CHECKOUT / "ui-tui/src/i18n/en/slashCmd/ops.ts").read_text()
+    for line, _theirs, ours_now in rest[1:]:
+        sub = line.split()[1]
+        client = [re.search(rf"{key}: \(subcommand: string\) => `([^`]+)`", words).group(1)   # type: ignore[union-attr]
+                  .replace("${subcommand}", sub) for key in ("usage", "builtinExample", "mcpExample")]
+        assert ours_now == ("\n".join(client), None, None), line
+
+
+def test_bg_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/bg <prompt>` says the task started, and the separate conversation's answer arrives later on this one's
+    stream as `[bg <task>] <answer>`. main's terminal UI draws both from `prompt.background` and its
+    `background.complete` event (ui-tui slash/commands/session.ts, createGatewayEventHandler.ts)."""
+    shown: dict[bool, tuple[str, str]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main)
+        side.turn("hello")
+        side.settled()
+        mark = len(side.server.events)
+        if main:
+            reply = side.server.call("prompt.background", {"session_id": side.session, "text": "summarize the logs"})
+            task = reply["result"]["task_id"]
+            started = f"bg {task} started"
+            side.server.wait("background.complete")
+            event = next(e for e in side.server.events[mark:] if side.server.kind(e) == "background.complete")
+            done = f"[bg {event['params']['payload']['task_id']}] {event['params']['payload']['text']}"
+        else:
+            started = shown_text = side.command("/bg summarize the logs")["result"]["output"]
+            task = shown_text.split()[1]
+            side.server.wait("notice")
+            event = next(e for e in side.server.events[mark:] if side.server.kind(e) == "notice")
+            done = event["params"]["event"]["text"]
+        shown[main] = (started.replace(task, "$TASK"), done.replace(task, "$TASK"))
+    assert shown[True] == ("bg $TASK started", "[bg $TASK] Second answer.")
+    assert shown[False] == shown[True]

@@ -27,6 +27,7 @@ from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import EFFECTS, Effect, Reply, RetryTarget
 from hermes.slash.reports import Facts, preview_selection
+from hermes.slash.table import NOT_BUILT
 
 STRINGS = Strings("en")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -95,7 +96,8 @@ class FakeHost:
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN, refused={"voice": SPEECH, "wake": SPEECH})
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN,
+    refused={"voice": SPEECH, "wake": SPEECH, "tools": NOT_BUILT, "bg": NOT_BUILT})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -189,7 +191,7 @@ def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
     """main's gateway answers a terminal-only command (`/config`) as unknown (`_hm_unknown_slash_reply`)."""
     host = FakeHost(home)
     host.surface = Surface.GATEWAY
-    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW,
+    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"))
     words = shared_dispatch("/config", host, chat).plain()
     assert words == STRINGS("gateway.unknown_command", command="config")

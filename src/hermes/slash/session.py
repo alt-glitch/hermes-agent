@@ -605,3 +605,23 @@ def btw_app(call: Call[Asides]) -> Reply:
     if task is None:
         return Reply.say("no active session for /btw", tone=Tone.ERROR)
     return Reply.say(f"btw {task} — answering from a conversation snapshot")
+
+
+class Backgrounds(Host, Protocol):
+    def background(self, prompt: str) -> str | None:
+        """Start *prompt* as a conversation of its own beside this one; the task's id, None without a
+        conversation."""
+        ...
+
+
+def bg_app(call: Call[Backgrounds]) -> Reply:
+    """`/bg <prompt>` (`/background`) in the terminal UI and the desktop (`main`'s ui-tui `bg`,
+    `prompt.background`): the prompt runs as a separate conversation on this one's route while this one
+    carries on; its answer comes later as `[bg <task>] <answer>`."""
+    prompt = call.args.strip()
+    if not prompt:
+        return Reply.say("/bg <prompt>")
+    task = call.host.background(prompt)
+    if task is None:
+        return Reply.say("no active session for /bg", tone=Tone.ERROR)
+    return Reply.say(f"bg {task} started")

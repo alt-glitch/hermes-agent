@@ -47,9 +47,9 @@ class Refused:
 NOT_BUILT = Refused(None, "{command} is not in this build of Hermes yet.")
 UNBUILT: frozenset[str] = frozenset({
     "save", "retry", "prompt", "undo", "rewind", "handoff", "branch", "worktree", "compress", "rollback", "backup",
-    "discard", "pause", "bg", "btw", "agents", "journey", "queue", "goal", "refine", "review", "loop", "plan", "moa",
+    "discard", "pause", "btw", "agents", "journey", "queue", "goal", "refine", "review", "loop", "plan", "moa",
     "status", "context", "whoami", "config", "model", "personality", "diff", "footer", "mute", "topic", "yolo",
-    "approvals", "fast", "skin", "voice", "wake", "tools", "mcp", "pet", "learn", "init", "cron", "curator",
+    "approvals", "fast", "skin", "voice", "wake", "mcp", "pet", "learn", "init", "cron", "curator",
     "kanban", "reload", "browser", "plugins", "palette", "usage", "login", "billing", "copy", "paste",
     "image", "update", "debug", "toolsets", "platforms", "verbose",
 })

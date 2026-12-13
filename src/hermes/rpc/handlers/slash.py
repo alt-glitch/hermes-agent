@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.agent import CompactionPolicy
+from hermes.agent import CompactionPolicy, Session, SessionOptions
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
@@ -36,12 +36,13 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import CompactionReport, ContextBreakdown, Session
+    from hermes.agent import CompactionReport, ContextBreakdown
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
     from hermes.slash import Reply
     from hermes.slash.reply import RetryTarget
+    from hermes.tools.registry.surface import ToolSurface
     from hermes.tools.toolsets import Selection
 
 # Commands a client draws itself: the composer, the screen, the window.
@@ -236,6 +237,36 @@ class ServerHost:
         services.live.aside(key, answer)
         return task
 
+    def background(self, prompt: str) -> str | None:
+        """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any
+        other, on this conversation's route and in its directory), run on a thread this server owns beside
+        this conversation's turns. Its answer arrives on this conversation's stream as a notice
+        `[bg <task>] <answer>` (`main`'s terminal UI prints `background.complete` so; a failure says
+        `error: <why>`). The task's id; None without a conversation."""
+        key = self._session
+        if key is None:
+            return None
+        services, environ = self._services, self.environ
+        parent = services.engine.peek(key)
+        route = parent.route if parent is not None else None
+        options = SessionOptions(source="tui", platform="tui", model=route.model if route else None,
+                                 provider=route.provider if route else None)
+        cwd = parent.cwd if parent is not None else self.cwd
+        task = f"bg_{uuid.uuid4().hex[:6]}"
+
+        def run() -> None:
+            try:
+                with Session.open(services.home, environ=environ, cwd=cwd, options=options, session_id=task) as side:
+                    result = side.run_turn(prompt)
+                text = result.text or result.notice or result.error
+            except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
+                text = f"error: {error}"
+            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
+                                                 text=f"[bg {task}] {text}"))
+
+        services.live.aside(key, run)
+        return task
+
     def use_personality(self, name: str) -> None:
         if self._session is not None and (opened := self._services.engine.peek(self._session)) is not None:
             opened.set_personality(name or "none")
@@ -256,6 +287,18 @@ class ServerHost:
             return None
         self._writable(key)
         return self._services.engine.use(key, flip)
+
+    def tool_catalog(self) -> ToolSurface:
+        """The open conversation's surface; before one is open, the surface a new terminal conversation
+        would be built with from this profile's config (no MCP servers, no plugin tools)."""
+        if self._session is not None and (opened := self._services.engine.peek(self._session)) is not None:
+            return opened.surface
+        from hermes.tools.registry.surface import build
+        from hermes.tools.registry.types import SurfaceContext
+
+        model = ModelSection.of(self.config)
+        return build(SurfaceContext(platform="cli", model=str(model.default or ""), provider=str(model.provider or ""),
+                                    oneshot=False, config=Config(dict(self.config)), environ=self.environ))
 
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
@@ -307,7 +350,8 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
-                             groups.APP_ASIDE, groups.APP_PERSONALITY, elsewhere=CLIENT | OWN)
+                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
+                             elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
