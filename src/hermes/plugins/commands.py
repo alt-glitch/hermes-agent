@@ -49,6 +49,8 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
     for entry in plugins.entries:
         if getattr(args, "enabled", False) and entry.state.value != "enabled":
             continue
+        if (getattr(args, "no_bundled", False) or getattr(args, "user", False)) and entry.origin.value == "bundled":
+            continue
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":

@@ -59,6 +59,8 @@ class Entry:
             return "project"
         if self.origin.value == "port":
             return "port shipped with Hermes"
+        if self.origin.value == "bundled":
+            return "bundled"
         if record is None:
             return "user"
         if record.catalog is not None:

@@ -249,6 +249,17 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/spotify/*.md",
   "plugins/spotify/*.toml",
 ]
+"share/hermes-agent/plugins/bundled/disk-cleanup" = [
+  "plugins/bundled/disk-cleanup/*.py",
+  "plugins/bundled/disk-cleanup/*.md",
+  "plugins/bundled/disk-cleanup/*.toml",
+]
+"share/hermes-agent/plugins/bundled/security-guidance" = [
+  "plugins/bundled/security-guidance/*.py",
+  "plugins/bundled/security-guidance/*.toml",
+  "plugins/bundled/security-guidance/LICENSE",
+  "plugins/bundled/security-guidance/NOTICE",
+]
 
 [tool.uv]
 default-groups = []

@@ -1,0 +1,32 @@
+# disk-cleanup under plugin API 1: the bundled plugin of the previous API, opt-in as it was
+# (`hermes plugins enable disk-cleanup`). Its state stays where it was, `<profile>/disk-cleanup/`.
+
+[plugin]
+id = "disk-cleanup"
+name = "Disk cleanup"
+version = "2.0.0"
+api = "1.4"
+author = "@LVT382009 (original), NousResearch (plugin port)"
+license = "MIT"
+description = """\
+Auto-track and clean up ephemeral files (test scripts, temp outputs, cron logs) created during Hermes \
+sessions. Runs via plugin hooks — no agent action required."""
+tags = ["maintenance"]
+
+[[hook]]
+event = "tool.before"
+handler = "hooks:before"
+
+[[hook]]
+event = "tool.after"
+handler = "hooks:after"
+
+[[hook]]
+event = "turn.end"
+handler = "hooks:turn_end"
+
+[[command]]
+name = "disk-cleanup"
+description = "Track and clean up ephemeral Hermes session files."
+args = "status | dry-run | quick | deep | track <path> <category> | forget <path>"
+handler = "slash:disk_cleanup"

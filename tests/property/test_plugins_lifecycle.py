@@ -31,7 +31,7 @@ from hermes.core.home import Home
 from hermes.plugins import Failed, PluginOpError, Plugins, Source, State
 from hermes.plugins.installation import ops
 from hermes.plugins.installation import records as _records
-from hermes.plugins.runtime.discover import STAGING_PREFIXES
+from hermes.plugins.runtime.discover import STAGING_PREFIXES, Origin
 
 IDS = ("alpha", "beta", "gamma")
 STEPS = ("staged", "aside", "swapped", "recorded", "listed")
@@ -206,7 +206,9 @@ class Lifecycle(RuleBasedStateMachine):
         if not hasattr(self, "home"):
             return
         plugins = Plugins.open(self.home, {})
-        listed = {e.id: e for e in plugins.entries}
+        bundled = {e.id: e.state for e in plugins.entries if e.origin is Origin.BUNDLED}
+        assert bundled == {"disk-cleanup": State.NOT_ENABLED, "security-guidance": State.NOT_ENABLED}
+        listed = {e.id: e for e in plugins.entries if e.origin is not Origin.BUNDLED}
         assert set(listed) == set(self.installed)
         for plugin_id, (version, _kind) in self.installed.items():
             entry = listed[plugin_id]
