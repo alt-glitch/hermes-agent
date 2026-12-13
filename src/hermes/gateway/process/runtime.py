@@ -17,6 +17,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
@@ -38,6 +39,7 @@ from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
+from hermes.rpc.live.sessions import OnHold
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
     ApprovalAnswer,
@@ -138,6 +140,26 @@ class Forward:
         early, self.early = self.early, []
         for session, event in early:
             runtime.feed(session).push(event)
+        live = runtime.app.services.live
+        elsewhere = live.held
+
+        def held(key: SessionId, request: RequestId, notice: str) -> None:   # on the finishing turn's thread
+            self.loop.call_soon_threadsafe(self._held, key, request, notice, elsewhere)
+
+        live.held = held
+
+    def _held(self, key: SessionId, request: RequestId, notice: str,
+              elsewhere: Callable[[SessionId, RequestId, str], None] | None) -> None:
+        """A chat's queued message `hermes pause` held when its turn came: answered in that chat, after the
+        answer it waited for (the feed's order), and never replayed; another client's is told as before."""
+        runtime = self.runtime
+        target = runtime.target_of(request) if runtime is not None else None
+        if runtime is None or target is None:
+            if elsewhere is not None:
+                elsewhere(key, request, notice)
+            return
+        runtime.ledger.bind([request], key, None)
+        runtime.feed(key).push(Say(target, notice))
 
 
 @dataclass(slots=True)
@@ -333,7 +355,7 @@ class Runtime:
         async def enqueue() -> None:
             route = self.router.route(inbound.chat, inbound.sender, None)
             await self.bursts.release(route.session)
-            await self._send(route, inbound, target, [request], inbound.text, "queue")
+            await self._send(route, inbound, target, [request], inbound.text, "queue", pausable=False)
 
         self._later(inbound.chat, enqueue())
 
@@ -391,7 +413,23 @@ class Runtime:
                 await self._answer_prompt(route.session, served, inbound, target, text):
             self.ledger.bind([request], route.session, None)
             return
+        if await self.held(route, target, [request]):
+            return
         await self._text(served, route, inbound, target, request, text)
+
+    async def held(self, route: Route, target: ReplyTarget, requests: list[str]) -> bool:
+        """`hermes pause` (`main` `_hm_estop_gate`): a message that would start a new turn is answered with
+        the paused notice and dropped, before its media is read. What belongs to work already running
+        passes: a message to a chat whose turn runs (queued, steering, interrupting), as do the answers to
+        its prompts and the commands `main` knows, which are taken before this."""
+        notice = paused_reply(Estop.of(self.home))
+        if notice is None or self.app.services.live.running(route.live_session) is not None:
+            return False
+        log.info("Gateway turn paused by global emergency stop (platform=%s chat=%s)", target.chat.platform,
+                 target.chat.chat_id or "unknown")
+        self.ledger.bind(requests, route.session, None)
+        await self.say(route.session, target, notice)
+        return True
 
     async def _text(self, served: Platform, route: Route, inbound: Inbound, target: ReplyTarget, request: str,
                     text: str) -> None:
@@ -489,9 +527,10 @@ class Runtime:
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
                     mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False,
-                    skill_revision: str = "") -> Receipt | None:
+                    skill_revision: str = "", pausable: bool = True) -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
-        into it), in the session's order. Return the receipt if the live session accepted it."""
+        into it), in the session's order. Return the receipt if the live session accepted it.
+        *pausable*: `hermes pause` holds it when its turn would start (a person's message; not a wake)."""
         from hermes.rpc.host import Busy, BusyElsewhere
 
         if not await self._accept_route(route, requests, target):
@@ -515,7 +554,11 @@ class Runtime:
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None,
-                                                  skill_revision=skill_revision)
+                                                  skill_revision=skill_revision, pausable=pausable)
+            except OnHold as held:   # paused since `held` let it through (a burst's wait, the media read)
+                self.ledger.bind(requests, route.session, None)
+                await self.say(route.session, target, held.notice)
+                return None
             except (Busy, BusyElsewhere):
                 # Recovery can hit the lease while adopting a previously accepted queue entry.
                 # It remains eligible for recovery. Asking for another copy would run it twice.

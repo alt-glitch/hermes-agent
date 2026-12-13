@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from hermes.agent.census import recorder
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
@@ -25,7 +26,7 @@ from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -194,6 +195,13 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics)
     live.after_answered = goal_loop.after_turn(services, notice)
+    estop = Estop.of(home)
+    live.paused = lambda: paused_reply(estop)
+
+    def held(key: SessionId, _request: RequestId, text: str) -> None:   # a queued prompt `hermes pause` held
+        streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="warning", text=text))
+
+    live.held = held
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
