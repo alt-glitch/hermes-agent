@@ -99,7 +99,10 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
     with _access(call) as (host, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
-        turn = book.peek(params.room_id) if pending else None
+        try:
+            turn = book.peek(params.room_id) if pending else None
+        except Refused:
+            turn = None   # the history still reads when the turn cannot be planned (a lead no longer seated)
         activity = None
         if turn is not None:
             activity = GroupActivity.of(turn, host.member_state(params.room_id, turn.request, turn.attempt))
