@@ -1,5 +1,4 @@
 """Durable device requests of one Hermes profile. Shared by agent and dashboard processes."""
-from __future__ import annotations
 
 import hashlib
 import hmac
@@ -21,35 +20,92 @@ NAME = LEGACY_DATA_DIR_NAME
 VERSION = "2.0.3"
 
 OPERATIONS = {
-    "calendar.events": "calendar.read", "calendar.create": "calendar.write",
-    "reminders.list": "reminders.read", "reminders.create": "reminders.write",
-    "reminders.complete": "reminders.write", "reminders.update": "reminders.write",
-    "health.summary": "health.read", "health.log": "health.write",
-    "location.current": "location.read", "contacts.search": "contacts.read",
-    "alarms.list": "alarms.manage", "alarms.create": "alarms.manage",
-    "timers.start": "alarms.manage", "alarms.cancel": "alarms.manage",
+    "calendar.events": "calendar.read",
+    "calendar.create": "calendar.write",
+    "reminders.list": "reminders.read",
+    "reminders.create": "reminders.write",
+    "reminders.complete": "reminders.write",
+    "reminders.update": "reminders.write",
+    "health.summary": "health.read",
+    "health.log": "health.write",
+    "location.current": "location.read",
+    "contacts.search": "contacts.read",
+    "alarms.list": "alarms.manage",
+    "alarms.create": "alarms.manage",
+    "timers.start": "alarms.manage",
+    "alarms.cancel": "alarms.manage",
 }
 CONTACT_FIELDS = {"phone", "email", "birthday", "address"}
 WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 # The categories the phone reads and the ones it may also log.
-HEALTH_WRITE_METRICS = {"weight", "body_fat", "dietary_energy", "protein", "carbohydrates", "fat", "sugar", "fiber",
-                        "sodium", "caffeine", "water", "mindful_minutes"}
+HEALTH_WRITE_METRICS = {
+    "weight",
+    "body_fat",
+    "dietary_energy",
+    "protein",
+    "carbohydrates",
+    "fat",
+    "sugar",
+    "fiber",
+    "sodium",
+    "caffeine",
+    "water",
+    "mindful_minutes",
+}
 HEALTH_METRICS = HEALTH_WRITE_METRICS | {
-    "steps", "walking_running_distance", "cycling_distance", "flights_climbed", "active_energy", "resting_energy",
-    "exercise_minutes", "stand_minutes", "heart_rate", "resting_heart_rate", "walking_heart_rate",
-    "heart_rate_variability", "vo2_max", "respiratory_rate", "blood_oxygen", "blood_pressure", "blood_glucose",
-    "wrist_temperature", "lean_body_mass", "body_mass_index", "height", "sleep", "workouts"}
+    "steps",
+    "walking_running_distance",
+    "cycling_distance",
+    "flights_climbed",
+    "active_energy",
+    "resting_energy",
+    "exercise_minutes",
+    "stand_minutes",
+    "heart_rate",
+    "resting_heart_rate",
+    "walking_heart_rate",
+    "heart_rate_variability",
+    "vo2_max",
+    "respiratory_rate",
+    "blood_oxygen",
+    "blood_pressure",
+    "blood_glucose",
+    "wrist_temperature",
+    "lean_body_mass",
+    "body_mass_index",
+    "height",
+    "sleep",
+    "workouts",
+}
 HEALTH_INTERVALS = {"hour", "day", "week", "month"}
-WRITES = {"calendar.create", "reminders.create", "reminders.complete", "reminders.update", "health.log",
-          "alarms.create", "timers.start", "alarms.cancel"}
+WRITES = {
+    "calendar.create",
+    "reminders.create",
+    "reminders.complete",
+    "reminders.update",
+    "health.log",
+    "alarms.create",
+    "timers.start",
+    "alarms.cancel",
+}
 # What an app version can do beyond its grants. A phone registers the features it
 # supports; one that sends none (older Hermes Agent) has none of them, so a request that
 # needs one is refused rather than run by an app that would ignore its arguments.
 FEATURES = {"reminders.update", "reminders.query"}
 REMINDER_STATUSES = {"incomplete", "completed", "all"}
 REMINDER_PRIORITIES = {"none", "low", "medium", "high"}
-REMINDER_LIST_ARGUMENTS = {"status", "due_start", "due_end", "include_undated", "completed_start", "completed_end",
-                           "list_ids", "query", "limit", "offset"}
+REMINDER_LIST_ARGUMENTS = {
+    "status",
+    "due_start",
+    "due_end",
+    "include_undated",
+    "completed_start",
+    "completed_end",
+    "list_ids",
+    "query",
+    "limit",
+    "offset",
+}
 # Arguments of reminders.create that older apps ignore (they always used the default list).
 REMINDER_CREATE_QUERY_ARGUMENTS = {"list_id", "list", "priority", "due_date"}
 TERMINAL = {"succeeded", "unavailable", "failed", "expired", "cancelled"}
@@ -90,7 +146,7 @@ def required_features(operation, arguments):
 def _instant(value, name):
     """An ISO 8601 date and time with a timezone."""
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None  # noqa: FURB162 -- Python before 3.11 cannot parse "Z"
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None
     except ValueError:
         parsed = None
     if parsed is None or parsed.tzinfo is None:
@@ -208,15 +264,20 @@ class Store:
         """Expire and prune inside a write. Reads treat an overdue request as expired instead,
         so polling a result never takes the write lock."""
         now = self.clock()
-        db.execute(f"UPDATE requests SET status='expired',lease=NULL WHERE status IN ('pending','running') AND {DEADLINE}<=?",
-                   (now,))
+        db.execute(
+            f"UPDATE requests SET status='expired',lease=NULL WHERE status IN ('pending','running') AND {DEADLINE}<=?",
+            (now,),
+        )
         # Result retention is bounded, including health/location payloads.
         # Keep only a hash of used action keys after removing their payloads.
         # Retrying an old write must never create another native object.
-        for row in db.execute("SELECT idem, created FROM requests WHERE created<? AND idem IS NOT NULL",
-                              (now - 86400,)).fetchall():
-            db.execute("INSERT OR IGNORE INTO spent_keys VALUES(?,?)",
-                       (hashlib.sha256(row["idem"].encode()).hexdigest(), row["created"]))
+        for row in db.execute(
+            "SELECT idem, created FROM requests WHERE created<? AND idem IS NOT NULL", (now - 86400,)
+        ).fetchall():
+            db.execute(
+                "INSERT OR IGNORE INTO spent_keys VALUES(?,?)",
+                (hashlib.sha256(row["idem"].encode()).hexdigest(), row["created"]),
+            )
         # used_keys holds the hashes of plugins before 1.7.2, without a time (and of such a process
         # still running): they count from now.
         db.execute("INSERT OR IGNORE INTO spent_keys SELECT digest, ? FROM used_keys", (now,))
@@ -228,8 +289,9 @@ class Store:
     def register(self, device, name, grants, token, scope=None, features=None):
         if not device or len(device) > 128 or len(name) > 128 or len(token) < 32:
             raise BridgeError("Invalid device registration")
-        if features is not None and (not isinstance(features, list) or len(features) > 64
-                                     or not all(isinstance(f, str) for f in features)):
+        if features is not None and (
+            not isinstance(features, list) or len(features) > 64 or not all(isinstance(f, str) for f in features)
+        ):
             raise BridgeError("Invalid device features")
         # A newer app may name features this plugin does not know; they mean nothing here.
         features = sorted(set(features or []) & FEATURES)
@@ -250,22 +312,36 @@ class Store:
             previous = db.execute("SELECT scope FROM devices WHERE id=?", (device,)).fetchone()
             old_scope = json.loads(previous["scope"]) if previous else {}
             calendar_changed = old_scope.get("calendar_ids", []) != scope["calendar_ids"]
-            health_changed = (old_scope.get("health_metrics", []) != scope["health_metrics"]
-                              or old_scope.get("health_write_metrics", []) != scope["health_write_metrics"])
+            health_changed = (
+                old_scope.get("health_metrics", []) != scope["health_metrics"]
+                or old_scope.get("health_write_metrics", []) != scope["health_write_metrics"]
+            )
             contacts_changed = old_scope.get("contact_fields", []) != scope["contact_fields"]
-            db.execute("""INSERT INTO devices(id,name,grants,token,seen,scope,features) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id)
-                DO UPDATE SET name=excluded.name,grants=excluded.grants,token=excluded.token,seen=excluded.seen,scope=excluded.scope,
+            db.execute(
+                """INSERT INTO devices(id,name,grants,token,seen,scope,features) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id)
+                DO UPDATE SET name=excluded.name,grants=excluded.grants,token=excluded.token,seen=excluded.seen,
+                scope=excluded.scope,
                 features=excluded.features""",
-                (device, name, encode(sorted(grants)), hashlib.sha256(token.encode()).hexdigest(), self.clock(), encode(scope),
-                 encode(features)))
+                (
+                    device,
+                    name,
+                    encode(sorted(grants)),
+                    hashlib.sha256(token.encode()).hexdigest(),
+                    self.clock(),
+                    encode(scope),
+                    encode(features),
+                ),
+            )
             # Permission withdrawal invalidates already queued work and cached results.
             rows = db.execute("SELECT id,operation,arguments FROM requests WHERE device=?", (device,)).fetchall()
             for row in rows:
-                changed = ((calendar_changed and row["operation"].startswith("calendar."))
-                           or (health_changed and row["operation"].startswith("health."))
-                           or (contacts_changed and row["operation"] == "contacts.search")
-                           # An app that went back to an older version would ignore what it no longer knows.
-                           or not required_features(row["operation"], json.loads(row["arguments"])) <= set(features))
+                changed = (
+                    (calendar_changed and row["operation"].startswith("calendar."))
+                    or (health_changed and row["operation"].startswith("health."))
+                    or (contacts_changed and row["operation"] == "contacts.search")
+                    # An app that went back to an older version would ignore what it no longer knows.
+                    or not required_features(row["operation"], json.loads(row["arguments"])) <= set(features)
+                )
                 if OPERATIONS.get(row["operation"]) not in grants or changed:
                     db.execute("UPDATE requests SET status='cancelled',result=NULL,lease=NULL WHERE id=?", (row["id"],))
 
@@ -289,8 +365,12 @@ class Store:
                 raise BridgeError("at is an ISO 8601 date and time with timezone")
             if time_of_day is not None:
                 parts = time_of_day.split(":") if isinstance(time_of_day, str) else []
-                if len(parts) != 2 or not all(part.isdigit() and len(part) == 2 for part in parts) \
-                        or int(parts[0]) > 23 or int(parts[1]) > 59:
+                if (
+                    len(parts) != 2
+                    or not all(part.isdigit() and len(part) == 2 for part in parts)
+                    or int(parts[0]) > 23
+                    or int(parts[1]) > 59
+                ):
                     raise BridgeError("time is a 24-hour HH:MM time on the device's clock")
             if weekdays is not None:
                 if time_of_day is None:
@@ -300,18 +380,26 @@ class Store:
 
     @staticmethod
     def _outdated(needed):
-        what = "edit reminders" if "reminders.update" in needed else (
-            "choose a Reminders list or priority, or filter and page reminders")
-        raise AccessUnavailable(f"The Hermes Agent app on the iPhone is too old to {what}. Ask the user to update Hermes Agent "
-                                "from the App Store, then try again.", update_required=True)
+        what = (
+            "edit reminders"
+            if "reminders.update" in needed
+            else ("choose a Reminders list or priority, or filter and page reminders")
+        )
+        raise AccessUnavailable(
+            f"The Hermes Agent app on the iPhone is too old to {what}. Ask the user to update Hermes Agent "
+            "from the App Store, then try again.",
+            update_required=True,
+        )
 
     @staticmethod
     def _check_reminder(operation, arguments):
         def text(name, limit, empty=False):
             value = arguments.get(name)
-            if value is not None and (not isinstance(value, str) or len(value) > limit
-                                      or (not empty and not value.strip())):
+            if value is not None and (
+                not isinstance(value, str) or len(value) > limit or (not empty and not value.strip())
+            ):
                 raise BridgeError(f"{name} is text of at most {limit} characters")
+
         if operation == "reminders.list":
             status = arguments.get("status", "incomplete")
             if status not in REMINDER_STATUSES:
@@ -328,21 +416,30 @@ class Store:
             if "include_undated" in arguments and not isinstance(arguments["include_undated"], bool):
                 raise BridgeError("include_undated is true or false")
             ids = arguments.get("list_ids")
-            if ids is not None and (not isinstance(ids, list) or not 1 <= len(ids) <= 50
-                                    or not all(isinstance(i, str) and 0 < len(i) <= 256 for i in ids)):
+            if ids is not None and (
+                not isinstance(ids, list)
+                or not 1 <= len(ids) <= 50
+                or not all(isinstance(i, str) and 0 < len(i) <= 256 for i in ids)
+            ):
                 raise BridgeError("list_ids is a list of up to 50 list ids from a previous mobile_reminders_list")
             text("query", 200)
             for name, low, high in (("limit", 1, 100), ("offset", 0, 100000)):
                 value = arguments.get(name)
-                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
-                                          or value != int(value) or not low <= value <= high):
+                if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or value != int(value)
+                    or not low <= value <= high
+                ):
                     raise BridgeError(f"{name} is a whole number from {low} to {high}")
             return
         if operation == "reminders.complete":
             return
         if operation == "reminders.update":
             if not isinstance(arguments.get("id"), str) or not arguments["id"].strip():
-                raise BridgeError("Updating needs the id of a reminder from mobile_reminders_list or mobile_reminder_create")
+                raise BridgeError(
+                    "Updating needs the id of a reminder from mobile_reminders_list or mobile_reminder_create"
+                )
             changes = {"title", "notes", "due", "due_date", "clear_due", "list_id", "list", "priority", "completed"}
             if not set(arguments) & changes:
                 raise BridgeError("Name at least one field to change")
@@ -350,7 +447,9 @@ class Store:
                 raise BridgeError("clear_due is true to remove the due date")
             if "completed" in arguments and not isinstance(arguments["completed"], bool):
                 raise BridgeError("completed is true or false")
-        if operation == "reminders.create" and (not isinstance(arguments.get("title"), str) or not arguments["title"].strip()):
+        if operation == "reminders.create" and (
+            not isinstance(arguments.get("title"), str) or not arguments["title"].strip()
+        ):
             raise BridgeError("A reminder needs a title")
         if len({"due", "due_date", "clear_due"} & set(arguments)) > 1:
             raise BridgeError("Give only one of due, due_date and clear_due")
@@ -369,9 +468,17 @@ class Store:
 
     def devices(self):
         with self.db() as db:
-            return [{"id": r["id"], "name": r["name"], "grants": json.loads(r["grants"]), "scope": json.loads(r["scope"]),
-                     "features": json.loads(r["features"]), "last_seen": r["seen"]}
-                    for r in db.execute("SELECT * FROM devices ORDER BY id")]
+            return [
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "grants": json.loads(r["grants"]),
+                    "scope": json.loads(r["scope"]),
+                    "features": json.loads(r["features"]),
+                    "last_seen": r["seen"],
+                }
+                for r in db.execute("SELECT * FROM devices ORDER BY id")
+            ]
 
     def _authorized(self, db, device, token):
         row = db.execute("SELECT * FROM devices WHERE id=?", (device,)).fetchone()
@@ -392,14 +499,23 @@ class Store:
             if idempotency_key:
                 previous = db.execute("SELECT * FROM requests WHERE idem=?", (idempotency_key,)).fetchone()
                 if previous:
-                    if previous["operation"] != operation or previous["arguments"] != encode(arguments) or (device and previous["device"] != device):
+                    if (
+                        previous["operation"] != operation
+                        or previous["arguments"] != encode(arguments)
+                        or (device and previous["device"] != device)
+                    ):
                         raise BridgeError("Idempotency key already belongs to a different action")
                     return self._public(previous)
                 digest = hashlib.sha256(idempotency_key.encode()).hexdigest()
                 if db.execute("SELECT 1 FROM spent_keys WHERE digest=?", (digest,)).fetchone():
-                    raise BridgeError("Idempotency key already used; its result has expired. This action will not execute again.")
-            choices = [r for r in db.execute("SELECT * FROM devices")
-                       if OPERATIONS[operation] in json.loads(r["grants"]) and (device is None or r["id"] == device)]
+                    raise BridgeError(
+                        "Idempotency key already used; its result has expired. This action will not execute again."
+                    )
+            choices = [
+                r
+                for r in db.execute("SELECT * FROM devices")
+                if OPERATIONS[operation] in json.loads(r["grants"]) and (device is None or r["id"] == device)
+            ]
             if not choices:
                 raise AccessUnavailable("No device has shared this data with the current agent.")
             needed = required_features(operation, arguments)
@@ -412,20 +528,43 @@ class Store:
             device = choices[0]["id"]
             scope = json.loads(choices[0]["scope"])
             if operation.startswith("calendar."):
-                requested = arguments.get("calendar_ids", []) if operation == "calendar.events" else [arguments["calendar_id"]] if "calendar_id" in arguments else []
-                if not isinstance(requested, list) or not all(isinstance(value, str) and value in scope.get("calendar_ids", []) for value in requested):
+                requested = (
+                    arguments.get("calendar_ids", [])
+                    if operation == "calendar.events"
+                    else [arguments["calendar_id"]]
+                    if "calendar_id" in arguments
+                    else []
+                )
+                if not isinstance(requested, list) or not all(
+                    isinstance(value, str) and value in scope.get("calendar_ids", []) for value in requested
+                ):
                     raise BridgeError("One or more calendars are not shared with this agent")
             if operation == "health.summary" and "metrics" in arguments:
                 requested = arguments["metrics"]
-                if not isinstance(requested, list) or not requested or not all(value in scope.get("health_metrics", []) for value in requested):
+                if (
+                    not isinstance(requested, list)
+                    or not requested
+                    or not all(value in scope.get("health_metrics", []) for value in requested)
+                ):
                     raise BridgeError("One or more Health categories are not shared with this agent")
-            if operation == "health.summary" and "interval" in arguments and arguments["interval"] not in HEALTH_INTERVALS:
+            if (
+                operation == "health.summary"
+                and "interval" in arguments
+                and arguments["interval"] not in HEALTH_INTERVALS
+            ):
                 raise BridgeError("Health interval must be hour, day, week or month")
             if operation == "health.log":
                 entries = arguments.get("entries")
-                if not isinstance(entries, list) or not 1 <= len(entries) <= 20 or not all(
-                        isinstance(entry, dict) and isinstance(entry.get("value"), (int, float))
-                        and not isinstance(entry.get("value"), bool) for entry in entries):
+                if (
+                    not isinstance(entries, list)
+                    or not 1 <= len(entries) <= 20
+                    or not all(
+                        isinstance(entry, dict)
+                        and isinstance(entry.get("value"), (int, float))
+                        and not isinstance(entry.get("value"), bool)
+                        for entry in entries
+                    )
+                ):
                     raise BridgeError("A Health log needs 1 to 20 entries, each with a metric and a numeric value")
                 if not all(entry.get("metric") in scope.get("health_write_metrics", []) for entry in entries):
                     raise BridgeError("Logging one or more of these Health categories is not shared with this agent")
@@ -434,7 +573,9 @@ class Store:
                 if not isinstance(query, str) or not query.strip() or len(query) > 200:
                     raise BridgeError("A contacts search needs a non-empty name, email address, or phone number")
                 requested = arguments.get("fields", [])
-                if not isinstance(requested, list) or not all(value in scope.get("contact_fields", []) for value in requested):
+                if not isinstance(requested, list) or not all(
+                    value in scope.get("contact_fields", []) for value in requested
+                ):
                     raise BridgeError("One or more contact details are not shared with this agent")
             if operation in {"alarms.create", "timers.start", "alarms.cancel"}:
                 self._check_alarm(operation, arguments)
@@ -444,8 +585,11 @@ class Store:
                 raise BridgeError("Too many pending device requests")
             request_id = uuid.uuid4().hex
             now = self.clock()
-            db.execute("INSERT INTO requests(id,device,operation,arguments,idem,status,created,expires) VALUES(?,?,?,?,?,'pending',?,?)",
-                       (request_id, device, operation, encode(arguments), idempotency_key, now, now + max(15, min(ttl, 900))))
+            db.execute(
+                "INSERT INTO requests(id,device,operation,arguments,idem,status,created,expires) "
+                "VALUES(?,?,?,?,?,'pending',?,?)",
+                (request_id, device, operation, encode(arguments), idempotency_key, now, now + max(15, min(ttl, 900))),
+            )
             return self._public(db.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone())
 
     def claim(self, device, token):
@@ -455,13 +599,20 @@ class Store:
             self._expire(db)
             now = self.clock()
             db.execute("UPDATE devices SET seen=? WHERE id=?", (now, device))
-            rows = db.execute("SELECT * FROM requests WHERE device=? AND (status='pending' OR (status='running' AND lease_until<?)) ORDER BY created LIMIT 4", (device, now)).fetchall()
+            rows = db.execute(
+                "SELECT * FROM requests WHERE device=? AND (status='pending' OR (status='running' AND lease_until<?)) "
+                "ORDER BY created LIMIT 4",
+                (device, now),
+            ).fetchall()
             claimed = []
             for row in rows:
                 if OPERATIONS[row["operation"]] not in grants:
                     continue
                 lease = uuid.uuid4().hex
-                db.execute("UPDATE requests SET status='running',lease=?,lease_until=? WHERE id=?", (lease, now + 35, row["id"]))
+                db.execute(
+                    "UPDATE requests SET status='running',lease=?,lease_until=? WHERE id=?",
+                    (lease, now + 35, row["id"]),
+                )
                 claimed.append({**self._public(row), "lease": lease, "status": "running"})
             return claimed
 
@@ -479,7 +630,9 @@ class Store:
                 return self._public(row)
             if row["status"] != "running" or row["lease"] != lease:
                 raise BridgeError("Request expired, was revoked, or belongs to another execution")
-            db.execute("UPDATE requests SET status=?,result=? WHERE id=?", (result["status"], encode(result), request_id))
+            db.execute(
+                "UPDATE requests SET status=?,result=? WHERE id=?", (result["status"], encode(result), request_id)
+            )
             return self._public(db.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone())
 
     def result(self, request_id):
@@ -505,23 +658,34 @@ class Store:
             self._expire(db)
             if db.execute("SELECT id FROM requests WHERE id=?", (request_id,)).fetchone() is None:
                 raise BridgeError("Request not found")
-            db.execute("INSERT OR IGNORE INTO replies(request_id,home,prompt) VALUES(?,?,?)",
-                       (request_id, home, str(prompt)[:4000]))
+            db.execute(
+                "INSERT OR IGNORE INTO replies(request_id,home,prompt) VALUES(?,?,?)",
+                (request_id, home, str(prompt)[:4000]),
+            )
 
     def ready_replies(self):
         """Replies not yet scheduled whose request finished or is overdue."""
         with self.db() as db:
-            return [dict(r) for r in db.execute(f"""SELECT replies.* FROM replies JOIN requests ON requests.id=replies.request_id
-                WHERE replies.job_id IS NULL AND (requests.status NOT IN ('pending','running') OR {DEADLINE}<=?) LIMIT 20""",
-                (self.clock(),))]
+            return [
+                dict(r)
+                for r in db.execute(
+                    f"""SELECT replies.* FROM replies JOIN requests ON requests.id=replies.request_id
+                WHERE replies.job_id IS NULL
+                AND (requests.status NOT IN ('pending','running') OR {DEADLINE}<=?) LIMIT 20""",
+                    (self.clock(),),
+                )
+            ]
 
     def reply_due(self, request_id):
         """When the request's unscheduled reply becomes ready (now or earlier if it is), or None once
         the reply is scheduled or there is none."""
         with self.db() as db:
-            row = db.execute("""SELECT requests.status, requests.expires, requests.lease_until FROM replies
-                JOIN requests ON requests.id=replies.request_id WHERE replies.request_id=? AND replies.job_id IS NULL""",
-                (request_id,)).fetchone()
+            row = db.execute(
+                """SELECT requests.status, requests.expires, requests.lease_until FROM replies
+                JOIN requests ON requests.id=replies.request_id
+                WHERE replies.request_id=? AND replies.job_id IS NULL""",
+                (request_id,),
+            ).fetchone()
         if row is None:
             return None
         return self._deadline(row) if row["status"] in {"pending", "running"} else self.clock()
@@ -540,21 +704,35 @@ class Store:
         return row["expires"]
 
     def _public(self, row):
-        return {"id": row["id"], "profile": self.profile, "device_id": row["device"], "operation": row["operation"],
-                "arguments": json.loads(row["arguments"]), "status": row["status"], "created_at": row["created"],
-                "expires_at": row["expires"], "result": json.loads(row["result"]) if row["result"] else None}
+        return {
+            "id": row["id"],
+            "profile": self.profile,
+            "device_id": row["device"],
+            "operation": row["operation"],
+            "arguments": json.loads(row["arguments"]),
+            "status": row["status"],
+            "created_at": row["created"],
+            "expires_at": row["expires"],
+            "result": json.loads(row["result"]) if row["result"] else None,
+        }
 
     @staticmethod
     def _scope(value):
         if not isinstance(value, dict):
             raise BridgeError("Invalid device scope")
         ids, metrics = value.get("calendar_ids", []), value.get("health_metrics", [])
-        if not isinstance(ids, list) or len(ids) > 128 or not all(isinstance(i, str) and 0 < len(i) <= 256 for i in ids):
+        if (
+            not isinstance(ids, list)
+            or len(ids) > 128
+            or not all(isinstance(i, str) and 0 < len(i) <= 256 for i in ids)
+        ):
             raise BridgeError("Invalid calendar selection")
         if not isinstance(metrics, list) or not all(isinstance(m, str) and m in HEALTH_METRICS for m in metrics):
             raise BridgeError("Invalid Health selection")
         write_metrics = value.get("health_write_metrics", [])
-        if not isinstance(write_metrics, list) or not all(isinstance(m, str) and m in HEALTH_WRITE_METRICS for m in write_metrics):
+        if not isinstance(write_metrics, list) or not all(
+            isinstance(m, str) and m in HEALTH_WRITE_METRICS for m in write_metrics
+        ):
             raise BridgeError("Invalid Health logging selection")
         fields = value.get("contact_fields", [])
         if not isinstance(fields, list) or not all(isinstance(f, str) and f in CONTACT_FIELDS for f in fields):
@@ -564,9 +742,19 @@ class Store:
             raise BridgeError("Invalid calendar details")
         details = []
         for calendar in calendars:
-            if not isinstance(calendar, dict) or calendar.get("id") not in ids or not isinstance(calendar.get("title"), str):
+            if (
+                not isinstance(calendar, dict)
+                or calendar.get("id") not in ids
+                or not isinstance(calendar.get("title"), str)
+            ):
                 raise BridgeError("Calendar details must belong to a selected calendar")
-            details.append({"id": calendar["id"], "title": calendar["title"][:300], "writable": calendar.get("writable") is True})
-        return {"calendar_ids": sorted(set(ids)), "health_metrics": sorted(set(metrics)),
-                "health_write_metrics": sorted(set(write_metrics)),
-                "contact_fields": sorted(set(fields)), "calendars": sorted(details, key=lambda c: c["id"])}
+            details.append(
+                {"id": calendar["id"], "title": calendar["title"][:300], "writable": calendar.get("writable") is True}
+            )
+        return {
+            "calendar_ids": sorted(set(ids)),
+            "health_metrics": sorted(set(metrics)),
+            "health_write_metrics": sorted(set(write_metrics)),
+            "contact_fields": sorted(set(fields)),
+            "calendars": sorted(details, key=lambda c: c["id"]),
+        }

@@ -3,6 +3,7 @@
 AES-256-GCM key stays in the Hermes home and paired devices' Keychains.
 The relay capability is deliberately NOT an encryption key.
 """
+
 import base64
 import hashlib
 import hmac
@@ -57,6 +58,7 @@ def key_path(home: Path):
 def load_key(home: Path, create=False):
     # Verify the runtime before creating a key that setup would consider ready.
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401 -- fails early without cryptography
+
     path = key_path(home)
     legacy = path.parents[2] / "plugins" / LEGACY_DATA_DIR_NAME / "preview_key"
     if create or (not path.exists() and legacy.is_file()):
@@ -67,8 +69,11 @@ def load_key(home: Path, create=False):
             if not path.exists():
                 key_fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 with os.fdopen(key_fd, "w") as output:
-                    output.write(legacy.read_text().strip() if legacy.is_file()
-                                 else base64.b64encode(os.urandom(32)).decode("ascii"))
+                    output.write(
+                        legacy.read_text().strip()
+                        if legacy.is_file()
+                        else base64.b64encode(os.urandom(32)).decode("ascii")
+                    )
                     output.flush()
                     os.fsync(output.fileno())
     key = base64.b64decode(path.read_bytes().strip(), validate=True)
@@ -91,8 +96,18 @@ def protect(payload, install_key, home: Path):
     """
     meta = dict(payload.get("hermes") or {})
     kind = str(payload.get("kind") or "delivery")
-    if kind not in {"reply", "approval", "clarify", "input", "sudo", "secret",
-                    "turn_error", "credits", "delivery", "system"}:
+    if kind not in {
+        "reply",
+        "approval",
+        "clarify",
+        "input",
+        "sudo",
+        "secret",
+        "turn_error",
+        "credits",
+        "delivery",
+        "system",
+    }:
         kind = "delivery"
     public = {}
     # Only a stored session id is opaque enough to show the relay (for mutes). A
@@ -111,10 +126,10 @@ def protect(payload, install_key, home: Path):
     # by it for a device that chose so. Only a Desktop reply carries it: the relay reads it for no other.
     if kind == "reply" and source == "desktop" and isinstance(meta.get("desktop_active"), bool):
         public["desktop_active"] = meta["desktop_active"]
-    safe = {"title": "Hermes Agent", "body": "New activity. Open Hermes Agent to view.",
-            "kind": kind, "hermes": public}
+    safe = {"title": "Hermes Agent", "body": "New activity. Open Hermes Agent to view.", "kind": kind, "hermes": public}
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
         key = load_key(home)
         if not meta.get("profile"):
             meta["profile"] = home.name if home.parent.name == "profiles" else "default"
@@ -122,16 +137,35 @@ def protect(payload, install_key, home: Path):
         # tool output / URLs / credentials supplied as extra metadata. The
         # platform and source let the app drop the surface's name from the
         # subtitle when the user hides where a message came from.
-        meta = {k: str(v)[:_FIELD_LIMITS.get(k, 256)] for k, v in meta.items()
-                if k in {"profile", "profile_name", "session_id", "session_key", "kind", "request_id", "question_id",
-                         "answer_mode", "platform", "source"}}
-        private = {"title": str(payload.get("title") or "Hermes Agent")[:100],
-                   "subtitle": str(payload.get("subtitle") or "")[:100],
-                   "body": str(payload.get("body") or "New activity.")[:600],
-                   "thread_id": str(payload.get("thread_id") or "")[:256],
-                   "hermes": meta, "issued_at": int(time.time())}
+        meta = {
+            k: str(v)[: _FIELD_LIMITS.get(k, 256)]
+            for k, v in meta.items()
+            if k
+            in {
+                "profile",
+                "profile_name",
+                "session_id",
+                "session_key",
+                "kind",
+                "request_id",
+                "question_id",
+                "answer_mode",
+                "platform",
+                "source",
+            }
+        }
+        private = {
+            "title": str(payload.get("title") or "Hermes Agent")[:100],
+            "subtitle": str(payload.get("subtitle") or "")[:100],
+            "body": str(payload.get("body") or "New activity.")[:600],
+            "thread_id": str(payload.get("thread_id") or "")[:256],
+            "hermes": meta,
+            "issued_at": int(time.time()),
+        }
+
         def encoded():
             return json.dumps(private, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
         data = encoded()
         while len(data) > 2000 and private["body"]:
             private["body"] = private["body"][:-40] + "…" if len(private["body"]) > 40 else ""
@@ -143,8 +177,12 @@ def protect(payload, install_key, home: Path):
         encrypted = AESGCM(key).encrypt(nonce, data, ("hermes-preview-v1:" + install_id).encode())
         public["sealed"] = {"v": 1, "data": base64.b64encode(nonce + encrypted).decode("ascii")}
         # Keyed equality token retains relay replay dedupe without exposing text.
-        fingerprint = json.dumps({k: v for k, v in private.items() if k != "issued_at"},
-                                 sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        fingerprint = json.dumps(
+            {k: v for k, v in private.items() if k != "issued_at"},
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
         public["event_id"] = hmac.new(key, b"event:" + fingerprint, hashlib.sha256).hexdigest()
         if private["thread_id"]:
             safe["thread_id"] = hmac.new(key, b"thread:" + private["thread_id"].encode(), hashlib.sha256).hexdigest()

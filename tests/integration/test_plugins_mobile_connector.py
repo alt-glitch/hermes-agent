@@ -25,7 +25,7 @@ from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
 sys.path.insert(0, str(Path(__file__).parent))
-from platform_world import HERMES, free_port, log_says  # noqa: E402
+from platform_world import HERMES, free_port, log_says
 
 PLUGIN = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins")
               ) / "hermes-mobile-app-connector"

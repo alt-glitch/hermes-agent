@@ -9,7 +9,6 @@ Precedence everywhere relay settings are read:
 
 Operator values (1 and 2) are used exactly as set and never replaced by pairing.
 """
-from __future__ import annotations
 
 import base64
 import hashlib
@@ -20,14 +19,15 @@ import os
 import re
 import secrets
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from typing import Protocol
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlsplit
 
 try:
     import fcntl
+
     msvcrt = None
 except ImportError:  # Windows: no fcntl, lock with msvcrt instead.
     fcntl = None
@@ -53,9 +53,7 @@ RELAY_URL_CHARACTERS_RULE = "The push relay URL must not contain spaces, tabs, l
 
 # URL-safe capability token (secrets.token_urlsafe(32) is 43 chars of [A-Za-z0-9_-]).
 _INSTALL_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{32,256}\Z")
-INSTALL_KEY_RULE = (
-    "The install key must be 32 to 256 URL-safe characters (letters, digits, '-' or '_')."
-)
+INSTALL_KEY_RULE = "The install key must be 32 to 256 URL-safe characters (letters, digits, '-' or '_')."
 
 
 class PairingError(Exception):
@@ -226,7 +224,7 @@ def read_stored_pairing(home: Profile, *, strict: bool = False) -> dict[str, str
         return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         if strict:
             raise PairingStorageError("Stored pairing file could not be read.") from None
         logger.debug("Could not read stored push pairing file")
@@ -256,10 +254,8 @@ def _write_json_atomic(path: Path, data: dict[str, str]) -> None:
     tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
     fd = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
-        try:
+        with suppress(AttributeError, OSError):
             os.fchmod(fd, 0o600)
-        except (AttributeError, OSError):
-            pass
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             json.dump(data, output, sort_keys=True)
             output.write("\n")
@@ -267,10 +263,8 @@ def _write_json_atomic(path: Path, data: dict[str, str]) -> None:
             os.fsync(output.fileno())
         os.replace(tmp_path, path)
     except Exception:
-        try:
+        with suppress(OSError):
             os.unlink(tmp_path)
-        except OSError:
-            pass
         raise
 
 

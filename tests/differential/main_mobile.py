@@ -34,7 +34,7 @@ def main() -> None:
     source, home, steps_file, out_file = (Path(a) for a in sys.argv[1:5])
     os.environ["HERMES_HOME"] = str(home)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from mobile_phone import play  # noqa: PLC0415 -- after the path is set
+    from mobile_phone import play
 
     package = types.ModuleType("main_mobile_connector")
     package.__path__ = [str(source)]
@@ -48,8 +48,8 @@ def main() -> None:
 
     device.register(Context())
     api = _load("main_mobile_connector_api", source / "dashboard" / "plugin_api.py")
-    from fastapi import FastAPI  # noqa: PLC0415
-    from fastapi.testclient import TestClient  # noqa: PLC0415
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
 
     app = FastAPI()
     app.include_router(api.router, prefix=PREFIX)
