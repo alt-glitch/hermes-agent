@@ -263,6 +263,15 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/byterover/*.py",
   "plugins/byterover/*.toml",
 ]
+"share/hermes-agent/plugins/camofox" = [
+  "plugins/camofox/*.py",
+  "plugins/camofox/*.md",
+  "plugins/camofox/*.toml",
+  "plugins/camofox/LICENSE",
+]
+"share/hermes-agent/plugins/camofox/schemas" = [
+  "plugins/camofox/schemas/*.json",
+]
 "share/hermes-agent/plugins/bundled/disk-cleanup" = [
   "plugins/bundled/disk-cleanup/*.py",
   "plugins/bundled/disk-cleanup/*.md",
