@@ -30,7 +30,7 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import CompactionReport, ContextBreakdown
+    from hermes.agent import CompactionReport, ContextBreakdown, Session
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
@@ -171,6 +171,20 @@ class ServerHost:
         except Fail as failure:
             raise ValueError(failure.message) from None
 
+    def toggle_yolo(self) -> bool | None:
+        """The open conversation's bypass (a new chat is open before its first message is stored)."""
+        def flip(session: Session) -> bool:
+            approvals = session.tool_state.approvals
+            approvals.yolo = not approvals.yolo
+            return approvals.yolo
+
+        key = self._session
+        if key is None:
+            return None
+        if (opened := self._services.engine.peek(key)) is not None:
+            return flip(opened)
+        return self._services.engine.use(key, flip) if self._stored() else None
+
     def platform_homes(self) -> dict[str, str | None]:
         from hermes.rpc.server import Fail
 
@@ -212,7 +226,7 @@ class RpcHost(ServerHost):
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
-                             groups.APP_QUEUE, elsewhere=CLIENT | OWN)
+                             groups.APP_QUEUE, groups.APP_YOLO, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,

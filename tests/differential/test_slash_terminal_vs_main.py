@@ -121,6 +121,10 @@ class Side:
         word, _, arg = line.partition(" ")
         if self.server.main and word in ("/compress", "/compact") and not arg.startswith("-"):
             return self.compressed(arg.strip())
+        if self.server.main and line == "/yolo":   # its client toggles the session's bypass itself
+            reply = self.server.call("config.set", {"key": "yolo", "session_id": self.session})
+            on = (reply.get("result") or {}).get("value") == "1"
+            return reply if "error" in reply else {"result": {"output": "yolo on" if on else "yolo off"}}
         if self.server.main:
             return self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
         return self.server.call("commands.run", {"session": self.session, "request": f"c{self.count}", "line": line})
@@ -308,14 +312,16 @@ def test_undo_then_retry_rewind_as_mains_terminal_ui(sides: Any) -> None:
 
 def test_approvals_and_plan_answer_as_mains_terminal_ui(sides: Any) -> None:
     """`/approvals` shows and saves the profile's mode in main's words; `/plan` sends main's plan-mode
-    prompt as the next turn (main hands it to its client to send; the rewrite's server sends it)."""
+    prompt as the next turn (main hands it to its client to send; the rewrite's server sends it);
+    `/yolo` turns the conversation's bypass on, then off."""
     from hermes.slash.workflows import plan_prompt
 
-    lines = ("/approvals", "/approvals off", "/approvals", "/approvals bogus", "/plan add tests")
+    lines = ("/approvals", "/approvals off", "/approvals", "/approvals bogus", "/plan add tests", "/yolo", "/yolo")
     found = run(sides, ("hello",), lines)
     assert found[1][1] == ("  Approval mode: off (persistent profile setting).", None, None)
     assert found[4][1] == ("", None, plan_prompt("add tests"))
     assert asked(False)[-1] == asked(True)[-1]
+    assert [theirs for _line, theirs, _ours in found[5:]] == [("yolo on", None, None), ("yolo off", None, None)]
     for line, theirs, ours in found:
         if theirs[2]:
             theirs = (theirs[0], theirs[1], None)
