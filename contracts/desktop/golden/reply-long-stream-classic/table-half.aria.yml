@@ -1,0 +1,145 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Summarize how hygiene compression protects a long gateway session.":
+  - status "Session running"
+- button "Summarize how hygiene compression protects a long gateway session."
+- time: now
+- button "Session actions"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Summarize how hygiene compression protects a long gateway session." [selected]:
+    - status "Session running"
+    - text: Summarize how hygiene compression protects a long gateway session.
+    - button "Close"
+  - button "New session tab"
+- button "Edit message": Summarize how hygiene compression protects a long gateway session.
+- time: 12:00 PM
+- button "Stop"
+- paragraph: Hermes compresses long conversations to stay within the model's context window. The summarizer is a separate model call, and on a gateway it runs before the agent sees the next message, so a week-long chat never feeds the model its whole history.
+- paragraph: "There are three guards, each for a different failure:"
+- list:
+  - listitem:
+    - text: The token threshold. A pass starts at
+    - code: threshold
+    - text: (50 % of the window by default), or at
+    - code: threshold_tokens
+    - text: when that is lower.
+  - listitem:
+    - text: The message-count valve.
+    - code: hygiene_hard_message_limit
+    - text: fires on message count alone, which is always known, even when API calls keep disconnecting and no usage data arrives.
+  - listitem:
+    - text: The turn-hold budget. The incoming turn waits at most
+    - code: hygiene_max_turn_hold_seconds
+    - text: for the summary, then proceeds with a clipped payload.
+- table:
+  - rowgroup:
+    - row "Setting Default What it bounds":
+      - columnheader "Setting"
+      - columnheader "Default"
+      - columnheader "What it bounds"
+  - rowgroup:
+    - row "threshold 0.50 share of the window that starts a pass":
+      - cell "threshold":
+        - code: threshold
+      - cell "0.50"
+      - cell "share of the window that starts a pass"
+    - row "hygiene_hard_message_limit 5000 messages before a forced pass":
+      - cell "hygiene_hard_message_limit":
+        - code: hygiene_hard_message_limit
+      - cell "5000"
+      - cell "messages before a forced pass"
+- time: 12:00 PM
+- button "Branch in new chat":
+  - img
+- button "Copy":
+  - img
+- button "Read aloud":
+  - img
+- button "Refresh" [disabled]:
+  - img
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "Summarize how hygiene compression protects a long gateway session."
+  - button "Summarize how hygiene compression protects a long gateway session."
+- button "Add context"
+- textbox "Message": Ask anything
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice dictation"
+- button "Stop"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "project":
+    - img
+    - text: project
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

@@ -1,0 +1,250 @@
+scenario: model-bedrock-iam
+what: hermes model: AWS Bedrock, the IAM chain, the first curated model, medium (main first offers to install its optional 'bedrock' feature: n)
+command: hermes model
+answers:
+  wait: Select provider
+  keys: down down down down down down down down down down down down down down down down down down down down down down down down down enter
+  wait: AWS Region
+  keys: enter
+  wait: Choice [1]
+  keys: enter
+  wait: Install it now?
+  type: n
+  keys: enter
+  wait: Select default model
+  keys: enter
+  wait: Select reasoning effort
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+   (○) OpenRouter (Pay-per-use API aggregator)
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== screen 2 (at 'AWS Region') ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+  ⚠ No AWS credentials detected via environment variables.
+  Bedrock will use boto3's default credential chain (IMDS, SSO, etc.)
+
+  AWS credentials: boto3 default chain (instance role / SSO)
+
+  AWS Region [us-east-1]:
+
+=== screen 3 (at 'Choice [1]') ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+  ⚠ No AWS credentials detected via environment variables.
+  Bedrock will use boto3's default credential chain (IMDS, SSO, etc.)
+
+  AWS credentials: boto3 default chain (instance role / SSO)
+
+  AWS Region [us-east-1]:
+  Choose authentication method:
+
+    1. IAM credential chain (recommended)
+       Works with EC2 instance roles, SSO, env vars, aws configure
+    2. Bedrock API Key
+       Enter your Bedrock API Key directly — also supports
+       team scenarios where an admin distributes keys
+
+  Choice [1]:
+
+=== screen 4 (at 'Install it now?') ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+  ⚠ No AWS credentials detected via environment variables.
+  Bedrock will use boto3's default credential chain (IMDS, SSO, etc.)
+
+  AWS credentials: boto3 default chain (instance role / SSO)
+
+  AWS Region [us-east-1]:
+  Choose authentication method:
+
+    1. IAM credential chain (recommended)
+       Works with EC2 instance roles, SSO, env vars, aws configure
+    2. Bedrock API Key
+       Enter your Bedrock API Key directly — also supports
+       team scenarios where an admin distributes keys
+
+  Choice [1]:
+  Discovering models in us-east-1...
+
+This needs Hermes' optional 'bedrock' feature, which isn't installed yet.
+Install it now? [Y/n]
+
+=== screen 5 (at 'Select default model') ===
+Select default model:
+  ↑↓ navigate  ENTER/SPACE select  / search  ESC cancel  ← previous
+
+ → (●) us.anthropic.claude-sonnet-5
+   (○) us.anthropic.claude-opus-5-5
+   (○) us.anthropic.claude-sonnet-4-6
+   (○) us.anthropic.claude-opus-4-6-v1
+   (○) us.anthropic.claude-haiku-4-5-20251001-v1:0
+   (○) us.anthropic.claude-sonnet-4-5-20250929-v1:0
+   (○) openai.gpt-6-astra
+   (○) openai.gpt-6.1-sol
+   (○) openai.gpt-6.1-terra
+   (○) openai.gpt-6-sol
+   (○) openai.gpt-6-luna
+   (○) openai.gpt-5.5
+   (○) openai.gpt-5.6-sol
+   (○) openai.gpt-5.6-terra
+   (○) openai.gpt-5.6-luna
+   (○) openai.gpt-5.4
+   (○) us.amazon.nova-pro-v1:0
+   (○) us.amazon.nova-lite-v1:0
+   (○) us.amazon.nova-micro-v1:0
+   (○) deepseek.v3.2
+   (○) us.meta.llama4-maverick-17b-instruct-v1:0
+   (○) us.meta.llama4-scout-17b-instruct-v1:0
+   (○) Enter custom model name
+   (○) Skip (keep current)
+
+=== screen 6 (at 'Select reasoning effort') ===
+Select reasoning effort:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) minimal
+   (○) low
+ → (●) medium
+   (○) high
+   (○) xhigh
+   (○) max
+   (○) ultra
+   (○) Disable reasoning
+   (○) Skip (keep current)
+
+=== terminal after exit ===
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+  ⚠ No AWS credentials detected via environment variables.
+  Bedrock will use boto3's default credential chain (IMDS, SSO, etc.)
+
+  AWS credentials: boto3 default chain (instance role / SSO)
+
+  AWS Region [us-east-1]:
+  Choose authentication method:
+
+    1. IAM credential chain (recommended)
+       Works with EC2 instance roles, SSO, env vars, aws configure
+    2. Bedrock API Key
+       Enter your Bedrock API Key directly — also supports
+       team scenarios where an admin distributes keys
+
+  Choice [1]:
+  Discovering models in us-east-1...
+
+This needs Hermes' optional 'bedrock' feature, which isn't installed yet.
+Install it now? [Y/n] n
+  Using 22 curated models (live discovery unavailable)
+
+  Default model set to: us.anthropic.claude-sonnet-5 (via AWS Bedrock, us-east-1)
+
+Reasoning effort set to: medium
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "active_provider": null,
+  "updated_at": "<time>"
+}
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: us.anthropic.claude-sonnet-5
+  provider: bedrock
+  base_url: https://bedrock-runtime.us-east-1.amazonaws.com
+_config_version: 57
+bedrock:
+  region: us-east-1
+agent:
+  reasoning_effort: medium
+
+# ── Security ──────────────────────────────────────────────────────────
+# Secret redaction is ON by default — strings that look like API keys,
+# tokens, and passwords are masked in tool output, logs, and chat
+# responses before the model or user ever sees them. Set redact_secrets
+# to false to disable (e.g. when developing the redactor itself).
+#
+# security:
+#   redact_secrets: true
+
+# ── Fallback Model ────────────────────────────────────────────────────
+# Automatic provider failover when primary is unavailable.
+# Uncomment and configure to enable. Triggers on rate limits (429),
+# overload (529), service errors (503), or connection failures.
+#
+# Supported providers:
+#   openrouter   (OPENROUTER_API_KEY)  — routes to any model
+#   openai-codex (OAuth — hermes auth) — OpenAI Codex
+#   nous         (OAuth — hermes auth) — Nous Portal
+#   zai          (ZAI_API_KEY)         — Z.AI / GLM
+#   kimi-coding  (KIMI_API_KEY)        — Kimi / Moonshot
+#   kimi-coding-cn (KIMI_CN_API_KEY)   — Kimi / Moonshot (China)
+#   minimax      (MINIMAX_API_KEY)     — MiniMax
+#   minimax-cn   (MINIMAX_CN_API_KEY)  — MiniMax (China)
+#   bedrock      (AWS IAM / boto3)     — AWS Bedrock (Converse API)
+#
+# For custom OpenAI-compatible endpoints, add base_url and key_env.
+#
+# fallback_model:
+#   provider: openrouter
+#   model: anthropic/claude-sonnet-4

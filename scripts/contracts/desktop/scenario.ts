@@ -214,6 +214,18 @@ export type Step =
   | { do: 'press'; key: string; target?: Target }
   | { do: 'push'; event: Push }
   | { do: 'advance'; ms: number }
+  /**
+   * Turn the mouse wheel over the scrolling pane that holds `target` (the transcript, say), at the
+   * middle of its visible part: `deltaY` CSS pixels, negative scrolls up. The target need not be
+   * on screen. A user's scroll, so the app sees wheel events, not a programmatic scroll.
+   */
+  | { do: 'scroll'; target: Target; deltaY: number }
+  /**
+   * Wait, without moving the page clock, until what loads after the page settled has drawn (see
+   * Rendered). Waits up to 10 s of real time; a run whose wait ran out logs `wait timed out` and
+   * goes on, and `capture` refuses to write golden files from such a run.
+   */
+  | { do: 'wait'; until: Rendered; count: number }
   | { do: 'capture'; name: string; description: string }
   /**
    * Open another window of the app as a second page in the same browser context (same origin and
@@ -225,6 +237,16 @@ export type Step =
   | { do: 'open'; page: string; window: WindowKind; path?: string; viewport?: Viewport; transparent?: boolean }
   /** Act on (and capture) another open page. The first page is named after its window kind. */
   | { do: 'focus'; page: string }
+
+/**
+ * Output of a library both apps load on first use, counted by the library's own markup (not an
+ * app's): the wait holds until the page shows at least `count` of them.
+ * - `math`: formulas KaTeX has typeset (`.katex` roots; a display formula is one).
+ * - `highlight`: code blocks and diffs shiki has tokenized (innermost `pre` elements whose code
+ *   holds shiki's token spans, which carry their colour inline). A fence in a language shiki does
+ *   not know stays plain and is not counted.
+ */
+export type Rendered = 'highlight' | 'math'
 
 /**
  * An element located the way a user finds it: by ARIA role and accessible name, or by visible text.
@@ -255,6 +277,8 @@ export type Push =
       result: string
       status?: 'error' | 'ok'
       durationMs?: number
+      /** A file edit's unified diff, as the agent reports it beside the result. */
+      diff?: string
     }
   | {
       type: 'approval.requested'
@@ -268,6 +292,8 @@ export type Push =
   | { type: 'clarify.requested'; session?: string; turn: string; id: string; question: string; choices: string[] }
   /** The turn ended; `text` is the full final reply (all segments joined). */
   | { type: 'turn.completed'; session?: string; turn: string; text: string }
+  /** The turn stopped because the user pressed Stop; `text` is the reply as far as it got. */
+  | { type: 'turn.interrupted'; session?: string; turn: string; text: string }
   | { type: 'session.title'; session?: string; title: string }
   /** The stored session list changed (the seed's `sessions` is re-read). */
   | { type: 'sessions.changed' }

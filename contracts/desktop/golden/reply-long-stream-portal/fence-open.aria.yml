@@ -1,0 +1,146 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Pinned":
+  - button "Pinned" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Chat actions: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 4 chats
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "Summarize how hygiene compression protects a long gateway session., Working": Summarize how hygiene compression protects a long gateway session.
+    - 'button "Chat actions: Summarize how hygiene compression protects a long gateway session."'
+    - button "Release checklist"
+    - time
+    - 'button "Chat actions: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Chat actions: Weekend trip ideas"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- separator "Resize panes"
+- tablist:
+  - tab "Summarize how hygiene compression protects a long gateway session." [selected]:
+    - text: Summarize how hygiene compression protects a long gateway session.
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": Summarize how hygiene compression protects a long gateway session.
+- time: 12:00 PM
+- button "Stop"
+- paragraph: Hermes compresses long conversations to stay within the model's context window. The summarizer is a separate model call, and on a gateway it runs before the agent sees the next message, so a week-long chat never feeds the model its whole history.
+- paragraph: "There are three guards, each for a different failure:"
+- list:
+  - listitem:
+    - text: The token threshold. A pass starts at
+    - code: threshold
+    - text: (50 % of the window by default), or at
+    - code: threshold_tokens
+    - text: when that is lower.
+  - listitem:
+    - text: The message-count valve.
+    - code: hygiene_hard_message_limit
+    - text: fires on message count alone, which is always known, even when API calls keep disconnecting and no usage data arrives.
+  - listitem:
+    - text: The turn-hold budget. The incoming turn waits at most
+    - code: hygiene_max_turn_hold_seconds
+    - text: for the summary, then proceeds with a clipped payload.
+- table:
+  - rowgroup:
+    - row "Setting Default What it bounds":
+      - columnheader "Setting"
+      - columnheader "Default"
+      - columnheader "What it bounds"
+  - rowgroup:
+    - row "threshold 0.50 share of the window that starts a pass":
+      - cell "threshold":
+        - code: threshold
+      - cell "0.50"
+      - cell "share of the window that starts a pass"
+    - row "hygiene_hard_message_limit 5000 messages before a forced pass":
+      - cell "hygiene_hard_message_limit":
+        - code: hygiene_hard_message_limit
+      - cell "5000"
+      - cell "messages before a forced pass"
+    - row "hygiene_timeout_seconds 30 silence from the summary model":
+      - cell "hygiene_timeout_seconds":
+        - code: hygiene_timeout_seconds
+      - cell "30"
+      - cell "silence from the summary model"
+    - row "hygiene_total_ceiling_seconds 600 total wait while tokens stream":
+      - cell "hygiene_total_ceiling_seconds":
+        - code: hygiene_total_ceiling_seconds
+      - cell "600"
+      - cell "total wait while tokens stream"
+    - row "hygiene_failure_cooldown_seconds 300 first rung of the failure backoff":
+      - cell "hygiene_failure_cooldown_seconds":
+        - code: hygiene_failure_cooldown_seconds
+      - cell "300"
+      - cell "first rung of the failure backoff"
+- paragraph: "To compress earlier on a small-context model, lower the threshold and cap the tokens:"
+- button "Copy code"
+- code: "compression: enabled: true threshold: 0.40 threshold_tokens: 60000"
+- time: 12:00 PM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh" [disabled]
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "Summarize how hygiene compression protects a long gateway session."
+  - button "Summarize how hygiene compression protects a long gateway session."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Stop"
+- status: Hermes is working
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

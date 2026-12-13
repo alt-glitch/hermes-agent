@@ -94,7 +94,7 @@ function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'se
     const chosen = app.picker?.scope ?? scope
     app.picker = null
     const reasoning = effort === null ? '' : ` --reasoning ${effort}`
-    await serverCommand(app, `/model ${model} --provider ${provider.id}${reasoning} --${chosen}`)
+    await switchModel(app, `${model} --provider ${provider.id}${reasoning} --${chosen}`)
   }
   app.picker = {
     kind: 'model',
@@ -108,6 +108,14 @@ function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'se
     selected: 0,
     scope,
   }
+}
+
+async function switchModel(app: App, args: string): Promise<void> {
+  const owner = app.modelOwner()
+  const plan = await app.route.command(owner, args)
+  if (!owner.current()) return
+  if (plan) await modelPicker(app, plan.persist ? 'global' : 'session', plan.provider ?? undefined)
+  else app.facts.model = app.route.active?.model ?? null
 }
 
 async function sessionPicker(app: App, selected = 1): Promise<void> {
@@ -286,7 +294,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       await modelPicker(app)
       return
     }
-    await serverCommand(app, `/model ${args}`)
+    await switchModel(app, args)
   },
   resume: async (app, args) => {
     const target = args.trim()

@@ -595,3 +595,25 @@ test('typed resume of a compression segment opens its whole conversation', async
   expect(frame).toContain('otter after compression')
   expect(frame).not.toContain('Ready to switch.')
 }, 60_000)
+
+for (const mode of ['opentui', 'fallback']) {
+  test(`typed model choice reaches a fresh ${mode} chat before its first turn`, async () => {
+    const world = await makeWorld('model-' + mode, [{ text: 'A fresh answer.' }], '')
+    worlds.push(world)
+    const launch = launchFor('new', world, [], [110, 30])
+    const pty = new Pty(mode === 'opentui' ? { ...launch, argv: NEW } : launch)
+    ptys.push(pty)
+    const profile = join(world.home, 'config.yaml')
+    const before = readFileSync(profile, 'utf8')
+    await waitFor(pty, mode === 'opentui' ? '● ' : '· /help for commands')
+    await type(pty, '/model trial-model --provider custom --reasoning low --session\r')
+    const frame = await waitFor(pty, /from the next turn|no session/)
+    expect(frame).toContain('from the next turn')
+    await type(pty, 'try this\r')
+    await waitFor(pty, 'A fresh answer.')
+    const sent = readFileSync(world.requests, 'utf8')
+    expect(sent).toMatch(/"model"\s*:\s*"trial-model"/)
+    expect(sent).toMatch(/"reasoning_effort"\s*:\s*"low"/)
+    expect(readFileSync(profile, 'utf8')).toBe(before)
+  }, 60000)
+}

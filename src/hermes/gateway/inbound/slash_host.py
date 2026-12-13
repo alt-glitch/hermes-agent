@@ -26,7 +26,7 @@ _PAGE = {"telegram": 15}
 
 
 class GatewayHost:
-    def __init__(self, runtime: Runtime, platform: str, session: str, *, running: bool) -> None:
+    def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool) -> None:
         from hermes.core.i18n import Strings
         from hermes.slash import Surface
 
@@ -52,7 +52,7 @@ class GatewayHost:
         return self._session
 
     def messages(self) -> Sequence[Mapping[str, Any]]:
-        rows, _more = self._runtime.app.services.catalog.messages(SessionId(self._session), before=None,
+        rows, _more = self._runtime.app.services.catalog.messages(self._session, before=None,
                                                                   limit=10_000)
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp} for row in rows]
 
@@ -63,7 +63,7 @@ class GatewayHost:
         self._settings[name] = value
 
 
-def skill_check(runtime: Runtime, platform: str, session: str, name: str, args: str) -> ChatSkill | None:
+def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:
     """Messaging accepts exact filesystem skill and bundle names, never an interactive plugin command."""
     from hermes.slash.skills import chat_command
 
@@ -73,7 +73,7 @@ def skill_check(runtime: Runtime, platform: str, session: str, name: str, args: 
     return chat_command(host, platform, "/" + name, args)
 
 
-def run(runtime: Runtime, inbound: Inbound, session: str, text: str, *, running: bool) -> tuple[str, str | None]:
+def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str, *, running: bool) -> tuple[str, str | None]:
     """The reply to the command and any setup question to send through this same conversation."""
     from hermes.slash import Effect, dispatch
 

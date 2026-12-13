@@ -15,8 +15,12 @@ repeated after a restart, never puts the message in twice.
 import hashlib
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, NewType
 
+from hermes.core.ids import SessionId
+from hermes.rpc.methods import NewSession, Send
+from hermes.rpc.types import RequestId
 from hermes.store import bot_chat
 from hermes.store.bot_chat import find as find
 
@@ -48,24 +52,21 @@ def cron_message(job_name: str, output: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Admitted:
-    session: str
+    session: SessionId
     duplicate: bool   # this delivery was admitted before: nothing new was put in
 
 
-def ensure(db: Database) -> str:
+def ensure(db: Database) -> SessionId:
     """Use the same profile registry as an interactive open."""
     return bot_chat.ensure(db, source=SOURCE).root
 
 
-def admit(app: App, request: DeliveryId, text: str, cwd: str) -> Admitted:
+def admit(app: App, request: DeliveryId, text: str, cwd: Path) -> Admitted:
     """Admit *text* into the Bot Chat of *app*'s profile under *request*; its agent answers it as it
     answers any message. Raises the registry's refusals (`BusyElsewhere`, `Reused`, shutting down)."""
-    from hermes.rpc.methods import NewSession, Send
-    from hermes.rpc.types import RequestId, SessionId
-
     services = app.services
     session = ensure(services.state)
-    send = Send(session=SessionId(session), request=RequestId(request), text=text, mode="queue",
-                create=NewSession(source=SOURCE, cwd=cwd), notice=True)
+    send = Send(session=session, request=RequestId(request), text=text, mode="queue",
+                create=NewSession(source=SOURCE, cwd=str(cwd)), notice=True)
     receipt = services.live.send(send, lambda key: services.catalog.get(key) is not None)
     return Admitted(session, receipt.duplicate)

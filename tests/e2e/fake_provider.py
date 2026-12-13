@@ -11,7 +11,8 @@ identical.
 
 A script is a JSON list of steps. A request that carries `tools` (a main agent turn)
 consumes the next step; when the script is exhausted the reply is the text "done".
-Requests without tools (titles, summaries) get `aux_text` and consume nothing.
+Requests without tools (titles, summaries) get `aux_text` and consume nothing (or, with
+`serve(..., aux_step=...)`, that one step every time: `{"status": 500, "error": "..."}` fails them all).
 
 Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measured`) reports a
 deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
@@ -26,8 +27,9 @@ whose prompts differ see the same counts for the same conversation.
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
-Any step may carry `delay` (seconds before the reply starts) and `finish` (the chat wire's
-`finish_reason`, e.g. `"length"` for a reply the output cap cut).
+Any step may carry `delay` (seconds before the reply starts), `finish` (the chat wire's
+`finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
+provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
 
 `POST .../v1/messages` is answered in Anthropic's Messages stream with the same steps; there
 `"reasoning"` is a thinking block and `"signature"` its signature. Every request is logged with its
@@ -58,13 +60,15 @@ def requests(log: Path) -> list[dict]:
 
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
-                 prefix_tokens: int | None = None, aux_ready: threading.Event | None = None) -> None:
+                 prefix_tokens: int | None = None, aux_ready: threading.Event | None = None,
+                 aux_step: dict | None = None) -> None:
         self.steps = steps
         self.measured = measured
         self.prefix_tokens = prefix_tokens
         self.log = log
         self.aux_text = aux_text
         self.aux_ready = aux_ready
+        self.aux_step = aux_step
         self.lock = threading.Lock()
         self.cursor = 0
         self.seq = 0
@@ -87,7 +91,7 @@ class Script:
         if not body.get("tools"):
             if self.aux_ready is not None and not self.aux_ready.wait(90):
                 raise TimeoutError("the test did not release the auxiliary reply")
-            return {"text": self.aux_text}, 0
+            return self.aux_step or {"text": self.aux_text}, 0
         with self.lock:
             self.turns += 1
             if self.cursor >= len(self.steps):
@@ -119,7 +123,14 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
     finish = step.get("finish") or finish
     return {"id": f"chatcmpl-{seq}", "object": "chat.completion", "created": 0, "model": model,
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-            "usage": {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}}
+            "usage": usage_of(step, prompt)}
+
+
+def usage_of(step: dict, prompt: int) -> dict:
+    usage: dict = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
+    if cached := step.get("cached"):
+        usage["prompt_tokens_details"] = {"cached_tokens": min(int(cached), prompt)}
+    return usage
 
 
 def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
@@ -145,7 +156,7 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
     chunks.append(chunk({}, step.get("finish") or ("tool_calls" if step.get("tool_calls") else "stop")))
     usage = chunk({})
     usage["choices"] = []
-    usage["usage"] = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
+    usage["usage"] = usage_of(step, prompt)
     chunks.append(usage)
     return chunks
 
@@ -259,9 +270,9 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
 
 def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
           measured: bool = False, prefix_tokens: int | None = None,
-          aux_ready: threading.Event | None = None) -> ThreadingHTTPServer:
+          aux_ready: threading.Event | None = None, aux_step: dict | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
-                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready)))
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready, aux_step)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 

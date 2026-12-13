@@ -28,36 +28,71 @@ _WHATSAPP_CHATS = ("@g.us", "@broadcast", "@newsletter")
 
 
 @dataclass(frozen=True, slots=True)
+class InServer:
+    """The message came from this server (Discord guild, Slack team)."""
+
+    id: str
+    weight = 2
+
+    def holds(self, chat: ChatRef, sender: Sender) -> bool:
+        return self.id == chat.scope_id
+
+
+@dataclass(frozen=True, slots=True)
+class InChat:
+    """The message is in this chat, or in a thread under it (`ChatRef.parent_id`); a WhatsApp person
+    matches by number across their JID forms."""
+
+    id: str
+    weight = 4
+
+    def holds(self, chat: ChatRef, sender: Sender) -> bool:
+        return self.id in (chat.chat_id, chat.parent_id) or _same_whatsapp_person(chat.platform, self.id,
+                                                                                  chat.chat_id)
+
+
+@dataclass(frozen=True, slots=True)
+class InThread:
+    id: str
+    weight = 8
+
+    def holds(self, chat: ChatRef, sender: Sender) -> bool:
+        return self.id == chat.thread_id
+
+
+@dataclass(frozen=True, slots=True)
+class FromUser:
+    id: str
+    weight = 16
+
+    def holds(self, chat: ChatRef, sender: Sender) -> bool:
+        return self.id == sender.id
+
+
+type Condition = InServer | InChat | InThread | FromUser
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileRoute:
-    """One `profile_routes` entry, parsed. `bot_profile` None: the default profile's bot."""
+    """One `profile_routes` entry, parsed: every condition must hold (AND). `bot_profile` None: the
+    default profile's bot."""
 
     name: str
     platform: str
     profile: str
-    guild_id: str | None = None
-    chat_id: str | None = None
-    thread_id: str | None = None
-    user_id: str | None = None
+    conditions: tuple[Condition, ...] = ()
     enabled: bool = True
     bot_profile: str | None = None
 
     @property
     def specificity(self) -> int:
-        return (2 * bool(self.guild_id) + 4 * bool(self.chat_id) + 8 * bool(self.thread_id)
-                + 16 * bool(self.user_id))
+        return sum(condition.weight for condition in self.conditions)
 
     def matches(self, chat: ChatRef, sender: Sender, receiving: str) -> bool:
-        """Whether every discriminator this route names holds for a message *receiving*'s bot got."""
+        """Whether every condition this route names holds for a message *receiving*'s bot got."""
         if not self.enabled or self.platform != chat.platform or self.bot_profile != _bot(receiving):
             return False
-        if self.user_id is not None and self.user_id != sender.id:
-            return False
-        if self.thread_id and self.thread_id != chat.thread_id:
-            return False
-        if self.chat_id and self.chat_id not in (chat.chat_id, chat.parent_id) and not (
-                _same_whatsapp_person(chat.platform, self.chat_id, chat.chat_id)):
-            return False
-        return not (self.guild_id and self.guild_id != chat.scope_id)
+        return all(condition.holds(chat, sender) for condition in self.conditions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,13 +137,18 @@ def parse(raw: object) -> tuple[ProfileRoute, ...]:
             log.warning("Skipping profile route %s: user_id cannot be null or empty", name)
             continue
         enabled = entry.get("enabled", True)
+        conditions = tuple(make(ident) for key, make in _CONDITIONS
+                           if (ident := _id(user if key == "user_id" else entry.get(key))))
         routes.append(ProfileRoute(
-            name=name, platform=str(platform), profile=profile, guild_id=_id(entry.get("guild_id")),
-            chat_id=_id(entry.get("chat_id")), thread_id=_id(entry.get("thread_id")), user_id=_id(user),
+            name=name, platform=str(platform), profile=profile, conditions=conditions,
             enabled=enabled is not False and str(enabled).strip().lower() not in ("false", "no", "off", "0"),
             bot_profile=_bot(entry.get("bot_profile"))))
     routes.sort(key=lambda route: route.specificity, reverse=True)
     return tuple(routes)
+
+
+_CONDITIONS: tuple[tuple[str, type[Condition]], ...] = (
+    ("guild_id", InServer), ("chat_id", InChat), ("thread_id", InThread), ("user_id", FromUser))
 
 
 def of_config(tree: Mapping[str, object]) -> tuple[ProfileRoute, ...]:

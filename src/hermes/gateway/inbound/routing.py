@@ -29,17 +29,16 @@ import dataclasses
 import datetime
 import json
 import logging
-import secrets
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.core.ids import InvalidId, stored_session_id
+from hermes.core import ids
+from hermes.core.ids import InvalidId, SessionId, stored_session_id
 from hermes.core.json import JsonObject
 from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
 from hermes.gateway.types import ChatRef, PlatformMessageId, Sender
-from hermes.rpc.types import SessionId
 from hermes.store.routes import Peer, Routes
 
 log = logging.getLogger("hermes.gateway")
@@ -56,7 +55,7 @@ MIRROR_README = (
 @dataclass(frozen=True, slots=True)
 class Route:
     key: str
-    session: str
+    session: SessionId
     created: bool   # the conversation's row is not stamped yet: its first turn will stamp it
 
     @property
@@ -66,12 +65,12 @@ class Route:
 
 def live_session(stored: str) -> SessionId:
     """Validate a stored route before using its conversation as a live RPC target."""
-    return SessionId(stored_session_id(stored))
+    return stored_session_id(stored)
 
 
-def new_session_id(now: datetime.datetime | None = None) -> str:
-    now = now or datetime.datetime.now()
-    return f"{now:%Y%m%d_%H%M%S}_{secrets.token_hex(4)}"
+def new_session_id(now: datetime.datetime | None = None) -> SessionId:
+    """`main`'s gateway id: the stamp and 8 hex digits."""
+    return ids.new_session_id(now, hex_digits=8)
 
 
 def origin(chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, profile: str) -> JsonObject:
@@ -119,8 +118,8 @@ class Router:
         self.policy = policy
         self.mirror = mirror
         self._labels: dict[Address, str] = {}   # resolved here: address -> its label
-        self._current: dict[str, str] = {}      # label -> session
-        self._fresh: set[str] = set()           # made here, row not yet stamped
+        self._current: dict[str, SessionId] = {}  # label -> session
+        self._fresh: set[SessionId] = set()          # made here, row not yet stamped
         self._lock = threading.Lock()
 
     def resolve(self, chat: ChatRef, sender: Sender) -> str:
@@ -173,9 +172,11 @@ class Router:
                 return Route(key, known, known in self._fresh)
             stored = self.routes.get(self.scope, key) or self._adopt_legacy_slack(key, chat, sender, message_id)
             if stored is not None and self.routes.is_open(stored["session_id"]) is not False:
+                # Validated where it is used (`live_session`): an unusable stored id refuses that message once.
+                session = SessionId(stored["session_id"])
                 self._labels[here] = key
-                self._current[key] = stored["session_id"]
-                return Route(key, stored["session_id"], False)
+                self._current[key] = session
+                return Route(key, session, False)
             return self._make(key, chat, sender, message_id, fresh_reset=False)
 
     def _adopt_legacy_slack(self, key: str, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None
@@ -216,14 +217,14 @@ class Router:
         return moved
 
     def reset(self, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None,
-              at: float) -> tuple[str | None, Route]:
+              at: float) -> tuple[SessionId | None, Route]:
         """`/new`: the chat's next message starts a new conversation; the old one is ended."""
         with self._lock:
             key = self._resolve(address(chat, sender, self.policy), chat, sender)
             old = self._current.pop(key, None)
             if old is None:
                 stored = self.routes.get(self.scope, key)
-                old = stored["session_id"] if stored else None
+                old = ids.stored_session_id(stored["session_id"]) if stored else None
             if old is not None:
                 self.routes.end(old, RESET_REASON, at)
             return old, self._make(key, chat, sender, message_id, fresh_reset=True)
@@ -259,7 +260,7 @@ class Router:
         except OSError as error:
             log.warning("could not write %s: %s", self.mirror, error)
 
-    def stamp(self, session: str, key: str, chat: ChatRef, sender: Sender,
+    def stamp(self, session: SessionId, key: str, chat: ChatRef, sender: Sender,
               message_id: PlatformMessageId | None) -> None:
         """Fill the session row's peer columns once the agent has stored it."""
         source = origin(chat, sender, message_id, self.profile)

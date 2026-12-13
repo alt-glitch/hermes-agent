@@ -30,6 +30,10 @@ def file_run(db: Database, session: str | None, job_id: str, job_name: str, outp
     return None if file_in_inbox(db, ident, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"
 
 
+class NoRoute(ValueError):
+    """The origin chat of a result is gone (or is a routine's own run): nothing can file the note there."""
+
+
 def deliver_note(app: App, session: str, report: Report) -> None:
     """An origin chat receives the result in its FIFO, including a failure before admission."""
     from hermes.gateway.bots.botchat import delivery_id
@@ -38,7 +42,7 @@ def deliver_note(app: App, session: str, report: Report) -> None:
 
     row = app.services.catalog.get(session)
     if row is None or row.source == "cron" or not report.execution:
-        raise ValueError("the creating conversation or execution is unavailable")
+        raise NoRoute("the creating conversation or execution is unavailable")
     request = delivery_id(report.job_id, report.execution, row.id)
     app.services.live.note(session_ref(row.id), RequestId(f"local:{request}"), report.output,
                            diagnostic=report.failure)

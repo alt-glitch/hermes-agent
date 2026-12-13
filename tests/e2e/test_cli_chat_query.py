@@ -94,32 +94,27 @@ def test_quiet_prints_only_the_reply(world: World) -> None:
 
 
 @pytest.mark.parametrize("flags", [(), ("-Q",), ("--format", "stream-json")])
-def test_changed_endpoint_never_receives_history_or_a_new_prompt(world: World, flags: tuple[str, ...]) -> None:
+def test_a_moved_endpoint_resumes_with_the_whole_history(world: World, flags: tuple[str, ...]) -> None:
+    """As on main: config.yaml now names another address for the same custom provider, and the resumed chat
+    goes there with its history; the old address hears nothing more."""
     first = world.run([{"text": "First."}], "chat", "-q", "One")
     match = SID.search(first.stdout)
     assert match is not None
     before = world.log.read_bytes()
     log = world.log.with_name("other.jsonl")
-    other = fake_provider.serve([], log)
+    other = fake_provider.serve([{"text": "Moved."}], log)
     try:
         assert other.server_port != world.server.server_port
         resumed = world.run_at(other.server_port, "chat", "-q", "Two", "--resume", match.group(), *flags)
-        assert resumed.returncode == 1
-        message = "This chat's endpoint changed. Select a model to continue."
+        assert resumed.returncode == 0, resumed.stderr
         assert "Traceback" not in resumed.stderr + resumed.stdout
-        if "stream-json" in flags:
-            result = json.loads(resumed.stdout.splitlines()[-1])
-            assert (result["type"], result["exit_code"], result["error"]) == ("result", 1, message)
-        else:
-            assert resumed.stderr.strip() == f"hermes: {message}"
-        assert not log.exists()
         assert world.log.read_bytes() == before
+        bodies = [json.loads(line)["body"] for line in log.read_text().splitlines() if line]
+        turns = [body for body in bodies if body.get("tools")]
+        assert [m["content"] for m in turns[-1]["messages"] if m["role"] == "user"] == ["One", "Two"]
     finally:
         other.shutdown()
         other.server_close()
-    again = world.run([{"text": "Back."}], "chat", "-Q", "-q", "Three", "--resume", match.group())
-    assert (again.returncode, again.stdout) == (0, "Back.\n")
-    assert [m["content"] for m in world.requests()[-1]["messages"] if m["role"] == "user"] == ["One", "Three"]
 
 
 def test_a_missing_session_is_named(world: World) -> None:

@@ -115,6 +115,8 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       history.reads.push(() => reply(saved))
       return
     }
+    if (method === 'models.plan' && field(params, 'args') === '')
+      return reply({ choice: null, provider: null, reasoning: null, persist: false, revision: 'first' })
     if (method === 'commands.list') return reply({ commands: [] })
     if (
       [
@@ -123,6 +125,8 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
         'attachments.add_path',
         'sessions.rewind',
         'commands.run',
+        'models.plan',
+        'models.set_default',
         'models.list',
         'sessions.list',
         'sessions.update',
@@ -572,6 +576,7 @@ for (const command of ['/model', '/sessions']) {
   test(`a late ${command} menu cannot capture Enter in another chat`, async () => {
     const t = await start()
     t.send(command)
+    await tick() // the plan is ready, but the picker data is still in flight
     t.send('/new')
     await tick()
     t.app.paste('independent draft')
@@ -584,6 +589,7 @@ for (const command of ['/model', '/sessions']) {
 test('a draft model selection affects its own first send without writing the profile', async () => {
   const t = await start()
   t.send('/model')
+  await tick()
   await t.reply(models)
   expect(t.frame()).toContain('Lab Solver')
   t.key('return')
@@ -599,6 +605,7 @@ test('a draft model selection affects its own first send without writing the pro
 test('a stored chat cannot dispatch to the previous provider while a model change is pending', async () => {
   const t = await start(undefined, 'previous')
   t.send('/model')
+  await tick()
   await t.reply(models)
   t.key('return')
   expect(t.calls.at(-1)).toEqual({ session: 'previous', model: offered })
@@ -615,6 +622,7 @@ test('a stored chat cannot dispatch to the previous provider while a model chang
 test('a stored chat model cannot follow a late response to the next draft', async () => {
   const t = await start(undefined, 'previous')
   t.send('/model')
+  await tick()
   await t.reply(models)
   t.key('return')
   t.send('/new')
@@ -647,4 +655,39 @@ test('an explicit resume ID opens the named session without showing the picker',
   await tick()
   expect(t.history.opened).toEqual(['previous'])
   expect(t.subscriptions.current()).toBe('previous')
+})
+
+test('leaving a stored chat before model resolution cancels both session and global writes', async () => {
+  const t = await start(undefined, 'previous')
+  t.send('/model solver --global')
+  expect(t.calls).toEqual([{ args: 'solver --global', current: { provider: 'custom', model: 'fake' } }])
+  t.send('/new')
+  await tick()
+  await t.reply({
+    choice: offered,
+    provider: offered.provider,
+    reasoning: 'high',
+    persist: true,
+    revision: 'prior',
+  })
+  expect(t.calls).toHaveLength(1)
+  t.send('same profile')
+  expect(field(field(t.calls.at(-1), 'create'), 'model')).toBeUndefined()
+})
+
+test('a saved model change uses the same profile revision and effort as the session', async () => {
+  const t = await start(undefined, 'previous')
+  t.send('/model solver --global --reasoning high')
+  await t.reply({
+    choice: offered,
+    provider: offered.provider,
+    reasoning: 'high',
+    persist: true,
+    revision: 'prior',
+  })
+  expect(t.calls.at(-1)).toEqual({ session: 'previous', model: offered, reasoning: 'high' })
+  await t.reply({ ...t.history.saved, ...offered, reasoning: 'high' })
+  expect(t.calls.at(-1)).toEqual({ choice: offered, reasoning: 'high', revision: 'prior' })
+  await t.reply(models)
+  expect(t.frame()).toContain('Saved as the default')
 })

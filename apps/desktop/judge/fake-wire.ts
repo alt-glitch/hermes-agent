@@ -222,6 +222,8 @@ interface LiveTurn {
   current: MessageId | null
   /** The newest tool call that has not finished: what an approval is about. */
   running: ToolCallId | null
+  /** Questions the turn asked that are still open: the server withdraws them when the turn ends. */
+  readonly prompts: Set<Prompt['id']>
 }
 
 export class FakeBackend {
@@ -714,6 +716,7 @@ export class FakeBackend {
       case 'turn.respond': {
         const session = typeof params['session'] === 'string' ? params['session'] : null
         const prompt = params['prompt'] as Prompt['id']
+        this.settled(prompt)
         if (session !== null)
           this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered', reason: null })
         return { accepted: true }
@@ -834,6 +837,7 @@ export class FakeBackend {
         bodies: new Map(),
         current: null,
         running: null,
+        prompts: new Set(),
       }
       this.turns.set(key, live)
     }
@@ -847,6 +851,11 @@ export class FakeBackend {
       live.bodies.set(message, body)
     }
     return body
+  }
+
+  /** A question was answered: no turn withdraws it when it ends. */
+  private settled(prompt: Prompt['id']): void {
+    for (const live of this.turns.values()) live.prompts.delete(prompt)
   }
 
   private segment(live: LiveTurn, index: number): MessageId {
@@ -940,6 +949,7 @@ export class FakeBackend {
         this.emit(session, { kind: 'tool.progress', call: push.id as ToolCallId, text: push.message })
         return
       case 'tool.completed': {
+        // `push.diff` has no field on the wire's tool result yet: main's `inline_diff` is not carried.
         if (live !== null && live.running === push.id) live.running = null
         const result = `${push.turn}:${push.id}:result` as MessageId
         const message: Message = {
@@ -983,10 +993,12 @@ export class FakeBackend {
           choices: ['once', 'session', 'always', 'deny'],
           expires_at: null,
         }
+        live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
       case 'approval.resolved':
+        this.settled(push.id as Prompt['id'])
         this.emit(session, {
           kind: 'prompt.closed',
           prompt: push.id as Prompt['id'],
@@ -1002,10 +1014,12 @@ export class FakeBackend {
           call: null,
           questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
         }
+        live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
-      case 'turn.completed': {
+      case 'turn.completed':
+      case 'turn.interrupted': {
         // The completed text is the reply's final words (main's `message.complete` carries it):
         // they replace what the deltas streamed of the last model call.
         const finished = this.turnFor(session, push.turn)
@@ -1032,11 +1046,14 @@ export class FakeBackend {
           this.store(session, stored)
           this.emit(session, { kind: 'message.committed', message: stored, turn: push.turn as TurnId })
         }
+        for (const prompt of finished.prompts)
+          this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'withdrawn', reason: null })
+        finished.prompts.clear()
         this.emit(session, {
           kind: 'turn.finished',
           request: finished.request,
           turn: push.turn as TurnId,
-          outcome: 'answered',
+          outcome: push.type === 'turn.completed' ? 'answered' : 'interrupted',
           error: null,
           usage: noUsage,
         })

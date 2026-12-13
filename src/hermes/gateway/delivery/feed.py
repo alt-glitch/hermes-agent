@@ -25,8 +25,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from hermes.core.background import Process
+from hermes.core.ids import SessionId
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
+from hermes.gateway.delivery import render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
@@ -124,7 +127,7 @@ def text_of(message: Message) -> str:
 
 
 class Feed:
-    def __init__(self, runtime: Runtime, session: str, streaming: Streaming) -> None:
+    def __init__(self, runtime: Runtime, session: SessionId, streaming: Streaming) -> None:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming
@@ -223,6 +226,8 @@ class Feed:
                 await self._finished(turn, request, outcome, error)
             case ev.Notice(level=level, text=text):
                 await self._notice(level, text)
+            case ev.ProcessChanged(process=process):
+                await self._process(process)
             case _:
                 pass
 
@@ -446,6 +451,17 @@ class Feed:
         if level != "info" and display.suppress_warnings:
             return
         await self._line(served, text)
+
+    async def _process(self, process: Process) -> None:
+        """A background process of this session ended: the chat its latest turn answered is told, by the
+        platform's `display.background_process_notifications` (`main`'s process watcher). One the model is told
+        about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
+        served = self.last
+        if served is None or not process.finished or process.notify:
+            return
+        text = render.process_finished(process, self.runtime.display(served.target.chat).processes)
+        if text:
+            await self._line(served, text)
 
     async def _line(self, served: Served, text: str) -> None:
         await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(

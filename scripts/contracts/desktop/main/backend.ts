@@ -791,6 +791,9 @@ export class MainBackend {
           stored_session_id: session.id
         }
       }
+      case 'session.interrupt':
+        // tui_gateway/methods_session_interrupt.py: a running turn was told to stop.
+        return { status: 'interrupted' }
       case 'prompt.submit': {
         const session = this.findSession(params.session_id)
 
@@ -866,7 +869,8 @@ export class MainBackend {
             result: push.result,
             result_text: push.result,
             summary: push.status === 'error' ? 'error' : null,
-            tool_id: push.id
+            tool_id: push.id,
+            ...(push.diff !== undefined ? { inline_diff: push.diff } : {})
           })
         ]
       case 'approval.requested': {
@@ -919,6 +923,13 @@ export class MainBackend {
         }
 
         return [event('message.complete', runtime, { status: 'complete', text: push.text })]
+      }
+      case 'turn.interrupted': {
+        if (session && push.text !== '') {
+          session.messages.push({ at: session.updatedAt, parts: [{ kind: 'text', text: push.text }], role: 'assistant' })
+        }
+
+        return [event('message.complete', runtime, { status: 'interrupted', text: push.text })]
       }
       case 'session.title': {
         if (session) {

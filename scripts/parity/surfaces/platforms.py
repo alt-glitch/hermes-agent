@@ -190,12 +190,32 @@ def rewrite_rows(repo: Path) -> list[Row]:
 
 
 _TEST = re.compile(r"test_(?:platform|gateway)_(\w+?)_vs_main\.py$")
+CAPABILITY_TEST = "tests/differential/test_platform_capabilities_vs_main.py::test_capability"
+CAPABILITY_RIGS = "tests/differential/capabilities"
+
+
+def _capability_cases(repo: Path) -> set[str]:
+    """`<platform>:<capability>` for each key of `CASES` in a module of `capabilities/` that names its
+    `PLATFORM`: the rows `test_capability[<row>]` runs (read with `ast`, nothing imported)."""
+    found: set[str] = set()
+    for path in sorted((repo / CAPABILITY_RIGS).glob("*.py")):
+        names: dict[str, ast.expr] = {}
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                names[node.targets[0].id] = node.value
+        platform, cases = names.get("PLATFORM"), names.get("CASES")
+        if not (isinstance(platform, ast.Constant) and isinstance(cases, ast.Dict)):
+            continue
+        found |= {f"{platform.value}:{key.value}" for key in cases.keys
+                  if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+    return found
 
 
 def proofs(repo: Path, rows: Sequence[Row]) -> Proofs:
     """`tests/differential/test_platform_<name>[_<aspect>]_vs_main.py` (and `test_gateway_<name>_...`) prove the
-    platform row `<name>` (the longest platform name that prefixes the file's stem). No test is named for a
-    capability, so capability rows get none here."""
+    platform row `<name>` (the longest platform name that prefixes the file's stem). A capability row
+    `<name>:<capability>` is proven by `test_platform_capabilities_vs_main.py::test_capability[<row>]` when
+    `capabilities/<module>.py` has a case for it."""
     names = sorted({r.id for r in rows if ":" not in r.id}, key=len, reverse=True)
     by_id: dict[str, list[str]] = {}
     for path in sorted((repo / "tests" / "differential").glob("test_*_vs_main.py")):
@@ -206,6 +226,9 @@ def proofs(repo: Path, rows: Sequence[Row]) -> Proofs:
         name = next((n for n in names if stem == n or stem.startswith(f"{n}_")), None)
         if name:
             by_id.setdefault(name, []).append(path.relative_to(repo).as_posix())
+    ids = {r.id for r in rows}
+    for row_id in sorted(_capability_cases(repo) & ids):
+        by_id.setdefault(row_id, []).append(f"{CAPABILITY_TEST}[{row_id}]")
     return Proofs({k: tuple(v) for k, v in by_id.items()})
 
 

@@ -11,7 +11,7 @@ downscale note and each refusal follow the text.
 import json
 from pathlib import Path
 
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
+from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 MAX_ATTACHED = 4
 CANDIDATES = 16
@@ -23,7 +23,7 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
     from hermes.tools.media.vision import MAX_SIDE, reserve
     from hermes.tools.media.vision.pixels import MAX_BASE64
 
-    attached: list[dict[str, object]] = []
+    attached: list[ImagePart] = []
     notes = ""
     for path in paths[:CANDIDATES]:
         if len(attached) >= MAX_ATTACHED:
@@ -35,13 +35,12 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
         if not reserve(ctx, url):
             notes += f"\n- MEDIA:{path}: not attached; this image is already in context (vision.max_calls_per_image)."
             continue
-        attached.append({"type": "image_url", "image_url": {"url": url}})
+        attached.append(ImagePart(url))
         if note:
             notes += f"\n- MEDIA:{path}: {note}"
     if not attached:
         return _noted(text, notes) if notes else text
-    return ToolOutcome(text, Status.OK, ({"type": "text", "text": text}, {"type": "text", "text": HEADER + notes},
-                                         *attached))
+    return ToolOutcome(text, Status.OK, (TextPart(text), TextPart(HEADER + notes), *attached))
 
 
 def _part(path: str, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:
