@@ -135,6 +135,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
         'models.set_default',
         'models.list',
         'sessions.list',
+        'sessions.query',
         'sessions.update',
       ].includes(String(method))
     ) {
@@ -578,19 +579,33 @@ test('a command returns an exact session ID, even if that ID spells latest', asy
   expect(t.subscriptions.current()).toBe('latest')
 })
 
-for (const command of ['/model', '/sessions']) {
-  test(`a late ${command} menu cannot capture Enter in another chat`, async () => {
-    const t = await start()
-    t.send(command)
-    await tick() // the plan is ready, but the picker data is still in flight
-    t.send('/new')
-    await tick()
-    t.app.paste('independent draft')
-    await t.reply(command === '/model' ? models : { sessions: [], next: null })
-    t.key('return')
-    expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
-  })
-}
+test('a late /model menu cannot capture Enter in another chat', async () => {
+  const t = await start()
+  t.send('/model')
+  await tick() // the plan is ready, but the picker data is still in flight
+  t.send('/new')
+  await tick()
+  t.app.paste('independent draft')
+  await t.reply(models)
+  t.key('return')
+  expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
+})
+
+test("the switcher's late pages cannot capture Enter in another chat once it closed", async () => {
+  const t = await start()
+  // The switcher's frame opens at once (its rows arrive into it); Esc closes it before they do.
+  t.send('/sessions')
+  await tick()
+  t.key('escape')
+  t.send('/new')
+  await tick()
+  t.app.paste('independent draft')
+  const page = { rows: [], next: null, used: 'none', took_ms: 1 }
+  await t.reply(page)
+  await t.reply(page)
+  t.key('return')
+  expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
+})
 
 test('a draft model selection affects its own first send without writing the profile', async () => {
   const t = await start()

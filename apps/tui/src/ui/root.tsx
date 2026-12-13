@@ -11,6 +11,7 @@ import { Show, createSignal } from 'solid-js'
 import { Plain } from './line'
 import { Surface } from './surface'
 import { PromptCard, type CardFrame } from './prompt-card'
+import { SwitcherPanel, type SwitcherFrame } from './switcher'
 import { WorkPanelView, type WorkFrame } from './work-panel'
 
 extend({ hermes_surface: Surface })
@@ -25,6 +26,7 @@ declare module '@opentui/solid' {
 export interface Over {
   readonly top: number
   readonly work: WorkFrame | null
+  readonly sessions: SwitcherFrame | null
   /** The open prompt's card and the row it starts at. */
   readonly card: { readonly top: number; readonly frame: CardFrame } | null
 }
@@ -56,6 +58,13 @@ export function Root(props: {
             </box>
           )}
         </Show>
+        <Show when={props.over().sessions}>
+          {sessions => (
+            <box position="absolute" left={0} top={props.over().top}>
+              <SwitcherPanel frame={sessions()} />
+            </box>
+          )}
+        </Show>
         <Show when={props.over().card}>
           {card => (
             <box position="absolute" left={0} top={card().top}>
@@ -69,7 +78,7 @@ export function Root(props: {
 }
 
 export async function mount(renderer: CliRenderer, plain: boolean): Promise<Ui> {
-  const [over, setOver] = createSignal<Over>({ top: 0, work: null, card: null })
+  const [over, setOver] = createSignal<Over>({ top: 0, work: null, sessions: null, card: null })
   let surface: Surface | undefined
   await render(
     () => (

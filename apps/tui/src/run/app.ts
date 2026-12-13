@@ -496,7 +496,7 @@ export class TerminalApp {
         case 'b':
           return this.overlays.work()
         case 'x':
-          void this.overlays.sessions()
+          this.overlays.sessions()
           return
         case 'z':
           return this.chrome.suspend()
@@ -721,12 +721,8 @@ export class TerminalApp {
     const o = this.secret.active ? null : this.overlays.current
     const picker = o?.kind === 'menu' ? o.menu : null
     const work = o?.kind === 'work' ? o.panel.view(this.session.activity) : null
-    const panel =
-      o?.kind === 'sessions'
-        ? (height: number) => o.switcher.panel(height)
-        : work !== null
-          ? () => []
-          : undefined
+    const sessions = o?.kind === 'sessions' ? o.switcher.view() : null
+    const panel = work !== null || sessions !== null ? () => [] : undefined
     const editor = o?.kind === 'work' ? o.panel.editor : undefined
     const draft = editor ?? this.draft
     const { error, reminder } = this.inputs
@@ -782,6 +778,16 @@ export class TerminalApp {
     const prompt = session.prompts[0]
     this.draw(s, {
       top: s.body.top,
+      sessions:
+        sessions === null
+          ? null
+          : {
+              view: sessions,
+              theme: this.look.theme,
+              now: Date.now() / 1000,
+              width: Math.max(1, cols - 1),
+              height: s.body.height,
+            },
       card:
         prompt === undefined || s.card === undefined || s.card.height === 0
           ? null

@@ -12,7 +12,7 @@ import { treeRows } from '../src/views/delegation'
 import { processPanelRow, processRows } from '../src/views/process'
 import type { Look, Screen } from '../src/views/screen'
 import { toolLine, turnErrorRows } from '../src/views/states'
-import { switcher } from '../src/views/switcher'
+import { conversationRows } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
 import type { Delegation, Process, ProcessState } from '@hermes/wire'
 
@@ -466,58 +466,15 @@ const FOUND: ConversationHit[] = [
   }),
 ]
 
+// The switcher itself is a Solid view now (ui/switcher.tsx, captured live with termctrl); its rows are these.
 function switcherScreens(look: Look, suffix: string): void {
   const t = look.theme
-  const none: readonly string[] = []
-  const took: number | null = 2.1
-  const base = { now: NOW, theme: t, filters: none, tookMs: took, keys: 'enter open · ctrl+d delete · esc' }
-  const s1 = switcher({
-    ...base,
-    rows: BROWSE,
-    more: true,
-    query: '',
-    selected: 1,
-    width: 99,
-    height: 32,
-    layout: 'list',
-    preview: null,
-  })
-  write(`12a-switcher-browse${suffix}`, compose(s1, 100, 34, look, true), 100, 34)
-  const s2 = switcher({
-    ...base,
-    rows: FOUND,
-    more: true,
-    query: 'connector',
-    selected: 0,
-    width: 99,
-    height: 32,
-    layout: 'list',
-    preview: null,
-    filters: ['this profile'],
-    tookMs: 6.4,
-  })
-  write(`12b-switcher-search${suffix}`, compose(s2, 100, 34, look, true), 100, 34)
-  const preview: readonly (readonly ['user' | 'assistant', string])[] = [
-    ['user', 'the gmail connector logs the oauth token at debug level, find where and stop it'],
-    [
-      'assistant',
-      'Found it: `connectors/gmail.py` logged the whole request, headers included, before `redact()` ran.\n\nThe connector now passes every outgoing request through `redact()` first, and a test fails if any log line carries a bearer token.\n\n• 38 connector tests pass\n• gateway.log from a full sync has no token',
-    ],
-  ]
-  const s3 = switcher({
-    ...base,
-    rows: FOUND,
-    more: true,
-    query: 'connector',
-    selected: 0,
-    width: 139,
-    height: 36,
-    layout: 'split',
-    preview,
-    filters: ['this profile'],
-    tookMs: 6.4,
-  })
-  write(`12c-switcher-split${suffix}`, compose(s3, 140, 38, look, true), 140, 38)
+  const rowsOf = (rows: readonly ConversationHit[], query: boolean, width: number): Line[] =>
+    rows.flatMap((hit, i) =>
+      conversationRows(hit, { on: i === (query ? 0 : 1), now: NOW, theme: t, width, deleting: false, query }),
+    )
+  write(`12a-switcher-browse${suffix}`, compose(rowsOf(BROWSE, false, 99), 100, 34, look, true), 100, 34)
+  write(`12b-switcher-search${suffix}`, compose(rowsOf(FOUND, true, 99), 100, 34, look, true), 100, 34)
 }
 
 function stateScreens(look: Look, suffix: string): void {

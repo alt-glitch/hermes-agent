@@ -167,7 +167,8 @@ describe('the new terminal UI against the real backend', () => {
       db.close()
     }
     pty.write('\x18')
-    await waitFor(pty, 'Sessions')
+    // The frame opens at once; wait for the rows to arrive into it.
+    await waitFor(pty, /Sessions[\s\S]*TODAY/)
     // The ordinary list also continues at its lower edge.
     pty.write('\x1b[A')
     await waitFor(pty, /▌.*Other draft 53\s/, 5000)
@@ -418,9 +419,9 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('y')
     await waitFor(pty, 'new session started')
     pty.write('\x18')
-    await waitFor(pty, '1 conversations')
+    await waitFor(pty, '1 conversation ')
     pty.write('\x04')
-    await waitFor(pty, 'ctrl+d again to delete it')
+    await waitFor(pty, 'ctrl+d again deletes it')
     pty.write('\x04')
     await waitFor(pty, '0 conversations')
   }, 60_000)

@@ -64,14 +64,14 @@ export class Overlays {
     this.host.render()
   }
 
-  async sessions(): Promise<void> {
+  /** The switcher's frame opens at once; its rows arrive into it. */
+  sessions(): void {
     const host = this.host
-    const owner = host.session()
-    const sw = await Switcher.open({
+    if (host.stopped() || this.current) return
+    const sw = Switcher.open({
       client: host.client(),
       current: () => ({ id: host.session().id, running: host.session().turn.kind === 'running' }),
       cols: () => host.cols(),
-      theme: () => host.theme(),
       note: (level, text) => host.note(level, text),
       render: () => host.render(),
       open: async id => {
@@ -79,7 +79,6 @@ export class Overlays {
         await host.open(id)
       },
     })
-    if (!sw || host.stopped() || owner !== host.session() || this.current) return
     this.current = { kind: 'sessions', switcher: sw }
     host.render()
   }
