@@ -7,7 +7,7 @@ it is shown, not read as markup (`main` 1fcaeb0ab3, 41e93c0100).
 
 import shutil
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,7 +22,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ProxySection, SecretsBitwardenSection
 from hermes.core.config.yaml import MISSING, Document
 from hermes.core.redact.vocab import mask_secret
-from hermes.tools.exec.egress import bitwarden, daemon, providers, state
+from hermes.tools.exec.egress import bitwarden, daemon, providers, report, state
 from hermes.tools.exec.egress.daemon import Status
 from hermes.tools.exec.egress.providers import TokenMapping
 from hermes.tools.exec.egress.state import EgressError, ProxyState
@@ -254,8 +254,7 @@ def _setup_config(console: Console, ctx: Context[Setup], proxy_state: ProxyState
     if audit_ok:
         console.print(f"  [green]✓[/green] audit log: {escape(str(proxy_state.audit_log))} [dim](reserved — not "
                       "written by iron-proxy v0.39; per-request records land in iron-proxy.log)[/dim]")
-    previous = _store(ctx).user().get("proxy")
-    source = previous.get("credential_source") if isinstance(previous, dict) else None
+    source = proxy.credential_source
     # Never downgrade credential_source on a re-run: bitwarden stays unless --no-bitwarden says otherwise.
     if ctx.args.from_bitwarden:
         source = "bitwarden"
@@ -431,22 +430,6 @@ def reload(ctx: Context[object]) -> int:
 # -- status, disable, config ----------------------------------------------------------------------------
 
 
-def _rows(proxy: ProxySection, found: Status, yes_no: Callable[[bool], str],
-          dim: Callable[[str], str]) -> list[tuple[str, str]]:
-    return [
-        ("Enabled", yes_no(proxy.enabled)),
-        ("Binary", escape(str(found.binary)) if found.binary else dim("(missing)")),
-        ("Binary version", escape(found.binary_version) if found.binary_version else dim("(unknown)")),
-        ("Config", escape(str(found.config)) if found.config else dim("(not generated)")),
-        ("CA cert", escape(str(found.ca_cert)) if found.ca_cert else dim("(not generated)")),
-        ("Tunnel port", str(found.tunnel_port)),
-        ("Process", f"pid {found.pid}" if found.pid else dim("(stopped)")),
-        ("Listening", yes_no(found.listening)),
-        ("Credential src", escape(proxy.credential_source)),
-        ("Docker enforce", yes_no(proxy.enforce_on_docker)),
-    ]
-
-
 def _mappings_table(mappings: Sequence[TokenMapping], env_header: str, hosts_header: str, *,
                     show_tokens: bool) -> Table:
     table = Table(show_header=True, header_style="bold")
@@ -466,8 +449,8 @@ def status(ctx: Context[StatusArgs]) -> int:
     table = Table(show_header=False, box=None, padding=(0, 2))
     table.add_column("", style="bold")
     table.add_column("")
-    for label, value in _rows(proxy, found, lambda v: "[green]yes[/green]" if v else "[dim]no[/dim]",
-                              lambda t: f"[dim]{t}[/dim]"):
+    for label, value in report.rows(proxy, found, yes_no=lambda v: "[green]yes[/green]" if v else "[dim]no[/dim]",
+                                    dim=lambda t: f"[dim]{t}[/dim]", text=escape):
         table.add_row(label, value)
     console.print(table)
     mappings = state.read_mappings(ProxyState.of(ctx.home.path))

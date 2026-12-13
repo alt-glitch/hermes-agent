@@ -26,6 +26,7 @@ from hermes.gateway.slash_access import policy
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
+from hermes.tools.exec.egress import report
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -117,7 +118,7 @@ class Commands:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed) if running else
                              await asyncio.to_thread(self._sethome, served, inbound))
             case "status":
-                await rt.say(session, target, await asyncio.to_thread(self._status, route, running))
+                await rt.say(session, target, await asyncio.to_thread(self._status, served, inbound, route, running))
             case "platforms":
                 await rt.say(session, target, self._platforms(rest))
             case "restart":
@@ -325,8 +326,12 @@ class Commands:
             return t("gateway.platform.paused" if paused else "gateway.platform.already_paused", name=key)
         return t("gateway.platform.resumed" if link.resume() else "gateway.platform.already_retrying", name=key)
 
-    def _status(self, route: Route, running: bool) -> str:
+    def _status(self, served: Platform, inbound: Inbound, route: Route, running: bool) -> str:
+        """The session's status, then the egress firewall's section. A sender admitted only by `status-egress`
+        gets the egress status alone, never the session's (`main`'s `/egress`, folded into `/status`)."""
         rt = self.runtime
+        if not self._may(served, inbound, "status") and self._may(served, inbound, "status-egress"):
+            return report.status_text(rt.home.path, rt.environ, rt.tree)
         row = rt.app.services.catalog.get(route.session)
         entry = rt.router.routes.get(rt.router.scope, route.key) or {}
         created = _stamp(entry.get("created_at"))
@@ -344,10 +349,19 @@ class Commands:
                   labels("gateway.status.tokens", tokens=f"{tokens:,}"),
                   labels("gateway.status.agent_running",
                          state=labels("gateway.status.state_yes" if running else "gateway.status.state_no"))]
-        connected = sorted(name for name, served in rt.platforms.items() if served.link.up)
+        connected = sorted(name for name, up in rt.platforms.items() if up.link.up)
         if connected:
             lines.append(labels("gateway.status.platforms", platforms=", ".join(connected)))
+        if self._may(served, inbound, "status-egress"):
+            lines += report.status_section(rt.home.path, rt.environ, rt.tree)
         return "\n".join(lines)
+
+    @staticmethod
+    def _may(served: Platform, inbound: Inbound, key: str) -> bool:
+        """Whether the sender holds permission *key* under the chat's admin gating (either of their ids)."""
+        rule = policy(served.settings.extra, inbound.chat.chat_type)
+        return any(rule.can_run(user, key) for user in (inbound.sender.id, inbound.sender.id_alt) if user) \
+            or rule.can_run(None, key)
 
 
 _OWN = frozenset({"start", "approve", "always", "cancel", "deny"})   # answered here, beyond the registry's names

@@ -8,11 +8,13 @@ lifecycle (pidfile, nonce, listening probe, reload, restart) and what reaches th
 gets its own ports; random tokens, pids, ports and timestamps are normalized before comparing.
 """
 
+import contextlib
 import difflib
 import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -30,6 +32,13 @@ FAKES = Path(__file__).parent / "data" / "egress"
 PROJECT = "0b9e1c2a-1f0d-4e55-9a5b-7d6c5e4f3a21"
 _TOKEN = re.compile(r"-[0-9a-f]{32}")
 _MASKED_TAIL = re.compile(r"\.\.\.[0-9a-f]{4}")
+
+
+_MAIN_SECTION = "import sys\nfrom hermes_cli.status_report import egress_status_lines\n" \
+                "sys.stdout.write('\\n'.join(egress_status_lines()[1:]))"
+_OUR_SECTION = "import os, sys\nfrom pathlib import Path\nfrom hermes.tools.exec.egress import report\n" \
+               "sys.stdout.write('\\n'.join(report.status_section(Path(os.environ['HERMES_HOME']), " \
+               "dict(os.environ), {})[1:]))"
 
 
 def _free_ports() -> Iterator[int]:
@@ -62,7 +71,7 @@ class Side:
         for fake in ("iron-proxy", "bws"):
             shutil.copy2(FAKES / fake, self.bin / fake)
 
-    def run(self, *args: str, stdin: str = "") -> tuple[int, str]:
+    def environ(self) -> dict[str, str]:
         # COLUMNS: Rich wraps at 80 columns, so a pid one digit longer would move a line break.
         base = {"HOME": str(self.root / "user"), "NO_COLOR": "1", "TZ": "UTC", "HERMES_DISABLE_LAZY_INSTALLS": "1",
                 "COLUMNS": "200",
@@ -70,10 +79,20 @@ class Side:
         if self.name == "main":
             env = {**environment(), **base, "HERMES_HOME": str(self.home)}
             env["PATH"] = f"{self.bin}:{env['PATH']}"
-            exe = [str(hermes())]
-        else:
-            env = {**base, "HERMES_HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin"}
-            exe = [str(Path(sys.executable).with_name("hermes"))]
+            return env
+        return {**base, "HERMES_HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin"}
+
+    def section(self) -> str:
+        """The egress section `/status` appends (REPL, TUI, desktop, gateway), without its leading blank line."""
+        code = (_MAIN_SECTION if self.name == "main" else _OUR_SECTION)
+        python = hermes().with_name("python") if self.name == "main" else Path(sys.executable)
+        done = subprocess.run([str(python), "-c", code], env=self.environ(), cwd=self.root, timeout=120,
+                              capture_output=True, text=True, check=True)
+        return self.normal(done.stdout)
+
+    def run(self, *args: str, stdin: str = "") -> tuple[int, str]:
+        env = self.environ()
+        exe = [str(hermes())] if self.name == "main" else [str(Path(sys.executable).with_name("hermes"))]
         argv = [*exe, *args]
         if args[:2] == ("egress", "setup") and not any(a.startswith("--tunnel-port") for a in args):
             argv += ["--tunnel-port", str(self.port)]
@@ -200,6 +219,69 @@ def test_setup_with_no_provider_keys(sides) -> None:
 
 
 BITWARDEN = f"secrets:\n  bitwarden:\n    enabled: true\n    project_id: {PROJECT}\n"
+
+
+def test_the_status_section_is_mains(sides) -> None:
+    """`/status`'s egress section on each step of a lifecycle: none on a home that never set egress up, then
+    the rows, masked tokens, uncovered providers and the next step, as `main`'s `egress_status_lines` gives
+    them."""
+    main, ours = sides({"OPENAI_API_KEY": "sk-host", "AWS_ACCESS_KEY_ID": "AKIA"})
+    assert main.section() == ours.section() == ""
+    for step in (["egress", "setup"], ["egress", "start"], ["egress", "stop"], ["egress", "disable"]):
+        _same(main, ours, *step)
+        expected = main.section()
+        assert ours.section() == expected, step
+        assert expected.startswith("Egress proxy status\n") and "AWS_ACCESS_KEY_ID" in expected
+
+
+def test_the_status_section_of_a_proxy_enabled_but_never_set_up(sides) -> None:
+    main, ours = sides({})
+    for side in (main, ours):
+        (side.home / "config.yaml").write_text("proxy:\n  enabled: true\n")
+    expected = main.section()
+    assert ours.section() == expected and "Next: run `hermes egress setup`" in expected
+
+
+def _sleeper(env: dict[str, str]) -> int:
+    """A `sleep` detached from this process (its parent shell exits, so init reaps it): an unrelated process
+    whose pid a stale pidfile may name."""
+    done = subprocess.run(["sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $!"], env={"PATH": "/usr/bin:/bin", **env},
+                          capture_output=True, text=True, check=True)
+    return int(done.stdout.strip())
+
+
+def _running(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] not in "ZX"
+    except (FileNotFoundError, IndexError):
+        return False
+
+
+@pytest.mark.parametrize("nonce", [False, True], ids=["unrelated", "carries-the-nonce"])
+def test_a_reused_pid_is_ours_only_with_our_nonce(sides, nonce: bool) -> None:
+    """`iron-proxy.pid` names a live process that is not iron-proxy (the pid was reused after a crash): status
+    must say stopped and stop must leave it alone. One whose environment carries the persisted per-start nonce
+    is ours whatever its name, and stop ends it."""
+    main, ours = sides({"OPENAI_API_KEY": "sk-host"})
+    pids = []
+    for side in (main, ours):
+        assert side.run("egress", "setup")[0] == 0
+        env = {}
+        if nonce:
+            env["HERMES_IRON_PROXY_NONCE"] = "nonce-from-an-earlier-start"
+            (side.home / "proxy" / "iron-proxy.nonce").write_text("nonce-from-an-earlier-start")
+            (side.home / "proxy" / "iron-proxy.nonce").chmod(0o600)
+        pids.append(_sleeper(env))
+        (side.home / "proxy" / "iron-proxy.pid").write_text(f"{pids[-1]}\n")
+    try:
+        status = _same(main, ours, "egress", "status")[1]
+        assert ("(stopped)" in status) is not nonce, status
+        _same(main, ours, "egress", "stop")
+        assert [_running(pid) for pid in pids] == [not nonce, not nonce]
+    finally:
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 @pytest.mark.parametrize(("config", "env"), [

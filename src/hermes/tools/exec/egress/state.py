@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Sequence
 from contextlib import suppress
@@ -33,7 +34,7 @@ from hermes.tools.exec.egress.providers import (
 )
 
 MGMT_KEY_ENV: Final = "HERMES_IRON_PROXY_MGMT_KEY"
-_O_NOFOLLOW: Final = getattr(os, "O_NOFOLLOW", 0)
+_O_NOFOLLOW: Final = 0 if sys.platform == "win32" else os.O_NOFOLLOW
 
 # Upstream addresses refused whatever the allowlist says (the docs promise cloud metadata is never reachable).
 DEFAULT_DENY_CIDRS: Final = (

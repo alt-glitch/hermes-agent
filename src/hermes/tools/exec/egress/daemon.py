@@ -45,8 +45,8 @@ _ENV_ALLOWLIST: Final = ("PATH", "HOME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_C
                          "SSL_CERT_FILE", "SYSTEMROOT", "USERPROFILE")
 _ENV_STRIP: Final = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY",
                      "no_proxy")
-_O_NOFOLLOW: Final = getattr(os, "O_NOFOLLOW", 0)
-_KILL: Final = getattr(signal, "SIGKILL", signal.SIGTERM)
+_O_NOFOLLOW: Final = 0 if sys.platform == "win32" else os.O_NOFOLLOW
+_KILL: Final = signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL
 _RELOAD_ERRORS: Final = {
     422: "iron-proxy rejected the new config (validation failed; the running ruleset is unchanged): {body}",
     401: "management API rejected our key (401).  The running daemon was started with a different "
@@ -128,7 +128,7 @@ def read_pid(state: ProxyState) -> int | None:
 
 
 def _owned_by_us(fd: int) -> bool:
-    return not hasattr(os, "getuid") or os.fstat(fd).st_uid == os.getuid()
+    return sys.platform == "win32" or os.fstat(fd).st_uid == os.getuid()
 
 
 def _persisted_nonce(state: ProxyState) -> str | None:

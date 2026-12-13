@@ -2,6 +2,8 @@
 stand-in iron-proxy started by `hermes egress setup` / `start`. The container gets proxy tokens instead of the
 real key, the proxy and CA variables, the CA file, and can reach the proxy's tunnel listener; a missing proxy or a
 setting that would bypass it refuses the sandbox under `enforce_on_docker`, and runs it direct when that is off.
+No secret value is ever in a `docker` argv (`main` d10ef89ee5: /proc/<pid>/cmdline is world-readable), and a
+container made under other egress settings is never reused (`main`'s reuse fingerprint label).
 Skipped where docker or its daemon is absent."""
 
 import json
@@ -24,6 +26,7 @@ from hermes.tools.registry.types import ConversationState, ToolContext
 IMAGE = "debian:trixie-slim"
 FAKES = Path(__file__).parents[1] / "differential" / "data" / "egress"
 REAL_KEY = "sk-real-openai-key-never-in-a-sandbox"
+FORWARDED = "forwarded-tool-secret-value"
 
 
 def _daemon() -> bool:
@@ -84,8 +87,20 @@ class Profile:
             for key, value in json.loads(terminal_yaml).items():
                 store.update(lambda doc, key=key, value=value: doc.set(tuple(key.split(".")), value))
 
+    def spy_on_docker(self) -> Path:
+        """A `docker` first on PATH that appends each argv it is run with to a log, then runs the real one."""
+        log, real = self.tmp / "docker-argv.log", shutil.which("docker")
+        spy = self.tmp / "bin" / "docker"
+        spy.write_text(f"#!/bin/sh\nprintf '%s\\0' \"$@\" >> '{log}'\nprintf '\\n' >> '{log}'\n"
+                       f"exec '{real}' \"$@\"\n")
+        spy.chmod(0o755)
+        return log
+
+    def token(self) -> str:
+        return json.loads((self.home / "proxy" / "mappings.json").read_text())["tokens"][0]["proxy_token"]
+
     def context(self, session: str) -> ToolContext:
-        environ = {**self.environ, "OPENAI_API_KEY": REAL_KEY}
+        environ = {**self.environ, "OPENAI_API_KEY": REAL_KEY, "MY_TOOL_SECRET": FORWARDED}
         return ToolContext(home=Home.at(self.home), cwd=(self.tmp / "work").resolve(), environ=environ,
                            config=ConfigStore(self.home).load(lookup=environ.get), session_id=session,
                            platform="cli", state=ConversationState())
@@ -115,7 +130,7 @@ def run(ctx: ToolContext, command: str) -> dict:
 
 def test_the_sandbox_holds_a_token_reaches_the_proxy_and_trusts_its_ca(profile: Profile) -> None:
     profile.configure()
-    token = json.loads((profile.home / "proxy" / "mappings.json").read_text())["tokens"][0]["proxy_token"]
+    token = profile.token()
     out = run(profile.context("conv-a"), 'printf "%s|%s|%s|%s|" "$OPENAI_API_KEY" "$HTTPS_PROXY" "$NODE_OPTIONS" '
                                          '"$REQUESTS_CA_BUNDLE"; test -s /etc/ssl/certs/hermes-egress-ca.crt && '
                                          f'echo -n ca; (exec 3<>/dev/tcp/host.docker.internal/{profile.port}) && '
@@ -148,3 +163,33 @@ def test_a_stopped_proxy_refuses_unless_enforcement_is_off(profile: Profile) -> 
     ConfigStore(profile.home).set(("proxy", "enforce_on_docker"), False)
     direct = run(profile.context("conv-d"), 'echo "[$HTTPS_PROXY]"')
     assert direct["output"] == "[]", direct
+
+
+def test_no_secret_value_is_in_a_docker_argv(profile: Profile) -> None:
+    profile.configure('{"terminal.docker_forward_env": ["MY_TOOL_SECRET"]}')
+    log = profile.spy_on_docker()
+    out = run(profile.context("conv-e"), 'printf "%s|%s" "$OPENAI_API_KEY" "$MY_TOOL_SECRET"')
+    assert out["output"] == f"{profile.token()}|{FORWARDED}", out
+    argvs = [line.split(b"\0") for line in log.read_bytes().split(b"\0\n") if line]
+    assert any(argv[:1] == [b"run"] for argv in argvs) and any(argv[:1] == [b"exec"] for argv in argvs), argvs
+    seen = b"\0".join(b"\0".join(argv) for argv in argvs)
+    for secret in (profile.token(), FORWARDED, REAL_KEY):
+        assert secret.encode() not in seen
+
+
+def test_a_container_from_other_egress_settings_is_not_reused(profile: Profile) -> None:
+    """The same conversation asks for a sandbox before and after the proxy is switched on: the first container
+    (made direct) must not be picked up by the second, which would run with no proxy and no tokens."""
+    profile.configure()
+    ConfigStore(profile.home).set(("proxy", "enabled"), False)
+    before = profile.context("conv-f")
+    try:
+        direct = json.loads(terminal({"command": 'printf "%s|%s" "$(hostname)" "$HTTPS_PROXY"'}, before))
+        ConfigStore(profile.home).set(("proxy", "enabled"), True)
+        proxied = run(profile.context("conv-f"), 'printf "%s|%s" "$(hostname)" "$OPENAI_API_KEY"')
+    finally:
+        before.state.close()
+    first, no_proxy = direct["output"].split("|")
+    second, key = proxied["output"].split("|")
+    assert no_proxy == "" and first
+    assert second != first and key == profile.token()

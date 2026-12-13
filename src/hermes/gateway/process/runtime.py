@@ -158,6 +158,7 @@ class Runtime:
     transcribe: Transcriber | None = None
     speaker: Callable[[], HomeSpeech] | None = None
     tree: Mapping[str, Any] = field(default_factory=dict)
+    environ: Mapping[str, str] = field(default_factory=dict)   # the launch environment with the profile's .env
     restart: Callable[[ChatRef], None] | None = None
     recovered: asyncio.Event = field(default_factory=asyncio.Event)
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
