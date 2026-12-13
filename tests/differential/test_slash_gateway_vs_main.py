@@ -472,3 +472,15 @@ def test_kanban_usage_errors_in_a_chat_are_marked_as_in_main(boards: Any) -> Non
                           "(tests/differential/test_slash_terminal_vs_main.py CLI_CURATOR)", strict=True)
 def test_curator_in_a_chat_reads_as_mains_gateway(boards: Any) -> None:
     assert boards[False][0][4] == boards[True][0][4]
+
+
+def test_a_profile_that_turned_auto_subscribe_off_is_not_subscribed_as_in_main(tmp_path: Path) -> None:
+    """main f16614f53a: `kanban.auto_subscribe_on_create: false` keeps a card created from a chat unsubscribed."""
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(tmp_path / ("main" if main else "new")) as start:
+            chat = start(main, config={"kanban": {"auto_subscribe_on_create": False}})
+            shown[main] = [chat.say('/kanban create "Walk the coast"'), chat.say("/kanban notify-list")]
+    assert "subscribed" not in shown[True][0][0] and shown[True][1] == ["(no subscriptions)"]
+    assert [[_card(text) for text in said] for said in shown[False]] == \
+           [[_card(text) for text in said] for said in shown[True]]
