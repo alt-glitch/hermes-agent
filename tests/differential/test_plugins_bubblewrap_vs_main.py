@@ -14,9 +14,11 @@ Needs Linux with bwrap and prlimit (unprivileged user namespaces) and a checkout
 import json
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
+import certifi
 import pytest
 from tests.differential import oneshot
 
@@ -254,3 +256,60 @@ def test_the_profile_home_is_bound_writable_as_main_bound_it(tmp_path: Path, mon
     main, ours = results
     assert "made" in main["results"][0]["output"], main["results"]
     assert ours["results"] == main["results"] and ours["note"] == main["note"]
+
+
+def _trust_anchors(root: Path, home: Path) -> None:
+    # Real bundles: Hermes' own HTTP client reads SSL_CERT_FILE too, on both sides.
+    anchors = root / "anchors"  # under /tmp, which every sandbox replaces: shown only through a bind
+    anchors.mkdir(exist_ok=True)
+    (home / "certs").mkdir(exist_ok=True)
+    for path in (anchors / "ca.pem", home / "certs" / "ca.pem", home / ".zz-tool" / "ca.pem", home / ".ssh" / "ca.pem"):
+        shutil.copyfile(certifi.where(), path)
+    link = anchors / "into-ssh.pem"
+    if not link.is_symlink():
+        link.symlink_to(home / ".ssh" / "ca.pem")
+
+
+@pytest.mark.parametrize(("variables", "settings", "shown"), [
+    # Only Hermes' own Python environment may be bound back out of a hidden path; a `hide` entry is a credential
+    # store to the guard, so a bundle under it is refused like one in ~/.ssh.
+    ({"SSL_CERT_FILE": "$H/certs/ca.pem", "SSL_CERT_DIR": "$H/certs"}, "        hide: ['certs']\n", False),
+    ({"SSL_CERT_FILE": "$R/anchors/ca.pem"}, "", False),  # /tmp is private to each command but not a hidden path
+    ({"SSL_CERT_FILE": "$H/.zz-tool/ca.pem"}, "", False),
+    ({"SSL_CERT_FILE": "$H/.zz-tool/ca.pem"}, "        home_allow: ['.zz-tool']\n", True),
+    ({"REQUESTS_CA_BUNDLE": "$R/anchors/into-ssh.pem"}, "", False),
+    ({"SSL_CERT_FILE": "$H/certs/missing.pem", "SSL_CERT_DIR": "$H/certs/ca.pem"}, "        hide: ['certs']\n", False),
+], ids=["under-hide", "under-private-tmp", "hidden-dot-entry", "allowed-dot-entry", "link-into-credentials",
+        "missing-and-wrong-kind"])
+def test_trust_anchors_the_mounts_hide_stay_hidden_as_on_main(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], settings: str, shown: bool) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    _trust_anchors(tmp_path, home)
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value.replace("$R", str(tmp_path)).replace("$H", str(home)))
+    steps = _calls("for v in SSL_CERT_FILE SSL_CERT_DIR REQUESTS_CA_BUNDLE; do eval p=\\${$v:-}; "
+                   "[ -n \"$p\" ] && { echo \"$v\"; cat \"$p\" 2>&1 || ls \"$p\" 2>&1; }; done; echo end")
+    main, ours = _both(tmp_path, monkeypatch, steps, settings)
+    assert ours["results"] == main["results"]
+    output = main["results"][0]["output"]
+    assert ("BEGIN CERTIFICATE" in output) is shown, output
+
+
+def test_binds_may_name_a_unix_socket_and_a_fifo_as_on_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    fifo, sock_path = home / "ro-data" / "pipe", home / "ro-data" / "s.sock"
+    if not fifo.exists():
+        os.mkfifo(fifo)
+    listener = socket.socket(socket.AF_UNIX)
+    try:
+        if not sock_path.exists():
+            listener.bind(str(sock_path))
+        settings = f"        binds: [{{src: '{fifo}'}}, {{src: '{sock_path}'}}]\n"
+        steps = _calls(f"test -p {fifo} && echo fifo; test -S {sock_path} && echo socket; echo end")
+        main, ours = _both(tmp_path, monkeypatch, steps, settings)
+    finally:
+        listener.close()
+    assert ours["results"] == main["results"]
+    assert "fifo\nsocket" in main["results"][0]["output"], main["results"]
