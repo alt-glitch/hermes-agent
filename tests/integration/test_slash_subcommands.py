@@ -135,7 +135,9 @@ def test_a_sticky_profile_never_redirects_a_slash_command(server: Any) -> None:
 
 
 @pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch",
-                                  "/kanban daemon --force", "/kanban daemon --interval 5 --fo"])
+                                  "/kanban daemon --force", "/kanban daemon --interval 5 --fo", "/kanban -- watch",
+                                  "/kanban --bo default watch", "/kanban --boa=default watch",
+                                  "/kanban --board default -- tail t_1"])
 def test_a_following_board_verb_is_refused_instead_of_never_answering(server: Any, line: str) -> None:
     answer = dispatch(line, _host(server), TABLE).plain()
     assert "follows the board until it is stopped" in answer and "hermes kanban " in answer

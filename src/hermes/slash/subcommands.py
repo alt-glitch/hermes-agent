@@ -105,15 +105,22 @@ def _tokens(args: str) -> list[str]:
             for word in shlex.split(args)]
 
 
+def _board_option(word: str) -> bool:
+    """`--board` as `hermes kanban`'s parser reads it: in full or any prefix of it (argparse abbreviations)."""
+    return len(word) > 2 and "--board".startswith(word)
+
+
 def _action(tokens: list[str]) -> tuple[str | None, str | None]:
-    """(the board, the action verb): leading `--board <b>`/`--board=<b>` options, then the verb."""
+    """(the board, the action verb): leading `--board <b>`/`--board=<b>` options (or their abbreviations) and a
+    `--`, then the verb."""
     board, words = None, iter(tokens)
     for word in words:
-        if word == "--board":
+        flag, equals, value = word.partition("=")
+        if _board_option(flag) and equals:
+            board = value
+        elif _board_option(word):
             board = next(words, board)
-        elif word.startswith("--board="):
-            board = word.split("=", 1)[1]
-        else:
+        elif word != "--":
             return board, word
     return board, None
 
