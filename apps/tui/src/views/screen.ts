@@ -207,6 +207,8 @@ export function cardHeight(p: Prompt, rows: number): number {
 
 /** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
 function gauge(used: number, window: number | null, t: Theme): Span[] {
+  // Before the first reading of a conversation not yet created there is nothing to say (not `0 ctx`).
+  if ((window === null || window <= 0) && used <= 0) return []
   if (window === null || window <= 0) return [sp(`  ${compact(used)} ctx`, { fg: t.muted })]
   const pct = Math.min(100, Math.round((used / window) * 100))
   const style: Style = { fg: pct >= 95 ? t.error : pct >= 80 ? t.warn : t.muted }

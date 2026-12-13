@@ -255,6 +255,8 @@ test("a background process shows its own state under the call, not the tool's wo
   expect(running[1]).toContain('⎿ ')
   expect(running[1]).toMatch(/running in the background · 12m 34s/)
   expect(running.join('\n')).not.toContain('Background process started')
+  // Nothing printed yet: no empty output rail under it.
+  expect(running).toHaveLength(2)
   const failed = rows(m, {
     result: said,
     background: () => ({

@@ -85,9 +85,10 @@ export function processStatus(
   }
 }
 
+/** The last *n* lines of *tail*; none when it printed nothing (never an empty rail row). */
 function lastLines(tail: string, n: number): string[] {
-  const lines = sanitize(tail).replace(/\n+$/, '').split('\n')
-  return n <= 0 ? [] : lines.slice(-n)
+  const text = sanitize(tail).replace(/\n+$/, '')
+  return n <= 0 || text.trim() === '' ? [] : text.split('\n').slice(-n)
 }
 
 /**
