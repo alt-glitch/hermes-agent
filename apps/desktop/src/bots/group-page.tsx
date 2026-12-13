@@ -1,4 +1,11 @@
-import { parseId, type Group, type GroupLog, type ResolveGroupPause, type RoomId } from '@hermes/wire'
+import {
+  parseId,
+  type Group,
+  type GroupActivity,
+  type GroupLog,
+  type ResolveGroupPause,
+  type RoomId,
+} from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
@@ -52,6 +59,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const [deleting, setDeleting] = useState<Group | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [rename, setRename] = useState<string | null>(null)
+  const [discarding, setDiscarding] = useState<GroupActivity | null>(null)
+  const [discardError, setDiscardError] = useState('')
   const failed = useRef(false)
   const [refresh, setRefresh] = useState(0)
   const latest = useRef<GroupLog | null>(null)
@@ -125,6 +134,35 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     } finally {
       setPending(false)
       reload()
+    }
+  }
+  /** Retry or Discard the exact held attempt the page showed: a stale one is refused by the gateway. */
+  const decide = async (held: GroupActivity, method: 'groups.retry' | 'groups.discard') => {
+    const client = await backends.client()
+    await client.call(method, { room_id: room, task: held.task, attempt: held.attempt })
+  }
+  const retryHeld = async (held: GroupActivity) => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      await decide(held, 'groups.retry')
+    } catch (reason) {
+      setError(describe(reason))
+    } finally {
+      setPending(false)
+      reload()
+    }
+  }
+  const discardHeld = async () => {
+    if (!discarding) return
+    try {
+      await decide(discarding, 'groups.discard')
+      reload()
+    } catch (reason) {
+      setDiscardError(describe(reason))
+      reload()
+      throw reason
     }
   }
   const disband = async () => {
@@ -298,13 +336,42 @@ const Room = ({ room }: { readonly room: RoomId }) => {
             resolve={decision => void act(group, decision)}
           />
           {error && <p role="alert">{error}</p>}
-          {log.pending.length > 0 && (
-            <div className="group-working" role="status">
-              Waiting for replies…
-              <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
-                Stop
-              </button>
-            </div>
+          {log.activity?.held ? (
+            <HeldTurn
+              activity={log.activity}
+              group={group}
+              busy={pending || stale}
+              retry={held => void retryHeld(held)}
+              discard={held => {
+                setDiscardError('')
+                setDiscarding(held)
+              }}
+            />
+          ) : (
+            log.pending.length > 0 && (
+              <div className="group-working" role="status">
+                Waiting for replies…
+                <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
+                  Stop
+                </button>
+              </div>
+            )
+          )}
+          {discarding && (
+            <ConfirmDialog
+              open
+              onOpenChange={open => {
+                if (!open) setDiscarding(null)
+              }}
+              title={t.t('plugins.hermesBots.canonical.pendingDiscard', {
+                name: memberName(group, discarding.member),
+              })}
+              description={t.t('plugins.hermesBots.canonical.discardWarning')}
+              confirmLabel={t.t('plugins.hermesBots.canonical.confirmDiscard')}
+              busyLabel={t.t('plugins.hermesBots.canonical.confirmDiscard')}
+              failedLabel={discardError}
+              onConfirm={discardHeld}
+            />
           )}
           {delivery.recovery(() => void act(group, 'retry'))}
           {!group.local ? (
@@ -347,6 +414,40 @@ const Room = ({ room }: { readonly room: RoomId }) => {
         </>
       )}
     </>
+  )
+}
+
+const memberName = (group: Group, profile: string | null) => {
+  const member = group.members.find(m => m.profile === profile)
+  return member ? member.display_name || '@' + member.handle : (profile ?? '')
+}
+
+/** A turn whose member's process ended before it answered: nothing runs until the user decides. */
+const HeldTurn = ({
+  activity,
+  group,
+  busy,
+  retry,
+  discard,
+}: {
+  readonly activity: GroupActivity
+  readonly group: Group
+  readonly busy: boolean
+  readonly retry: (held: GroupActivity) => void
+  readonly discard: (held: GroupActivity) => void
+}) => {
+  const { t } = useServices()
+  return (
+    <div className="group-held" role="status" data-task-id={activity.task} data-attempt={activity.attempt}>
+      {activity.member && <AgentOrb className="group-orb" profile={activity.member} />}
+      <p>{t.t('plugins.hermesBots.canonical.pendingRetry', { name: memberName(group, activity.member) })}</p>
+      <Button size="xs" variant="secondary" type="button" disabled={busy} onClick={() => retry(activity)}>
+        {t.t('common.retry')}
+      </Button>
+      <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={() => discard(activity)}>
+        {t.t('plugins.hermesBots.canonical.discardUnknown')}
+      </Button>
+    </div>
   )
 }
 
@@ -435,6 +536,7 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
         if (
           event.kind === 'turn.failed' ||
           event.kind === 'turn.cancelled' ||
+          event.kind === 'turn.deferred' ||
           event.kind === 'room.members_changed' ||
           event.kind === 'room.context_set'
         )

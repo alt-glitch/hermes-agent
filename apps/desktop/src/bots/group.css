@@ -23,6 +23,7 @@
 .group-choice,
 .group-choice label,
 .group-working,
+.group-held,
 .group-pause,
 .group-page button,
 .group-compose {
@@ -198,6 +199,19 @@
 .group-pause {
   flex-wrap: wrap;
   padding-block: 4px;
+}
+/* main's pending-action card: the room waits on the user. */
+.group-held {
+  flex-wrap: wrap;
+  margin: 4px 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--chrome-action-hover);
+}
+.group-held p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
 }
 .group-pause strong {
   font-size: 12px;

@@ -578,3 +578,49 @@ test('portal: group file download rechecks viewer access before committing a sav
     }
   })
 }, 120_000)
+
+test('portal: a group turn lost with its gateway waits for Retry, then answers once', async () => {
+  // The first member request outlives its gateway: the provider answers it only after the kill.
+  const w = await World.create([{ text: 'Lost words.', delay: 20 }, { text: 'Retried words.' }], {
+    aux: 'Desk',
+  })
+  world = w
+  createPeers(w, ['work'])
+  const first = await w.launch()
+  await guard(w, first, 'group-held-lost', async () => {
+    await click(first, '.group-create')
+    await fill(first, '.group-editor input[name=name]', 'Desk')
+    await click(first, '.group-choice input[value=default]')
+    await click(first, '.group-choice input[value=work]')
+    await click(first, '.group-editor button[type=submit]')
+    await fill(first, '.group-compose textarea', '@work check the desk')
+    await click(first, '.group-compose button')
+    await until(
+      () => w.requests().some(r => r.body['tools']) || null,
+      30_000,
+      'the member turn reached the model',
+    )
+    const backend = w.backendPid()
+    first.process?.kill('SIGKILL')
+    process.kill(backend, 'SIGKILL')
+  })
+  const next = await w.launch()
+  await guard(w, next, 'group-held-retry', async () => {
+    await click(next, '.group-row')
+    await next.waitFor("!!document.querySelector('.group-held')", 'the held turn', 45_000)
+    expect(await next.text('.group-held')).toContain('turn has not finished. Retry it?')
+    expect(await next.text('.group-history')).toContain('Turn deferred')
+    expect(await next.eval("!!document.querySelector('.group-working')")).toBe(false)
+    await next.screenshot(join(w.dir, 'group-held.png'))
+    await click(next, '.group-held button:first-of-type')
+    await next.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Retried words.') && !document.querySelector('.group-held, .group-working')",
+      'the retried answer',
+      45_000,
+    )
+    const history = await next.text('.group-history')
+    expect(history).not.toContain('Lost words.')
+    expect(history).not.toContain('Agent could not reply.')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
+  })
+}, 180_000)
