@@ -32,6 +32,7 @@ from hermes.model.types import (
     Delta,
     Finish,
     HttpRequest,
+    Minted,
     ReasoningDelta,
     Route,
     TextDelta,
@@ -115,13 +116,8 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
         if aws_auth.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
             headers = aws_auth.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
-    if route.quirks.auth == "vertex":   # a short-lived OAuth2 token, never a stored key (`hermes.model.vertex_auth`)
-        from hermes.model import vertex_auth
-
-        try:
-            headers["Authorization"] = f"Bearer {vertex_auth.token(environ)}"
-        except vertex_auth.VertexUnavailable as error:
-            raise ModelError(classify(401, str(error))) from None
+    if route.minted is not None:   # a short-lived OAuth2 token, never a stored key
+        headers["Authorization"] = f"Bearer {_mint(route.minted, environ)}"
     proxy = None if target.is_loopback else _proxy_for(target, environ)
     # The sockets this request opened (the proxy's, then the tunnel's TLS), so a cancel from another thread
     # can cut a read that is still waiting for the first byte; httpx shows a socket only with the headers.
@@ -346,6 +342,22 @@ def _checked(event: dict[str, Any]) -> dict[str, Any]:
         code = str(error.get("code") or error.get("type") or "")
         raise ModelError(classify(None, str(error.get("message") or error), code=code))
     return event
+
+
+def _mint(minted: Minted, environ: Mapping[str, str]) -> str:
+    if minted.kind == "vertex":
+        from hermes.model import vertex_auth
+
+        try:
+            return vertex_auth.token(environ)
+        except vertex_auth.VertexUnavailable as error:
+            raise ModelError(classify(401, str(error))) from None
+    from hermes.model import azure_entra
+
+    try:
+        return azure_entra.token(environ, minted.scope)
+    except azure_entra.EntraUnavailable as error:
+        raise ModelError(classify(401, str(error))) from None
 
 
 def _proxy_for(endpoint: Endpoint, environ: Mapping[str, str]) -> Endpoint | None:

@@ -90,6 +90,8 @@ slack = [
 bedrock = [
   "boto3==1.43.115",
 ]
+# Microsoft Entra ID tokens for Azure Foundry (model.auth_mode: entra_id), main's [azure-identity] pin.
+azure-identity = ["azure-identity==1.26.0"]
 # Google Vertex AI: OAuth2 tokens from a service account or ADC (main's [vertex] google-auth pin) and the requests
 # transport google-auth refreshes them over (main has requests in its base; the google-chat extra's pins here).
 vertex = [
