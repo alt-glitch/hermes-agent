@@ -84,7 +84,7 @@ def _run(tmp_path: Path, side: str, steps: list[dict], settings: str, monkeypatc
         body = json.loads(message["content"])
         keys = ("output", "exit_code", "error", "content", "bytes_written", "status")
         text = json.dumps({k: body.get(k) for k in keys if body.get(k) is not None})
-        for raw, token in ((str(home.resolve()), "$HERMES_HOME"), (str(home), "$HERMES_HOME"), ("$HOME_DIR", "$HERMES_HOME")):
+        for raw, token in ((str(home.resolve()), "$HERMES_HOME"), (str(home), "$HERMES_HOME")):
             text = text.replace(raw, token)
         results.append(json.loads(text))
     system = requests[0]["messages"][0]["content"]
@@ -111,7 +111,8 @@ def test_the_sandbox_shows_the_model_what_main_showed(tmp_path: Path, monkeypatc
     assert len(main["results"]) == 8
     for index, (theirs, mine) in enumerate(zip(main["results"], ours["results"], strict=True)):
         if index == 7:  # the background refusal: each build's launcher words around the backend's reason
-            assert "background processes are not" in json.dumps(theirs) and "background processes are not" in json.dumps(mine)
+            refusal = "background processes are not"
+            assert refusal in json.dumps(theirs) and refusal in json.dumps(mine)
             continue
         assert mine == theirs, index
     assert "hello" in main["results"][0]["output"] and "Read-only file system" in main["results"][1]["output"]
@@ -128,16 +129,18 @@ def test_the_sandbox_shows_the_model_what_main_showed(tmp_path: Path, monkeypatc
 ])
 def test_settings_shape_the_sandbox_or_refuse_it_as_main_did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                              settings: str) -> None:
-    steps = _calls("touch made-here 2>&1; echo w=$?; ulimit -v; ulimit -t; getent hosts localhost >/dev/null; echo n=$?")
+    steps = _calls("touch made-here 2>&1; echo w=$?; ulimit -v; ulimit -t; "
+                   "getent hosts localhost >/dev/null; echo n=$?")
     main, ours = _both(tmp_path, monkeypatch, steps, settings)
     assert ours["results"] == main["results"]
     assert ours["note"] == main["note"]
 
 
-def test_code_and_the_file_tools_run_inside_the_sandbox_as_on_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_code_and_the_file_tools_run_inside_the_sandbox_as_on_main(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     # Where the script runs differs by build (main: its staging dir on a non-local backend; here: the session's
     # directory), which is the code tool's, not the backend's: the script reports only what the sandbox decides.
-    code = ("import os\nprint(os.path.isdir(os.environ['HERMES_HOME']) and bool(os.listdir(os.environ['HERMES_HOME'])))\n"
+    code = ("import os\nhh = os.environ['HERMES_HOME']\nprint(os.path.isdir(hh) and bool(os.listdir(hh)))\n"
             "try:\n    open('/usr/hermes-probe', 'w')\nexcept OSError as e:\n    print(type(e).__name__, e.errno)\n"
             "print(os.path.exists(os.path.expanduser('~/.ssh')))")
     steps = _calls(("execute_code", {"code": code}),
@@ -150,7 +153,8 @@ def test_code_and_the_file_tools_run_inside_the_sandbox_as_on_main(tmp_path: Pat
     assert ours["results"][:4] == main["results"][:4]
     assert "from the file tool" in main["results"][3]["output"]
     # The refused write: the sandbox's read-only root on both sides, in each build's file-tool words.
-    assert "Read-only file system" in main["results"][4]["error"] and "Read-only file system" in ours["results"][4]["error"]
+    assert "Read-only file system" in main["results"][4]["error"]
+    assert "Read-only file system" in ours["results"][4]["error"]
 
 
 def test_a_working_directory_of_root_is_refused_as_main_refused_it(tmp_path: Path,
