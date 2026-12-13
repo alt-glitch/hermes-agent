@@ -58,7 +58,7 @@ TERMINAL = Group[Host]({
 # The REPL's forms (main's REPL, attached to the gateway), and the terminal UI's and desktop's (main's
 # `tui_gateway`: /history from the live session, /busy from its slash worker's CLI).
 REPL_FORMS = Group[Host]({"history": session.history, "busy": settings.busy})
-APP_FORMS = Group[Host]({"history": session.history_app, "busy": settings.busy_app})
+APP_FORMS = Group[Host]({"history": session.history_app, "busy": settings.busy_app, "footer": settings.footer})
 
 REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
 REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})

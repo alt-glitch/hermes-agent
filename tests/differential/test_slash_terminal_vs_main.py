@@ -691,3 +691,12 @@ def test_mcp_lists_the_servers_as_mains_terminal_ui(sides: Any, config: str) -> 
     """main's REPL opens a picker for `/mcp`; its terminal UI's private CLI has no terminal, so it lists the servers."""
     (_, theirs, ours), = run(sides, ("hello",), ("/mcp",), config=config)
     assert ours == theirs
+
+
+def test_footer_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/footer` toggles the runtime footer chats show (`display.runtime_footer.enabled`), saved to config.yaml."""
+    lines = ("/footer status", "/footer", "/footer status", "/footer off", "/footer bogus", "/footer on")
+    found = run(sides, ("hello",), lines)
+    assert found[2][1][0] == "  Runtime footer: ON\n  Fields: model, context_pct, cwd"
+    for line, theirs, ours in found:
+        assert ours == theirs, line
