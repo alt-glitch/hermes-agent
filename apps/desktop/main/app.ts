@@ -23,6 +23,7 @@ import type { BootFacts, Platform, WindowRole } from '@hermes/desktop-ipc'
 import { pluginReviewKey } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
+import { ownAppImage, relaunchTarget } from './appimage.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
@@ -311,7 +312,7 @@ export async function start(
     platform,
     identity,
     stamp,
-    appImage: process.env['APPIMAGE'] ?? null,
+    appImage: ownAppImage(process.execPath, process.env),
     feedOverride: startup.updateFeed,
   })
   const updater = new Updater(
@@ -474,10 +475,9 @@ export async function start(
       reason: outcome.relaunch.reason,
     })
     const sandbox = outcome.relaunch.remedy === 'no-sandbox' && platform === 'linux' ? ['--no-sandbox'] : []
-    const appImage = process.env['APPIMAGE']
     app.relaunch({
       args: [...process.argv.slice(1), ...sandbox],
-      ...(appImage === undefined ? {} : { execPath: appImage }),
+      execPath: relaunchTarget(process.execPath, process.env),
     })
     lifecycle.requestQuit(true)
   }
@@ -565,7 +565,7 @@ export async function start(
   if (
     bundled !== null &&
     platform !== 'win32' &&
-    process.env['APPIMAGE'] === undefined &&
+    ownAppImage(process.execPath, process.env) === null &&
     existsSync(bundled)
   ) {
     void linkCli(join(homedir(), '.local', 'bin'), bundled, target => target.includes('/agent-payload/bin/'))
