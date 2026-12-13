@@ -390,7 +390,19 @@ class ToolContext:
     plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
-    delegated: bool = False            # a child keeps its interpreter between cells until its task ends
+    # a delegated child: the platform of the conversation it works for, whose approval settings it is judged under
+    # (None: a conversation of the user's)
+    delegated_for: str | None = None
+
+    @property
+    def delegated(self) -> bool:
+        """A delegated child (it keeps its interpreter between cells until its task ends)."""
+        return self.delegated_for is not None
+
+    @property
+    def approvals_platform(self) -> str:
+        """The platform the approval settings read: a child's parent's (its cron or unattended context goes with it)."""
+        return self.delegated_for or self.platform
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""

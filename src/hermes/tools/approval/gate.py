@@ -82,11 +82,11 @@ class _Run:
 def check(request: Request, ctx: ToolContext) -> Verdict:
     """The gate's answer for *request* in this conversation. Never raises for a refusal."""
     state = ctx.state.approvals
-    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot,
                          yolo=state.yolo, human=ctx.ask is not None, hermes_home=str(ctx.home.path),
-                         cwd=str(ctx.cwd))
+                         cwd=str(ctx.cwd), delegated=ctx.delegated)
     run = _Run(request, policy, ctx)
-    decision = decide(request, policy, frozenset(state.session_keys), platform=ctx.platform)
+    decision = decide(request, policy, frozenset(state.session_keys), platform=ctx.approvals_platform)
     if isinstance(decision, Allow):
         run.fire(Event.ALLOW, decision)
     elif isinstance(decision, Block):
@@ -103,7 +103,7 @@ def check(request: Request, ctx: ToolContext) -> Verdict:
 def hook_approval(name: str, reason: str, rule: str, ctx: ToolContext) -> Block | None:
     """Ask the same human gate for any tool. Its own guard still runs on the final arguments."""
     state = ctx.state.approvals
-    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot,
                          yolo=state.yolo, human=ctx.ask is not None)
     key = f"plugin_rule:{rule}"
     if policy.yolo or policy.mode is Mode.OFF or key in state.session_keys or key in policy.allowlist:
@@ -205,7 +205,7 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
     one_shot = ask.one_shot or run.smart_denied
     gate = _gate_text(request)
     detail = request.text if request.kind is Kind.COMMAND else f"execute_code <<'PY'\n{request.text}\nPY"
-    if request.kind is Kind.CODE or run.ctx.platform not in LOCAL_VIEWERS:
+    if request.kind is Kind.CODE or run.ctx.approvals_platform not in LOCAL_VIEWERS:
         detail = _redacted(detail)
     choices = ("once", "deny") if one_shot else ("once", "session", "always", "deny")
     # The person sees every character that will run; the command itself is untouched.

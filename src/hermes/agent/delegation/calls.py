@@ -26,6 +26,7 @@ from hermes.agent.delegation.tree import Tree, queued, relay
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
+from hermes.agent.questions import CallAsker
 from hermes.core import metrics as m
 from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopBy
 from hermes.core.proc import ProcessId
@@ -34,6 +35,7 @@ from hermes.model import Cancel
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
+from hermes.tools.questions.types import Asker
 from hermes.tools.registry.types import ConversationState
 
 if TYPE_CHECKING:
@@ -121,7 +123,7 @@ class Delegations:
             return error(refusal)
         context = args.get("context")
         return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None,
-                          routed=routed, state=ctx.state, call=ctx.call_id)
+                          routed=routed, state=ctx.state, call=ctx.call_id, asker=ctx.ask)
 
     def route(self) -> ChildRoute:
         """Where this call's children talk to (`routing`). Raises `Unroutable`."""
@@ -147,9 +149,10 @@ class Delegations:
 
     def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
               routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None,
-              state: ConversationState | None = None, call: str = "") -> str:
+              state: ConversationState | None = None, call: str = "", asker: Asker | None = None) -> str:
         """Build every child on this thread, in task order, then join them or dispatch them. *call* is the
-        `delegate_task` call's id, kept on the tree."""
+        `delegate_task` call's id, kept on the tree; *asker* is that call's: a child the call waits for asks the
+        parent's person through it. A dispatched child outlives the call and asks nobody (its gate fails closed)."""
         started = time.monotonic()
         delegation_id = f"deleg_{secrets.token_hex(4)}"
         logs = LiveLogs(self.cache(), delegation_id, tasks, self.family.route.model)
@@ -175,6 +178,9 @@ class Delegations:
             at_capacity = (len({u.tree.value.id for u in self.units.values()})
                            >= knob(self.family.config, "max_concurrent_children", 10))
         dispatch = background and not at_capacity
+        channel = asker.asking if isinstance(asker, CallAsker) and not dispatch else None
+        for child in children:
+            child.session.ask_through(channel)
         tree = Tree(delegation_id, self.family.parent_id, "background" if dispatch else "sync",
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
                      for c in children], state, call)

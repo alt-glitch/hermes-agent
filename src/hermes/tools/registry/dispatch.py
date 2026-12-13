@@ -331,7 +331,7 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
     if isinstance(verdict, approval.Allow):
         return replace(ctx, approval_note=verdict.note) if verdict.note else ctx
     summary = approval.blocked_summary(verdict, request.kind, approval.Policy.read(
-        ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
+        ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot).timeout)
     extra = {"user_summary": summary} if summary else {}
     if request.kind is approval.Kind.CODE:
         body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}

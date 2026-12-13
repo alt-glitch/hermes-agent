@@ -203,6 +203,7 @@ class Session:
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
+        self._channel: Asking | None = None   # a delegated child's: the asker of the turn it works for
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
         self._fired = Fired.of(setup.plugins, session_id)
@@ -382,7 +383,8 @@ class Session:
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
-            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
+            asking = (replace(self._channel, cancel=cancel) if self._channel is not None
+                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
@@ -634,6 +636,12 @@ class Session:
         (`hermes.tools.exec.orphaned`). Returns what was taken over."""
         owners = set(self._setup.store.db.read(lambda conn: lineage.conversation(conn, self.id)))
         return reattach(self._tools, owners)
+
+    def ask_through(self, channel: Asking | None) -> None:
+        """A delegated child's questions go to *channel*, the asker of the parent's turn it works for (None: nobody
+        can answer them). Each of its turns asks through it bound to that turn's stop, so stopping the child
+        withdraws its open question; the question shows where the parent's turn shows its own."""
+        self._channel = channel
 
     @property
     def tool_state(self) -> ConversationState:

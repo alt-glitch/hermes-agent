@@ -171,6 +171,8 @@ def _unattended(scan: detect.Scan, policy: Policy, unread: bool) -> Decision:
     for ctx in policy.unattended:
         if not ctx.approve and pending:
             return Block(ctx.block_message(f"Command flagged as dangerous ({'; '.join(pending)})"))
+    if policy.stranded and pending:
+        return Block(text.STRANDED.format(noun="command"), outcome="notify_failed")
     return Allow()
 
 
@@ -182,6 +184,8 @@ def _decide_code(policy: Policy, session_keys: frozenset[str], platform: str) ->
     if denial := next((c for c in contexts if not c.approve), None):
         clause = denial.clause[0].upper() + denial.clause[1:]
         return Block(text.EXEC_BLOCKED.format(clause=clause, key=denial.key, trust=denial.trust), outcome="blocked")
+    if policy.stranded and platform not in LOCAL_VIEWERS:
+        return Block(text.STRANDED.format(noun="code"), outcome="notify_failed")
     if contexts or not policy.human or platform in LOCAL_VIEWERS:
         return Allow()
     if "execute_code" in session_keys or "execute_code" in policy.allowlist:
