@@ -8,7 +8,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from importlib import metadata
@@ -138,7 +138,8 @@ class App:
 
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
-          platform_of: Callable[[str], str | None] | None = None, recover: bool = True) -> App:
+          platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
+          environ: Mapping[str, str] | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
@@ -174,7 +175,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     metrics = recorder(home, config_files.environ(home))
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -205,8 +206,9 @@ class _Engine:
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
                  background: Callable[[SessionId, Process | Delegation], None] | None = None,
-                 metrics: Recorder = DISCARD) -> None:
+                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
+        self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
         self._lock = threading.Lock()
@@ -254,8 +256,11 @@ class _Engine:
         factory = self.modules.load()
         with self._lock:
             if self._engine is None:
-                self._engine = factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
-                                       background=self.background)
+                self._engine = (
+                    factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
+                            background=self.background) if self.environ is None else
+                    factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
+                            background=self.background, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine
