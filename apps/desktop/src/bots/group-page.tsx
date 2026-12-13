@@ -366,6 +366,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
               group={group}
               busy={pending || stale}
               retry={held => void retryHeld(held)}
+              stop={() => void act(group, 'stop')}
               discard={held => {
                 setDiscardError('')
                 setDiscarding(held)
@@ -567,23 +568,34 @@ const HeldTurn = ({
   busy,
   retry,
   discard,
+  stop,
 }: {
   readonly activity: GroupActivity
   readonly group: Group
   readonly busy: boolean
   readonly retry: (held: GroupActivity) => void
   readonly discard: (held: GroupActivity) => void
+  /** main's Stop also ends a deferred turn, with the rest of its discussion. */
+  readonly stop: () => void
 }) => {
   const { t } = useServices()
   return (
     <div className="group-held" role="status" data-task-id={activity.task} data-attempt={activity.attempt}>
       {activity.member && <AgentOrb className="group-orb" profile={activity.member} />}
-      <p>{t.t('plugins.hermesBots.canonical.pendingRetry', { name: memberName(group, activity.member) })}</p>
+      <p>
+        {t.t('plugins.hermesBots.canonical.pendingRetry', {
+          // A held routing turn belongs to the group's automatic router, not a member.
+          name: activity.member ? memberName(group, activity.member) : group.name,
+        })}
+      </p>
       <Button size="xs" variant="secondary" type="button" disabled={busy} onClick={() => retry(activity)}>
         {t.t('common.retry')}
       </Button>
       <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={() => discard(activity)}>
         {t.t('plugins.hermesBots.canonical.discardUnknown')}
+      </Button>
+      <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={stop}>
+        {t.t('statusStack.stop')}
       </Button>
     </div>
   )
