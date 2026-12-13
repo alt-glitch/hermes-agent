@@ -795,7 +795,7 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
         bound = max([_bound(stamped[-1][1]) if len(stamped) == TOP_CHUNK else -1.0,
                      _bound(recent[-1][1]) if len(recent) == TOP_CHUNK else -1.0])
         ranked = sorted(((root, keys) for root, keys in known.items()
-                         if after is None or _precedes(keys[0], keys[1], root, after)),
+                         if after is None or _precedes((root, keys), after)),
                         key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
         final = ranked if done else [item for item in ranked if item[1][0] > bound]
         if done or len(final) > q.limit:
@@ -815,23 +815,24 @@ def _pinned(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
     known = _admit_ranked(conn, q, list(dict.fromkeys(str(roots[c]) for c in candidates if c in roots)))
     after = _decode(q.after, q) if q.after is not None else None
     ranked = sorted(((root, keys) for root, keys in known.items()
-                     if after is None or _precedes(keys[0], keys[1], root, after)),
+                     if after is None or _precedes((root, keys), after)),
                     key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
     return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in ranked[:q.limit]],
             len(ranked) > q.limit)
 
 
-def _precedes(at: float, started: object, root: str, after: tuple[float, float, str]) -> bool:
-    """`(at, started_at, id) < cursor` as SQLite compares the row values the whole-table query seeks with (a NULL
-    start compares as unknown: not before; text sorts above every number)."""
-    k1, k2, ident = after
-    if at != k1:
-        return at < k1
-    if started is None:
+def _precedes(item: tuple[str, tuple[float, object]], after: tuple[float, float, str]) -> bool:
+    """`(at, started_at, id) < cursor` for a ranked `(root, (at, started_at))`, as SQLite compares the row values
+    the whole-table query seeks with: a NULL start compares as unknown (not before); text sorts above numbers."""
+    ident, (activity, started) = item
+    k1, k2, cursor = after
+    if activity != k1:
+        return activity < k1
+    if not isinstance(started, int | float) or isinstance(started, bool):
         return False
-    if _sqlite_order(started) != (1, k2):
-        return _sqlite_order(started) < (1, k2)
-    return root < ident
+    if started != k2:
+        return started < k2
+    return ident < cursor
 
 
 def _bound(cell: object) -> float:
