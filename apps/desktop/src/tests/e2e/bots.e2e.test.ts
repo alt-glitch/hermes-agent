@@ -69,7 +69,7 @@ test(`portal: create a named agent, receive only one introduction and reopen its
   const first = await w.launch()
   let route = ''
   await guard(w, first, 'create-agent-portal', async () => {
-    await click(first, '.portal-machine-header button[aria-label^="New agent"]')
+    await click(first, '[data-slot=gateway-heading] button[aria-label^="New agent"]')
     await fill(first, '.profile-form [name="name"]', 'fieldwork')
     await fill(first, '.profile-form [name="display_name"]', 'Scout')
     await fill(first, '.profile-form [name="description"]', 'Classify soil samples')

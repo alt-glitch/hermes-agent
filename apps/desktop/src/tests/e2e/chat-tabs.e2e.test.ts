@@ -393,7 +393,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
     await mouse('mouseReleased', edge)
     await app.waitFor(`!${hint} && ${content}==='Preserve me'`, 'cancelled drag')
     expect(await app.eval(count)).toBe(1)
-    const outside = await point('.portal-chats-title')
+    const outside = await point('.portal-sidebar-wordmark')
     await drag(outside)
     await mouse('mouseReleased', outside)
     await drag(edge)
@@ -416,7 +416,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
       `${count}===4 && document.querySelector('[data-pane-active=true] [role=tab]')?.ariaSelected==='true'`,
       'insert before first tab',
     )
-    await app.click('[role=tab][aria-label="Preserve me"]')
+    await app.click('[role=tab][title="Preserve me"]')
     await app.waitFor(`${content}==='Preserve me'`, 'unmodified draft')
     await drag({ ...source, x: source.x + 2 })
     await mouse('mouseReleased', source)
@@ -492,7 +492,7 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
     await app.eval('window.allowRoster = true')
     await app.click(retry)
     await app.waitFor(`${count}===2 && ${content}==='New home draft'`, 'draft preserved during recovery')
-    await app.click('[role=tab][aria-label="Private to scout"]')
+    await app.click('[role=tab][title="Private to scout"]')
     await app.waitFor(`${content}==='Private to scout'`, 'agent draft restored')
     expect(await app.eval(stored)).toEqual(['scout', 'default'])
     // The draft is local. The named profile may still be attaching when it appears.

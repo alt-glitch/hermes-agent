@@ -335,7 +335,7 @@ test('portal: the palette reveals an advanced Appearance control and saved links
       "document.activeElement?.getAttribute('aria-label') === 'Hide thread timeline bars'",
       'the target switch',
     )
-    const search = "document.querySelector('.s-appearance input[type=search]')"
+    const search = "document.querySelector('.s-appearance [data-slot=settings-page-search] input')"
     await app.eval(`${search}.focus()`)
     await app.type('timeline')
     await app.waitFor("!!document.querySelector('.s-appearance[data-searching=true]')", 'filter applied')

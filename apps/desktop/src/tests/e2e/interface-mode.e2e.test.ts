@@ -57,9 +57,16 @@ test(`portal: interface mode leaves advanced panes and unsent drafts intact`, as
       'restored advanced layout',
     )
     expect(await app.eval(composer + '.textContent')).toBe('A draft before switching')
-    await run(app, 'Toggle agent rail', true)
+    // main's palette lists no rail row: its shortcut ([ outside a text field) folds it.
+    const rail = async () => {
+      await app.eval('document.activeElement?.blur()')
+      const bracket = { key: '[', code: 'BracketLeft', windowsVirtualKeyCode: 219 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...bracket })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...bracket })
+    }
+    await rail()
     await app.waitFor("!!document.querySelector('.portal-rail[data-collapsed=true]')", 'folded rail')
-    await run(app, 'Toggle agent rail', true)
+    await rail()
     await app.waitFor("!!document.querySelector('.portal-rail[data-collapsed=false]')", 'restored rail')
     await key(app, 'F', true)
     await app.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'sidebar search')
