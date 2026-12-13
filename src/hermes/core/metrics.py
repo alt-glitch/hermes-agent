@@ -371,6 +371,7 @@ SetupSurface = Literal["cli", "desktop", "other"]
 ReplyIssue = Literal["empty", "none", "reasoning_only", "refusal", "truncated_length"]
 ToolCallIssue = Literal["empty_arguments", "invalid_json", "none", "repaired", "schema_mismatch", "unknown_tool"]
 CostOutcome = Literal["completed", "failed", "interrupted"]
+ApprovalOutcome = Literal["approved", "cancelled", "denied", "timed_out", "unknown"]
 # A gateway task's messaging platform: `main`'s core platforms and the ones it ships as bundled plugins
 # (`plugins/platforms/`), `none` off the gateway, and `plugin` for every other platform, whatever its name.
 GatewayPlatform = Literal["a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
@@ -559,9 +560,18 @@ class ToolBatch(_Row):
 @dataclass(frozen=True, slots=True)
 class ToolCallCount(_Row):
     NAME: ClassVar[str] = _name("tool_call.count")
-    approval_outcome: Literal["approved", "cancelled", "denied", "not_required", "timed_out", "unknown"]
+    approval_outcome: Literal[ApprovalOutcome, "not_required"]
     outcome: ToolOutcome
     tool_category: ToolCategory
+
+
+@dataclass(frozen=True, slots=True)
+class ToolApproval(_Row):
+    """The user answered (or did not answer) an approval prompt; `tool_call` when it was a tool call's."""
+
+    NAME: ClassVar[str] = _name("tool_approval.count")
+    attribution: Literal["tool_call", "unattributed"]
+    outcome: ApprovalOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -804,7 +814,7 @@ class InstallSnapshot(_Row):
 type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelRoute | ModelTokens | ModelReplyIssue
                | ModelToolQuality | ToolBatch | ToolCallCount | ToolLatency | ToolUsage | ToolOutputTruncation
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
-               | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression
+               | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression | ToolApproval
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
 
 ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
@@ -1025,6 +1035,7 @@ __all__ = [
     "TaskDuration",
     "TaskFinished",
     "TaskStarted",
+    "ToolApproval",
     "ToolBatch",
     "ToolCallCount",
     "ToolEnabledUnused",

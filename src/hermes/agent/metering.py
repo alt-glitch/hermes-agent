@@ -43,10 +43,12 @@ from hermes.agent.events import (
     TurnEnded,
     TurnResult,
 )
+from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.core import metrics as m
 from hermes.core import units
 from hermes.model import AssistantTurn, FellBack, Finish, ReasoningDelta, Route, TextDelta, Usage
 from hermes.tools import Status, ToolSurface
+from hermes.tools.questions.types import Approval, Outcome
 from hermes.tools.toolsets import Table
 
 # Built-in tools `main` ships as plugins or does not have: they report `plugin`, as `main` reports them.
@@ -184,6 +186,22 @@ _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: 
                   Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
 
 
+def approval_outcome(closed: QuestionClosed) -> m.ApprovalOutcome:
+    """`main`'s approval outcome: any allowing answer is `approved`; a prompt nobody answered is
+    `timed_out` when the host stopped waiting, else `cancelled` (withdrawn, never shown)."""
+    match closed.decision, closed.outcome:
+        case "once" | "session" | "always", _:
+            return "approved"
+        case "deny", _:
+            return "denied"
+        case None, Outcome.TIMED_OUT:
+            return "timed_out"
+        case None, Outcome.CANCELLED | Outcome.UNDELIVERED:
+            return "cancelled"
+        case _:
+            return "unknown"
+
+
 def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped", "success"], str]:
     """A compaction attempt's (outcome, failure class) in `main`'s terms. A committed deterministic summary
     is a success that keeps its class; a refusal because the rows changed underneath is `main`'s stale
@@ -309,6 +327,8 @@ class _Turn:
     tokens: int = 0
     tokens_known: bool = False
     tool_starts: dict[str, float] = field(default_factory=dict)
+    asking: dict[str, str | None] = field(default_factory=dict)   # open approval prompts: their tool call
+    approvals: dict[str, m.ApprovalOutcome] = field(default_factory=dict)   # tool call -> its prompt's answer
 
 
 Clock = Callable[[], float]
@@ -376,6 +396,10 @@ class Meter:
                 self._replied(turn, event)
             case ToolStarted():
                 turn.tool_starts[event.call.id] = self._clock()
+            case QuestionOpened(question=pending) if isinstance(pending.question, Approval):
+                turn.asking[pending.id] = pending.call.id if pending.call is not None else None
+            case QuestionClosed() if event.id in turn.asking:
+                self._approved(turn, turn.asking.pop(event.id), event)
             case ToolFinished():
                 self._tool(turn, event)
             case TurnEnded():
@@ -427,12 +451,20 @@ class Meter:
         if self._typed:
             self._session.used.add(self._toolset_name(toolset_of(event.call.name, surface)))
         record = self._recorder.record
-        record(m.ToolCallCount("not_required", outcome, category))
+        record(m.ToolCallCount(turn.approvals.pop(event.call.id, "not_required"), outcome, category))
         record(m.ToolUsage(_ERRORS[event.status], outcome, tool_name(event.call.name, surface)))
         record(m.ToolLatency(latency, "unknown", category))
         produced = event.produced if event.produced is not None else len(event.content)
         record(m.ToolOutputTruncation(m.output_size_bucket(produced), tool_name(event.call.name, surface),
                                       "yes" if event.capped else "no"))
+
+    def _approved(self, turn: _Turn, call: str | None, closed: QuestionClosed) -> None:
+        """`hermes.tool_approval.count` for one approval prompt (`main`'s `record_approval`); a tool call's
+        answer also goes on that call's `hermes.tool_call.count`."""
+        outcome = approval_outcome(closed)
+        if call is not None:
+            turn.approvals[call] = outcome
+        self._recorder.record(m.ToolApproval("tool_call" if call is not None else "unattributed", outcome))
 
     def _ended(self, turn: _Turn, result: TurnResult) -> None:
         self._turn = None

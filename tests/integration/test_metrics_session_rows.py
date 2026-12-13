@@ -6,6 +6,9 @@ scripted provider (`tests/e2e/fake_provider.py`) and the real store.
   with a server error and leaves the rows is a failure. Main's trigger, outcome and class vocabulary only.
 - `hermes.fallback.count` (`main`'s `record_fallback`): the primary refuses the key, the next route of the
   chain answers: one row with the classified reason and the two providers' public names.
+- `hermes.tool_approval.count` (`main`'s `record_approval`): a command put to the user counts how the
+  prompt ended (approved, denied, timed out), attributed to its tool call, and that call's
+  `hermes.tool_call.count` carries the same `approval_outcome` instead of `not_required`.
 """
 
 import json
@@ -17,9 +20,11 @@ from pathlib import Path
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import Session, SessionOptions
+from hermes.agent.questions import OpenQuestion
 from hermes.core import metrics as m
 from hermes.core.home import Home
 from hermes.store.metrics import Metrics, store_path
+from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Reply
 
 RESOURCE = m.resource("1.0.0", "linux", "x86_64", "git")
 CONSENT = "telemetry:\n  shared_metrics:\n    enabled: true\n    send: false\n    offer_version: 2\n"
@@ -131,3 +136,53 @@ def test_a_fallback_counts_the_reason_and_both_providers(tmp_path: Path) -> None
             server.server_close()
     dims = only(rows(home, "hermes.fallback.count"))
     assert dims == {"error_class": "auth", "from_provider": "custom", "to_provider": "custom"}
+
+
+def approve(tmp_path: Path, answer: Reply) -> tuple[Counter, Counter]:
+    """One `terminal` call of a command that needs approval, the prompt answered with *answer* (an
+    `ApprovalReply`, or a `NoReply`); the approval rows and the call's tool row."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (work / "build").mkdir()
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf build"}}]}, {"text": "done"}]
+    server = serve(steps, tmp_path / "requests.jsonl", measured=True)
+    asked: list[str] = []
+
+    def ask(pending: OpenQuestion) -> None:
+        asked.append(pending.id)
+        pending.answer(answer)
+
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n" + CONSENT)
+        recorder = Metrics(home, RESOURCE)
+        with Session.open(Home.at(home), environ=environ(tmp_path, home), cwd=work, ask=ask,
+                          options=SessionOptions(metrics=recorder)) as session:
+            assert session.run_turn("clean up").text == "done"
+        recorder.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert asked, "the command was not put to the user"
+    return rows(home, "hermes.tool_approval.count"), rows(home, "hermes.tool_call.count")
+
+
+def test_an_allowed_command_counts_its_approval_on_the_tool_call(tmp_path: Path) -> None:
+    approvals, calls = approve(tmp_path, ApprovalReply("once"))
+    assert only(approvals) == {"attribution": "tool_call", "outcome": "approved"}
+    assert only(calls) == {"approval_outcome": "approved", "outcome": "success", "tool_category": "terminal"}
+
+
+def test_a_denied_command_counts_a_denial_and_a_blocked_call(tmp_path: Path) -> None:
+    approvals, calls = approve(tmp_path, ApprovalReply("deny"))
+    assert only(approvals) == {"attribution": "tool_call", "outcome": "denied"}
+    assert only(calls)["approval_outcome"] == "denied"
+
+
+def test_a_prompt_nobody_answered_reads_timed_out(tmp_path: Path) -> None:
+    approvals, calls = approve(tmp_path, NoReply(Outcome.TIMED_OUT, "nobody answered"))
+    assert only(approvals) == {"attribution": "tool_call", "outcome": "timed_out"}
+    assert only(calls)["approval_outcome"] == "timed_out"
