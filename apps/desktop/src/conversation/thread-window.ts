@@ -105,6 +105,10 @@ const messagesOf = (block: Block): readonly string[] => {
   }
 }
 
+/** The turn draws `message` somewhere (a prompt, a reply, a tool line). */
+export const turnHolds = (turn: Turn, message: string): boolean =>
+  turn.blocks.some(block => messagesOf(block).includes(message))
+
 /** A first guess at a turn's height before it is measured: its shown text at the thread's measure. */
 const LINE_PX = 20
 const CHARS_PER_LINE = 90
@@ -277,9 +281,7 @@ export const useThreadWindow = (
           `[data-message-id="${CSS.escape(message)}"]`,
         )
         if (found) return found
-        const at = latest.current.findIndex(turn =>
-          turn.blocks.some(block => messagesOf(block).includes(message)),
-        )
+        const at = latest.current.findIndex(turn => turnHolds(turn, message))
         if (at < 0) return undefined
         list.scrollToIndex(at, { align: 'center' })
         return null

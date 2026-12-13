@@ -53,6 +53,7 @@ import { Disclosures, useDisclosure } from './disclosure'
 import {
   shareTurns,
   threadBridge,
+  turnHolds,
   turnsOf,
   useThreadWindow,
   type ThreadBridge,
@@ -690,10 +691,13 @@ export const Thread = ({
   // and the turn being read keeps its identity when the page lands above (the list anchors on it).
   // A page holding no prompt at all still shows.
   const more = history.showEarlier !== null
-  const shown = useMemo(
-    () => (more && turns.length > 1 && turns[0]?.blocks[0]?.kind !== 'prompt' ? turns.slice(1) : turns),
-    [turns, more],
-  )
+  // (A search hit inside that part shows it at once: the jump matters more than the anchor.)
+  const target = history.target
+  const shown = useMemo(() => {
+    const first = turns[0]
+    const partial = more && turns.length > 1 && first !== undefined && first.blocks[0]?.kind !== 'prompt'
+    return partial && (target === null || !turnHolds(first, target)) ? turns.slice(1) : turns
+  }, [turns, more, target])
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
