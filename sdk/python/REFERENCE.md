@@ -9,7 +9,18 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   a backend that is missing or cannot run fails closed. `Route` fields mean what the `delegation.*` keys mean;
   `profile` runs the child as that Hermes profile.
 - **`[[backend]]` keys** checked per family: `summary`, `check` (`check(plugin) -> str | None`, 2 s), `doctor`,
-  `setup`, `route_keys`. The browser-page family follows in this version.
+  `setup`, `route_keys`.
+- **Browser pages** (`[[backend]] family = "browser_page"`, `hermes_plugin.browser`): `factory(plugin) ->
+  PageBackend` with `has_page(session_id) -> bool` and `evaluate(session_id, expression, *, secret)`; while a plugin
+  browser holds the conversation's page, `browser_vault` inspects and fills it there instead of over CDP, and a fill
+  stays on the page whose origin it checked. Hermes wraps every secret script and words every failure on that path
+  itself. **`ToolCall.redact(text)`** masks secrets and every value the vault filled in the conversation.
+- **`plugin.check_url(url, *, private_ok=True) -> UrlVerdict(url, refusal)`**: the browser tools' floors (a
+  credential in the URL, cloud metadata, a private address unless `private_ok`, `security.website_blocklist`) and
+  their words (`UrlRefusal(message, host, rule, source)`); `url` normalised as the browser requests it.
+- **`plugin.complete(..., temperature=, images=)`**: pictures as `(mime, bytes)`; `timeout` and `temperature` are
+  the plugin's defaults under `auxiliary.<task>`; **`[[task]] inherit`** (one of Hermes' side tasks, `vision`, ...)
+  takes that task's `timeout` and `temperature` where the plugin's task sets none (never its route).
 - **Terminal backends** (`[[backend]] family = "terminal"`, `hermes_plugin.terminal`): `terminal.backend` picks one;
   `factory(setup: TerminalSetup, plugin) -> Backend`, one per conversation, closed with it. `setup.host_shell(wrap)`
   is Hermes' local shell with each command line passed through `wrap(argv, cwd)` (a sandbox is the argv prefix);
@@ -102,7 +113,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
 | `[[env]]` | `names` (variables), `handler` | `handler(session_id, plugin) -> {name: str or None}` |
-| `[[task]]` | `name`, `label`; `description` | `plugin.complete(name, ...)` |
+| `[[task]]` | `name`, `label`; `description`; (1.6) `inherit` (one of Hermes' side tasks) | `plugin.complete(name, ...)` |
 | `[[page]]` | `surface` (`dashboard`, `desktop`), `entry` (an ES module), `label`; `icon` | |
 
 Names of tools, commands, CLI commands and platforms may not be a built-in's or another plugin's: a clash is
@@ -112,8 +123,9 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), `on_close(fn)` |
-| `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), `on_close(fn)` |
+| `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)`; (1.6) `surface`, `redact(text)` |
+| `UrlVerdict`, `UrlRefusal` | (1.6) `check_url`'s answer: `url`, `refusal` (`message`, `host`, `rule`, `source`) or None |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
 | `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts |
@@ -222,10 +234,15 @@ Identity`, `listen(sink)`, `render(text)`, `send(out) -> SendResult`, `draft`, `
 `Length`, `Settle`, `Identity`, `Sink`, `Fatal`, `Command`, `PlatformSetup(name, plugin, token, api_key,
 home_channel, extra, secrets)` with `env(name)`. The rules an adapter keeps are in the module's docstring.
 
+## `hermes_plugin.browser` (1.6)
+
+`PageBackend` (`has_page(session_id) -> bool`, `evaluate(session_id, expression, *, secret)`), `PageSessionId`.
+
 ## `hermes_plugin.testing`
 
 `load(dir) -> LoadedPlugin` (`manifest`, `function(ref)`, `tool(name, args, plugin, **call)`, `command(...)`,
-`rpc(...)`), `FakePlugin` (`for_manifest(manifest, data_dir, settings=...)`, records `emitted`), `FakeSessions`.
+`rpc(...)`), `FakePlugin` (`for_manifest(manifest, data_dir, settings=...)`, records `emitted` and `images_sent`;
+`refused_urls` answers `check_url`), `FakeSessions`.
 
 ## Limits Hermes applies
 

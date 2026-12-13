@@ -1,5 +1,6 @@
 """The page side of browser_vault, over the conversation's CDP supervisor (values travel on its socket,
-never in argv, a log or a result).
+never in argv, a log or a result), or on a plugin browser that holds the conversation's page (a
+`browser_page` backend: Camofox's REST server), whose own transport carries the scripts.
 
 One fill: pick the tab (the one browser_exec drives wins, else the first on the item's origin holding a
 form of the item's kind), inspect its controls (stamping each with a per-fill nonce, open shadow roots
@@ -14,11 +15,12 @@ import re
 import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from hermes.tools.browser.supervisor import Supervisor
 from hermes.tools.browser.vault.store import ADDRESS_FIELDS, PAYMENT_FIELDS, VaultError, normalize_origin
+from hermes.tools.registry.types import PluginPage
 
 _WALK = """const roots = [document]; const all = [];
 for (let i = 0; i < roots.length; i++) for (const e of roots[i].querySelectorAll('*')) {
@@ -56,9 +58,22 @@ class PageError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Page:
-    supervisor: Supervisor
-    session: str
+    """One page the vault checked the origin of, and the channel it reached it on: a CDP page session on the
+    conversation's supervisor, or a plugin browser holding the conversation's page. Every later script of the same
+    fill goes to that channel; a plugin page that is gone by then refuses the fill (`main`'s fill pin)."""
+
     origin: str
+    supervisor: Supervisor | None = None
+    session: str = ""
+    plugin: PluginPage | None = None
+
+
+# A secret-bearing script on a plugin page answers this instead of throwing, so no page error text, which could
+# quote the script, reaches the plugin's error path (`main`'s _PAGE_FILL_FAILED).
+_FAILED = "__hermes_vault_script_failed__"
+MOVED = {"success": False, "error_type": "supervisor_required",
+         "error": "The browser moved to another tab or is reconnecting since the page origin was checked. Nothing was "
+                  "written; retry in a moment."}
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,12 +91,45 @@ def probe(kind: str) -> str:
            "&& shown(e)); })()"
 
 
-def evaluate(page: Page, expression: str, timeout: float = 10.0) -> Any:
+def evaluate(page: Page, expression: str, timeout: float = 10.0, *, secret: bool = False) -> Any:
+    """The expression's value on *page*. *secret*: it carries a credential (only the plugin channel treats it
+    differently: wrapped so a page exception stays in the page, and every failure in fixed words)."""
+    if page.plugin is not None:
+        return _on_plugin(page.plugin, expression, secret=secret)
+    if page.supervisor is None:
+        raise PageError(dict(MOVED))
     reply = page.supervisor.conn.call("Runtime.evaluate", {"expression": expression, "returnByValue": True},
                                       session=page.session, timeout=timeout)
     if reply.get("exceptionDetails"):
         raise PageError({"success": False, "error": "The page script failed."})
     return (reply.get("result") or {}).get("value")
+
+
+def _on_plugin(plugin: PluginPage, expression: str, *, secret: bool) -> object:
+    if not plugin.has_page():
+        raise PageError(dict(MOVED))
+    if secret:
+        expression = f"(() => {{ try {{ return ({expression}); }} catch (_) {{ return {json.dumps(_FAILED)}; }} }})()"
+    failed = f"The {plugin.label} browser could not run the vault script"
+    try:
+        value = plugin.evaluate(expression, secret=secret)
+    except RuntimeError as exc:
+        detail = "" if secret or not str(exc) else f": {str(exc)[:200]}"
+        raise PageError({"success": False, "error_type": "eval_failed", "error": failed + detail}) from None
+    if secret and value == _FAILED:
+        raise PageError({"success": False, "error_type": "eval_failed", "error": failed})
+    return value
+
+
+def on_plugin(plugin: PluginPage, origins: tuple[str, ...]) -> Page | None:
+    """The plugin browser's current page (the one the agent drove there: nothing to focus) when it is on one of
+    *origins* (`""` = any http(s) page), else None."""
+    page = Page("", plugin=plugin)
+    try:
+        origin = normalize_origin(str(evaluate(page, "location.href") or ""))
+    except VaultError:
+        return None
+    return replace(page, origin=origin) if "" in origins or origin in origins else None
 
 
 def focus(supervisor: Supervisor, origins: tuple[str, ...], kind: str) -> Page | None:
@@ -101,7 +149,7 @@ def focus(supervisor: Supervisor, origins: tuple[str, ...], kind: str) -> Page |
             candidates.append((str(info["targetId"]), origin))
     own = [c for c in candidates if c[0] == supervisor.driven_target]
     for target, origin in own or candidates:
-        page = Page(supervisor, supervisor.page_session(target), origin)
+        page = Page(origin, supervisor, supervisor.page_session(target))
         if own or evaluate(page, probe(kind)):
             return page
     return None
@@ -153,7 +201,7 @@ def write(page: Page, nonce: str, fills: list[tuple[int, str]]) -> int:
     """Write and read back; the count of fields that hold their value. Refuses a page that navigated away."""
     expression = _WRITE % (_WALK, json.dumps([{"index": i, "value": v} for i, v in fills]), json.dumps(page.origin),
                            json.dumps(nonce))
-    result = evaluate(page, expression)
+    result = evaluate(page, expression, secret=True)
     if isinstance(result, dict) and result.get("refused") == "origin_changed":
         raise PageError({"success": False, "error_type": "origin_changed",
                          "error": "The page navigated before the fill could run. Nothing was written."})

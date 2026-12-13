@@ -30,6 +30,7 @@ _WHERE = {
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
     "delegation_rows": "bindings.delegation", "open_delegation": "bindings.delegation",
     "BoundTerminal": "bindings.terminal", "plugin_terminals": "bindings.terminal", "terminal_choices": "bindings.terminal",
+    "plugin_pages": "bindings.pages",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
@@ -82,6 +83,7 @@ __all__ = [
     "notify_memory_renamed",
     "open_delegation",
     "platform_specs",
+    "plugin_pages",
     "plugin_table",
     "plugin_terminals",
     "plugin_toolsets",
@@ -113,6 +115,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.gateway import platform_specs
     from hermes.plugins.bindings.hooks import notify_curator, notify_session_end
     from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
+    from hermes.plugins.bindings.pages import plugin_pages
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
