@@ -8,6 +8,7 @@ rebuilds it once and records the epoch in `model_config.prompt_refresh_epoch`.
 """
 
 import sqlite3
+from dataclasses import dataclass
 
 from hermes.core.ids import SessionId
 from hermes.store.db import Database
@@ -73,3 +74,36 @@ def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int) -
                          "model_config ELSE '{}' END, ?, ?) WHERE id = ?", (f"$.{APPLIED}", epoch_number, session_id))
 
     db.write(write)
+
+
+@dataclass(frozen=True, slots=True)
+class StoredPrompt:
+    """A session's stored system prompt and its tools[] pin document as stored ("" when it has none)."""
+    session_id: SessionId
+    prompt: str
+    tools: str
+
+
+# The pin column holds a hash into `system_prompts`; older rows hold the JSON name list inline (main resolves both).
+_STORED = ("SELECT s.id, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, s.tool_names, '') FROM sessions s"
+           " LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+           " LEFT JOIN system_prompts t ON t.hash = s.tool_names")
+
+
+def stored_prompts_of(db: Database) -> list[StoredPrompt]:
+    """Every session with a stored prompt (children, archived and hidden ones too), most recently active first."""
+    rows = db.read(lambda conn: conn.execute(
+        f"{_STORED} WHERE COALESCE(p.prompt, s.system_prompt, '') != ''"
+        " ORDER BY COALESCE(s.last_activity_at, s.started_at) DESC, s.started_at DESC, s.id DESC").fetchall())
+    return [StoredPrompt(SessionId(str(i)), str(prompt), str(tools)) for i, prompt, tools in rows]
+
+
+def stored_prompt(db: Database, session_id: SessionId) -> StoredPrompt | None:
+    row = db.read(lambda conn: conn.execute(f"{_STORED} WHERE s.id = ?", (session_id,)).fetchone())
+    return None if row is None else StoredPrompt(session_id, str(row[1]), str(row[2]))
+
+
+def clear(db: Database, session_id: SessionId) -> None:
+    """Forget the session's stored prompt: its next turn builds and stores a new one (`Session.resume`)."""
+    db.write(lambda conn: conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = NULL "
+                                       "WHERE id = ?", (session_id,)))

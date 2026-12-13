@@ -5,14 +5,17 @@ import os
 import shutil
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.agent.prompt import stored as prompt_stored
 from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.cli.commands.sessions import _with_store, with_reader
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import DatabaseSection
 from hermes.core.ids import SessionId
+from hermes.core.json import JsonObject, JsonValue
 from hermes.store import StoreError, holders, lineage, maintenance, prompt_refresh, recovery
 from hermes.store import repair as state_repair
 from hermes.store.sessions import upgrade_state
@@ -26,6 +29,7 @@ if TYPE_CHECKING:
         SessionsRecover,
         SessionsRefreshPrompts,
         SessionsRepair,
+        SessionsRepairPrompts,
         SessionsSetJournalMode,
     )
     from hermes.store.sessions import SessionStore
@@ -359,3 +363,117 @@ def refresh_prompts(ctx: Context[SessionsRefreshPrompts]) -> int:
         return 0
 
     return _with_store(ctx, "refresh-prompts", run)
+
+
+def _pin_names(document: str) -> list[str] | None:
+    """The tool names of a stored tools[] pin (a versioned object or an older bare list; names or full
+    definitions); None for a missing or malformed pin, which is never evidence (`main`'s `_repair_prompts_pin_names`)."""
+    try:
+        pin = json.loads(document) if document else None
+    except ValueError:
+        return None
+    tools = pin.get("tools") if isinstance(pin, dict) else pin
+    if not isinstance(tools, list):
+        return None
+    names = []
+    for item in tools:
+        function = item.get("function") if isinstance(item, dict) else None
+        name = item if isinstance(item, str) else function.get("name") if isinstance(function, dict) else None
+        if not isinstance(name, str) or not name:
+            return None
+        names.append(name)
+    return names
+
+
+@dataclass(frozen=True, slots=True)
+class _Finding:
+    session: SessionId
+    chars: int
+    reason: str
+    targeted: bool = False   # named by the operator (main lists its keys in another order)
+
+    def json(self) -> JsonObject:
+        if self.targeted:
+            return {"id": self.session, "reason": self.reason, "prompt_chars": self.chars}
+        return {"id": self.session, "prompt_chars": self.chars, "reason": self.reason}
+
+
+def repair_prompts(ctx: Context[SessionsRepairPrompts]) -> int:
+    """`main`'s report (and, with --apply, clearing) of stored prompts degraded to a build without skill_manage
+    (#122822). A scan clears only rows whose tools[] pin proves skill_manage was sent; a named session is the
+    operator's override. A cleared prompt is rebuilt and stored on the session's next turn (`Session.resume`)."""
+    args = ctx.args
+
+    def run(store: SessionStore) -> int:
+        findings: list[_Finding] = []
+        unverifiable: list[_Finding] = []
+        target = args.session_id
+        found = None
+        if target:
+            if (found := store.resolve_id(target)) is None:
+                print(f"No session matches {target!r}.")
+                return 1
+            if (row := prompt_refresh.stored_prompt(store.db, found)) is not None and row.prompt:
+                findings.append(_Finding(found, len(row.prompt), "targeted clear", targeted=True))
+        else:
+            for row in prompt_refresh.stored_prompts_of(store.db):
+                if not prompt_stored.lacks_skill_guidance(row.prompt):
+                    continue
+                pin = _pin_names(row.tools)
+                if "skill_manage" in (pin or ()):
+                    findings.append(_Finding(row.session_id, len(row.prompt), "skill_manage guidance missing while "
+                                                                               "the tools[] pin carries skill_manage"))
+                elif pin is None:
+                    unverifiable.append(_Finding(row.session_id, len(row.prompt), "skills markers missing but the "
+                                                                                   "tools[] pin is unavailable or "
+                                                                                   "unreadable"))
+                elif set(pin) == {"memory"}:  # also a legitimate toolsets=[memory] config: never auto-cleared
+                    unverifiable.append(_Finding(row.session_id, len(row.prompt), "memory-only tools[] pin may be a "
+                                                                                   "user toolset; clear explicitly by "
+                                                                                   "SESSION_ID"))
+
+        def payload(cleared: list[SessionId]) -> str:
+            document: JsonObject = {"findings": [f.json() for f in findings],
+                                    "unverifiable": [f.json() for f in unverifiable], "apply": args.apply,
+                                    "cleared": list[JsonValue](cleared)}
+            return json.dumps(document, indent=2)
+
+        if not findings:
+            if args.json:
+                print(payload([]))
+            elif target:
+                print(f"{found} already has no stored prompt; nothing to clear.")
+            else:
+                print("No degraded stored system prompts found.")
+                if unverifiable:
+                    print(f"{len(unverifiable)} row(s) lacked enough tools[] evidence and were left unchanged.")
+            return 0
+        if not args.json:
+            for finding in findings:
+                print(f"  {finding.session}  ({finding.chars} chars) - {finding.reason}")
+            if unverifiable:
+                print(f"\nSkipped {len(unverifiable)} unverifiable row(s) without enough tools[] evidence.")
+        if not args.apply:
+            if args.json:
+                print(payload([]))
+            else:
+                print(f"\n{len(findings)} stored prompt(s) can be repaired. Re-run with --apply to clear them; "
+                      "the next turn rebuilds a healthy prompt (one prefix-cache break per session).")
+            return 0
+        if not args.json and (refused := confirm(f"Clear {len(findings)} stored prompt(s)? [y/N] ",
+                                                 declined="Aborted - nothing was changed.",
+                                                 unattended="--json")) is not None:
+            return refused
+        cleared = []
+        for finding in findings:
+            prompt_refresh.clear(store.db, finding.session)
+            cleared.append(finding.session)
+        if args.json:
+            print(payload(cleared))
+        else:
+            print(f"\nCleared {len(cleared)} stored prompt(s); the next turn for each rebuilds and persists a "
+                  "healthy prompt.")
+            print("One 'Stored system prompt ... is null' warning per repaired session is expected on that rebuild.")
+        return 0
+
+    return _with_store(ctx, "repair-prompts", run)

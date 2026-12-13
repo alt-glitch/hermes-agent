@@ -942,7 +942,7 @@ def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: To
     epoch = db.read(lambda conn: prompt_refresh.requested(conn, sid))
     route = setup.route
     why = ("the stored prompt is empty" if not stored.system_prompt.strip() else
-           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider, cwd=str(cwd),
+           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider, cwd=cwd,
                                session_id=sid if setup.options.pass_session_id else None))
     if why:
         logger.info("Stored system prompt for session %s no longer fits this run (%s); rebuilding for model=%s "

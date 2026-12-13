@@ -167,6 +167,12 @@ class SessionsRefreshPrompts(Args):
     json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output')]
 
 
+class SessionsRepairPrompts(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Clear the verified prompts (default: report only)')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation')]
+    session_id: Annotated[str | None, A('session_id', nargs='?', help='Destructive override: clear this session even when its stored prompt is healthy')]
+
+
 class SessionsRepair(Args):
     check_only: Annotated[bool, A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it')]
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
@@ -261,13 +267,10 @@ NODES = (
         A('--legacy-main', default='report', choices=('report', 'rekey', 'move'), help="What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart"),
     )),
     C(('sessions', 'repair-prompts'),
+      handler=_maintenance('repair_prompts'),
       help='Report or clear stored system prompts degraded to a reduced-toolset build',
       description='Repair session rows degraded by the pre-#122822 gateway hygiene/compress bug. Automatic repair requires positive tools[] evidence; rows without a readable pin are reported as unverifiable and never changed by a scan. Clearing a prompt makes the next turn rebuild and persist healthy bytes. Reports without touching anything unless --apply is given; a session_id is an explicit destructive override and can clear even a healthy prompt.',
-      arguments=(
-        A('--apply', action='store_true', help='Clear the verified prompts (default: report only)'),
-        A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation'),
-        A('session_id', nargs='?', help='Destructive override: clear this session even when its stored prompt is healthy'),
-    )),
+      arguments=SessionsRepairPrompts),
     C(('sessions', 'refresh-prompts'),
       handler=_maintenance('refresh_prompts'),
       help='Make continuing sessions rebuild their system prompt on their next turn',

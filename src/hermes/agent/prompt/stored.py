@@ -9,8 +9,11 @@ being replayed.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
+from hermes.agent.compaction import skills
 from hermes.agent.prompt import environment, tail, texts
+from hermes.core.ids import SessionId
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,13 +61,22 @@ def described(prompt: str) -> Described:
                      cwd=_host_value(prompt, runtime, environment.CWD))
 
 
-def stale(prompt: str, *, model: str, provider: str, session_id: str | None, cwd: str) -> str:
+def stale(prompt: str, *, model: str, provider: str, session_id: SessionId | None, cwd: Path) -> str:
     """Why *prompt* no longer describes this runtime ("" when it still does). *session_id* is checked only
     when the session's id is passed to the model (None otherwise)."""
     found = described(prompt)
     for label, stored, current in ((tail.MODEL, found.model, model), (tail.PROVIDER, found.provider, provider),
                                    (tail.SESSION_ID, found.session_id, session_id),
-                                   (environment.CWD, found.cwd, cwd)):
+                                   (environment.CWD, found.cwd, str(cwd))):
         if stored and current is not None and stored != current.strip():
             return f"{label.lower()} {stored!r} is now {current.strip()!r}"
     return ""
+
+
+def lacks_skill_guidance(prompt: str) -> bool:
+    """A prompt built while `skill_manage` was missing from its build (`main`'s #122822 degraded rows): neither
+    the skill_manage guidance nor, in a prompt stored before that rule moved to compaction, the Skill Safety Rule.
+    The skills index is no marker: it is legitimately absent when no skills are installed."""
+    text = prompt.strip()
+    heading = skills.rule().split("\n", 1)[0]
+    return bool(text) and texts.SKILLS_RECORD not in text and heading not in text

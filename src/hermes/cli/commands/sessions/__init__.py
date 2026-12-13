@@ -314,15 +314,15 @@ def _not_found(session_id: str) -> int:
     return 1
 
 
-def _confirm(prompt: str, *, declined: str = "Cancelled.") -> int | None:
+def _confirm(prompt: str, *, declined: str = "Cancelled.", unattended: str = "--yes") -> int | None:
     """None to go ahead; else the exit code after saying why not. No answer at all (stdin at its
-    end and not a terminal: cron, a wrapper) is not a no, and exits 1."""
+    end and not a terminal: cron, a wrapper) is not a no, and exits 1, naming the *unattended* flag."""
     try:
         answer = input(prompt).strip().lower() in {"y", "yes"}
     except EOFError:
         print()
         if not sys.stdin.isatty():
-            print("No answer on a non-interactive stdin; nothing was changed. Pass --yes to run it unattended.")
+            print(f"No answer on a non-interactive stdin; nothing was changed. Pass {unattended} to run it unattended.")
             return 1
         answer = False
     except KeyboardInterrupt:
