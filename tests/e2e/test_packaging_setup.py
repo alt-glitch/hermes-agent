@@ -82,7 +82,13 @@ class Window:
         return str(self.run(f"document.getElementById('{element_id}').textContent"))
 
 
-def _healthy(name: str, since: str, deadline: float = 120) -> None:
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _healthy(name: str, since: str, deadline: float = 240) -> None:
     """Wait for the container's health check (the driver's `/status`) to turn healthy: docker reports it."""
     events = subprocess.Popen(["docker", "events", "--since", since, "--filter", f"container={name}", "--filter",
                                "event=health_status", "--format", "{{.Action}}"], stdout=subprocess.PIPE, text=True)
@@ -106,9 +112,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
     names: list[str] = []
 
     def launch(**env: str) -> tuple[Window, Path]:
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = int(sock.getsockname()[1])
+        port, native = _free_port(), _free_port()
         work = tmp_path / f"run{len(names)}"
         work.mkdir()
         shutil.copy(INSTALLER, work / "install.sh")
@@ -121,12 +125,13 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
                                check=True).stdout.strip()
         variables = {"SETUP_CALLS": "/work/calls", "HERMES_SETUP_INSTALLER": "/work/install.sh", **env}
         started = subprocess.run(
-            ["docker", "run", "-d", "--name", name, "--network", "host", "--security-opt", "seccomp=unconfined",
+            # --init: xvfb-run as PID 1 never sees Xvfb's ready signal, so it never starts the driver.
+            ["docker", "run", "-d", "--init", "--name", name, "--network", "host", "--security-opt", "seccomp=unconfined",
              "-v", f"{Path(BUILT).resolve()}:/setup:ro", "-v", f"{work}:/work",
              "--health-cmd", f"curl -sf http://127.0.0.1:{port}/status", "--health-interval", "2s",
              "--health-start-period", "60s", "--health-start-interval", "1s",
              *[f"-e{key}={value}" for key, value in variables.items()],
-             IMAGE, "xvfb-run", "-a", "tauri-driver", "--port", str(port)],
+             IMAGE, "xvfb-run", "-a", "tauri-driver", "--port", str(port), "--native-port", str(native)],
             capture_output=True, text=True, timeout=120, check=False)
         assert started.returncode == 0, started.stderr
         _healthy(name, since)
