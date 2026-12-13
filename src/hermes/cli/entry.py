@@ -66,6 +66,11 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         code = _plugin_command(invocation, home, environ)
         if code is not None:
             return code
+        from hermes.plugins import left_out_command
+
+        if reason := left_out_command(invocation.command_word):   # `hermes mcp-serve`, `hermes import-agent`
+            print(reason)
+            return 1
     from hermes.cli.parser import node, parse
 
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
@@ -270,6 +275,10 @@ def _unknown_hint(prog: str, value: str, home: Home) -> str:
         return ""
     if not memory:
         return ""
+    from hermes.plugins import left_out
+
+    if reason := left_out(value):
+        return reason
     install = _command_for(home, f"plugins install {value}")
     return f"The '{value}' memory plugin is not installed. Install it with: {install}"
 

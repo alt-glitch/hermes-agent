@@ -43,7 +43,9 @@ class ApiVersion:
         return previous_major and wanted.major == self.major - 1
 
 
-API_VERSION = ApiVersion(1, 4)
+API_VERSION = ApiVersion(1, 6)
 """The API this SDK describes. Hermes offers the API of the SDK it ships. 1.1 added provider transports and
 sign-in (`hermes_plugin.provider`). 1.2 added message preparation for chat endpoints. 1.3 added curator reports.
-1.4 adds `Plugin.home`, the profile's directory."""
+1.4 added `Plugin.home`, the profile's directory. 1.5 adds the gateway's `[[http]]` routes. 1.6 adds the
+terminal, delegation and browser-page backend families (`hermes_plugin.terminal`, `.delegation`, `.browser`),
+backend selection (`Plugin.backends`), and what the in-scope ports of `main`'s plugins need of the handle."""

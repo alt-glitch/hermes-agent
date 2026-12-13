@@ -13,6 +13,7 @@ turns what they declare into rows of Hermes' own registries. Plugins are written
 - `bindings.tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
 - `providers`: plugin model providers as rows of the model layer's table (`catalog`), and their transports.
 - `installation.fetch`, `installation.catalog`, `installation.ops`: sources, the catalog and plugin management.
+- `scope`: the plugins this version leaves out (`left_out`) and `main`'s core-era keys.
 """
 
 import importlib
@@ -23,10 +24,11 @@ from hermes.plugins.bindings.env import mcp_servers
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
-    "notify_curator": "bindings.hooks",
+    "notify_curator": "bindings.hooks", "notify_session_end": "bindings.hooks",
     "create_with_memory": "bindings.profile_memory", "notify_memory_renamed": "bindings.profile_memory",
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
+    "delegation_rows": "bindings.delegation", "open_delegation": "bindings.delegation",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
@@ -41,6 +43,7 @@ _WHERE = {
     "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops",
     "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
+    "left_out": "scope", "left_out_command": "scope",
 }
 
 __all__ = [
@@ -63,14 +66,19 @@ __all__ = [
     "bind_memory",
     "catalog_entry",
     "create_with_memory",
+    "delegation_rows",
     "disable",
     "enable",
     "has_any",
     "install",
+    "left_out",
+    "left_out_command",
     "mcp_servers",
     "memory_sources",
     "notify_curator",
+    "notify_session_end",
     "notify_memory_renamed",
+    "open_delegation",
     "platform_specs",
     "plugin_table",
     "plugin_toolsets",
@@ -97,8 +105,9 @@ def __getattr__(name: str) -> Any:
 
 if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
+    from hermes.plugins.bindings.delegation import delegation_rows, open_delegation
     from hermes.plugins.bindings.gateway import platform_specs
-    from hermes.plugins.bindings.hooks import notify_curator
+    from hermes.plugins.bindings.hooks import notify_curator, notify_session_end
     from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections
@@ -112,6 +121,7 @@ if TYPE_CHECKING:
     from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
     from hermes.plugins.runtime.load import Phase, Unavailable
+    from hermes.plugins.scope import left_out, left_out_command
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["commands", "management", "providers", "signin"]

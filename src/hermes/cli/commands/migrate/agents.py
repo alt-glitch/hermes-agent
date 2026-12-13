@@ -1,6 +1,10 @@
-"""`hermes migrate` (bare) and `hermes migrate <agent>`: find another agent's setup, install the
-`agent-importers` catalog plugin when it is missing, and run its `hermes import-agent <agent>` in a child
-process, which owns the preview, the confirmation and what gets imported.
+"""`hermes migrate` (bare) and `hermes migrate <agent>`: find another agent's setup and run the `agent-importers`
+plugin's `hermes import-agent <agent>` in a child process, which owns the preview, the confirmation and what gets
+imported.
+
+The importers are left out of this version (operator, 2026-12-13): `main`'s catalog plugin is written for its
+plugin API and is not ported. Without a plugin for this API that provides the command, both say so plainly and
+change nothing (no catalog install); a profile that has one installed (a later port) runs it as before.
 
 The prompts are `main`'s line prompts (a closed stdin takes the default, `HERMES_NONINTERACTIVE=1` asks
 nothing); the agent checklist is the setup menu (all ticked; without a terminal, all of them).
@@ -51,6 +55,10 @@ def _warning(text: str) -> None:
 
 def offer(ctx: Context[Migrate]) -> int:
     found = detect(account_home(ctx.environ))
+    if not _importer(ctx):
+        lead = "Found: " + ", ".join(s.label for s, _ in found) + ". " if found else ""
+        _say(_info(lead + _NOT_HERE))
+        return 0
     if found and not _noninteractive(ctx):
         _offer(ctx, found)
         return 0
@@ -159,20 +167,25 @@ def _named(ctx: Context[object], name: str, flags: Flags) -> int:
 # -- the plugin and its child -------------------------------------------------------------------------
 
 
+_NOT_HERE = ("Importing other agents is not available in this version of Hermes, so nothing was imported; the other "
+             "agent's files are left as they are.")
+
+
+def _importer(ctx: Context[object]) -> bool:
+    """Whether the profile has an `agent-importers` plugin this Hermes can run (written for its plugin API)."""
+    return (ctx.home.path / "plugins" / PLUGIN / "plugin.toml").is_file()
+
+
 def _ensure_plugin(ctx: Context[object]) -> bool:
-    """The plugin installed and enabled: the catalog install when it is missing, else an enable."""
-    present = (ctx.home.path / "plugins" / PLUGIN).is_dir()
-    if present:
-        done = plugin_commands.enable_plugin(ctx.home, ctx.environ, PLUGIN) == 0
-    else:
+    """The profile's importer plugin enabled; without one, the plain message that importing is left out."""
+    if not _importer(ctx):
         print()
-        _say(_info(f"Importing is done by the '{PLUGIN}' plugin from the Hermes plugin catalog. Installing it now..."))
-        done = plugin_commands.install_plugin(ctx.home, PLUGIN, environ=ctx.environ, yes_deps=True, enable=True) == 0
-    if done and (ctx.home.path / "plugins" / PLUGIN).is_dir():
+        _warning(_NOT_HERE)
+        return False
+    if plugin_commands.enable_plugin(ctx.home, ctx.environ, PLUGIN) == 0:
         return True
-    verb, command = ("enabled", "enable") if present else ("installed", "install")
-    _warning(f"The '{PLUGIN}' plugin could not be {verb}, so nothing was imported. "
-             f"Try again later with: hermes plugins {command} {PLUGIN}")
+    _warning(f"The '{PLUGIN}' plugin could not be enabled, so nothing was imported. "
+             f"Try again later with: hermes plugins enable {PLUGIN}")
     return False
 
 
