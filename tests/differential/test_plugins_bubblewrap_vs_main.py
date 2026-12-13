@@ -8,7 +8,9 @@ credential stores and Hermes home, the same read-only root and writable working 
 masked agent sockets, the same refusal of a background process and of a malformed setting, and the same prompt note.
 
 Needs Linux with bwrap and prlimit (unprivileged user namespaces) and a checkout of NousResearch/hermes-official-plugins
-(`HERMES_OFFICIAL_PLUGINS`); skipped otherwise.
+(`HERMES_OFFICIAL_PLUGINS`); skipped otherwise. pytest's temporary directories must lie under /tmp (its default): every
+sandbox replaces /tmp, and several cases rely on that to tell a bind from a leak (a fake HOME or a trust anchor there
+is visible inside only through the backend's own binds).
 """
 
 import json
