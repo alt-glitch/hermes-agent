@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
@@ -5,8 +6,8 @@ import { useGallery } from './gallery'
 import { parseListings, type Listing } from './listings'
 import './embeds.css'
 
-/** SVG is an image document with its own origin and no scripts. Never
- * insert agent-authored nodes into the application DOM. */
+/** An image (a picture, a Mermaid chart) draws as its own document with no scripts, and opens
+ * in the gallery. */
 export const Illustration = ({
   title,
   src,
@@ -174,12 +175,25 @@ export const RichFence = ({
   if (listings.length) return listings.map((card, index) => <ListingCard key={index} {...card} />)
   if (language === 'mermaid' || language === 'mmd')
     return <Diagram key={code} code={code} fallback={fallback} />
-  if (language !== 'svg' || !/<svg[\s>]/i.test(code)) return fallback
-  const graphic = code.replace(
-    /<svg(?=[\s>])(?!(?:[^>]*)\bxmlns\s*=)/i,
-    '<svg xmlns="http://www.w3.org/2000/svg"',
+  if (language !== 'svg') return fallback
+  return <SvgFence code={code} />
+}
+
+/** DOMPurify's svg profile, as main's svg fence and svg artifact use it. */
+export const sanitizeSvg = (markup: string): string =>
+  DOMPurify.sanitize(markup, { USE_PROFILES: { svg: true, svgFilters: true } })
+
+/** A ```svg fence drawn inline after DOMPurify's svg profile strips scripts, event handlers and
+ * foreignObject, so agent-written markup cannot run (main's `embeds/svg-embed.tsx`); left-aligned
+ * and capped on both axes so a large drawing scales down. */
+export const SvgFence = ({ code }: { readonly code: string }) => {
+  const clean = useMemo(() => sanitizeSvg(code), [code])
+  if (!clean.trim()) return null
+  return (
+    <div
+      className="my-2 [&_svg]:block [&_svg]:h-auto [&_svg]:max-h-[33dvh] [&_svg]:w-auto [&_svg]:max-w-full"
+      data-slot="svg-fence"
+      dangerouslySetInnerHTML={{ __html: clean }}
+    />
   )
-  const title = /<title>\s*([^<>]{1,100})\s*<\/title>/i.exec(code)?.[1] ?? 'SVG'
-  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(graphic.toWellFormed())
-  return <Illustration key={src} src={src} title={title} fallback={fallback} />
 }

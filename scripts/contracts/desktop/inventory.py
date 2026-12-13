@@ -1536,7 +1536,7 @@ def tree_literals(tree: Path) -> set[str]:
     for sub in ("src", "main", "preload", "ipc"):
         for f in seam.source_files(app / sub):
             rel = f.as_posix()
-            if "/src/judge/" in rel or "/src/tests/" in rel:
+            if "/apps/desktop/judge/" in rel or "/src/tests/" in rel:
                 continue
             out.update(LITERAL.findall(f.read_text(errors="replace")))
     return out

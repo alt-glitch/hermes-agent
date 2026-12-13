@@ -117,6 +117,33 @@ const transfer = s.tagged(
   }),
 )
 
+/**
+ * One run of `hermes update` on a saved SSH host (main's managed SSH update): the host's install
+ * updates, then every profile this app had attached there is attached again on the new code.
+ * `refused` never touched the host (not an SSH connection, or one is already running for it).
+ */
+export type ManagedUpdateOutcome = 'updated' | 'update-failed' | 'restore-failed' | 'refused'
+
+export interface ManagedUpdateScope {
+  readonly profile: string
+  readonly restored: boolean
+  readonly error: string | null
+}
+
+export interface ManagedUpdateResult {
+  readonly connectionId: string
+  /** Names this run in the receipt and in the app's log. */
+  readonly correlationId: string
+  readonly ok: boolean
+  readonly outcome: ManagedUpdateOutcome
+  /** Why it failed or was refused, in words for the person; null when it updated. */
+  readonly message: string | null
+  /** The host's Hermes version before and after (`hermes --version`), null when unknown or refused. */
+  readonly preVersion: string | null
+  readonly postVersion: string | null
+  readonly scopes: readonly ManagedUpdateScope[]
+}
+
 export type SignInResult =
   | { readonly ok: true; readonly view: ConnectionsView }
   | { readonly ok: false; readonly cancelled: boolean; readonly message: string }
@@ -167,6 +194,8 @@ export const connectionsChannels = {
   'connections.sshHosts': invoke(s.none, out<readonly string[]>()),
   /** Local, literal SSH defaults. Never run ssh or a configured command while editing. */
   'connections.sshResolve': invoke(s.string({ min: 1, max: 512 }), out<SshDefaults>()),
+  /** Runs `hermes update` on a saved SSH host and attaches its profiles again; a second call while one runs joins it. */
+  'connections.updateManaged': invoke(s.object({ id }), out<ManagedUpdateResult>()),
   'connections.changed': push(out<ConnectionsView>()),
   'cloud.signIn': invoke(s.none, out<SignInResult>()),
   'cloud.signOut': invoke(s.none, out<ConnectionsView>()),

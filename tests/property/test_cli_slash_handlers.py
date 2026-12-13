@@ -27,6 +27,7 @@ from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import EFFECTS, Effect, Reply, RetryTarget
 from hermes.slash.reports import Facts, preview_selection
+from hermes.slash.table import NOT_BUILT
 
 STRINGS = Strings("en")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -95,7 +96,8 @@ class FakeHost:
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN, refused={"voice": SPEECH, "wake": SPEECH})
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
+    OWN, refused={"voice": SPEECH, "wake": SPEECH, **dict.fromkeys(("tools", "bg", "diff", "init"), NOT_BUILT)})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -123,6 +125,8 @@ ARGS = st.one_of(st.text(max_size=40), st.sampled_from(["now", "--yes", "1", "2 
 @SETTINGS
 @given(name=st.sampled_from(NAMES), args=ARGS, busy=st.booleans(), rows=ROWS)
 @example(name="/queue", args="rm ²", busy=False, rows=[])
+@example(name="/resume", args="²", busy=False, rows=[])
+@example(name="/undo", args="²", busy=False, rows=[{"role": "user", "content": "x"}])
 @example(name="/undo", args="now", busy=False, rows=[{"role": "user", "content": "x"}])
 @example(name="/retry", args="", busy=False, rows=[{"role": "assistant", "content": "x"}])
 @example(name="/retry", args="", busy=False, rows=[{"role": "user", "content": None}])
@@ -185,14 +189,30 @@ def test_each_surface_table_answers_every_offered_command() -> None:
         assert all(table.answers(command.name) for command in offered(table.surface)), table.surface
 
 
+def _chat_table() -> Table[FakeHost]:
+    """The shared part of a chat's table; what the gateway's own host and chat layer answer is named elsewhere."""
+    return bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO, groups.CHAT_PAUSE,
+                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
+                                           "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
+                                           "init", "busy"),
+                                refused={"bg": NOT_BUILT})
+
+
 def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
     """main's gateway answers a terminal-only command (`/config`) as unknown (`_hm_unknown_slash_reply`)."""
     host = FakeHost(home)
     host.surface = Surface.GATEWAY
-    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW,
-                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"))
+    chat = _chat_table()
     words = shared_dispatch("/config", host, chat).plain()
     assert words == STRINGS("gateway.unknown_command", command="config")
+
+
+def test_a_chats_help_with_a_superscript_digit_is_the_help(home: Path) -> None:
+    """`'²'.isdigit()` holds and `int('²')` raises: a chat's `/help ²` is the help, not a page or a crash."""
+    host = FakeHost(home)
+    host.surface = Surface.GATEWAY
+    chat = _chat_table()
+    assert shared_dispatch("/help ²", host, chat).plain() == shared_dispatch("/help", host, chat).plain()
 
 
 VERB = st.one_of(

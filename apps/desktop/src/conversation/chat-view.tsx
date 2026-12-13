@@ -6,6 +6,7 @@
  */
 
 import type { SessionId } from '@hermes/wire'
+import { stopTurn } from './stop'
 import { useEffect, useMemo, type ReactNode } from 'react'
 
 import { useChatTab } from '../app/chat-profile'
@@ -161,7 +162,11 @@ const SessionChat = ({
     let timer: ReturnType<typeof setTimeout>
     let visible = true
     const refresh = async () => {
-      const verdict = await live.refreshHeader().catch(() => undefined)
+      // A check that fails gives no verdict; the next tick asks again.
+      const verdict = await live.refreshHeader().then(
+        found => found,
+        () => 'unknown' as const,
+      )
       if (
         visible &&
         focused &&
@@ -211,7 +216,7 @@ const SessionChat = ({
           openForVoice: async () => live,
           onCommand,
           busy,
-          onStop: () => void live.interrupt().catch(() => undefined),
+          onStop: () => stopTurn(live, toasts, copy),
           live,
           card,
         })

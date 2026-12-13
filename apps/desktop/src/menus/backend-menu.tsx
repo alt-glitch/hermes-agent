@@ -2,15 +2,21 @@
 
 import { IconCommand, IconPower, IconRefresh } from '@tabler/icons-react'
 import { DropdownMenu } from 'radix-ui'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useMachineStatus } from '../gateways/machine-status'
 import { checked, reachable, useGateways } from '../gateways/use-gateways'
+import { PixelIcon } from '../ui/pixel-icon'
 import { MenuEntries } from './menu'
 import './backend-menu.css'
 
-export const BackendMenu = () => {
+/**
+ * The machine row's status slot (main `simplified-gateway-header.tsx`): the status text at rest, an
+ * ellipsis in its place on hover or while open, both in one button named "Device details and
+ * actions"; the status itself is announced from a live span beside it. It opens the machine's menu.
+ */
+export const BackendMenu = ({ label }: { readonly label: string }) => {
   const services = useServices()
   const { t, bridge, navigate, backends, toasts } = services
   const { view } = useGateways(bridge)
@@ -40,16 +46,27 @@ export const BackendMenu = () => {
       setReconnecting(false)
     }
   }
+  const statusId = useId()
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        aria-live="polite"
-        className="portal-machine-state"
+        aria-describedby={statusId}
+        aria-label={label}
+        className="portal-machine-status"
         data-online={online}
         type="button"
       >
-        {connection}
+        <span aria-hidden className="portal-status-value">
+          {connection}
+        </span>
+        <span aria-hidden className="portal-status-more">
+          <PixelIcon name="more-horizontal" />
+        </span>
       </DropdownMenu.Trigger>
+      {/* The status stays announced when the visible text gives way to the ellipsis. */}
+      <span aria-live="polite" className="sr-only" id={statusId}>
+        {connection}
+      </span>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="start"

@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from pm.artifacts.download import Progress
 from pm.artifacts.packages import get
 from pm.disk.fs import KernelLock
 from pm.disk.receipt import Receipt
@@ -25,9 +26,18 @@ def find_tool(layout: Layout, name: str) -> Tool | None:
     return found[0] if found else None
 
 
-def ensure_tool(layout: Layout, name: str, *, verify: bool = False) -> Tool:
-    """The tool for *name*, installed first when this install does not have it. *verify*: an explicit install
-    (`hermes egress install`): the store entry is checked against the lock and repaired even when present."""
+def pinned(layout: Layout, name: str) -> str | None:
+    """The version pm/lock.json pins for *name* on this machine, or None when it pins no build here."""
+    session = Session(layout, say=lambda _line: None)
+    pin = session.lock.get(name)
+    return pin.version if pin is not None and session.supported(name) else None
+
+
+def ensure_tool(layout: Layout, name: str, progress: Progress | None = None, *, verify: bool = False) -> Tool:
+    """The tool for *name*, installed first when this install does not have it. *progress* hears each
+    artifact's (bytes done, bytes total) while it downloads; an exception it raises stops the install
+    and keeps the partial download for the next attempt. *verify*: an explicit install (`hermes egress
+    install`): the store entry is checked against the lock and repaired even when present."""
     found = find_tool(layout, name)
     if found is not None and not verify:
         return found
@@ -35,7 +45,7 @@ def ensure_tool(layout: Layout, name: str, *, verify: bool = False) -> Tool:
     with session.lock_install() as lease:
         for dep in (*get(name).deps, name):
             if verify or find_tool(layout, dep) is None:
-                session.install_tool(lease, dep, None)
+                session.install_tool(lease, dep, progress)
     found = find_tool(layout, name)
     if found is None:
         raise InstallError(name, "installed but not found in the store")

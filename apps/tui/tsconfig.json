@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["bun"]
+    "types": ["bun"],
+    // The views around the transcript are Solid components on @opentui/solid (plans/terminal-v1.md, decisions).
+    "jsx": "preserve",
+    "jsxImportSource": "@opentui/solid"
   },
   "include": ["src", "tests", "judge", "scripts"]
 }

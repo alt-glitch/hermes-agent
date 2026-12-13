@@ -50,7 +50,9 @@ test(`portal: memory status and reading preferences follow saved values`, async 
         'applied artwork',
       )
     }
-    await window.eval("document.querySelector('.s-appearance .s-search-box input').focus()")
+    await window.eval(
+      "document.querySelector('.s-appearance [data-slot=settings-page-search] input').focus()",
+    )
     await window.type('chat font')
     const font = ".s-appearance .s-font-controls input[aria-label='Chat Font']"
     await window.waitFor(`!!document.querySelector("${font}")`, 'font search')

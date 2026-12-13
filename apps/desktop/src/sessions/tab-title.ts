@@ -25,8 +25,7 @@ export const useTabTitle = (tab: ChatTab): string => {
   const named = useStore(live?.transcript ?? NO_TRANSCRIPT, transcript =>
     transcript === null ? null : chatName(transcript),
   )
-  if (current.kind !== 'session')
-    return draft || (t.shell === 'portal' ? t.t('sidebar.row.untitledPlaceholder') : NEW_SESSION_TITLE)
+  if (current.kind !== 'session') return draft || t.t('sidebar.row.untitledPlaceholder')
   const row = rows.find(session => session.id === current.session)
   return named ?? (row === undefined ? NEW_SESSION_TITLE : sessionTitle(row))
 }

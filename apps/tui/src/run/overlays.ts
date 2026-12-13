@@ -47,19 +47,31 @@ export class Overlays {
     this.host.render()
   }
 
-  work(tab: WorkPanel['tab']): void {
-    this.current = { kind: 'work', panel: new WorkPanel(tab) }
+  private lastTab: WorkPanel['tab'] = 'processes'
+
+  /** Ctrl+B opens on the tab with live work: agents if a child runs, else processes if one runs, else the last tab. */
+  work(tab?: WorkPanel['tab']): void {
+    const { processes, delegations } = this.host.session().activity
+    const chosen =
+      tab ??
+      (delegations.some(d => d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'))
+        ? 'agents'
+        : processes.some(p => p.state.kind === 'running')
+          ? 'processes'
+          : this.lastTab)
+    const panel = new WorkPanel(chosen)
+    this.current = { kind: 'work', panel }
     this.host.render()
   }
 
-  async sessions(): Promise<void> {
+  /** The switcher's frame opens at once; its rows arrive into it. */
+  sessions(): void {
     const host = this.host
-    const owner = host.session()
-    const sw = await Switcher.open({
+    if (host.stopped() || this.current) return
+    const sw = Switcher.open({
       client: host.client(),
       current: () => ({ id: host.session().id, running: host.session().turn.kind === 'running' }),
       cols: () => host.cols(),
-      theme: () => host.theme(),
       note: (level, text) => host.note(level, text),
       render: () => host.render(),
       open: async id => {
@@ -67,7 +79,6 @@ export class Overlays {
         await host.open(id)
       },
     })
-    if (!sw || host.stopped() || owner !== host.session() || this.current) return
     this.current = { kind: 'sessions', switcher: sw }
     host.render()
   }
@@ -101,10 +112,12 @@ export class Overlays {
     const host = this.host
     const { activity, work } = host.session()
     const action = panel.key(activity, k)
+    this.lastTab = panel.tab
     if (action?.kind === 'close' || action?.kind === 'open') this.current = null
     if (action?.kind === 'open') void host.work(host.open(action.session))
     if (action?.kind === 'stop') void host.work(work.stop(host.client(), action.process))
     if (action?.kind === 'control') void host.work(panel.send(work, host.client(), action))
+    if (action?.kind === 'subtree') void host.work(panel.stopAll(work, host.client(), action.targets))
     host.render()
   }
 }

@@ -123,7 +123,7 @@ export const RenameDialog = ({
   return (
     <DialogFrame onOpenChange={change} open={open} title={title}>
       <input
-        aria-label={t.shell === 'portal' ? title : undefined}
+        aria-label={title}
         className="app-dialog-input"
         disabled={busy}
         onChange={event => setValue(event.currentTarget.value)}

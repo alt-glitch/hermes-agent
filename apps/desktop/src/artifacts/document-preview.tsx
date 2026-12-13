@@ -5,17 +5,21 @@ import { Highlighted } from '../conversation/markdown'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import { fileName, type DocumentSource, type Selection, type Shelf } from './documents'
+import { sanitizeSvg } from './embeds'
 import './documents.css'
 
 /** The frame gets an opaque origin and no navigation, form, popup or download
- * privileges. A self-contained page can still run its own scripts. Graphics
- * load as images so their markup never enters the application DOM. */
+ * privileges. A self-contained page can still run its own scripts. A graphic is
+ * drawn inline after DOMPurify's svg profile (main's preview-artifact.tsx). */
 const Rendered = ({ source }: { readonly source: DocumentSource }) => {
   if (source.kind === 'svg')
     return (
-      <img
-        alt={source.title}
-        src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source.content)}
+      <div
+        className="grid h-full place-items-center overflow-auto bg-background p-4 [&_svg]:h-auto [&_svg]:max-h-full [&_svg]:w-auto [&_svg]:max-w-full"
+        data-slot="svg-artifact"
+        role="img"
+        aria-label={source.title}
+        dangerouslySetInnerHTML={{ __html: sanitizeSvg(source.content) }}
       />
     )
   return (

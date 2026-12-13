@@ -54,6 +54,8 @@ export interface WindowsDeps {
   readonly minimizeHides: () => boolean
   readonly onWindowClosed: (windowId: number) => void
   readonly onZoom: (level: number) => void
+  /** A window's renderer went away (shared metrics count a crash, `telemetry.ts`). */
+  readonly onRendererGone?: (windowId: number, reason: string) => void
 }
 
 /** Helper windows that render state the main window publishes. */
@@ -460,6 +462,7 @@ export class Windows {
     const crashes: number[] = []
     contents.on('render-process-gone', (_event, details) => {
       this.#dirty.delete(window.id)
+      this.#deps.onRendererGone?.(window.id, details.reason)
       this.#deps.log.error('windows', 'renderer gone', {
         kind: role.kind,
         reason: details.reason,

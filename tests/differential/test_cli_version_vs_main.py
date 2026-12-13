@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, requires_main, venv
 
-from hermes.cli.install import install_id
+from hermes.services.install import install_id
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = CHECKOUT
@@ -45,7 +45,7 @@ pytestmark = requires_main
 NEW_DRIVER = """
 import os, sys
 from hermes.core import home
-from hermes.cli.commands import version
+from hermes.services import version
 for line in version.report(sys.argv[1], home.resolve(os.environ, sys.argv[2] or None), os.environ):
     print(line)
 old = sorted(m for m in sys.modules if m.partition(".")[0] in set(sys.argv[3].split(",")))

@@ -16,6 +16,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from hermes.agent import (
+    CheckpointError,
+    CheckpointsOff,
+    CompactionPolicy,
+    Session,
+    SessionBusy,
+    SessionOptions,
+)
+from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
+from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
@@ -34,16 +44,19 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import CompactionReport, ContextBreakdown, Session
+    from hermes.agent import Checkpoint, CheckpointDiff, CompactionReport, ContextBreakdown, Rollback
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
     from hermes.slash import Reply
     from hermes.slash.reply import RetryTarget
+    from hermes.tools.registry.surface import ToolSurface
     from hermes.tools.toolsets import Selection
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
+PROFILE_FOLDER = ("Not restored: this conversation works in {cwd}, which holds the Hermes profile, and a restore "
+                  "there could overwrite the running server's own files. Nothing was changed.")
 # Commands `capabilities.commands_run` answers before the table, because they change what this server
 # publishes: /title and /branch (sessions.changed), /model.
 OWN = frozenset({"title", "branch", "model"})
@@ -94,7 +107,9 @@ class ServerHost:
             return ()
         rows, _more = self._services.catalog.messages(self._session, before=None, limit=10_000)
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
-                 **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
+                 **({"tool_calls": row.tool_calls} if row.tool_calls else {}),
+                 **{key: value for key, value in (("tool_call_id", row.tool_call_id), ("tool_name", row.tool_name),
+                                                  ("display_kind", row.display_kind)) if value}} for row in rows]
 
     def setting(self, name: str) -> Any:
         return self._settings.get(name)
@@ -117,9 +132,11 @@ class ServerHost:
         reading = stored_context(services, key) if key and row else None
         saved = SessionStore(services.catalog.db).load_tip(stored_session_id(key)) if key and row else None
         anchor = saved.replay()[1] if saved is not None else None
-        window = context_window(route.model, route.provider, model.context_length
-                                if isinstance(model.context_length, int) else None) if route else (
+        pinned = model.context_length if isinstance(model.context_length, int) and model.context_length > 0 else None
+        window = context_window(route.model, route.provider, pinned) if route else (
             reading.context_max if reading else 0)
+        mark = "pinned" if pinned else ("fallback" if route and not context_window(
+            route.model, route.provider, base_url=route.endpoint.url, default=0) else "")
         base_url = str(model.base_url or "") or self.environ.get("OPENROUTER_BASE_URL", "")
         turns = AgentSection.of(self.config).max_turns
         return Facts(
@@ -133,7 +150,13 @@ class ServerHost:
             max_turns=turns if isinstance(turns, int) and turns > 0 else None,
             verbose=self.setting("tool_progress") == "verbose",
             messages=sum(1 for message in self.messages() if message.get("role") != "system"),
-            compressions=_compressions(services, key) if key and row else 0)
+            compressions=_compressions(services, key) if key and row else 0,
+            threshold=CompactionPolicy.from_config(Config(dict(self.config)), window).threshold if window else 0,
+            window_mark=mark)
+
+    def resident(self) -> bool:
+        """This server holds the conversation open (`main`'s resident agent)."""
+        return self._session is not None and self._services.engine.peek(self._session) is not None
 
     def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None:
         """The open session's full reading; a stored conversation this server has not opened is priced from
@@ -203,12 +226,17 @@ class ServerHost:
         """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
         its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
         `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
-        `error: <why>`). The task's id, None without a stored conversation."""
+        `error: <why>`). The task's id; None without a conversation to ask, or for one that answering would
+        resume (an ended conversation or a cron run this server has not open)."""
         key = self._session
         if key is None or not self._stored():
             return None
-        task = f"btw_{uuid.uuid4().hex[:6]}"
         services = self._services
+        if services.engine.peek(key) is None:
+            row = services.catalog.get(key)
+            if row is not None and (row.ended or row.source == "cron"):
+                return None   # answering would resume it (main's `prompt.btw` needs a live session too)
+        task = f"btw_{uuid.uuid4().hex[:6]}"
 
         def answer() -> None:
             try:
@@ -219,6 +247,84 @@ class ServerHost:
                                                  text=f'[btw "{question}"] {text}'))
 
         services.live.aside(key, answer)
+        return task
+
+    def workdir(self) -> Path:
+        """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
+        stored yet or whose folder is gone."""
+        row = self._services.catalog.get(self._session) if self._session else None
+        folder = Path(row.cwd) if row is not None and row.cwd else None
+        return folder if folder is not None and folder.is_dir() else self.cwd
+
+    def session_diff(self) -> CheckpointDiff | None:
+        """`/diff session`: the folder now against the oldest snapshot kept of it (`main`'s
+        `CheckpointManager.session_diff`); None when there is none."""
+        policy = CheckpointPolicy.from_config(Config(dict(self.config)))
+        if not policy.enabled:
+            raise CheckpointsOff(self._session or "")
+        store, work = CheckpointStore.of(self.home, self.environ, policy.limits), self.workdir()
+        kept = store.checkpoints(work)
+        return store.diff(work, kept[-1].hash) if kept else None
+
+    def checkpoints(self) -> tuple[list[Checkpoint], str]:
+        """`/rollback`'s list for the conversation's directory. A conversation not stored yet has no
+        directory of its own: this host's, with nothing in it, when checkpoints are on."""
+        key = self._session
+        if key is None or not self._stored():
+            if not CheckpointPolicy.from_config(Config(dict(self.config))).enabled:
+                raise CheckpointsOff(key or "")
+            return [], str(self.cwd)
+        return self._services.engine.use(key, lambda session: (session.checkpoints(), str(session.cwd)))
+
+    def roll_back(self, target: str, *, everything: bool) -> Rollback:
+        """Restore the files only (the conversation is not taken back), as `main`'s messaging `/rollback`."""
+        key = self._session
+        if key is None or not self._stored():
+            raise CheckpointError("No checkpoints found")
+        self._writable(key)
+        profile = self.home.path.resolve()
+
+        def restore(session: Session) -> Rollback:
+            # A conversation working in the profile folder (or above it) has the running server's own files
+            # in its snapshots, and any restore can put them back (with no agent-write ledger a plain restore
+            # is a full one, as in `main`).
+            if profile.is_relative_to(session.cwd.resolve()):
+                raise ValueError(PROFILE_FOLDER.format(cwd=session.cwd))
+            return session.rollback(target, everything=everything, rewind=False)
+
+        try:
+            return self._services.engine.use(key, restore)
+        except SessionBusy:
+            raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
+
+    def background(self, prompt: str) -> str | None:
+        """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any
+        other, on this conversation's route and in its directory), run on a thread this server owns beside
+        this conversation's turns. Its answer arrives on this conversation's stream as a notice
+        `[bg <task>] <answer>` (`main`'s terminal UI prints `background.complete` so; a failure says
+        `error: <why>`). The task's id; None without a conversation."""
+        key = self._session
+        if key is None:
+            return None
+        services, environ = self._services, self.environ
+        parent = services.engine.peek(key)
+        route = parent.route if parent is not None else None
+        options = SessionOptions(source="tui", platform="tui", model=route.model if route else None,
+                                 provider=route.provider if route else None)
+        cwd = parent.cwd if parent is not None else self.cwd
+        task = f"bg_{uuid.uuid4().hex[:6]}"
+
+        def run() -> None:
+            try:
+                with Session.open(services.home, environ=environ, cwd=cwd, options=options, session_id=task) as side:
+                    result = side.run_turn(prompt)
+                text = result.text or result.notice or result.error
+            except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
+                text = f"error: {error}"
+            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
+                                                 text=f"[bg {task}] {text}"))
+
+        services.live.aside(key, run)
         return task
 
     def use_personality(self, name: str) -> None:
@@ -241,6 +347,18 @@ class ServerHost:
             return None
         self._writable(key)
         return self._services.engine.use(key, flip)
+
+    def tool_catalog(self) -> ToolSurface:
+        """The open conversation's surface; before one is open, the surface a new terminal conversation
+        would be built with from this profile's config (no MCP servers, no plugin tools)."""
+        if self._session is not None and (opened := self._services.engine.peek(self._session)) is not None:
+            return opened.surface
+        from hermes.tools.registry.surface import build
+        from hermes.tools.registry.types import SurfaceContext
+
+        model = ModelSection.of(self.config)
+        return build(SurfaceContext(platform="cli", model=str(model.default or ""), provider=str(model.provider or ""),
+                                    oneshot=False, config=Config(dict(self.config)), environ=self.environ))
 
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
@@ -292,7 +410,9 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
-                             groups.APP_ASIDE, groups.APP_PERSONALITY, elsewhere=CLIENT | OWN)
+                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
+                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS,
+                             elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
