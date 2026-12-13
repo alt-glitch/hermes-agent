@@ -9,9 +9,9 @@ answer to `hermes.slash.dispatch.answer`, which says what to print and do next.
 
 import enum
 from collections.abc import Mapping, MutableSequence, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -125,8 +125,9 @@ def indent(text: str, tone: Tone = Tone.PLAIN) -> Line:
 
 
 class Host(Protocol):
-    """What a surface offers its slash commands. `queued` is optional: a command that needs a member
-    the surface lacks answers that it is not in this build (`dispatch.HANDLERS` names the needs)."""
+    """What every surface offers its slash commands. A handler that needs more names a capability
+    Protocol over this one (`Queued`, `Rewinds`, `reports.Reports`...); a surface's table binds only
+    the groups its host type has every member for (`table.bind`)."""
 
     surface: Surface
     home: Home
@@ -178,15 +179,12 @@ class Rewinds(Host, Protocol):
         ...
 
 
-_H = TypeVar("_H", bound=Host, default=Host, covariant=True)
-
-
-@dataclass(frozen=True, slots=True)
-class Call(Generic[_H]):
-    """The handler's host type names the capabilities its dispatch entry requires."""
+class Call[H: Host](NamedTuple):
+    """One run of a handler. `H` names the host capabilities the handler needs; a call for a richer
+    host is a call for a poorer one (covariant). A NamedTuple, not a dataclass: a frozen dataclass's
+    synthesized `__replace__` takes its fields as parameters, which makes `H` invariant to the checker."""
 
     command: SlashCommand
     typed: str                  # the name as typed, without the slash
     args: str
-    host: _H
-    extra: Mapping[str, Any] = field(default_factory=dict)
+    host: H

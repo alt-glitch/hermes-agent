@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.rpc.types import SessionId
+from hermes.slash import Surface, bind, groups
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -28,7 +29,6 @@ _PAGE = {"telegram": 15}
 class GatewayHost:
     def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool) -> None:
         from hermes.core.i18n import Strings
-        from hermes.slash import Surface
 
         self.surface = Surface.GATEWAY
         self.home = runtime.home
@@ -63,6 +63,13 @@ class GatewayHost:
         self._settings[name] = value
 
 
+# What `inbound.chat_commands` answers itself, before this table: the chat's own lifecycle and settings.
+CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "busy", "sethome", "status", "platforms",
+                  "restart"})
+
+TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, elsewhere=CHAT)
+
+
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:
     """Messaging accepts exact filesystem skill and bundle names, never an interactive plugin command."""
     from hermes.slash.skills import chat_command
@@ -87,7 +94,7 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str, *, ru
         "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
-    reply = dispatch(text, host)
+    reply = dispatch(text, host, TABLE)
     return mentions(reply.plain().strip("\n"), chat.platform), reply.payload if reply.effect is Effect.SUBMIT else None
 
 

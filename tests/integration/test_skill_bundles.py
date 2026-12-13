@@ -13,6 +13,7 @@ from tests.integration.test_rpc_settings import Client
 from tests.integration.test_session_preload import profile, skill
 
 from hermes.agent import Session, SessionOptions
+from hermes.cli.slash import TABLE as TERMINAL
 from hermes.core.config.store import ConfigStore
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender, ids
@@ -80,9 +81,9 @@ def test_bundle_wins_its_slug_tracks_same_size_edits_and_rechecks_permissions(tm
     (folder / "broken.yaml").write_text("skills: [")
     (folder / "new.yaml").write_text(template.format("trip"))
     host = Host(tmp_path, "s1")
-    assert "/trail" in dispatch("/bundles", host).plain()
-    assert dispatch("/new", host).effect is not Effect.SKILL
-    reply = dispatch("/trail walk", host)
+    assert "/trail" in dispatch("/bundles", host, TERMINAL).plain()
+    assert dispatch("/new", host, TERMINAL).effect is not Effect.SKILL
+    reply = dispatch("/trail walk", host, TERMINAL)
     assert reply.effect is Effect.SKILL and reply.payload == "/trail walk"
     assert not (tmp_path / "skills/.usage.json").exists()
     with Session.open(home, environ=env, cwd=tmp_path, options=SessionOptions(platform="desktop")) as session:
@@ -158,9 +159,9 @@ def test_a_builtin_keeps_its_command_and_the_skill_has_an_explicit_route(tmp_pat
     home, env = profile(tmp_path)
     skill(home, "help", "Include the house style.")
     host = Host(tmp_path, "s1")
-    assert dispatch("/help", host).effect is not Effect.SKILL
+    assert dispatch("/help", host, TERMINAL).effect is not Effect.SKILL
     line = "/skill help My question"
-    reply = dispatch(line, host)
+    reply = dispatch(line, host, TERMINAL)
     assert reply.effect is Effect.SKILL and reply.payload == line
     assert not (home.path / "skills/.usage.json").exists()
     with Session.open(home, environ=env, cwd=tmp_path) as session:

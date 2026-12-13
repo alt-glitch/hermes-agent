@@ -18,25 +18,15 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.cli.slash import HANDLERS
+from hermes.cli.slash import OWN
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
-from hermes.slash import Confirm, Host, skills
+from hermes.slash import Confirm, Group, Refused, Table, bind, groups, skills
 from hermes.slash import answer as shared_answer
 from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import EFFECTS, Effect, Reply, RetryTarget
-from hermes.slash.reports import Facts
-
-
-def dispatch(line: str, host: Host) -> Reply:
-    """What the REPL runs: the shared handlers and the terminal's own."""
-    return shared_dispatch(line, host, HANDLERS)
-
-
-def answer(confirm: Confirm, raw: str | None, host: Host) -> Reply:
-    return shared_answer(confirm, raw, host, HANDLERS)
-
+from hermes.slash.reports import Facts, preview_selection
 
 STRINGS = Strings("en")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -87,6 +77,33 @@ class FakeHost:
 
     def set_setting(self, name: str, value: Any) -> None:
         self.settings[name] = value
+
+    profile_owner = None
+
+    def context_breakdown(self, *, expanded: bool = False) -> None:
+        return None
+
+    def selected_toolsets(self) -> Any:
+        return preview_selection(self, "cli")
+
+    def platform_homes(self) -> dict[str, str | None]:
+        return {}
+
+
+# The REPL's table with this host: every shared group, the terminal's own commands, and the speech
+# commands refused (they need the REPL's microphone).
+SPEECH = Refused(None, "{command} needs a microphone.")
+TABLE: Table[FakeHost] = bind(FakeHost).table(
+    Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN, refused={"voice": SPEECH, "wake": SPEECH})
+
+
+def dispatch(line: str, host: FakeHost) -> Reply:
+    return shared_dispatch(line, host, TABLE)
+
+
+def answer(confirm: Confirm, raw: str | None, host: FakeHost) -> Reply:
+    return shared_answer(confirm, raw, host, TABLE)
 
 
 @pytest.fixture(scope="module")
@@ -140,17 +157,42 @@ def test_retry_combines_text_parts_only_after_validating_the_whole_request(home:
     assert host.messages() == ()
 
 
-def test_a_host_without_a_needed_member_is_told_not_built(home: Path) -> None:
-    class Bare(FakeHost):
-        def __getattribute__(self, name: str) -> Any:
-            if name in ("queued", "environ", "rewind", "facts"):
-                raise AttributeError(name)
-            return super().__getattribute__(name)
+def test_a_refused_command_says_why_and_runs_nothing(home: Path) -> None:
+    host = FakeHost(home)
+    assert dispatch("/voice on", host).plain() == "/voice needs a microphone."
+    assert host.settings == {}
 
-    host = Bare(home)
-    for command, (_, needs) in HANDLERS.items():
-        if needs:
-            assert dispatch(f"/{command}", host).plain() == f"/{command} is not in this build of Hermes yet."
+
+def test_a_table_answers_every_command_its_surface_offers() -> None:
+    """A surface that forgets a command, binds one it does not offer, or answers one twice does not build."""
+    with pytest.raises(ValueError, match="without an answer"):
+        bind(FakeHost).table(Surface.CLI, groups.BASE)
+    with pytest.raises(ValueError, match="not offered on the gateway"):
+        bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.TERMINAL)
+    with pytest.raises(ValueError, match="bound twice"):
+        bind(FakeHost).table(Surface.CLI, groups.BASE, Group[FakeHost]({"help": groups.BASE.handlers["help"]}))
+    with pytest.raises(ValueError, match="not a registered command"):
+        bind(FakeHost).table(Surface.CLI, Group[FakeHost]({"no-such-command": groups.BASE.handlers["help"]}))
+
+
+def test_each_surface_table_answers_every_offered_command() -> None:
+    from hermes.cli.slash import TABLE as REPL
+    from hermes.gateway.inbound.slash_host import TABLE as CHAT
+    from hermes.rpc.handlers.slash import TABLE as RPC
+    from hermes.slash.table import offered
+
+    for table in (REPL, RPC, CHAT):
+        assert all(table.answers(command.name) for command in offered(table.surface)), table.surface
+
+
+def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
+    """main's gateway answers a terminal-only command (`/config`) as unknown (`_hm_unknown_slash_reply`)."""
+    host = FakeHost(home)
+    host.surface = Surface.GATEWAY
+    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW,
+                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"))
+    words = shared_dispatch("/config", host, chat).plain()
+    assert words == STRINGS("gateway.unknown_command", command="config")
 
 
 VERB = st.one_of(

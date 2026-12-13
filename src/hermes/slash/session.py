@@ -24,7 +24,7 @@ _INTERNAL_SOURCES = ("kanban", "tool", "oneshot")  # never offered for /resume
 _RECENT = 10
 
 
-def quit_(call: Call) -> Reply:
+def quit_(call: Call[Host]) -> Reply:
     """`/quit`, `/exit`; `--delete` (`-d`) also deletes the conversation on the way out."""
     args = call.args.lower()
     if args in ("--delete", "-d"):
@@ -54,7 +54,7 @@ def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
     return Reply(effect=Effect.CONFIRM, confirm=confirm)
 
 
-def new(call: Call) -> Reply:
+def new(call: Call[Host]) -> Reply:
     """`/new [title]`, `/reset`: a fresh conversation. The title is cleaned and checked now and stored
     with the new conversation's first message."""
     title, _ = _split_skip(call.args)
@@ -93,7 +93,7 @@ def _clean_title(host: Host, title: str, own: str | None) -> tuple[str | None, s
     return cleaned, ""
 
 
-def clear(call: Call) -> Reply:
+def clear(call: Call[Host]) -> Reply:
     """Clear the screen and start over. The surface prints the banner and main's fresh-start line
     (`cli.session.fresh_start`) and a tip after clearing: nothing printed before survives."""
     asked = _gate(call, "clear", "This clears the screen and starts a new session.\n"
@@ -104,7 +104,7 @@ def clear(call: Call) -> Reply:
     return Reply(effect=Effect.CLEAR)
 
 
-def redraw(call: Call) -> Reply:
+def redraw(call: Call[Host]) -> Reply:
     return Reply.indented(call.host.strings("cli.display.ui_redrawn"), tone=Tone.DIM, effect=Effect.REDRAW)
 
 
@@ -112,7 +112,7 @@ def _conversation(host: Host) -> list[Mapping[str, Any]]:
     return [row for row in host.messages() if row.get("role") != "system"]
 
 
-def history(call: Call) -> Reply:
+def history(call: Call[Host]) -> Reply:
     """The conversation so far (user and assistant rows, tool rows counted); before the first
     message, the recent conversations `/resume` offers."""
     t, rows = call.host.strings, _conversation(call.host)
@@ -252,7 +252,7 @@ def _stored_title(host: Host, session_id: str) -> tuple[bool, str | None]:
     return (found is not None, found[0] if found else None)
 
 
-def title(call: Call) -> Reply:
+def title(call: Call[Host]) -> Reply:
     """`/title`: this conversation's id and title. `/title <name>`: rename it. Before its first
     message the conversation has no row yet: the name is held (`pending_title`) for the surface to
     store with it, and both answers read as main's, whose gateway creates the row at start."""
@@ -373,7 +373,7 @@ def _preview(text: str) -> str:
     return f"{text[:60]}{'...' if len(text) > 60 else ''}"
 
 
-def resume(call: Call) -> Reply:
+def resume(call: Call[Host]) -> Reply:
     """`/resume`: the recent conversations by number. `/resume <number|id|title>`: switch to it."""
     t, host = call.host.strings, call.host
     if host.busy:
@@ -434,7 +434,7 @@ def _resumed_line(host: Host, session_id: str) -> str:
     return t(f"cli.commands.resume.resumed_{key}", session_id=session_id, title=shown, count=users, total=len(rows))
 
 
-def stop(call: Call) -> Reply:
+def stop(call: Call[Host]) -> Reply:
     """Stop the running turn (as Ctrl+C does), then the background work: this build runs no
     background processes or delegations, so there is never any to stop."""
     t = call.host.strings
@@ -444,11 +444,11 @@ def stop(call: Call) -> Reply:
     return Reply((none,))
 
 
-def autoprune(call: Call) -> Reply:
+def autoprune(call: Call[Host]) -> Reply:
     return Reply.say("", _autoprune(call), "")
 
 
-def _autoprune(call: Call) -> str:
+def _autoprune(call: Call[Host]) -> str:
     """The same explicit /autoprune decision for interactive, RPC and messaging clients."""
     from hermes.core.config import retention
     from hermes.core.config.store import Unreadable

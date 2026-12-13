@@ -202,7 +202,7 @@ def bundle_commands(home: Path, environ: Mapping[str, str]) -> dict[str, Bundle]
     return {key: b for key, b in bundles(home, environ).items() if not _taken(key)}
 
 
-def list_bundles(call: Call) -> Reply:
+def list_bundles(call: Call[Host]) -> Reply:
     folder = bundle_folder(call.host.home.path, call.host.environ)
     found = bundles(call.host.home.path, call.host.environ)
     if not found:

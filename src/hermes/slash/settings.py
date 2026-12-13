@@ -9,7 +9,7 @@ from typing import Any
 
 from hermes.slash.config import save
 from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Effect, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Effect, Host, Line, Reply, Span, Tone, indent
 
 _BUSY = ("queue", "steer", "interrupt")
 _PROGRESS = ("off", "new", "all", "verbose")
@@ -34,7 +34,7 @@ def _dim(text: str) -> Line:
     return indent(text, Tone.DIM)
 
 
-def busy(call: Call) -> Reply:
+def busy(call: Call[Host]) -> Reply:
     """What Enter does while a turn runs: queue it, steer it in, or interrupt. main's CLI answers
     /busy through the gateway's own handler (one behaviour on every surface), so the words are the
     gateway's (`gateway.busy.*`, markdown as written), each line indented."""
@@ -56,7 +56,7 @@ def _lines(text: str) -> Reply:
     return Reply(tuple(indent(line) for line in text.splitlines()))
 
 
-def verbose(call: Call) -> Reply:
+def verbose(call: Call[Host]) -> Reply:
     """Bare: the next tool-progress mode in off -> new -> all -> verbose. A mode name sets it."""
     t = call.host.strings
     word = call.args.split()[0].lower() if call.args else ""
@@ -72,7 +72,7 @@ def verbose(call: Call) -> Reply:
     return Reply((line,), Effect.SETTING, "tool_progress")
 
 
-def statusbar(call: Call) -> Reply:
+def statusbar(call: Call[Host]) -> Reply:
     """Show or hide the status bar. `/statusbar battery|indicator` set what it shows (not built)."""
     sub = call.args.split()[0].lower() if call.args else ""
     if sub in ("battery", "indicator"):
@@ -83,7 +83,7 @@ def statusbar(call: Call) -> Reply:
     return Reply.indented(call.host.strings(key), effect=Effect.SETTING, payload="statusbar_hidden")
 
 
-def timestamps(call: Call) -> Reply:
+def timestamps(call: Call[Host]) -> Reply:
     """`[HH:MM]` after message labels and in /history: on, off, status; bare toggles."""
     t, arg = call.host.strings, call.args.lower()
     current = bool(call.host.setting("timestamps"))
@@ -101,12 +101,12 @@ def timestamps(call: Call) -> Reply:
     return Reply((line,), Effect.SETTING, "timestamps")
 
 
-def _display(call: Call) -> Mapping[str, Any]:
+def _display(call: Call[Host]) -> Mapping[str, Any]:
     display = call.host.config.get("display")
     return display if isinstance(display, Mapping) else {}
 
 
-def _show_reasoning(call: Call) -> bool:
+def _show_reasoning(call: Call[Host]) -> bool:
     live = call.host.setting("show_reasoning")
     if live is not None:
         return bool(live)
@@ -118,7 +118,7 @@ def _show_reasoning(call: Call) -> bool:
     return bool(display.get("show_reasoning", True))
 
 
-def reasoning(call: Call) -> Reply:
+def reasoning(call: Call[Host]) -> Reply:
     """Bare: the effort and whether thinking is shown. `show|hide|full|clamp`: the display toggles.
     Changing the effort (`/reasoning high`) restarts the agent: not built. The effort label is the
     configured level as written; main also names a level the route clamps (`ultra (sends max ...)`)."""
@@ -147,7 +147,7 @@ def reasoning(call: Call) -> Reply:
     return Reply(tuple(lines), Effect.SETTING, name)
 
 
-def _reasoning_status(call: Call) -> Reply:
+def _reasoning_status(call: Call[Host]) -> Reply:
     t = call.host.strings
     agent = call.host.config.get("agent")
     effort = agent.get("reasoning_effort") if isinstance(agent, Mapping) else None

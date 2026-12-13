@@ -18,7 +18,7 @@ from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
 from hermes.rpc.types import Command, SessionId
-from hermes.slash import Effect, Surface, dispatch, registry
+from hermes.slash import Effect, Surface, bind, dispatch, groups, registry
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -29,6 +29,9 @@ if TYPE_CHECKING:
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
+# Commands `capabilities.commands_run` answers before the table, because they change what this server
+# publishes: /title and /branch (sessions.changed), /model.
+OWN = frozenset({"title", "branch", "model"})
 
 
 def listed(strings: Strings) -> tuple[Command, ...]:
@@ -98,6 +101,10 @@ class RpcHost:
         self._settings[name] = value
 
 
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
+                             elsewhere=CLIENT | OWN)
+
+
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
         strings: Strings, *, cwd: Path | None = None) -> m.CommandResult:
     host = RpcHost(call.services, params.session, environ, config, strings)
@@ -105,7 +112,7 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
     if call.connection.client == "tui" or (call.connection.authenticated_socket and
                                            call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
-    reply = dispatch(params.line, host)
+    reply = dispatch(params.line, host, TABLE)
     return _applied(call, params, reply)
 
 
