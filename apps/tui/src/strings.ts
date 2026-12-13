@@ -47,6 +47,11 @@ const EN = {
   'slashCmd.session.theme.switched': 'theme → {0}',
   'slashCmd.session.theme.usage': 'usage: /theme [auto|light|dark]',
   'slashCmd.core.fortune.usage': 'usage: /fortune [random|daily]',
+  'slash.retired': '`/{0}` is now `/{1}`.',
+  'slashCmd.core.density.usage': 'usage: /verbose density [on|off|toggle]',
+  'slashCmd.core.density.state': 'density {0}',
+  'slashCmd.core.details.usage':
+    'usage: /verbose details [hidden|collapsed|expanded|cycle]  or  /verbose details <section> [hidden|collapsed|expanded|reset]',
   'slashCmd.session.voice.disabled': 'Voice mode disabled.',
   'slashCmd.session.voice.enabled': 'Voice mode enabled',
   'slashCmd.session.voice.off': 'OFF',

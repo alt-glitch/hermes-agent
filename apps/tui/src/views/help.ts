@@ -15,7 +15,7 @@ const COMMANDS: readonly (readonly [string, StringKey])[] = [
   ['/new', 'help.commands.clear'],
   ['/resume', 'help.commands.resume'],
   ['/find', 'own.find'],
-  ['/details', 'help.commands.details'],
+  ['/verbose details', 'help.commands.details'],
   ['/copy', 'help.commands.copy'],
   ['/quit', 'help.commands.quit'],
 ]

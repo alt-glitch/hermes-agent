@@ -271,7 +271,7 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'details: tool results in full')
     pty.write('\x0f')
     await waitFor(pty, 'details: tool results hidden')
-    await type(pty, '/details some\r')
+    await type(pty, '/verbose details collapsed\r')
     await waitFor(pty, 'details: tool results folded to 3 lines')
   }, 60_000)
 
@@ -588,6 +588,21 @@ test('voice mode: the record key takes one take on the microphone and what was h
   pty.write('\x12')
   await waitFor(pty, 'history')
   rmSync(words, { recursive: true, force: true })
+}, 60_000)
+
+test("main's retired names point at /verbose; /verbose density switches compact display", async () => {
+  const { pty } = await start('verbose', [])
+  await waitFor(pty, '● ')
+  await type(pty, '/density\r')
+  await waitFor(pty, '`/density` is now `/verbose density`.')
+  await type(pty, '/details\r')
+  await waitFor(pty, '`/details` is now `/verbose details`.')
+  await type(pty, '/verbose density on\r')
+  await waitFor(pty, 'density on')
+  await type(pty, '/verbose density sideways\r')
+  await waitFor(pty, 'usage: /verbose density [on|off|toggle]')
+  await type(pty, '/verbose details expanded\r')
+  await waitFor(pty, 'details: tool results in full')
 }, 60_000)
 
 test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {

@@ -24,7 +24,7 @@ import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
-import { FULL_DETAILS, type Density } from '../transcript/layout'
+import { FULL_DETAILS } from '../transcript/layout'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
@@ -50,17 +50,14 @@ type Overlay =
   | { readonly kind: 'menu'; readonly menu: Menu | Find | Confirm }
 
 const PAGE = 200
-const flip = (d: Density): Density => (d === 'compact' ? 'comfortable' : 'compact')
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
-  private checkDisk(): void {
+  private checkDisk = () =>
     void this.reminder.refresh(this.backend.client, detail => {
-      if (this.stopped) return
-      if (detail) this.note('warning', detail)
-      this.render()
+      if (!this.stopped && detail) this.note('warning', detail)
+      if (!this.stopped) this.render()
     })
-  }
 
   private session: SessionState
   private viewport: Viewport
@@ -128,7 +125,12 @@ export class TerminalApp {
     commands: () => this.commands,
     cwd: () => this.launch.cwd,
     render: () => this.render(),
-    unqueueLast: () => this.unqueueLast(),
+    unqueueLast: () => {
+      const [last, current] = [this.session.queue.at(-1), this.session]
+      if (last !== undefined)
+        void this.inputs.takeBack(last, () => current === this.session).then(() => this.render())
+      return last !== undefined
+    },
     interrupt: () => void this.interrupt(),
     stored: () => this.stored,
     takeBackLast: () => {
@@ -175,7 +177,14 @@ export class TerminalApp {
     cycleDetails: level => this.cycleDetails(level),
     attach: path => this.attach(path),
     logs: () => this.backend.lines(),
-    toggleDensity: () => void (this.look = { ...this.look, density: flip(this.look.density) }),
+    compact: on => {
+      this.look = {
+        ...this.look,
+        density: (on ?? this.look.density !== 'compact') ? 'compact' : 'comfortable',
+      }
+      return this.look.density === 'compact'
+    },
+    forward: line => this.serverCommand(line),
     find: text => this.find(text),
     note: (level, text) => this.note(level, text),
     userHome: () => this.launch.userHome,
@@ -270,12 +279,6 @@ export class TerminalApp {
     this.render()
   }
 
-  /** `/new TITLE`: the stored row takes the name a person gave it (the model's title never replaces it). */
-  private async rename(session: SessionId, title: string): Promise<void> {
-    await this.backend.client.call('sessions.update', { session, title })
-    if (session === this.session.id) this.title = null
-  }
-
   private create(): NewSession {
     return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.route.selection }
   }
@@ -333,7 +336,12 @@ export class TerminalApp {
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
       recordActive(this.launch.activeSessionFile, this.session.id) // the launcher's resume epilogue names it
-      if (this.title !== null) void this.updateWork(this.rename(this.session.id, this.title))
+      // `/new TITLE`: the stored row takes the name a person gave it (the model's title never replaces it).
+      const [session, title] = [this.session.id, this.title]
+      if (title !== null)
+        void this.updateWork(
+          this.backend.client.call('sessions.update', { session, title }).then(() => undefined),
+        )
     }
     const name = this.session.info?.title ?? 'Hermes'
     if (e.kind === 'turn.started') this.chrome.title(`⏳ ${name}`)
@@ -503,14 +511,6 @@ export class TerminalApp {
   }
 
   /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
-  private unqueueLast(): boolean {
-    const last = this.session.queue.at(-1)
-    if (last === undefined) return false
-    const current = this.session
-    void this.inputs.takeBack(last, () => current === this.session).then(() => this.render())
-    return true
-  }
-
   private promptKey(id: string, k: Key): boolean {
     const prompt = this.session.prompts.find(p => p.id === id)
     const answer = prompt === undefined ? null : answerKey(prompt, k)
@@ -624,6 +624,11 @@ export class TerminalApp {
       await local()
       return this.render()
     }
+    await this.serverCommand(line)
+  }
+
+  /** A slash line the registry answers (`commands.run`). */
+  private async serverCommand(line: string): Promise<void> {
     const owner = this.navigation
     const result = await this.backend.client
       .call('commands.run', { request: newRequestId(), line, session: this.session.id })
@@ -678,10 +683,8 @@ export class TerminalApp {
   private find(text: string): void {
     const session = this.session
     const jump = (m: MessageId) => void this.updateWork(this.jump(session, m))
-    this.overlay = {
-      kind: 'menu',
-      menu: new Find(text, this.backend.client, session.id, jump, () => this.render()),
-    }
+    const menu = new Find(text, this.backend.client, session.id, jump, () => this.render())
+    this.overlay = { kind: 'menu', menu }
     this.render()
   }
 
@@ -699,15 +702,10 @@ export class TerminalApp {
   }
 
   private async openModels(args: string): Promise<void> {
-    const session = this.session
-    const route = this.inputs.route
-    const stored = this.stored
-    const owner = this.inputs.owner(
-      session,
-      stored,
-      () => !this.stopped && session === this.session && this.stored === stored,
-    )
-    const menu = await Menu.modelCommand(owner, route, args, p => void this.updateWork(p))
+    const [session, stored] = [this.session, this.stored]
+    const current = () => !this.stopped && session === this.session && this.stored === stored
+    const owner = this.inputs.owner(session, stored, current)
+    const menu = await Menu.modelCommand(owner, this.inputs.route, args, p => void this.updateWork(p))
     if (menu && owner.current() && !this.overlay) this.overlay = { kind: 'menu', menu }
   }
 

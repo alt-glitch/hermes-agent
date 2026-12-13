@@ -36,7 +36,10 @@ export interface ClientHost {
   attach(path: string): Promise<void>
   /** The backend's last lines on stderr. */
   logs(): readonly string[]
-  toggleDensity(): void
+  /** Compact display on, off, or (undefined) flipped; whether it is now on. */
+  compact(on?: boolean): boolean
+  /** Run *line* through the registry (`commands.run`), as if this terminal did not draw it. */
+  forward(line: string): Promise<void>
   find(text: string): void
   note(level: 'info' | 'warning' | 'error', text: string): void
   /** The conversation on screen (the daily fortune's seed). */
@@ -63,7 +66,42 @@ const command = (
   aliases: readonly string[] = [],
 ): ClientCommand => ({ description, run, args, aliases })
 
-const DETAILS = ['some', 'all', 'none'] as const
+/** main's detail words (`hidden|collapsed|expanded`) and this terminal's (`none|some|all`), to a level. */
+const DETAILS = new Map<string, 'some' | 'all' | 'none'>([
+  ['hidden', 'none'],
+  ['none', 'none'],
+  ['collapsed', 'some'],
+  ['some', 'some'],
+  ['expanded', 'all'],
+  ['all', 'all'],
+])
+
+/** A name main's Ink TUI folded into `/verbose`: it says the new form (ui-tui/src/app/slashOffer.ts TUI_RETIRED). */
+function retired(old: string, next: string, aliases: readonly string[] = []): ClientCommand {
+  return command(
+    `now /${next}`,
+    host => host.note('info', host.strings().t('slash.retired', old, next)),
+    '',
+    aliases,
+  )
+}
+
+/** `/verbose density [on|off|toggle]` (main's densityCommand). */
+function density(host: ClientHost, word: string): void {
+  const s = host.strings()
+  const on =
+    word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? undefined : null
+  if (on === null) return host.note('info', s.t('slashCmd.core.density.usage'))
+  host.note('info', s.t('slashCmd.core.density.state', host.compact(on) ? 'on' : 'off'))
+}
+
+/** `/verbose details [hidden|collapsed|expanded|cycle]` (main's detailsCommand, one level for every section). */
+function details(host: ClientHost, word: string): void {
+  const level = DETAILS.get(word)
+  if (word !== '' && word !== 'cycle' && level === undefined)
+    return host.note('info', host.strings().t('slashCmd.core.details.usage'))
+  host.cycleDetails(level)
+}
 
 export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
@@ -91,14 +129,6 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     },
     '[n]',
   ),
-  details: command(
-    'Tool results folded, in full or hidden',
-    (host, args) => {
-      const level = DETAILS.find(d => d === args.split(/\s+/)[0])
-      host.cycleDetails(level)
-    },
-    '[some|all|none]',
-  ),
   image: command(
     'Attach an image file to the next message',
     async (host, path) => {
@@ -111,7 +141,19 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     const lines = host.logs()
     host.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
   }),
-  density: command('Toggle compact display', host => host.toggleDensity()),
+  verbose: command(
+    'Tool output detail; also density, details and focus [args]',
+    (host, args) => {
+      const [word = '', ...rest] = args.split(/\s+/)
+      const more = rest.join(' ').toLowerCase()
+      if (word.toLowerCase() === 'density') return density(host, more)
+      if (['details', 'detail'].includes(word.toLowerCase())) return details(host, more)
+      return host.forward(`/verbose ${args}`.trimEnd())
+    },
+    '[off|new|all|verbose] | density|details [args]',
+  ),
+  density: retired('density', 'verbose density'),
+  details: retired('details', 'verbose details', ['detail']),
   fortune: command(
     'local fortune',
     (host, word) => {
