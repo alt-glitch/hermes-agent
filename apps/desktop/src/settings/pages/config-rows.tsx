@@ -95,7 +95,6 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       { kind: 'number', key: 'memory.memory_char_limit', description: null },
       { kind: 'number', key: 'memory.user_char_limit', description: null },
       text('memory.provider'),
-      sw('memory.write_approval'),
     ],
     context: [
       pick('context.engine', ['default', 'custom']),
