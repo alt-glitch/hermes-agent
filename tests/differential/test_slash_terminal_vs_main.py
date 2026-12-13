@@ -631,3 +631,25 @@ def test_curator_and_kanban_usage_errors_are_marked_as_in_main(subcommands: Any,
 def test_curator_reads_as_mains(subcommands: Any, line: str) -> None:
     theirs, ours = subcommands[line]
     assert ours == theirs
+
+
+CRON_LINES = ("/cron", "/cron list", '/cron add "every 2h" "Check server status" --name nightly', "/cron",
+              "/cron list", "/cron list --all", "/cron pause nightly", "/cron list --all", "/cron resume nightly",
+              "/cron edit nightly --schedule 'every 4h'", "/cron pause", "/cron add", '/cron add "every 2h"',
+              "/cron add 'every 1h' ping --repeat soon", "/cron bogus", "/cron remove nightly", "/cron list")
+
+
+def _jobs(text: str) -> str:
+    """Job ids are random; next runs are the clock's."""
+    text = re.sub(r"\b[0-9a-f]{12}\b", "$JOB", text)
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d)?", "$WHEN", text)
+
+
+def test_cron_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/cron`: main's classic CLI form (its terminal UI ran it through its private CLI): the card and the jobs, the
+    list, a job added, paused, resumed and removed by name (edit takes an exact id in both), each usage line."""
+    found = run(sides, ("hello",), CRON_LINES)
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _jobs(ours[0]) != _jobs(theirs[0]) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)

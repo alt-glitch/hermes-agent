@@ -8,6 +8,7 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 from hermes.slash import (
     automations,
     compress,
+    cron_command,
     diff,
     estop,
     goal_command,
@@ -100,3 +101,5 @@ APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_
 # subscribes it to the cards it creates and is cut to a message's length.
 SUBCOMMANDS = Group[subcommands.RunsHermes]({"curator": subcommands.curator, "kanban": subcommands.kanban})
 CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator, "kanban": subcommands.kanban_chat})
+# `main`'s classic CLI `/cron` (its terminal UI ran it through its private CLI).
+CRON = Group[Host]({"cron": cron_command.cron})

@@ -16,7 +16,7 @@ from hermes.cli.context import NotBuilt
 from hermes.core import clock, ids
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
-from hermes.cron import notepad
+from hermes.cron import display, notepad
 from hermes.cron.record import decode_all
 from hermes.store.cron import IncidentId, Incidents, IncidentState, open_executions
 from hermes.tools.scheduling import schedule
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 RESET, DIM, RED, GREEN, YELLOW, BLUE, CYAN = ("\033[0m", "\033[2m", "\033[31m", "\033[32m", "\033[33m", "\033[34m",
                                               "\033[36m")
-OVERDUE_GRACE = 15 * 60
 _DELIVERY = {"delivered": ("delivered", GREEN), "failed": ("NOT delivered", RED),
              "queued": ("delivery pending", YELLOW), "not_configured": ("not delivered: no target", YELLOW),
              "suppressed": ("nothing sent", DIM), "suppressed_acked": ("notice withheld", DIM)}
@@ -95,36 +94,9 @@ def _latest(ctx: Context, job_ids: list[JobId]) -> dict[JobId, Execution]:
         ledger.close()
 
 
-def _lateness(seconds: float) -> str:
-    seconds = max(0, int(seconds))
-    if seconds < 60:
-        return f"{seconds}s"
-    minutes = seconds // 60
-    hours, minutes = divmod(minutes, 60)
-    days, hours = divmod(hours, 24)
-    parts = [(days, "d"), (hours, "h"), (minutes if not days else 0, "m")]
-    return " ".join(f"{n}{unit}" for n, unit in parts if n) or "0m"
-
-
-def _overdue(stamp: Any) -> float | None:
-    if not isinstance(stamp, str):
-        return None
-    try:
-        at = datetime.fromisoformat(stamp)
-    except ValueError:
-        return None
-    at = at if at.tzinfo else at.astimezone()
-    return (datetime.now(UTC) - at).total_seconds()
-
-
 def _next_row(job: Mapping[str, Any]) -> tuple[str, str]:
-    stamp = job.get("next_run_at", "?")
-    late = _overdue(stamp)
-    if late is None or late <= OVERDUE_GRACE or not job.get("enabled", True) or job.get("state") in ("paused",
-                                                                                                    "completed"):
-        return "Next run", str(stamp)
-    return "Overdue", _paint(f"{stamp}  ({_lateness(late)} ago — the job has not fired; is the scheduler running?)",
-                             YELLOW)
+    label, value = display.next_run(job)
+    return label, _paint(value, YELLOW) if label == "Overdue" else value
 
 
 def _short(text: Any, limit: int = 120) -> str:
@@ -164,7 +136,7 @@ def _dispatch(dispatch: Any) -> str | None:
         return _paint(f"on time (scheduled {scheduled})", DIM)
     label = {"catch_up": "catch-up after missed fire"}.get(kind, "late")
     try:
-        late = _lateness(float(dispatch.get("lateness_seconds", 0)))
+        late = display.lateness(float(dispatch.get("lateness_seconds", 0)))
     except (TypeError, ValueError):
         late = "?"
     return _paint(f"⚠ {label}: ", YELLOW) + f"scheduled {scheduled}, ran {actual} " + _paint(f"({late} late)", YELLOW)
@@ -397,12 +369,6 @@ def cron_edit(ctx: Context) -> int:
     return 0
 
 
-def _outcome(job: Mapping[str, Any]) -> str:
-    if job.get("executed"):
-        return f"Ran now: {'succeeded' if job.get('execution_success') else 'failed'}."
-    return job.get("execution_skipped") or "It will run on the next scheduler tick."
-
-
 def _action(ctx: Context, action: str, verb: str) -> int:
     job_id = ctx.args.job_id
     result = _api(ctx, action=action, job_id=job_id)
@@ -414,7 +380,7 @@ def _action(ctx: Context, action: str, verb: str) -> int:
     if action in ("resume", "run") and job.get("next_run_at"):
         print(f"  Next run: {job['next_run_at']}")
     if action == "run":
-        print(f"  {_outcome(job)}")
+        print(f"  {display.run_outcome(job)}")
     return 0
 
 
@@ -602,7 +568,7 @@ def cron_status(ctx: Context) -> int:
     else:
         print(_paint(f"✗ No scheduler is serving profile '{profile}' — its cron jobs will NOT fire", RED))
         if beat is not None and beat[0] > FRESH:
-            print(_paint(f"  Scheduler last ticked {_lateness(beat[0])} ago — jobs that came due since then have "
+            print(_paint(f"  Scheduler last ticked {display.lateness(beat[0])} ago — jobs that came due since then have "
                          "not fired.", YELLOW))
         print("\n  Start the ONE host gateway (it multiplexes every profile, this one included):\n"
               "    hermes --profile default gateway install   # user service\n"
@@ -625,11 +591,11 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
         print("  No active jobs")
         return
     print(f"  {len(jobs)} active job(s)")
-    stamps = [(late, j["next_run_at"]) for j in jobs if (late := _overdue(j.get("next_run_at"))) is not None]
+    stamps = [(late, j["next_run_at"]) for j in jobs if (late := display.overdue(j.get("next_run_at"))) is not None]
     if stamps:
         late, earliest = max(stamps, key=lambda item: item[0])
-        if late > OVERDUE_GRACE:
-            print(_paint(f"  ⚠ Next run {earliest} is OVERDUE — passed {_lateness(late)} ago but the job has not "
+        if late > display.OVERDUE_GRACE:
+            print(_paint(f"  ⚠ Next run {earliest} is OVERDUE — passed {display.lateness(late)} ago but the job has not "
                          "fired (is the scheduler running?)", YELLOW))
         else:
             print(f"  Next run: {earliest}")
@@ -642,7 +608,7 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
             d = j["last_dispatch"]
             label = {"catch_up": "catch-up after missed fire"}.get(d.get("kind"), "late")
             try:
-                late_by = _lateness(float(d.get("lateness_seconds", 0)))
+                late_by = display.lateness(float(d.get("lateness_seconds", 0)))
             except (TypeError, ValueError):
                 late_by = "?"
             print(f"    {j.get('id', '?')}  {j.get('name', '(unnamed)')}: {label}, scheduled "
@@ -715,7 +681,7 @@ def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> lis
     if isinstance(dispatch, dict) and dispatch.get("kind") in ("late", "catch_up"):
         label = "catch-up after missed fire" if dispatch.get("kind") == "catch_up" else "late"
         try:
-            late_by = _lateness(float(str(dispatch.get("lateness_seconds", 0))))
+            late_by = display.lateness(float(str(dispatch.get("lateness_seconds", 0))))
         except ValueError:
             late_by = "?"
         found.append(f"last fire was {label} (scheduled {dispatch.get('scheduled_at', '?')}, {late_by} late). This "
@@ -726,10 +692,10 @@ def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> lis
                      "gateway was unreachable. Run `hermes gateway restart`, then "
                      f"`hermes cron run {job['id']}` to run it now.")
     if job.get("state") not in ("paused", "completed") and job.get("enabled", True):
-        late = _overdue(job.get("next_run_at"))
+        late = display.overdue(job.get("next_run_at"))
         if not job.get("next_run_at"):
             found.append("active job has no next_run_at")
-        elif late is not None and late > OVERDUE_GRACE:
+        elif late is not None and late > display.OVERDUE_GRACE:
             shown = f"{late / 3600:.1f}h" if late >= 3600 else f"{int(late // 60)}m"
             found.append(f"next_run_at is {shown} overdue — job is not firing (is the scheduler running?)")
     workdir = job.get("workdir")
