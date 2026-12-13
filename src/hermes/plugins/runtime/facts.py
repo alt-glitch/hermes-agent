@@ -6,7 +6,6 @@ copy of Hermes' provider catalog (`main`'s inventory.build_aux_picker_rows, prom
 
 import getpass
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from hermes_plugin import Choice, Profiles, ProviderRow
 
@@ -55,7 +54,7 @@ def _label(choice: Choice) -> str:
 class HostModelFacts:
     """`hermes_plugin.ModelFacts` for one profile."""
 
-    def __init__(self, home: Home, config: Mapping[str, Any], environ: Mapping[str, str],
+    def __init__(self, home: Home, config: Mapping[str, object], environ: Mapping[str, str],
                  table: Catalog | None = None) -> None:
         self._home, self._tree, self._environ, self._table = home, config, environ, table
 
@@ -68,7 +67,7 @@ class HostModelFacts:
                                     base_url=str(entry.get("base_url") or entry.get("api") or "")))
         return tuple(rows)
 
-    def _custom(self) -> Mapping[str, Mapping[str, Any]]:
+    def _custom(self) -> Mapping[str, Mapping[str, object]]:
         section = self._tree.get("providers")
         return {str(k): v for k, v in section.items() if isinstance(v, Mapping)} if isinstance(section, Mapping) \
             else {}

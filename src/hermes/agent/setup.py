@@ -561,6 +561,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
+                       surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,

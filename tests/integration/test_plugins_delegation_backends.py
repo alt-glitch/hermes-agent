@@ -85,7 +85,7 @@ def never(plugin):
 
 def mode(call):
     name, _, flag = call.args.partition(" ")
-    call.plugin.backends.select("delegation", name, session_id=call.session_id, apply_now=flag == "--now")
+    call.plugin.backends.select("delegation", name, now=call if flag == "--now" else None)
     return f"saved {name} ({call.surface})"
 """
 
@@ -217,7 +217,7 @@ def test_a_session_routes_on_the_backend_its_tools_were_built_from(tmp_path: Pat
     queues = {"": [delegate(tasks=[{"goal": "PINNED-GOAL: answer", "option": "fast"}]), {"text": "Parent final."},
                    {"text": "done"}],
               "PINNED-GOAL": [{"text": "fast answer"}]}
-    with provider(tmp_path, queues, OPTIONS) as (home, environ, work, log):
+    with provider(tmp_path, queues, OPTIONS) as (home, environ, work, _log):
         install(home.path)
         with Session.open(home, environ=environ, cwd=work) as session:
             session.run_turn("hello")

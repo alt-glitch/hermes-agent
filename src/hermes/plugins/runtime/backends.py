@@ -3,19 +3,20 @@
 Every write goes through `ConfigStore.update` (one locked, comment-preserving transaction on the profile's
 config.yaml) and is refused on a package-manager-managed install (`main`'s `is_managed`). A selection is checked
 before anything is written: a backend that cannot run is refused with its reason (`main`'s
-`set_global_backend`). `apply_now` asks the session's owner to rebuild that session's tools at its next turn
+`set_global_backend`). `now` (the command being run) asks the session's owner to rebuild that session's tools at its next turn
 (`Plugins.request_rebuild`, taken by the session at turn start), never for a fork or a subagent.
 """
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes_plugin import BACKEND_FAMILIES as FAMILIES
-from hermes_plugin import BackendInfo, Manifest, PluginError
+from hermes_plugin import BackendInfo, CommandCall, JsonValue, Manifest, PluginError
 
-from hermes.core import platform
+from hermes.core import ids, platform
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.yaml import Document
 from hermes.plugins.bindings.backends import backend_rows, unavailable
 
 if TYPE_CHECKING:
@@ -59,16 +60,19 @@ class HostBackends:
 
     def selected(self, family: str) -> str:
         key = FAMILIES[self._family(family)]
-        value: Any = self._plugins.store.user()
-        for part in key.split("."):
-            value = value.get(part) if isinstance(value, dict) else None
+        value = _at(self._plugins.store.user(), tuple(key.split(".")))
         return value.strip().lower() if isinstance(value, str) and value.strip() else DEFAULTS.get(family, "")
 
-    def select(self, family: str, name: str, *, session_id: str = "", apply_now: bool = False) -> None:
+    def select(self, family: str, name: str, *, now: CommandCall | None = None) -> None:
         key = FAMILIES[self._family(family)]
         wanted = name.strip().lower()
-        if apply_now and not session_id:
-            raise PluginError("No session to apply the switch to: apply_now needs the command's session id.")
+        session = None
+        if now is not None:
+            try:
+                session = ids.session_id(now.session_id)
+            except ids.InvalidId:
+                raise PluginError("No session to apply the switch to: this command was not typed in a "
+                                  "conversation.") from None
         info = next((info for info in self.list(family) if info.name == wanted), None)
         if info is None:
             raise PluginError(f"{family.capitalize()} backend '{wanted}' is not installed: no enabled plugin "
@@ -76,12 +80,12 @@ class HostBackends:
         if not info.available:
             raise PluginError(info.reason or f"{family.capitalize()} backend '{wanted}' is unavailable here.")
         self._write(f"set {key}", lambda doc: doc.set(tuple(key.split(".")), wanted))
-        if apply_now:
-            self._plugins.request_rebuild(session_id)
+        if session is not None:
+            self._plugins.request_rebuild(session)
 
-    def section(self, family: str) -> Mapping[str, Any]:
+    def section(self, family: str) -> Mapping[str, JsonValue]:
         key = FAMILIES[self._family(family)]
-        value: Any = self._plugins.store.user().get(key.split(".")[0])
+        value = _at(self._plugins.store.user(), (key.split(".")[0],))
         return deepcopy(value) if isinstance(value, dict) else {}
 
     def _own(self, name: str) -> tuple[str, ...]:
@@ -90,18 +94,16 @@ class HostBackends:
                 return OWN_BLOCK[backend.family](name)
         raise PluginError(f"plugin {self._manifest.id} declares no backend {name!r} with settings of its own")
 
-    def config(self, name: str) -> Mapping[str, Any]:
-        value: Any = self._plugins.store.user()
-        for part in self._own(name):
-            value = value.get(part) if isinstance(value, dict) else None
+    def config(self, name: str) -> Mapping[str, JsonValue]:
+        value = _at(self._plugins.store.user(), self._own(name))
         return deepcopy(value) if isinstance(value, dict) else {}
 
-    def update_config(self, name: str, change: Callable[[dict[str, Any]], None]) -> None:
+    def update_config(self, name: str, change: Callable[[dict[str, JsonValue]], None]) -> None:
         path = self._own(name)
 
-        def edit(doc: Any) -> None:
+        def edit(doc: Document) -> None:
             current = doc.get(path)
-            block = deepcopy(current) if isinstance(current, dict) else {}
+            block: dict[str, JsonValue] = deepcopy(current) if isinstance(current, dict) else {}
             change(block)
             if not isinstance(block, dict):
                 raise PluginError(f"the settings of backend {name!r} must stay a mapping")
@@ -109,10 +111,16 @@ class HostBackends:
 
         self._write(f"change {'.'.join(path)}", edit)
 
-    def _write(self, action: str, edit: Callable[[Any], object]) -> None:
+    def _write(self, action: str, edit: Callable[[Document], object]) -> None:
         plugins = self._plugins
         if (managed := platform.managed_system(plugins.home, plugins.environ)) is not None:
             raise PluginError(f"Cannot {action}: this Hermes installation is managed by {managed}.\n"
                               "Use your package manager to upgrade or reinstall Hermes.")
         plugins.owner.check()
         ConfigStore(plugins.home.path).update(edit)
+
+
+def _at(tree: object, path: tuple[str, ...]) -> object:
+    for part in path:
+        tree = tree.get(part) if isinstance(tree, dict) else None
+    return tree

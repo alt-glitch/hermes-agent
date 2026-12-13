@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.plugins.installation import records as _records
 from hermes.plugins.installation.records import Record
@@ -138,17 +139,17 @@ class Rebuilds:
     process's shared `Plugins` hands it on when a config change replaces it (`runtime.shared`)."""
 
     def __init__(self) -> None:
-        self._sessions: set[str] = set()
+        self._sessions: set[SessionId] = set()
         self._lock = threading.Lock()
 
-    def add(self, session_id: str) -> None:
+    def add(self, session: SessionId) -> None:
         with self._lock:
-            self._sessions.add(session_id)
+            self._sessions.add(session)
 
-    def take(self, session_id: str) -> bool:
+    def take(self, session: SessionId) -> bool:
         with self._lock:
-            found = session_id in self._sessions
-            self._sessions.discard(session_id)
+            found = session in self._sessions
+            self._sessions.discard(session)
             return found
 
 
@@ -241,13 +242,13 @@ class Plugins:
             return Failed(f"{missing.stage}: {missing.reason}")
         return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
 
-    def request_rebuild(self, session_id: str) -> None:
-        """A command (`plugin.backends.select(..., apply_now=True)`) asks for *session_id*'s tools to be rebuilt
-        at its next turn; the session takes the request then (`take_rebuild`)."""
-        self.rebuilds.add(session_id)
+    def request_rebuild(self, session: SessionId) -> None:
+        """A command (`plugin.backends.select(..., now=call)`) asks for *session*'s tools to be rebuilt at its
+        next turn; the session takes the request then (`take_rebuild`)."""
+        self.rebuilds.add(session)
 
-    def take_rebuild(self, session_id: str) -> bool:
-        return self.rebuilds.take(session_id)
+    def take_rebuild(self, session: SessionId) -> bool:
+        return self.rebuilds.take(session)
 
     @cached_property
     def any_hooks(self) -> bool:

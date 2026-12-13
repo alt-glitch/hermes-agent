@@ -15,14 +15,11 @@ child as that profile's home (its config, model, credentials, skills, SOUL.md an
 """
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from hermes_plugin.delegation import (
-    PARAMETER_NAME,
-    RESERVED_TASK_PARAMETERS,
     DelegationConfig,
     Route,
     RouteRefused,
@@ -32,6 +29,7 @@ from hermes_plugin.delegation import (
 from hermes.agent.delegation.child import section
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.core.home import Home, InvalidProfileName, ProfileId
+from hermes.core.json import JsonObject, JsonValue
 from hermes.model import parse_reasoning
 from hermes.plugins import delegation_rows, open_delegation
 from hermes.tools import DelegationSchema
@@ -42,7 +40,6 @@ if TYPE_CHECKING:
     from hermes.plugins import Plugins
 
 DEFAULT = "default"
-_PARAMETER = re.compile(PARAMETER_NAME)
 _EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")   # `main`'s VALID_REASONING_EFFORTS
 
 
@@ -52,7 +49,7 @@ class Strategy(Protocol):
     @property
     def name(self) -> str: ...
 
-    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Any]: ...
+    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Mapping[str, JsonValue]]: ...
 
     def description(self, config: DelegationConfig) -> str: ...
 
@@ -64,7 +61,7 @@ class Builtin:
 
     name = DEFAULT
 
-    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Any]:
+    def task_parameters(self, config: DelegationConfig) -> Mapping[str, Mapping[str, JsonValue]]:
         return {}
 
     def description(self, config: DelegationConfig) -> str:
@@ -74,19 +71,19 @@ class Builtin:
         raise AssertionError("the default backend routes on the delegation section itself")
 
 
-def configured(section: Mapping[str, Any]) -> str:
+def configured(section: Mapping[str, JsonValue]) -> str:
     """`delegation.backend` normalized; blank or not a string means `default`."""
     raw = section.get("backend")
     return raw.strip().lower() if isinstance(raw, str) and raw.strip() else DEFAULT
 
 
-def settings_of(section: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+def settings_of(section: Mapping[str, JsonValue], name: str) -> Mapping[str, JsonValue]:
     backends = section.get("backends")
     own = backends.get(name) if isinstance(backends, Mapping) else None
     return own if isinstance(own, Mapping) else {}
 
 
-def config_for(section: Mapping[str, Any], name: str) -> DelegationConfig:
+def config_for(section: Mapping[str, JsonValue], name: str) -> DelegationConfig:
     detached = json.loads(json.dumps(section, default=str))
     return DelegationConfig(detached, settings_of(detached, name))
 
@@ -101,17 +98,12 @@ def open_strategy(name: str, plugins: Plugins | None) -> Strategy | str:
     return open_delegation(plugins, name)
 
 
-def declared(strategy: Strategy, config: DelegationConfig) -> dict[str, dict[str, Any]]:
-    """The backend's per-task parameters, minus malformed or reserved names; detached copies."""
-    accepted: dict[str, dict[str, Any]] = {}
-    for name, schema in strategy.task_parameters(config).items():
-        if (isinstance(name, str) and _PARAMETER.fullmatch(name) and name not in RESERVED_TASK_PARAMETERS
-                and isinstance(schema, Mapping)):
-            accepted[name] = json.loads(json.dumps(schema))
-    return accepted
+def declared(strategy: Strategy, config: DelegationConfig) -> dict[str, JsonObject]:
+    """The backend's per-task parameters (checked at the plugin boundary), as detached copies."""
+    return {name: json.loads(json.dumps(schema)) for name, schema in strategy.task_parameters(config).items()}
 
 
-def schema_extension(section: Mapping[str, Any], plugins: Plugins | None) -> DelegationSchema:
+def schema_extension(section: Mapping[str, JsonValue], plugins: Plugins | None) -> DelegationSchema:
     """For a session being built: the configured backend's parameters (none for `default`, or for a backend that
     cannot run, which fails closed when a task is delegated)."""
     name = configured(section)
@@ -132,9 +124,9 @@ class TaskRoute:
     profile: Home | None = None
     label: str = ""
     error: str = ""
-    request: Mapping[str, Any] = field(default_factory=dict)
+    request: Mapping[str, JsonValue] = field(default_factory=dict)
 
-    def report(self) -> dict[str, Any] | None:
+    def report(self) -> JsonObject | None:
         """The `route` a backend-routed result carries (None for the default backend's unlabelled route)."""
         if self.backend == DEFAULT and not self.label:
             return None
@@ -150,7 +142,7 @@ class TaskRoute:
             return parent or None
         return level.effort if level.enabled else "none"
 
-    def refused_entry(self, index: int) -> dict[str, Any]:
+    def refused_entry(self, index: int) -> JsonObject:
         return {"task_index": index, "status": "error", "summary": None, "error": self.error, "api_calls": 0,
                 "duration_seconds": 0, "route": {**(self.report() or {"backend": self.backend}), "refused": True}}
 
@@ -184,7 +176,7 @@ def route_tasks(family: Family, backend: str, tasks: Sequence[Task], plugins: Pl
     return routes, None
 
 
-def _route_one(strategy: Strategy, params: Mapping[str, Mapping[str, Any]], task: Task, config: DelegationConfig,
+def _route_one(strategy: Strategy, params: Mapping[str, Mapping[str, JsonValue]], task: Task, config: DelegationConfig,
                plugins: Plugins | None) -> Route:
     if undeclared := _extra(task, params):
         raise RouteRefused(_undeclared(strategy.name, task.index, undeclared, config, plugins))
@@ -218,7 +210,7 @@ def _route_one(strategy: Strategy, params: Mapping[str, Mapping[str, Any]], task
     return route
 
 
-def _extra(task: Task, params: Mapping[str, Any]) -> list[str]:
+def _extra(task: Task, params: Mapping[str, object]) -> list[str]:
     return sorted(name for name, value in task.params.items() if value is not None and name not in params)
 
 
@@ -243,27 +235,28 @@ def _other_backends(active: str, plugins: Plugins | None) -> list[str]:
     return [row.name for row in delegation_rows(plugins) if row.name != active]
 
 
-def _params_of(name: str, plugins: Plugins | None, config: DelegationConfig) -> Mapping[str, Any]:
+def _params_of(name: str, plugins: Plugins | None, config: DelegationConfig) -> Mapping[str, JsonValue]:
     strategy = open_strategy(name, plugins)
     if isinstance(strategy, str):
         return {}
     return declared(strategy, DelegationConfig(config.section, settings_of(config.section, name)))
 
 
-def _task_route(family: Family, backend: str, route: Route, whole: Mapping[str, Any], cache: dict[str, TaskRoute],
-                request: Mapping[str, Any]) -> TaskRoute:
+def _task_route(family: Family, backend: str, route: Route, whole: Mapping[str, JsonValue], cache: dict[str, TaskRoute],
+                request: Mapping[str, JsonValue]) -> TaskRoute:
     label = route.label
     if route.profile:
         key = json.dumps({"profile": route.profile})
         if key not in cache:
             cache[key] = TaskRoute(backend, profile=_profile_home(family.home, route.profile))
     else:
-        fields: dict[str, Any] = {k: v for k, v in (("model", route.model), ("provider", route.provider),
+        fields: JsonObject = {k: v for k, v in (("model", route.model), ("provider", route.provider),
                                                     ("base_url", route.base_url), ("api_key", route.api_key),
                                                     ("reasoning_effort", route.reasoning_effort)) if v}
-        chain = route.fallback_providers if route.fallback_providers is not None else whole.get("fallback_providers")
+        chain: JsonValue = (list(route.fallback_providers) if route.fallback_providers is not None
+                            else whole.get("fallback_providers"))
         if chain is not None:
-            fields["fallback_providers"] = list(chain) if isinstance(chain, list | tuple) else chain
+            fields["fallback_providers"] = chain
         key = json.dumps(fields, sort_keys=True, default=str)
         if key not in cache:
             cache[key] = TaskRoute(backend, _resolve(family, fields))
@@ -271,7 +264,7 @@ def _task_route(family: Family, backend: str, route: Route, whole: Mapping[str, 
     return TaskRoute(backend, found.child, found.profile, label, request=request)
 
 
-def _resolve(family: Family, fields: Mapping[str, Any]) -> ChildRoute:
+def _resolve(family: Family, fields: Mapping[str, JsonValue]) -> ChildRoute:
     return child_route(fields, family.route, family.config.data, family.environ, family.home, family.providers)
 
 

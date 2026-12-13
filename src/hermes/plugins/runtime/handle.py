@@ -7,12 +7,23 @@ globals, so one gateway process serving several profiles hands each its own hand
 import hashlib
 import logging
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes_plugin import Backends, Completion, Manifest, ModelFacts, NoModel, PluginError, Profiles, Setting
+from hermes_plugin import (
+    Backends,
+    Completion,
+    JsonValue,
+    Manifest,
+    ModelFacts,
+    NoModel,
+    PluginError,
+    Profiles,
+    Setting,
+    SettingError,
+)
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
@@ -121,16 +132,24 @@ class PluginHandle:
 
     @property
     def settings(self) -> Mapping[str, Any]:
-        stored = _at(self._user_config(), settings_path(self.manifest))
+        user = self._user_config()
+        stored = _at(user, settings_path(self.manifest))
         stored = stored if isinstance(stored, dict) else {}
-        out: dict[str, Any] = {}
+        out: dict[str, object] = {}
+        refused: dict[str, SettingError] = {}
+        own = ".".join(settings_path(self.manifest))
         for setting in self._manifest.settings:
             if setting.type == "secret":
                 out[setting.key] = self._lookup(secret_setting_env(self.manifest, setting)) or setting.default
                 continue
-            out[setting.key] = setting_value(setting, stored.get(setting.key), self._lookup(setting.env)
-                                             if setting.env else None)
-        return out
+            fallback = _at(user, tuple(setting.config.split("."))) if setting.config else None
+            value = resolve_setting(setting, (f"{own}.{setting.key}", stored.get(setting.key)),
+                                    (setting.config, fallback), self._lookup(setting.env) if setting.env else None)
+            if isinstance(value, SettingError):
+                refused[setting.key] = value
+            else:
+                out[setting.key] = value
+        return Settings(out, refused)
 
     def _lookup(self, name: str) -> str | None:
         value = self._dotenv().get(name)
@@ -219,7 +238,7 @@ class PluginHandle:
 
         return str(Redactor().redact(text, Mode(force=True))) if text else text
 
-    def redact_value(self, value: Any) -> Any:
+    def redact_value(self, value: JsonValue) -> JsonValue:
         from hermes.cli.commands.config.keys import redact_value  # the config command's module: on first use
 
         return redact_value(value)
@@ -297,6 +316,59 @@ def _at(tree: Any, path: tuple[str, ...]) -> Any:
             return None
         tree = tree.get(part)
     return tree
+
+
+class Settings(Mapping[str, object]):
+    """A plugin's settings as read now: a `strict` setting whose stored value does not fit raises its
+    `SettingError` when it is read; the others read normally."""
+
+    def __init__(self, values: Mapping[str, object], refused: Mapping[str, SettingError]) -> None:
+        self._values, self._refused = dict(values), dict(refused)
+
+    def __getitem__(self, key: str) -> object:
+        if key in self._refused:
+            raise self._refused[key]
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter((*self._values, *self._refused))
+
+    def __len__(self) -> int:
+        return len(self._values) + len(self._refused)
+
+    def problem(self, key: str) -> SettingError | None:
+        """Why a strict setting's stored value is refused (what `hermes plugins config` shows), else None."""
+        return self._refused.get(key)
+
+
+_KINDS = {"string": "text", "boolean": "true or false", "integer": "a whole number", "number": "a number",
+          "list": "a list"}
+
+
+def resolve_setting(setting: Setting, own: tuple[str, object], fallback: tuple[str, object],
+                    from_env: str | None) -> object:
+    """(API 1.6) The value of a non-secret setting, or the `SettingError` a strict one is refused with. Order:
+    `env_first`'s variable, the plugin's own entry, the `config` fallback location, the variable, the default.
+    A strict setting refuses a stored value that does not fit; the others pass over it."""
+    places: list[tuple[str, object]] = []
+    if setting.env_first and from_env is not None:
+        places.append((setting.env, _parse(setting.type, from_env)))
+    places += [own, fallback]
+    for where, value in places:
+        if value is None or not where:
+            continue
+        if setting.accepts(value):
+            return value
+        if setting.strict:
+            if setting.choices and _fits_type(setting, value):
+                accepted = ", ".join(str(choice) for choice in setting.choices)
+                return SettingError(f"{where} is {value!r}; use one of {accepted}", setting.key, value)
+            return SettingError(f"{where} must be {_KINDS[setting.type]} (got {value!r})", setting.key, value)
+    return setting_value(setting, None, None if setting.env_first else from_env)
+
+
+def _fits_type(setting: Setting, value: object) -> bool:
+    return Setting(setting.key, setting.type).accepts(value)
 
 
 def setting_value(setting: Setting, stored: Any, from_env: str | None = None) -> Any:
