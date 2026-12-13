@@ -62,11 +62,17 @@ def _homes(tmp_path: Path, board: Path) -> dict[str, Path]:
 
 # What the clock decides: the two sides run seconds apart.
 _CLOCK = re.compile(r'("now": |"oldest_ready_age_seconds": |Oldest ready task age: )\d+|\d+[mhd] ago|just now')
+# `kanban runs` times a run still running up to now (main `_cmd_runs`), right-aligned, so the padding moves too.
+_RUNNING = re.compile(r"(\(running\) +\S+) +\d+(?:\.\d)?[smh]\b")
+
+
+def _unclock(text: str) -> str:
+    return _RUNNING.sub(r"\1 <clock>", _CLOCK.sub(r"\1<clock>", text))
 
 
 def _compare(homes: dict[str, Path], argv: list[str], known: set[str]) -> list[object]:
     got = {side: _run(side, home, argv) for side, home in homes.items()}
-    cleaned = {side: (rc, _CLOCK.sub(r"\1<clock>", _clean(out, homes[side], known)), _clean(err, homes[side], known))
+    cleaned = {side: (rc, _unclock(_clean(out, homes[side], known)), _clean(err, homes[side], known))
                for side, (rc, out, err) in got.items()}
     return [] if cleaned["main"] == cleaned["new"] else [(argv, cleaned["main"], cleaned["new"])]
 
