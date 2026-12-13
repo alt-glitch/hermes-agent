@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hermes Setup",
+  "identifier": "com.nousresearch.hermes.setup",
+  "version": "0.0.0",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hermes Setup",
+        "width": 640,
+        "height": 520,
+        "resizable": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Installs Hermes Agent",
+    "icon": ["../../desktop/assets/icon.png"],
+    "resources": {
+      "../../../packaging/install.sh": "installer/install.sh",
+      "../../../packaging/install.ps1": "installer/install.ps1"
+    },
+    "linux": {
+      "deb": { "depends": ["git", "curl"] }
+    }
+  }
+}
