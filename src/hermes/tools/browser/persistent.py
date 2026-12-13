@@ -137,17 +137,27 @@ class ProfileUse:
                 self._launch.stop(self._profile.folder)
 
 
-# Concurrent connections must rendezvous on the same lock before launch.
-# The final handle releases the profile and its lock, even on startup failure.
-_profiles: weakref.WeakValueDictionary[Path, _Profile] = weakref.WeakValueDictionary()
-_guard = threading.Lock()
+class _Profiles:
+    """The Chromium profiles in use in this process, by folder: concurrent conversations rendezvous on one
+    `_Profile` (one lock, one launch) before launching. Held only while a handle uses it; the final handle
+    releases the profile and its lock, even on startup failure. The process's one instance owns the table."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._table: weakref.WeakValueDictionary[Path, _Profile] = weakref.WeakValueDictionary()
+
+    def get(self, folder: Path) -> _Profile:
+        with self._guard:
+            return self._table.setdefault(folder, _Profile(folder))
+
+
+PROFILES = _Profiles()
 
 
 def acquire(ctx: ToolContext, settings: Settings) -> ProfileUse:
     try:
         folder = Path(settings.user_data_dir).resolve()
-        with _guard:
-            profile = _profiles.setdefault(folder, _Profile(folder))
+        profile = PROFILES.get(folder)
         return profile.acquire(ctx, settings)
     except OSError as error:
         raise LaunchError(f"Could not open the Chromium profile: {error}") from error
