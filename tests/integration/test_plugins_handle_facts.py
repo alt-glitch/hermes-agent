@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from hermes_plugin import SettingError
+from hermes_plugin import PluginError, SettingError
 from tests.integration.test_agent_delegation import ONE_SHOT, delegate, provider, tool_results
 
 from hermes.agent import Session
@@ -135,3 +135,16 @@ def test_a_cron_runs_session_names_its_job(tmp_path: Path) -> None:
             session.run_turn("Run the job.")
             (result,) = tool_results(session)
     assert result["cron_job"] == "nightly-report"
+
+
+def test_cache_dir_hands_out_hermes_own_media_folders_only(tmp_path: Path) -> None:
+    """music and sound effects write `cache/generated/audio`, camofox `cache/screenshots` and `cache/web`: the
+    folders MEDIA delivery trusts, where main's plugins wrote (their library records name those paths)."""
+    install(tmp_path)
+    plugins, plugin = handle(tmp_path)
+    audio = plugin.cache_dir("generated/audio")
+    assert audio == tmp_path / "cache" / "generated" / "audio" and audio.is_dir()
+    assert plugin.cache_dir("web") == tmp_path / "cache" / "web"
+    with pytest.raises(PluginError, match="asked for the cache folder '../sessions'"):
+        plugin.cache_dir("../sessions")
+    plugins.close()

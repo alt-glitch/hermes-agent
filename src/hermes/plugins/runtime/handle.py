@@ -35,6 +35,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 DATA_DIR = "plugin-data"
+# Hermes' cache folders a plugin may write (`cache_dir`): what generation tools make, what a MEDIA line may name
+# (core/media_delivery.py's trusted caches), and the page text a browser keeps for the agent (`main`'s cache/web).
+CACHE_KINDS = ("generated/audio", "generated/images", "generated/videos", "screenshots", "images", "audio", "videos",
+               "documents", "web")
 
 
 class Emit(Protocol):
@@ -119,6 +123,12 @@ class PluginHandle:
     @property
     def home(self) -> Path:
         return self._home.path
+
+    def cache_dir(self, kind: str) -> Path:
+        if kind not in CACHE_KINDS:
+            raise PluginError(f"plugin {self.id} asked for the cache folder {kind!r}; Hermes' are "
+                              f"{', '.join(CACHE_KINDS)}")
+        return self._home.mkdir("cache", *kind.split("/"))
 
     @cached_property
     def log(self) -> logging.Logger:
