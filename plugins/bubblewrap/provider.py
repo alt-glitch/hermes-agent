@@ -97,7 +97,7 @@ def _settings_refusal(plugin: Plugin) -> str | None:
     from hermes_plugin import PluginError
 
     try:
-        load_config(plugin, "")
+        sandbox.resolve_profile(load_config(plugin, "").profile)
     except (ValueError, PluginError) as exc:
         return str(exc)
     return None
