@@ -5,7 +5,7 @@
  * still quits; a restart keeps the choice and the icon.
  */
 
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TrayStatus } from '@hermes/desktop-ipc'
@@ -14,11 +14,11 @@ import { startTrayHost, type TrayHost } from './fixture/tray-host.ts'
 
 let host: TrayHost
 
-beforeAll(async () => {
+beforeEach(async () => {
   host = await startTrayHost(TMP)
 })
 
-afterAll(() => host?.stop())
+afterEach(() => host?.stop())
 
 const visibility = (d: Driver): Promise<string> => d.page.eval<string>('document.visibilityState')
 
@@ -82,4 +82,30 @@ test('closing the window hides it to the tray, quit still quits, and a restart k
   }
   // One icon per launch: the first launch's concurrent writes registered a single item.
   expect(host.registrations()).toBe(2)
+}, 60_000)
+
+test('when the tray host goes away, a hidden window comes back and Close quits again', async () => {
+  const app = await App.launch({ env: { DBUS_SESSION_BUS_ADDRESS: host.address } })
+  try {
+    const d = new Driver(app, await app.firstPage())
+    expect(await d.invoke<TrayStatus>('tray.set', { enabled: true })).toEqual({
+      enabled: true,
+      available: true,
+    })
+    await d.send('window.control', { action: 'close' })
+    await until(async () => ((await visibility(d)) === 'hidden' ? true : null), 5000, 'the window hidden')
+    host.leave()
+    await until(async () => ((await visibility(d)) === 'visible' ? true : null), 5000, 'the window back')
+    expect(await d.invoke<TrayStatus>('tray.status')).toEqual({ enabled: true, available: false })
+    expect(await d.pushes('tray.changed')).toContainEqual({ enabled: true, available: false })
+    // The choice stays on (main keeps it too); with no icon, Close is an ordinary close.
+    await d.send('window.control', { action: 'close' })
+    expect(await app.exited).toBe(0)
+    expect(JSON.parse(readFileSync(join(app.userData, 'minimize-to-tray.json'), 'utf8'))).toEqual({
+      enabled: true,
+    })
+  } finally {
+    await app.kill()
+    stopStandins(app.dir)
+  }
 }, 60_000)

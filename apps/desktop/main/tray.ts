@@ -2,12 +2,15 @@
  * Minimize to tray: with the setting on and a tray the desktop can show, closing or minimizing
  * the main window hides it behind a tray icon ("Show Hermes", "Quit Hermes"). Linux desktops
  * without a StatusNotifier host (stock GNOME) accept a tray icon and never show it, so there the
- * host is checked first; without one the windows behave as usual, never stranded invisible.
+ * host is checked first; without one the windows behave as usual, never stranded invisible. The
+ * host is watched while the icon is in use: if the panel goes away, a hidden window comes back and
+ * the windows close as usual again (main's tray-host.ts).
  */
 
 import type { TrayStatus } from '@hermes/desktop-ipc'
 import { Menu, nativeImage, Tray } from 'electron'
-import type { ChildRegistry } from './children.ts'
+import { text } from 'node:stream/consumers'
+import type { Child, ChildRegistry } from './children.ts'
 import type { FeatureHandlers } from './handlers.ts'
 import type { Logger } from './log.ts'
 
@@ -17,15 +20,22 @@ export interface TrayDeps {
   readonly children: ChildRegistry
   readonly log: Logger
   readonly show: () => void
+  /** Shows the main window again if tray mode hid it (the tray host went away). */
+  readonly reveal: () => void
   readonly quit: () => void
   /** After each settled change, with what is now true (`tray.changed`). */
   readonly changed: (status: TrayStatus) => void
 }
 
+const WATCHER = 'org.kde.StatusNotifierWatcher'
+const LOST = /member=(NameOwnerChanged|StatusNotifierHostUnregistered)\b/
+
 export class TrayMode {
   readonly #deps: TrayDeps
   #tray: Tray | null = null
   #enabled = false
+  /** `dbus-monitor` on the tray host while tray mode is on (Linux). */
+  #watch: Child | null = null
   /** Changes run one at a time: every settings write re-applies, and two overlapping enables
    * would each see no tray while the host check runs and create two icons. */
   #queue: Promise<void> = Promise.resolve()
@@ -76,16 +86,24 @@ export class TrayMode {
   async #apply(enabled: boolean): Promise<void> {
     this.#enabled = enabled
     if (!enabled) {
+      this.#unwatch()
       // A Linux StatusNotifier item stays exported after destroy, so a second Tray in this
       // process would never show: keep the icon until quit and only stop hiding into it.
       if (this.#deps.platform !== 'linux') this.destroy()
       return
     }
-    if (this.#tray !== null) return
-    if (this.#deps.platform === 'linux' && !(await this.#linuxHost())) {
-      this.#deps.log.info('tray', 'no StatusNotifier host; windows close as usual')
-      return
+    if (this.#deps.platform === 'linux') {
+      if (this.#watch !== null) return
+      // Watch first, then ask: a host that leaves after the answer is still seen.
+      this.#watchHost()
+      if (!(await this.#linuxHost())) {
+        this.#unwatch()
+        this.destroy()
+        this.#deps.log.info('tray', 'no StatusNotifier host; windows close as usual')
+        return
+      }
     }
+    if (this.#tray !== null) return
     const icon = nativeImage.createFromPath(this.#deps.iconPath)
     if (icon.isEmpty()) return this.#deps.log.warn('tray', 'no tray icon', { path: this.#deps.iconPath })
     const size = this.#deps.platform === 'darwin' ? 18 : 24
@@ -105,11 +123,13 @@ export class TrayMode {
   }
 
   destroy(): void {
+    this.#unwatch()
     this.#tray?.destroy()
     this.#tray = null
   }
 
-  /** Asks the session bus whether a StatusNotifierWatcher is running. */
+  /** Asks the session bus whether a panel registered as tray host with the StatusNotifier
+   * watcher (a watcher alone shows nothing). No watcher, no host, or no answer in 2 s: false. */
   async #linuxHost(): Promise<boolean> {
     try {
       const child = this.#deps.children.spawn(
@@ -118,19 +138,70 @@ export class TrayMode {
         [
           '--session',
           '--print-reply',
-          '--dest=org.freedesktop.DBus',
-          '/org/freedesktop/DBus',
-          'org.freedesktop.DBus.NameHasOwner',
-          'string:org.kde.StatusNotifierWatcher',
+          '--reply-timeout=2000',
+          `--dest=${WATCHER}`,
+          '/StatusNotifierWatcher',
+          'org.freedesktop.DBus.Properties.Get',
+          `string:${WATCHER}`,
+          'string:IsStatusNotifierHostRegistered',
         ],
         { stdio: ['ignore', 'pipe', 'ignore'] },
       )
-      let out = ''
-      child.process.stdout?.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')))
-      const code = await child.process.exited
+      // Read to the end first: the exit can be reported before the last output arrives.
+      const [out, code] = await Promise.all([
+        child.process.stdout ? text(child.process.stdout) : '',
+        child.process.exited,
+      ])
       return code === 0 && /boolean true/.test(out)
     } catch {
       return false
     }
+  }
+
+  /** Follows the watcher's owner and its host: either leaving, or the monitor ending, is a loss. */
+  #watchHost(): void {
+    let child: Child
+    try {
+      child = this.#deps.children.spawn(
+        'tray host watch',
+        'dbus-monitor',
+        [
+          '--session',
+          `type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${WATCHER}'`,
+          `type='signal',interface='${WATCHER}',member='StatusNotifierHostUnregistered'`,
+        ],
+        { stdio: ['ignore', 'pipe', 'ignore'] },
+      )
+    } catch {
+      return
+    }
+    this.#watch = child
+    let tail = ''
+    child.process.stdout?.on('data', (chunk: Buffer) => {
+      tail = (tail + chunk.toString('utf8')).slice(-512)
+      if (LOST.test(tail)) this.#hostLost(child)
+    })
+    void child.process.exited.then(() => this.#hostLost(child))
+  }
+
+  #unwatch(): void {
+    const child = this.#watch
+    this.#watch = null
+    child?.process.kill('SIGTERM')
+  }
+
+  /** The panel went away: nothing can bring a hidden window back, so show it and stop hiding. */
+  #hostLost(child: Child): void {
+    if (this.#watch !== child) return
+    this.#queue = this.#queue.then(() => this.#forget(child))
+  }
+
+  #forget(child: Child): void {
+    if (this.#watch !== child) return
+    const before = this.status
+    this.destroy()
+    this.#deps.log.info('tray', 'the tray host went away; windows close as usual')
+    this.#deps.reveal()
+    if (before.available) this.#deps.changed(this.status)
   }
 }

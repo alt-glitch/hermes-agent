@@ -16,6 +16,8 @@ export interface TrayHost {
   readonly address: string
   /** How many tray icons registered with the host so far. */
   registrations(): number
+  /** The panel goes away: the watcher leaves the bus, which stays up. */
+  leave(): void
   stop(): void
 }
 
@@ -55,6 +57,7 @@ export async function startTrayHost(tmp: string): Promise<TrayHost> {
   return {
     address,
     registrations: () => log.match(/call RegisterStatusNotifierItem/g)?.length ?? 0,
+    leave: () => watcher.kill('SIGKILL'),
     stop: () => {
       watcher.kill('SIGKILL')
       bus.kill('SIGKILL')

@@ -185,6 +185,10 @@ export async function start(
     children,
     log,
     show: () => void windows.showMain(),
+    reveal: () => {
+      const main = windows.main
+      if (main !== null && !main.isDestroyed() && !main.isVisible()) windows.showMain()
+    },
     quit: () => lifecycle.requestQuit(),
     changed: status => windows.broadcast('tray.changed', status),
   })
