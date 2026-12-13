@@ -398,10 +398,20 @@ export class TerminalApp {
     if (session === this.session) this.render()
   }
 
+  /** The text of every message seen waiting in the queue, by request, until its turn finishes. */
+  private readonly waited = new Map<string, string>()
+
   private onEvent(e: Event): void {
     if (e.kind === 'reset' && this.stream.subscribed && this.stored)
       void this.updateWork(this.session.work.reset(this.backend.client))
+    if (e.kind === 'queue.changed') for (const q of e.queue) this.waited.set(q.request, q.text)
+    const queued = e.kind === 'turn.finished' ? this.waited.get(e.request) : undefined
+    if (e.kind === 'turn.finished') this.waited.delete(e.request)
     this.session.apply(e, Date.now() / 1000)
+    // A queued message the server refused before it ran (a skill changed while it waited) comes back to an
+    // empty composer, so it can be checked and sent again; a newer draft is never replaced.
+    if (e.kind === 'turn.finished' && e.outcome === 'failed' && queued !== undefined && this.draft.empty)
+      this.draft.set(queued)
     if (e.kind === 'session.updated') this.inputs.route.observe(e.session)
     if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
@@ -706,7 +716,9 @@ export class TerminalApp {
   private async serverCommand(line: string): Promise<void> {
     const owner = this.navigation
     const result = await this.backend.client
-      .call('commands.run', { request: newRequestId(), line, session: this.session.id })
+      // A conversation not stored yet is unknown to the server: without a session the server starts one for a
+      // command that sends a turn (a skill) and names it in `session`, which is then opened.
+      .call('commands.run', { request: newRequestId(), line, session: this.stored ? this.session.id : null })
       .catch((error: unknown) => ({
         output: error instanceof Error ? error.message : String(error),
         session: null,
@@ -715,8 +727,22 @@ export class TerminalApp {
     if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
     if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
-    if (result.session !== null && result.session !== this.session.id) await this.open(result.session)
+    if (result.session !== null && result.session !== this.session.id) {
+      if (this.stored) await this.updateWork(this.open(result.session))
+      else await this.adopt(result.session)
+    }
     this.render()
+  }
+
+  /**
+   * The conversation a command started from a draft (a skill sent as its first turn): the server is
+   * creating it, so it is followed as a new one, like a first send, and is stored at its `turn.started`.
+   */
+  private async adopt(id: SessionId): Promise<void> {
+    const notices = this.session.notices
+    this.activate(id, false)
+    this.session.notices = notices
+    await this.stream.select(this.backend.client, id, e => this.onEvent(e))
   }
 
   // ---- overlays ------------------------------------------------------------------------------
