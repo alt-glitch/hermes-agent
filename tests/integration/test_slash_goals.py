@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from hermes.core.ids import stored_session_id
-from hermes.slash.goals import GoalManager
+from hermes.slash.goals import GoalManager, kick_prompt
 from hermes.store.sessions import open_state
 
 SESSION = stored_session_id("20261213_101010_abcdef12")
@@ -74,3 +74,39 @@ def test_a_goal_replaced_while_the_judge_ran_keeps_the_new_goal(tmp_path: Path) 
     assert judged.after_turn("All done.", judge).message == ""
     row = _row(tmp_path)
     assert (row["goal"], row["status"], row["turns_used"]) == ("new goal", "active", 0)
+
+
+def test_a_judge_that_keeps_failing_pauses_the_goal_after_five_turns(tmp_path: Path) -> None:
+    """main 48fc1d780b: transport failures fail open (continue) but five in a row pause the loop and name
+    the setting to fix; a good reply in between resets the count."""
+    db = open_state(tmp_path)
+    GoalManager(db, SESSION).set("ship it")
+
+    def broken(system: str, user: str) -> str:
+        raise ConnectionRefusedError("the judge's endpoint refused the connection")
+
+    def fine(system: str, user: str) -> str:
+        return '{"verdict": "continue", "reason": "more"}'
+
+    messages = []
+    for judge in (broken, broken, fine, broken, broken, broken, broken, broken):
+        messages.append(GoalManager(db, SESSION).after_turn("Did a step.", judge).message)
+    assert messages[:7] == [
+        "↻ Continuing toward goal (1/20): judge error: ConnectionRefusedError",
+        "↻ Continuing toward goal (2/20): judge error: ConnectionRefusedError",
+        "↻ Continuing toward goal (3/20): more",
+        *(f"↻ Continuing toward goal ({n}/20): judge error: ConnectionRefusedError" for n in range(4, 8))]
+    assert messages[7].startswith("⏸ Goal paused — judge API returned errors (5 turns). Check the goal_judge "
+                                  "provider/key in ~/.hermes/config.yaml:\n  auxiliary:\n    goal_judge:\n")
+    assert _row(tmp_path)["status"] == "paused"
+
+
+def test_the_kickoff_points_back_only_at_a_near_whole_re_paste(tmp_path: Path) -> None:
+    """main d3fdcef132: a long goal the user had just pasted as their message gets main's pointer instead of
+    a second copy; a short goal, or one that is a small part of the message, is sent as itself."""
+    long_goal = "Refactor the billing module so every invoice path goes through one ledger writer. " * 6
+    pointer = kick_prompt(long_goal, long_goal + " thanks")
+    assert pointer.startswith("[Goal set] Continue with the goal you were just given")
+    assert kick_prompt(long_goal, long_goal + " " + "unrelated words " * 60) == long_goal
+    assert kick_prompt("write tests", "write tests") == "write tests"
+    assert kick_prompt(long_goal, "something else") == long_goal
