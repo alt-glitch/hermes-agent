@@ -24,6 +24,9 @@ What it builds, at the default scale:
   `vision_analyze` calls), titles, pins;
 - `profiles/side`: `--side` mostly short sessions (a measured profile held 1,955).
 
+Every session ran on a `custom` endpoint: a resumed chat follows the profile's configured endpoint (`main`'s
+rule), so a benchmark that points config.yaml at a stand-in model can continue any of them.
+
 Deterministic for a given seed and arguments. Prints what it wrote and how long it took.
 """
 
@@ -207,8 +210,8 @@ class Builder:
         record_ = SessionRecord(
             id=sid, source=source, model="anthropic/claude-sonnet-4.6", started_at=started,
             cwd=f"/work/repo{self.next_id % 23}", profile_name=self.profile, user_id=None,
-            system_prompt=self.system, tool_surface=self.tools_doc, billing_provider="openrouter",
-            billing_base_url="https://openrouter.ai/api/v1", model_config=config or {},
+            system_prompt=self.system, tool_surface=self.tools_doc, billing_provider="custom",
+            billing_base_url="http://127.0.0.1:9/v1", model_config=config or {},
             parent_session_id=parent, chat=chat)
 
         def write(conn) -> None:

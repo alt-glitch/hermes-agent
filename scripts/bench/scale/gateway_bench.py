@@ -152,11 +152,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("home", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--new", default=str(REPO / ".venv" / "bin" / "hermes"),
+                        help="the rewrite's hermes (default: this tree's)")
     parser.add_argument("--main")
     args = parser.parse_args()
     scratch = Path(tempfile.mkdtemp(prefix="gw-bench-", dir=args.out.parent))
     report = {"surface": "gateway", "home": str(args.home),
-              "new": bench(args.home, str(REPO / ".venv" / "bin" / "hermes"), False, scratch)}
+              "new": bench(args.home, args.new, False, scratch)}
     if args.main:
         report["main"] = bench(args.home, args.main, True, scratch)
     args.out.write_text(json.dumps(report, indent=1))

@@ -67,10 +67,10 @@ class Server:
         self.err.close()
 
 
-def run(home: Path, out: Path) -> dict:
+def run(home: Path, out: Path, python: str = sys.executable) -> dict:
     trace = Path(tempfile.mkdtemp(prefix="rpc-trace-", dir=out.parent))
     actions: list[dict] = []
-    server = Server(home, trace)
+    server = Server(home, trace, python)
 
     def act(name: str, fn):
         start = time.time()
@@ -136,7 +136,8 @@ def run(home: Path, out: Path) -> dict:
 
 
 if __name__ == "__main__":
-    report = run(Path(sys.argv[1]), Path(sys.argv[2]))
+    # [python]: another tree's interpreter (its venv), to measure that tree on the same fixture.
+    report = run(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:4])
     for r in report["actions"]:
         print(f"{r['ms']:>9.1f} ms {r['queries']:>6} q {r.get('ms_sql', '')} {r['rss_mb']:>7} MB  {r['action']}"
               f"{'  FULL SCAN' if r['full_scans'] else ''}{'  N+1?' if r['repeated'] else ''}")

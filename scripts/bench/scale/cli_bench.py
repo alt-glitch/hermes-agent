@@ -84,12 +84,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("home", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--new", default=str(REPO / ".venv" / "bin" / "hermes"),
+                        help="the rewrite's hermes (default: this tree's)")
     parser.add_argument("--main", help="main's hermes executable (compares when given)")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
     scratch = Path(tempfile.mkdtemp(prefix="cli-bench-", dir=args.out.parent))
     report = {"surface": "cli", "home": str(args.home),
-              "new": bench(args.home, str(REPO / ".venv" / "bin" / "hermes"), False, args.runs, scratch)}
+              "new": bench(args.home, args.new, False, args.runs, scratch)}
     if args.main:
         report["main"] = bench(args.home, args.main, True, args.runs, scratch)
     args.out.write_text(json.dumps(report, indent=1))

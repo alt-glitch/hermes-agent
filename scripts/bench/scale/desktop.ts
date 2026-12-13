@@ -26,7 +26,8 @@ const REPO = resolve(HERE, '..', '..', '..')
 const DESKTOP = join(REPO, 'apps', 'desktop')
 const ELECTRON = join(DESKTOP, 'node_modules', 'electron', 'dist', 'electron')
 const PYTHON = join(REPO, '.venv', 'bin', 'python')
-const HERMES = join(REPO, '.venv', 'bin', 'hermes')
+// SCALE_HERMES: another tree's hermes as the backend (the app and renderer stay this tree's).
+const HERMES = process.env['SCALE_HERMES'] ?? join(REPO, '.venv', 'bin', 'hermes')
 const RENDERER = join(DESKTOP, 'dist', 'renderer', 'index.html')
 
 const [homeArg, outArg, replyArg = '200000'] = process.argv.slice(2)
@@ -164,17 +165,20 @@ try {
   await act('chat list: Show more, then Load older, until the end (default agent)', async () => {
     const control = `(() => { const box = document.querySelector('[data-loose-chats="default"]'); if (!box) return null;
       return box.querySelector('.portal-session-more') ?? box.querySelector('.session-search-more') })()`
+    await win!.waitFor(`!!document.querySelector('[data-loose-chats="default"] .portal-session-open')`, 'the agent\'s chats', 120_000)
     let pages = 0
-    for (; pages < 2000; pages += 1) {
+    const t0 = performance.now()
+    for (; performance.now() - t0 < 600_000; pages += 1) {
       const clicked = await win!.eval<boolean>(
         `(() => { const b = ${control}; if (!b) return false; b.scrollIntoView({block:'end'}); if (!b.disabled) b.click(); return true })()`,
       )
       if (!clicked) break
-      // oxlint-disable-next-line no-await-in-loop -- each page waits for the one before
-      await until(() => win!.eval<boolean>(`(() => { const b = ${control}; return !b || !b.disabled })()`), 120_000, 'the next page')
+      // oxlint-disable-next-line no-await-in-loop -- each click waits for what the one before drew
+      await settle(150, 60_000)
     }
+    const loaded = await win!.eval<string>(`document.querySelector('[data-loose-chats="default"]')?.dataset.groups ?? '?'`)
     const mounted = await win!.eval<number>(`document.querySelectorAll('[data-loose-chats="default"] .portal-session-open').length`)
-    return `${pages} clicks; ${mounted} rows mounted`
+    return `${pages} clicks; ${loaded} chats loaded, ${mounted} rows mounted${performance.now() - t0 >= 600_000 ? ' (STOPPED at 600 s)' : ''}`
   })
 
   await act('search: open and type "zq12" a key at a time (each key settled)', async () => {
@@ -198,8 +202,10 @@ try {
     await win!.type('ba')
     await settle(300, 30_000)
   })
-  await act('search: close', async () => {
+  await act('search: close (Escape clears, Escape closes)', async () => {
     await win!.press('Escape')
+    await win!.press('Escape')
+    await win!.waitFor("!document.querySelector('.portal-chat-search')", 'the search closed', 10_000)
     await settle(300, 10_000)
   })
 
@@ -230,7 +236,7 @@ try {
   })
 
   await act(`a ${replyArg}-character reply streamed after scrolling back`, async () => {
-    await win!.click('[data-composer-input]')
+    await win!.eval("document.querySelector('[data-composer-input]').focus()")
     await win!.type('Write the long answer.')
     await win!.press('Enter')
     await win!.waitFor(
