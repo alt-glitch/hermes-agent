@@ -77,13 +77,13 @@ test.skipIf(process.platform !== 'linux')(
 )
 
 const open = async (app: AppWindow) => {
-  // The machine row's status button opens its menu; Manage gateways leads to the registry.
+  // The machine row's status button opens its menu; Manage machines leads to the registry.
   const trigger = '.portal-machine-status'
   await app.waitFor(`!!document.querySelector('${trigger}')`, 'the machine menu')
   await app.eval(`document.querySelector('${trigger}').focus()`)
   await app.press('Enter')
-  const manage = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes(${JSON.stringify('Manage gateways')}))`
-  await app.waitFor(`!!${manage}`, 'Manage gateways in the machine menu')
+  const manage = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes(${JSON.stringify('Manage machines')}))`
+  await app.waitFor(`!!${manage}`, 'Manage machines in the machine menu')
   await app.eval(`${manage}.click()`)
   await app.waitFor(
     `location.hash === '#/settings?tab=gateway' && !!document.querySelector('[data-gateway=local]')`,
