@@ -26,6 +26,7 @@ def gateway(tmp_path: Path) -> Iterator[tuple[Path, Callable[[], subprocess.Pope
     # The first answer arrives only after the kill below: its gateway is gone by then.
     server = fake_provider.serve([{"text": "lost words", "delay": 8}, {"text": "retried words"},
                                   {"text": "peer words"}], tmp_path / "requests.jsonl")
+    server.daemon_threads = False   # the delayed answer's thread is joined at the end, not left running
     model = server.server_address[1]
     root = tmp_path / "hermes"
     _configure(root, model, loopback=False)

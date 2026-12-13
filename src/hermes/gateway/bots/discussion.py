@@ -73,24 +73,33 @@ def _auto_route(host: LocalGroups, turn: Routing) -> str:
                    user=_shared(turn))
 
 
-def _files(app: App, book: RoomBook, turn: Discussion | Routing) -> tuple[AttachmentId, ...]:
-    """The post's files, staged in the member's profile for its first turn on that post (main hands a
-    member the files of the message its task answers)."""
+DOCUMENT_LINE = "\n[Shared attachment] file: "
+"""main's HOSTED_DOCUMENT_LINE: how a member's turn names a document of the message it answers."""
+
+
+def _files(app: App, book: RoomBook, turn: Discussion | Routing) -> tuple[tuple[AttachmentId, ...], str]:
+    """The post's files, staged in the member's profile for its first turn on that post, and the lines that
+    name its documents (main's bound_submission_payload: images as attachments, documents as path lines)."""
     if isinstance(turn, Routing) or turn.context[0] != turn.post:
-        return ()
+        return (), ""
     staged = app.services.attachments
-    return tuple(staged.put(item.name, item.mime, book.file(turn.group.room_id, turn.post.event_id,
-                                                            item.attachment_id, turn.member.profile)).id
-                 for item in turn.post.attachments)
+    ids, lines = [], []
+    for item in turn.post.attachments:
+        data = book.file(turn.group.room_id, turn.post.event_id, item.attachment_id, turn.member.profile)
+        kept = staged.put(item.name, item.mime, data)
+        ids.append(kept.id)
+        if not item.mime.startswith("image/"):
+            lines.append(DOCUMENT_LINE + str(app.services.home.path / "attachments" / kept.id / kept.name) + "\n")
+    return tuple(ids), "".join(lines)
 
 
 def _start(app: App, session: SessionId, turn: Discussion | Routing, cwd: str, book: RoomBook | None = None) -> None:
     services = app.services
     if services.live.ledger.find(session, turn.run_request) is not None:
         return
-    files = _files(app, book, turn) if book is not None else ()
+    files, documents = _files(app, book, turn) if book is not None else ((), "")
     with bind(services.home):
-        services.live.send(Send(session=session, request=RequestId(turn.run_request), text=_prompt(turn),
+        services.live.send(Send(session=session, request=RequestId(turn.run_request), text=_prompt(turn) + documents,
                                 attachments=files, mode="queue",
                                 create=NewSession(source="bot_room", cwd=cwd), notice=True),
                            lambda key: services.catalog.get(key) is not None)
