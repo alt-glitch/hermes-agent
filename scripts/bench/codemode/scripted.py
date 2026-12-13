@@ -88,20 +88,19 @@ AUDIT = Task(
 def _setup_chain(work: Path) -> None:
     for i in range(5):
         filler = "\n".join(f"note {n}: unrelated context that a reader must skip" for n in range(60))
-        nxt = f"step{i + 1}.txt" if i < 4 else "END secret=4242"
-        (work / f"step{i}.txt").write_text(f"{filler}\nNEXT: {nxt}\n")
+        last = f"NEXT: step{i + 1}.txt" if i < 4 else "END secret=4242"
+        (work / f"step{i}.txt").write_text(f"{filler}\n{last}\n")
 
 
 _CHAIN_PROGRAM = """\
 from hermes_tools import read_file
 path = "step0.txt"
 while True:
-    text = read_file(path)["content"]
-    nxt = text.rsplit("NEXT: ", 1)[1].split()[0:2]
-    if nxt[0] == "END":
-        print(nxt[1])
+    last = read_file(path)["content"].strip().splitlines()[-1]
+    if "END" in last:
+        print(last.split("END", 1)[1].strip())
         break
-    path = nxt[0]
+    path = last.split("NEXT: ", 1)[1].strip()
 """
 CHAIN = Task(
     "chain",
@@ -116,12 +115,12 @@ CHAIN = Task(
 
 _CHECKS = [f"python3 -c \"import sys; print('check {i} ' + 'x' * 400); sys.exit({1 if i in (2, 4) else 0})\""
            for i in range(6)]
-_PROBE_PROGRAM = """\
+_PROBE_PROGRAM = f"""\
 from hermes_tools import terminal
-checks = %r
+checks = {_CHECKS!r}
 failed = [i for i, c in enumerate(checks) if terminal(c)["exit_code"] != 0]
 print("failed:", failed)
-""" % (_CHECKS,)
+"""
 PROBE = Task(
     "probe",
     lambda work: None,
