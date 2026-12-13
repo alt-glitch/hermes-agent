@@ -37,7 +37,7 @@ const sha512 = (path: string): string => createHash('sha512').update(readFileSyn
 
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
 /** The feed directory over HTTP, single byte ranges included; `yml` replaces the channel file's text. */
@@ -117,7 +117,11 @@ async function launch(source: string, feed: string): Promise<Running> {
     'the window',
   )
   const page = await Page.open(target.webSocketDebuggerUrl, target.url)
-  await until(() => page.eval<boolean>('window.hermes?.boot !== undefined') || null, 20_000, 'the bridge')
+  await until(
+    async () => (await page.eval<boolean>('window.hermes?.boot !== undefined')) || null,
+    20_000,
+    'the bridge',
+  )
   return {
     child,
     page,
