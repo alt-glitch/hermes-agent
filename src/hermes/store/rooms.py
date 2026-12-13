@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 RoomId = NewType("RoomId", str)
 QUEUE_PREFIX = "hermes.group.pending.v1:"
+ATTEMPT_PREFIX = "hermes.group.attempt.v1:"
+"""state_meta key of a room's retried turns: {task request: attempt}. Pruned when the room's queue empties."""
 OWNER_PREFIX = "gateway.hosted.owner.v1:"
 CONTROL = '{"id":"room-control","kind":"system"}'
 MAX_TEXT_BYTES = 64 * 1024
@@ -217,7 +219,8 @@ def _event(row: sqlite3.Row) -> GroupEvent:
         text = " · ".join(changes) or "Member order changed"
     elif kind in {"turn.failed", "turn.cancelled"}:
         # Old gateways may persist private diagnostic details in the failure payload.
-        text = "Stopped" if kind == "turn.cancelled" else "Agent could not reply."
+        text = ("Agent could not reply." if kind == "turn.failed" else
+                "Discarded" if payload.get("discarded") is True else "Stopped")
     elif kind == "room.activity" and payload.get("status") == "bounded":
         text = "Discussion paused"
     elif kind == "room.activity" and payload.get("reason_code") == "stopped":
@@ -275,6 +278,15 @@ def _pending(conn: sqlite3.Connection, room: RoomId) -> tuple[str, ...]:
     return tuple(json.loads(row[0])) if row else ()
 
 
+def run_request(task: str, attempt: int) -> str:
+    return task if attempt == 1 else f"{task}.{attempt}"
+
+
+def _attempts(conn: sqlite3.Connection, room: RoomId) -> dict[str, int]:
+    row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (ATTEMPT_PREFIX + room,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
 @dataclass(frozen=True, slots=True)
 class Discussion:
     group: Group
@@ -286,13 +298,20 @@ class Discussion:
     last: bool
     round_index: int = 0
     reply_required: bool = False
+    attempt: int = 1
 
     @property
     def request(self) -> str:
+        """The turn's task id in the room log: the same across Retry."""
         identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.profile)
         # Keep receipts from before multi-round discussions valid across an upgrade.
         key = (*identity, self.round_index) if self.round_index else identity
         return "group-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
+
+    @property
+    def run_request(self) -> str:
+        """The member registry's request id of this attempt. A retry is a new request, never a resend."""
+        return run_request(self.request, self.attempt)
 
 
 def _lead_handles(text: str) -> set[str]:
@@ -325,11 +344,16 @@ class Routing:
     context: tuple[GroupEvent, ...]
     lead: GroupMember | None
     claim: str | None = None
+    attempt: int = 1
 
     @property
     def request(self) -> str:
         key = (self.group.room_id, self.group.epoch, self.post.event_id, self.group.settings.routing)
         return "route-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
+
+    @property
+    def run_request(self) -> str:
+        return run_request(self.request, self.attempt)
 
     def decision(self, text: str) -> tuple[str, str]:
         """A bad lead answer must never broadcast. A failed automatic router defaults to everyone."""
@@ -481,8 +505,11 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
         if kind == "room.continued":
             grants += 1
             resumes.add(last_reply + 1)
-        elif kind == "turn.settled":
+        elif kind in {"turn.settled", "turn.cancelled"}:
             result = json.loads(row["payload_json"])
+            if kind == "turn.cancelled" and result.get("discarded") is not True:
+                continue
+            # A discarded turn is over for its member. Its peers continue the discussion.
             member = result["member_id"]
             done.add((result["round_index"], member))
             seen[member] = max(seen.get(member, 0), result["seen_through_seq"])
@@ -760,6 +787,14 @@ class RoomBook:
         return self.db.read(read)
 
     def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | _Bound | None:
+        turn = self._plan(conn, room)
+        if isinstance(turn, (Discussion, Routing)):
+            attempt = _attempts(conn, room).get(turn.request, 1)
+            if attempt != 1:
+                return replace(turn, attempt=attempt)
+        return turn
+
+    def _plan(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | _Bound | None:
         group = _group(self._read(conn, room))
         queue = _pending(conn, room)
         if not queue or not group.local:
@@ -803,6 +838,29 @@ class RoomBook:
                         "status": "bounded", "reason_code": bound.reason}), time.time())
         _advance(conn, room)
 
+    def peek(self, room: RoomId) -> Discussion | Routing | None:
+        """The turn the room waits on now, read only (a discussion over its limits is None)."""
+        def read(conn: sqlite3.Connection) -> Discussion | Routing | None:
+            conn.execute("BEGIN")
+            try:
+                turn = self._next(conn, room)
+            finally:
+                conn.execute("ROLLBACK")
+            return turn if isinstance(turn, (Discussion, Routing)) else None
+        return self.db.read(read)
+
+    def retry(self, room: RoomId, task: str, attempt: int) -> Discussion | Routing:
+        """Run the observed turn again as a new attempt. Refused unless it is still the room's turn."""
+        def write(conn: sqlite3.Connection) -> Discussion | Routing:
+            current = self._next(conn, room)
+            if not isinstance(current, (Discussion, Routing)) or (current.request, current.attempt) != (task, attempt):
+                raise Refused("This turn is no longer waiting. Refresh the group.")
+            attempts = {**_attempts(conn, room), task: attempt + 1}
+            conn.execute("INSERT INTO state_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET"
+                         " value = excluded.value", (ATTEMPT_PREFIX + room, compact(attempts)))
+            return replace(current, attempt=attempt + 1)
+        return self.db.write(write)
+
     def next_turn(self, room: RoomId) -> Discussion | Routing | None:
         def plan(conn: sqlite3.Connection) -> Discussion | Routing | None:
             turn = self._next(conn, room)
@@ -835,13 +893,14 @@ class RoomBook:
         return self.db.write(write)
 
     def finish(self, turn: Discussion | Routing, *, text: str = "", error: str = "",
-               cancelled: bool = False) -> bool:
+               cancelled: bool = False, discarded: bool = False) -> bool:
         """Publish the reply and its terminal record together, only while this seat still owns the turn."""
         room = turn.group.room_id
 
         def write(conn: sqlite3.Connection) -> bool:
             current = self._next(conn, room)
-            if not isinstance(current, (Routing, Discussion)) or current.request != turn.request:
+            if not isinstance(current, (Routing, Discussion)) or (current.request, current.attempt) != (
+                    turn.request, turn.attempt):
                 return False
             if isinstance(turn, Routing):
                 if turn.lead is None and not _release_router(conn, turn, cancelled):
@@ -862,7 +921,10 @@ class RoomBook:
                       "task_id": turn.request, "turn_id": turn.request}
             now = time.time()
             payload: dict[str, object] = {**coords, "seen_through_seq": turn.context[-1].seq}
-            if cancelled:
+            if discarded:
+                kind = "turn.cancelled"
+                payload.update(reason="Discarded by user", discarded=True)
+            elif cancelled:
                 kind = "turn.cancelled"
                 payload["reason"] = "Stopped by user"
             elif error:
@@ -911,4 +973,4 @@ def _advance(conn: sqlite3.Connection, room: RoomId) -> None:
     if rest:
         conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
     else:
-        conn.execute("DELETE FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,))
+        conn.execute("DELETE FROM state_meta WHERE key IN (?, ?)", (QUEUE_PREFIX + room, ATTEMPT_PREFIX + room))
