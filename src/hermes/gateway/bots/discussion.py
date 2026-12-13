@@ -143,10 +143,14 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             host.runs[room] = MemberRun(app, session, turn.request, turn.attempt)
             await asyncio.to_thread(_start, app, session, turn, cwd, book)
             live = app.services.live
-            while live.running(session) is not None:
+            while True:
                 receipt = await asyncio.to_thread(live.ledger.find, session, turn.run_request)
                 if receipt is not None and receipt.status is Status.TERMINAL:
                     break  # a later job now owns the session
+                # An input a stopped gateway queued but never started is adopted by this one's recovery: it
+                # runs, then answers; it is not an unknown outcome.
+                if live.running(session) is None and (receipt is None or receipt.status is not Status.QUEUED):
+                    break
                 if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
                     # The group input may be waiting behind a different task, or the next
                     # task may already hold the session. Only the requested input can stop.
