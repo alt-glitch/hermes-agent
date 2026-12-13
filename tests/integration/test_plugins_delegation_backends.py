@@ -7,13 +7,14 @@ agent/delegation_backends.py): the fixes it carries are named on each test.
 """
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
 from hermes_plugin import PluginError
 from tests.integration.test_agent_delegation import ONE_SHOT, delegate, provider, tool_results
 
-from hermes.agent import Session
+from hermes.agent import Session, render
 from hermes.plugins import Plugins
 from hermes.plugins.bindings.slash import run as run_command
 from hermes.plugins.runtime.shared import shared
@@ -297,3 +298,44 @@ def test_a_command_applying_a_backend_now_rebuilds_that_sessions_tools_at_its_ne
             assert "option" in json.dumps(delegate_tool(session))
         with Session.resume(home, session.id, environ=environ, cwd=work) as again:
             assert again.surface.delegation_backend == "pick"
+
+
+def test_after_a_rebuild_tasks_route_on_the_settings_as_saved_now(tmp_path: Path) -> None:
+    """An option added after the session opened, then `--now`: the rebuilt schema offers it and the task runs on its
+    model (main reads `delegation.*` live at each call), never refused against the settings the session opened
+    with."""
+    config = OPTIONS.replace("  backend: pick\n", "")
+    queues = {"": [{"text": "one"}, delegate(tasks=[{"goal": "LATE-GOAL: answer", "option": "late"}]),
+                   {"text": "done"}],
+              "LATE-GOAL": [{"text": "late answer"}]}
+    with provider(tmp_path, queues, config) as (home, environ, work, log):
+        install(home.path)
+        with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
+            session.run_turn("hello")
+            text = (home.path / "config.yaml").read_text().replace(
+                "        - {name: fast, model: fast-model}\n",
+                "        - {name: fast, model: fast-model}\n        - {name: late, model: late-model}\n")
+            (home.path / "config.yaml").write_text(text)
+            run_command(shared(home, environ, work), "mode", "pick --now", session_id=session.id, platform="cli")
+            session.run_turn("Delegate it.")
+            assert "late" in json.dumps(delegate_tool(session))
+    assert models(log, "LATE-GOAL") == ["late-model"]
+
+
+def test_a_refused_sibling_is_reported_with_the_background_result(tmp_path: Path) -> None:
+    """The interactive path dispatches: the refused task's entry rides with the unit's delivered result."""
+    tasks = [{"goal": "FAST-GOAL: answer quickly", "option": "fast"}, {"goal": "REFUSED-GOAL: no", "option": "refuse"}]
+    queues = {"": [delegate(tasks=tasks), {"text": "Dispatched."}, {"text": "Got it."}],
+              "FAST-GOAL": [{"text": "fast answer"}]}
+    with provider(tmp_path, queues, OPTIONS) as (home, environ, work, log):
+        install(home.path)
+        ready = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as session:
+            session.on_completion(lambda _event: ready.set())
+            session.run_turn("Delegate them.")
+            (dispatched,) = tool_results(session)
+            assert ready.wait(60), "the background unit never finished"
+            frames = [render(notice) for notice in session.notices()]
+    assert dispatched["status"] == "dispatched"
+    assert len(frames) == 1 and "the refuse route never runs" in frames[0] and "fast answer" in frames[0]
+    assert models(log, "REFUSED-GOAL") == []
