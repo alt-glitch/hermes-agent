@@ -11,7 +11,7 @@ import {
 
 import type { Services } from '../app/services'
 import type { KeyValue } from '../core/kv'
-import { effortKey, isLevel } from '../model/effort'
+import { EFFORTS, effortKey, isLevel } from '../model/effort'
 import { modelParts } from '../model/labels'
 
 export const modelSelection = (
@@ -31,8 +31,10 @@ export const modelSelection = (
     catalog: catalog && { ...catalog, current },
     effort: header?.reasoning ?? defaultEffort,
     pinned: header !== null && header.reasoning !== null,
-    levels: supported.filter(isLevel),
-    canDisable: supported.includes('none'),
+    // A model that declares no levels offers every effort (main `declaredEffortChoices`).
+    levels: supported.length ? supported.filter(isLevel) : [...EFFORTS],
+    // main offers the Thinking toggle unless the model says it cannot turn reasoning off.
+    canDisable: supported.length === 0 || supported.includes('none'),
   }
 }
 

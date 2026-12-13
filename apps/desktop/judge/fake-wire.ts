@@ -520,7 +520,8 @@ export class FakeBackend {
           id: model,
           name: model,
           context_length: null,
-          reasoning_levels: ['none', 'low', 'medium', 'high'],
+          // main's judge catalog declares no effort levels for its models.
+          reasoning_levels: [],
         })),
       })),
     }
