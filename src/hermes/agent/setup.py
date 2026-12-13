@@ -17,7 +17,7 @@ from hermes_plugin.memory import is_core_memory_provider
 from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import Message, ToolResult, stub_of
 from hermes.agent.delegation import backends as delegation_backends
-from hermes.agent.delegation.child import section as delegation_section
+from hermes.agent.delegation.routing import section as delegation_section
 from hermes.agent.images import durable
 from hermes.agent.memory import Inactive, Memory, joining
 from hermes.agent.memory import exposed as memory_exposed

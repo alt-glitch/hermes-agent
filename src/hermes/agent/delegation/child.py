@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.agent.conversation.parts import Image, Inline, Kept, Linked, Typed, UserMessage
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation.live import TaskLog
-from hermes.agent.delegation.routing import ChildRoute
+from hermes.agent.delegation.routing import ChildRoute, section
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
@@ -68,11 +68,6 @@ class Family:
     # the delegation backend the parent's delegate_task was built from (`backends`; its tools pin it)
     backend: Callable[[], str] = lambda: "default"
     launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
-
-
-def section(config: Config) -> Mapping[str, Any]:
-    value = config.get("delegation")
-    return value if isinstance(value, dict) else {}
 
 
 def knob(config: Config, key: str, default: int, floor: int = 1) -> int:
