@@ -163,7 +163,10 @@ def _prepare_clone(home: Home, raw_source: str, share_auth: bool | None) -> clon
     return clone.prepare(request, config_files.environ())
 
 
-def live_profile(store: ProfileStore, name: str, path: ParamPath = ParamPath("$.name")) -> Home:
+NAME = ParamPath("$.name")
+
+
+def live_profile(store: ProfileStore, name: str, path: ParamPath = NAME) -> Home:
     profile = _profile_id(name, path)
     if store.state(profile) is not ProfileState.LIVE:
         raise Fail("not_found", f"no profile named {name!r}", path=path)

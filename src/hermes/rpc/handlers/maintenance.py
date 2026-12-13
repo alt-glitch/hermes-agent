@@ -51,7 +51,11 @@ def reset_memory(call: Call[Services], params: m.ResetMemory) -> m.Memory:
     return _memory(home)
 
 
-def _perform(home: Home, *args: str, timeout: Seconds = seconds(180),
+PERFORM_TIMEOUT = seconds(180)
+"""How long a `hermes` subcommand run for a maintenance verb may take unless the verb says otherwise."""
+
+
+def _perform(home: Home, *args: str, timeout: Seconds = PERFORM_TIMEOUT,
              worker: bool = False) -> subprocess.CompletedProcess[str]:
     command = (["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli"])
     env = {**os.environ, "HERMES_HOME": str(home.path), "NO_COLOR": "1", "HERMES_NO_UPDATE_CHECK": "1"}

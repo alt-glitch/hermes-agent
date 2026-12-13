@@ -42,14 +42,18 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROJECTS_DELETE)(delete)
 
 
-def directory(raw: str, *, path: ParamPath = ParamPath("$.cwd")) -> Path:
+CWD = ParamPath("$.cwd")
+PROJECT = ParamPath("$.project")
+
+
+def directory(raw: str, *, path: ParamPath = CWD) -> Path:
     folder = Path(raw)
     if not folder.is_absolute() or not folder.is_dir():
         raise Fail("invalid_params", "Choose an existing absolute directory.", path=path)
     return folder
 
 
-def require_project(home: Path, project: str, *, path: ParamPath = ParamPath("$.project")) -> None:
+def require_project(home: Path, project: str, *, path: ParamPath = PROJECT) -> None:
     with closing(open_projects(home)) as projects:
         target = projects.project(project)
     if target is None or target.archived or target.id != project:
