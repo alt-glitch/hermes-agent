@@ -206,10 +206,17 @@ class Delegations:
             if request in self._accepted:
                 return self._accepted[request] == target
             child = self.active_child(subagent, delegation)
-            if child is None or not child.apply(action):
-                return False
-            self._accepted[request] = target
-            return True
+            done = child.apply(action) if child is not None else self._below(delegation, subagent, action, request)
+            if done:
+                self._accepted[request] = target
+            return done
+
+    def _below(self, delegation: str, subagent: str, action: ChildAction, request: str) -> bool:
+        """A grandchild (or deeper): the running child whose own delegation holds it acts on it. The watched
+        conversation's stream shows every level, so a person can address any of them from it."""
+        with self.lock:
+            running = [child for _, child in self.live.values() if child.running]
+        return any(child.session.control_child(delegation, subagent, action, request) for child in running)
 
     def active_child(self, subagent: str, delegation: str | None = None) -> Child | None:
         """A continued child reuses its subagent id. A previous run cannot control it."""

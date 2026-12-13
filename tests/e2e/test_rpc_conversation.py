@@ -863,6 +863,39 @@ def test_recovery_never_guesses_a_skill_target(world: Any, state: str) -> None:
         db.close()
 
 
+def test_a_grandchild_is_stopped_from_the_watched_conversation(world: Any, stdio: Any) -> None:
+    """The agents panel offers stop on every level it shows: `delegations.control` on the watched conversation
+    reaches a grandchild through the running child that delegated it, and the grandchild ends interrupted."""
+    home, _log = world([
+        {"when": "Map the project", **_delegate("Survey alpha")},
+        {"when": "Survey alpha", **_delegate("Survey beta")},
+        {"when": "Survey beta", "tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]},
+        {"when": "Survey alpha", "text": "Alpha is done."},
+        {"when": "Map the project", "text": "The survey runs in the background."}])
+    with (home / "config.yaml").open("a") as config:
+        config.write("delegation:\n  max_spawn_depth: 2\n")
+    peer, _ = stdio(None)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Map the project.",
+                            "create": {"source": "tui"}})
+
+    def beta() -> tuple[str, dict[str, Any]] | None:
+        for e in reversed(peer.events):
+            tree = e["event"].get("delegation") if e["event"]["kind"] == "delegation.changed" else None
+            if tree and tree["parent"] != "chat-1" and tree["children"][0]["goal"] == "Survey beta":
+                return tree["id"], tree["children"][0]
+        return None
+    peer.pump(lambda: (found := beta()) is not None and found[1]["state"].get("activity") == "terminal", timeout=90)
+    found = beta()
+    assert found is not None
+    target = {"session": "chat-1", "delegation": found[0], "subagent": found[1]["subagent"],
+              "action": {"kind": "stop"}, "request": "stop-beta"}
+    assert peer.call("delegations.control", target)["accepted"]
+    peer.pump(lambda: (now := beta()) is not None and now[1]["state"]["kind"] == "interrupted", timeout=60)
+    assert peer.call("delegations.control", target)["accepted"]  # the receipt is kept at the watched level
+    assert not peer.call("delegations.control", {**target, "request": "stop-again"})["accepted"]
+
+
 def test_find_answers_inside_one_conversation_newest_first_with_its_words_lit(stdio: Any) -> None:
     """`sessions.find` (the terminal's Ctrl+F): every message of the conversation the words match, newest first,
     each with one line around the match and the matched characters as offsets; a word being typed matches as a
