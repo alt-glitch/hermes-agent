@@ -12,7 +12,7 @@ import { ConfirmDialog, DialogFrame } from '../menus/dialogs'
 import type { MenuEntry } from '../menus/menu'
 import { OverlayFrame } from '../overlay/frame'
 import { Outcome, PageHeader, PanelEmpty, type PageOutcome } from '../overlay/panel'
-import { useGateways } from '../gateways/use-gateways'
+import { machineLabel, useGateways } from '../gateways/use-gateways'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { PageCard, PageSection, PageSectionHeader } from '../ui/page/page-section'
@@ -363,9 +363,7 @@ export const ProfilesPage = () => {
     ),
   )
   const { view } = useGateways(bridge)
-  const machine =
-    view?.connections.find(row => row.id === backends.connection)?.label ??
-    (backends.connection === 'local' ? t.t('settings.gateway.webappHostTitle') : backends.connection)
+  const machine = machineLabel(view ?? null, backends.connection, key => t.t(key))
   const actions = useProfileActions()
   const dialogs = useProfileDialogs(actions, machine)
   const filing = useAgentSections()

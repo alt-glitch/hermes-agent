@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
-import { useGateways } from '../../gateways/use-gateways'
+import { machineLabel, useGateways } from '../../gateways/use-gateways'
 import { BackendMenu } from '../../menus/backend-menu'
 import { useMachineStatus } from '../../gateways/machine-status'
 import { useStore } from '../../core/react'
@@ -43,8 +43,6 @@ import './portal-sidebar.css'
 import './portal-sidebar-indicators.css'
 import { agentName } from '../../profiles/label'
 
-const MACHINE = 'settings.gateway.webappHostTitle'
-
 /** Where a row says what the list's live region announces (one polite region per list). */
 export const ChatsPanel = ({ now }: { readonly now: number }) => (
   <SourceDirectory>
@@ -63,9 +61,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const profiles = all.filter(profile => scope.has(profile.name))
   const route = useStore(services.route)
   const { view } = useGateways(services.bridge)
-  const active = view?.connections.find(row => row.id === view.active)
-  const machine =
-    active && (active.kind !== 'local' || active.label !== 'This device') ? active.label : t.t(MACHINE)
+  const machine = machineLabel(view, view?.active ?? 'local', key => t.t(key))
   const home = backends.home()
   const names = profiles.map(profile => profile.name)
   const history = useListed(names)
