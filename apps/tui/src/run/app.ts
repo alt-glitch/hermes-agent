@@ -773,6 +773,7 @@ export class TerminalApp {
           : []),
       ],
       attachments: this.inputs.attachmentLabels,
+      busyMode: this.settings.busyMode,
     })
     const session = this.session
     const prompt = session.prompts[0]

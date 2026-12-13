@@ -730,6 +730,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
   await type(pty, 'stream please\r')
   await waitFor(pty, 'A long')
+  // While the turn runs the composer says what Enter does (display.busy_input_mode, main's default interrupts).
+  await waitFor(pty, /❯ +enter interrupts/)
   await type(pty, '/new\r')
   const kept = await waitFor(pty, 'the previous one keeps running in the background')
   expect(kept).not.toContain('Start a new session?')

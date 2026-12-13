@@ -402,7 +402,69 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const stored = (m?.parts ?? []).filter(p => p.kind === 'tool_call')
   const seen = new Set(stored.map(p => p.call))
   if (o.focus) return out
-  for (const p of stored) out.push(...toolRows(p, input, o))
-  for (const c of input.calls) if (!seen.has(c.call)) out.push(...toolRows(c, input, o))
+  const calls: ToolCall[] = [...stored, ...input.calls.filter(c => !seen.has(c.call))]
+  out.push(...callRows(calls, input, o))
+  return out
+}
+
+/** Calls of one tool past which settled successes fold into one row, and running calls shown before `+N more`. */
+const FOLD_AT = 3
+const RUNNING_SHOWN = 8
+
+/**
+ * A step's calls (designer SPEC §7.1): settled successes of the same tool fold into one row
+ * (`✓ terminal ×12  echo step 0 … echo step 11  3.1s`) once there are `FOLD_AT` of them; a failed,
+ * refused or running call is never folded, and past `RUNNING_SHOWN` running calls the rest are counted.
+ * Ctrl+O (details in full) or opening a call shows every row.
+ */
+function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptions): Line[] {
+  const t = o.theme
+  if (o.toolLines >= FULL_DETAILS || calls.length < FOLD_AT) return calls.flatMap(c => toolRows(c, input, o))
+  const settledOk = (c: ToolCall): boolean => {
+    if (
+      o.expanded.has(c.call) ||
+      input.delegated(c.call) !== undefined ||
+      input.background?.(c) !== undefined
+    )
+      return false
+    const e = ending(input.tool(c.call), input.result(c.call), t)
+    return e.mark === '✓'
+  }
+  const folding = new Map<string, ToolCall[]>()
+  for (const c of calls) if (settledOk(c)) folding.set(c.name, [...(folding.get(c.name) ?? []), c])
+  for (const [name, list] of folding) if (list.length < FOLD_AT) folding.delete(name)
+  const out: Line[] = []
+  const placed = new Set<string>()
+  let running = 0
+  let hidden = 0
+  for (const c of calls) {
+    const group = folding.get(c.name)
+    if (group?.includes(c)) {
+      if (placed.has(c.name)) continue
+      placed.add(c.name)
+      const secs = group.reduce((n, g) => n + (input.tool(g.call)?.seconds ?? 0), 0)
+      const first = sanitize(toolPreview(c.name, c.arguments)).replace(/\s+/g, ' ')
+      const last = group.at(-1)
+      const end =
+        last === undefined ? '' : sanitize(toolPreview(last.name, last.arguments)).replace(/\s+/g, ' ')
+      out.push(
+        head(
+          { mark: '✓', style: { fg: t.ok } },
+          `${c.name} ×${group.length}`,
+          { text: `${first} … ${end}`, style: { fg: t.muted } },
+          secs > 0 ? took(secs) : '',
+          { fg: t.muted },
+          o,
+        ),
+      )
+      continue
+    }
+    if (input.tool(c.call)?.state === 'running' && ++running > RUNNING_SHOWN) {
+      hidden++
+      continue
+    }
+    out.push(...toolRows(c, input, o))
+  }
+  if (hidden > 0) out.push([gutter('  '), { text: `◐ +${hidden} more running`, style: { fg: t.accent } }])
   return out
 }

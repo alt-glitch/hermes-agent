@@ -69,6 +69,8 @@ export interface ScreenInput {
   readonly placeholder: string
   /** Notices and command output since the last send, newest last. */
   readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
+  /** What Enter does while a turn runs (`display.busy_input_mode`): said at the composer's right edge. */
+  readonly busyMode?: 'interrupt' | 'queue' | 'steer'
   /** Files attached to the next message, as `name · size`. */
   readonly attachments?: readonly string[]
 }
@@ -334,6 +336,15 @@ export function screen(input: ScreenInput): Screen {
           ],
         ]
   const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)
+  // While a turn runs, say what Enter will do, so nobody loses a turn by surprise (designer SPEC §5).
+  const said = { interrupt: 'enter interrupts', queue: 'enter queues', steer: 'enter steers' } as const
+  const first = comp.lines[0]
+  if (input.session.turn.kind === 'running' && input.busyMode !== undefined && first !== undefined) {
+    const hint = said[input.busyMode]
+    const used = first.reduce((n, x) => n + textWidth(x.text), 0)
+    if (comp.lines.length === 1 && used + textWidth(hint) + 4 <= width)
+      comp.lines[0] = [...first, sp(' '.repeat(width - used - textWidth(hint))), sp(hint, { fg: t.muted })]
+  }
   const pop: Line[] = input.completions
     .slice(0, 8)
     .map((c, i) => [

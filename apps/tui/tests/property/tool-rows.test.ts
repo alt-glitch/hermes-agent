@@ -274,3 +274,42 @@ test("a background process shows its own state under the call, not the tool's wo
   })
   expect(stopped[1]).toContain('■ stopped by you · signal 15')
 })
+
+test('many settled calls of one tool fold into one row; a failed one never folds; details in full shows each', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => parseId('ToolCallId', `step-${i}`) ?? CALL)
+  const message: Message = {
+    id: MSG,
+    role: 'assistant',
+    parts: ids.map((call, i) => ({
+      kind: 'tool_call',
+      call,
+      name: 'terminal',
+      arguments: JSON.stringify({ command: `echo step ${i}` }),
+    })),
+    created_at: NOW,
+    display_kind: null,
+    widget: null,
+  }
+  const results = new Map(
+    ids.map((call, i) => [
+      call,
+      { ...result(i === 7 ? 'boom' : `step ${i}`, i === 7 ? 'failed' : 'succeeded'), call },
+    ]),
+  )
+  const input: LayoutInput = {
+    message,
+    live: null,
+    result: call => results.get(call),
+    tool: () => undefined,
+    delegated: () => undefined,
+    calls: [],
+  }
+  const text = (o: ReturnType<typeof options>) =>
+    messageRows(input, o, new BlockCache()).map(l => l.map(s => s.text).join(''))
+  const folded = text(options())
+  expect(folded[0]).toMatch(/^ {2}✓ terminal ×11 \$ echo step 0 … \$ echo step 11/)
+  expect(folded.filter(l => l.includes('✗ terminal $ echo step 7'))).toHaveLength(1)
+  expect(folded.filter(l => /✓ terminal \$ echo/.test(l))).toHaveLength(0)
+  const whole = text({ ...options(), toolLines: 100_000 })
+  expect(whole.filter(l => /✓ terminal \$ echo step \d+/.test(l))).toHaveLength(11)
+})
