@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from hermes_plugin import Manifest
 
     from hermes.cli.context import Context
+    from hermes.core.home import Home
     from hermes.plugins.installation.fetch import Source
 
 TRUST = "Plugins run inside Hermes with your permissions: install only plugins whose source you trust."
@@ -56,12 +57,20 @@ def summary(manifest: Manifest, source: Source, missing: list[str]) -> list[str]
 
 
 def install(ctx: Context) -> int:
+    args = ctx.args
+    return install_plugin(ctx.home, args.identifier, ref=getattr(args, "ref", "") or "",
+                          allow_removed=args.allow_removed, force=args.force, no_deps=args.no_deps,
+                          yes_deps=args.yes_deps, enable=args.enable, no_enable=args.no_enable)
+
+
+def install_plugin(home: Home, identifier: str, *, ref: str = "", allow_removed: bool = False, force: bool = False,
+                   no_deps: bool = False, yes_deps: bool = False, enable: bool = False,
+                   no_enable: bool = False) -> int:
+    """`hermes plugins install IDENTIFIER` with its flags; prints its own report and returns the exit code."""
     from hermes.plugins.installation import ops
 
-    args = ctx.args
     try:
-        source, pin = ops.resolve(args.identifier, ref=getattr(args, "ref", "") or "",
-                                  allow_removed=args.allow_removed)
+        source, pin = ops.resolve(identifier, ref=ref, allow_removed=allow_removed)
     except ops.PluginOpError as error:
         print(f"Error: {error}")
         return 1
@@ -70,31 +79,31 @@ def install(ctx: Context) -> int:
     def confirm(manifest: Manifest, tree: Path) -> bool:
         missing = ops.missing_packages(manifest)
         print(panel(summary(manifest, source, missing), "Plugin"))
-        if missing and not args.no_deps:
+        if missing and not no_deps:
             print(f"Error: {manifest.id} needs Python packages this Hermes does not have: {', '.join(missing)}. "
                   "Installing plugin packages is not in this build yet; --no-deps installs it disabled.")
             return False
         held.extend(missing)
-        return not _tty() or args.yes_deps or args.enable or _ask("Install it?")
+        return not _tty() or yes_deps or enable or _ask("Install it?")
 
     try:
-        done = ops.install(ctx.home, source, force=args.force, catalog=pin, pinned=bool(source.revision),
+        done = ops.install(home, source, force=force, catalog=pin, pinned=bool(source.revision),
                            confirm=confirm)
     except ops.PluginOpError as error:
         print(f"Error: {error}")
         return 1
-    target = ctx.home.path / "plugins" / done.id
+    target = home.path / "plugins" / done.id
     after = target / "after-install.md"
     print()
     if after.is_file():
         print(panel(after.read_text(encoding="utf-8-sig").rstrip().splitlines()))
     else:
-        print(panel([f"Plugin installed: {args.identifier}", f"Location: {target}"], "✓ Installed"))
+        print(panel([f"Plugin installed: {identifier}", f"Location: {target}"], "✓ Installed"))
     print()
-    turn_on = args.enable or (not args.no_enable and not held and _tty() and _ask(f"Enable {done.id} now?"))
+    turn_on = enable or (not no_enable and not held and _tty() and _ask(f"Enable {done.id} now?"))
     if turn_on and not held:
         try:
-            ops.enable(ctx.home, done.id)
+            ops.enable(home, done.id)
         except ops.PluginOpError as error:
             print(f"Installed, but not enabled: {error}")
             return 1
@@ -105,14 +114,18 @@ def install(ctx: Context) -> int:
 
 
 def update(ctx: Context) -> int:
+    return update_plugins(ctx.home, getattr(ctx.args, "name", None), yes=getattr(ctx.args, "yes", False))
+
+
+def update_plugins(home: Home, name: str | None, *, yes: bool = False) -> int:
+    """`hermes plugins update [NAME] [--yes]`: one plugin, or every one with an update (asking unless `yes`)."""
     from hermes.plugins.installation import ops
 
-    name = getattr(ctx.args, "name", None)
-    names = [name] if name else [row["name"] for row in _updates(ctx.home) if row["update_available"]]
+    names = [name] if name else [row["name"] for row in _updates(home) if row["update_available"]]
     if not names:
         print("All installed plugins are up to date.")
         return 0
-    if not name and not getattr(ctx.args, "yes", False):
+    if not name and not yes:
         if not _tty():
             print("Plugins with updates: " + ", ".join(names) + "\nRun again with --yes to update them all.")
             return 1
@@ -121,7 +134,7 @@ def update(ctx: Context) -> int:
     failures = 0
     for plugin_id in names:
         try:
-            done = ops.update(ctx.home, plugin_id)
+            done = ops.update(home, plugin_id)
         except ops.PluginOpError as error:
             print(f"✗ {plugin_id}: {error}")
             failures += 1
