@@ -259,6 +259,21 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/spotify/*.md",
   "plugins/spotify/*.toml",
 ]
+"share/hermes-agent/plugins/advanced-delegation" = [
+  "plugins/advanced-delegation/*.py",
+  "plugins/advanced-delegation/*.md",
+  "plugins/advanced-delegation/*.toml",
+  "plugins/advanced-delegation/LICENSE",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing" = [
+  "plugins/advanced-delegation/skills/model-routing/SKILL.md",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing/references" = [
+  "plugins/advanced-delegation/skills/model-routing/references/*.md",
+]
+"share/hermes-agent/plugins/advanced-delegation/skills/model-routing/scripts" = [
+  "plugins/advanced-delegation/skills/model-routing/scripts/*.py",
+]
 "share/hermes-agent/plugins/byterover" = [
   "plugins/byterover/*.py",
   "plugins/byterover/*.toml",
