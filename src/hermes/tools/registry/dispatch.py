@@ -462,7 +462,8 @@ def _spill(call: ToolCall, outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcom
 def fit_batch(results: list[tuple[ToolCall, ToolOutcome]], ctx: ToolContext, settled: int = 0) -> list[ToolOutcome]:
     """The batch's results within `ctx.budget.per_batch` characters, counting *settled* (results of the
     batch already answered): the largest result not already saved to a file is saved first, until the
-    batch fits (`main`'s `enforce_turn_budget`). A result over its own cap was saved by `run`."""
+    batch fits (`main`'s `enforce_turn_budget`). A result over its own cap was saved by `run`. A result
+    whose notice would be longer than itself is kept (`main` swaps it anyway), so fitting never adds."""
     outcomes = [outcome for _, outcome in results]
     total = settled + sum(map(result_chars, outcomes))
     room = ctx.budget.per_batch
@@ -474,7 +475,10 @@ def fit_batch(results: list[tuple[ToolCall, ToolOutcome]], ctx: ToolContext, set
         if total <= room:
             break
         before = result_chars(outcomes[i])
-        outcomes[i] = _spill(results[i][0], outcomes[i], ctx)
-        total += result_chars(outcomes[i]) - before
+        saved = _spill(results[i][0], outcomes[i], ctx)
+        if result_chars(saved) >= before:
+            continue  # a short result would grow into the longer file notice: it stays as it is
+        outcomes[i] = saved
+        total += result_chars(saved) - before
         logger.info("batch budget: saved the result of %s (%d chars) to a file", results[i][0].name, before)
     return outcomes
