@@ -59,6 +59,7 @@ __all__ += [
     "migrate",
     "pets",
     "profile_moves",
+    "profile_repair",
     "projects",
     "prompt_refresh",
     "prune_advisor",

@@ -186,6 +186,13 @@ class SessionsRepairRouting(Args):
     max_gap_seconds: Annotated[float | None, A('--max-gap-seconds', type=float, help="Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)")]
 
 
+class SessionsRepairProfiles(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Perform the repairs (default: report only)')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable report')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip the confirmation prompt')]
+    legacy_main: Annotated[Literal['report', 'rekey', 'move'], A('--legacy-main', default='report', choices=('report', 'rekey', 'move'), help="What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart")]
+
+
 class SessionsRepairPrompts(Args):
     apply: Annotated[bool, A('--apply', action='store_true', help='Clear the verified prompts (default: report only)')]
     json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation')]
@@ -214,6 +221,7 @@ _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
 _browse = handlers('hermes.cli.commands.sessions.browse')
 _gateway = handlers('hermes.cli.commands.sessions.gateway_verbs')
+_profiles_repair = handlers('hermes.cli.commands.sessions.profiles_repair')
 
 NODES = (
     C(('sessions',),
@@ -276,14 +284,10 @@ NODES = (
       description='Find gateway conversations stranded in session rows whose routing identity (session_key/chat_id/origin) was never written — the damage a corrupt state.db write path leaves behind (#82616). Such a row is invisible to restart recovery, so the chat resumes an older session instead. Re-stamps each orphan from the keyed predecessor it continues, and only when that predecessor is unambiguous. Reports without touching the database unless --apply is given.',
       arguments=SessionsRepairRouting),
     C(('sessions', 'repair-profiles'),
+      handler=_profiles_repair('repair_profiles'),
       help='Settle session/routing state that landed under the wrong profile',
       description="Scan every profile's state.db (and the gateway's voice-mode / sessions.json files) for durable state crossed between profiles: rows whose profile_name disagrees with their session key, rows sitting in another profile's store, parent links crossing namespaces, routing rows outside the default store or for a profile that no longer exists, and Telegram topic / voice-mode entries missing their bot's profile. Reports without touching anything unless --apply is given; --apply refuses while a gateway is running, snapshots every store first, and is safe to re-run.",
-      arguments=(
-        A('--apply', action='store_true', help='Perform the repairs (default: report only)'),
-        A('--json', action='store_true', help='Machine-readable report'),
-        A('--yes', '-y', action='store_true', help='Skip the confirmation prompt'),
-        A('--legacy-main', default='report', choices=('report', 'rekey', 'move'), help="What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart"),
-    )),
+      arguments=SessionsRepairProfiles),
     C(('sessions', 'repair-prompts'),
       handler=_maintenance('repair_prompts'),
       help='Report or clear stored system prompts degraded to a reduced-toolset build',
