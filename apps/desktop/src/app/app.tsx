@@ -14,6 +14,7 @@ import { BrowserWindow } from '../windows/browser'
 import { PetCompanion, PetWindow } from '../windows/pet'
 import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
+import { TelemetryHost } from '../telemetry/host'
 
 const MainWindow = () => {
   const { bridge } = useServices()
@@ -22,6 +23,7 @@ const MainWindow = () => {
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
       {bridge.boot.window.kind === 'main' && <ActivityNotifications />}
       {bridge.boot.window.kind === 'main' && <DeepLinkRelay />}
+      {bridge.boot.window.kind === 'main' && <TelemetryHost />}
       <PluginRuntime />
       {bridge.boot.window.kind === 'main' && <HudHandoff />}
       {bridge.boot.window.kind === 'main' && <PetCompanion />}

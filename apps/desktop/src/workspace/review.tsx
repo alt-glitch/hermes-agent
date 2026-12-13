@@ -1,6 +1,7 @@
 /** The repository owns paths and mutations. The chat only chooses a starting
  * folder, which can be several levels down from the root. */
 import { composing } from '../core/ime'
+import { AnimatedInt } from '../ui/animated-int'
 import type { Bridge } from '@hermes/desktop-ipc'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useServices } from '../app/services'
@@ -388,8 +389,12 @@ const Changes = ({
                 >
                   <Codicon name={expanded ? 'chevron-down' : 'chevron-right'} />
                   <span>{row.name}</span>
-                  <b>+{row.added}</b>
-                  <b>−{row.removed}</b>
+                  <b>
+                    +<AnimatedInt value={row.added} />
+                  </b>
+                  <b>
+                    −<AnimatedInt value={row.removed} />
+                  </b>
                 </button>
               </div>
             )

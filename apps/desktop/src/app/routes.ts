@@ -29,18 +29,39 @@ export const PAGES = [
 
 export type Page = (typeof PAGES)[number]
 
+/**
+ * Where a page draws in the portal shell (main: `isOverlayView`, and the Chats panel collapsed
+ * beside any page that is not a chat, `contrib/surfaces.tsx` SidebarSurface):
+ * - `overlay`: a card over the shell, with its own close control;
+ * - `frame`: the page fills the frame beside the rail, without the Chats panel or the tab strip;
+ * - `chat`: a chat-like page drawn in the conversation pane, beside the Chats panel.
+ */
+export type Placement = 'overlay' | 'frame' | 'chat'
+
+const PLACEMENT: Readonly<Record<Page, Placement>> = {
+  settings: 'overlay',
+  'command-center': 'overlay',
+  'session-import': 'overlay',
+  connections: 'frame',
+  capabilities: 'frame',
+  messaging: 'frame',
+  webhooks: 'overlay',
+  artifacts: 'frame',
+  cron: 'overlay',
+  inbox: 'frame',
+  groups: 'chat',
+  profiles: 'overlay',
+  agents: 'overlay',
+  starmap: 'overlay',
+  'design-system': 'frame',
+  'move-to-cloud': 'frame',
+  kanban: 'frame',
+}
+
+export const placementOf = (page: Page): Placement => PLACEMENT[page]
+
 /** Pages drawn as a card over the shell rather than inside the workspace. */
-export const OVERLAY_PAGES: ReadonlySet<Page> = new Set([
-  'artifacts',
-  'settings',
-  'command-center',
-  'session-import',
-  'webhooks',
-  'cron',
-  'profiles',
-  'agents',
-  'starmap',
-])
+export const OVERLAY_PAGES: ReadonlySet<Page> = new Set(PAGES.filter(page => PLACEMENT[page] === 'overlay'))
 
 /** Who owns a session when it is not the default local profile. */
 export interface Owner {

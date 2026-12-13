@@ -25,10 +25,12 @@ from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
 from hermes.rpc import kanban_types as kt
+from hermes.rpc import local_model_types as lm
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
+from hermes.rpc import starmap_types as sm
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -1159,6 +1161,49 @@ class ClientReady:
     """The client's per-launch id: a reconnect to this backend never counts twice."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeatureUsed:
+    area: str
+    """A Desktop area in `main`'s words (`settings_keys`, `starmap`, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrictionSeen:
+    friction: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
+                  "slow_frame"]
+    detail: str
+    """One of the friction's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OnboardingStepped:
+    step: Literal["choose_later", "consent", "first_message", "free_tier_ready", "guide", "guide_skip", "model_pick",
+                  "provider_api_key", "provider_local", "provider_oauth", "provider_setup", "sign_in"]
+    event: Literal["abandoned", "completed", "reached"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrameCount:
+    bucket: Literal["50ms_to_100ms", "100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"]
+    count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LongFramesDay:
+    day: str
+    """The finished UTC day, `YYYY-MM-DD`."""
+    frames: tuple[FrameCount, ...] = ()
+    visible_ms: int = 0
+    """How long the window was visible that day."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DayRecorded:
+    recorded: bool
+    """Settled (counted, or too old to count): the client drops its copy. False while the profile does
+    not collect: the client keeps it."""
+
+
 METRICS_STATUS = Method("shared_metrics.status", Empty, MetricsConsent, "The profile's shared-metrics answer.")
 METRICS_SET = Method("shared_metrics.set", SetMetricsConsent, MetricsConsent,
                      "Write both opt-ins and the offer version in one locked write; reconcile the send window.",
@@ -1168,6 +1213,14 @@ METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", SlashCommandTyped
                                Lane.WRITE)
 METRICS_STARTUP = Method("shared_metrics.startup_latency", ClientReady, Ok,
                          "Count the client's launch-to-ready time once per launch.", Lane.WRITE)
+METRICS_FEATURE_USE = Method("shared_metrics.desktop_feature_use", FeatureUsed, Ok,
+                             "Count a Desktop area the person opened, once a UTC day per area.", Lane.WRITE)
+METRICS_FRICTION = Method("shared_metrics.desktop_friction", FrictionSeen, Ok,
+                          "Count one Desktop friction event (at most 50 a day per kind and detail).", Lane.WRITE)
+METRICS_ONBOARDING = Method("shared_metrics.desktop_onboarding", OnboardingStepped, Ok,
+                            "Count one Desktop first-run step, once per profile.", Lane.WRITE)
+METRICS_LONG_FRAMES = Method("shared_metrics.desktop_long_frames", LongFramesDay, DayRecorded,
+                             "Count one finished Desktop day of long frames, in that day's period.", Lane.WRITE)
 
 CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
 CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
@@ -1907,6 +1960,17 @@ CURATOR_RUN = Method("curator.run", Empty, CuratorStatus, "Review skills for ina
 MEMORY_RESET = Method("memory.reset", ResetMemory, Memory, "Delete selected profile memory files.", Lane.WRITE)
 
 
+# The Star Map: what the agent has learned.
+
+LEARNING_GRAPH = Method("learning.graph", Empty, sm.LearningGraph,
+                        "Learned skills and memory entries as the Star Map's graph.")
+LEARNING_NODE = Method("learning.node", sm.NodeRef, sm.NodeDetail, "One learned node's content, for an edit.")
+LEARNING_EDIT = Method("learning.edit", sm.EditNode, sm.NodeChange, "Rewrite a learned skill or a memory entry.",
+                       Lane.WRITE, (ev.ConfigChanged,))
+LEARNING_DELETE = Method("learning.delete", sm.NodeRef, sm.NodeChange,
+                         "Archive a learned skill or delete a memory entry.", Lane.WRITE, (ev.ConfigChanged,))
+
+
 
 # Cron, kanban, gateway.
 
@@ -2539,6 +2603,42 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
+# Local models: the managed llama.cpp runtime (machine-wide), the default model (this profile).
+
+LOCAL_MODELS_STATUS = Method("local_models.status", Empty, lm.LocalModelsStatus,
+                             "The runtime, the server, the downloaded models and the profile's local default.")
+LOCAL_MODELS_HARDWARE = Method("local_models.hardware", Empty, lm.LocalHardware, "GPU and system memory right now.")
+LOCAL_MODELS_CATALOG = Method("local_models.catalog", Empty, lm.LocalCatalog,
+                              "The curated models, each priced for this machine.")
+LOCAL_MODELS_JOBS = Method("local_models.jobs", Empty, lm.LocalJobs, "Running, paused and recent local-model jobs.")
+LOCAL_MODELS_JOB = Method("local_models.job", lm.LocalJobRef, lm.LocalJob, "One local-model job.")
+LOCAL_MODELS_INSTALL_RUNTIME = Method("local_models.install_runtime", lm.LocalInstallRuntime, lm.LocalRuntimeStarted,
+                                      "Install or update the pinned llama.cpp engine (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD = Method("local_models.download", lm.LocalModelRef, lm.LocalDownloadStarted,
+                               "Download this machine's build of a catalog model (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD_BROWSED = Method("local_models.download_browsed", lm.LocalDownloadBrowsed,
+                                       lm.LocalDownloadStarted, "Download a GGUF found on Hugging Face (a job).",
+                                       Lane.WRITE)
+LOCAL_MODELS_PAUSE = Method("local_models.pause", lm.LocalJobRef, lm.LocalPaused, "Pause a job's download.",
+                            Lane.WRITE)
+LOCAL_MODELS_RESUME = Method("local_models.resume", lm.LocalJobRef, lm.LocalResumed, "Resume a paused job.", Lane.WRITE)
+LOCAL_MODELS_DELETE = Method("local_models.delete", lm.LocalModelRef, Ok, "Delete a model's files from this machine.",
+                             Lane.WRITE)
+LOCAL_MODELS_QUICKSTART = Method("local_models.quickstart", lm.LocalQuickstart, lm.LocalQuickstartStarted,
+                                 "Engine, model, server and default in one job.", Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_SERVER = Method("local_models.server", lm.LocalServerAction, Ok, "Turn the local server on or off.",
+                             Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_EJECT = Method("local_models.eject", lm.LocalModelRef, Ok, "Free a loaded model's memory now.", Lane.WRITE)
+LOCAL_MODELS_ACTIVATE = Method("local_models.activate", lm.LocalModelRef, lm.LocalJobStarted,
+                               "Make a downloaded model the default for new chats (a job).", Lane.WRITE,
+                               (ev.ConfigChanged,))
+LOCAL_MODELS_SEARCH = Method("local_models.search", lm.LocalSearch, lm.LocalHubHits,
+                             "Search Hugging Face for GGUF models.")
+LOCAL_MODELS_SEARCH_FILES = Method("local_models.search_files", lm.LocalRepoRef, lm.LocalRepoFiles,
+                                   "The builds a Hugging Face repository offers, with a fit for this machine.")
+LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.LocalSideloaded,
+                               "Add a GGUF already on this machine.", Lane.WRITE)
+
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
@@ -2561,6 +2661,7 @@ METHODS: tuple[Method, ...] = (
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
+    METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
@@ -2578,6 +2679,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
@@ -2598,4 +2700,8 @@ METHODS: tuple[Method, ...] = (
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
+    LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,
+    LOCAL_MODELS_INSTALL_RUNTIME, LOCAL_MODELS_DOWNLOAD, LOCAL_MODELS_DOWNLOAD_BROWSED, LOCAL_MODELS_PAUSE,
+    LOCAL_MODELS_RESUME, LOCAL_MODELS_DELETE, LOCAL_MODELS_QUICKSTART, LOCAL_MODELS_SERVER, LOCAL_MODELS_EJECT,
+    LOCAL_MODELS_ACTIVATE, LOCAL_MODELS_SEARCH, LOCAL_MODELS_SEARCH_FILES, LOCAL_MODELS_SIDELOAD,
 )

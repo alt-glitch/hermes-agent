@@ -127,6 +127,7 @@ export class ComposerKeys {
     const twice = now - this.lastEsc < 800
     const draft = this.draft
     if (busy && twice) this.host.interrupt()
+    else if (busy && draft.empty) this.host.note('esc again to interrupt')
     else if (!draft.empty && twice) {
       this.host.history().add(draft.text())
       draft.clear()

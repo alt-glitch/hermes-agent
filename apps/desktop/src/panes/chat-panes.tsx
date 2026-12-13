@@ -5,8 +5,8 @@ import { useCommands } from '../commands/commands'
 import { ChatPane } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { hasPageView, PageHost } from '../app/pages'
-import { PluginPage } from '../plugins/surfaces'
-import { OVERLAY_PAGES } from '../app/routes'
+import { placementOf } from '../app/routes'
+import { NEW_SESSION_TITLE } from '../sessions/tab-title'
 import { NewChat, OpenChat, type ComposerSlot } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
@@ -41,7 +41,11 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
       <ContextMenu.Trigger asChild>
         <div
           ref={button}
-          aria-label={title}
+          aria-label={
+            // main registers a draft's tab under the bare placeholder and only draws the live draft
+            // title (session-tile.tsx tileTitle vs tabTitle).
+            tab.route.kind === 'new-chat' ? NEW_SESSION_TITLE : title
+          }
           title={title}
           aria-selected={selected}
           className="portal-tab"
@@ -163,16 +167,15 @@ const Pane = ({
   readonly focused: boolean
   readonly options: ShellProps
 }) => {
-  const { t, workspace, route: location, backends } = useServices()
+  const { workspace, route: location, backends } = useServices()
   const shown = useStore(workspace.layout.tabs)
   const strip = useRef<HTMLDivElement>(null)
   const route = useStore(location)
   const { tabs } = workspace
   const tab = group.selected
   const page =
-    route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? route : null
-  const extension = route.kind === 'extension' && focused ? route.path : null
-  const chat = !page && !extension && tab.route.kind === 'session'
+    route.kind === 'page' && hasPageView(route.page) && placementOf(route.page) === 'chat' ? route : null
+  const chat = !page && tab.route.kind === 'session'
   const focus = () => {
     if (!focused && !page) tabs.select(tab)
   }
@@ -197,23 +200,8 @@ const Pane = ({
             {shown && group.tabs.map(item => <Tab key={item.key} tab={item} group={group} />)}
           </div>
           {shown && <TabOverflow group={group} strip={strip} />}
-          {shown && (
-            <button
-              aria-label={t.t('zones.newSessionTab')}
-              className="portal-tab-new"
-              onClick={() => {
-                tabs.newTab(group)
-                requestAnimationFrame(() =>
-                  document
-                    .querySelector<HTMLElement>('[data-pane-active="true"] [data-composer-input]')
-                    ?.focus(),
-                )
-              }}
-              type="button"
-            >
-              <Codicon name="add" />
-            </button>
-          )}
+          {/* main's portal conversation zone hides the strip's "+" (portal-conversation-header.tsx
+              hideNewTab): a tab comes from Mod+T, the agent card's "+" or New chat's split. */}
         </div>
         {options.tools}
       </div>
@@ -223,9 +211,7 @@ const Pane = ({
         onPointerDownCapture={focus}
         onFocusCapture={focus}
       >
-        {extension ? (
-          <PluginPage path={extension} />
-        ) : page ? (
+        {page ? (
           <PageHost route={page} />
         ) : (
           <ChatPane key={tab.key} value={tab}>

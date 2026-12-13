@@ -1,29 +1,29 @@
-.portal-agent-screen,
-.portal-agent-screen > button {
+.portal-agent-screen-row,
+.portal-agent-screen-row > button {
   display: flex;
   align-items: center;
   min-width: 0;
 }
-.portal-agent-screen > button {
+.portal-agent-screen-row > button {
   height: 36px;
   border-radius: 6px;
   gap: 8px;
   padding-inline: 8px;
   color: var(--portal-sidebar-chat-ink);
 }
-.portal-agent-screen > button:first-child {
+.portal-agent-screen-row > button:first-child {
   flex: 1;
 }
-.portal-agent-screen > button:hover {
+.portal-agent-screen-row > button:hover {
   background: var(--portal-sidebar-action);
 }
-.portal-agent-screen > button > span,
-.portal-agent-screen small {
+.portal-agent-screen-row > button > span,
+.portal-agent-screen-row small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.portal-agent-screen small {
+.portal-agent-screen-row small {
   margin-inline-start: auto;
   color: var(--portal-text-brand);
 }

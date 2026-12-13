@@ -56,5 +56,6 @@ export const isRemote = (failure: BackendFailure): boolean =>
   failure.kind === 'reauth' ||
   failure.kind === 'cloud-down' ||
   failure.kind === 'host-key-changed' ||
+  failure.kind === 'host-not-installed' ||
   failure.kind === 'ssh-auth' ||
   failure.kind === 'ssh-client'

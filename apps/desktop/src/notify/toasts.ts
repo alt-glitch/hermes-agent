@@ -82,3 +82,18 @@ export const createToasts = (timers: {
     },
   }
 }
+
+/**
+ * The handler for a user action's failure (main `store/notifications.ts` notifyError): an error
+ * toast titled with what failed and the error's own words, with an optional action (Retry).
+ */
+export const reportFailure =
+  (toasts: Toasts, title: string, action?: ToastAction) =>
+  (error: unknown): void => {
+    toasts.show({
+      kind: 'error',
+      title,
+      message: error instanceof Error ? error.message : String(error),
+      ...(action ? { action } : {}),
+    })
+  }

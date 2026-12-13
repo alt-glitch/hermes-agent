@@ -173,7 +173,7 @@ test(`portal: provider settings create, replace and remove a custom key after a 
     )
     await fill(window, name, 'LAB_TEST_KEY')
     await window.click('.s-key-add button')
-    const field = '.s-key-row input[aria-label=LAB_TEST_KEY]'
+    const field = '.s-key-row input[data-key=LAB_TEST_KEY]'
     await window.waitFor(
       `document.querySelector('${field}')?.placeholder.endsWith("cret")`,
       'saved masked key',
@@ -456,9 +456,13 @@ test('portal: System shows recent GUI activity, refreshes on focus and exposes r
     await visit(window, 'command-center?section=system', '.s-sys-activity')
     const activity = '.s-sys-activity .s-sys-meta'
     await window.waitFor("document.querySelector('.s-sys-head button')?.disabled===false", 'system status')
-    expect(await window.text(activity)).toBe(
-      Array.from({ length: 8 }, (_, n) => 'Activity ' + (n + 2)).join('\n'),
+    // The activity reads on its own after the status: wait for that read, then compare exactly.
+    const expected = Array.from({ length: 8 }, (_, n) => 'Activity ' + (n + 2)).join('\n')
+    await window.waitFor(
+      `document.querySelector('${activity}')?.innerText.includes('Activity')`,
+      'the GUI activity read',
     )
+    expect(await window.text(activity)).toBe(expected)
     const reading = `document.querySelector('${activity}')`
     expect(await window.eval(`getComputedStyle(${reading}).userSelect`)).toBe('text')
     expect(await window.eval(`${reading}.scrollHeight<=${reading}.clientHeight`)).toBe(true)

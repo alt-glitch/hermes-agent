@@ -402,6 +402,13 @@
   color: inherit;
 }
 
+.s-link-row[aria-pressed='true'] {
+  padding-inline: 12px;
+  border-radius: 8px;
+  outline: 1px solid var(--ui-accent);
+  outline-offset: -1px;
+}
+
 .s-link-copy {
   flex: 1;
   min-width: 0;

@@ -64,7 +64,7 @@ test(`portal: installed pet gallery, overlay and restart preserve the renamed co
     overlay.close()
     if (!window.process) throw new Error('Missing Electron process')
     const exited = once(window.process, 'exit')
-    await window.eval("window.hermes.send('app.quit')")
+    window.requestQuit()
     expect((await exited)[0]).toBe(0)
     const next = await launch()
     await next.waitFor(sprite, 'companion restored from profile')

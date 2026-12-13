@@ -1,5 +1,4 @@
-.portal-stage-body:has(> .cap-page),
-.classic-stage:has(> .cap-page) {
+.portal-stage-body:has(> .cap-page) {
   min-height: 0;
   padding: 0;
   place-items: stretch;
@@ -183,25 +182,19 @@
   overflow-wrap: anywhere;
 }
 
-@container (width > 560px) {
-  .cap-page[data-shell='classic'] .cap-header {
-    float: right;
-  }
-}
-
-.cap-page[data-shell='portal'] {
+.cap-page {
   font-size: 14px;
 }
-.cap-page[data-shell='portal'] h1 {
+.cap-page h1 {
   font: 400 36px/1.2 var(--portal-font-display);
 }
-.cap-page[data-shell='portal'] .cap-tabs {
+.cap-page .cap-tabs {
   border-bottom: 1px solid var(--portal-stroke-divider);
   margin: 16px 0 24px;
 }
-.cap-page[data-shell='portal'] .cap-tabs button {
+.cap-page .cap-tabs button {
   padding: 10px 14px;
 }
-.cap-page[data-shell='portal'] .cap-card {
+.cap-page .cap-card {
   border-radius: 12px;
 }

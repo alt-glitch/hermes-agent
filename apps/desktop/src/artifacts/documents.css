@@ -51,7 +51,7 @@
   min-height: 0;
 }
 .document-preview iframe,
-.document-preview img {
+.document-preview [data-slot='svg-artifact'] {
   width: 100%;
   flex: 1;
   min-height: 0;

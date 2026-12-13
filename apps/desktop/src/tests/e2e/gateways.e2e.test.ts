@@ -77,9 +77,14 @@ test.skipIf(process.platform !== 'linux')(
 )
 
 const open = async (app: AppWindow) => {
-  const trigger = '.portal-machine-details'
+  // The machine row's status button opens its menu; Manage machines leads to the registry.
+  const trigger = '.portal-machine-status'
   await app.waitFor(`!!document.querySelector('${trigger}')`, 'the machine menu')
-  await app.click(trigger)
+  await app.eval(`document.querySelector('${trigger}').focus()`)
+  await app.press('Enter')
+  const manage = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes(${JSON.stringify('Manage machines')}))`
+  await app.waitFor(`!!${manage}`, 'Manage machines in the machine menu')
+  await app.eval(`${manage}.click()`)
   await app.waitFor(
     `location.hash === '#/settings?tab=gateway' && !!document.querySelector('[data-gateway=local]')`,
     'gateway registry',
@@ -116,8 +121,8 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     }
   const tools = '.s-mode-save'
   await guard(local, first, 'gateway-add-portal', async () => {
-    await first.waitFor("!!document.querySelector('.portal-machine-state')", 'machine status')
-    await first.eval("document.querySelector('.portal-machine-state').focus()")
+    await first.waitFor("!!document.querySelector('.portal-machine-status')", 'machine status')
+    await first.eval("document.querySelector('.portal-machine-status').focus()")
     await first.press('Enter')
     await first.waitFor("!!document.querySelector('.backend-menu')", 'gateway actions')
     expect(
@@ -152,7 +157,7 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     expect(registry().primary).toBe('lab')
     expect(await first.text('[data-gateway=local]')).toContain('Current')
     await click(first, tools, 'Save and reconnect')
-    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
     await first.waitFor(`!!document.querySelector('${work}')`, 'remote secondary profile')
     await first.click(work)
     await sendPrompt(first, 'Which machine owns this work?')
@@ -380,10 +385,10 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       expect(chat).toContain('connection=lab')
       proxy.drop()
       await app.waitFor(
-        "document.querySelector('.portal-machine-state')?.innerText==='Offline'",
+        "document.querySelector('.portal-machine-status .portal-status-value')?.textContent==='Offline'",
         'offline status',
       )
-      await app.eval("document.querySelector('.portal-machine-state').focus()")
+      await app.eval("document.querySelector('.portal-machine-status').focus()")
       await app.press('Enter')
       await app.waitFor(
         "document.querySelector('.backend-menu-state')?.innerText.includes('Inference not ready')",
@@ -401,7 +406,7 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       await app.press('Escape')
       proxy.resume()
       await app.waitFor(
-        "document.querySelector('.portal-machine-state')?.innerText==='Connected'",
+        "document.querySelector('.portal-machine-status .portal-status-value')?.textContent==='Connected'",
         'automatic recovery after failed reconnect',
       )
       expect(upgrades()).toBeGreaterThan(initial)
@@ -459,7 +464,7 @@ test('portal: a detached session follows its remote owner and closes on gateway 
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-window', async () => {
     const row =
-      "[...document.querySelectorAll('.portal-chat-row-main')].find(item=>item.innerText.includes('Lab window'))"
+      "[...document.querySelectorAll('.portal-session-open')].find(item=>item.innerText.includes('Lab window'))"
     await app.waitFor(`!!(${row})`, 'remote chat')
     const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
     await app.eval(
@@ -583,7 +588,7 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
   useLab(local, launchGateway(remote))
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-project', async () => {
-    const title = `[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Browse lab notes')`
+    const title = `[...document.querySelectorAll('.portal-session-open')].find(el=>el.innerText.trim()==='Browse lab notes')`
     await app.waitFor(`!!(${title})`, 'the remote project chat')
     await app.eval(`(${title}).click()`)
     await app.waitFor("document.body.innerText.includes('Project on the lab machine.')", 'project transcript')
@@ -689,7 +694,10 @@ test('portal: download a gateway workspace file beyond the preview limit and dis
       const held = () =>
         readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
       writeFileSync(target, 'keep me')
-      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await app.waitFor(
+        "!!document.querySelector('[data-status-item=workspace-cwd] button')",
+        'remote workspace',
+      )
       await chooseProject(app, 'Reports')
       await sendPrompt(app, 'Find the report.')
       await app.waitFor("document.body.innerText.includes('Here are the files.')", 'remote transcript')
@@ -778,7 +786,7 @@ test('portal: rename on the gateway follows previews and rejects stale selection
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'remote-rename', async () => {
       const title =
-        "[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Edit names')"
+        "[...document.querySelectorAll('.portal-session-open')].find(el=>el.innerText.trim()==='Edit names')"
       await app.waitFor('!!(' + title + ')', 'the remote chat')
       await app.eval('(' + title + ').click()')
       await app.waitFor("document.body.innerText.includes('Rename in this project.')", 'remote transcript')
@@ -880,7 +888,10 @@ test('portal: a disconnected workspace drops its file preview and reloads the tr
     useLab(local, endpoint, proxy.url)
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'gateway-workspace-reconnect', async () => {
-      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await app.waitFor(
+        "!!document.querySelector('[data-status-item=workspace-cwd] button')",
+        'remote workspace',
+      )
       await chooseProject(app, 'Gateway project')
       await sendPrompt(app, 'Open the project.')
       await app.waitFor("document.body.innerText.includes('A project on the gateway.')", 'remote session')
@@ -959,7 +970,7 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     useLab(local, endpoint, proxy.url)
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'artifact-remote', async () => {
-      const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+      const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
       await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
       await app.click(work)
       await sendPrompt(app, 'Prepare the remote drawings')
@@ -1171,7 +1182,7 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'agent-overview-remote', async () => {
     await app.eval('location.hash = "#/profiles"')
-    const work = `[...document.querySelectorAll('.agent-directory-agent')].find(el => el.getAttribute('aria-label').toLowerCase().startsWith('work'))`
+    const work = `[...document.querySelectorAll('.agent-directory-card')].find(el => el.getAttribute('aria-label').toLowerCase().startsWith('work'))`
     await app.waitFor(`!!(${work})`, 'the remote work agent')
     await app.eval(`(${work}).click()`)
     await app.waitFor(
@@ -1274,10 +1285,10 @@ esac`,
     },
   })
   await guard(local, app, 'gateway-ssh-terminal', async () => {
-    await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'SSH workspace')
+    await app.waitFor("!!document.querySelector('[data-status-item=workspace-cwd] button')", 'SSH workspace')
     await chooseProject(app, "Lab's notes")
     await app.waitFor(
-      "document.querySelector('button[aria-label=Workspace]')?.title===" + JSON.stringify(folder),
+      "document.querySelector('[data-status-item=workspace-cwd] button')?.title===" + JSON.stringify(folder),
       'remote draft project',
     )
     const generation = await app.eval<number>(
@@ -1325,6 +1336,93 @@ esac`,
   })
 }, 120_000)
 
+test('portal: Managed updates updates an SSH host and shows the versions and the profile it restored', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  // The host's real gateway, through the user's ssh. Every other command runs on this machine's
+  // shell as the host's would, where `hermes` (on the host's PATH) plays the update: the real one
+  // would move this checkout. It records the run, waits for the test, and moves the version.
+  const fixture = join(import.meta.dir, '../../../tests/e2e/fixture/ssh')
+  const version = join(local.dir, 'host-version')
+  writeFileSync(version, 'v1.0.0')
+  const bin = join(local.dir, 'host-bin')
+  mkdirSync(bin)
+  script(
+    join(bin, 'hermes'),
+    `case " $* " in
+  *" --version "*)
+    echo "Hermes Agent $(cat "${version}") (2026.12.1)" ;;
+  *" update --yes "*)
+    echo run >> "${local.dir}/updates"
+    # Held until the test has seen the run in flight.
+    while [ ! -e "${local.dir}/release" ]; do sleep 0.05; done
+    echo v1.1.0 > "${version}"
+    echo "✓ Updated" ;;
+  *) exit 10 ;;
+esac`,
+  )
+  const ssh = script(
+    join(local.dir, 'ssh'),
+    `case " $* " in
+  *" -L "*)
+    export STANDIN_DIR="${local.dir}"
+    exec "${fixture}" "$@" ;;
+  *" gateway attach "*)
+    export HOME="${remote.dir}" HERMES_HOME="${remote.home}"
+    exec "${HERMES}" gateway attach --start --json ;;
+  *)
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+    shift
+    export PATH="${bin}:$PATH" TMPDIR="${local.dir}"
+    exec /bin/sh -c "$*" ;;
+esac`,
+  )
+  const config = join(local.home, 'config.yaml')
+  writeFileSync(config, readFileSync(config, 'utf8') + 'desktop:\n  ssh_path: ' + JSON.stringify(ssh) + '\n')
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'box',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.invalid' },
+      ],
+    }),
+  )
+  const app = await local.launch({
+    env: { HOME: local.dir, USERPROFILE: local.dir, PATH: local.dir + ':' + process.env['PATH'] },
+  })
+  await guard(local, app, 'gateway-managed-update', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the SSH host attached')
+    await app.eval('location.hash = "#/settings?tab=gateway&page=managed-updates"')
+    const row = '.s-managed-update[data-connection=box]'
+    await app.waitFor(
+      `document.querySelector('${row}')?.innerText.includes('alice@box.invalid')`,
+      'the SSH host row',
+    )
+    expect(await app.eval<string>("document.querySelector('.s-section-head h3').innerText")).toBe(
+      'Managed updates',
+    )
+    await app.eval(`document.querySelector('${row} .s-button').click()`)
+    await app.waitFor(`document.querySelector('${row}')?.dataset.status === 'updating'`, 'updating')
+    expect(await app.eval<boolean>(`document.querySelector('${row} .s-button').disabled`)).toBe(true)
+    writeFileSync(join(local.dir, 'release'), '')
+    await app.waitFor(`document.querySelector('${row}')?.dataset.status === 'updated'`, 'updated', 60_000)
+    const text = await app.eval<string>(`document.querySelector('${row}').innerText`)
+    expect(text).toContain('Updated')
+    expect(text).toContain('v1.0.0 → v1.1.0')
+    expect(text).toContain('Restored agents: default')
+    expect(readFileSync(join(local.dir, 'updates'), 'utf8').trim().split('\n')).toEqual(['run'])
+    // The chat is served again after the update.
+    await app.eval('location.hash = "#/"')
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer back')
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
+
 test('portal: choose projects on a remote gateway before first send and between turns', async () => {
   const local = await World.create([])
   worlds.push(local)
@@ -1339,14 +1437,14 @@ test('portal: choose projects on a remote gateway before first send and between 
   useLab(local, launchGateway(remote))
   const env = { HOME: local.dir, USERPROFILE: local.dir }
   const app = await local.launch({ env })
-  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  const chip = 'document.querySelector(\'[data-status-item="workspace-cwd"] button\')?.title'
   await guard(local, app, 'gateway-project-choice', async () => {
     await app.waitFor(chip + "==='Home'", 'remote home')
     await chooseProject(app, 'Design')
     await app.waitFor(chip + '===' + JSON.stringify(first), 'selected remote folder')
     if (!app.process) throw new Error('Missing Electron process')
     const exited = once(app.process, 'exit')
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await local.launch({ env })
@@ -1399,7 +1497,7 @@ test('portal: browse and create a working folder on the gateway without a local 
   symlinkSync(join(local.dir, 'Device only'), join(remote.dir, 'Private alias'))
   useLab(local, launchGateway(remote))
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
-  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  const chip = 'document.querySelector(\'[data-status-item="workspace-cwd"] button\')?.title'
   const path = "document.querySelector('.remote-picker header > span')?.title"
   const picker = '.remote-picker'
   const entries = '.remote-picker-entries'
@@ -1480,7 +1578,7 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
   )
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   const work = '.portal-agent-group[aria-label^=Work]'
-  const menu = work + ' .portal-agent-card-action[aria-haspopup=menu]'
+  const menu = work + ' .portal-agent-menu-trigger'
   const show = async () => {
     await app.waitFor(`!!document.querySelector('${menu}')`, 'remote agent menu')
     await app.eval(`document.querySelector('${menu}').focus()`)
@@ -1542,7 +1640,7 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
       'remote control',
     )
     await app.screenshot(join(local.dir, 'remote-agent-screen.png'))
-    await app.click(work + ' button:has(.codicon-add)')
+    await app.click(work + ' .portal-agent-new')
     await app.waitFor("!document.querySelector('.screen-panel')", 'private viewer detached on chat change')
     await app.waitFor(`!document.querySelector('${row}')`, 'remote Screen row removed after detach')
     await show()
@@ -1603,7 +1701,7 @@ test('portal: a large download saves original profile bytes and cancels partial 
     const held = () =>
       readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
     writeFileSync(target, 'keep me')
-    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    const work = '.portal-agent-group[aria-label^=Work] .portal-agent-new'
     await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
     await app.click(work)
     await sendPrompt(app, 'Make the report')
@@ -1703,7 +1801,7 @@ test('portal: blank chat uses the current remote machine and its own saved defau
   writeFileSync(join(remote.home, 'profiles', 'work', 'profile.yaml'), 'display_name: Lab Analyst\n')
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-blank-chat', async () => {
-    const target = "document.querySelector('.portal-new-chat-target')"
+    const target = "document.querySelector('.portal-new-session-picker')"
     await app.waitFor(
       `${target}?.getAttribute('aria-label').endsWith(' · Lab')`,
       'current machine in the picker',

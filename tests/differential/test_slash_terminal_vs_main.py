@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import launcher, requires_main, venv
+from main_tree import CHECKOUT, launcher, requires_main, venv
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -42,6 +42,10 @@ INTENDED: dict[str, str] = {
                "comment calls the live agent's key the right one). The rewrite shows the key the conversation's "
                "route sends, as main's REPL does with a live agent.",
 }
+INTENDED["/diff session"] = (
+    "main's terminal UI asks its slash worker, which holds no agent, so `/diff session` answers 'No active agent "
+    "session.' whatever the checkpoints; the rewrite answers from the conversation's folder and its snapshots, as "
+    "main's REPL does with an agent (`_print_session_diff`).")
 WAITING = {"/context": "main counts gateway persistence metadata in the conversation and sends different system "
                        "instructions; the counts are compared once the agent's prompt is reconciled "
                        "(tests/differential/test_cli_slash_vs_main.py WAITING)."}
@@ -53,6 +57,7 @@ class Server:
 
     proc: subprocess.Popen[str]
     main: bool
+    env: dict[str, str] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
     sent: int = 0
 
@@ -193,7 +198,8 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
     root = tmp_path_factory.mktemp("slash-terminal")
     started: list[tuple[Server, Any, Path]] = []
 
-    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "") -> tuple[Side, Path, Path]:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "",
+              extra: dict[str, str] | None = None) -> tuple[Side, Path, Path]:
         base = root / f"{'main' if main else 'new'}-{len(started)}"
         home, user = base / "home", base / "user"
         home.mkdir(parents=True)
@@ -210,10 +216,11 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
         else:
             env |= {"HERMES_HOME": str(home)}
             argv = [sys.executable, "-m", "hermes.rpc", "--stdio"]
+        env |= extra or {}
         with (base / "stderr").open("w") as errors:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, env=env,
                                     cwd=home, text=True)
-        server = Server(proc, main)
+        server = Server(proc, main, env)
         started.append((server, provider, base))
         side = Side(server)
         side.open()
@@ -238,13 +245,13 @@ type Answer = tuple[str, str | None, str | None]
 
 def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
         lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT,
-        config: str = "") -> list[tuple[str, Answer, Answer]]:
+        config: str = "", ours: dict[str, str] | None = None) -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
     itself, and the next line waits for that turn on both sides."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, log = sides(main, script, config)
+        side, home, log = sides(main, script, config, None if main else ours)
         LOGS[main] = log
         for text in turns:
             side.turn(text)
@@ -254,6 +261,7 @@ def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
             text, prefill, sent = shown(main, side.command(line))
             if main and sent:
                 side.turn(sent)
+                side.settled()   # main's server says "session busy" until the turn's after-work ends
             elif not main and answers[True][n][2]:
                 side.server.wait("turn.finished")
             answers[main].append((normalized(text, home, side.session), prefill, sent))
@@ -399,3 +407,178 @@ def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[1][1] == ("personality: Pirate", None, None)
     for line, theirs, ours in found:
         assert ours == theirs, line
+
+
+# The network cut (a dead proxy, as tests/differential/test_cli_version_vs_main.py does), so the update status
+# that needs GitHub is unknown on both sides instead of racing it; the fake provider stays reachable.
+OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+           "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+
+
+def test_version_prints_what_hermes_version_prints(sides: Any) -> None:
+    """`/version` in the terminal UI is `hermes --version` on the same install and home, on each side (main's
+    terminal UI runs it in its slash worker: `_print_version_info(check_updates=True)`). The two installs differ
+    (version, commit, directory), so across sides the report's rows are compared, not their values; the values
+    themselves are compared with main's on generated installs in tests/differential/test_cli_version_vs_main.py."""
+    printed: dict[bool, list[str]] = {}
+    for main in (True, False):
+        side, home, _log = sides(main, extra=OFFLINE)
+        text = shown(main, side.command("/version"))[0]
+        argv = ([str(launcher()), str(venv() / "bin" / "python"), "-m", "hermes_cli.main", "--version"] if main
+                else [str(Path(sys.executable).parent / "hermes"), "--version"])
+        cli = subprocess.run(argv, env=side.server.env, cwd=home, capture_output=True, text=True, timeout=120)
+        assert text == cli.stdout.rstrip("\n"), "main" if main else "new"
+        printed[main] = text.splitlines()
+    assert printed[True][0].startswith("Hermes Agent v") and printed[False][0].startswith("Hermes Agent v")
+    rows = {main: [line.partition(":")[0] for line in lines[1:5]] for main, lines in printed.items()}
+    assert rows[False] == rows[True] == ["Install directory", "Install method", "Python", "OpenAI SDK"]
+
+
+def test_tools_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """Bare `/tools` lists every tool by toolset with its first sentence, deferred ones included; `list` says
+    which toolsets the terminal has on; `enable`/`disable` without names say how to use them.
+
+    INTENDED: main's terminal UI answers bare `/tools` from its slash worker, which lists the tools of the
+    classic CLI's configuration (there `video_analyze`, a toolset new sessions leave off) instead of the
+    conversation's; its own code calls the session's catalog the right one when it can reach it
+    (`show_tools`: `session_tools()`). The rewrite lists the conversation's tools: the terminal UI's session
+    also has `manage_catalog`, and no `video_analyze`."""
+    found = run(sides, ("hello",), ("/tools", "/tools list", "/tools disable", "/tools enable"))
+    (_, theirs, ours), rest = found[0], found[1:]
+    video = ("\n  [video]\n    * video_analyze        - Analyze a video from a URL or local file path using a "
+             "multimodal AI model.\n")
+    catalog = ("\n  [catalog]\n    * manage_catalog       - Find and install Hermes catalog plugins and hub skills "
+               "for the user.\n")
+    assert video in theirs[0] and catalog in ours[0]
+    total = re.compile(r"Total: (\d+) tools")
+    assert total.search(ours[0]).group(1) == total.search(theirs[0]).group(1)   # type: ignore[union-attr]
+    assert ours[0].replace(catalog, "") == theirs[0].replace(video, "")
+    assert found[1][2] == found[1][1]   # /tools list
+    # `enable`/`disable` never reach main's server: its terminal UI answers them (ui-tui slash/commands/ops.ts),
+    # so the comparison is with that client's words.
+    assert CHECKOUT is not None
+    words = (CHECKOUT / "ui-tui/src/i18n/en/slashCmd/ops.ts").read_text()
+    for line, _theirs, ours_now in rest[1:]:
+        sub = line.split()[1]
+        client = [re.search(rf"{key}: \(subcommand: string\) => `([^`]+)`", words).group(1)   # type: ignore[union-attr]
+                  .replace("${subcommand}", sub) for key in ("usage", "builtinExample", "mcpExample")]
+        assert ours_now == ("\n".join(client), None, None), line
+
+
+def test_bg_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/bg <prompt>` says the task started, and the separate conversation's answer arrives later on this one's
+    stream as `[bg <task>] <answer>`. main's terminal UI draws both from `prompt.background` and its
+    `background.complete` event (ui-tui slash/commands/session.ts, createGatewayEventHandler.ts)."""
+    shown: dict[bool, tuple[str, str]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main)
+        side.turn("hello")
+        side.settled()
+        mark = len(side.server.events)
+        if main:
+            reply = side.server.call("prompt.background", {"session_id": side.session, "text": "summarize the logs"})
+            task = reply["result"]["task_id"]
+            started = f"bg {task} started"
+            side.server.wait("background.complete")
+            event = next(e for e in side.server.events[mark:] if side.server.kind(e) == "background.complete")
+            done = f"[bg {event['params']['payload']['task_id']}] {event['params']['payload']['text']}"
+        else:
+            started = shown_text = side.command("/bg summarize the logs")["result"]["output"]
+            task = shown_text.split()[1]
+            side.server.wait("notice")
+            event = next(e for e in side.server.events[mark:] if side.server.kind(e) == "notice")
+            done = event["params"]["event"]["text"]
+        shown[main] = (started.replace(task, "$TASK"), done.replace(task, "$TASK"))
+    assert shown[True] == ("bg $TASK started", "[bg $TASK] Second answer.")
+    assert shown[False] == shown[True]
+
+
+def _repository(folder: Path) -> Path:
+    """A repository with one unstaged edit, one staged new file and one untracked file."""
+    folder.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main"]
+    subprocess.run([*git, "init", "-q"], cwd=folder, check=True)
+    (folder / "notes.txt").write_text("one\ntwo\nthree\n")
+    subprocess.run([*git, "add", "notes.txt"], cwd=folder, check=True)
+    subprocess.run([*git, "commit", "-qm", "first"], cwd=folder, check=True)
+    (folder / "notes.txt").write_text("one\n2\nthree\nfour\n")
+    (folder / "staged.txt").write_text("staged\n")
+    subprocess.run([*git, "add", "staged.txt"], cwd=folder, check=True)
+    (folder / "loose.txt").write_text("loose\n")
+    return folder
+
+
+DIFFS = ("/diff", "/diff --stat", "/diff staged", "/diff all", "/diff notes.txt", "/diff staged.txt --stat",
+         "/diff session")
+
+
+def test_diff_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> None:
+    """`/diff` in each mode, `--stat`, a path, and `session` with checkpoints off, in a folder holding a git
+    repository: main's terminal UI prints its slash worker's CLI text (`_handle_diff_command`) for the folder
+    it was launched in; the rewrite reads the conversation's folder."""
+    answers: dict[bool, list[str]] = {}
+    for main in (True, False):
+        repo = _repository(tmp_path / ("main" if main else "new"))
+        # main's slash worker runs in its server's folder (tui_gateway/slash_worker_client.py), the user's
+        # launch folder, which `b.sh` takes from BENCH_CWD.
+        side, home, _log = sides(main, extra={"BENCH_CWD": str(repo)} if main else None)
+        if main:
+            side.turn("hello")
+        else:
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "hello",
+                                           "create": {"cwd": str(repo)}})
+            side.server.wait("turn.finished")
+        answers[main] = [normalized(shown(main, side.command(line))[0], home, side.session) for line in DIFFS]
+    assert "Unstaged:" in answers[True][0] and "+ loose.txt" in answers[True][0] and "+four" in answers[True][0]
+    assert answers[False][:-1] == answers[True][:-1]
+    assert answers[True][-1] == "  No active agent session."
+    assert answers[False][-1].startswith("  Checkpoints are not enabled, so there's no session baseline.\n"), \
+        INTENDED["/diff session"]
+
+
+def test_pause_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/pause` engages the emergency stop, again says it already is, with a reason replaces it; `/pause off`
+    lifts it, and again says it was not on (main's `agent.estop.pause_command`, printed by its slash worker)."""
+    found = run(sides, ("hello",), ("/pause", "/pause", "/pause maintenance", "/pause", "/pause off", "/pause off"))
+    assert found[0][1][0].startswith("  ⏸️ Paused. New cron/kanban/gateway work is on hold")
+    assert found[3][1][0] == "  ⏸️ Hermes is already paused (reason: maintenance). Use `/pause off` to resume."
+    for line, theirs, ours in found:
+        assert ours == theirs, line
+
+
+BASE_LINES = ("/history", "/busy", "/busy queue", "/busy status", "/busy nonsense", "/reasoning", "/reasoning hide",
+              "/reasoning", "/reasoning full", "/reasoning bogus", "/autoprune status", "/profile", "/help")
+
+
+def test_the_shared_commands_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """The commands every surface shares, after one turn: the transcript, the busy-input mode and the reasoning
+    display (each set, read back and refused), the disk advisor's status, the profile, the help page."""
+    # main's generated home has no skills installed; the rewrite reads its bundled skills from the install,
+    # so its side is pointed at an empty bundle for the help page's skill count to compare.
+    found = run(sides, ("hello",), BASE_LINES, ours={"HERMES_BUNDLED_SKILLS": "/nonexistent/bundled-skills"})
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _unwrapped(_disk_masked(ours[0])) != _unwrapped(_disk_masked(theirs[0])) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)
+
+
+def _unwrapped(text: str) -> str:
+    """main's slash worker prints through a Rich console 80 columns wide, which breaks long help lines; the
+    rewrite sends whole lines for the terminal to wrap at its own width. Whitespace runs compare as one."""
+    return " ".join(text.split())
+
+
+def _disk_masked(text: str) -> str:
+    return re.sub(r"[\d.]+ GB free of [\d.]+ GB", "N GB free of M GB", text)   # the shared disk moves
+
+
+def test_history_with_a_tool_call_reads_as_mains_terminal_ui(sides: Any) -> None:
+    """A turn that called a tool: the assistant row that only called it is left out, the tool row reads as its
+    call's argument preview, then the reply."""
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
+              {"text": "Wrote it."}, {"text": TITLE}]
+    found = run(sides, ("write a note",), ("/history",), script=script)
+    (_, theirs, ours), = found
+    assert theirs[0].splitlines()[2:] == ["[You #1] write a note", "[Tool #2] notes.txt", "[Hermes #3] Wrote it."]
+    assert ours == theirs

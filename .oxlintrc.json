@@ -82,7 +82,7 @@
       "rules": { "import/no-default-export": "off" }
     },
     {
-      "files": ["**/tests/**", "**/test/**", "**/*.test.ts", "apps/tui/judge/**", "apps/desktop/src/judge/**"],
+      "files": ["**/tests/**", "**/test/**", "**/*.test.ts", "apps/tui/judge/**", "apps/desktop/judge/**"],
       "rules": {
         "no-console": "off",
         "no-await-in-loop": "off",

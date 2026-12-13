@@ -65,10 +65,14 @@ export interface ScreenInput {
   readonly panel?: (height: number) => readonly Line[]
   readonly connection: string
   readonly model: string
+  /** The model's context window (`session.info`), once known: the gauge counts against it. */
+  readonly window?: number | null
   readonly cwd: string
   readonly placeholder: string
   /** Notices and command output since the last send, newest last. */
   readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
+  /** What Enter does while a turn runs (`display.busy_input_mode`): said at the composer's right edge. */
+  readonly busyMode?: 'interrupt' | 'queue' | 'steer'
   /** Files attached to the next message, as `name · size`. */
   readonly attachments?: readonly string[]
 }
@@ -76,6 +80,10 @@ export interface ScreenInput {
 export interface Screen {
   readonly rows: Line[]
   readonly cursor: { readonly row: number; readonly col: number } | null
+  /** The rows the transcript (or a panel over it) takes. */
+  readonly body: { readonly top: number; readonly height: number }
+  /** The rows left for the open prompt's card, above the composer (height 0: none open). */
+  readonly card?: { readonly top: number; readonly height: number }
 }
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
@@ -87,8 +95,11 @@ function elapsed(seconds: number): string {
   return m < 60 ? `${m}m ${Math.floor(seconds % 60)}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
-function short(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n)
+/** The newest message is a reply streaming in (the activity line says `writing`, not `thinking`: #25). */
+function writing(session: SessionState): boolean {
+  const store = session.store
+  const id = store.idAt(store.count - 1)
+  return id !== undefined && (store.liveOf(id)?.text ?? '') !== ''
 }
 
 /** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
@@ -107,6 +118,12 @@ export function activity(input: ScreenInput): Line | null {
   const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
   const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'
   const running = input.session.running()
+  if (input.session.prompts.length > 0 && !turn.stopping)
+    return [
+      sp('? ', { fg: t.warn, bold: true }),
+      sp('waiting for your answer', { fg: t.warn }),
+      sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
+    ]
   const doing = turn.stopping
     ? 'stopping'
     : running.length > 0
@@ -116,50 +133,36 @@ export function activity(input: ScreenInput): Line | null {
           .join(', ')}${running.length > 2 ? ` +${running.length - 2}` : ''}`
       : turn.phase === 'compressing'
         ? 'compressing context'
-        : 'thinking'
+        : writing(input.session)
+          ? 'writing'
+          : 'thinking'
   return [
     sp(`${spin} `, { fg: t.accent }),
     sp(doing, { fg: t.text }),
     sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
-    sp('  esc to interrupt', { fg: t.muted, dim: true }),
+    sp('  ctrl+c to interrupt', { fg: t.muted }),
   ]
 }
 
-function promptCard(p: Prompt, t: Theme, width: number): Line[] {
-  const border: Style = { fg: t.warn }
-  const w = Math.max(20, width - 2)
-  const top = (title: string): Line => [
-    sp(`╭─ ${title} `, border),
-    sp('─'.repeat(Math.max(0, w - textWidth(title) - 4)) + '╮', border),
-  ]
-  const mid = (text: string, style: Style = {}): Line => [
-    sp('│ ', border),
-    sp(padEnd(truncate(text, w - 3), w - 3), style),
-    sp('│', border),
-  ]
-  const bottom: Line = [sp('╰' + '─'.repeat(w - 1) + '╯', border)]
+/** Detail rows an approval card shows before `… N more lines` (3 on a short screen, so the choices stay). */
+export function detailRows(rows: number): number {
+  return rows <= 30 ? 3 : 6
+}
+
+/** Rows the prompt card takes above the composer (drawn by `ui/prompt-card.tsx`); borders included. */
+export function cardHeight(p: Prompt, rows: number): number {
   switch (p.kind) {
-    case 'approval':
-      return [
-        top(p.title),
-        ...p.detail
-          .split('\n')
-          .slice(0, 6)
-          .map(l => mid(l, { fg: t.text })),
-        mid(p.choices.map((c, i) => `${i + 1} ${c}`).join('   '), { fg: t.accent }),
-        bottom,
-      ]
-    case 'clarify':
-      return [
-        top('question'),
-        ...p.questions.flatMap(q => [
-          mid(q.question, { fg: t.text, bold: true }),
-          ...q.choices.map((c, i) => mid(`  ${i + 1}. ${c}`, { fg: t.muted })),
-        ]),
-        bottom,
-      ]
+    case 'approval': {
+      const lines = p.detail.split('\n').length
+      const shown = Math.min(lines, detailRows(rows)) + (lines > detailRows(rows) ? 1 : 0)
+      return 2 + shown + 1 + p.choices.length
+    }
+    case 'clarify': {
+      const most = Math.max(0, ...p.questions.map(q => q.choices.length))
+      return 2 + 1 + most
+    }
     case 'secret':
-      return [top(`secret: ${sanitize(p.name)}`), mid(sanitize(p.description), { fg: t.muted }), bottom]
+      return 3
     default: {
       const _exhaustive: never = p
       return _exhaustive
@@ -167,19 +170,50 @@ function promptCard(p: Prompt, t: Theme, width: number): Line[] {
   }
 }
 
+/** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
+function gauge(used: number, window: number | null, t: Theme): Span[] {
+  if (window === null || window <= 0) return [sp(`  ${compact(used)} ctx`, { fg: t.muted })]
+  const pct = Math.min(100, Math.round((used / window) * 100))
+  const style: Style = { fg: pct >= 95 ? t.error : pct >= 80 ? t.warn : t.muted }
+  return [
+    sp(`  ${compact(used)}/${compact(window)} ${pct}%`, style),
+    ...(pct >= 95 ? [sp(' /compress', { fg: t.error })] : []),
+  ]
+}
+
+/** Tokens as main's status line writes them: `15`, `10k`, `256k`, `1M`. */
+export function compact(n: number): string {
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1))}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}k`
+  return String(n)
+}
+
+const plural = (n: number, word: string): string =>
+  `${n} ${word}${n === 1 ? '' : word === 'process' ? 'es' : 's'}`
+
 function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
   const ctx = s.usage?.context_tokens ?? 0
-  const jobs = s.activity.processes.length
-  const children = s.activity.delegations.reduce((n, d) => n + d.children.length, 0)
+  // Live work only (designer SPEC §2.2): settled processes and agents are history, not news.
+  const jobs = s.activity.processes.filter(p => p.state.kind === 'running').length
+  const children = s.activity.delegations.reduce(
+    (n, d) => n + d.children.filter(c => c.state.kind === 'running' || c.state.kind === 'queued').length,
+    0,
+  )
+  const work = [
+    ...(jobs > 0 ? [plural(jobs, 'process')] : []),
+    ...(children > 0 ? [plural(children, 'agent')] : []),
+  ].join(' · ')
+  const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
   const left = [
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
-    sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
-    ...(jobs + children > 0 ? [sp(`  ${jobs} jobs · ${children} agents ^B`, { fg: t.accent })] : []),
+    ...gauge(ctx, input.window ?? null, t),
+    ...(work === '' ? [] : [sp(`  ${spin} ${work}`, { fg: t.accent }), sp(' · Ctrl+B', { fg: t.muted })]),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
-    ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
+    // Scrolled up from the live edge: more is below (End returns), whether or not anything new came (#26).
+    ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ more below · End', { fg: t.accent })] : []),
   ]
   const title = s.info?.title ?? ''
   const right = title !== '' ? title : input.cwd
@@ -234,7 +268,7 @@ function pickerRows(
         sp('│ ', b),
         sp(on ? '▸ ' : '  ', { fg: t.accent }),
         ...label,
-        sp(padEnd(' '.repeat(Math.max(0, room - used)) + '  ' + detail, w - 4 - used), { fg: t.muted }),
+        sp(padEnd(' '.repeat(Math.max(0, room - used)) + '  ' + detail, w - 5 - used), { fg: t.muted }),
         sp('│', b),
       ])
       continue
@@ -245,7 +279,7 @@ function pickerRows(
       sp('│ ', b),
       sp(on ? '▸ ' : '  ', { fg: t.accent }),
       sp(label, base),
-      sp(padEnd('  ' + detail, w - 4 - textWidth(label)), { fg: t.muted }),
+      sp(padEnd('  ' + detail, w - 5 - textWidth(label)), { fg: t.muted }),
       sp('│', b),
     ])
   }
@@ -293,7 +327,8 @@ export function screen(input: ScreenInput): Screen {
   const t = input.look.theme
   const width = input.cols - 1
   const prompt = input.session.prompts[0]
-  const card = prompt === undefined ? [] : promptCard(prompt, t, width)
+  const card: Line[] =
+    prompt === undefined ? [] : Array.from({ length: cardHeight(prompt, input.rows) }, (): Line => [])
   const queue: Line[] = input.session.queue
     .slice(0, 3)
     .map((q, i) => [
@@ -302,13 +337,23 @@ export function screen(input: ScreenInput): Screen {
     ])
   const act = activity(input)
   const notes: Line[] = []
+  // A failed turn's words are said once: a line the newest stored message already says is not repeated.
+  const store = input.session.store
+  const last = store.idAt(store.count - 1)
+  const newest = last === undefined ? undefined : store.body(last)
+  const already = new Set(
+    (newest?.parts ?? []).flatMap(p => (p.kind === 'text' ? p.text.split('\n').map(l => l.trim()) : [])),
+  )
   for (const n of input.notices ?? []) {
     const style: Style = { fg: n.level === 'error' ? t.error : n.level === 'warning' ? t.warn : t.muted }
-    const lines = sanitize(n.text).split('\n')
+    const lines = sanitize(n.text)
+      .split('\n')
+      .filter(l => n.level !== 'error' || l.trim() === '' || !already.has(l.trim()))
     lines.slice(0, 12).forEach((line, index) => {
       const first = index === 0 ? (n.level === 'info' ? '· ' : '! ') : '  '
-      if (n.level === 'warning') {
-        const wrapped = wrapLines([sp(line, style)], Math.max(1, width - 3))
+      if (n.level !== 'info') {
+        // Errors and warnings wrap in full: the sentence that says what to do is never cut at the edge.
+        const wrapped = wrapLines([sp(line, index === 0 ? style : { fg: t.muted })], Math.max(1, width - 3))
         wrapped.forEach((part, i) => notes.push([sp(i ? '  ' : first, style), ...part]))
       } else notes.push([sp(first, style), sp(truncate(line, width - 3), style)])
     })
@@ -323,10 +368,19 @@ export function screen(input: ScreenInput): Screen {
           [
             sp('  ⧉ ', { fg: t.accent }),
             sp(truncate((input.attachments ?? []).join('   '), width - 30), { fg: t.text }),
-            sp('  backspace removes', { fg: t.muted, dim: true }),
+            sp('  backspace removes', { fg: t.muted }),
           ],
         ]
   const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)
+  // While a turn runs, say what Enter will do, so nobody loses a turn by surprise (designer SPEC §5).
+  const said = { interrupt: 'enter interrupts', queue: 'enter queues', steer: 'enter steers' } as const
+  const first = comp.lines[0]
+  if (input.session.turn.kind === 'running' && input.busyMode !== undefined && first !== undefined) {
+    const hint = said[input.busyMode]
+    const used = first.reduce((n, x) => n + textWidth(x.text), 0)
+    if (comp.lines.length === 1 && used + textWidth(hint) + 4 <= width)
+      comp.lines[0] = [...first, sp(' '.repeat(width - used - textWidth(hint))), sp(hint, { fg: t.muted })]
+  }
   const pop: Line[] = input.completions
     .slice(0, 8)
     .map((c, i) => [
@@ -390,5 +444,10 @@ export function screen(input: ScreenInput): Screen {
     input.editingPanel || (input.picker === null && input.panel === undefined && prompt === undefined)
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }
       : null
-  return { rows: rows.slice(0, input.rows), cursor }
+  return {
+    rows: rows.slice(0, input.rows),
+    cursor,
+    body: { top: header.length, height },
+    card: { top: notes.length + header.length + height, height: card.length },
+  }
 }
