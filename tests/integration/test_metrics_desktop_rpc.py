@@ -32,7 +32,7 @@ def test_nothing_counts_before_an_opt_in_and_the_client_keeps_its_day(tmp_path: 
     yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
     try:
         client.ok("shared_metrics.desktop_feature_use", {"area": "kanban"})
-        client.ok("shared_metrics.desktop_friction", {"kind": "renderer_crash", "detail": "oom"})
+        client.ok("shared_metrics.desktop_friction", {"friction": "renderer_crash", "detail": "oom"})
         client.ok("shared_metrics.desktop_onboarding", {"step": "consent", "event": "completed"})
         day = {"day": yesterday, "frames": [{"bucket": "1s_to_5s", "count": 2}], "visible_ms": 60_000}
         assert client.ok("shared_metrics.desktop_long_frames", day) == {"recorded": False}
@@ -49,9 +49,9 @@ def test_each_desktop_fact_counts_in_mains_words_and_latches(tmp_path: Path) -> 
         client.ok("shared_metrics.set", YES)
         for area in ("kanban", "kanban", "settings_a_view_main_lacks", "a-page-main-lacks"):
             client.ok("shared_metrics.desktop_feature_use", {"area": area})
-        client.ok("shared_metrics.desktop_friction", {"kind": "renderer_crash", "detail": "gte_5s"})
+        client.ok("shared_metrics.desktop_friction", {"friction": "renderer_crash", "detail": "gte_5s"})
         for _ in range(FRICTION_DAILY_CAP + 5):
-            client.ok("shared_metrics.desktop_friction", {"kind": "slow_frame", "detail": "1s_to_5s"})
+            client.ok("shared_metrics.desktop_friction", {"friction": "slow_frame", "detail": "1s_to_5s"})
         client.ok("shared_metrics.desktop_onboarding", {"step": "consent", "event": "completed"})
         client.ok("shared_metrics.desktop_onboarding", {"step": "consent", "event": "completed"})
 

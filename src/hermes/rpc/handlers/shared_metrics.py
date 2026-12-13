@@ -81,7 +81,7 @@ def feature_use(call: Call[Services], params: m.FeatureUsed) -> m.Ok:
 
 
 def friction(call: Call[Services], params: m.FrictionSeen) -> m.Ok:
-    row = mx.DesktopFriction.of(params.kind, params.detail)
+    row = mx.DesktopFriction.of(params.friction, params.detail)
     if row is not None:
         call.services.metrics.friction(row)
     return m.Ok()
