@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from hermes_plugin import SettingError
+from hermes_plugin import CommandCall, PluginError, SettingError
 from tests.integration.test_agent_delegation import ONE_SHOT, delegate, provider, tool_results
 
 from hermes.agent import Session
@@ -135,3 +135,37 @@ def test_a_cron_runs_session_names_its_job(tmp_path: Path) -> None:
             session.run_turn("Run the job.")
             (result,) = tool_results(session)
     assert result["cron_job"] == "nightly-report"
+
+
+def test_cache_dir_hands_out_hermes_own_media_folders_only(tmp_path: Path) -> None:
+    """music and sound effects write `cache/generated/audio`, camofox `cache/screenshots` and `cache/web`: the
+    folders MEDIA delivery trusts, where main's plugins wrote (their library records name those paths)."""
+    install(tmp_path)
+    plugins, plugin = handle(tmp_path)
+    audio = plugin.cache_dir("generated/audio")
+    assert audio == tmp_path / "cache" / "generated" / "audio" and audio.is_dir()
+    assert plugin.cache_dir("web") == tmp_path / "cache" / "web"
+    with pytest.raises(PluginError, match=r"asked for the cache folder '\.\./sessions'"):
+        plugin.cache_dir("../sessions")
+    plugins.close()
+
+
+def test_what_setup_returns_is_the_plugins_state_for_this_process(tmp_path: Path) -> None:
+    folder = tmp_path / "plugins" / "keeper"
+    folder.mkdir(parents=True)
+    (folder / "plugin.toml").write_text('[plugin]\nid = "keeper"\nname = "Keeper"\nversion = "1"\napi = "1.6"\n'
+                                        'setup = "keeper:setup"\n\n[[command]]\nname = "jobs"\n'
+                                        'description = "Count"\nhandler = "keeper:jobs"\n')
+    (folder / "keeper.py").write_text("class Jobs:\n    def __init__(self):\n        self.started = 0\n\n\n"
+                                      "def setup(plugin):\n    return Jobs()\n\n\n"
+                                      "def jobs(call):\n    call.plugin.state.started += 1\n"
+                                      "    return str(call.plugin.state.started)\n")
+    (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [keeper]\n")
+    plugins = Plugins.open(Home.at(tmp_path), {})
+    entry = plugins.entry("keeper")
+    assert entry is not None and entry.manifest is not None
+    handler = entry.manifest.commands[0].handler
+    handle = plugins.activation("keeper").handle
+    said = [plugins.call("keeper", handler, CommandCall("jobs", "", handle)) for _ in range(2)]
+    plugins.close()
+    assert said == ["1", "2"]

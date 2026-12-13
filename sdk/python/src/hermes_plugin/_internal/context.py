@@ -225,6 +225,13 @@ class Plugin(Protocol):
         (`plugin-data/agent-plugin-<slug>-<digest>/`), that folder, opened in place."""
         ...
 
+    def cache_dir(self, kind: str) -> Path:
+        """(API 1.6) One of Hermes' own cache folders in the profile, created owner-only: `generated/audio`,
+        `generated/images`, `generated/videos` (what generation tools make), `screenshots`, `images`, `audio`,
+        `videos`, `documents` (the folders a `MEDIA:` line may name), `web` (page text kept for the agent). The
+        plugin may write and prune its own files there; any other kind raises PluginError."""
+        ...
+
     @property
     def home(self) -> Path:
         """(API 1.4) The profile's directory, for a plugin whose job is the profile itself (finding and cleaning
@@ -297,6 +304,13 @@ class Plugin(Protocol):
     @property
     def backends(self) -> Backends:
         """(API 1.6) Backend selection and the plugin's own backends' settings."""
+        ...
+
+    @property
+    def state(self) -> object:
+        """(API 1.6) What `[plugin] setup` returned in this process (None without one, or before it ran): the
+        plugin's own objects that outlive one call (running jobs, a client), owned by this activation. Close what
+        it holds in an `on_close` callback."""
         ...
 
     @property

@@ -35,6 +35,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 DATA_DIR = "plugin-data"
+# Hermes' cache folders a plugin may write (`cache_dir`): what generation tools make, what a MEDIA line may name
+# (core/media_delivery.py's trusted caches), and the page text a browser keeps for the agent (`main`'s cache/web).
+CACHE_KINDS = ("generated/audio", "generated/images", "generated/videos", "screenshots", "images", "audio", "videos",
+               "documents", "web")
 
 
 class Emit(Protocol):
@@ -86,6 +90,7 @@ class PluginHandle:
                  backends: Backends | None = None) -> None:
         self._home, self._manifest, self._root, self._environ = home, manifest, root, environ
         self._backends = backends
+        self._state: object = None
         self._user_config, self._dotenv = user_config, dotenv
         self._emit, self._complete = emit, complete
         self._closers: list[Callable[[], None]] = []
@@ -119,6 +124,12 @@ class PluginHandle:
     @property
     def home(self) -> Path:
         return self._home.path
+
+    def cache_dir(self, kind: str) -> Path:
+        if kind not in CACHE_KINDS:
+            raise PluginError(f"plugin {self.id} asked for the cache folder {kind!r}; Hermes' are "
+                              f"{', '.join(CACHE_KINDS)}")
+        return self._home.mkdir("cache", *kind.split("/"))
 
     @cached_property
     def log(self) -> logging.Logger:
@@ -282,6 +293,14 @@ class PluginHandle:
         from hermes.plugins.runtime.facts import profiles
 
         return profiles(self._home)
+
+    @property
+    def state(self) -> object:
+        return self._state
+
+    def adopt(self, state: object) -> None:
+        """Keep what the plugin's `setup` returned (the activation calls this once, after setup)."""
+        self._state = state
 
     @property
     def backends(self) -> Backends:
