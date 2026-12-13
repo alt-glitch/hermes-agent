@@ -8,6 +8,7 @@ the code is `doctor`'s job.
 from pathlib import Path
 
 from hermes.plugins.installation.previous import diagnose
+from hermes.plugins.runtime.host import unbound_backends
 
 Check = tuple[bool, str, str]
 
@@ -32,6 +33,8 @@ def check(path: Path) -> list[Check]:
     results.append((API_VERSION.loads(manifest.api), "plugin API",
                     f"this Hermes offers {API_VERSION}" if API_VERSION.loads(manifest.api)
                     else f"needs {manifest.api}; this Hermes offers {API_VERSION}"))
+    for problem in unbound_backends(manifest):
+        results.append((False, "backend", problem))
     for where, ref in manifest.refs():
         found = _module_file(path, ref.module)
         results.append((found is not None, f"{where} {ref}", "" if found else f"no module {ref.module} in the plugin"))

@@ -29,6 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes import plugins
 from hermes.agent import (
     Approval,
     ApprovalReply,
@@ -66,10 +67,12 @@ from hermes.agent import (
 )
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
+from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.runtimes import left_out_notice
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
@@ -352,10 +355,24 @@ class AgentEngine:
         threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
 
     def close(self) -> None:
+        """The process is ending: the plugins of every open conversation that has messages hear `session.end`
+        (`closed`); one opened ahead and never used never started."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
+            if entry.session.started:
+                entry.session.finish("closed")
             entry.session.close()
+
+    def ended(self, key: SessionId, reason: str) -> None:
+        """The conversation *key* ended (`reset`, `deleted`, `expired`): its plugins hear `session.end` once,
+        from its open Session or, when it is not open, from the profile's plugins directly."""
+        with self._lock:
+            opened = self._open.get(key)
+        if opened is not None:
+            opened.session.finish(reason)
+            return
+        plugins.notify_session_end(self.home, self.environ, key, reason)
 
     def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
@@ -482,11 +499,7 @@ def surface_of(source: str) -> str:
 def _previous_api_notice(home: Home, host: Host) -> None:
     """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load,
     and that the turn runtime config.yaml asks for is not in this version (`model.runtimes`)."""
-    from hermes.core.config.store import ConfigStore
-    from hermes.model.runtimes import left_out_notice
-    from hermes.plugins import previous_api_notice
-
-    for note in (previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
+    for note in (plugins.previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
         if note:
             host.notice("warning", note)
 

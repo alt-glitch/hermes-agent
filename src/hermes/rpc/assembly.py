@@ -246,6 +246,10 @@ class _Engine:
     def peek(self, key: SessionId) -> Conversation | None:
         return self._engine.peek(key) if self._engine else None
 
+    def ended(self, key: SessionId, reason: str) -> None:
+        """The conversation ended (`reset`, `deleted`, `expired`): its plugins hear `session.end`."""
+        self._loaded().ended(key, reason)
+
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
 

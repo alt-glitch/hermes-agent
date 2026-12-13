@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core import fs
+from hermes.core.json import JsonValue
 from hermes.services import install
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
+from hermes.services.update.parked import Policy
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -70,7 +72,9 @@ def main(ctx: Context) -> int:
         return _plan(facts, home)
     tree = service.Tree(Path(facts.root))
     checkout = facts.checkout or install.Checkout()
-    branch = args.branch or (checkout.branch if checkout.branch and checkout.branch != "HEAD" else "main")
+    # `main`'s target: the named branch, else `main` whatever the checkout is on (a checkout parked on another
+    # branch is the parked-branch policy's to settle, never a reason to update that branch instead).
+    branch = (args.branch or "main").strip() or "main"
     try:
         channel = args.channel or (
             "main"
@@ -93,11 +97,14 @@ def main(ctx: Context) -> int:
         official=checkout.official,
         keep_stash=args.keep_stash,
         restart_gateway=not args.no_gateway_restart,
+        interrupt=bool(args.force),
         python=getattr(sys, "_base_executable", sys.executable),
         environ=environ,
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
         snapshot=_snapshot(args, home),
+        parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
+        maintenance=lambda _say: migrate_profiles(home),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -162,16 +169,40 @@ def _profiles(root: Path) -> list[str]:
     return ["default", *names]
 
 
-def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
-    """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
-    / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
-    from hermes.core.config.store import ConfigStore
+def migrate_profiles(home: Home) -> None:
+    """`main`'s post-update maintenance (`_migrate_relay_exporter_env`): every profile's legacy Relay
+    exporter variables, which Relay stopped reading, turned into its `relay-plugins.toml`; the notice names
+    each migrated profile and says to restart the gateway, which the update then does."""
+    from hermes.cli.commands.migrate.relay import report
+    from hermes.core.config.store import Unreadable
+    from hermes.core.home import ProfileId
+    from hermes.services.migrate import relay
+
+    store = home.store
+    outcomes: list[relay.Outcome] = []
+    for path in (store.home(ProfileId.DEFAULT).path, *(store.home(p).path for p in store.profiles())):
+        try:
+            outcomes.append(relay.migrate(path))
+        except (Unreadable, OSError, ValueError) as error:  # one profile's files never stop the others
+            print(f"  ⚠ Relay exporter migration skipped for {path}: {error}")
+    report(outcomes)
+
+
+def _updates(home: Home) -> dict[str, JsonValue]:
+    """The profile's `updates` table; an unreadable config keeps the defaults, as `main` does."""
+    from hermes.core.config.store import ConfigStore, Unreadable
 
     try:
         updates = ConfigStore(home.path).user().get("updates") or {}
-    except Exception:  # an unreadable config keeps the defaults, as main does
-        updates = {}
-    updates = updates if isinstance(updates, dict) else {}
+    except (Unreadable, OSError):
+        return {}
+    return updates if isinstance(updates, dict) else {}
+
+
+def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
+    """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
+    / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
+    updates = _updates(home)
     backup, no_backup = bool(getattr(args, "backup", False)), bool(getattr(args, "no_backup", False))
     mode = mode_of(updates, backup=backup, no_backup=no_backup)
     if mode is Mode.OFF:

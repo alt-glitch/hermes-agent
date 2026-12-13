@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.agent.delegation.texts import text
+from hermes.core.config.store import Config
 from hermes.model import (
     AuthStore,
     Catalog,
@@ -39,6 +40,12 @@ class ChildRoute:
 
 class Unroutable(Exception):
     """The configured child route cannot be resolved; the message is the model-facing error."""
+
+
+def section(config: Config) -> Mapping[str, Any]:
+    """config.yaml's `delegation` section ({} when it is missing or not a mapping)."""
+    value = config.get("delegation")
+    return value if isinstance(value, dict) else {}
 
 
 def _value(section: Mapping[str, Any], key: str) -> str:

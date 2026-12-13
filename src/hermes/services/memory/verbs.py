@@ -11,6 +11,7 @@ from pathlib import Path
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import MISSING, Document
+from hermes.plugins import left_out
 from hermes.services.memory.providers import ProviderPlugin, State
 from hermes.services.memory.settings import MemorySettings
 
@@ -45,6 +46,9 @@ def status(settings: MemorySettings, memory_tool: bool, plugins: list[ProviderPl
             say(f"  Status:    {match.state.value} {mark}")
         elif any(p.state is State.DISABLED and p.name == settings.provider for p in plugins):
             say("\n  Plugin:    turned off ✗")
+        elif reason := left_out(settings.provider):
+            say("\n  Plugin:    not in this version ✗")
+            say(f"  {reason}")
         else:
             say("\n  Plugin:    not available in this build ✗")
             say(NOT_LOADED)
@@ -62,6 +66,9 @@ def setup(
 ) -> int:
     """Report catalog hints, legacy plugins and options that did not result in a selection."""
     if wanted:
+        if reason := left_out(wanted):
+            say(f"\n  {reason} Nothing was changed.\n")
+            return 1
         if any(p.name == wanted for p in plugins):
             say(f"\n  Memory provider '{wanted}' is installed, but this build cannot set it up.")
             say(NOT_LOADED + "\n")
@@ -76,7 +83,7 @@ def setup(
     if not plugins:
         say("\n  No memory provider plugins detected.")
         say(
-            "  Install one from the plugin catalog (e.g. `hermes plugins install honcho`; "
+            "  Install one from the plugin catalog (e.g. `hermes plugins install byterover`; "
             "`hermes plugins browse` lists them) and try again.\n"
         )
         return 0

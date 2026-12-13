@@ -10,6 +10,7 @@
   `PluginError`, `ToolError`, `RpcError`, `NoModel`.
 - `hermes_plugin.hooks`: the events a hook can run at, and its answers (`Block`, `Rewrite`).
 - `hermes_plugin.memory`: the conversation hooks and registration adapter for a memory backend.
+- `hermes_plugin.delegation` (1.6): a delegation backend (`delegation.backend`): per-task parameters and routes.
 - `hermes_plugin.platform`: the chat-platform adapter contract the gateway serves.
 - `hermes_plugin.http` (1.5): a plugin's HTTP routes on the gateway's listener (`HttpRequest`,
   `HttpResponse`, `HttpError`).
@@ -32,30 +33,41 @@ _WHERE = {
     "Secret": "_internal.manifest", "SessionEnv": "_internal.manifest", "Setting": "_internal.manifest", "Task": "_internal.manifest",
     "Tool": "_internal.manifest", "Blueprint": "_internal.manifest", "BlueprintSlot": "_internal.manifest",
     "Http": "_internal.manifest",
+    "BackendInfo": "_internal.context", "Backends": "_internal.context", "Choice": "_internal.context",
+    "CliUI": "_internal.context", "ModelFacts": "_internal.context", "Profiles": "_internal.context",
+    "ProviderRow": "_internal.context",
     "CliContext": "_internal.context", "CommandCall": "_internal.context", "Completion": "_internal.context", "NoModel": "_internal.context",
     "Plugin": "_internal.context", "PluginError": "_internal.context", "PromptFacts": "_internal.context", "RpcCall": "_internal.context",
-    "RpcError": "_internal.context", "SessionFacts": "_internal.context", "Sessions": "_internal.context", "ToolCall": "_internal.context",
+    "RpcError": "_internal.context", "SettingError": "_internal.context", "JsonValue": "_internal.context", "SessionFacts": "_internal.context", "Sessions": "_internal.context", "ToolCall": "_internal.context",
     "ToolError": "_internal.context",
 }
-_RENAMED = {"load_manifest": ("_internal.manifest", "load"), "parse_manifest": ("_internal.manifest", "parse")}
+_RENAMED = {"load_manifest": ("_internal.manifest", "load"), "parse_manifest": ("_internal.manifest", "parse"),
+            "BACKEND_FAMILIES": ("_internal.backends", "FAMILIES")}
 
 __all__ = [
     "API_VERSION",
+    "BACKEND_FAMILIES",
     "MANIFEST_NAME",
     "ApiVersion",
     "Backend",
+    "BackendInfo",
+    "Backends",
     "Blueprint",
     "BlueprintSlot",
+    "Choice",
     "CliCommand",
     "CliContext",
+    "CliUI",
     "Command",
     "CommandCall",
     "Completion",
     "Hook",
     "Http",
+    "JsonValue",
     "Manifest",
     "ManifestError",
     "McpServer",
+    "ModelFacts",
     "ModelProvider",
     "NoModel",
     "Page",
@@ -63,8 +75,10 @@ __all__ = [
     "Plugin",
     "PluginError",
     "Problem",
+    "Profiles",
     "PromptFacts",
     "PromptSection",
+    "ProviderRow",
     "Ref",
     "Rpc",
     "RpcCall",
@@ -74,6 +88,7 @@ __all__ = [
     "SessionFacts",
     "Sessions",
     "Setting",
+    "SettingError",
     "Task",
     "Tool",
     "ToolCall",
@@ -97,18 +112,28 @@ def __getattr__(name: str) -> Any:
 
 if TYPE_CHECKING:
     from hermes_plugin._internal.api_version import API_VERSION, ApiVersion
+    from hermes_plugin._internal.backends import FAMILIES as BACKEND_FAMILIES
     from hermes_plugin._internal.context import (
+        BackendInfo,
+        Backends,
+        Choice,
         CliContext,
+        CliUI,
         CommandCall,
         Completion,
+        JsonValue,
+        ModelFacts,
         NoModel,
         Plugin,
         PluginError,
+        Profiles,
         PromptFacts,
+        ProviderRow,
         RpcCall,
         RpcError,
         SessionFacts,
         Sessions,
+        SettingError,
         ToolCall,
         ToolError,
     )
@@ -141,4 +166,4 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import parse as parse_manifest
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["hooks", "http", "ids", "memory", "platform", "provider", "testing"]
+__all__ += ["delegation", "hooks", "http", "ids", "memory", "platform", "provider", "testing"]

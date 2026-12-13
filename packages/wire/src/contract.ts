@@ -1973,6 +1973,7 @@ export interface FeatureUsed {
 }
 
 export interface FrictionSeen {
+  /** What got in the way (main's `kind`; a params field may not be named `kind` on this wire). */
   readonly friction: "backend_disconnect" | "error_toast" | "limit_card_shown" | "notice_dismissed" | "renderer_crash" | "slow_frame";
   /** One of the friction's own details (`network`, `oom`, a notice id, ...); another word counts as `other`. */
   readonly detail: string;

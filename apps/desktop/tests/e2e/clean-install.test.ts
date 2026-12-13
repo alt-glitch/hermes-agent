@@ -8,8 +8,8 @@
  * starts the backend with the launcher pm wrote, and a turn round-trips on the fake model.
  *
  * Opt-in (`DESKTOP_CLEAN_INSTALL=1`): it downloads Python, uv and every wheel (minutes, network).
- * Needs `just desktop package --stand-in-renderer --linux --dir` built at HEAD (the stamp's commit
- * is what the installer checks out).
+ * Runs on `PACKAGED` (harness.ts): `just desktop artifacts-e2e` builds the AppImage at HEAD and runs
+ * it here (the stamp's commit is what the installer checks out, so HEAD must be committed).
  */
 
 import { afterAll, expect, test } from 'bun:test'
@@ -17,13 +17,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { freePort, Page, TMP, until } from './harness.ts'
+import { freePort, PACKAGED, packagedStamp, Page, TMP, until } from './harness.ts'
 import { type RoundTrip, wireRoundTrip } from './fixture/real-backend.ts'
 
 const DESKTOP = join(import.meta.dir, '..', '..')
 const REPO = join(DESKTOP, '..', '..')
-const PACKAGED = join(DESKTOP, 'release', 'linux-unpacked', 'Hermes')
-const wanted = process.env['DESKTOP_CLEAN_INSTALL'] === '1' && existsSync(PACKAGED)
+const wanted = process.env['DESKTOP_CLEAN_INSTALL'] === '1' && PACKAGED !== null
 const cleanups: (() => void)[] = []
 afterAll(() => {
   for (const cleanup of cleanups) cleanup()
@@ -40,11 +39,7 @@ test.skipIf(!wanted)(
   async () => {
     mkdirSync(TMP, { recursive: true })
     const dir = mkdtempSync(join(TMP, 'clean-'))
-    const stamp = JSON.parse(
-      readFileSync(join(DESKTOP, 'release', 'linux-unpacked', 'resources', 'install-stamp.json'), 'utf8'),
-    ) as {
-      commit: string
-    }
+    const stamp = packagedStamp(PACKAGED ?? '')
     // The upstream: this branch's committed HEAD as `main`, as GitHub would serve it.
     const upstream = join(dir, 'upstream.git')
     git(dir, 'init', '-q', '--bare', upstream)
@@ -73,7 +68,7 @@ test.skipIf(!wanted)(
     writeFileSync(join(hermesHome, '.env'), 'OPENAI_API_KEY=sk-fake-key-for-tests\n')
 
     const cdp = await freePort()
-    const app = spawn(PACKAGED, [`--remote-debugging-port=${cdp}`], {
+    const app = spawn(PACKAGED ?? '', [`--remote-debugging-port=${cdp}`], {
       stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         HOME: home,

@@ -15,14 +15,16 @@ ARG DEBIAN=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8
 
 FROM ${DEBIAN} AS payload
 RUN apt-get -o Acquire::Retries=3 update \
-    && apt-get install -y --no-install-recommends ca-certificates git python3 libatomic1 \
+    && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 COPY . /src
-# pm needs only the standard library; its own Python, uv and tools come from src/pm/lock.json.
+# pm needs only the standard library of Python 3.14 (the distribution's python3 is older): the
+# installer fetches the pinned python-build-standalone from src/pm/lock.json, as it does for a user.
 RUN cd /src/src \
+    && python=$(HERMES_HOME=/tmp/pm-home HERMES_INSTALL_SYSTEM_PYTHON=0 sh /src/packaging/install.sh --print-python --dir /src) \
     && HERMES_HOME=/tmp/pm-home UV_CACHE_DIR=/tmp/uv-cache PYTHONPATH=/src/src \
-       python3 -s -m pm bundle --out /opt/hermes \
-    && python3 -c 'import json, sys; m = json.load(open("/opt/hermes/manifest.json")); \
+       "$python" -s -m pm bundle --out /opt/hermes \
+    && "$python" -c 'import json, sys; m = json.load(open("/opt/hermes/manifest.json")); \
 sys.exit(None if m["runtime"]["commands"]["hermes"] == "bin/hermes" else "the payload launcher moved: update packaging/docker")' \
     && rm -rf /tmp/pm-home /tmp/uv-cache
 
