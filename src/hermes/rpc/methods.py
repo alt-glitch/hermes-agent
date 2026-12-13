@@ -72,7 +72,7 @@ from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
-from hermes.store.queries import BotActivity
+from hermes.store.queries import BotActivity, Span
 from hermes.store.queries import SessionQuery as StoreQuery
 from hermes.store.rooms import (
     Group,
@@ -222,6 +222,156 @@ class SearchSessions:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SearchResult:
     hits: tuple[SearchHit, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadCatalog:
+    surface: Literal["tui"]
+    """Which client's words: `tui` reads `locales/<lang>.tui.yaml` (`main`'s TUI pack)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Catalog:
+    lang: str
+    """The profile's language (`HERMES_LANGUAGE`, else `display.language`, else `en`)."""
+    messages: Mapping[str, str]
+    """Key to text; a key it lacks (every key in English) is the client's own English."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkinLook:
+    """The skin `display.skin` names, as a terminal lays it over its palette (`main`'s `skin.changed` payload)."""
+
+    name: str
+    colors: Mapping[str, str]
+    light_colors: Mapping[str, str]
+    """Preferred over `colors` on a light terminal."""
+    dark_colors: Mapping[str, str]
+    """Preferred over `colors` on a dark terminal."""
+    branding: Mapping[str, str]
+    tool_prefix: str
+    banner_logo: str
+    """Rich markup."""
+    banner_hero: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VoiceRecord:
+    action: Literal["start", "stop"] = "start"
+    """`start` records on this machine's microphone until silence (or `stop`) and answers with what was said;
+    `stop` ends the take that runs, which then answers."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Heard:
+    kind: Literal["heard"] = "heard"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Silent:
+    """The take ended with no speech in it."""
+
+    kind: Literal["silent"] = "silent"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeBusy:
+    """Another take runs (one microphone)."""
+
+    kind: Literal["busy"] = "busy"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeStopped:
+    """The answer to `stop`: the running take ends and answers its own call."""
+
+    kind: Literal["stopped"] = "stopped"
+    running: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeFailed:
+    kind: Literal["failed"] = "failed"
+    reason: str
+    """Why, in words a person can act on (no transcription provider, no microphone, audio dropped)."""
+
+
+type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Take:
+    outcome: TakeOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellExec:
+    command: str
+    """As typed after `!`: shell grammar (pipes, redirects) is the feature."""
+    cwd: str
+    """Where it runs: the terminal's working directory."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRan:
+    kind: Literal["ran"] = "ran"
+    stdout: str
+    """Its last 4,000 characters, secrets masked."""
+    stderr: str
+    """Its last 2,000 characters, secrets masked."""
+    code: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellRefused:
+    kind: Literal["refused"] = "refused"
+    reason: str
+    """The dangerous-command rule it matched (`main`'s description); the agent can run it with approval."""
+    hardline: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellTimedOut:
+    kind: Literal["timed_out"] = "timed_out"
+    seconds: int
+
+
+type ShellOutcome = ShellRan | ShellRefused | ShellTimedOut
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShellResult:
+    outcome: ShellOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FindInSession:
+    session: SessionId
+    text: str
+    """Words (the last one a prefix); three characters or more also match inside words."""
+    roles: tuple[SearchRole, ...] = ("user", "assistant")
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessage:
+    message: MessageId
+    """Open the transcript here."""
+    role: SearchRole
+    snippet: str
+    """One line around the match."""
+    ranges: tuple[Span, ...]
+    """The matched characters of `snippet` as [start, end) offsets: draw these highlighted."""
+    at: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoundMessages:
+    hits: tuple[FoundMessage, ...]
+    """Newest first."""
+    more: bool
+    """More messages matched than `limit`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -420,6 +570,18 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+VOICE_RECORD = Method("voice.record", VoiceRecord, Take,
+                      "The terminal's push-to-talk: one take on this machine's microphone, transcribed.", Lane.WRITE)
+SKIN_GET = Method("skin.get", Empty, SkinLook,
+                  "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
+                  " `config.changed`.")
+I18N_CATALOG = Method("i18n.catalog", ReadCatalog, Catalog,
+                      "A client's words in the profile's language; read again on `config.changed`.")
+SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
+                    "The terminal's `!command`: run it in a shell on this machine, refused when it is dangerous.",
+                    Lane.WRITE)
+SESSIONS_FIND = Method("sessions.find", FindInSession, FoundMessages,
+                       "The messages of one conversation (every compression segment) a text matches, newest first.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSION_CONTEXT_BREAKDOWN = Method(
     "session.context_breakdown", SessionRef, SessionContext,
@@ -601,6 +763,10 @@ class NewSession:
     project: str | None = None
     """The selected project in this profile, including projects with no working folder."""
     model: ModelChoice | None = None
+    base_url: str | None = None
+    """`--base-url`: the endpoint this session talks to instead of the profile's."""
+    api_key: str | None = None
+    """`--api-key`: the key for this session's requests; held in memory, never stored."""
     title: str | None = None
     reasoning: str | None = None
     toolsets: tuple[str, ...] | None = None
@@ -991,10 +1157,11 @@ class FeatureUsed:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FrictionSeen:
-    kind: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
+    friction: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
                   "slow_frame"]
+    """What got in the way (main's `kind`; a params field may not be named `kind` on this wire)."""
     detail: str
-    """One of the kind's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
+    """One of the friction's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2467,7 +2634,11 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
+    VOICE_RECORD, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND,
+    SESSIONS_GET,
+    SESSIONS_MESSAGES,
+    SESSIONS_UPDATE,
+    SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,

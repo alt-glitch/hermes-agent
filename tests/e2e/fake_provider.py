@@ -24,6 +24,10 @@ whose prompts differ see the same counts for the same conversation.
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
     {"status": 429, "error": "rate limited"}            an API error
 
+Agents that run at once (a parent and the children it delegated to) race for steps; a step with
+`"when": "text"` is only served to a conversation whose first user message contains that text (a child's
+is its brief), so each gets its own script. Steps are otherwise served in order.
+
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
@@ -70,7 +74,7 @@ class Script:
         self.aux_ready = aux_ready
         self.aux_step = aux_step
         self.lock = threading.Lock()
-        self.cursor = 0
+        self.used: set[int] = set()
         self.seq = 0
         self.turns = 0
 
@@ -92,13 +96,23 @@ class Script:
             if self.aux_ready is not None and not self.aux_ready.wait(90):
                 raise TimeoutError("the test did not release the auxiliary reply")
             return self.aux_step or {"text": self.aux_text}, 0
+        opening = _opening(body)
         with self.lock:
             self.turns += 1
-            if self.cursor >= len(self.steps):
-                return {"text": "done"}, self.turns
-            step = self.steps[self.cursor]
-            self.cursor += 1
-            return step, self.turns
+            for at, step in enumerate(self.steps):
+                if at not in self.used and step.get("when", "") in opening:
+                    self.used.add(at)
+                    return step, self.turns
+            return {"text": "done"}, self.turns
+
+
+def _opening(body: dict) -> str:
+    """The conversation's first user message as text (a child agent's is its brief): what `when` matches."""
+    for message in body.get("messages") or ():
+        if message.get("role") == "user":
+            content = message.get("content")
+            return content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+    return ""
 
 
 def prompt_tokens(body: dict, measured: bool, prefix_tokens: int | None = None) -> int:

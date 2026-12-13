@@ -21,7 +21,7 @@ _ENVIRONMENT_FLAGS = (("accept_hooks", "HERMES_ACCEPT_HOOKS", "1"), ("ignore_rul
 def main(ctx: Context) -> int:
     args = ctx.args
     if args.acp_version:
-        from hermes.cli import install
+        from hermes.services import install
 
         facts, _stamp = install.read(install.executing_root(), ctx.home, ctx.environ)
         print(install.version(facts)[0])

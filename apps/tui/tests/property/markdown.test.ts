@@ -142,7 +142,8 @@ const reply = fc.array(fc.oneof(paragraph, fence), { minLength: 1, maxLength: 5 
 /** Code drawn on screen: each run of code-styled spans on a line, in order. */
 function codeOnScreen(source: string): string[] {
   const out: string[] = []
-  for (const line of renderMarkdown(source, DARK, 100_000)) {
+  // No wrapping at all (width and prose measure both unbounded): code runs are compared whole.
+  for (const line of renderMarkdown(source, DARK, 100_000, 100_000)) {
     let run: string | null = null
     for (const span of line) {
       if (span.style.code) run = (run ?? '') + span.text
@@ -173,4 +174,16 @@ describe('markdown keeps code byte for byte', () => {
     expect(codeOnScreen('````\nfoo\n```\nbar\n````')).toEqual(['foo', '```', 'bar'])
     expect(codeOnScreen('list:\n- ```\n  code https://x.com\n  ```')).toEqual(['code https://x.com'])
   })
+})
+
+test('prose wraps at the reading measure at any width; a code line keeps the full width', () => {
+  const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')
+  const code = 'x'.repeat(150)
+  const rows = renderMarkdown(`${words}\n\n\`\`\`\n${code}\n\`\`\``, DARK, 190).map(l =>
+    l.map(s => s.text).join(''),
+  )
+  const texts = rows.filter(r => r.includes('word'))
+  expect(texts.length).toBeGreaterThan(1)
+  for (const r of texts) expect(r.length).toBeLessThanOrEqual(100)
+  expect(rows.some(r => r.includes(code))).toBe(true)
 })

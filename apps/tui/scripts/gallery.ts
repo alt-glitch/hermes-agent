@@ -8,11 +8,11 @@ import { parseId, type ConversationHit, type Session, type Usage } from '@hermes
 import { parseRecording, render, toAnsi, toText } from '../src/headless/frames'
 import type { Line, Span, Style } from '../src/text/styled'
 import { DAY, NIGHT } from '../src/views/palette'
-import { delegationRows } from '../src/views/delegation'
-import { processPanel, processRows } from '../src/views/process'
+import { treeRows } from '../src/views/delegation'
+import { processPanelRow, processRows } from '../src/views/process'
 import type { Look, Screen } from '../src/views/screen'
 import { toolLine, turnErrorRows } from '../src/views/states'
-import { switcher } from '../src/views/switcher'
+import { conversationRows } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
 import type { Delegation, Process, ProcessState } from '@hermes/wire'
 
@@ -37,7 +37,7 @@ function compose(body: readonly Line[], cols: number, rows: number, look: Look, 
       : panel
         ? [...body, ...fill]
         : [...fill, ...body]
-  return { rows: [...top, ...bottom], cursor: null }
+  return { rows: [...top, ...bottom], cursor: null, body: { top: 0, height: room } }
 }
 
 function write(name: string, s: Screen, cols: number, rows: number): void {
@@ -200,7 +200,8 @@ function processScreens(look: Look, suffix: string): void {
     [],
   ]
   write(`09-processes-inline${suffix}`, compose(body, cols, 34, look), cols, 34)
-  const panel = processPanel(PROCS, 4, NOW, t, cols - 1, 32)
+  // The panel itself is a Solid view now (ui/work-panel.tsx, captured live with termctrl); its rows are these.
+  const panel = PROCS.map((p, i) => processPanelRow(p, i === 4, NOW, t, cols - 1, false))
   write(`10a-processes-panel${suffix}`, compose(panel, cols, 34, look, true), cols, 34)
 }
 
@@ -220,6 +221,7 @@ const TOP: Delegation = {
   parent: sid('local-parent'),
   started_at: NOW - 102,
   mode: 'sync',
+  call: null,
   children: [
     {
       index: 0,
@@ -275,6 +277,7 @@ const SUB: Delegation = {
   parent: sid('s-b'),
   started_at: NOW - 102,
   mode: 'sync',
+  call: null,
   children: [
     {
       index: 0,
@@ -304,6 +307,7 @@ const SUBSUB: Delegation = {
   parent: sid('s-b1'),
   started_at: NOW - 102,
   mode: 'background',
+  call: null,
   children: [
     {
       index: 0,
@@ -315,7 +319,7 @@ const SUBSUB: Delegation = {
     },
   ],
 }
-const subOf = (s: string): Delegation | undefined => (s === 's-b' ? SUB : s === 's-b1' ? SUBSUB : undefined)
+const subOf = (s: string): Delegation[] => (s === 's-b' ? [SUB] : s === 's-b1' ? [SUBSUB] : [])
 
 function delegationScreens(look: Look, suffix: string): void {
   const t = look.theme
@@ -333,9 +337,9 @@ function delegationScreens(look: Look, suffix: string): void {
       cols - 1,
     ),
   ]
-  const tree = delegationRows(TOP, { now: NOW, theme: t, width: cols - 1, sub: subOf, perLevel: 6, depth: 3 })
+  const tree = treeRows(TOP, { now: NOW, theme: t, width: cols - 1, sub: subOf, perLevel: 6, depth: 3 })
   write(`11a-delegation-tree${suffix}`, compose([...head, ...tree, []], cols, 30, look), cols, 30)
-  const folded = delegationRows(TOP, {
+  const folded = treeRows(TOP, {
     now: NOW,
     theme: t,
     width: cols - 1,
@@ -462,58 +466,15 @@ const FOUND: ConversationHit[] = [
   }),
 ]
 
+// The switcher itself is a Solid view now (ui/switcher.tsx, captured live with termctrl); its rows are these.
 function switcherScreens(look: Look, suffix: string): void {
   const t = look.theme
-  const none: readonly string[] = []
-  const took: number | null = 2.1
-  const base = { now: NOW, theme: t, filters: none, tookMs: took, keys: 'enter open · ctrl+d delete · esc' }
-  const s1 = switcher({
-    ...base,
-    rows: BROWSE,
-    more: true,
-    query: '',
-    selected: 1,
-    width: 99,
-    height: 32,
-    layout: 'list',
-    preview: null,
-  })
-  write(`12a-switcher-browse${suffix}`, compose(s1, 100, 34, look, true), 100, 34)
-  const s2 = switcher({
-    ...base,
-    rows: FOUND,
-    more: true,
-    query: 'connector',
-    selected: 0,
-    width: 99,
-    height: 32,
-    layout: 'list',
-    preview: null,
-    filters: ['this profile'],
-    tookMs: 6.4,
-  })
-  write(`12b-switcher-search${suffix}`, compose(s2, 100, 34, look, true), 100, 34)
-  const preview: readonly (readonly ['user' | 'assistant', string])[] = [
-    ['user', 'the gmail connector logs the oauth token at debug level, find where and stop it'],
-    [
-      'assistant',
-      'Found it: `connectors/gmail.py` logged the whole request, headers included, before `redact()` ran.\n\nThe connector now passes every outgoing request through `redact()` first, and a test fails if any log line carries a bearer token.\n\n• 38 connector tests pass\n• gateway.log from a full sync has no token',
-    ],
-  ]
-  const s3 = switcher({
-    ...base,
-    rows: FOUND,
-    more: true,
-    query: 'connector',
-    selected: 0,
-    width: 139,
-    height: 36,
-    layout: 'split',
-    preview,
-    filters: ['this profile'],
-    tookMs: 6.4,
-  })
-  write(`12c-switcher-split${suffix}`, compose(s3, 140, 38, look, true), 140, 38)
+  const rowsOf = (rows: readonly ConversationHit[], query: boolean, width: number): Line[] =>
+    rows.flatMap((hit, i) =>
+      conversationRows(hit, { on: i === (query ? 0 : 1), now: NOW, theme: t, width, deleting: false, query }),
+    )
+  write(`12a-switcher-browse${suffix}`, compose(rowsOf(BROWSE, false, 99), 100, 34, look, true), 100, 34)
+  write(`12b-switcher-search${suffix}`, compose(rowsOf(FOUND, true, 99), 100, 34, look, true), 100, 34)
 }
 
 function stateScreens(look: Look, suffix: string): void {

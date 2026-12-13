@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hermes.cli.repl.display.skins import Skin
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.core.skins import Skin
     from hermes.tools import ToolSurface
 
 Group = tuple[str, tuple[str, ...]]
@@ -99,8 +99,8 @@ def _quiet[T](fn: Callable[[], T], default: T) -> T:
 def _version(home: Home, environ: Mapping[str, str]) -> tuple[str, str]:
     """The label `hermes --version` prints (files only while the install stamp holds) and a link to
     the release the checkout's tags name."""
-    from hermes.cli import install
-    from hermes.cli.commands.version import label
+    from hermes.services import install
+    from hermes.services.version import label
 
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
