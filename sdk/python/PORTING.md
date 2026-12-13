@@ -74,7 +74,8 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `redact_text(text)` | `plugin.redact(text)` |
 | `inject_message`, `post_message`, `post_card`, `fork_session`, `side_question` | not in API 1 |
 | `register_memory_provider(provider)` | Declare a [memory backend](REFERENCE.md#hermes_pluginmemory). Replace the old base import with `from hermes_plugin.memory import MemoryProvider, registered`. The factory can return `registered(register)` when the old callback only registered the provider. `get_tool_schemas` remains supported. |
-| `register_*_provider` for image, video, web search, browser, TTS, transcription, terminal environment, secret source, delegation, login, dashboard auth; `register_context_engine`, `register_middleware`, `register_approval_transport`, `register_idle_task`, `emit`/`subscribe` | not in API 1 (`[[backend]]` names web_search, image and speech families, bound as their owners open them) |
+| `register_delegation_provider(provider)` | (1.6) `[[backend]] family = "delegation"`: `factory(plugin) -> hermes_plugin.delegation.DelegationBackend` (`route_task` returns a `Route`, raises `RouteRefused`); `summary`, `route_keys` in the manifest. `ctx.delegation_backends` is `plugin.backends`; `ctx.ask_choice` is `CommandCall.ask_choice`. Worked example: `plugins/advanced-delegation` |
+| `register_*_provider` for image, video, web search, browser, TTS, transcription, terminal environment, secret source, login, dashboard auth; `register_context_engine`, `register_middleware`, `register_approval_transport`, `register_idle_task`, `emit`/`subscribe` | not in API 1 (`[[backend]]` names web_search, image and speech families, bound as their owners open them) |
 
 ## Hooks
 
