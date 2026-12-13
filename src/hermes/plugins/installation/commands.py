@@ -7,6 +7,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.plugins import requirements
+from hermes.plugins.installation import previous
+
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
 
@@ -91,7 +94,6 @@ def install_plugin(home: Home, identifier: str, *, environ: Mapping[str, str], r
                    no_deps: bool = False, yes_deps: bool = False, enable: bool = False,
                    no_enable: bool = False) -> int:
     """`hermes plugins install IDENTIFIER` with its flags; prints its own report and returns the exit code."""
-    from hermes.plugins import requirements
     from hermes.plugins.installation import ops
 
     try:
@@ -224,7 +226,6 @@ def validate(ctx: Context) -> int:
 
 
 def doctor(ctx: Context) -> int:
-    from hermes.plugins.installation import previous
     from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS, plugins_root
 
     target = ctx.args.target or "."
@@ -234,7 +235,7 @@ def doctor(ctx: Context) -> int:
         old = next((folder for folder in (path, installed) if not (folder / "plugin.toml").is_file()
                     and any((folder / name).is_file() for name in PREVIOUS_MANIFESTS)), None)
         if old is not None:
-            print("\n".join(previous.report(old.resolve().name, old)))
+            print("\n".join(previous.report(old)))
             return 1 if ctx.args.ci else 0
         if not (installed / "plugin.toml").is_file():
             print(f"ERROR: {path.resolve()} holds no plugin.toml, and '{target}' is not an installed plugin id.")

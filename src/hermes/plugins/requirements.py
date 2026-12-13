@@ -16,6 +16,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 
 from hermes_plugin import Manifest
 
@@ -107,8 +108,8 @@ def activate(manifest: Manifest, home: Home, environ: Mapping[str, str]) -> Side
     return side
 
 
-def remove(home: Home, plugin_id: str) -> None:
-    """Delete the plugin's side environment with the plugin."""
-    root = _layout(home, {}).side_family(_PREFIX + plugin_id)
+def remove(home: Home, plugin: Path) -> None:
+    """Delete the side environment of the plugin installed at *plugin* (`<profile>/plugins/<id>`) with it."""
+    root = _layout(home, {}).side_family(_PREFIX + plugin.name)
     if root.is_dir():
         remove_tree(root)

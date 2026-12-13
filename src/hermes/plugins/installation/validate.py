@@ -7,6 +7,8 @@ the code is `doctor`'s job.
 
 from pathlib import Path
 
+from hermes.plugins.installation.previous import diagnose
+
 Check = tuple[bool, str, str]
 
 
@@ -14,7 +16,6 @@ def check(path: Path) -> list[Check]:
     from hermes_plugin import API_VERSION, ManifestError, load_manifest
 
     from hermes.plugins.installation.fetch import FetchError, contained
-    from hermes.plugins.installation.previous import diagnose
     from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS
 
     if not path.is_dir():

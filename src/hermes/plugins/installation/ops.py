@@ -206,7 +206,7 @@ def _remove(home: Home, plugin_id: str, step: Step) -> None:
     set_lists(home, plugin_id, enabled=None)
     step("listed")
     shutil.rmtree(aside, ignore_errors=True)
-    requirements.remove(home, plugin_id)
+    requirements.remove(home, target)
 
 
 def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:

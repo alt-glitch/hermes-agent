@@ -176,10 +176,11 @@ def diagnose(folder: Path) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def report(plugin_id: str, folder: Path) -> list[str]:
-    """The lines `hermes plugins doctor` prints for a previous-API plugin (the first starts with ERROR)."""
+def report(folder: Path) -> list[str]:
+    """The lines `hermes plugins doctor` prints for the previous-API plugin at *folder* (named by its directory, as
+    the previous API named it); the first starts with ERROR."""
     findings = diagnose(folder)
-    lines = [f"ERROR: {plugin_id} is written for the previous plugin API (plugin.yaml and register(ctx)); this "
+    lines = [f"ERROR: {folder.resolve().name} is written for the previous plugin API (plugin.yaml and register(ctx)); this "
              "Hermes lists it and never imports it.",
              "What porting it to plugin API 1 takes (PORTING.md in the plugin SDK has the steps):"]
     if not findings:
