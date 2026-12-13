@@ -45,6 +45,7 @@ class Confirm:
     title: str
     requester: Sender
     chat: ChatRef
+    then: str = ""   # the slash line to run once approved (`/undo now 2`); empty: `/new` with `title`
 
 
 def confirm_buttons(confirm_id: str, labels: Strings) -> tuple[tuple[Button, ...], ...]:
@@ -139,11 +140,16 @@ class Commands:
             case _:
                 from hermes.gateway.inbound import slash_host
 
-                answer, seed = await asyncio.to_thread(slash_host.run, rt, inbound, session,
-                                                      f"/{typed} {rest}".rstrip(), running=running)
+                answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
+                                                             f"/{typed} {rest}".rstrip(), running=running)
+                if asked is not None:
+                    await self._ask(served, inbound, target, route, Confirm(
+                        secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
+                        asked.detail)
+                    return
                 if answer:
                     await rt.say(session, target, answer)
-                if name == "blueprint" and seed:
+                if seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
                     await rt._send(route, inbound, target, [request], seed, "queue")
 
     def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
@@ -181,15 +187,21 @@ class Commands:
     async def _new(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, name: str,
                    title: str, *, running: bool) -> None:
         if not running and self.runtime.settings.confirm_new:
-            confirm = Confirm(secrets.token_hex(4), name, title, inbound.sender, inbound.chat)
-            self.confirms[route.session] = confirm
-            labels = self.runtime.labels
-            buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
-            prompt = labels("gateway.confirm.destructive_prompt", command=name,
-                            detail=labels("gateway.confirm.detail_new"), prefix=served.adapter.caps.command_prefix)
-            await self.runtime.say(route.session, target, prompt, buttons=buttons)
+            await self._ask(served, inbound, target, route,
+                            Confirm(secrets.token_hex(4), name, title, inbound.sender, inbound.chat),
+                            self.runtime.labels("gateway.confirm.detail_new"))
             return
         await self._reset(inbound, target, route, title)
+
+    async def _ask(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, confirm: Confirm,
+                   detail: str) -> None:
+        """`main`'s destructive-command question, with buttons where the platform has them."""
+        self.confirms[route.session] = confirm
+        labels = self.runtime.labels
+        buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
+        prompt = labels("gateway.confirm.destructive_prompt", command=confirm.command, detail=detail,
+                        prefix=served.adapter.caps.command_prefix)
+        await self.runtime.say(route.session, target, prompt, buttons=buttons)
 
     async def answer_confirm(self, served: Platform, inbound: Inbound, target: ReplyTarget, choice: str,
                              confirm_id: str | None = None) -> None:
@@ -201,7 +213,7 @@ class Commands:
             await rt.say(route.session, target, rt.labels("platform.telegram.slash_confirm.already_resolved"))
             return
         rule = policy(served.settings.extra, confirm.chat.chat_type)
-        if denied := rt.settings.approvals.refusal(rule, inbound.sender, confirm.requester, "new", rt.labels):
+        if denied := rt.settings.approvals.refusal(rule, inbound.sender, confirm.requester, confirm.command, rt.labels):
             await rt.say(route.session, target, denied)
             return
         del self.confirms[route.session]
@@ -213,7 +225,15 @@ class Commands:
             saved = await asyncio.to_thread(_save, rt, ("approvals", "destructive_slash_confirm"), False)
             suffix = rt.labels("gateway.confirm.destructive_optout" if saved else
                                "gateway.confirm.destructive_optout_save_failed")
-        await self._reset(inbound, target, route, confirm.title, suffix=suffix)
+        if not confirm.then:
+            await self._reset(inbound, target, route, confirm.title, suffix=suffix)
+            return
+        from hermes.gateway.inbound import slash_host
+
+        running = rt.app.services.live.running(route.live_session) is not None
+        answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
+                                                        running=running)
+        await rt.say(route.session, target, answer + suffix)
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:

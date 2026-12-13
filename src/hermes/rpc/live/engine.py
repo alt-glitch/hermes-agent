@@ -299,6 +299,19 @@ class AgentEngine:
                                                          length if isinstance(length, int) else None),
                            cwd=str(session.cwd))
 
+    def use[T](self, key: SessionId, act: Callable[[Session], T]) -> T:
+        """*act* on the stored conversation *key*, opening it when it is not open (a slash command
+        between turns: `/config`, `/undo`, `/rollback`). Raises KeyError when it is not stored."""
+        if self.catalog.get(key) is None:
+            raise KeyError(key)
+        opened, _created = self._session(key, None)
+        return act(opened.session)
+
+    def peek(self, key: SessionId) -> Session | None:
+        """The conversation *key* when this server has it open, without opening it."""
+        opened = self._opened(key)
+        return opened.session if opened else None
+
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         """Take back the stored conversation from the user message *through* on (`Session.rewind`);
         its text, or None when *through* is not a user message of it."""

@@ -5,11 +5,11 @@ from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent import Typed
 from hermes.cli.repl.paste import expand
 from hermes.core.config.views import AgentSection
 from hermes.slash.registry import Surface
-from hermes.slash.reply import RetryTarget, SkillLine
+from hermes.slash import live
+from hermes.slash.reply import RetryTarget
 from hermes.slash.reports import Facts
 
 if TYPE_CHECKING:
@@ -53,28 +53,7 @@ class SlashHost:
 
     def retry_target(self) -> RetryTarget | None:
         """Inspect the same user turn Session.undo would take, without removing it."""
-        host = self._repl.host
-        if host is None:
-            return None
-        for message in reversed(host.session.transcript.users):
-            if message.user_typed:
-                uploads = any(isinstance(p, Typed) and p.uploads for p in message.parts)
-                if message.images or uploads:
-                    return RetryTarget(message.words, attachments=True)
-                if skill := message.skill:
-                    from hermes.core.config.store import Unreadable
-                    from hermes.core.profiles.ownership import RunsElsewhere
-                    from hermes.slash.skills import skill_revision
-
-                    try:
-                        revision = skill_revision(message.words, host.session.skill_context())
-                    except (OSError, ValueError, Unreadable, RunsElsewhere) as error:
-                        raise ValueError("The original skill is unavailable.") from error
-                    if revision != skill.skill_revision:
-                        raise ValueError("The original skill changed. Run the command again to use its new version.")
-                    return RetryTarget(SkillLine(message.words, revision, skill.text))
-                return RetryTarget(message.words)
-        return None
+        return live.retry_target(self._repl.host.session) if self._repl.host else None
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """`Session.undo` for at most *turns* turns: the most there are, when there are fewer."""

@@ -369,6 +369,97 @@ def undo(call: Call[Rewinds]) -> Reply:
                      f"  {t('cli.session.undo_remaining', count=remaining)}", effect=Effect.DRAFT, payload=text)
 
 
+def retry_app(call: Call[Rewinds]) -> Reply:
+    """`/retry` in the terminal UI and the desktop: `main`'s `command.dispatch` `_cmd_retry`: the last
+    exchange leaves and its user message is sent again, with no line of its own."""
+    host = call.host
+    if host.session_id is None:
+        return Reply.say("no active session to retry", tone=Tone.ERROR)
+    if host.busy:
+        return Reply.say(_app_busy("retry"), tone=Tone.ERROR)
+    try:
+        target = host.retry_target()
+        if target is None:
+            return Reply.say("no previous user message to retry", tone=Tone.ERROR)
+        if target.attachments:
+            raise ValueError("retry does not support media or unknown content parts")
+        text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
+    if host.rewind(1) is None:
+        return Reply.say("no previous user message to retry", tone=Tone.ERROR)
+    return Reply(effect=Effect.SUBMIT, payload=text)
+
+
+def undo_app(call: Call[Rewinds]) -> Reply:
+    """`/undo [N]` in the terminal UI and the desktop: `main`'s `command.dispatch` `_cmd_undo`, which
+    asks nothing first: the newest N user turns leave and the oldest goes back into the composer."""
+    host, typed = call.host, call.args.strip()
+    if host.session_id is None:
+        return Reply.say("no active session to undo", tone=Tone.ERROR)
+    if host.busy:
+        return Reply.say(_app_busy("undo"), tone=Tone.ERROR)
+    try:
+        turns = max(int(typed.split()[0]), 1) if typed else 1
+    except ValueError:
+        return Reply.say(f"undo: invalid count {typed!r} — use /undo or /undo N", tone=Tone.ERROR)
+    rewound = host.rewind(turns)
+    if rewound is None:
+        return Reply.say("no user messages to undo", tone=Tone.ERROR)
+    taken, text, removed = rewound
+    word = "turn" if taken == 1 else "turns"
+    return Reply.say(f"↶ Undid {taken} {word} ({removed} message(s)). Edit and resubmit, or send a new message.",
+                     effect=Effect.DRAFT, payload=text)
+
+
+def retry_chat(call: Call[Rewinds]) -> Reply:
+    """`/retry` in a chat: `main`'s gateway `_handle_retry_command`: the last exchange leaves and its
+    user message is sent again as the chat's next turn; the reply is the agent's."""
+    t, host = call.host.strings, call.host
+    try:
+        target = host.retry_target()
+        if target is None:
+            return Reply.say(t("gateway.retry.no_previous"))
+        if target.attachments:
+            raise ValueError("retry does not support media or unknown content parts")
+        text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+    except ValueError as error:
+        return Reply.say(t("gateway.retry.unsafe", error=error))
+    if host.rewind(1) is None:
+        return Reply.say(t("gateway.retry.failed_unchanged"))
+    return Reply(effect=Effect.SUBMIT, payload=text)
+
+
+def undo_chat(call: Call[Rewinds]) -> Reply:
+    """`/undo [N]` in a chat: `main`'s gateway `_handle_undo_command`, after the destructive-command
+    question (asked before the count is read, as `main`'s gate runs first); it echoes the oldest
+    removed message for the user to copy and send again."""
+    t = call.host.strings
+    args, _ = _split_skip(call.args)
+    words = args.split()
+    many = bool(words) and words[0].isdigit() and int(words[0]) > 1
+    detail = t("cli.undo.removes_last_turns", count=int(words[0])) if many else t("cli.undo.removes_last_exchange")
+    asked = _gate(call, "undo", detail, f"/undo now {args}".rstrip())
+    if asked is not None:
+        return asked
+    try:
+        turns = max(1, int(words[0])) if words else 1
+    except ValueError:
+        return Reply.say(t("gateway.undo.invalid_count", arg=words[0]))
+    rewound = call.host.rewind(turns)
+    if rewound is None:
+        return Reply.say(t("gateway.undo.nothing"))
+    taken, text, removed = rewound
+    preview = text[:200] + "..." if len(text) > 200 else text
+    return Reply.say(t("gateway.undo.removed", turns=taken, count=removed, preview=preview))
+
+
+def _app_busy(command: str) -> str:
+    """`main`'s refusal of a history change while a reply streams (`tui_gateway.user_messages.busy_message`)."""
+    return (f"session busy — Hermes is still replying. Stop the current reply first (Stop button, "
+            f"or Ctrl+C in a terminal), then run /{command}.")
+
+
 def _preview(text: str) -> str:
     return f"{text[:60]}{'...' if len(text) > 60 else ''}"
 

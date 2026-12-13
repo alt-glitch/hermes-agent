@@ -408,10 +408,15 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     """Undo, retry, edit: the user message `through` and everything after it leave the conversation.
     The removed ids are the shown messages from `through` on that are gone afterwards, so a client
     drops exactly those (a failed turn's notice after them included)."""
+    return rewind_through(call.services, params.session, params.through)
+
+
+def rewind_through(services: Services, session: SessionId, through: MessageId) -> m.Rewound:
+    """`sessions.rewind`'s change, for any caller holding this server's services (`/undo`, `/retry`)."""
     from hermes.agent import SessionBusy
     from hermes.rpc.assembly import newest_message
 
-    services = call.services
+    params = m.Rewind(session=session, through=through)
     row = _row(services.catalog, params.session)
     if row.source == "cron":
         raise Fail("conflict", "This scheduled run is read-only.")

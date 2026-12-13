@@ -1,0 +1,149 @@
+"""Slash commands in a Telegram chat, against `main`'s gateway.
+
+Each side is its real gateway process (`main`'s `hermes gateway run` from its checkout, as
+`main_home.py` runs it; the rewrite's `hermes gateway run`) connected to the Telegram Bot API
+stand-in, with `tests/e2e/fake_provider.py` as the model and a home generated here. One user writes
+the same messages in the same order in a private chat; after each, the test waits for the gateway's
+answer. Answers are compared as Telegram shows them (`telegram_parse.render`: `main` sends
+MarkdownV2, the rewrite HTML), so markup that displays the same counts as the same.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from main_home import TelegramStandIn, ensure_sites, main_python
+from main_home import Gateway as MainGateway
+from main_tree import requires_main
+from telegram_parse import Rejected, render
+
+from tests.e2e import fake_provider
+from tests.integration.waiting import until
+
+pytestmark = [requires_main, pytest.mark.platforms("posix")]
+
+TOKEN = "123456:slash-diff"
+USER = 111
+SCRIPT = [{"text": "Hello there, friend."}, {"text": "Second answer."}, {"text": "Third answer."}]
+HERMES = str(Path(sys.executable).parent / "hermes")
+
+
+class Chat:
+    """One side: its gateway, its stand-in, and what the user was shown in the private chat."""
+
+    def __init__(self, standin: TelegramStandIn, stop: Callable[[], None]) -> None:
+        self.standin, self.stop = standin, stop
+
+    def shown(self) -> list[str]:
+        texts = []
+        for params in self.standin.sent():
+            if str(params.get("chat_id")) != str(USER):
+                continue
+            rendered = render(str(params["text"]), params.get("parse_mode"))
+            texts.append(f"REJECTED: {rendered.reason}" if isinstance(rendered, Rejected) else rendered.text)
+        return texts
+
+    def idle(self) -> None:
+        """Until the chat's turn and its afterwork are over (`main` holds the chat busy while it titles
+        the conversation and saves memory after the reply): `/status` changes nothing stored."""
+        until(lambda: any("Agent Running:** No" in text or "Agent Running: No" in text
+                          for text in self.say("/status")), timeout=120, why="the chat stayed busy")
+
+    def say(self, text: str, answers: int = 1) -> list[str]:
+        """*text* from the user; the *answers* messages the chat shows for it."""
+        before = len(self.shown())
+        self.standin.user_says(text, chat=USER, user=USER)
+        until(lambda: len(self.shown()) >= before + answers, timeout=120, why=f"no answer to {text!r}")
+        return self.shown()[before:before + answers]
+
+
+def _config(provider: Any, standin: TelegramStandIn, main: bool) -> str:
+    port = provider.server_address[1]
+    model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
+    telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
+        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
+        else {"telegram": {"base_url": standin.url}})
+    return json.dumps({"model": model, **telegram}, indent=2) + "\n"   # JSON is YAML
+
+
+@pytest.fixture
+def chats(tmp_path: Path) -> Iterator[Callable[[bool], Chat]]:
+    started: list[Chat] = []
+    closers: list[Callable[[], None]] = []
+
+    def start(main: bool) -> Chat:
+        base = tmp_path / ("main" if main else "new")
+        home = base / "home"
+        home.mkdir(parents=True)
+        standin = TelegramStandIn(TOKEN)
+        closers.append(standin.close)
+        provider = fake_provider.serve([dict(step) for step in SCRIPT], base / "requests.jsonl")
+        closers.append(lambda: (provider.shutdown(), provider.server_close()))
+        (home / "config.yaml").write_text(_config(provider, standin, main))
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
+                                   f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
+                                   f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
+        if main:
+            ensure_sites()
+            gateway = MainGateway(base, home, {})
+            gateway.start()
+            chat = Chat(standin, gateway.stop)
+        else:
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "BENCH_"))}
+            env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"), "TZ": "UTC"}
+            proc = subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+
+            def stop() -> None:
+                proc.terminate()
+                proc.wait(timeout=60)
+
+            chat = Chat(standin, stop)
+        started.append(chat)
+        until(lambda: any(name == "getUpdates" for name, _ in standin.calls), timeout=180,
+              why=f"{'main' if main else 'new'}'s gateway never polled Telegram")
+        return chat
+
+    yield start
+    for chat in started:
+        chat.stop()
+    for close in reversed(closers):
+        close()
+    shutil.rmtree(tmp_path / "main" / "sandbox", ignore_errors=True)
+
+
+def _conversation(chat: Chat) -> list[tuple[str, list[str]]]:
+    """Two turns, then the rewind commands, each destructive one approved; per message, what the chat
+    showed for it."""
+    steps = ("hello", "and again", "/undo", "/approve", "/undo x", "/approve", "/retry", "/undo 5", "/cancel",
+             "/undo 5", "/approve", "/undo", "/approve", "/retry")
+    shown = []
+    for text in steps:
+        chat.idle()
+        shown.append((text, chat.say(text)))
+    return shown
+
+
+def test_undo_and_retry_answer_as_mains_gateway(chats: Callable[[bool], Chat]) -> None:
+    """`/undo` takes the newest turn back without asking and echoes it to copy; a count it cannot read
+    is refused; `/retry` takes the last turn back and the chat is answered again; with nothing left
+    both say so."""
+    assert main_python()
+    theirs = _conversation(chats(True))
+    ours = _conversation(chats(False))
+    assert theirs[2][1][0].startswith("⚠️ Confirm /undo\n\nThis removes the last user/assistant exchange")
+    assert theirs[3][1] == ['↩️ Undid 1 turn(s) (2 message(s)).\nBacked up to: "and again"\n'
+                            "Copy/edit the text above and send it to re-prompt from here."]
+    assert theirs[6][1] == ["Third answer."]
+    # INTENDED: after a rewind `main` rebuilds the chat's agent, which stores a hidden `session_meta` row
+    # after the next turn, and `/undo` counts that row as a removed message. The rewrite counts what the
+    # user wrote and was answered.
+    hidden = theirs[10][1][0].replace("(3 message(s))", "(2 message(s))")
+    assert hidden != theirs[10][1][0]
+    assert ours == [*theirs[:10], (theirs[10][0], [hidden]), *theirs[11:]]

@@ -27,6 +27,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, Ses
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
+    from hermes.agent import Session as Conversation
     from hermes.core.home import Home
     from hermes.model import Cancel
     from hermes.rpc.handlers.attachments import Attachments
@@ -212,6 +213,12 @@ class _Engine:
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
+
+    def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
+        return self._loaded().use(key, act)
+
+    def peek(self, key: SessionId) -> Conversation | None:
+        return self._engine.peek(key) if self._engine else None
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None

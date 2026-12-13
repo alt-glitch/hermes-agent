@@ -29,5 +29,5 @@ __all__ = [
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["groups", "info", "insights", "model", "queue", "reply", "reports", "session", "settings", "skills",
+__all__ += ["groups", "info", "insights", "live", "model", "queue", "reply", "reports", "session", "settings", "skills",
             "table"]

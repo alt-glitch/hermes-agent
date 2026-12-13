@@ -38,9 +38,14 @@ TERMINAL = Group[Host]({
 
 REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
 REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})
+APP_REWIND = Group[Rewinds]({"retry": session.retry_app, "undo": session.undo_app})
+CHAT_REWIND = Group[Rewinds]({"retry": session.retry_chat, "undo": session.undo_chat})
 QUEUE = Group[Queued]({"queue": queue.queue})
 REPORTS = Group[reports.Reports]({"status": reports.status, "usage": reports.usage})
+# The terminal UI's and the desktop's forms (`main`'s `tui_gateway` answers them from the live session).
+APP_REPORTS = Group[reports.Reports]({"status": reports.status_app, "usage": reports.usage_app})
 CONFIG = Group[reports.Reports]({"config": reports.config})
 CONTEXT = Group[reports.Breakdowns]({"context": reports.context})
+APP_CONTEXT = Group[reports.Breakdowns]({"context": reports.context_app})
 TOOLSETS = Group[reports.ToolsetHost]({"toolsets": reports.toolsets})
 PLATFORMS = Group[reports.PlatformHost]({"platforms": reports.platforms})
