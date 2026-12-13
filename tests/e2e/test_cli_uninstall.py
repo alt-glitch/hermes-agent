@@ -375,3 +375,34 @@ def test_a_profiles_data_is_removed_inside_the_image_as_anywhere(account: Accoun
     assert done.returncode == 0, done.stdout + done.stderr
     assert not (who.profile / "config.yaml").exists()
     assert (who.root / "config.yaml").is_file() and who.code.exists()
+
+
+_HOUSEKEEPING = """
+import itertools, os, pathlib, sys
+pack = pathlib.Path(".git/objects/pack")
+print("writing", flush=True)
+for n in itertools.count():
+    pack.mkdir(parents=True, exist_ok=True)
+    (pack / f".tmp-{n % 50}").write_bytes(b"x")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="git's detached gc is a POSIX process group")
+def test_git_housekeeping_left_running_in_the_checkout_is_stopped_before_it_is_removed(account: Account) -> None:
+    """A `git gc --auto` forked detached by an earlier commit or fetch in the checkout keeps writing into
+    `.git` (`.git/gc.pid` names it): the removal stopped with "Directory not empty" (the network test's
+    intermittent leftover). The stand-in leads its own session in the checkout, as git's daemonized gc does."""
+    who = account
+    writer = subprocess.Popen([sys.executable, "-I", "-c", _HOUSEKEEPING], cwd=who.code, start_new_session=True,
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert writer.stdout is not None and writer.stdout.readline() == "writing\n"
+        (who.code / ".git" / "gc.pid").write_text(f"{writer.pid} {socket.gethostname()}")
+        done = who.run("--yes")
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert f"Stopped git's background housekeeping in the checkout (process {writer.pid})" in done.stdout
+        assert writer.wait(timeout=30) != 0
+        assert not who.code.exists()
+    finally:
+        writer.kill()
+        writer.wait()
