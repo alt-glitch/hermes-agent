@@ -179,9 +179,19 @@ export const RichFence = ({
   return <SvgFence code={code} />
 }
 
-/** DOMPurify's svg profile, as main's svg fence and svg artifact use it. */
+/** DOMPurify's svg profile, as main's svg fence and svg artifact use it, plus two limits main lacks: no
+ * <style> (inline, its rules would restyle the whole app) and no link outside the drawing itself (an
+ * <image> or <use> pointing at a URL would fetch it as soon as the reply shows). A drawing that was an
+ * isolated <img> before had neither power. */
+const svgPurifier = DOMPurify()
+svgPurifier.addHook('uponSanitizeAttribute', (_node, data) => {
+  if (data.attrName !== 'href' && data.attrName !== 'xlink:href') return
+  const target = data.attrValue.trim()
+  if (!target.startsWith('#') && !/^data:image\/(png|jpe?g|gif|webp);/i.test(target)) data.keepAttr = false
+})
+
 export const sanitizeSvg = (markup: string): string =>
-  DOMPurify.sanitize(markup, { USE_PROFILES: { svg: true, svgFilters: true } })
+  svgPurifier.sanitize(markup, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style'] })
 
 /** A ```svg fence drawn inline after DOMPurify's svg profile strips scripts, event handlers and
  * foreignObject, so agent-written markup cannot run (main's `embeds/svg-embed.tsx`); left-aligned
