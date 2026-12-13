@@ -47,7 +47,7 @@ import {
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { page, RUNS, type CommandContext } from './actions'
-import { say as settingLabel, tabDef } from '../settings/catalog'
+import { say as settingLabel, SETTINGS_TABS, tabDef, type TabDef } from '../settings/catalog'
 import { SETTING_FIELDS } from '../settings/targets'
 
 export type Glyph =
@@ -447,10 +447,13 @@ const DESTINATIONS: readonly Destination[] = [
 ]
 
 /** Individual settings are search results. Keep the empty palette a list of destinations. */
-export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
-  id: 'settings-fields',
-  heading: t.t('commandCenter.settings'),
-  items: SETTING_FIELDS.map(({ id, view, label, keywords }) => {
+/**
+ * What a search finds in Settings (main's "Settings fields": `use-settings-search.ts`): each
+ * sub-page under its page's name, then each setting. A sub-page named like a setting of the same
+ * page gives way to the setting, which lands on the row itself.
+ */
+export const settingRows = ({ t }: RowFacts): PaletteGroup => {
+  const fields = SETTING_FIELDS.map(({ id, view, label, keywords }) => {
     const owner = settingLabel(t, tabDef(view).label)
     return row(`settings.field.${id}`, t.t(label), glyph(IconAdjustmentsHorizontal), {
       detail: owner,
@@ -458,8 +461,34 @@ export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
       keywords: [owner, ...keywords],
       run: page('settings', tab(view, { setting: id })),
     })
-  }),
-})
+  })
+  const taken = new Set(fields.map(field => `${field.detail ?? ''}\0${field.label}`))
+  // main names a sub-page's parent by its section or navigation title.
+  const parentName = (def: TabDef): string => {
+    const key = def.tab.startsWith('config:')
+      ? `settings.sections.${def.tab.slice('config:'.length)}`
+      : `settings.nav.${def.tab}`
+    return t.has(key) ? t.t(key) : settingLabel(t, def.label)
+  }
+  const subpages = SETTINGS_TABS.flatMap(def => {
+    const parent = parentName(def)
+    return def.subpages
+      .map(subpage =>
+        row(`settings.page.${def.tab}/${subpage.id}`, t.t(subpage.label), glyph(IconAdjustmentsHorizontal), {
+          detail: parent,
+          detailTone: 'muted',
+          keywords: [parent, subpage.id],
+          run: page('settings', tab(def.tab, { page: subpage.id })),
+        }),
+      )
+      .filter(entry => !taken.has(`${parent}\0${entry.label}`))
+  })
+  return {
+    id: 'settings-fields',
+    heading: t.t('commandCenter.settingsFields'),
+    items: [...subpages, ...fields],
+  }
+}
 
 /** Settings names and their search terms. */
 export const settingsGroup = ({ t }: RowFacts): PaletteGroup => {

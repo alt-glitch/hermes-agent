@@ -192,6 +192,9 @@ const TABS: readonly TabDef[] = [
 
 const BY_TAB: ReadonlyMap<SettingsTab, TabDef> = new Map(TABS.map(def => [def.tab, def]))
 
+/** Every settings tab, in the catalog's order. */
+export const SETTINGS_TABS: readonly TabDef[] = TABS
+
 export const tabDef = (tab: SettingsTab): TabDef => {
   const def = BY_TAB.get(tab)
   if (def === undefined) throw new Error(`no settings tab ${tab}`)
