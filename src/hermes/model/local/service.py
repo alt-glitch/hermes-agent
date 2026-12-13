@@ -212,10 +212,18 @@ class Started:
 type Plan = list[Source]
 
 
+class Probe(Protocol):
+    """What the machine can hold (`hardware.HardwareProbe`)."""
+
+    def budget(self, *, planning: bool) -> fit.Budget: ...
+    def hardware(self) -> Hardware: ...
+
+
 class LocalModels:
     def __init__(self, root: Path, settings: Callable[[], Settings], engines: Engines, *, environ: Mapping[str, str],
                  client: httpx.Client | None = None, hub_endpoint: str | None = None,
-                 catalog_url: str | None = CATALOG_URL, hardware: HardwareProbe | None = None) -> None:
+                 catalog: Catalog | None = None, catalog_url: str | None = CATALOG_URL,
+                 hardware: Probe | None = None) -> None:
         self.library = Library(root)
         self.runtime = Runtime(root)
         self.engines = engines
@@ -224,11 +232,11 @@ class LocalModels:
         self._own_client = client is None
         self._client = client or httpx.Client()
         self.hub = Hub(self._client, hub_endpoint) if hub_endpoint else Hub(self._client)
-        self.hardware = hardware or HardwareProbe(environ, engine_backend=self._engine_backend)
+        self.hardware: Probe = hardware or HardwareProbe(environ, engine_backend=self._engine_backend)
         self.jobs = Jobs((LocalModelsError, EngineError, TransferError, ServerError, HubError, OSError,
                           httpx.HTTPError))
         self._background = Background("local-models-refresh")
-        self._catalog = Catalog.packaged()
+        self._catalog = catalog or Catalog.packaged()
         self._catalog_url = catalog_url
         self._catalog_due: float | None = None
         self._lock = threading.RLock()
@@ -248,9 +256,10 @@ class LocalModels:
             if self._catalog_url is None or (self._catalog_due is not None and now < self._catalog_due):
                 return
             self._catalog_due = now + _CATALOG_TTL_S
-        self._background.thread("local-models-catalog", self._fetch_catalog)
+        self._background.thread("local-models-catalog", lambda _stop: self.refresh_catalog())
 
-    def _fetch_catalog(self, _stop: Stop) -> None:
+    def refresh_catalog(self) -> None:
+        """Fetch the catalog document now; one this build cannot read leaves the current one."""
         url = self._catalog_url
         if url is None:
             return

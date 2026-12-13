@@ -14,7 +14,6 @@ from typing import Final
 
 import httpx
 
-_CHUNK: Final = 1 << 20
 _TIMEOUT: Final = httpx.Timeout(30.0, read=60.0)
 
 type Progress = Callable[[int, int | None], None]
@@ -82,7 +81,7 @@ def _fetch(source: Source, part: Path, *, client: httpx.Client, pause: threading
             with part.open("r+b" if offset else "wb") as sink:
                 sink.seek(offset)
                 sink.truncate()
-                for chunk in response.iter_bytes(_CHUNK):
+                for chunk in response.iter_bytes():
                     sink.write(chunk)
                     done += len(chunk)
                     report(done, total)

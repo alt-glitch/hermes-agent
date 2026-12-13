@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Final, Literal, NewType
 
 from hermes.core.owner import Background, Closed, Stop
+from hermes.core.units import Seconds
 from hermes.model.local.catalog import LocalModelId
 from hermes.model.local.transfer import Paused
 
@@ -110,6 +111,7 @@ class Job:
             if self.phase in DOWNLOAD_PHASES and phase not in DOWNLOAD_PHASES and self.pause.is_set():
                 raise Paused(self.target)
             self.phase, self.detail = phase, detail
+            self._registry.changed.notify_all()
 
     def progress(self, done: int, total: int | None) -> None:
         with self._registry.lock:
@@ -118,6 +120,7 @@ class Job:
             self.samples.append((now, done))
             while len(self.samples) > 1 and now - self.samples[0][0] > RATE_WINDOW_S:
                 self.samples.popleft()
+            self._registry.changed.notify_all()
 
     def reset_counters(self) -> None:
         """A new download plan starts its own count (each stage of a setup is its own plan)."""
@@ -181,7 +184,8 @@ class Job:
                     if status == "done":
                         self.phase = "done"
                     self.status, self.error = status, error
-                self._worker.release()
+                    self._worker.release()
+                    self._registry.changed.notify_all()
 
 
 class Jobs:
@@ -190,6 +194,7 @@ class Jobs:
         self.failures: tuple[type[Exception], ...] = (JobFailed, *failures)
         """What a job's work may raise for the user to read; anything else is a bug, logged by the owner."""
         self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
         self.clock = clock
         self.background = Background("local-models")
         self._jobs: dict[str, Job] = {}
@@ -207,6 +212,16 @@ class Jobs:
         with self.lock:
             job = self._jobs.get(job_id)
             return job.view() if job is not None else None
+
+    def wait(self, job_id: LocalJobId, until: Callable[[JobView], bool], timeout: Seconds) -> JobView:
+        """The job's view once *until* holds for it; `TimeoutError` when it does not within *timeout*."""
+        with self.changed:
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if not self.changed.wait_for(lambda: until(job.view()), timeout):
+                raise TimeoutError(f"job {job_id} is {job.view().status} at {job.phase}")
+            return job.view()
 
     def all(self) -> list[JobView]:
         """Running and paused first, then the 20 most recent settled; newest first in each."""
