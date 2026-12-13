@@ -24,22 +24,23 @@ interface HubStandIn {
   stop(): void
 }
 
+const json = (response: ServerResponse, value: unknown): void => {
+  const body = JSON.stringify(value)
+  response.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
+  response.end(body)
+}
+
 const hub = async (): Promise<HubStandIn> => {
   const ranges: string[] = []
-  let releaseGate = (): void => undefined
-  const gate = new Promise<void>(resolve => (releaseGate = resolve))
-  let held = (): void => undefined
-  const holding = new Promise<void>(resolve => (held = resolve))
+  const gate = Promise.withResolvers<void>()
+  const holding = Promise.withResolvers<void>()
   let first = true
-  const json = (response: ServerResponse, value: unknown): void => {
-    const body = JSON.stringify(value)
-    response.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
-    response.end(body)
-  }
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (url.pathname === '/api/models' && url.searchParams.get('filter') === 'gguf') {
-      json(response, [{ id: 'tests/small-gguf', downloads: 4321, likes: 12, lastModified: '2026-11-30', gated: false }])
+      json(response, [
+        { id: 'tests/small-gguf', downloads: 4321, likes: 12, lastModified: '2026-11-30', gated: false },
+      ])
       return
     }
     if (url.pathname === '/api/models/tests/small-gguf/tree/main') {
@@ -70,10 +71,11 @@ const hub = async (): Promise<HubStandIn> => {
     // and stops short: the pause has been asked for by then, so the client keeps what it has.
     first = false
     response.write(body.subarray(0, FIRST))
-    held()
-    void gate.then(() => {
+    holding.resolve()
+    void gate.promise.then(() => {
       response.write(body.subarray(FIRST, FIRST + 64 * 1024))
       response.destroy()
+      return undefined
     })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -81,8 +83,8 @@ const hub = async (): Promise<HubStandIn> => {
   return {
     url: `http://127.0.0.1:${address.port}`,
     ranges,
-    holding,
-    release: releaseGate,
+    holding: holding.promise,
+    release: () => gate.resolve(),
     stop: () => {
       server.closeAllConnections()
       server.close()
@@ -99,7 +101,9 @@ const buttonNamed = (name: string, within = 'document'): string =>
   `[...${within}.querySelectorAll('button')].find(b => b.innerText.trim() === ${JSON.stringify(name)} || b.getAttribute('aria-label') === ${JSON.stringify(name)})`
 
 const clickButton = async (window: AppWindow, name: string, within = 'document'): Promise<void> => {
-  const ok = await window.eval<boolean>(`(() => { const b = ${buttonNamed(name, within)}; if (!b || b.disabled) return false; b.click(); return true })()`)
+  const ok = await window.eval<boolean>(
+    `(() => { const b = ${buttonNamed(name, within)}; if (!b || b.disabled) return false; b.click(); return true })()`,
+  )
   if (!ok) throw new Error(`no enabled button ${name}`)
 }
 
@@ -131,7 +135,13 @@ test('local models: browse, download with pause and resume, keep across a relaun
     const window = await world.launch({ env })
     await openLocalModels(window)
     const page = await window.eval<string>('document.body.innerText')
-    for (const text of ['Local runtime', 'Install the local runtime', 'This machine', 'Models', 'Qwen3.8 27B']) {
+    for (const text of [
+      'Local runtime',
+      'Install the local runtime',
+      'This machine',
+      'Models',
+      'Qwen3.8 27B',
+    ]) {
       expect(page).toContain(text)
     }
     await window.eval(`document.querySelector('#local-model-browse input').focus()`)
@@ -144,11 +154,17 @@ test('local models: browse, download with pause and resume, keep across a relaun
     await clickButton(window, 'Download Q4_K_M')
     await stand.holding
     const tile = `document.querySelector('[data-file-group="Q4_K_M"]')`
-    await window.waitFor(`${tile}?.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '8'`, 'live progress')
+    await window.waitFor(
+      `${tile}?.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '8'`,
+      'live progress',
+    )
     expect(await window.text('[data-file-group="Q4_K_M"]')).toContain('Downloading')
     await clickButton(window, 'Pause', tile)
     stand.release()
-    await window.waitFor(`${tile}?.innerText.includes('Paused') && !!(${buttonNamed('Resume', tile)})`, 'the paused download')
+    await window.waitFor(
+      `${tile}?.innerText.includes('Paused') && !!(${buttonNamed('Resume', tile)})`,
+      'the paused download',
+    )
     await clickButton(window, 'Resume', tile)
     await window.waitFor(`!!(${sideloadedRow})`, 'the downloaded model in the list')
     expect(stand.ranges).toEqual(['', `bytes=${FIRST + 64 * 1024}-`])
@@ -161,7 +177,10 @@ test('local models: browse, download with pause and resume, keep across a relaun
     await openLocalModels(next)
     await next.waitFor(`!!(${sideloadedRow})`, 'the model after a relaunch')
     await clickButton(next, 'Delete model', sideloadedRow)
-    await next.waitFor(`!!document.querySelector('.app-dialog-button[data-variant="danger"]')`, 'the delete confirmation')
+    await next.waitFor(
+      `!!document.querySelector('.app-dialog-button[data-variant="danger"]')`,
+      'the delete confirmation',
+    )
     expect(await next.eval<string>('document.body.innerText')).toContain('Delete Small-Q4_K_M from disk?')
     await next.click('.app-dialog-button[data-variant="danger"]')
     await next.waitFor(`!(${sideloadedRow})`, 'the deleted model gone from the list')

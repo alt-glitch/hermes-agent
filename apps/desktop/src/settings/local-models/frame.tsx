@@ -130,12 +130,22 @@ export const SectionFrame = ({
     meta
   )
   return (
-    <section className="portal-section global-settings-section" data-slot="portal-section" id={id}>
-      <div className="portal-section-head global-settings-section-head" data-slot="portal-section-head">
-        <h3>{title}</h3>
+    <section
+      className="portal-section global-settings-section mt-6 flex min-w-0 flex-col gap-3 first:mt-0"
+      data-slot="portal-section"
+      id={id}
+    >
+      {/* main's page-section.css lays the head out like this; the classes keep it so here. */}
+      <div
+        className="portal-section-head global-settings-section-head flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+        data-slot="portal-section-head"
+      >
+        <h3 className="m-0 min-w-0 text-[length:var(--conversation-text-font-size)] font-semibold">
+          {title}
+        </h3>
         {trailing !== undefined && (
-          <div className="portal-section-trailing">
-            <span className="portal-section-meta">{trailing}</span>
+          <div className="portal-section-trailing ms-auto inline-flex shrink-0 items-center gap-3">
+            <span className="portal-section-meta text-xs text-muted-foreground tabular-nums">{trailing}</span>
           </div>
         )}
       </div>
