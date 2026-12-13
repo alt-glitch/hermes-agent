@@ -121,6 +121,16 @@ def provider_name(route: Route) -> str:
     return provider_metric(route.provider or "custom")
 
 
+def chosen_names(provider: str, model: str) -> tuple[str, str]:
+    """The public (provider, model) of a stored choice (a session's pinned model, a pick), which names no
+    endpoint: a user-named provider's model reads `custom`, as `model_name` reads it for a route."""
+    name = provider_metric(provider or "custom")
+    if name in ("custom", "unknown"):
+        return name, name
+    public = m.identifier(model, m.MODEL_MAX)
+    return name, "custom" if public != "unknown" and (_names_location(public) or name.startswith("azure")) else public
+
+
 def model_name(route: Route, provider: str, reported: str = "") -> str:
     """The public model id of a shipped remote provider; `custom` for the user's own server, an unknown
     provider, or an id that names a location (a URL, a path, a weight file, host:port, an ARN)."""
