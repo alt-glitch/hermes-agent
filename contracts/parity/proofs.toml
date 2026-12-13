@@ -137,3 +137,7 @@
 "/context@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_usage_and_context_answer_as_mains_gateway"]
 "/personality@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_personality_answers_as_mains_gateway"]
 "/whoami@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_personality_answers_as_mains_gateway"]
+"/rollback@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_rollback_answers_as_mains_gateway", "tests/integration/test_slash_chat_reports.py"]
+"/diff@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_diff_answers_as_mains_terminal_ui", "tests/integration/test_slash_diff.py"]
+"/diff@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_diff_answers_as_mains_terminal_ui", "tests/integration/test_slash_diff.py"]
+"/diff@gateway" = ["tests/differential/test_slash_chat_diff_vs_main.py", "tests/integration/test_slash_diff.py"]

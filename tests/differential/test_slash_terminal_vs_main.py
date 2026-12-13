@@ -42,6 +42,10 @@ INTENDED: dict[str, str] = {
                "comment calls the live agent's key the right one). The rewrite shows the key the conversation's "
                "route sends, as main's REPL does with a live agent.",
 }
+INTENDED["/diff session"] = (
+    "main's terminal UI asks its slash worker, which holds no agent, so `/diff session` answers 'No active agent "
+    "session.' whatever the checkpoints; the rewrite answers from the conversation's folder and its snapshots, as "
+    "main's REPL does with an agent (`_print_session_diff`).")
 WAITING = {"/context": "main counts gateway persistence metadata in the conversation and sends different system "
                        "instructions; the counts are compared once the agent's prompt is reconciled "
                        "(tests/differential/test_cli_slash_vs_main.py WAITING)."}
@@ -205,13 +209,14 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n" + config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-        env = environ(user) | (extra or {})
+        env = environ(user)
         if main:
             env |= {"BENCH_HOME": str(home), "BENCH_CWD": str(home), "HERMES_RUNTIME_DIR": str(base / "runtime")}
             argv = [str(launcher()), str(venv() / "bin" / "python"), "-m", "tui_gateway.entry"]
         else:
             env |= {"HERMES_HOME": str(home)}
             argv = [sys.executable, "-m", "hermes.rpc", "--stdio"]
+        env |= extra or {}
         with (base / "stderr").open("w") as errors:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, env=env,
                                     cwd=home, text=True)
@@ -485,3 +490,47 @@ def test_bg_answers_as_mains_terminal_ui(sides: Any) -> None:
         shown[main] = (started.replace(task, "$TASK"), done.replace(task, "$TASK"))
     assert shown[True] == ("bg $TASK started", "[bg $TASK] Second answer.")
     assert shown[False] == shown[True]
+
+
+def _repository(folder: Path) -> Path:
+    """A repository with one unstaged edit, one staged new file and one untracked file."""
+    folder.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main"]
+    subprocess.run([*git, "init", "-q"], cwd=folder, check=True)
+    (folder / "notes.txt").write_text("one\ntwo\nthree\n")
+    subprocess.run([*git, "add", "notes.txt"], cwd=folder, check=True)
+    subprocess.run([*git, "commit", "-qm", "first"], cwd=folder, check=True)
+    (folder / "notes.txt").write_text("one\n2\nthree\nfour\n")
+    (folder / "staged.txt").write_text("staged\n")
+    subprocess.run([*git, "add", "staged.txt"], cwd=folder, check=True)
+    (folder / "loose.txt").write_text("loose\n")
+    return folder
+
+
+DIFFS = ("/diff", "/diff --stat", "/diff staged", "/diff all", "/diff notes.txt", "/diff staged.txt --stat",
+         "/diff session")
+
+
+def test_diff_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> None:
+    """`/diff` in each mode, `--stat`, a path, and `session` with checkpoints off, in a folder holding a git
+    repository: main's terminal UI prints its slash worker's CLI text (`_handle_diff_command`) for the folder
+    it was launched in; the rewrite reads the conversation's folder."""
+    answers: dict[bool, list[str]] = {}
+    for main in (True, False):
+        repo = _repository(tmp_path / ("main" if main else "new"))
+        # main's slash worker runs in its server's folder (tui_gateway/slash_worker_client.py), the user's
+        # launch folder, which `b.sh` takes from BENCH_CWD.
+        side, home, _log = sides(main, extra={"BENCH_CWD": str(repo)} if main else None)
+        if main:
+            side.turn("hello")
+        else:
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "hello",
+                                           "create": {"cwd": str(repo)}})
+            side.server.wait("turn.finished")
+        answers[main] = [normalized(shown(main, side.command(line))[0], home, side.session) for line in DIFFS]
+    assert "Unstaged:" in answers[True][0] and "+ loose.txt" in answers[True][0] and "+four" in answers[True][0]
+    assert answers[False][:-1] == answers[True][:-1]
+    assert answers[True][-1] == "  No active agent session."
+    assert answers[False][-1].startswith("  Checkpoints are not enabled, so there's no session baseline.\n"), \
+        INTENDED["/diff session"]

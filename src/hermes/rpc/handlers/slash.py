@@ -24,7 +24,7 @@ from hermes.agent import (
     SessionBusy,
     SessionOptions,
 )
-from hermes.agent.checkpoints import CheckpointPolicy
+from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
@@ -44,7 +44,7 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import Checkpoint, CompactionReport, ContextBreakdown, Rollback
+    from hermes.agent import Checkpoint, CheckpointDiff, CompactionReport, ContextBreakdown, Rollback
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
@@ -247,6 +247,23 @@ class ServerHost:
         services.live.aside(key, answer)
         return task
 
+    def workdir(self) -> Path:
+        """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
+        stored yet or whose folder is gone."""
+        row = self._services.catalog.get(self._session) if self._session else None
+        folder = Path(row.cwd) if row is not None and row.cwd else None
+        return folder if folder is not None and folder.is_dir() else self.cwd
+
+    def session_diff(self) -> CheckpointDiff | None:
+        """`/diff session`: the folder now against the oldest snapshot kept of it (`main`'s
+        `CheckpointManager.session_diff`); None when there is none."""
+        policy = CheckpointPolicy.from_config(Config(dict(self.config)))
+        if not policy.enabled:
+            raise CheckpointsOff(self._session or "")
+        store, work = CheckpointStore.of(self.home, self.environ, policy.limits), self.workdir()
+        kept = store.checkpoints(work)
+        return store.diff(work, kept[-1].hash) if kept else None
+
     def checkpoints(self) -> tuple[list[Checkpoint], str]:
         """`/rollback`'s list for the conversation's directory. A conversation not stored yet has no
         directory of its own: this host's, with nothing in it, when checkpoints are on."""
@@ -392,6 +409,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
+                             groups.APP_DIFF,
                              elsewhere=CLIENT | OWN)
 
 
