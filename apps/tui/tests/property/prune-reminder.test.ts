@@ -47,7 +47,12 @@ async function start(delayed = false) {
     if (method === 'commands.list') return respond({ commands: [] })
     if (method === 'commands.run') {
       if (field(field(message, 'params'), 'line') === '/autoprune later') active = false
-      return respond({ output: active ? 'Still undecided' : 'Remind me later', session: null, lines: [], effect: null })
+      return respond({
+        output: active ? 'Still undecided' : 'Remind me later',
+        session: null,
+        lines: [],
+        effect: null,
+      })
     }
     if (method === 'sessions.prune_advice' && profile === 'default') {
       if (delayed && active) {
