@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import CorruptFile, update_json
@@ -187,7 +187,7 @@ def _not_yet_told(home: Home) -> list[str]:
         return []
     told: list[str] = []
 
-    def mark(record: dict[str, Any]) -> None:
+    def mark(record: dict[str, object]) -> None:
         before = record.get("told")
         if isinstance(before, list):
             told.extend(n for n in before if isinstance(n, str))

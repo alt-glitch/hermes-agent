@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from hermes_plugin import Ref
 
     from hermes.core.home import Home
+    from hermes.core.ids import SessionId
     from hermes.core.profiles.ownership import ProfileOwner
 
 log = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ def _notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool
                 hooks._call(plugin_id, ref, "curator.end", event)
 
 
-def notify_session_end(home: Home, environ: Mapping[str, str], session_id: str, reason: str) -> None:
+def notify_session_end(home: Home, environ: Mapping[str, str], session_id: SessionId, reason: str) -> None:
     """`session.end` for a conversation that ended while no Session of it was open (a chat's `/new` after the
     server put the conversation away), delivered before this returns."""
     if not has_any(home):

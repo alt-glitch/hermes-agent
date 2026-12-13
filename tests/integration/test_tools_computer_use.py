@@ -47,7 +47,8 @@ def _ctx(tmp: Path, display: str | None, answer: Decision | None = "once") -> To
     home, work = tmp / "home", tmp / "work"
     home.mkdir(exist_ok=True)
     work.mkdir(exist_ok=True)
-    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "HERMES_RUNTIME_DIR": str(own_store(tmp, "cua-driver", DRIVER.parent)),
+    store = own_store(tmp, "cua-driver", DRIVER.parent)
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "HERMES_RUNTIME_DIR": str(store),
                "ANTHROPIC_API_KEY": "sk-ant-api03-never-for-the-driver", **({"DISPLAY": display} if display else {})}
 
     def ask(question: Question) -> Reply:

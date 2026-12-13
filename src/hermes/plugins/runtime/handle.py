@@ -39,23 +39,24 @@ class Complete(Protocol):
                  timeout: float | None) -> Completion: ...
 
 
-def data_folder(home: Path, plugin_id: str) -> Path:
+def data_folder(home: Path, plugin: str) -> Path:
     """`<home>/plugin-data/<id>/`, or the folder `main` kept the same plugin's data in when only that one exists.
 
     `main` named every plugin's folder `agent-plugin-<slug>-<sha256(id)[:8]>` (`PluginState`,
     `_portable_data_namespace`). A port standing in for that plugin opens it in place, so an upgraded profile
     keeps its library and jobs and `main` still finds them; nothing is moved."""
     root = home / DATA_DIR
-    path = root / plugin_id
-    if not path.is_dir() and (previous := root / previous_data_name(plugin_id)).is_dir():
+    path = root / plugin
+    if not path.is_dir() and (previous := root / previous_data_name(plugin)).is_dir():
         return previous
     return path
 
 
-def previous_data_name(plugin_id: str) -> str:
-    """`main`'s `plugin-data` folder name for *plugin_id* (hermes_cli/plugins_manifest.py `_portable_data_namespace`)."""
-    slug = "".join(c if c.isascii() and (c.isalnum() or c in "_-") else "-" for c in plugin_id.lower()).strip("-_")
-    return f"agent-plugin-{slug or 'plugin'}-{hashlib.sha256(plugin_id.encode()).hexdigest()[:8]}"
+def previous_data_name(plugin: str) -> str:
+    """`main`'s `plugin-data` folder name for the plugin id *plugin* (hermes_cli/plugins_manifest.py
+    `_portable_data_namespace`)."""
+    slug = "".join(c if c.isascii() and (c.isalnum() or c in "_-") else "-" for c in plugin.lower()).strip("-_")
+    return f"agent-plugin-{slug or 'plugin'}-{hashlib.sha256(plugin.encode()).hexdigest()[:8]}"
 
 
 def settings_path(manifest: Manifest) -> tuple[str, ...]:
