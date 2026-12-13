@@ -81,7 +81,7 @@ if [ "$hermes_uid" != "$build_uid" ] && [ "$recorded" != "$hermes_uid" ]; then
     # Create exclusively. A link or pipe planted during the walk cannot redirect the write.
     if find "$HERMES_HOME" -xdev -user "$build_uid" -exec chown -h "$hermes_uid" {} + &&
         printf '%s\n' "$hermes_uid" | dd of="$marker" conv=excl oflag=nofollow,nonblock status=none; then
-        chown -h hermes "$marker"
+        chown -h hermes:hermes "$marker"
     else
         log "could not complete or record ownership repair, retrying at next boot"
     fi
