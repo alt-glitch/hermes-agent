@@ -9,6 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from hermes.core.profiles import archive, names
+from hermes.core.units import ByteCount
 from hermes.services.backup import snapshot
 from hermes.services.backup.commands import shown
 from hermes.slash.reply import Call, Host, Reply
@@ -29,7 +30,7 @@ def _take(words: list[str], flag: str) -> tuple[list[str], str | None, bool]:
     return words[:at] + words[at + 2:], words[at + 1], True
 
 
-def _size(size: int) -> str:
+def _size(size: ByteCount) -> str:
     if size < 1024:
         return f"{size} B"
     return f"{size / 1024:.0f} KB" if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MB"

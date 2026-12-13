@@ -16,6 +16,7 @@ from hermes.cli.context import NotBuilt
 from hermes.core import clock, ids
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
+from hermes.core.units import seconds
 from hermes.cron import display, notepad
 from hermes.cron.record import decode_all
 from hermes.store.cron import IncidentId, Incidents, IncidentState, open_executions
@@ -136,7 +137,7 @@ def _dispatch(dispatch: Any) -> str | None:
         return _paint(f"on time (scheduled {scheduled})", DIM)
     label = {"catch_up": "catch-up after missed fire"}.get(kind, "late")
     try:
-        late = display.lateness(float(dispatch.get("lateness_seconds", 0)))
+        late = display.lateness(seconds(float(dispatch.get("lateness_seconds", 0))))
     except (TypeError, ValueError):
         late = "?"
     return _paint(f"⚠ {label}: ", YELLOW) + f"scheduled {scheduled}, ran {actual} " + _paint(f"({late} late)", YELLOW)
@@ -568,8 +569,8 @@ def cron_status(ctx: Context) -> int:
     else:
         print(_paint(f"✗ No scheduler is serving profile '{profile}' — its cron jobs will NOT fire", RED))
         if beat is not None and beat[0] > FRESH:
-            print(_paint(f"  Scheduler last ticked {display.lateness(beat[0])} ago — jobs that came due since then have "
-                         "not fired.", YELLOW))
+            print(_paint(f"  Scheduler last ticked {display.lateness(seconds(beat[0]))} ago — jobs that came due "
+                         "since then have not fired.", YELLOW))
         print("\n  Start the ONE host gateway (it multiplexes every profile, this one included):\n"
               "    hermes --profile default gateway install   # user service\n"
               "    sudo hermes --profile default gateway install --system  # Linux servers: boot-time service\n"
@@ -595,8 +596,8 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
     if stamps:
         late, earliest = max(stamps, key=lambda item: item[0])
         if late > display.OVERDUE_GRACE:
-            print(_paint(f"  ⚠ Next run {earliest} is OVERDUE — passed {display.lateness(late)} ago but the job has not "
-                         "fired (is the scheduler running?)", YELLOW))
+            print(_paint(f"  ⚠ Next run {earliest} is OVERDUE — passed {display.lateness(late)} ago but the job has "
+                         "not fired (is the scheduler running?)", YELLOW))
         else:
             print(f"  Next run: {earliest}")
     late_jobs = [j for j in jobs if isinstance(j.get("last_dispatch"), dict)
@@ -608,7 +609,7 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
             d = j["last_dispatch"]
             label = {"catch_up": "catch-up after missed fire"}.get(d.get("kind"), "late")
             try:
-                late_by = display.lateness(float(d.get("lateness_seconds", 0)))
+                late_by = display.lateness(seconds(float(d.get("lateness_seconds", 0))))
             except (TypeError, ValueError):
                 late_by = "?"
             print(f"    {j.get('id', '?')}  {j.get('name', '(unnamed)')}: {label}, scheduled "
@@ -681,7 +682,7 @@ def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> lis
     if isinstance(dispatch, dict) and dispatch.get("kind") in ("late", "catch_up"):
         label = "catch-up after missed fire" if dispatch.get("kind") == "catch_up" else "late"
         try:
-            late_by = display.lateness(float(str(dispatch.get("lateness_seconds", 0))))
+            late_by = display.lateness(seconds(float(str(dispatch.get("lateness_seconds", 0)))))
         except ValueError:
             late_by = "?"
         found.append(f"last fire was {label} (scheduled {dispatch.get('scheduled_at', '?')}, {late_by} late). This "
