@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write
-from hermes.tools.registry.types import ConversationState
+from hermes.core.profiles.ownership import marker
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +57,15 @@ def _update(skills_dir: Path, change: Callable[[dict[str, Any]], None]) -> None:
             atomic_write(path, json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False))
 
 
-def record_view(skills_dir: Path, name: str) -> None:
+def record_view(ctx: ToolContext, name: str) -> None:
     """A successful skill_view is a view and a use (loading a skill is acting on it)."""
+    def available() -> bool:
+        ctx.check_profile()
+        return ctx.state.profile_owner is not None or marker(ctx.home) is None
+
     def bump(data: dict[str, Any]) -> None:
+        if not available():
+            return
         rec = data.get(name)
         if not isinstance(rec, dict):
             rec = data[name] = _empty_record()
@@ -69,7 +76,8 @@ def record_view(skills_dir: Path, name: str) -> None:
         rec.update(use_count=uses + 1, last_used_at=_now(), patch_generation=gen,
                    last_reused_patch_generation=gen if uses > 0 and gen > last else last)
     try:
-        _update(skills_dir, bump)
+        if available():
+            _update(ctx.home.path / "skills", bump)
     except (OSError, ValueError) as e:
         logger.debug("skill usage update for %s failed: %s", name, e)
 
