@@ -10,6 +10,7 @@ load_bubblewrap_config, __init__.py doctor_checks/is_available).
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -104,3 +105,29 @@ def test_doctor_rows_and_the_check_answer_as_mains_provider(tmp_path: Path) -> N
     assert not rows[2].ok
     assert rows[2].detail == ("(Unknown plugins.entries.bubblewrap.settings.profile 'sandboxed'. Valid profiles: "
                               "restricted, workspace, network)")
+
+
+def test_the_hermes_home_is_hidden_but_what_the_user_handed_over_shows(tmp_path: Path) -> None:
+    """Built outside /tmp (which every sandbox replaces), so only the backend's own overlay can hide the home."""
+    root = Path(tempfile.mkdtemp(prefix="hermes-bwrap-test-", dir="/var/tmp"))
+    try:
+        queues = {"": [terminal("cat \"$HERMES_HOME/.env\" 2>&1; ls -A \"$HERMES_HOME\" | tr '\\n' ' '; echo; "
+                                "cat \"$HERMES_HOME/attachments/a1/brief.txt\" \"$HERMES_HOME/cache/images/cat.png\"; "
+                                "touch \"$HERMES_HOME/attachments/a1/planted\" 2>&1; echo end"), {"text": "done"}]}
+        with provider(root, queues) as (home, environ, work, _log):
+            install(home.path, work)
+            (home.path / "attachments" / "a1").mkdir(parents=True)
+            (home.path / "attachments" / "a1" / "brief.txt").write_text("the brief\n")
+            (home.path / "cache" / "images").mkdir(parents=True)
+            (home.path / "cache" / "images" / "cat.png").write_text("png bytes\n")
+            with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
+                session.run_turn("Go.")
+                (result,) = tool_results(session)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    output = result["output"]
+    assert "OPENAI_API_KEY" not in output and "No such file or directory" in output.splitlines()[0]
+    listing = output.splitlines()[1].split()
+    assert "config.yaml" not in listing and ".env" not in listing and "attachments" in listing
+    assert "the brief" in output and "png bytes" in output
+    assert "Read-only file system" in output

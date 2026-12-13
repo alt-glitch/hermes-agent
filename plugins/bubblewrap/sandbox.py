@@ -98,7 +98,6 @@ import json
 import logging
 import os
 import resource
-import shlex
 import shutil
 import signal
 import subprocess
@@ -109,7 +108,17 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from hermes_plugin.terminal import BackendDegraded, BackendError, Capabilities, Finished, Job, TerminalSetup
+from hermes_plugin.terminal import (
+    BackendDegraded,
+    BackendError,
+    Capabilities,
+    Finished,
+    Job,
+    Seconds,
+    TerminalSetup,
+    Workdir,
+    workdir,
+)
 
 from . import binds as bubblewrap_binds
 from . import home as bubblewrap_home
@@ -149,14 +158,10 @@ CA_BUNDLE_VARS: tuple[str, ...] = (
     "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO", "PIP_CERT",
 )
 
-# Directories of HERMES_HOME where Hermes stages what the user hands the
-# agent in a chat: file.attach uploads, pasted or dropped images, large
-# Desktop pastes. The prompt names the staged file by its host path (an
-# @file: reference), so each is bound back read-only at its own path; core
-# lists the same directories for its container backends
-# (tools/credential_files.py _CACHE_DIRS). Read-only, so a command cannot
-# plant a file there that a later turn would take for an upload.
-STAGED_INPUT_DIRS: tuple[str, ...] = ("attachments", "images", "composer-pastes")
+# The directories of HERMES_HOME where Hermes stages what the user hands the agent in a chat
+# (TerminalSetup.staging_dirs: desktop attachments, the gateway's media cache) are bound back read-only at their
+# own paths: the prompt names a staged file by its host path, and a command cannot plant a file there that a later
+# turn would take for an upload.
 
 DEFAULT_PROFILE = "network"
 DEFAULT_HOME_MODE = "auto"
@@ -600,8 +605,8 @@ def ca_bundle_binds(
     )
 
 
-def staged_input_binds(hermes_home: str, guard: bubblewrap_binds.BindGuard) -> tuple[tuple[str, str], ...]:
-    """(source, destination) pairs that show the STAGED_INPUT_DIRS of *hermes_home* read-only.
+def staged_input_binds(staging_dirs: Sequence[str], guard: bubblewrap_binds.BindGuard) -> tuple[tuple[str, str], ...]:
+    """(source, destination) pairs that show the directories where Hermes stages chat inputs read-only.
 
     A missing directory is made first, as core does for its container
     backends: the environment outlives many turns, and a directory that
@@ -613,8 +618,8 @@ def staged_input_binds(hermes_home: str, guard: bubblewrap_binds.BindGuard) -> t
     over is the resolved one.
     """
     binds: list[tuple[str, str]] = []
-    for name in STAGED_INPUT_DIRS:
-        spelled = os.path.join(hermes_home, name)
+    for spelled in staging_dirs:
+        name = os.path.basename(spelled.rstrip(os.sep))
         try:
             os.makedirs(spelled, mode=0o700, exist_ok=True)
         except OSError:
@@ -869,7 +874,7 @@ def _late_mounts(
     if scratch_dir and scratch_private:
         late.append(("--bind-try" if profile.writable_cwd else "--ro-bind-try", scratch_private, scratch_dir))
     # What the user attached in a chat, staged under the hidden HERMES_HOME
-    # (STAGED_INPUT_DIRS): read-only at the path the prompt names.
+    # (TerminalSetup.staging_dirs): read-only at the path the prompt names.
     late += [("--ro-bind-try", src, dest) for src, dest in staged_inputs]
     # Under home_mode=profile the subprocess HOME is HERMES_HOME/home
     # (hermes_constants.get_subprocess_home), so bind it back read-write on
@@ -1587,7 +1592,7 @@ class BubblewrapBackend:
         self._config = replace(self._config, binds=tuple(kept))
         self._profile_home_bind = self._validated_profile_home(guard)
         self._ca_bundles = ca_bundle_binds(guard, self._setup.environ)
-        self._staged_inputs = staged_input_binds(self._hermes_home, guard)
+        self._staged_inputs = staged_input_binds(self._setup.staging_dirs, guard)
         if self._scratch_dir:
             self._scratch_dir = bubblewrap_binds.validated_bind_source(
                 "the Hermes scratch dir", self._scratch_dir, guard, kind=bubblewrap_binds.DIRECTORY,
@@ -1993,7 +1998,7 @@ class BubblewrapBackend:
 
     # -- the commands ---------------------------------------------------------------------------------------------
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: Workdir, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> Finished:
         """One command in its own sandbox, through Hermes' shell.
 
@@ -2006,14 +2011,12 @@ class BubblewrapBackend:
         """
         note = self._reset_masked_cwd(cwd)
         if note is not None:
-            # Hermes' shell enters the tracked cwd first (`builtin cd -- <cwd> || exit 126`): enter the initial one.
-            script = script.replace(f"builtin cd -- {shlex.quote(cwd)} ",
-                                    f"builtin cd -- {shlex.quote(self._initial_cwd)} ")
-            cwd = self._initial_cwd
+            script = self._setup.rebase(script, cwd, self._initial_cwd)
+            cwd = workdir(self._initial_cwd)
         done = self._shell.run(script, cwd=cwd, timeout=timeout, stop=stop, stdin=stdin)
         return done if note is None else replace(done, output=note.encode() + done.output)
 
-    def start(self, script: str, *, cwd: str, pty: bool) -> Job:
+    def start(self, script: str, *, cwd: Workdir, pty: bool) -> Job:
         raise BackendError(BACKGROUND_LAUNCH_REFUSAL)
 
     def close(self) -> None:
