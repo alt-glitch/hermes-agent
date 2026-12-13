@@ -169,7 +169,8 @@ function AgentsTab(props: { readonly frame: WorkFrame }) {
       const indent = '   '.repeat(row.depth)
       if (row.kind === 'tree') {
         // A child's single delegation needs no heading: its one child sits under the child that made it.
-        if (row.depth === 0 || row.tree.children.length > 1) {
+        // Nested headings would break the parent's rail: the child that delegated already heads its level.
+        if (row.depth === 0) {
           const head = row.tree.mode === 'background' ? ' · in the background' : ''
           out.push([
             sp('  ' + indent),

@@ -14,6 +14,7 @@ import {
   type Command,
   type Event,
   type NewSession,
+  type QueuedInput,
   type MessageId,
   type SessionId,
 } from '@hermes/wire'
@@ -143,8 +144,7 @@ export class TerminalApp {
     render: () => this.render(),
     unqueueLast: () => {
       const [last, current] = [this.session.queue.at(-1), this.session]
-      if (last !== undefined)
-        void this.inputs.takeBack(last, () => current === this.session).then(() => this.render())
+      if (last !== undefined) void this.takeBackQueued(last, current)
       return last !== undefined
     },
     interrupt: () => void this.interrupt(),
@@ -398,6 +398,19 @@ export class TerminalApp {
     if (session === this.session) this.render()
   }
 
+  private async takeBackQueued(last: QueuedInput, current: SessionState): Promise<void> {
+    await this.inputs.takeBack(last, () => current === this.session)
+    // main Ink's `editing 1 · Ctrl+X delete · Esc cancel`: say what the keys do now (#38).
+    if (current === this.session && !this.draft.empty) {
+      this.editingQueued = true
+      this.note('info', 'editing a queued message · enter queues it again · ctrl+x deletes it')
+    }
+    this.render()
+  }
+
+  /** The draft holds a queued message taken back with Up: Ctrl+X deletes it instead of opening the switcher. */
+  private editingQueued = false
+
   /** The text of every message seen waiting in the queue, by request, until its turn finishes. */
   private readonly waited = new Map<string, string>()
 
@@ -526,6 +539,12 @@ export class TerminalApp {
         case 'b':
           return this.overlays.work()
         case 'x':
+          if (this.editingQueued && !this.draft.empty) {
+            this.editingQueued = false
+            this.draft.clear()
+            this.note('info', 'deleted the queued message')
+            break
+          }
           this.overlays.sessions()
           return
         case 'z':
@@ -621,6 +640,7 @@ export class TerminalApp {
   }
 
   private async submit(): Promise<void> {
+    this.editingQueued = false
     const text = this.draft.text()
     const shell = text.startsWith('!') ? text.slice(1).trim() : ''
     const here = text.startsWith('/') || shell !== '' // answered without the conversation's stream
@@ -728,15 +748,18 @@ export class TerminalApp {
     if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
     if (result.session !== null && result.session !== this.session.id) {
-      if (this.stored) await this.updateWork(this.open(result.session))
-      else await this.adopt(result.session)
+      const target = result.session
+      // A session the command is still creating (a skill sent as a draft's first turn) has no row to read yet.
+      const before = this.navigation
+      // open() takes one navigation step: any other means the user went elsewhere meanwhile.
+      await this.open(target).catch(() => (this.navigation === before + 1 ? this.adopt(target) : undefined))
     }
     this.render()
   }
 
   /**
-   * The conversation a command started from a draft (a skill sent as its first turn): the server is
-   * creating it, so it is followed as a new one, like a first send, and is stored at its `turn.started`.
+   * The conversation a command started from a draft (a skill sent as its first turn), when its row cannot be
+   * read yet: it is followed as a new one, like a first send, and is stored at its `turn.started`.
    */
   private async adopt(id: SessionId): Promise<void> {
     const notices = this.session.notices
@@ -803,7 +826,13 @@ export class TerminalApp {
       model: this.session.info?.model || this.inputs.route.active?.model || '…',
       window: this.windowOf(),
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
-      placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
+      // One quiet hint on an empty conversation (designer #17; main Ink's `Try "explain this codebase"`).
+      placeholder:
+        this.connection.s !== 'ready'
+          ? 'starting Hermes…'
+          : this.session.store.count === 0 && this.session.turn.kind === 'idle'
+            ? 'Ask anything · / for commands · ? for keys'
+            : '',
       notices: [
         ...this.session.notices.slice(this.noticesFrom).slice(-3),
         ...(this.stream.problem ? [{ level: 'error' as const, text: this.stream.problem }] : []),

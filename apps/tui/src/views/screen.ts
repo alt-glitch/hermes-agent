@@ -95,6 +95,13 @@ function elapsed(seconds: number): string {
   return m < 60 ? `${m}m ${Math.floor(seconds % 60)}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+/** The newest message is a reply streaming in (the activity line says `writing`, not `thinking`: #25). */
+function writing(session: SessionState): boolean {
+  const store = session.store
+  const id = store.idAt(store.count - 1)
+  return id !== undefined && (store.liveOf(id)?.text ?? '') !== ''
+}
+
 /** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
 export function activity(input: ScreenInput): Line | null {
   const t = input.look.theme
@@ -126,7 +133,9 @@ export function activity(input: ScreenInput): Line | null {
           .join(', ')}${running.length > 2 ? ` +${running.length - 2}` : ''}`
       : turn.phase === 'compressing'
         ? 'compressing context'
-        : 'thinking'
+        : writing(input.session)
+          ? 'writing'
+          : 'thinking'
   return [
     sp(`${spin} `, { fg: t.accent }),
     sp(doing, { fg: t.text }),
@@ -203,7 +212,8 @@ function statusLine(input: ScreenInput): Line {
     ...gauge(ctx, input.window ?? null, t),
     ...(work === '' ? [] : [sp(`  ${spin} ${work}`, { fg: t.accent }), sp(' · Ctrl+B', { fg: t.muted })]),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
-    ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
+    // Scrolled up from the live edge: more is below (End returns), whether or not anything new came (#26).
+    ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ more below · End', { fg: t.accent })] : []),
   ]
   const title = s.info?.title ?? ''
   const right = title !== '' ? title : input.cwd
@@ -358,7 +368,7 @@ export function screen(input: ScreenInput): Screen {
           [
             sp('  ⧉ ', { fg: t.accent }),
             sp(truncate((input.attachments ?? []).join('   '), width - 30), { fg: t.text }),
-            sp('  backspace removes', { fg: t.muted, dim: true }),
+            sp('  backspace removes', { fg: t.muted }),
           ],
         ]
   const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)

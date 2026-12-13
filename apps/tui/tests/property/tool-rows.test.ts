@@ -366,3 +366,14 @@ test("a steer is drawn as the user's words, never the envelope the model reads; 
   )
   expect(done).toEqual(['· told the model: a background process finished'])
 })
+
+test('an approval nobody answered says it expired, not the words written for the model', () => {
+  const live: ToolLive = { state: 'error', progress: '', seconds: 5, end: 'refused', expired: true, now: NOW }
+  const shown = rows(assistant('terminal', { command: 'rm -rf /tmp/x' }), {
+    tool: () => live,
+    result: () =>
+      result('BLOCKED: Command timed out without user response. Do NOT retry this command.', 'refused'),
+  })
+  expect(shown).toHaveLength(1)
+  expect(shown[0]).toMatch(/^ {2}⊘ terminal \$ rm -rf \/tmp\/x\s+expired: nobody answered$/)
+})

@@ -70,7 +70,7 @@ export class Viewport {
       active.set(call, t)
       // A running call's row changes with its spinner (4 frames a second) and its clock.
       const frame = t.state === 'running' ? Math.floor((t.now ?? 0) * 4) : ''
-      return `${t.state}:${t.end ?? ''}:${t.asking === true ? 1 : 0}:${t.progress.length}:${frame}`
+      return `${t.state}:${t.end ?? ''}:${t.asking === true ? 1 : 0}${t.expired === true ? 'x' : ''}:${t.progress.length}:${frame}`
     })
     const made = new Map<ToolCallId, Delegated>()
     for (const call of [

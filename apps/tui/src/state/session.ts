@@ -72,6 +72,8 @@ export class SessionState {
   usage: Usage | null = null
   private readonly tools = new Map<ToolCallId, Tool>()
   private readonly closed = new Set<PromptId>()
+  /** Calls whose approval closed with nobody answering (`prompt.closed` `expired`). */
+  private readonly expired = new Set<ToolCallId>()
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
@@ -101,6 +103,7 @@ export class SessionState {
       seconds: t.duration ?? Math.max(0, end - t.startedAt),
       end: t.end,
       asking: this.prompts.some(p => p.call === call),
+      expired: this.expired.has(call),
       now,
     }
   }
@@ -247,10 +250,14 @@ export class SessionState {
         if (!this.closed.has(event.prompt.id) && !this.prompts.some(p => p.id === event.prompt.id))
           this.prompts = [...this.prompts, event.prompt]
         return
-      case 'prompt.closed':
+      case 'prompt.closed': {
         this.closed.add(event.prompt)
+        const call = this.prompts.find(p => p.id === event.prompt)?.call ?? null
+        if (call !== null && event.outcome === 'expired') this.expired.add(call)
         this.prompts = this.prompts.filter(p => p.id !== event.prompt)
+        this.store.revision++
         return
+      }
       case 'turn.finished':
         this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
         this.usage = event.usage

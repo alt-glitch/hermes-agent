@@ -196,7 +196,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'long please\r')
     await waitFor(pty, 'line 79')
     for (let i = 0; i < 8; i++) pty.write('\x1b[<64;10;5M')
-    await waitFor(pty, '↓ new below')
+    await waitFor(pty, '↓ more below · End')
   }, 60_000)
 
   test('busy_input_mode queue: typing while busy queues; Up takes it back into the draft', async () => {
@@ -398,8 +398,8 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('\x1b')
     const deadline = Date.now() + 10_000
     while ((await text(pty)).includes('picture received') && Date.now() < deadline) await Bun.sleep(50)
-    expect(await text(pty)).toContain('⧉ rewound.png')
-    expect(await text(pty)).toContain('❯ inspect this')
+    // The transcript rewinds first, then the draft comes back with its picture.
+    expect(await waitFor(pty, /⧉ rewound\.png[\s\S]*❯ inspect this/)).toContain('⧉ rewound.png')
     await type(pty, ' again\r')
     await waitFor(pty, 'revised caption')
     const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).split('\n')
@@ -467,9 +467,9 @@ test('background work: stop the selected process and open the delegated transcri
   // The process rows under the calls say `exit 3 ·` too: wait for the panel's own list.
   const jobs = await waitFor(pty, /Processes[\s\S]*exit 3 ·/)
   // Either command may have launched first. Stop only the highlighted sleeper.
-  const first = /▸ .*sleep 60/.test(jobs)
+  const first = /▌ .*sleep 60/.test(jobs)
   if (!first) pty.write('\x1b[B')
-  await waitFor(pty, /▸ .*sleep 60/)
+  await waitFor(pty, /▌ .*sleep 60/)
   pty.write('x')
   await waitFor(pty, 'stopped by you')
   pty.write('\x1b[B')
@@ -850,14 +850,14 @@ test('a delegation three levels deep is drawn under its call and nested in the a
   const panel = await waitFor(pty, /Agents[\s\S]*Survey alpha[\s\S]*Survey beta[\s\S]*Survey gamma/)
   const lines = panel.split('\n')
   const indent = (goal: string) =>
-    lines.find(r => /[✓▸]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▸]/) ?? -1
+    lines.find(r => /[✓▌]  ?[^ ]? ?Survey/.test(r) && r.includes(goal))?.search(/[✓▌]/) ?? -1
   expect(indent('Survey beta')).toBeGreaterThan(indent('Survey alpha'))
   expect(indent('Survey gamma')).toBeGreaterThan(indent('Survey beta'))
   // The cursor walks depth first: alpha, then the child it made, then that child's.
   pty.write('\x1b[B')
-  await waitFor(pty, /▸[^\n]*Survey beta/)
+  await waitFor(pty, /▌[^\n]*Survey beta/)
   pty.write('\x1b[B')
-  await waitFor(pty, /▸[^\n]*Survey gamma/)
+  await waitFor(pty, /▌[^\n]*Survey gamma/)
 }, 90_000)
 
 test('a skill credential reaches the profile without appearing on screen or in prompt history', async () => {

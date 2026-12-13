@@ -160,7 +160,7 @@ export function processPanelRow(
     (turn ? '  ' + turn : '')
   const room = Math.max(10, width - 5 - textWidth(right) - 2)
   return [
-    sp(on ? ' ▸ ' : '   ', { fg: t.accent, bold: true }),
+    sp(on ? ' ▌ ' : '   ', { fg: t.accent, bold: true }),
     sp(`${s.mark} `, s.style),
     sp(padEnd(truncate(sanitize(p.command).replace(/\s+/g, ' '), room), room), {
       fg: s.settled ? t.muted : t.text,

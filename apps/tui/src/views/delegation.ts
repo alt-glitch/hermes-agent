@@ -230,7 +230,8 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
   const stopping = s.live && o.stopping?.has(c.subagent) === true
   const mark = stopping ? { mark: '■', style: { fg: t.warn } } : s
   const width = Math.min(o.width, READING)
-  const cursor = o.selected === undefined ? '' : o.selected === c ? '▸ ' : '  '
+  // The panel's selection is the switcher's gold bar, not a mark that replaces the rail.
+  const cursor = o.selected === undefined ? '' : o.selected === c ? '▌ ' : '  '
   const branch = last ? '└─ ' : '├─ '
   const under = ' '.repeat(textWidth(cursor)) + indent + (last ? '   ' : '│  ')
   const model = c.model && c.model !== o.model ? sanitize(c.model).replace(/\s+/g, ' ') : null

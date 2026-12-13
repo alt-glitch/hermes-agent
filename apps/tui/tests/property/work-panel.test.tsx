@@ -81,7 +81,7 @@ test('processes: counts, keys for the selected row, the output pane and a stop i
   expect(shown).toContain('Processes  1 running · 1 failed · 1 stopped')
   expect(shown).toContain('x stop')
   expect(shown).not.toContain('k stop')
-  expect(shown).toMatch(/▸ ◐ server-1 --port 801\s+running · 12m 34s/)
+  expect(shown).toMatch(/▌ ◐ server-1 --port 801\s+running · 12m 34s/)
   expect(shown).toContain('exit 101')
   expect(shown).toContain('stopped by you · signal 15')
   expect(shown).toContain('turn 2')
@@ -89,7 +89,7 @@ test('processes: counts, keys for the selected row, the output pane and a stop i
   expect(shown).toContain('[vite] ready on 8001')
   expect(panel.key(value, key('x'))).toMatchObject({ kind: 'stop' })
   const stopping = await frame(panel, value)
-  expect(stopping).toMatch(/▸ ■ server-1 --port 801\s+stopping…/)
+  expect(stopping).toMatch(/▌ ■ server-1 --port 801\s+stopping…/)
   expect(stopping).not.toContain('x stop')
   // A settled process has no stop key; Enter shows its output over the whole panel.
   panel.key(value, key('j'))
@@ -142,7 +142,7 @@ test('agents: one row per live child, the model only when it differs, the select
   const value: Activity = { processes: [], delegations: [tree] }
   const shown = await frame(panel, value)
   expect(shown).toContain('Agents  1 running · 1 done · 1 failed')
-  expect(shown).toMatch(/▸ ├─ ◐ Benchmark the query on the largest home\s+terminal · 4 tools · 48s/)
+  expect(shown).toMatch(/▌ ├─ ◐ Benchmark the query on the largest home\s+terminal · 4 tools · 48s/)
   // No second row under a running child; the failed one says why; `main-model` is never repeated.
   const lines = shown.split('\n')
   const at = lines.findIndex(l => l.includes('Benchmark the query'))

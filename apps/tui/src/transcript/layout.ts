@@ -50,6 +50,8 @@ export interface ToolLive {
   readonly end?: ToolEnd | null
   /** An approval prompt is open for this call. */
   readonly asking?: boolean
+  /** Its approval closed with nobody answering. */
+  readonly expired?: boolean
   /** The clock the row is drawn at (Unix seconds): the spinner's frame. */
   readonly now?: number
 }
@@ -271,6 +273,8 @@ interface Ending {
 function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, t: Theme): Ending {
   const secs = live?.seconds ?? null
   const time = secs === null ? '' : took(secs)
+  if (live?.expired === true && live.state !== 'running')
+    return { mark: '⊘', style: { fg: t.warn }, words: 'expired: nobody answered', failed: false }
   if (live?.asking === true)
     return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
   const end = live?.end ?? result?.end ?? null
@@ -384,6 +388,8 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
   const bg = input.background?.(call)
   if (bg !== undefined && !whole)
     return [...out, ...processRows(bg.process, bg.now, t, Math.min(o.width, READING), true)]
+  // An expired approval's result is written for the model ("BLOCKED: … Do NOT retry"): the row says it.
+  if (live?.expired === true && !whole) return out
   const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
   return [...out, ...resultRows(body, e.failed, whole, o)]
 }
