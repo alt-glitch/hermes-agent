@@ -77,9 +77,14 @@ test.skipIf(process.platform !== 'linux')(
 )
 
 const open = async (app: AppWindow) => {
-  const trigger = '.portal-machine-details'
+  // The machine row's status button opens its menu; Manage gateways leads to the registry.
+  const trigger = '.portal-machine-status'
   await app.waitFor(`!!document.querySelector('${trigger}')`, 'the machine menu')
-  await app.click(trigger)
+  await app.eval(`document.querySelector('${trigger}').focus()`)
+  await app.press('Enter')
+  const manage = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes(${JSON.stringify('Manage gateways')}))`
+  await app.waitFor(`!!${manage}`, 'Manage gateways in the machine menu')
+  await app.eval(`${manage}.click()`)
   await app.waitFor(
     `location.hash === '#/settings?tab=gateway' && !!document.querySelector('[data-gateway=local]')`,
     'gateway registry',
@@ -116,8 +121,8 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     }
   const tools = '.s-mode-save'
   await guard(local, first, 'gateway-add-portal', async () => {
-    await first.waitFor("!!document.querySelector('.portal-machine-state')", 'machine status')
-    await first.eval("document.querySelector('.portal-machine-state').focus()")
+    await first.waitFor("!!document.querySelector('.portal-machine-status')", 'machine status')
+    await first.eval("document.querySelector('.portal-machine-status').focus()")
     await first.press('Enter')
     await first.waitFor("!!document.querySelector('.backend-menu')", 'gateway actions')
     expect(
@@ -380,10 +385,10 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       expect(chat).toContain('connection=lab')
       proxy.drop()
       await app.waitFor(
-        "document.querySelector('.portal-machine-state')?.innerText==='Offline'",
+        "document.querySelector('.portal-machine-status .portal-status-value')?.textContent==='Offline'",
         'offline status',
       )
-      await app.eval("document.querySelector('.portal-machine-state').focus()")
+      await app.eval("document.querySelector('.portal-machine-status').focus()")
       await app.press('Enter')
       await app.waitFor(
         "document.querySelector('.backend-menu-state')?.innerText.includes('Inference not ready')",
@@ -401,7 +406,7 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       await app.press('Escape')
       proxy.resume()
       await app.waitFor(
-        "document.querySelector('.portal-machine-state')?.innerText==='Connected'",
+        "document.querySelector('.portal-machine-status .portal-status-value')?.textContent==='Connected'",
         'automatic recovery after failed reconnect',
       )
       expect(upgrades()).toBeGreaterThan(initial)
@@ -1486,7 +1491,7 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
   )
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   const work = '.portal-agent-group[aria-label^=Work]'
-  const menu = work + ' .portal-agent-card-action[aria-haspopup=menu]'
+  const menu = work + ' .portal-agent-menu-trigger'
   const show = async () => {
     await app.waitFor(`!!document.querySelector('${menu}')`, 'remote agent menu')
     await app.eval(`document.querySelector('${menu}').focus()`)

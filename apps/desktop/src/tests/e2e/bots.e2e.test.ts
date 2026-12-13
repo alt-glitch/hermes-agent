@@ -21,7 +21,7 @@ const click = async (window: AppWindow, selector: string) => {
 }
 
 const open = async (window: AppWindow) => {
-  await click(window, '.portal-agent-card-main')
+  await click(window, '.portal-agent-chat')
   return window.waitFor<string>('location.hash.startsWith("#/local-") && location.hash', 'the agent chat')
 }
 
@@ -38,7 +38,7 @@ test(`portal: Bot Chat survives a newer side chat and restart`, async () => {
     await sendPrompt(first, 'A permanent question')
     await first.waitFor("document.body.innerText.includes('Permanent answer.')", 'the agent reply')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
-    await click(first, '.portal-agent-card-action:has(.codicon-add)')
+    await click(first, '.portal-agent-new')
     await first.waitFor('location.hash === "#/"', 'new chat')
     await sendPrompt(first, 'Another question')
     await first.waitFor("document.body.innerText.includes('Separate answer.')", 'the side reply')
@@ -87,7 +87,7 @@ test(`portal: create a named agent, receive only one introduction and reopen its
   })
   const second = await w.launch()
   await guard(w, second, 'reopen-agent-portal', async () => {
-    await click(second, '.portal-agent-card-main[aria-label="Scout"]')
+    await click(second, '.portal-agent-chat[aria-label="Scout"]')
     await second.waitFor(
       "document.body.innerText.includes('I am a field researcher.')",
       'the original introduction',

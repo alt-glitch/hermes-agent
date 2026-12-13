@@ -62,7 +62,7 @@ test('portal: identify a messaging chat by keyboard and hide only messaging sour
   const filter = "document.querySelector('button[aria-label=Filters]')"
   const badge = "document.querySelector('[data-messaging-source=telegram]')"
   const row = `${badge}?.closest('.portal-chat-row')`
-  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
+  const count = "document.querySelector('.portal-agent-subtitle')?.innerText"
   await guard(w, app, 'messaging-filter', async () => {
     await app.waitFor(`${count}==='4 chats'`, 'all sources loaded')
     expect(await app.eval("document.querySelectorAll('[data-messaging-source]').length")).toBe(2)
@@ -171,7 +171,7 @@ test('portal: active status filters count matching chats and leave an empty view
   w.seed('Read report')
   w.seed('Unseen report')
   const app = await w.launch()
-  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
+  const count = "document.querySelector('.portal-agent-subtitle')?.innerText"
   const current = `[...document.querySelectorAll('.portal-chat-row')].find(row=>row.innerText.includes('Unseen report'))`
   const filter = "document.querySelector('button[aria-label=Filters]')"
   await guard(w, app, 'filtered-agent', async () => {
@@ -215,11 +215,7 @@ test('portal: count collapsed project chats and page an older project independen
   const first = await w.launch()
   const heading = projectHeading('Prototype')
   await guard(w, first, 'project-setup', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Prototype')
@@ -256,7 +252,7 @@ test('portal: count collapsed project chats and page an older project independen
       `${rows}.length===25 && ${rows}[0].innerText.includes('Notes 50') && document.querySelector('${more}')?.innerText==='Load older'`,
       'first project page',
     )
-    expect(await again.eval("document.querySelector('.portal-agent-card-count').innerText")).toBe('50+ chats')
+    expect(await again.eval("document.querySelector('.portal-agent-subtitle').innerText")).toBe('50+ chats')
     expect(await again.eval("document.querySelector('.portal-new-chat').offsetHeight")).toBe(40)
     await again.screenshot(join(w.dir, 'project-first-page.png'))
     await again.click(more)
@@ -288,11 +284,7 @@ test('portal: reorder projects by dragging, menu and keyboard across restart', a
   const names = "[...document.querySelectorAll('.portal-project-name')].map(e=>e.innerText).join(',')"
   await guard(w, first, 'project-order', async () => {
     for (const name of ['Alpha', 'Beta', 'Gamma']) {
-      await openMenu(
-        first,
-        `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-        'the agent',
-      )
+      await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
       await pick(first, 'menuitem', 'New project')
       await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
       await first.type(name)
@@ -352,11 +344,7 @@ test('portal: edit a project, attach a folder, restore its appearance and remove
   const active =
     "[...document.querySelectorAll('[role=menuitem]')].find(e=>e.innerText.trim()==='Set active')"
   await guard(w, first, 'edit-project', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Draft')
@@ -428,11 +416,7 @@ test('portal: only a confirmed project deletion detaches its unsent draft', asyn
   const pending = `document.querySelector('${box}')?.textContent==='Keep this outline'`
   const confirm = '.app-dialog-footer [data-variant=danger]'
   await guard(w, first, 'project-detach', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
     await first.type('Outline')
@@ -495,11 +479,7 @@ test('portal: start a folderless project chat, restore the draft and send into t
   const group = `document.querySelector('.portal-project[aria-label="Undated notes"]')`
   const expanded = `${group}?.querySelector('[aria-expanded]')?.ariaExpanded`
   await guard(w, first, 'project-draft', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
     await first.type('Undated notes')
@@ -569,11 +549,7 @@ test('portal: create projects from an agent and a chat, then undo creation and d
   const input = "document.querySelector('.project-create input')"
   const focused = `${input} && document.activeElement===${input}`
   await guard(w, first, 'create-project', async () => {
-    await openMenu(
-      first,
-      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
-      'the agent',
-    )
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
     await pick(first, 'menuitem', 'New project')
     await first.waitFor(focused, 'the new project name')
     await first.type('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
@@ -727,7 +703,7 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
 }, 120_000)
 
 const manageGroups = async (window: AppWindow, name: string) => {
-  const trigger = `document.querySelector('.portal-agent-card-main[aria-label="${name}"]')?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')`
+  const trigger = `document.querySelector('.portal-agent-chat[aria-label="${name}"]')?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')`
   await openMenu(window, trigger, 'agent menu for ' + name)
   await pick(window, 'menuitem', 'Manage groups…')
   await window.waitFor("!!document.querySelector('.agent-memberships:enabled')", 'group list ready')
@@ -801,9 +777,9 @@ test('portal: pin an agent, create a section, and return it to its unpinned plac
     timeout: 60_000,
   })
   expect(created.status).toBe(0)
-  const work = "document.querySelector('.portal-agent-card-main[aria-label=Work]')"
+  const work = "document.querySelector('.portal-agent-chat[aria-label=Work]')"
   const menu = work + "?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')"
-  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const team = "document.querySelector('.portal-agent-section[aria-label=Team]')"
   const toggle = '.portal-agent-section[aria-label=Team] > .portal-section-toggle'
   const first = await w.launch({ env })
@@ -853,8 +829,8 @@ test('portal: reorder agents, hide one across restart and find its chats before 
     timeout: 60_000,
   })
   expect(created.status).toBe(0)
-  const main = "document.querySelector('.portal-agent-card-main[aria-label=Hermes]')"
-  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const main = "document.querySelector('.portal-agent-chat[aria-label=Hermes]')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const first = await w.launch({ env })
   await guard(w, first, 'order-agents', async () => {
     await first.waitFor(`${names}==='Hermes,Work'`, 'agent order')
@@ -919,7 +895,7 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
     "Array.from(document.querySelectorAll('.portal-chat-row-main:not(:has(.portal-chat-row-draft))'))"
   const work =
     rows +
-    ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent?.toLowerCase()==='work')"
+    ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-name')?.textContent?.toLowerCase()==='work')"
   const filter = "document.querySelector('button[aria-label=Filters]')"
   await guard(w, first, 'all-profiles', async () => {
     await first.waitFor(
@@ -1014,7 +990,7 @@ test('portal: activity notifications survive restart and open a fresh CLI delive
   const w = await World.create([{ text: 'Already read.' }, { text: 'A parcel arrived.' }])
   world = w
   w.seed('Prior question')
-  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const trigger = "document.querySelector('.portal-agent-menu-trigger')"
   const check =
     "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Activity notifications')"
   const first = await w.launch()
@@ -1065,7 +1041,7 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
   const w = await World.create([])
   world = w
   const window = await w.launch()
-  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const trigger = "document.querySelector('.portal-agent-menu-trigger')"
   const auto =
     "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Auto-open Screen')"
   const picture = "document.querySelector('.screen-stage img')"
@@ -1182,11 +1158,7 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
   world = w
   const window = await w.launch()
   await guard(w, window, 'collapsed-activity', async () => {
-    await openMenu(
-      window,
-      "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')",
-      'the agent',
-    )
+    await openMenu(window, "document.querySelector('.portal-agent-menu-trigger')", 'the agent')
     await pick(window, 'menuitem', 'New project')
     await window.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
     await window.type('Paint')
@@ -1208,8 +1180,8 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
     const waiting = `document.querySelector('${project}')?.ariaLabel==='Paint, 1 needs you'`
     await window.waitFor(waiting, 'waiting count on the collapsed project')
     await window.screenshot(join(w.dir, 'project-attention.png'))
-    await window.click('.portal-agent-card-toggle')
-    const card = "document.querySelector('.portal-agent-card-main')"
+    await window.click('.portal-agent-collapse')
+    const card = "document.querySelector('.portal-agent-chat')"
     await window.waitFor(`${card}?.ariaLabel==='Hermes, 1 needs you'`, 'waiting count on the collapsed agent')
     await window.screenshot(join(w.dir, 'agent-attention.png'))
     await window.eval("document.querySelector('.clarify-choice input').click()")
@@ -1219,7 +1191,7 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
       `${card}?.ariaLabel==='Hermes' && !document.querySelector('.portal-live-summary')`,
       'idle agent',
     )
-    await window.click('.portal-agent-card-toggle')
+    await window.click('.portal-agent-collapse')
     await window.waitFor(
       `!!document.querySelector('${project}') && !document.querySelector('.portal-live-summary')`,
       'idle project',
@@ -1337,7 +1309,7 @@ test('portal: retry a failed first archive page while the agent was folded', asy
     db.close()
   }
   const app = await w.launch()
-  const toggle = '.portal-agent-card-toggle'
+  const toggle = '.portal-agent-collapse'
   await guard(w, app, 'folded-archive', async () => {
     await app.waitFor(has('Open report'), 'open agent')
     await app.click(toggle)

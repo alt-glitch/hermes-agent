@@ -353,34 +353,40 @@ const AgentGroup = ({
     !more && count === 0 && (searching || (!showDraft && !groups.size && !history.incomplete.has(profile)))
   return (
     <div
-      aria-label={`${name} · ${machine}`}
       aria-current={current || undefined}
+      aria-label={`${name} · ${machine}`}
       className="portal-agent-group"
+      data-slot="agent-group"
       role="group"
     >
       <div
         ref={heading}
-        data-active-agent={current ? '' : undefined}
         className="portal-agent-card"
+        data-active-agent={current ? '' : undefined}
+        data-slot="agent-heading"
         onContextMenu={contextMenu.onContextMenu}
       >
+        <svg aria-hidden="true" className="portal-agent-outline">
+          <rect pathLength={1} rx={9} ry={9} />
+        </svg>
         <button
           {...agentOrder?.drag}
-          aria-label={summary?.label ?? name}
           aria-busy={opening}
-          className="portal-agent-card-main"
+          aria-label={summary?.label ?? name}
+          className="portal-agent-chat"
+          data-slot="row-button"
           disabled={opening}
           onClick={() => void bots.open(profile)}
           type="button"
         >
           <AgentOrb className="portal-agent-avatar" profile={profile} />
-          <span className="portal-agent-card-text">
-            <span className="portal-agent-card-name">{name}</span>
-            <span className="portal-agent-card-count">{summary?.content ?? caption}</span>
+          <span className="portal-agent-text">
+            <span className="portal-agent-name">{name}</span>
+            <span className="portal-agent-subtitle">{summary?.content ?? caption}</span>
           </span>
         </button>
         <AgentMenu
-          className="portal-agent-card-action"
+          className={cn(buttonVariants({ size: 'icon-xs', variant: 'ghost' }), 'portal-agent-menu-trigger')}
           order={agentOrder}
           newChat={touch ? start : undefined}
           hidden={isHidden}
@@ -388,33 +394,38 @@ const AgentGroup = ({
           label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
           agent={agent}
         >
-          <Codicon name="ellipsis" />
+          <PixelIcon name="more-vertical" />
         </AgentMenu>
-        <button
+        <Button
           aria-label={`${t.t('features.hiddenAgent.newChat')}: ${name}`}
-          className="portal-agent-card-action"
+          className="portal-agent-new"
           onClick={start}
-          type="button"
+          size="icon-xs"
+          title={t.t('features.hiddenAgent.newChat')}
+          variant="ghost"
         >
-          <Codicon name="add" />
-        </button>
+          <PixelIcon name="plus" />
+        </Button>
         {!empty && (
-          <button
+          <Button
             aria-expanded={searching || !folded}
             aria-label={`${t.t(searching || !folded ? 'common.collapse' : 'common.expand')}: ${name}`}
-            className="portal-agent-card-toggle"
+            className="portal-agent-collapse"
             disabled={searching}
             onClick={() =>
               expandSidebarRow(services, agentKey(services.backends.connection, profile), folded)
             }
-            type="button"
+            size="icon-xs"
+            variant="ghost"
           >
-            <Codicon name={searching || !folded ? 'chevron-down' : 'chevron-right'} />
-          </button>
+            <span className="portal-caret-flip">
+              <PixelIcon name="chevron-down" />
+            </span>
+          </Button>
         )}
       </div>
       {!empty && (searching || !folded) && (
-        <div className="portal-agent-chats">
+        <div className="portal-agent-body-clip portal-agent-chats">
           {!searching && <AgentScreen profile={profile} />}
           {orderedProjects.map(({ project, members, projectOrder }) => (
             <ProjectRow
@@ -733,82 +744,91 @@ const ChatList = ({ now }: { readonly now: number }) => {
             >
               <AgentHeader count={agents.length} searching={searching} />
               <GroupRows {...groups} />
-              {(searching ? matched : agents).length > 0 && (
-                <div
-                  aria-label={machine}
-                  data-collapsed={collapsed ? 'true' : undefined}
-                  data-slot="gateway-heading"
-                  data-tone={status.online ? 'online' : 'offline'}
-                  role="group"
-                >
-                  <button
-                    aria-disabled={searching ? true : undefined}
-                    aria-expanded={!collapsed}
-                    aria-label={toggleAgents}
-                    className="portal-machine-row"
-                    data-slot="row-button"
-                    onClick={() => !searching && setMachineFolded(!machineFolded)}
-                    type="button"
+              <div data-open={!collapsed} data-slot="gateway-group">
+                {(searching ? matched : agents).length > 0 && (
+                  <div
+                    aria-label={machine}
+                    data-collapsed={collapsed ? 'true' : undefined}
+                    data-slot="gateway-heading"
+                    data-tone={status.online ? 'online' : 'offline'}
+                    role="group"
                   >
-                    <span className="portal-machine-name">{machine}</span>
-                    {collapsed && (
-                      <span aria-hidden="true" className="portal-machine-count">
-                        {t.t('features.settingsPages.gateway.agents', { count: matched.length })}
+                    <button
+                      aria-disabled={searching ? true : undefined}
+                      aria-expanded={!collapsed}
+                      aria-label={toggleAgents}
+                      className="portal-machine-row"
+                      data-slot="row-button"
+                      onClick={() => !searching && setMachineFolded(!machineFolded)}
+                      type="button"
+                    >
+                      <span className="portal-machine-name">{machine}</span>
+                      {collapsed && (
+                        <span aria-hidden="true" className="portal-machine-count">
+                          {t.t('features.settingsPages.gateway.agents', { count: matched.length })}
+                        </span>
+                      )}
+                    </button>
+                    <BackendMenu label={t.t('shell.gatewayMenu.deviceActions', { device: machine })} />
+                    <Button
+                      aria-label={`New agent: ${machine}`}
+                      className="portal-section-action portal-device-add"
+                      onClick={bots.startCreation}
+                      size="icon-xs"
+                      title={`New agent: ${machine}`}
+                      variant="ghost"
+                    >
+                      <PixelIcon className="size-4" name="plus" />
+                    </Button>
+                    <button
+                      aria-disabled={searching ? true : undefined}
+                      aria-expanded={!collapsed}
+                      aria-label={toggleAgents}
+                      className="portal-device-caret"
+                      onClick={() => !searching && setMachineFolded(!machineFolded)}
+                      type="button"
+                    >
+                      <span
+                        className="portal-caret-flip"
+                        style={{ transform: collapsed ? 'scaleY(1)' : 'scaleY(-1)' }}
+                      >
+                        <PixelIcon name="chevron-down" />
                       </span>
-                    )}
-                  </button>
-                  <BackendMenu label={t.t('shell.gatewayMenu.deviceActions', { device: machine })} />
-                  <Button
-                    aria-label={`New agent: ${machine}`}
-                    className="portal-section-action portal-device-add"
-                    onClick={bots.startCreation}
-                    size="icon-xs"
-                    title={`New agent: ${machine}`}
-                    variant="ghost"
-                  >
-                    <PixelIcon className="size-4" name="plus" />
-                  </Button>
-                  <button
-                    aria-disabled={searching ? true : undefined}
-                    aria-expanded={!collapsed}
-                    aria-label={toggleAgents}
-                    className="portal-device-caret"
-                    onClick={() => !searching && setMachineFolded(!machineFolded)}
-                    type="button"
-                  >
-                    <span className="portal-caret-flip">
-                      <PixelIcon name="chevron-down" />
-                    </span>
-                  </button>
-                </div>
-              )}
-              {!collapsed && (
-                <>
-                  {!searching && agents.length > 0 && !matched.length && (
-                    <p className="portal-sidebar-empty" role="status">
-                      {t.t('sidebar.noFilterMatches')}
-                    </p>
-                  )}
-                  <AgentSections agents={matched} searching={searching}>
-                    {(agent, order) => (
-                      <AgentGroup
-                        history={history}
-                        agentOrder={order}
-                        limit={limits.get(agent.name)}
-                        current={current === agent.name}
-                        touch={touch}
-                        isHidden={hidden.has(key(agent.name))}
-                        key={key(agent.name)}
-                        machine={machine}
-                        now={now}
-                        openDraft={route.kind === 'new-chat' && agent.name === draft}
-                        agent={agent}
-                        search={search.byProfile.get(agent.name)}
-                      />
-                    )}
-                  </AgentSections>
-                </>
-              )}
+                    </button>
+                  </div>
+                )}
+                {!collapsed && (
+                  <div className="portal-machine-agents-clip">
+                    <div className="portal-machine-agents">
+                      <>
+                        {!searching && agents.length > 0 && !matched.length && (
+                          <p className="portal-sidebar-empty" role="status">
+                            {t.t('sidebar.noFilterMatches')}
+                          </p>
+                        )}
+                        <AgentSections agents={matched} searching={searching}>
+                          {(agent, order) => (
+                            <AgentGroup
+                              history={history}
+                              agentOrder={order}
+                              limit={limits.get(agent.name)}
+                              current={current === agent.name}
+                              touch={touch}
+                              isHidden={hidden.has(key(agent.name))}
+                              key={key(agent.name)}
+                              machine={machine}
+                              now={now}
+                              openDraft={route.kind === 'new-chat' && agent.name === draft}
+                              agent={agent}
+                              search={search.byProfile.get(agent.name)}
+                            />
+                          )}
+                        </AgentSections>
+                      </>
+                    </div>
+                  </div>
+                )}
+              </div>
               {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
             </section>
           )}

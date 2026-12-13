@@ -108,22 +108,6 @@
   .portal-new-chat-main [data-slot='kbd-group'] {
     display: none;
   }
-  .portal-machine-header {
-    height: auto;
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-  .portal-machine-name {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .portal-machine-state {
-    flex: 0 0 100%;
-    order: 1;
-    padding-inline-start: 12px;
-  }
 }
 @media (max-width: 455px) {
   .portal-navigation-sheet .portal-chats-panel {

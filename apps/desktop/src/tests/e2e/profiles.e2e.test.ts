@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 const draft =
-  "document.querySelector('.portal-chat-row-draft')?.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent.toLowerCase()"
+  "document.querySelector('.portal-chat-row-draft')?.closest('.portal-agent-group')?.querySelector('.portal-agent-name')?.textContent.toLowerCase()"
 
 test(`portal: a portable profile is exported, imported under a new name and edited after restart`, async () => {
   const w = await World.create([{ text: 'unused' }])
