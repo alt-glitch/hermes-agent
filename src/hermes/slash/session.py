@@ -11,7 +11,21 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
+from hermes.slash.reply import (
+    Call,
+    Choice,
+    Confirm,
+    Effect,
+    Host,
+    Line,
+    Reply,
+    Rewinds,
+    SkillLine,
+    Span,
+    Tone,
+    indent,
+    number,
+)
 
 if TYPE_CHECKING:
     from hermes.store.records import MessageRecord
@@ -227,8 +241,8 @@ def _recent_lines(host: Host, reason: str) -> list[Line]:
                          (Span(f"  {'#':<3} {t('cli.session.column_title'):<32} {t('cli.session.column_preview'):<40}"
                                f" {t('cli.session.column_last_active'):<13} {t('cli.session.column_id')}"),),
                          (Span(f"  {'─' * 3} {'─' * 32} {'─' * 40} {'─' * 13} {'─' * 24}"),)]
-    for number, row in enumerate(rows, start=1):
-        lines.append((Span(f"  {number:<3} {row.title or '—':<32} {(row.preview or '')[:38]:<40} "
+    for position, row in enumerate(rows, start=1):
+        lines.append((Span(f"  {position:<3} {row.title or '—':<32} {(row.preview or '')[:38]:<40} "
                            f"{relative_time(row.last_active, now):<13} {row.id}"),))
     return [*lines, (), indent(t("cli.session.resume_usage")), indent(t("cli.session.resume_example")), ()]
 
@@ -442,8 +456,9 @@ def undo_chat(call: Call[Rewinds]) -> Reply:
     t = call.host.strings
     args, _ = _split_skip(call.args)
     words = args.split()
-    many = bool(words) and words[0].isdigit() and int(words[0]) > 1
-    detail = t("cli.undo.removes_last_turns", count=int(words[0])) if many else t("cli.undo.removes_last_exchange")
+    count = number(words[0]) if words else None
+    many = count is not None and count > 1
+    detail = t("cli.undo.removes_last_turns", count=count) if many else t("cli.undo.removes_last_exchange")
     asked = _gate(call, "undo", detail, f"/undo now {args}".rstrip())
     if asked is not None:
         return asked
@@ -484,12 +499,12 @@ def resume(call: Call[Host]) -> Reply:
         recent = _recent_lines(host, "resume")
         usage = indent(t("cli.commands.resume.usage"))
         return Reply((usage, *recent)) if recent else Reply((usage, indent(t("cli.commands.resume.tip_find_sessions"))))
-    if target.isdigit():
+    if (index := number(target)) is not None:
         rows = _recent(host)
-        if not 1 <= int(target) <= len(rows):
-            text = t("gateway.resume.out_of_range", index=int(target))
+        if not 1 <= index <= len(rows):
+            text = t("gateway.resume.out_of_range", index=index)
             return Reply(tuple(indent(line) for line in text.splitlines()))
-        found: str | None = rows[int(target) - 1].id
+        found: str | None = rows[index - 1].id
     else:
         found = _by_name(host, target)
     if found is None:

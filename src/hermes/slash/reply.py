@@ -124,6 +124,17 @@ def indent(text: str, tone: Tone = Tone.PLAIN) -> Line:
     return (Span("  "), Span(text, tone)) if text else ()
 
 
+def number(token: str) -> int | None:
+    """A whole number typed as one token; None for anything `int` would refuse though `str.isdigit` passes
+    it (`²`, digit runs past `int`'s length limit) and for anything else."""
+    if not token.isdigit():
+        return None
+    try:
+        return int(token)
+    except ValueError:
+        return None
+
+
 class Host(Protocol):
     """What every surface offers its slash commands. A handler that needs more names a capability
     Protocol over this one (`Queued`, `Rewinds`, `reports.Reports`...); a surface's table binds only

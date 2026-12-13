@@ -9,7 +9,7 @@ from hermes.services import install
 from hermes.services.version import report as version_report
 from hermes.services.version import title as version_title
 from hermes.slash.registry import Surface, registry
-from hermes.slash.reply import Call, Host, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Host, Line, Reply, Span, Tone, indent, number
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -184,8 +184,8 @@ def _gateway_help(call: Call[Host]) -> Reply:
 
     t, arg = call.host.strings, call.args.strip()
     skills = _skills.skill_commands(call.host)
-    if arg.isdigit():
-        return _gateway_pages(call, int(arg), skills)
+    if (page := number(arg)) is not None:
+        return _gateway_pages(call, page, skills)
     lines = [t("gateway.help.header"), *_gateway_lines(call)]
     if skills:
         names = sorted(skills)

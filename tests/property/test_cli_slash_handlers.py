@@ -125,6 +125,8 @@ ARGS = st.one_of(st.text(max_size=40), st.sampled_from(["now", "--yes", "1", "2 
 @SETTINGS
 @given(name=st.sampled_from(NAMES), args=ARGS, busy=st.booleans(), rows=ROWS)
 @example(name="/queue", args="rm ²", busy=False, rows=[])
+@example(name="/resume", args="²", busy=False, rows=[])
+@example(name="/undo", args="²", busy=False, rows=[{"role": "user", "content": "x"}])
 @example(name="/undo", args="now", busy=False, rows=[{"role": "user", "content": "x"}])
 @example(name="/retry", args="", busy=False, rows=[{"role": "assistant", "content": "x"}])
 @example(name="/retry", args="", busy=False, rows=[{"role": "user", "content": None}])
@@ -196,6 +198,16 @@ def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
                                 refused={"bg": NOT_BUILT})
     words = shared_dispatch("/config", host, chat).plain()
     assert words == STRINGS("gateway.unknown_command", command="config")
+
+
+def test_a_chats_help_with_a_superscript_digit_is_the_help(home: Path) -> None:
+    """`'²'.isdigit()` holds and `int('²')` raises: a chat's `/help ²` is the help, not a page or a crash."""
+    host = FakeHost(home)
+    host.surface = Surface.GATEWAY
+    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
+                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"),
+                                refused={"bg": NOT_BUILT})
+    assert shared_dispatch("/help ²", host, chat).plain() == shared_dispatch("/help", host, chat).plain()
 
 
 VERB = st.one_of(
