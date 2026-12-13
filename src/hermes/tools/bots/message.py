@@ -18,7 +18,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -182,10 +182,24 @@ Deliver = Callable[[Route, str, bool], JsonObject]
 """Send one signed message along a route (wake: whether a reply is wanted); the ack as main shapes it."""
 
 
+@dataclass(frozen=True, slots=True)
+class Gate:
+    """The runtime's verdict on one call before anything is signed or sent (main's bot_chain.admit_send)."""
+
+    refusal: str | None = None
+    """Refuses the whole call."""
+    refused: dict[str, str] = field(default_factory=dict)
+    """A route's recipient -> why that one is not sent."""
+    notify_only: frozenset[str] = frozenset()
+    """Recipients whose message is a reply that needs no answer."""
+
+
 class BotDoor(Protocol):
     """The live owner of the install's Bot Chats (the gateway serving every profile): it admits a message into a
     teammate's Bot Chat or hands it to a peer, and carries the reply back to the sender as its wake-up. The tool
     and the Bot Chat prompt section are offered only where a door exists."""
+
+    def gate(self, routes: list[Route], body: str) -> Gate: ...
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject: ...
 
@@ -202,7 +216,8 @@ def no_owner(route: Route, text: str, _reply: bool) -> JsonObject:
     return {"reason": "runtime_unavailable", "delivery_id": digest, "error": UNAVAILABLE}
 
 
-def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver) -> str:
+def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver,
+                  gate: Callable[[list[Route], str], Gate] | None = None) -> str:
     """The tool's answer for one call: an ack (one target) or `{status, fan_out: [...]}` (several), or a refusal."""
     if not str(args.get("message") or "").strip():
         return refused("message is required — compose what you want to say to that agent.")
@@ -216,12 +231,26 @@ def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver) -> str
     if len(targets) > FAN_OUT_MAX:
         return refused(f"Too many targets ({len(targets)} > {FAN_OUT_MAX}); message the ones the task needs.")
     reply = wants_reply(args.get("expects_reply", True))
-    text = sender.signature(reply) + body
     routes = [route(sender, target) for target in targets]
+    valid = [r for r in routes if isinstance(r, Route)]
+    verdict = gate(valid, body) if gate is not None and valid else Gate()
+    if verdict.refusal is not None:
+        return refused(verdict.refusal)
+
+    def send(found: Route) -> JsonObject:
+        if found.recipient in verdict.refused:
+            return json.loads(refused(verdict.refused[found.recipient])) | {"to": found.label}
+        wants = reply and found.recipient not in verdict.notify_only
+        return deliver(found, sender.signature(wants) + body, wants)
+
     if len(routes) == 1:
         found = routes[0]
-        return found if isinstance(found, str) else json.dumps(deliver(found, text, reply))
-    acks = [json.loads(r) | {"to": f"@{t}"} if isinstance(r, str) else deliver(r, text, reply)
+        if isinstance(found, str):
+            return found
+        if found.recipient in verdict.refused:
+            return refused(verdict.refused[found.recipient])
+        return json.dumps(send(found))
+    acks = [json.loads(r) | {"to": f"@{t}"} if isinstance(r, str) else send(r)
             for t, r in zip(targets, routes, strict=True)]
     return json.dumps({"status": "queued", "fan_out": acks})
 
@@ -249,7 +278,7 @@ def tool(args: dict[str, Any], ctx: ToolContext) -> str:
         return refused(UNAVAILABLE)
     if str(args.get("cancel") or "").strip():
         return json.dumps(door.cancel(str(args["cancel"]).strip(), str(args.get("target") or "")))
-    return message_agent(Sender(roster, roster.peers()), args, door.deliver)
+    return message_agent(Sender(roster, roster.peers()), args, door.deliver, door.gate)
 
 
 def with_message_agent(surface: ToolSurface) -> ToolSurface:

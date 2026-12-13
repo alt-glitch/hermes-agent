@@ -12,13 +12,16 @@ from pathlib import Path
 
 from tests.integration.test_gateway_reactions import Agent
 
+from hermes.core.config.views import GatewayBotLoopGuardSection
 from hermes.core.home import Home, ProfileId
 from hermes.gateway.bots import botchat
+from hermes.gateway.bots.chain import Chains
 from hermes.gateway.bots.door import GatewayDoor, settle
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import App, Ended, Host, Job, start
 from hermes.store import bot_deliveries
 from hermes.store.admissions import Status
+from hermes.store.bot_deliveries import Delivery
 from hermes.tools.bots.message import Route
 
 
@@ -46,7 +49,8 @@ def _served(stack: ExitStack, root: Path, *names: str) -> tuple[dict[str, App], 
 
 def _door(apps: dict[str, App], root: Path) -> GatewayDoor:
     sender = apps["default"]
-    return GatewayDoor(sender, session_ref(botchat.ensure(sender.services.state)), apps.get, root, lambda: None)
+    chains = Chains(lambda: GatewayBotLoopGuardSection.parse({}))
+    return GatewayDoor(sender, session_ref(botchat.ensure(sender.services.state)), apps.get, root, lambda: None, chains)
 
 
 def _settled(apps: dict[str, App], root: Path) -> int:
@@ -136,3 +140,23 @@ def test_a_teammate_whose_gateway_stopped_mid_turn_is_reported_unknown(tmp_path:
         wake = _wake(engines["default"])
         assert (wake["status"], wake["delivery_id"]) == ("ambiguous", ack["delivery_id"])
         assert str(wake["outcome"]).startswith("@eve never answered: whether it received the request is unknown")
+
+
+def test_a_request_still_being_admitted_is_not_judged_and_one_cut_off_mid_admission_is_reported(
+        tmp_path: Path) -> None:
+    """Found on the real gateway: the wait read a receipt between its writing and the teammate's admission, called
+    it "never reached its Bot Chat" and woke the sender while the teammate had the message."""
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        sender = apps["default"].services
+        chat = session_ref(botchat.ensure(sender.state))
+        admitting = Delivery("bot:" + "a" * 64, "eve", "@eve", chat, True, 0.0, call="c1", epoch=sender.epoch)
+        bot_deliveries.record(sender.state, admitting)
+        assert _settled(apps, tmp_path) == 0
+        assert bot_deliveries.pending(sender.state) == (admitting,)
+        bot_deliveries.done(sender.state, admitting.id)
+        cut = Delivery("bot:" + "b" * 64, "eve", "@eve", chat, True, 0.0, call="c2", epoch="an earlier run")
+        bot_deliveries.record(sender.state, cut)
+        assert _settled(apps, tmp_path) == 1
+        wake = _wake(engines["default"])
+        assert wake["status"] == "failed" and "Nothing reached them; you may resend." in str(wake["outcome"])

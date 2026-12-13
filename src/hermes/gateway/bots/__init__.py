@@ -22,6 +22,7 @@ from hermes.gateway.bots.inbox import file_run
 from hermes.gateway.bots.lanes import Peers, lanes
 from hermes.gateway.bots.rooms import Address, LocalGroups, Post, Refused, RoomId, gateway_id, post
 
-__all__ = ["Address", "Admitted", "DeliveryId", "GatewayDoor", "LocalGroups", "Peers", "Post", "Refused", "RoomId", "admit",
-           "cron_message",
-           "delivery_id", "drive", "ensure", "file_run", "find", "gateway_id", "lanes", "post", "watch"]
+__all__ = [
+    "Address", "Admitted", "DeliveryId", "GatewayDoor", "LocalGroups", "Peers", "Post", "Refused", "RoomId", "admit",
+    "cron_message", "delivery_id", "drive", "ensure", "file_run", "find", "gateway_id", "lanes", "post", "watch",
+]

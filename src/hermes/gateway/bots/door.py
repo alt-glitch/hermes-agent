@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -27,11 +28,14 @@ from typing import TYPE_CHECKING
 
 from hermes.core.json import JsonObject
 from hermes.gateway.bots.botchat import DeliveryId, admit
+from hermes.gateway.bots.chain import Author, Chains
 from hermes.rpc.handlers.records import session_ref
+from hermes.rpc.host import Busy, BusyElsewhere
 from hermes.store import bot_chat, bot_deliveries
-from hermes.store.admissions import Status
+from hermes.store.admissions import Reused, Status
 from hermes.store.bot_deliveries import Delivery
-from hermes.tools.bots.message import Route, no_owner, reason
+from hermes.store.db import StoreError
+from hermes.tools.bots.message import Gate, Route, no_owner, reason
 
 if TYPE_CHECKING:
     from hermes.gateway.bots.lanes import Peers
@@ -45,6 +49,14 @@ NOTIFY_ONLY_DETAIL = "Sent as notify-only: no reply comes back and nothing will 
 WAIT_LIMIT = 30 * 60
 """main's `_LIVE_WAIT_MAX_SECONDS`: past it the sender is told the request is still pending, not to resend."""
 NOT_YET = ("queued", "claimed", "pending")
+REFUSALS = (Busy, BusyElsewhere, Reused, KeyError, RuntimeError, StoreError, sqlite3.Error, OSError)
+"""What a profile's registry or store answers when it cannot take a message now (busy elsewhere, shutting down, the
+id reused for other text, the disk)."""
+AUTHOR = "hermes.bots.author.v1:"
+"""state_meta key in the TEAMMATE's store: who sent the message a delivery admitted, at which hop (main's author
+envelope; only the runtime writes it, so a model cannot reset its chain)."""
+ONE_REPLY_PATH = ("{label} messaged you this turn and your final response already goes back to them: put your reply in "
+                  "it instead of messaging them. Do not retry.")
 
 
 def outcome_line(to: str, entry: JsonObject) -> str:
@@ -87,6 +99,40 @@ class GatewayDoor:
     peers: Peers
     cwd: Path
     notify: Callable[[], None]
+    chains: Chains
+    _hop: int = 1
+    _body: str = ""
+
+    def _turn(self) -> tuple[str, Author | None]:
+        """This conversation's running request and, when a teammate's message started it, that teammate."""
+        running = self.app.services.live.running_request(self.session)
+        request = running[1] if running else ""
+        if not request.startswith("bot:"):
+            return request, None
+        row = self.app.services.state.read(lambda conn: conn.execute(
+            "SELECT value FROM state_meta WHERE key = ?", (AUTHOR + request,)).fetchone())
+        try:
+            raw = json.loads(row[0]) if row else None
+            return request, Author(str(raw["id"]), int(raw["hops"]), bool(raw["reply"])) if raw else None
+        except (KeyError, TypeError, ValueError):
+            return request, None
+
+    def gate(self, routes: list[Route], body: str) -> Gate:
+        request, author = self._turn()
+        keys = {r.recipient: ("bot:" if r.kind == "local" else "peer:") + r.recipient for r in routes}
+        # One reply path (#95074): the answer to a teammate's message goes back in this turn's final response. Never
+        # sent, so it takes no hop and no ask.
+        refused = {r.recipient: ONE_REPLY_PATH.format(label=r.label) for r in routes
+                   if r.kind == "local" and author is not None and keys[r.recipient] == author.id}
+        asked = {name: key for name, key in keys.items() if name not in refused}
+        if not asked:
+            return Gate(None, refused)
+        verdict = self.chains.admit(self.session, request, author, request.startswith("wake:"),
+                                    list(asked.values()), body)
+        self._hop, self._body = verdict.hop, body
+        refused |= {name: verdict.refused[key] for name, key in asked.items() if key in verdict.refused}
+        notify = frozenset(name for name, key in asked.items() if key in verdict.notify_only)
+        return Gate(verdict.refusal, refused, notify)
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject:
         if route.kind != "local":
@@ -104,13 +150,18 @@ class GatewayDoor:
         named = [r for r in bot_deliveries.pending(db) if r.call == call]
         index = next((r.index for r in named if r.id == delivery), len(named))
         receipt = Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
-                           index=index)
+                           index=index, epoch=self.app.services.epoch)
         # The receipt first: a stop right after the admission still finds what it has to wait for.
         bot_deliveries.record(db, receipt)
+        author = json.dumps({"id": f"bot:{self.app.services.home.profile.name}", "hops": self._hop, "reply": reply})
         try:
+            target.services.state.write(lambda conn: conn.execute(
+                "INSERT INTO state_meta(key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (AUTHOR + delivery, author)))
             admitted = admit(target, delivery, text, self.cwd)
-        except Exception as error:
+        except REFUSALS as error:
             bot_deliveries.done(db, delivery)
+            self.chains.release(self.session, "bot:" + route.recipient, self._body)
             message = f"{route.label} could not take the message ({error}) — the message was NOT sent; it is safe " \
                       "to resend once it is up."
             return {"status": "failed", "delivery_id": delivery, "to": route.label, "error": message,
@@ -132,8 +183,10 @@ def _digest(parts: list[str]) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
-def outcome(receipt: Delivery, peers: Peers, now: float) -> JsonObject | None:
-    """The final record of *receipt*, or None while its teammate still works on it."""
+def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObject | None:
+    """The final record of *receipt*, or None while its teammate still works on it (or this run still admits it)."""
+    if receipt.target_session is None and receipt.epoch == epoch:
+        return None
     target = peers(receipt.target)
     entry: JsonObject = {"to": receipt.label, "delivery_id": receipt.id}
     if target is None:
@@ -181,18 +234,21 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
         calls.setdefault(receipt.call or receipt.id, []).append(receipt)
     settled = 0
     for call, members in calls.items():
-        entries = [outcome(receipt, peers, now) for receipt in members]
+        entries = [outcome(receipt, peers, now, app.services.epoch) for receipt in members]
         finished = [entry for entry in entries if entry is not None]
         if len(finished) != len(entries):
             continue
         session = members[0].sender_session
         try:
             admit(app, DeliveryId("wake:" + call), wake_text(finished), cwd, session=session)
-        except Exception:
+        except REFUSALS:
             log.exception("Could not wake %s with its teammates' answers", session)
             continue
         for receipt in members:
             bot_deliveries.done(app.services.state, receipt.id)
+            if (target := peers(receipt.target)) is not None:
+                target.services.state.write(lambda conn, key=AUTHOR + receipt.id: conn.execute(
+                    "DELETE FROM state_meta WHERE key = ?", (key,)))
         settled += 1
     return settled
 
@@ -203,7 +259,7 @@ async def watch(app: App, peers: Peers, cwd: Path, wake: asyncio.Event) -> None:
         wake.clear()
         try:
             await asyncio.to_thread(settle, app, peers, cwd, time.time())
-        except Exception:
+        except (StoreError, sqlite3.Error, OSError):
             log.exception("Bot Mode deliveries could not be settled")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(wake.wait(), timeout=1)

@@ -26,6 +26,7 @@ from hermes.core.secret import Secret
 from hermes.gateway import platforms
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.bots import GatewayDoor, LocalGroups, drive, lanes, watch
+from hermes.gateway.bots.chain import Chains, settings_of
 from hermes.gateway.bots.rooms import discussion_limits
 from hermes.gateway.config import (
     GatewaySettings,
@@ -119,9 +120,11 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     loop, delivered = asyncio.get_running_loop(), asyncio.Event()
     built: list[App] = []
 
+    chains = Chains(settings_of(home.path, environ))
+
     def door(key: SessionId) -> GatewayDoor:
         """A conversation's door into its teammates' Bot Chats; it exists once this profile's app does."""
-        return GatewayDoor(built[0], key, peer, account_home(environ), deliveries)
+        return GatewayDoor(built[0], key, peer, account_home(environ), deliveries, chains)
 
     def deliveries() -> None:   # a request went out: its wait starts now, not at the next poll
         loop.call_soon_threadsafe(delivered.set)

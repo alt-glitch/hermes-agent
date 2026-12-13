@@ -274,7 +274,8 @@ class _Engine:
                             background=self.background, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
-                self._engine.bot_door = self.bot_door
+                if self.bot_door is not None:
+                    self._engine.bot_door = self.bot_door
             return self._engine
 
     def close(self) -> None:

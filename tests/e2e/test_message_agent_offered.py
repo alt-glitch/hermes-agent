@@ -22,7 +22,7 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.gateway.bots.botchat import ensure
 from hermes.store.sessions import open_state
-from hermes.tools.bots.message import Route
+from hermes.tools.bots.message import Gate, Route
 from hermes.tools.bots.roster import PROTOCOL_HEADING
 
 HERMES = Path(sys.executable).with_name("hermes")
@@ -33,6 +33,9 @@ CALL = {"tool_calls": [{"name": "message_agent", "arguments": {"target": "scribe
 class Door:
     def __init__(self) -> None:
         self.sent: list[tuple[Route, str, bool]] = []
+
+    def gate(self, routes: list[Route], body: str) -> Gate:
+        return Gate()
 
     def deliver(self, route: Route, text: str, reply: bool) -> dict[str, Any]:
         self.sent.append((route, text, reply))

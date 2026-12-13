@@ -36,6 +36,9 @@ class Delivery:
     """The `message_agent` call: its teammates' answers wake the sender once, together."""
     index: int = 0
     """Its place among the call's targets: the wake lists them in the order they were named."""
+    epoch: str = ""
+    """The server run that wrote it: a receipt without its teammate's session is still being admitted when the
+    run is this one, and was cut off mid-admission when it is an earlier one."""
 
 
 def record(db: Database, delivery: Delivery) -> None:

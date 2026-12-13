@@ -144,7 +144,7 @@ class AgentEngine:
     background: Callable[[SessionId, Process | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
-    bot_door: Callable[[SessionId], BotDoor] | None = None
+    bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
@@ -447,7 +447,7 @@ class AgentEngine:
                      str(session.cwd) if options.record_cwd else None, 0, create)
 
     def _door(self, key: SessionId) -> BotDoor | None:
-        return self.bot_door(key) if self.bot_door is not None else None
+        return self.bot_door(key)
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)
