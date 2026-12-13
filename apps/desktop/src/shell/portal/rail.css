@@ -17,23 +17,55 @@
   margin-bottom: 8px;
 }
 
+/* main portal-shell.css: the 20x28 blue badge and the 12x24 wing centred in it. */
 .portal-nav-wing-badge {
-  width: 20px;
-  height: 28px;
-  border-radius: 2px;
-  background: var(--ui-accent);
-  color: var(--ui-bg-chrome);
+  position: relative;
+  display: inline-block;
+  width: 1.25rem;
+  height: 1.75rem;
+  flex-shrink: 0;
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  border-radius: var(--portal-radius-chip);
+  background-color: var(--portal-surface-brand);
+  color: var(--portal-text-on-brand);
 }
 
+button.portal-nav-wing-badge {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: background-color var(--portal-motion-fast) var(--portal-ease);
+  -webkit-app-region: no-drag;
+}
+
+button.portal-nav-wing-badge:hover {
+  background-color: var(--portal-surface-brand-hover);
+}
+
+button.portal-nav-wing-badge:active {
+  background-color: var(--portal-surface-brand-pressed);
+}
+
+button.portal-nav-wing-badge:focus-visible {
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-offset);
+}
+
+/* catalog-wing-retro.svg carries intrinsic 78.1x156.92 with no viewBox, so scale(0.155) maps it to
+   12.1x24.3px without mask-size clipping or edge cropping. */
 .portal-nav-wing-glyph {
-  width: 16px;
-  height: 16px;
-  background: #fff;
-  mask-size: contain;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 78.1px;
+  height: 156.92px;
+  background: currentColor;
+  mask-mode: luminance;
+  mask-position: 0 0;
   mask-repeat: no-repeat;
+  mask-size: 78.1px 156.92px;
+  transform: translate(-50%, -50%) rotate(15deg) scale(0.155);
+  transform-origin: center;
 }
 
 .portal-nav-brand {

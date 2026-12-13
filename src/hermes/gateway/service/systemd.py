@@ -47,7 +47,7 @@ def _quoted(argv: Sequence[str]) -> str:
 def hermes_argv(environ: Mapping[str, str]) -> list[str]:
     """How the unit starts this Hermes: the `hermes` beside this interpreter, else the module."""
     beside = Path(sys.executable).parent / "hermes"
-    return [str(beside)] if beside.exists() else [sys.executable, "-m", "hermes.cli.entry"]
+    return [str(beside)] if beside.exists() else [sys.executable, "-m", "hermes.cli"]
 
 
 def unit_text(home: Home, environ: Mapping[str, str], *, watchdog: int = 0) -> str:

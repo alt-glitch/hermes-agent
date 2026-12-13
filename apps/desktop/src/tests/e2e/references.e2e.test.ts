@@ -86,7 +86,7 @@ test('portal: scoped references find nested filenames and walk quoted folders wi
   await guard(w, app, 'reference-picker', async () => {
     await app.waitFor('!!document.querySelector("[data-composer-input]")', 'composer')
     await app.waitFor(
-      `document.querySelector('button[aria-label="Workspace"]')?.title === "Home"`,
+      `document.querySelector('[data-status-item="workspace-cwd"] button')?.title === "Home"`,
       'workspace loaded',
     )
     await choose(app, 'workspace')

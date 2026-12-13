@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../../menus/dialogs'
 import type { LiveSession } from '../../session/live'
 import { shownStatus } from '../../transcript/view'
 import { Codicon } from '../../ui/icon'
+import { STATUS_ACTION, StatusChip } from './status-chip'
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 const panel = 'shell.statusbar.contextUsagePanel'
@@ -76,10 +77,14 @@ function Meter({ live, profile }: { live: LiveSession; profile: string }) {
   if (state.status === 'failed') {
     if (state.error instanceof RpcError && state.error.kind === 'method_not_found') return null
     return (
-      <button type="button" className="portal-status-chip" onClick={() => void meter.load(revision)}>
-        <Codicon name="refresh" />
-        {t.t('shell.statusbar.contextUsage')} · {t.t('common.retry')}
-      </button>
+      <StatusChip item="context-usage" label={t.t('shell.statusbar.contextUsage')}>
+        <button type="button" className={STATUS_ACTION} onClick={() => void meter.load(revision)}>
+          <Codicon name="refresh" />
+          <span className="truncate">
+            {t.t('shell.statusbar.contextUsage')} · {t.t('common.retry')}
+          </span>
+        </button>
+      </StatusChip>
     )
   }
   if (!state.value) return null
@@ -160,10 +165,12 @@ function Usage({
   return (
     <>
       <Popover.Root>
-        <Popover.Trigger className="portal-status-chip" aria-label={t.t('shell.statusbar.contextUsage')}>
-          <Codicon name="pie-chart" />
-          {label}
-        </Popover.Trigger>
+        <StatusChip item="context-usage" label={t.t('shell.statusbar.contextUsage')}>
+          <Popover.Trigger className={STATUS_ACTION}>
+            <Codicon name="pie-chart" />
+            <span className="truncate">{label}</span>
+          </Popover.Trigger>
+        </StatusChip>
         <Popover.Portal>
           <Popover.Content
             side="top"

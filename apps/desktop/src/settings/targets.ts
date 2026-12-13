@@ -43,6 +43,16 @@ export const SETTING_FIELDS = [
   appearance('appearance.tab-strip', 'keybinds.actions.view.toggleTabStrip', 'tabs', 'tab bar'),
   appearance('appearance.reasoning-collapsed', 'settings.appearance.reasoningCollapsedTitle', 'reasoning'),
   appearance('appearance.text-direction', 'settings.appearance.textDirectionTitle', 'rtl', 'ltr'),
+  appearance(
+    'appearance.minimize-to-tray',
+    'settings.config.minimizeToTrayTitle',
+    'tray',
+    'background',
+    'minimize',
+    'dock',
+    'taskbar',
+    'menu bar',
+  ),
   appearance('appearance.embeds', 'settings.appearance.embedsTitle', 'media', 'previews', 'external content'),
   onPage('config:appearance', 'pet')(
     'appearance.pet',

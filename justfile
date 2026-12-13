@@ -22,6 +22,7 @@ check: typecheck lint fmt-check types boundaries slop
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
     {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
+    {{ bin }}/tsrs -p apps/desktop/judge/tsconfig.json
     {{ bin }}/tsrs -p apps/tui/tsconfig.json
     {{ bin }}/tsrs -p apps/tern/tsconfig.json
     {{ bin }}/tsrs -p packages/terminal-model/tsconfig.json

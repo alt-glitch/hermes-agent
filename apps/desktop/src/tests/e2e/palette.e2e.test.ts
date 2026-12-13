@@ -335,7 +335,7 @@ test('portal: the palette reveals an advanced Appearance control and saved links
       "document.activeElement?.getAttribute('aria-label') === 'Hide thread timeline bars'",
       'the target switch',
     )
-    const search = "document.querySelector('.s-appearance input[type=search]')"
+    const search = "document.querySelector('.s-appearance [data-slot=settings-page-search] input')"
     await app.eval(`${search}.focus()`)
     await app.type('timeline')
     await app.waitFor("!!document.querySelector('.s-appearance[data-searching=true]')", 'filter applied')
@@ -410,7 +410,7 @@ test('portal: new chat hint follows custom bindings and starts a fresh draft', a
   const app = await w.launch({ prefs: { [key]: JSON.stringify({ 'session.new': [['Mod', 'Y']] }) } })
   await guard(w, app, 'new-chat-shortcut', async () => {
     const keys =
-      "[...document.querySelectorAll('.portal-new-chat-main kbd')].map(e=>e.textContent.toUpperCase())"
+      "[...document.querySelectorAll('.portal-new-session-main kbd')].map(e=>e.textContent.toUpperCase())"
     const input = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
     await app.waitFor(`!!${input}`, 'original composer')
     expect(await app.eval(keys)).toEqual([process.platform === 'darwin' ? '⌘' : 'CTRL', 'Y'])

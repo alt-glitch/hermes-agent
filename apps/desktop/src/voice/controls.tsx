@@ -1,4 +1,5 @@
-import { AudioLines, Check, Loader2, Mic, MicOff, Square, Volume2, X } from 'lucide-react'
+import { Button } from '../ui/button'
+import { Check, Loader2, Mic, MicOff, Square, Volume2, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, type ReactNode } from 'react'
 
@@ -113,17 +114,12 @@ export const VoiceStrip = () => {
   const active = useStore(voice.state)
   if (!active) return null
   const { phase, muted } = active
-  const portal = t.shell === 'portal'
   const label =
     muted && (phase === 'opening' || phase === 'listening' || phase === 'transcribing')
-      ? portal
-        ? t.t('composer.hermesMuted', { agent })
-        : t.t('composer.muted')
+      ? t.t('composer.hermesMuted', { agent })
       : phase === 'opening' || phase === 'listening'
-        ? portal
-          ? t.t('composer.hermesListening', { agent })
-          : t.t('composer.listening')
-        : phase === 'speaking' && portal
+        ? t.t('composer.hermesListening', { agent })
+        : phase === 'speaking'
           ? t.t('composer.hermesTalking', { agent })
           : t.t(`composer.${phase}`)
   const mute = t.t(muted ? 'composer.unmuteMic' : 'composer.muteMic')
@@ -132,11 +128,7 @@ export const VoiceStrip = () => {
     (phase === 'listening' && !muted) || ['speaking', 'preparingAudio', 'thinking'].includes(phase)
   return (
     <div className="voice-strip" data-phase={phase} data-muted={muted}>
-      {portal ? (
-        <AgentOrb className="voice-avatar" profile={profile} />
-      ) : (
-        <AudioLines aria-hidden size={20} />
-      )}
+      <AgentOrb className="voice-avatar" profile={profile} />
       <span aria-live="polite" className="voice-label" role="status">
         {active.partial || label}
       </span>
@@ -275,14 +267,18 @@ export const VoiceOptionsMenu = ({
   const label = t.t(engine ? 'composer.voiceEngine' : 'composer.voiceOptions')
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        aria-label={label}
-        className={className}
-        title={listening ? t.t('composer.wakeWordListening', { phrase }) : label}
-        data-wake-listening={listening}
-        type="button"
-      >
-        {children}
+      <DropdownMenu.Trigger asChild>
+        <Button
+          aria-label={label}
+          className={className}
+          data-wake-listening={listening}
+          size="icon"
+          title={listening ? t.t('composer.wakeWordListening', { phrase }) : label}
+          type="button"
+          variant="ghost"
+        >
+          {children}
+        </Button>
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="top" sideOffset={8}>
         {engine && <VoiceEngine />}

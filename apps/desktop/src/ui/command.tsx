@@ -4,14 +4,13 @@
  * popover, whose parts read as dropdown and select rows so a combobox looks like every other menu.
  */
 
-import { IconSearch } from '@tabler/icons-react'
 import { Command as CommandPrimitive } from 'cmdk'
 import { createContext, useContext, type ComponentProps, type ReactNode } from 'react'
 
 import { cn } from './cn'
 import { usePointerQuiet } from './keyboard-first'
 import { menuItemClass } from './menu'
-import { PixelIcon, useIconShell } from './pixel-icon'
+import { PixelIcon } from './pixel-icon'
 
 export type CommandVariant = 'default' | 'menu'
 
@@ -35,13 +34,10 @@ export const Command = ({
   </Variant>
 )
 
-/** The search glyph: the classic shell's Tabler drawing, the portal's pixel twin (decorative there). */
-const SearchGlyph = () =>
-  useIconShell() === 'portal' ? (
-    <PixelIcon className="size-4 shrink-0 text-muted-foreground" height={24} name="search" width={24} />
-  ) : (
-    <IconSearch className="size-4 shrink-0 text-muted-foreground" />
-  )
+/** The search glyph: main's Tabler search as its Pixelarticons twin (decorative). */
+const SearchGlyph = () => (
+  <PixelIcon className="size-4 shrink-0 text-muted-foreground" height={24} name="search" width={24} />
+)
 
 export const CommandInput = ({
   className,

@@ -365,6 +365,7 @@ __all__ += [
     "custom_endpoints",
     "errors",
     "fallback",
+    "local",
     "metadata",
     "profile_seed",
     "recovery",

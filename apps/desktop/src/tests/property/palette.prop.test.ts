@@ -225,7 +225,7 @@ describe('keyboard chords', () => {
 })
 
 test('the guide and palette share translated destination names and match legacy terms', async () => {
-  const t = await loadTranslator('en', 'portal')
+  const t = await loadTranslator('en')
   const catalog = places(t)
   for (const [term, destination] of [
     ['session', 'Chats'],
@@ -240,7 +240,7 @@ test('the guide and palette share translated destination names and match legacy 
   expect(formerPlace(t, 'pr')).toBeNull()
   expect(formerPlace(t, 'projects')).toBeNull()
   expect(formerPlace(t, 'sessions about planning')).toBeNull()
-  const french = await loadTranslator('fr', 'portal')
+  const french = await loadTranslator('fr')
   expect(formerPlace(french, 'TÂCHES cron')?.key).toBe('routines')
   expect(formerPlace(french, 'artifact')?.key).toBe('library')
 })

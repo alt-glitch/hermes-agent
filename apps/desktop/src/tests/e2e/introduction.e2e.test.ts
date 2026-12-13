@@ -40,7 +40,7 @@ test('notifications: portal reopens the welcome guide after dismissal and keeps 
         "document.querySelector('[data-composer-input]')?.textContent.includes('Keep me updated weekly')",
         'the suggested task in the composer',
       )
-      await app.click('[role="tab"][aria-label="Keep my draft"]')
+      await app.click('[role="tab"][title="Keep my draft"]')
       await app.waitFor(
         "document.querySelector('[data-composer-input]')?.textContent.includes('Keep my draft')",
         'the original draft intact',
