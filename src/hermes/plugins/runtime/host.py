@@ -95,6 +95,18 @@ def _names(raw: Any) -> tuple[str, ...]:
     return tuple(v for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
 
 
+# The backend families this build lets a plugin provide (the SDK names four; each opens when its owner binds it).
+BOUND_FAMILIES = frozenset({"memory"})
+
+
+def unbound_backends(manifest: Manifest) -> tuple[str, ...]:
+    """Why the plugin's `[[backend]]` declarations cannot be served here (the SDK's rule: refused, with the
+    reason, rather than loaded with a backend nobody can pick)."""
+    return tuple(f"backend {b.name!r} ({b.family}): this Hermes lets plugins provide only "
+                 f"{', '.join(sorted(BOUND_FAMILIES))} backends so far" for b in manifest.backends
+                 if b.family not in BOUND_FAMILIES)
+
+
 def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     from hermes_plugin import API_VERSION
 
@@ -105,6 +117,8 @@ def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     if not API_VERSION.loads(found.manifest.api):
         return State.NEWER_API, (f"needs plugin API {found.manifest.api}; this Hermes offers {API_VERSION}: "
                                  "update Hermes",)
+    if unbound := unbound_backends(found.manifest):
+        return State.INVALID, unbound
     if found.id in lists.disabled:
         return State.DISABLED, ()
     # A plugin that only adds model providers is on while installed, as in `main` (its `kind: model-provider`

@@ -63,7 +63,8 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
-                     manifest.description if manifest else "; ".join(entry.problems), "source": entry.source})
+                     "; ".join(entry.problems) if entry.problems or not manifest else manifest.description,
+                     "source": entry.source})
     return rows
 
 
