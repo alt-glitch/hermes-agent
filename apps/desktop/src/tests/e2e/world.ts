@@ -317,6 +317,12 @@ export class AppWindow {
   }
 
   /** Waits until `expression` is truthy in the page; resolves with its value. */
+  /** Ask the app to quit. The window may close before it answers the evaluation that asks, so no answer is
+   * awaited: the caller waits for the process to exit and checks its code. */
+  requestQuit(): void {
+    void this.eval("window.hermes.send('app.quit')").catch(() => undefined)
+  }
+
   waitFor<T>(expression: string, what: string, ms = 30_000): Promise<T> {
     return until(
       async () => {
