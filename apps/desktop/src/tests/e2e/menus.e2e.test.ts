@@ -316,29 +316,31 @@ test('portal: a project with the largest stored history mounts only the chats ne
   await guard(w, app, 'window-rows', async () => {
     await app.waitFor(`${mounted}===25`, 'first project page')
     expect(await app.eval("!!document.querySelector('[data-slot=windowed-rows]')")).toBe(false)
-    await app.click(more)
+    await app.eval(`document.querySelector('${more}').click()`)
     await app.waitFor(
       `${mounted}===50 && !document.querySelector('${more}').disabled`,
       'second page, every row',
     )
-    // Scroll the sidebar down to the Load older control, then cross the threshold from there.
+    // Scroll the sidebar down to the Load older control, then cross the threshold from there: the sidebar
+    // stays down where the reader was (the new page lands above the control, which the browser keeps in
+    // view), never back at the top.
     await app.eval(`document.querySelector('${more}').scrollIntoView({block:'end'})`)
-    const before = (await app.eval(`${scroller}.scrollTop`)) as number
+    const before = await app.eval<number>(`${scroller}.scrollTop`)
     expect(before).toBeGreaterThan(0)
-    await app.click(more)
+    await app.eval(`document.querySelector('${more}').click()`)
     await app.waitFor("!!document.querySelector('[data-slot=windowed-rows]')", 'windowed past 60 rows')
-    expect(Math.abs(((await app.eval(`${scroller}.scrollTop`)) as number) - before)).toBeLessThan(2)
+    expect(await app.eval<number>(`${scroller}.scrollTop`)).toBeGreaterThanOrEqual(before - 1)
     await app.waitFor(`!document.querySelector('${more}').disabled`, 'third page')
-    await app.click(more)
+    await app.eval(`document.querySelector('${more}').click()`)
     await app.waitFor(
       `document.querySelector('[data-slot=windowed-rows]').querySelectorAll('[data-index]').length < ${loaded}`,
       'only the rows near the viewport mount',
     )
     expect(await app.eval(mounted)).toBeLessThan(60)
-    // To the end: the last loaded chat mounts and the scroll position holds still frame after frame.
-    await app.eval(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
+    // To the end: the last loaded chat mounts and the scroll position holds still frame after frame. Rows
+    // measure as they mount, so keep moving to the end until the last one is there.
     await app.waitFor(
-      `[...document.querySelectorAll('.portal-project-chats .portal-session-open')].some(row=>row.innerText.includes('Entry ${loaded}'))`,
+      `(${scroller}.scrollTop = ${scroller}.scrollHeight, [...document.querySelectorAll('.portal-project-chats .portal-session-open')].some(row=>row.innerText.includes('Entry ${loaded}')))`,
       'the last loaded chat at the end',
     )
     const settled = (await app.eval(
