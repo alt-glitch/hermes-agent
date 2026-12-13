@@ -8,6 +8,7 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 from hermes.slash import (
     automations,
     backup_command,
+    billing,
     compress,
     cron_command,
     diff,
@@ -106,3 +107,4 @@ CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator
 # `main`'s classic CLI `/cron` (its terminal UI ran it through its private CLI).
 CRON = Group[Host]({"cron": cron_command.cron})
 BACKUP = Group[Host]({"backup": backup_command.backup})
+CHAT_BILLING = Group[billing.NousAccount]({"billing": billing.billing_chat})

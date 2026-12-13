@@ -32,6 +32,7 @@ from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
 from hermes.core.units import seconds
 from hermes.model import ModelError, RouteError, context_window
+from hermes.model.credentials import AuthStore
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import maintenance, turns
@@ -376,6 +377,12 @@ class ServerHost:
         except subprocess.TimeoutExpired:
             return 124, f"hermes {argv[0]} did not finish within {SUBCOMMAND_TIMEOUT:.0f} seconds; it was stopped."
         return done.returncode, done.stdout
+
+    def nous_signed_in(self) -> bool:
+        snapshot = AuthStore.at(self.home.path).read()
+        login = None if snapshot.corrupt else snapshot.provider_state("nous")
+        token = login.get("access_token") if login else None
+        return isinstance(token, str) and bool(token.strip())
 
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging

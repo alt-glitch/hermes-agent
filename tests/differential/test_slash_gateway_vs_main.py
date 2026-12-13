@@ -484,3 +484,43 @@ def test_a_profile_that_turned_auto_subscribe_off_is_not_subscribed_as_in_main(t
     assert "subscribed" not in shown[True][0][0] and shown[True][1] == ["(no subscriptions)"]
     assert [[_card(text) for text in said] for said in shown[False]] == \
            [[_card(text) for text in said] for said in shown[True]]
+
+
+# Both sides point their Nous portal at a closed local port: nothing here may reach the real portal.
+CLOSED_PORTAL = "http://127.0.0.1:9"
+BILLING = ("/billing", "/billing topup", "/billing upgrade", "/BILLING  Upgrade ", "/billing now", "/billing topup 5")
+
+
+def _billing(tmp_path: Path, signed_in: bool) -> dict[bool, list[list[str]]]:
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(tmp_path / ("main" if main else "new")) as start:
+            chat = start(main, environ={"HERMES_PORTAL_BASE_URL": CLOSED_PORTAL, "NOUS_PORTAL_BASE_URL": CLOSED_PORTAL})
+            if signed_in:
+                home = tmp_path / ("main" if main else "new") / ("main" if main else "new") / "home"
+                (home / "auth.json").write_text(json.dumps({"version": 1, "active_provider": "nous", "providers": {
+                    "nous": {"portal_base_url": CLOSED_PORTAL, "client_id": "hermes-cli", "token_type": "Bearer",
+                             "access_token": "nous-at-1", "refresh_token": "nous-rt-1",
+                             "obtained_at": "2026-01-01T00:00:00+00:00",
+                             "expires_at": "2099-01-01T00:00:00+00:00"}}}))
+            shown[main] = [chat.say(line) for line in BILLING]
+    return shown
+
+
+def test_billing_signed_out_answers_as_mains_gateway(tmp_path: Path) -> None:
+    """Without a Nous sign-in every form says so (main reads the stored token before any portal call); a word
+    that is not `topup` or `upgrade` gets the usage line."""
+    assert main_python()
+    shown = _billing(tmp_path, signed_in=False)
+    assert shown[True][4] == ["Usage: /billing [topup|upgrade]"]
+    assert shown[True][0] == ["Not logged into Nous Portal. Log in to see your credit balance and top up."]
+    assert shown[False] == shown[True]
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING core: a signed-in account's balance and plan replies need the Nous "
+                   "credits view and subscription state below the CLI (plans/core-v1.md, 'From slash' /billing); "
+                   "the rewrite answers the not-built words there")
+def test_billing_signed_in_answers_as_mains_gateway(tmp_path: Path) -> None:
+    shown = _billing(tmp_path, signed_in=True)
+    assert shown[False][4] == ["Usage: /billing [topup|upgrade]"]
+    assert shown[False] == shown[True]
