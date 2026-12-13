@@ -15,6 +15,7 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.units import millis
+from hermes.slash.registry import registry
 from hermes.telemetry import contract as c
 from hermes.telemetry import desktop
 from hermes.telemetry.consent import Consent, Policy, save
@@ -284,3 +285,19 @@ def test_startup_counts_once_per_client_launch(tmp_path: Path) -> None:
     rows = [(d["latency_bucket"], v) for _day, m, d, v, _p in telemetry.store.counters()
             if m == "hermes.startup.latency"]
     assert sorted(rows) == [("1s_to_2s", 1), ("500ms_to_1s", 1)]
+
+
+def test_a_typed_slash_line_keeps_only_its_registry_name(tmp_path: Path) -> None:
+    home = home_with(tmp_path, ON)
+    telemetry = Telemetry(home, {})
+    for line in ("/Model gpt-5 --global", "/reset", "/my-private-skill do things", "/"):
+        telemetry.slash_typed(line, c.Surface.CLI, registry().resolve)
+    commands = sorted(d["command"] for _day, m, d, _v, _p in telemetry.store.counters()
+                      if m == "hermes.slash_command.count")
+    assert commands == ["model", "new", "unknown"]
+
+
+def test_every_registry_command_name_is_one_main_counts() -> None:
+    """The names `hermes.slash_command.count` may carry are `main`'s registry names (91 at 770108ef16)."""
+    mains = set(json.loads((ROOT / "contracts/telemetry/slash-command-names.json").read_text()))
+    assert {command.name for command in registry().commands} <= mains

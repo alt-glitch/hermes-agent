@@ -18,7 +18,9 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
+
+import psutil
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.owner import Background, Closed, Job, Stop
@@ -31,6 +33,14 @@ from hermes.telemetry.sender import Pass, Sender, observe
 from hermes.telemetry.store import MILESTONE_PREFIX, Resource, Store, utc_now
 
 logger = logging.getLogger(__name__)
+
+
+class Named(Protocol):
+    """A slash registry command (`hermes.slash.SlashCommand`): only its canonical name is read."""
+
+    @property
+    def name(self) -> str: ...
+
 
 ACTIVE_KEY: Final = "client_active_recorded_at"
 FRICTION_DAILY_CAP: Final = 50
@@ -161,6 +171,13 @@ class Telemetry:
         the caller through `hermes.slash`), or a `SlashKind` for a skill's, a plugin's or an unknown one."""
         self.count(c.SlashCommandUse(str(command), surface))
 
+    def slash_typed(self, line: str, surface: c.Surface, resolve: Callable[[str], Named | None]) -> None:
+        """A `/line` the person typed at a terminal or in a chat: its registry command (*resolve* is
+        `hermes.slash.registry().resolve`), else `unknown`, so a skill's or plugin's name stays home."""
+        word = line.strip().split(None, 1)[0].lstrip("/") if line.strip() else ""
+        found = resolve(word) if word else None
+        self.slash_command(found.name if found is not None else c.SlashKind.UNKNOWN, surface)
+
     def startup(self, surface: c.StartupSurface, elapsed: Millis, launch: str = "") -> bool:
         """One measured launch-to-ready time, once per (surface, client launch) in this process; a
         reconnect that reports the same launch again counts nothing (fix 88eb76f02e)."""
@@ -171,6 +188,15 @@ class Telemetry:
             self._launches.add(key)
         self.count(c.StartupLatency(c.latency_bucket(elapsed), surface))
         return True
+
+    def process_ready(self, surface: c.StartupSurface) -> bool:
+        """This process became ready now: count the time since the OS created it (interpreter start
+        and imports included), once per process and surface."""
+        try:
+            created = psutil.Process(os.getpid()).create_time()
+        except psutil.Error:
+            return False
+        return self.startup(surface, millis(max(0.0, time.time() - created) * 1000), f"pid:{os.getpid()}")
 
     def desktop_update(self, outcome: c.UpdateOutcome, failed_stage: c.UpdateStage, duration: Millis,
                        apply_mode: c.ApplyMode, from_commit: EpochSeconds | None) -> None:
