@@ -1,0 +1,98 @@
+# Bubblewrap terminal backend under plugin API 1.6. The backend name, the settings and their config.yaml keys
+# (plugins.entries.bubblewrap.settings.*) are the ones the previous plugin used; selected with terminal.backend.
+
+[plugin]
+id = "bubblewrap"
+name = "Bubblewrap"
+version = "1.5.5"
+api = "1.6"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/bubblewrap"
+description = """\
+Bubblewrap terminal backend for Linux: every terminal and execute_code command runs in its own bwrap sandbox on \
+this machine, at the same paths. Read-only root, writable working directory (per profile), the dot entries of the \
+home directory (credential stores always) and the Hermes home hidden, a scratch directory per sandbox, private /tmp \
+and /proc, agent and docker sockets masked, and memory, CPU and process limits. Select it with \
+`hermes config set terminal.backend bubblewrap`."""
+tags = ["terminal", "sandbox", "bubblewrap", "linux"]
+setup = "provider:setup"
+
+# Strict: a stored value of the wrong type stops the backend with the key named, never a default that could widen
+# the sandbox (the previous plugin refused malformed values the same way). Choices are checked by the plugin, case
+# ignored, as before.
+[settings.profile]
+type = "string"
+default = "network"
+strict = true
+label = "Profile"
+description = "restricted: read-only working directory, no network. workspace: writable working directory, no network. network: writable working directory and the host network."
+
+[settings.binds]
+type = "list"
+default = []
+strict = true
+label = "Extra binds"
+description = "Extra host paths to mount, as a list of {src, dest, readonly} (readonly defaults to true; dest defaults to src). Sources under a hidden path are dropped."
+
+[settings.memory_mb]
+type = "integer"
+default = 256
+strict = true
+label = "Memory limit (MB)"
+description = "Address-space limit per command (RLIMIT_AS). 0 disables it."
+
+[settings.cpu_seconds]
+type = "integer"
+default = 30
+strict = true
+label = "CPU limit (seconds)"
+description = "CPU time per command (RLIMIT_CPU). 0 disables it."
+
+[settings.max_procs]
+type = "integer"
+default = 256
+strict = true
+label = "Process limit"
+description = "Processes and threads one command may run (RLIMIT_NPROC, counted per sandbox; needs Linux 5.14 or later, else it is not applied). 0 disables it."
+
+[settings.home_allow]
+type = "list"
+default = []
+strict = true
+label = "Extra home entries"
+description = "More dot entries of the home directory to show read-only, for example [\".zz-tool\", \".config/nvim\"]. Dot entries off the shipped allowlist are hidden; credential stores stay hidden. Under home_default_deny all it also takes top-level names such as \"projects\"."
+
+[settings.hide]
+type = "list"
+default = []
+strict = true
+label = "Extra hidden paths"
+description = "More paths to hide, absolute or relative to the home directory, for example [\"~/Documents/keys\"]."
+
+[settings.home_default_deny]
+type = "string"
+default = "dot"
+strict = true
+label = "Hidden home entries"
+description = "dot: hide dot entries of the home directory off the allowlist. all: hide every entry off it."
+
+[[backend]]
+family = "terminal"
+name = "bubblewrap"
+label = "Bubblewrap"
+summary = "Run every command in a bwrap sandbox on this machine (read-only root, secrets hidden)."
+factory = "provider:create"
+check = "provider:check"
+doctor = "provider:doctor"
+setup = [
+  "Every command runs inside a bwrap sandbox on this machine: read-only root, fresh /tmp,",
+  "SSH keys, cloud credentials and the Hermes home hidden, memory, CPU and process limits per command.",
+  "The working directory is the writable set: point terminal.cwd at a project or scratch",
+  "directory rather than your home directory.",
+  "Profile: hermes config set plugins.entries.bubblewrap.settings.profile network|workspace|restricted",
+]
+
+[[prompt]]
+id = "bubblewrap-sandbox"
+handler = "provider:note"
