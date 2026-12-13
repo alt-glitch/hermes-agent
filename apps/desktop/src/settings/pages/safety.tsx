@@ -1,19 +1,17 @@
 /**
  * Safety in the portal: the approval mode as three choices, redaction, a way to the saved logins,
- * and the usage-stats switch (`telemetry.shared_metrics.send`).
+ * and the usage-stats switch (both shared-metrics opt-ins, `telemetry/settings-row.tsx`).
  */
 
-import { openLink } from '../../app/open-link'
 import { IconCircleOff, IconShield, IconSquareCheck } from '@tabler/icons-react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, Disclosure, Section } from '../blocks'
-import { Toggle } from '../controls'
 import { FieldRow, useConfigReady, useConfigValue, type FieldDef } from '../fields'
 import { SettingRow } from '../row'
 import { useOpenSettings, AppliesTo } from '../scope'
+import { UsageStatsSetting } from '../../telemetry/settings-row'
 
-const METRICS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
 const MODES = ['smart', 'manual', 'off'] as const
 const MODE_ICONS = { smart: IconShield, manual: IconSquareCheck, off: IconCircleOff } as const
 
@@ -58,33 +56,8 @@ const ApprovalModes = () => {
   )
 }
 
-export const MetricsRow = () => {
-  const services = useServices()
-  const { t } = services
-  const { value, set } = useConfigValue('telemetry.shared_metrics.send')
-  const label = t.t('sharedMetrics.sendLabel')
-  return (
-    <SettingRow
-      control={<Toggle checked={value === true} label={label} onChange={set} />}
-      description={
-        <>
-          {t.t('sharedMetrics.sendDesc')}{' '}
-          <a
-            className="s-link"
-            href={METRICS_URL}
-            onClick={event => {
-              event.preventDefault()
-              openLink(services, METRICS_URL)
-            }}
-          >
-            {t.t('sharedMetrics.whatIsCollected')}
-          </a>
-        </>
-      }
-      label={label}
-    />
-  )
-}
+/** The usage-stats switch: both opt-ins through `shared_metrics.set` (`telemetry/settings-row.tsx`). */
+export const MetricsRow = UsageStatsSetting
 
 export const SafetyPage = () => {
   const { t } = useServices()

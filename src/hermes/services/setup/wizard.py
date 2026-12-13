@@ -34,6 +34,9 @@ from hermes.services.setup.steps import (
     YesNo,
     env_name,
 )
+from hermes.telemetry import consent
+from hermes.telemetry.contract import SetupSurface
+from hermes.telemetry.record import Telemetry
 
 DOCS = "https://hermes-agent.nousresearch.com/docs"
 _BORDER_TOP = "┌─────────────────────────────────────────────────────────┐"
@@ -510,24 +513,8 @@ _SHARING_TEXT = (
     "you opt in is never sent. Sharing can be turned off again at",
     "any time.",
 )
-_OFFER = "\n".join((
-    "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
-    "fixed-list reason when a memory write, compression, update or install fails),",
-    "model routes, token totals, feature use, which settings differ from their defaults",
-    "(by name; an on/off setting's name shows which way it is set, and one left at a",
-    "value an older Hermes shipped is marked as such) and coarse machine facts. Never",
-    "prompts, files, paths, error text or other setting values. Sharing sends them to",
-    "Nous once a day. Apart from a one-time install note,",
-    "data from before you opt in is never sent.",
-    f"Details: {DOCS}/developer-guide/relay-shared-metrics",
-    "Change it any time: hermes setup telemetry",
-))
-
-
 def _save_sharing(files: Files, share: bool) -> None:
-    files.apply(SetValue(("telemetry", "shared_metrics", "enabled"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "send"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True), whole=False)
+    consent.save(files.store, files.home, share, share)
 
 
 def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
@@ -543,14 +530,20 @@ def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
 
 
 def offer_sharing(ctx: Ctx, files: Files) -> Flow[None]:
-    """The one-time offer at the end of every setup flow, when the question was never answered."""
-    if current.read(files.store, ctx.environ).offered:
-        return
-    answer = yield from ask(Choice("Help improve Hermes?", ("Share with Nous", "No thanks"), 1, _OFFER), "offer")
-    share = _picked(answer) == 0
-    _save_sharing(files, share)
-    outcome = "sent to Nous once a day" if share else "off"
-    ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+    """The end of every setup flow: the one-time offer when the question is undecided (asked once more,
+    with the reason, for an off answer an older build may have saved unseen), then the finished setup is
+    counted (`main`'s `_record_setup_completed`; a no-op unless shared metrics are on)."""
+    telemetry = Telemetry(files.home, ctx.environ)
+    standing = telemetry.consent()
+    if not standing.decided:
+        lines = (consent.REASK_NOTE, *consent.OFFER_DESCRIPTION) if standing.reask else consent.OFFER_DESCRIPTION
+        labels = tuple(label for label, _ in consent.OFFER_CHOICES)
+        answer = yield from ask(Choice(consent.OFFER_TITLE, labels, consent.NO_THANKS, "\n".join(lines)), "offer")
+        share = consent.OFFER_CHOICES[_picked(answer)][1]
+        _save_sharing(files, share)
+        outcome = "sent to Nous once a day" if share else "off"
+        ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+    telemetry.setup_completed(SetupSurface.CLI, current.read(files.store, ctx.environ).provider or None)
 
 
 # -- sections by name, Blank Slate, quick, portal ------------------------------------------------------------

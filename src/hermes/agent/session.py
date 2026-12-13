@@ -73,6 +73,7 @@ from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
+from hermes.telemetry.turns import Conversation as Metrics
 from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
@@ -212,6 +213,7 @@ class Session:
             window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
+        self._metrics = Metrics.open(setup.home.path, setup.environ, setup.options)
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
             if setup.memory_notice and setup.options.memory is not None else ()
         if self._memory is not None:
@@ -358,6 +360,7 @@ class Session:
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
+        on_event = self._metrics.watch(on_event, lambda: self._caller.route)
         emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
@@ -825,6 +828,7 @@ class Session:
             self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close(self.transcript.written())
+        self._metrics.close()
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()

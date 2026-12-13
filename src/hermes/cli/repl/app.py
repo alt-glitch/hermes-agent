@@ -40,7 +40,10 @@ from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
 from hermes.cli.repl.voice import Voice
 from hermes.model import cached_windows, context_window
+from hermes.slash.registry import registry
 from hermes.slash.reply import Confirm, Effect, Reply, SkillLine
+from hermes.telemetry.contract import StartupSurface, Surface
+from hermes.telemetry.record import Telemetry
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -192,6 +195,7 @@ class Repl:
 
             self._gateway_asked = True
             ensure_behind(self.conversation.home, self.conversation.environ)
+            Telemetry(self.conversation.home.path, self.conversation.environ).process_ready(StartupSurface.CLI)
         try:
             self._opened = self.conversation.open(self.session_id, ask=_on_screen)
         except Exception as error:  # shown in the transcript; the chat cannot start without it
@@ -577,6 +581,8 @@ class Repl:
 
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
+        Telemetry(self.conversation.home.path, self.conversation.environ).slash_typed(line, Surface.CLI,
+                                                                                      registry().resolve)
         reply = dispatch(line, SlashHost(self), HANDLERS)
         if reply.lines:  # before the effect: `/retry` says "Retrying" before its message is sent again, as main
             self.view.write(self.view.reply(reply))
