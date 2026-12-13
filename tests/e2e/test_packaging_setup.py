@@ -126,7 +126,8 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
         variables = {"SETUP_CALLS": "/work/calls", "HERMES_SETUP_INSTALLER": "/work/install.sh", **env}
         started = subprocess.run(
             # --init: xvfb-run as PID 1 never sees Xvfb's ready signal, so it never starts the driver.
-            ["docker", "run", "-d", "--init", "--name", name, "--network", "host", "--security-opt", "seccomp=unconfined",
+            ["docker", "run", "-d", "--init", "--name", name, "--network", "host",
+             "--security-opt", "seccomp=unconfined",
              "-v", f"{Path(BUILT).resolve()}:/setup:ro", "-v", f"{work}:/work",
              "--health-cmd", f"curl -sf http://127.0.0.1:{port}/status", "--health-interval", "2s",
              "--health-start-period", "60s", "--health-start-interval", "1s",
@@ -176,7 +177,7 @@ def test_a_failing_stage_stops_the_install_and_try_again_reruns_it(
     window.click("#retry")
     window.wait("document.querySelectorAll('#stages li[data-state=failed]').length === 1 && "
                 "!document.getElementById('failure').hidden && "
-                f"document.querySelectorAll('#stages li').length === 4")
+                "document.querySelectorAll('#stages li').length === 4")
     assert calls.read_text().splitlines().count("-Manifest") == 2
 
 
