@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes_plugin import Backends, Completion, Manifest, ModelFacts, NoModel, PluginError, Profiles, Setting
 
 from hermes.core.paths import expand_user
-from hermes.cli.commands.config.keys import redact_value
 from hermes.core.scalars import parse_bool
 from hermes.plugins.runtime.call import Failed, call
 
@@ -221,6 +220,8 @@ class PluginHandle:
         return str(Redactor().redact(text, Mode(force=True))) if text else text
 
     def redact_value(self, value: Any) -> Any:
+        from hermes.cli.commands.config.keys import redact_value  # the config command's module: on first use
+
         return redact_value(value)
 
     def program(self, name: str) -> Path | None:
