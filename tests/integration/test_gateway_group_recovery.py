@@ -378,7 +378,9 @@ def test_a_posted_file_reaches_each_member_once_and_only_its_own_message(tmp_pat
                     ("plot.png", "image/png", len(PNG)), ("notes.txt", "text/plain", 14)], member
                 # main's bound_submission_payload: a document is named to the member by its path, an image is not
                 (line,) = [ln for ln in job.text.splitlines() if ln.startswith("[Shared attachment] file: ")]
-                assert line.endswith("/notes.txt") and Path(line.split(": ", 1)[1]).read_bytes() == b"water the beds"
+                copy = Path(line.split(": ", 1)[1])
+                assert copy.name == "notes.txt"
+                assert await asyncio.to_thread(copy.read_bytes) == b"water the beds"
             post = book.history(ROOM, 0, 0)[1][0]
             assert [(f.name, f.kind) for f in post.attachments] == [("plot.png", "image"), ("notes.txt", "file")]
             assert book.attachment(ROOM, group.epoch, post.event_id, image.attachment_id).sha256
