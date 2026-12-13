@@ -1191,3 +1191,35 @@ run(
   },
   seedTimeline,
 )
+
+// GFM footnotes as main draws them (remark-gfm through streamdown): the reference jumps to its note
+// inside the reply and back, and never changes the app's route (which lives in the location hash).
+run(
+  'a footnote moves within the reply and leaves the route alone',
+  [{ text: `A claim worth checking.[^1]\n\n${TALL}\n\n[^1]: The source of the claim.` }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Cite it')
+    await window.waitFor(
+      `${has('The source of the claim.')} && !document.querySelector('[aria-label="Stop"]')`,
+      'the reply',
+    )
+    const route = await window.eval<string>('location.hash')
+    await window.eval("document.querySelector('.thread-scroll').scrollTop = 0")
+    await window.waitFor("!!document.querySelector('a[data-footnote-ref]')", 'the reference')
+    await window.eval("document.querySelector('a[data-footnote-ref]').click()")
+    const inView = (selector: string) => `(() => {
+      const item = document.querySelector(${JSON.stringify(selector)})
+      if (!item) return false
+      const box = item.getBoundingClientRect()
+      const view = document.querySelector('.thread-scroll').getBoundingClientRect()
+      return box.top >= view.top && box.bottom <= view.bottom
+    })()`
+    await window.waitFor(inView('a[data-footnote-backref]'), 'the note in view')
+    expect(await window.eval<string>("document.querySelector('a[data-footnote-backref]').ariaLabel")).toBe(
+      'Back to reference 1',
+    )
+    await window.eval("document.querySelector('a[data-footnote-backref]').click()")
+    await window.waitFor(inView('a[data-footnote-ref]'), 'back at the reference')
+    expect(await window.eval<string>('location.hash')).toBe(route)
+  },
+)
