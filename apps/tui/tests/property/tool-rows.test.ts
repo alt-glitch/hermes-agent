@@ -313,3 +313,29 @@ test('many settled calls of one tool fold into one row; a failed one never folds
   const whole = text({ ...options(), toolLines: 100_000 })
   expect(whole.filter(l => /✓ terminal \$ echo step \d+/.test(l))).toHaveLength(11)
 })
+
+test('a result reads as what it says, never as its JSON', () => {
+  const m = assistant('clarify', { questions: [] })
+  const clarify = rows(m, {
+    result: () =>
+      result(
+        JSON.stringify({
+          outcome: 'submitted',
+          responses: [
+            { question: 'Which color should the logo be?', status: 'answered', user_response: 'Amber' },
+          ],
+        }),
+        'succeeded',
+      ),
+  })
+  expect(clarify[1]).toContain('Which color should the logo be? → Amber')
+  const silent = rows(assistant('terminal', { command: 'true' }), {
+    result: () =>
+      result(
+        '{"output": "", "exit_code": 0, "error": null, "approval": "Command required approval"}',
+        'succeeded',
+      ),
+  })
+  expect(silent[1]).toContain('⎿ no output')
+  expect(silent.join('\n')).not.toContain('{')
+})

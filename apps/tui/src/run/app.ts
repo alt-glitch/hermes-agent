@@ -241,6 +241,26 @@ export class TerminalApp {
     trace('first-frame')
   }
 
+  /** Context windows by session and model (`session.info`), fetched once each. */
+  private readonly windows = new Map<string, number | null>()
+
+  /** The open conversation's context window, asked for once it is stored (null until it is known). */
+  private windowOf(): number | null {
+    if (!this.stored || this.connection.s !== 'ready') return null
+    const session = this.session
+    const key = `${session.id}\u0000${session.info?.model ?? ''}`
+    if (this.windows.has(key)) return this.windows.get(key) ?? null
+    this.windows.set(key, null)
+    void (async () => {
+      // A failed ask leaves the gauge as a bare count; it is not retried on every frame.
+      const info = await this.backend.client.call('session.info', { session: session.id }).catch(() => null)
+      if (info === null) return
+      this.windows.set(key, info.context_window)
+      if (session === this.session && !this.stopped) this.render()
+    })()
+    return null
+  }
+
   /** A background process or a delegated agent runs: its clock and spinner keep moving while you read. */
   private liveWork(): boolean {
     const { processes, delegations } = this.session.activity
@@ -755,6 +775,7 @@ export class TerminalApp {
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
       model: this.session.info?.model || this.inputs.route.active?.model || '…',
+      window: this.windowOf(),
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: [

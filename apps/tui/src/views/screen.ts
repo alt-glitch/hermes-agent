@@ -65,6 +65,8 @@ export interface ScreenInput {
   readonly panel?: (height: number) => readonly Line[]
   readonly connection: string
   readonly model: string
+  /** The model's context window (`session.info`), once known: the gauge counts against it. */
+  readonly window?: number | null
   readonly cwd: string
   readonly placeholder: string
   /** Notices and command output since the last send, newest last. */
@@ -91,10 +93,6 @@ function elapsed(seconds: number): string {
   if (seconds < 60) return `${Math.floor(seconds)}s`
   const m = Math.floor(seconds / 60)
   return m < 60 ? `${m}m ${Math.floor(seconds % 60)}s` : `${Math.floor(m / 60)}h ${m % 60}m`
-}
-
-function short(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n)
 }
 
 /** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
@@ -163,6 +161,24 @@ export function cardHeight(p: Prompt, rows: number): number {
   }
 }
 
+/** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
+function gauge(used: number, window: number | null, t: Theme): Span[] {
+  if (window === null || window <= 0) return [sp(`  ${compact(used)} ctx`, { fg: t.muted })]
+  const pct = Math.min(100, Math.round((used / window) * 100))
+  const style: Style = { fg: pct >= 95 ? t.error : pct >= 80 ? t.warn : t.muted }
+  return [
+    sp(`  ${compact(used)}/${compact(window)} ${pct}%`, style),
+    ...(pct >= 95 ? [sp(' /compress', { fg: t.error })] : []),
+  ]
+}
+
+/** Tokens as main's status line writes them: `15`, `10k`, `256k`, `1M`. */
+export function compact(n: number): string {
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1))}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}k`
+  return String(n)
+}
+
 const plural = (n: number, word: string): string =>
   `${n} ${word}${n === 1 ? '' : word === 'process' ? 'es' : 's'}`
 
@@ -184,7 +200,7 @@ function statusLine(input: ScreenInput): Line {
   const left = [
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
-    sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
+    ...gauge(ctx, input.window ?? null, t),
     ...(work === '' ? [] : [sp(`  ${spin} ${work}`, { fg: t.accent }), sp(' · Ctrl+B', { fg: t.muted })]),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
     ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),

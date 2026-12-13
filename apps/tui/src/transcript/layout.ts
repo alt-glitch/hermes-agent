@@ -7,6 +7,7 @@
 
 import {
   isJsonObject,
+  type Json,
   parseJson,
   type Delegation,
   type Message,
@@ -169,10 +170,26 @@ export function toolPreview(name: string, args: string): string {
   return strings.length > 0 ? strings.join(' · ') : name
 }
 
-/** What a tool's result says to a reader: a JSON envelope's output (and error, exit code) as text. */
+/**
+ * What a tool's result says to a reader, never its JSON: a command's output (and error, exit code), or
+ * `no output`; a clarify's answers as `question → answer` (main's `? Clarify: … → Amber`).
+ */
 export function resultText(content: string): string {
   const value = content.startsWith('{') ? parseJson(content) : undefined
   if (!isJsonObject(value)) return content
+  const responses = value['responses']
+  const answers: readonly Json[] = Array.isArray(responses) ? responses : []
+  if (answers.length > 0) {
+    const said = answers.flatMap(r => {
+      if (!isJsonObject(r)) return []
+      const q = r['question']
+      const a = r['user_response']
+      const status = r['status']
+      const answer = typeof a === 'string' && a !== '' ? a : typeof status === 'string' ? status : 'no answer'
+      return typeof q === 'string' ? [`${q} → ${answer}`] : []
+    })
+    if (said.length > 0) return said.join('\n')
+  }
   const out = value['output'] ?? value['content'] ?? value['result']
   const error = value['error']
   const code = value['exit_code']
@@ -180,7 +197,8 @@ export function resultText(content: string): string {
   if (typeof out === 'string' && out !== '') parts.push(out)
   if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
   if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
-  return parts.length > 0 ? parts.join('\n') : content
+  if (parts.length > 0) return parts.join('\n')
+  return 'output' in value || 'exit_code' in value ? 'no output' : content
 }
 
 const SPIN = ['◐', '◓', '◑', '◒']
