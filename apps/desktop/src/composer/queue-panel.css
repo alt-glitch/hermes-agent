@@ -88,15 +88,6 @@
   color: var(--ui-text-primary);
 }
 
-.portal-composer > .composer-status {
-  grid-column: 1 / -1;
-}
-
-.classic-composer > .composer-status {
-  flex-basis: 100%;
-  margin-top: 6px;
-}
-
 [data-slot='interrupted-send'] > button {
   padding: 3px 7px;
   border-radius: 5px;

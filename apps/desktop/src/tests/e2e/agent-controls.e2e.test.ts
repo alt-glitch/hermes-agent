@@ -12,7 +12,7 @@ afterEach(() => {
 })
 
 const group = (name: string) => `document.querySelector('.portal-agent-group[aria-label^="${name} "]')`
-const add = (name: string) => `${group(name)}.querySelector('.portal-agent-card-action:has(.codicon-add)')`
+const add = (name: string) => `${group(name)}.querySelector('.portal-agent-new')`
 
 test('portal: agent controls appear on hover or focus and reveal the new tab owner below the fold', async () => {
   const w = await World.create([])
@@ -38,7 +38,7 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     }).status,
   ).toBe(0)
   const app = await w.launch({ env })
-  const row = "document.querySelector('.portal-chat-row:not([data-active])')"
+  const row = "document.querySelector('.portal-session-item:not([data-active])')"
   const count = "document.querySelectorAll('[data-pane-active=true] [role=tab]').length"
   const panel = "document.querySelector('.portal-chats-panel')"
   const within = `${group('Work')}.querySelector('.portal-agent-card').getBoundingClientRect().bottom<=${panel}.getBoundingClientRect().bottom`
@@ -49,9 +49,9 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     )
     await app.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
     await app.waitFor(`getComputedStyle(${add('Hermes')}).opacity==='1'`, 'card actions visible on hover')
-    await app.eval(`${row}.querySelector('.portal-chat-row-main').focus()`)
+    await app.eval(`${row}.querySelector('.portal-session-open').focus()`)
     await app.waitFor(
-      `getComputedStyle(${row}.querySelector('.portal-chat-row-actions')).opacity==='1'`,
+      `getComputedStyle(${row}.querySelector('.portal-row-action')).opacity==='1'`,
       'row menu visible with keyboard',
     )
     await app.press('Enter')
@@ -70,7 +70,7 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     )
     await app.waitFor("document.activeElement?.matches('[data-composer-input]')", 'new composer focused')
     await app.waitFor(
-      `${group('Work')}.querySelector('.portal-agent-card-count').innerText==='No chats yet'`,
+      `${group('Work')}.querySelector('.portal-agent-subtitle').innerText==='No chats yet'`,
       'a provisional draft does not count as stored history',
     )
     await app.screenshot(join(w.dir, 'revealed-agent.png'))
@@ -101,9 +101,7 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     expect(await app.eval(`${panel}.scrollTop`)).toBe(0)
     await app.page.call('Emulation.setTouchEmulationEnabled', { enabled: true })
     await app.waitFor(`getComputedStyle(${add('Hermes')}).display==='none'`, 'touch controls')
-    await app.eval(
-      `${group('Hermes')}.querySelector('.portal-agent-card-action[aria-haspopup=menu]').focus()`,
-    )
+    await app.eval(`${group('Hermes')}.querySelector('.portal-agent-menu-trigger').focus()`)
     await app.press('Enter')
     const item =
       "[...document.querySelectorAll('[role=menuitem]')].find(item=>item.innerText.trim()==='New chat with this agent')"

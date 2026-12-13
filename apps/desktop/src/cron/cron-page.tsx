@@ -15,6 +15,7 @@ import { MenuEntries, MenuSurface } from '../menus/menu'
 import { useRefreshShortcut } from '../overlay/refresh'
 import { OverlayFrame } from '../overlay/frame'
 import { EmptyState, Outcome, PageHeader, PanelAction, PanelMeta, PanelPill } from '../overlay/panel'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { CronEditor, type EditorTarget, type RoutineOwner } from './editor'
 import { History } from './history'
@@ -303,14 +304,10 @@ const Routines = ({ page, target, creating }: JobsProps) => {
     owners,
   )
   const create = (
-    <button
-      className="routines-new"
-      onClick={() => setEditor({ mode: 'create', blueprint: null })}
-      type="button"
-    >
+    <Button className="routines-new" onClick={() => setEditor({ mode: 'create', blueprint: null })}>
       <Codicon name="add" />
       {t.t('cron.newCron')}
-    </button>
+    </Button>
   )
   const card = ({ job, status, owner, key, label: agent }: (typeof ordered)[number], detail: boolean) => {
     const problem = status === 'overdue' || status === 'delivery'
@@ -418,7 +415,7 @@ const Routines = ({ page, target, creating }: JobsProps) => {
           card(current, true)
         ) : count === 0 ? (
           failed || loading ? null : (
-            <div className="panel-empty-card">
+            <div className="panel-empty">
               <EmptyState
                 action={create}
                 description={t.t('features.routines.emptyDescription')}

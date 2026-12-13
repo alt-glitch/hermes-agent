@@ -1,6 +1,7 @@
 /** The selected agent's landing page. All navigation carries its exact profile
  * and machine. Reading the schedule here never starts a dormant peer. */
 import type { CronJob, Profile } from '@hermes/wire'
+import { reportFailure } from '../../notify/toasts'
 import { IconChevronRight } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Route } from '../../app/routes'
@@ -210,7 +211,7 @@ const Overview = ({
   readonly schedules: ReactNode
   readonly reloadSchedules: () => Promise<void>
 }) => {
-  const { backends, modelCatalog, bridge, t } = useServices()
+  const { backends, modelCatalog, bridge, t, toasts } = useServices()
   const { newChat } = useCommands()
   const online = useStore(backends.connected)
   const { view } = useGateways(bridge)
@@ -292,7 +293,11 @@ const Overview = ({
             <button
               type="button"
               className="sp-outline"
-              onClick={() => void backends.reconnect(backends.home()).catch(() => undefined)}
+              onClick={() =>
+                void backends
+                  .reconnect(backends.home())
+                  .then(undefined, reportFailure(toasts, t.t('features.cloudMachines.reconnectFailed')))
+              }
             >
               {t.t('common.retry')}
             </button>

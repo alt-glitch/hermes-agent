@@ -344,3 +344,26 @@ def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(wor
     assert counted.get(("hermes.slash_command.count", '{"command":"help","execution_surface":"tui"}')) == 1, rows
     assert [json.loads(dims)["surface"] for name, dims, _ in rows if name == "hermes.startup.latency"] == ["tui"]
     assert "zqsecret" not in database.read_bytes().decode("utf-8", "replace")
+
+
+@needs_ui
+def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) -> None:
+    """The status line's context gauge counts against the model's own window (the model tables, as
+    compaction counts it, from `session.info`), not the fallback every unknown model gets: main's
+    `15/1M` for gpt-4.1-nano's 1,047,576 tokens, where an unknown model counts 256K. Moved here from the
+    classic REPL's test (tests/e2e/test_cli_repl_status.py) before the REPL is deleted."""
+    made = World(tmp_path, [{"text": "Hello there, friend."}])
+    try:
+        config = made.home / "config.yaml"
+        config.write_text(config.read_text().replace("default: fake-model", "default: openai/gpt-4.1-nano"))
+        with Terminal.spawn([str(NEW)], env=made.env, cwd=made.work, columns=100, lines=30) as term:
+            term.wait_text(READY, timeout=60)
+            term.type("hello")
+            term.press("enter")
+            term.wait_text("Hello there, friend.", timeout=60)
+            # The gauge reads the finished turn's context (prompt and reply), against the 1M window.
+            term.wait_text(re.compile(r"\b[1-9]\d*/1M 0%"), timeout=30, screen_only=True)
+            status = next(row for row in term.screen_lines() if row.startswith(READY))
+            assert re.search(r"\b15/1M 0%", status), status   # main's REPL reads 15/1M here
+    finally:
+        made.close()

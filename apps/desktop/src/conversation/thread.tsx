@@ -16,6 +16,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { stopTurn } from './stop'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
@@ -548,7 +549,7 @@ export const Thread = ({
   const timed = useStore(live.transcript, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   const timings = useTimings(live, rows)
-  const stop = (): void => void live.interrupt().catch(() => undefined)
+  const stop = (): void => stopTurn(live, services.toasts, services.t)
   // The one writer of the scroll position (main's library and settings): follow the end while the reader
   // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })

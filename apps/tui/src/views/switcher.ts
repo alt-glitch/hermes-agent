@@ -14,36 +14,9 @@ import type { ConversationHit, SearchMatch } from '@hermes/wire'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 
-export interface SwitcherInput {
-  readonly rows: readonly ConversationHit[]
-  readonly more: boolean
-  readonly query: string
-  readonly filters: readonly string[]
-  readonly selected: number
-  readonly now: number
-  readonly theme: Theme
-  readonly width: number
-  readonly height: number
-  readonly layout: 'list' | 'split'
-  /** The selected conversation's last exchange, when fetched: [role, text] pairs, oldest first. */
-  readonly preview: readonly (readonly ['user' | 'assistant', string])[] | null
-  /** Milliseconds the last query took, shown so slowness is visible. */
-  readonly tookMs: number | null
-  /** The keys that work here, as a hint in the header. */
-  readonly keys: string
-}
-
-const SOURCE: Record<string, string> = {
-  cli: '⌘',
-  local: '⌘',
-  tui: '⌘',
-  desktop: '▣',
-  telegram: '✈',
-  discord: '◎',
-  slack: '#',
-  cron: '⏲',
-  api: '⇄',
-  acp: '⇄',
+/** A source as a word (`cli`, `telegram`, `desktop`), never a glyph that needs a legend. */
+export function sourceWord(source: string): string {
+  return source === 'local' || source === 'tui' ? 'cli' : sanitize(source)
 }
 
 function midnight(x: Date): number {
@@ -57,7 +30,7 @@ export function day(at: number, now: number): string {
   if (days <= 0) return 'Today'
   if (days === 1) return 'Yesterday'
   if (days < 7) return 'This week'
-  if (days < 31) return 'This month'
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()) return 'This month'
   return d.toLocaleString('en', { month: 'long', year: 'numeric' })
 }
 
@@ -120,115 +93,112 @@ function clip(line: readonly Span[], width: number): Line {
   return out
 }
 
-function rowLines(
-  { session: r, live, match }: ConversationHit,
-  on: boolean,
-  input: SwitcherInput,
-  width: number,
-): Line[] {
-  const t = input.theme
-  const title = sanitize(r.title ?? r.preview).replace(/\s+/g, ' ')
-  const icon = SOURCE[r.source] ?? '·'
+export interface RowOptions {
+  readonly on: boolean
+  readonly now: number
+  readonly theme: Theme
+  readonly width: number
+  /** Ctrl+D was pressed once on this row: it asks before it deletes. */
+  readonly deleting: boolean
+  /** A text query is open: the match line goes under the row. */
+  readonly query: boolean
+}
+
+/**
+ * One conversation (designer SPEC §3.1): the mark column (`★` pinned, `●` live, `•` unread), the
+ * title (or its first words, muted, when untitled) with at least 40% of the width, then where it ran,
+ * its source as a word, its size, its cost and its age, the columns dropped right to left as the
+ * width shrinks. A text query adds the matching line with its words lit and how many messages matched.
+ */
+export function conversationRows({ session: r, live, match }: ConversationHit, o: RowOptions): Line[] {
+  const t = o.theme
+  const width = o.width
   const cost = r.usage.cost_usd === null || r.usage.cost_usd < 0.005 ? '' : `$${r.usage.cost_usd.toFixed(2)}`
-  const meta = `${padEnd(truncate(r.cwd === null ? r.source : (r.cwd.split('/').at(-1) ?? ''), 14), 14)} ${count(r.message_count).padStart(6)} msgs ${cost.padStart(6)} ${ago(r.last_active_at, input.now).padStart(6)}`
-  const room = Math.max(10, width - 6 - textWidth(meta))
-  const mark: Span = on ? sp('▌', { fg: t.accent }) : sp(' ')
-  const lit: Style = on ? { fg: t.label, bold: true } : { fg: r.title === null ? t.muted : t.text }
-  const out: Line[] = [
-    [
-      mark,
-      sp(live ? '● ' : `${icon} `, { fg: live ? t.ok : t.muted }),
-      sp(r.pinned ? '★ ' : '', { fg: t.accent }),
-      sp(padEnd(truncate(title, room - (r.pinned ? 2 : 0)), room - (r.pinned ? 2 : 0)), lit),
-      sp('  '),
-      sp(meta, { fg: t.muted }),
-    ],
+  const where = r.cwd === null ? '' : sanitize(r.cwd.split('/').findLast(Boolean) ?? '')
+  const wide = width >= 100
+  const cols = [
+    ...(wide ? [padEnd(truncate(where, 14), 14), padEnd(truncate(sourceWord(r.source), 9), 9)] : []),
+    `${count(r.message_count)} msg${r.message_count === 1 ? '' : 's'}`.padStart(wide ? 10 : 9),
+    ...(wide ? [cost.padStart(7)] : []),
+    ago(r.last_active_at, o.now).padStart(6),
   ]
-  if (match?.kind === 'message')
-    out.push([on ? sp('▌', { fg: t.accent }) : sp(' '), sp('    '), ...matchLine(match, t, width - 6)])
-  else if (r.parent !== null)
-    out.push([on ? sp('▌', { fg: t.accent }) : sp(' '), sp('    ↳ branched', { fg: t.muted, dim: true })])
+  const meta = cols.join(' ')
+  const room = Math.max(Math.floor(width * 0.4), width - 4 - textWidth(meta) - 1)
+  const metaShown = truncate(meta, Math.max(0, width - 4 - room - 1))
+  const mark = r.pinned ? '★' : live ? '●' : r.unread ? '•' : ' '
+  const bar: Span = o.on ? sp('▌', { fg: t.accent }) : sp(' ')
+  const lit = (title: string): Line =>
+    match?.kind === 'title' && o.query
+      ? litText(title, match.ranges, room, o.on ? { fg: t.label, bold: true } : { fg: t.text }, {
+          fg: t.accent,
+          bold: true,
+          underline: true,
+        })
+      : [
+          sp(
+            truncate(title, room),
+            o.on ? { fg: t.label, bold: true } : { fg: r.title === null ? t.muted : t.text },
+          ),
+        ]
+  const title = lit(sanitize(r.title ?? r.preview).replace(/\s+/g, ' ') || '(empty)')
+  const used = title.reduce((n, x) => n + textWidth(x.text), 0)
+  const out: Line[] = [
+    o.deleting
+      ? [
+          bar,
+          sp('! ', { fg: t.warn, bold: true }),
+          sp(
+            padEnd(
+              truncate(`delete "${sanitize(r.title ?? r.preview)}"? ctrl+d again`, width - 4),
+              width - 4,
+            ),
+            { fg: t.warn },
+          ),
+        ]
+      : [
+          bar,
+          sp(`${mark} `, { fg: r.pinned ? t.accent : live ? t.accent : t.muted }),
+          ...title,
+          sp(' '.repeat(Math.max(1, room - used + 1))),
+          sp(metaShown, { fg: t.muted }),
+        ],
+  ]
+  if (o.query && match?.kind === 'message') {
+    const tail = `${match.hits} match${match.hits === 1 ? '' : 'es'} · ${match.role}`
+    const roomLine = Math.max(8, width - 6 - textWidth(tail) - 2)
+    const line = litText(match.snippet, match.ranges, roomLine, { fg: t.muted }, { fg: t.accent, bold: true })
+    const w = line.reduce((n, x) => n + textWidth(x.text), 0)
+    out.push([
+      o.on ? sp('▌', { fg: t.accent }) : sp(' '),
+      sp('    '),
+      ...line,
+      sp(' '.repeat(Math.max(2, roomLine - w + 2))),
+      sp(tail, { fg: t.muted }),
+    ])
+  }
   return out
 }
 
-function header(input: SwitcherInput, width: number): Line[] {
-  const t = input.theme
-  const shown = `${count(input.rows.length)}${input.more ? '+' : ''} ${input.query === '' ? 'conversations' : 'matches'}`
-  const took =
-    input.tookMs === null
-      ? ''
-      : ` · ${input.tookMs < 10 ? input.tookMs.toFixed(1) : Math.round(input.tookMs)} ms`
-  const title: Line = [sp(' Sessions', { fg: t.label, bold: true }), sp(`  ${shown}${took}`, { fg: t.muted })]
-  const keys = `${input.keys} `
-  const used = title.reduce((n, s) => n + textWidth(s.text), 0)
-  const chips: Span[] = input.filters.flatMap(f => [
-    sp(' '),
-    sp(` ${f} `, { fg: t.text, bg: t.completionCurrentBg }),
-  ])
-  const chipsWidth = chips.reduce((n, s) => n + textWidth(s.text), 0)
-  return [
-    [
-      ...title,
-      sp(' '.repeat(Math.max(1, width - used - textWidth(keys)))),
-      sp(keys, { fg: t.muted, dim: true }),
-    ],
-    [
-      sp(' › ', { fg: t.accent, bold: true }),
-      sp(input.query === '' ? '' : input.query, { fg: t.label }),
-      sp(input.query === '' ? 'type to search titles and every message' : '▏', {
-        fg: input.query === '' ? t.muted : t.accent,
-        italic: input.query === '',
-      }),
-      sp(
-        ' '.repeat(
-          Math.max(
-            1,
-            width -
-              4 -
-              textWidth(input.query === '' ? 'type to search titles and every message' : input.query + '▏') -
-              chipsWidth,
-          ),
-        ),
-      ),
-      ...chips,
-    ],
-    [sp('─'.repeat(width), { fg: t.border })],
-  ]
-}
-
-function list(input: SwitcherInput, width: number, height: number): Line[] {
-  const t = input.theme
-  const out: Line[] = []
-  const firstShown = Math.max(0, input.selected - Math.floor(height / 3))
-  let group = ''
-  for (let i = firstShown; i < input.rows.length && out.length < height; i++) {
-    const r = input.rows[i]
-    if (r === undefined) continue
-    const g = day(r.session.last_active_at, input.now)
-    if (g !== group) {
-      if (out.length > 0) out.push([])
-      out.push([sp(` ${g.toUpperCase()}`, { fg: t.muted, bold: true })])
-      group = g
-    }
-    out.push(...rowLines(r, i === input.selected, input, width))
-  }
-  return out.slice(0, height)
-}
-
-function previewPane(input: SwitcherInput, width: number, height: number): Line[] {
-  const t = input.theme
-  const r = input.rows[input.selected]?.session
-  if (r === undefined) return []
+/** The selected conversation's preview (from 160 columns): title, model · messages · cost, its last exchange. */
+export function previewRows(
+  r: ConversationHit['session'],
+  said: readonly (readonly ['user' | 'assistant', string])[] | null,
+  t: Theme,
+  width: number,
+  height: number,
+): Line[] {
+  const cost =
+    r.usage.cost_usd === null || r.usage.cost_usd < 0.005 ? null : `$${r.usage.cost_usd.toFixed(2)}`
   const out: Line[] = [
     [sp(truncate(sanitize(r.title ?? r.preview), width), { fg: t.label, bold: true })],
     [
-      sp(truncate([r.model, `${count(r.message_count)} messages`].filter(Boolean).join(' · '), width), {
+      sp(truncate([r.model, `${count(r.message_count)} messages`, cost].filter(Boolean).join(' · '), width), {
         fg: t.muted,
       }),
     ],
     [],
   ]
-  for (const [role, text] of input.preview ?? []) {
+  for (const [role, text] of said ?? []) {
     const lines = sanitize(text)
       .split('\n')
       .filter(l => l.trim() !== '')
@@ -240,25 +210,6 @@ function previewPane(input: SwitcherInput, width: number, height: number): Line[
       )
     out.push([])
   }
-  if (input.preview === null) out.push([sp('  …', { fg: t.muted })])
+  if (said === null) out.push([sp('  …', { fg: t.muted })])
   return out.slice(0, height)
-}
-
-/** The switcher as rows filling `width` × `height`. */
-export function switcher(input: SwitcherInput): Line[] {
-  const t = input.theme
-  const head = header(input, input.width)
-  const body = input.height - head.length
-  if (input.layout === 'list' || input.width < 110) return [...head, ...list(input, input.width, body)]
-  const left = Math.floor(input.width * 0.58)
-  const right = input.width - left - 3
-  const a = list(input, left, body)
-  const b = previewPane(input, right, body)
-  const rows: Line[] = [...head]
-  for (let y = 0; y < body; y++) {
-    const l = a[y] ?? []
-    const used = l.reduce((n, s) => n + textWidth(s.text), 0)
-    rows.push([...l, sp(' '.repeat(Math.max(0, left - used))), sp(' │ ', { fg: t.border }), ...(b[y] ?? [])])
-  }
-  return rows
 }

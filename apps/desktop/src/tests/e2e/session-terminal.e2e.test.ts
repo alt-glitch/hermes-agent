@@ -55,7 +55,7 @@ exec "$REAL_HERMES" "$@"
     })
     await guard(w, window, `resume-terminal-portal`, async () => {
       const title =
-        "[...document.querySelectorAll('.portal-chat-row-main')].find(e=>e.innerText.trim()==='Continue in my terminal')"
+        "[...document.querySelectorAll('.portal-session-open')].find(e=>e.innerText.trim()==='Continue in my terminal')"
       await window.waitFor(`!!(${title})`, 'the stored chat')
       await window.eval(
         `(${title}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))`,

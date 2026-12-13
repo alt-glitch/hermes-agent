@@ -53,6 +53,7 @@ export interface FrameOptions {
   readonly picker?: Picker | null
   readonly completions?: readonly { readonly name: string; readonly description: string }[]
   readonly title?: string
+  readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
 }
 
 /** Run a recording into a session state and draw one screen. */
@@ -83,6 +84,7 @@ export function render(rec: Recording, o: FrameOptions): Screen {
     model: 'claude-opus-4.5',
     cwd: '~/src/hermes-agent (main)',
     placeholder: '',
+    notices: o.notices ?? [],
   } as const
   if (o.scroll !== undefined && o.scroll > 0) {
     viewport.scroll(

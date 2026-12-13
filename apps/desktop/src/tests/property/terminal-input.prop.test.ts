@@ -1,33 +1,9 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { Terminal } from '@xterm/xterm'
 import { emptyDraft, insertText, outgoing } from '../../composer/draft'
 import { appendSelection } from '../../workspace/selection'
-import { terminalIntent, terminalLink, terminalWebLinks } from '../../workspace/terminal-input'
+import { terminalIntent, terminalLink } from '../../workspace/terminal-input'
 import { holds } from './support/holds'
-
-test('xterm resolves a wrapped web link on either physical row, measured in cells', async () => {
-  const term = new Terminal({ cols: 26, rows: 8, allowProposedApi: true })
-  const link = 'https://example.invalid/path'
-  const activated: string[] = []
-  const activate = (_event: MouseEvent, href: string) => void activated.push(href)
-  try {
-    await new Promise<void>(done =>
-      term.write(
-        '界e\u0301 (' + link + ').\r\nhttp://127.0.0.1:80/\r\nhttps://x:y@example.invalid\r\n',
-        done,
-      ),
-    )
-    const expected = { text: link, range: { start: { x: 6, y: 1 }, end: { x: 7, y: 2 } }, activate }
-    expect(terminalWebLinks(term, 1, activate)).toEqual([expected])
-    expect(terminalWebLinks(term, 2, activate)).toEqual([expected])
-    expect(terminalWebLinks(term, 3, activate).map(item => item.text)).toEqual(['http://127.0.0.1:80/'])
-    expect(terminalWebLinks(term, 4, activate)).toEqual([])
-    expect(activated).toEqual([])
-  } finally {
-    term.dispose()
-  }
-})
 
 test('terminal URLs require an explicit platform modifier, and Shift opens externally', () => {
   const url = 'https://example.invalid/docs'

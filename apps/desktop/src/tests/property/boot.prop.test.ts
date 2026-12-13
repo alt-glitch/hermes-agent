@@ -27,6 +27,7 @@ const failureKind = fc.constantFrom<BackendFailure['kind']>(
   'timeout',
   'unreachable',
   'cloud-down',
+  'host-not-installed',
 )
 const failure: fc.Arbitrary<BackendFailure> = fc.record({
   kind: failureKind,

@@ -170,6 +170,24 @@ export function builderConfig(input: ConfigInput): Configuration {
               },
             ],
     },
+    // electron-builder's default list without the two libraries Electron links that a desktop
+    // install happens to have and a minimal Debian or Ubuntu lacks (the binary then fails to load:
+    // tests/e2e/deb.test.ts). The t64 packages on Debian 13 and Ubuntu 24.04 provide `libasound2`.
+    deb: {
+      depends: [
+        'libgtk-3-0',
+        'libnotify4',
+        'libnss3',
+        'libxss1',
+        'libxtst6',
+        'xdg-utils',
+        'libatspi2.0-0',
+        'libuuid1',
+        'libsecret-1-0',
+        'libgbm1',
+        'libasound2',
+      ],
+    },
   }
 }
 

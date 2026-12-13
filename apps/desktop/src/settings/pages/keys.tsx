@@ -205,7 +205,8 @@ export const KeyRow = ({
           autoComplete="off"
           className="s-input s-key-input"
           data-secret={secret}
-          aria-label={name}
+          // main's field is named by its placeholder ("Paste BRAVE SEARCH key"); the variable is data.
+          data-key={name}
           aria-invalid={failure !== null}
           disabled={busy}
           onBlur={() => void save(draft.trim())}

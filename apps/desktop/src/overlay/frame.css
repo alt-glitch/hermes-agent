@@ -53,8 +53,10 @@
 
 .overlay-page-chrome {
   position: absolute;
-  top: 8px;
-  right: 145px;
+  /* main overlay-view.tsx: the close cluster centred on the titlebar band (0.1875rem + band / 2),
+     its end where the window's caption controls begin. */
+  top: 7px;
+  right: 144px;
   z-index: 20;
   display: flex;
   align-items: center;

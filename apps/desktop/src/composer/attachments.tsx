@@ -5,6 +5,7 @@
  * the file's bytes, including for native picker selections and OS drops.
  */
 
+import { Button } from '../ui/button'
 import type { Attachment } from '@hermes/wire'
 import { Dialog, DropdownMenu } from 'radix-ui'
 import { useCallback, useState } from 'react'
@@ -216,9 +217,15 @@ export const AttachMenu = ({
     <>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <button aria-label={t.t('composer.addFilesOrLinks')} className={className} type="button">
-            <Codicon name="add" />
-          </button>
+          <Button
+            aria-label={t.t('composer.addFilesOrLinks')}
+            className={className}
+            size="icon"
+            type="button"
+            variant="ghost"
+          >
+            <Codicon name="add" size="1rem" />
+          </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="start" className="attach-menu" side="top" sideOffset={6}>

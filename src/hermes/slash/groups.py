@@ -8,18 +8,21 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 from hermes.slash import (
     automations,
     compress,
+    diff,
+    estop,
     goal_command,
     info,
     insights,
     queue,
     reports,
+    rollback,
     session,
     settings,
     skills,
     workflows,
     write_approval,
 )
-from hermes.slash.reply import Host, Queued, Rewinds
+from hermes.slash.reply import Host, Queued, Rewinds, Workdirs
 from hermes.slash.table import Group
 
 BASE = Group[Host]({
@@ -34,21 +37,25 @@ BASE = Group[Host]({
     "stop": session.stop,
     "autoprune": session.autoprune,
     "steer": queue.steer,
-    "busy": settings.busy,
     "reasoning": settings.reasoning,
     "insights": insights.insights,
 })
 
 TERMINAL = Group[Host]({
     "whoami": info.whoami,
+    "version": info.version,
     "quit": session.quit_,
     "clear": session.clear,
     "redraw": session.redraw,
-    "history": session.history,
     "verbose": settings.verbose,
     "statusbar": settings.statusbar,
     "timestamps": settings.timestamps,
 })
+
+# The REPL's forms (main's REPL, attached to the gateway), and the terminal UI's and desktop's (main's
+# `tui_gateway`: /history from the live session, /busy from its slash worker's CLI).
+REPL_FORMS = Group[Host]({"history": session.history, "busy": settings.busy})
+APP_FORMS = Group[Host]({"history": session.history_app, "busy": settings.busy_app})
 
 REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
 REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})
@@ -62,11 +69,21 @@ CONFIG = Group[reports.Reports]({"config": reports.config})
 CONTEXT = Group[reports.Breakdowns]({"context": reports.context})
 APP_CONTEXT = Group[reports.Breakdowns]({"context": reports.context_app})
 TOOLSETS = Group[reports.ToolsetHost]({"toolsets": reports.toolsets})
+TOOLS = Group[reports.Catalogs]({"tools": reports.tools})
 PLATFORMS = Group[reports.PlatformHost]({"platforms": reports.platforms})
 # The terminal UI's and the desktop's prompt workflows (sent with no line), and a chat's (acknowledged first).
 APP_WORKFLOWS = Group[Host]({"plan": workflows.plan_app, "learn": workflows.learn_app})
 APPROVALS = Group[Host]({"approvals": settings.approvals})
 CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
+CHAT_INFO = Group[Host]({"version": info.version_chat})
+CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
+APP_DIFF = Group[diff.Diffs]({"diff": diff.diff_app})
+PAUSE = Group[Host]({"pause": estop.pause})
+APP_INIT = Group[Workdirs]({"init": workflows.init_app})
+CHAT_INIT = Group[Workdirs]({"init": workflows.init_chat})
+CHAT_PAUSE = Group[Host]({"pause": estop.pause_chat})
+CHAT_DIFF = Group[diff.Diffs]({"diff": diff.diff_chat})
+CHAT_REPORTS = Group[reports.Readings]({"usage": reports.usage_chat, "context": reports.context_chat})
 CHAT_SETTINGS = Group[settings.ChatHost]({"approvals": settings.approvals_chat})
 APP_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_app})
 CHAT_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_chat})
@@ -75,5 +92,6 @@ APP_YOLO = Group[settings.Bypasses]({"yolo": settings.yolo_app})
 APP_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_app})
 CHAT_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_chat})
 APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
+APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})

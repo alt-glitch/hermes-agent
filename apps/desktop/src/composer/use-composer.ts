@@ -22,6 +22,7 @@ import type { EditorHandle } from './editor'
 import { skinCommand } from './skin'
 import { clientAction, commandOf, desktopCommands } from './slash'
 import { useSendRoute, type SendRoute } from './use-send-route'
+import { reportSlash } from '../telemetry/reports'
 
 export interface ComposerState {
   readonly editor: RefObject<EditorHandle | null>
@@ -133,6 +134,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         return
       }
       const skill = command?.category === 'Skills'
+      if (command !== null) reportSlash(context.services.backends, profile, command.name)
       if (files.length === 0 && command !== null && !skill) {
         try {
           clear()

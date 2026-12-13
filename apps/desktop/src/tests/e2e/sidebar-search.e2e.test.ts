@@ -28,10 +28,10 @@ test('portal: agent search includes names, chats and groups and reports only set
     }).status,
   ).toBe(0)
   const app = await w.launch({ env })
-  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-name'), el=>el.innerText).join(',')"
   const input = "document.querySelector('.portal-chat-search input')"
   const empty = "document.querySelector('.portal-sidebar-empty[role=status]')"
-  const machine = "document.querySelector('.portal-machine-group')"
+  const machine = "document.querySelector('[data-slot=gateway-heading]')"
   const search = async (text: string) => {
     await app.eval(`${input}.select()`)
     await app.type(text)
@@ -42,14 +42,14 @@ test('portal: agent search includes names, chats and groups and reports only set
     await app.waitFor(`${input}?.matches(':focus')`, 'search focused')
     await search('  sTuDiO ')
     await app.waitFor(
-      `${names}==='Studio' && document.querySelector('.portal-agent-card-count')?.innerText==='No chats yet'`,
+      `${names}==='Studio' && document.querySelector('.portal-agent-subtitle')?.innerText==='No chats yet'`,
       'agent name without chats',
     )
     await search('HermEs')
     await app.waitFor(`${names}==='Hermes' && !${empty}`, 'display name')
     await search('default')
     await app.waitFor(
-      `${names}==='Hermes' && document.querySelector('.portal-chat-row-title')?.innerText.includes('Orange trees')`,
+      `${names}==='Hermes' && document.querySelector('.portal-session-title')?.innerText.includes('Orange trees')`,
       'chat by profile',
     )
     await app.eval(`(() => {

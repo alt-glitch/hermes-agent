@@ -38,14 +38,6 @@
   .portal-stage-body:not(.portal-stage-chat) {
     padding-inline: 12px;
   }
-  .portal-composer-field {
-    grid-column: 2/-1;
-  }
-  .portal-composer-tools {
-    grid-column: 1/-1;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
   .portal-tabs,
   .portal-tab {
     min-width: 0;
@@ -56,6 +48,7 @@
     text-overflow: ellipsis;
   }
 }
+
 .layout-customize {
   display: grid;
   grid-template-columns: 1fr 1fr;
