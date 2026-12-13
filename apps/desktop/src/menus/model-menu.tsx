@@ -9,6 +9,7 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { effortKey, effortOf } from '../model/effort'
 import { effortShort, modelParts } from '../model/labels'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { MenuSurface } from './menu'
 import { ModelFilterBar, NO_FILTER, type FilterState } from './model-filters'
@@ -63,7 +64,43 @@ interface MenuProps {
   readonly label: string
   readonly className: string
   readonly children: ReactNode
+  /** The Portal composer's pills are ghost Buttons named by test id (main model-pill.tsx); the HUD
+   * keeps its plain button. */
+  readonly testId?: string
 }
+
+/** The menu's trigger: a plain button, or main's ghost Button when a test id names the pill. */
+const Trigger = ({
+  label,
+  className,
+  children,
+  testId,
+  tour,
+}: {
+  readonly label: string
+  readonly className: string
+  readonly children: ReactNode
+  readonly testId: string | undefined
+  readonly tour?: string | undefined
+}) =>
+  testId === undefined ? (
+    <DropdownMenu.Trigger aria-label={label} className={className} data-tour={tour} type="button">
+      {children}
+    </DropdownMenu.Trigger>
+  ) : (
+    <DropdownMenu.Trigger asChild>
+      <Button
+        aria-label={label}
+        className={className}
+        data-testid={testId}
+        data-tour={tour}
+        type="button"
+        variant="ghost"
+      >
+        {children}
+      </Button>
+    </DropdownMenu.Trigger>
+  )
 
 /** Filtering moves rows underneath a stationary mouse. Let Radix clear a hovered
  * row's focus only if it still owns focus, or the keyboard submenu closes. */
@@ -122,18 +159,13 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
   )
 }
 
-export const ModelMenu = ({ picker, label, className, children, tour }: MenuProps) => {
+export const ModelMenu = ({ picker, label, className, children, tour, testId }: MenuProps) => {
   const search = useRef<HTMLInputElement>(null)
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger
-        data-tour={tour ? 'model-pill' : undefined}
-        aria-label={label}
-        className={className}
-        type="button"
-      >
+      <Trigger className={className} label={label} testId={testId} tour={tour ? 'model-pill' : undefined}>
         {children}
-      </DropdownMenu.Trigger>
+      </Trigger>
       <MenuSurface
         align="end"
         className="model-menu menu-panel"
@@ -253,7 +285,7 @@ const ModelList = ({
   )
 }
 
-export const EffortMenu = ({ picker, label, className, children }: MenuProps) => {
+export const EffortMenu = ({ picker, label, className, children, testId }: MenuProps) => {
   const services = useServices()
   const { t } = services
   const { current, levels, effort, pinned, canDisable } = picker
@@ -275,9 +307,9 @@ export const EffortMenu = ({ picker, label, className, children }: MenuProps) =>
   }
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={label} className={className} type="button">
+      <Trigger className={className} label={label} testId={testId}>
         {children}
-      </DropdownMenu.Trigger>
+      </Trigger>
       <MenuSurface align="end" className="effort-menu menu-panel" side="top" sideOffset={8}>
         {current !== null && (
           <>

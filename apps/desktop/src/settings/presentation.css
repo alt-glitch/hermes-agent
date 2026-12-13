@@ -53,10 +53,6 @@
   font-size: calc(14px * var(--chat-text-scale-relative));
   line-height: 1.6;
 }
-:root[data-chat-scaled] :is(.portal-composer-input, .portal-composer-placeholder) {
-  font-size: calc(15px * var(--chat-text-scale-relative));
-  line-height: calc(22px * var(--chat-text-scale-relative));
-}
 :root[data-backdrop] .thread::before {
   content: '';
   position: absolute;
@@ -75,13 +71,7 @@
   --chat-direction: ltr;
 }
 :root[data-text-direction]
-  :is(
-    .prompt-bubble,
-    .thread .prose,
-    .thread .prose p,
-    .portal-composer-input,
-    .portal-composer-placeholder
-  ) {
+  :is(.prompt-bubble, .thread .prose, .thread .prose p, [data-composer-input], .portal-composer-placeholder) {
   direction: var(--chat-direction);
   text-align: start;
   unicode-bidi: isolate;

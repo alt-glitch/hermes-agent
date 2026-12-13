@@ -7,7 +7,7 @@ import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
 
 const model = '.portal-composer-model'
-const effort = '.portal-composer-pill[aria-label^="Effort:"]'
+const effort = '[data-testid=reasoning-pill]'
 
 const open = async (app: AppWindow, selector: string) => {
   await app.waitFor(`!!document.querySelector('${selector}')`, selector)

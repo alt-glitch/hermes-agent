@@ -1,3 +1,4 @@
+import { Button } from '../ui/button'
 import { Check, Loader2, Mic, MicOff, Square, Volume2, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, type ReactNode } from 'react'
@@ -266,14 +267,18 @@ export const VoiceOptionsMenu = ({
   const label = t.t(engine ? 'composer.voiceEngine' : 'composer.voiceOptions')
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        aria-label={label}
-        className={className}
-        title={listening ? t.t('composer.wakeWordListening', { phrase }) : label}
-        data-wake-listening={listening}
-        type="button"
-      >
-        {children}
+      <DropdownMenu.Trigger asChild>
+        <Button
+          aria-label={label}
+          className={className}
+          data-wake-listening={listening}
+          size="icon"
+          title={listening ? t.t('composer.wakeWordListening', { phrase }) : label}
+          type="button"
+          variant="ghost"
+        >
+          {children}
+        </Button>
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="top" sideOffset={8}>
         {engine && <VoiceEngine />}
