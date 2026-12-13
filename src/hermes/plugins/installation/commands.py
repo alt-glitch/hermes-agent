@@ -55,7 +55,30 @@ def summary(manifest: Manifest, source: Source, missing: list[str]) -> list[str]
     return lines
 
 
+def _consent_packages(manifest: Manifest, missing: list[str], *, no_deps: bool, yes_deps: bool) -> bool:
+    """`main`'s question before a plugin's Python packages are prepared. A decline, `--no-deps` or a
+    non-interactive run without `--yes-deps` installs the plugin and leaves it disabled."""
+    if no_deps:
+        print("--no-deps: skipping dependency consent; the plugin stays disabled.")
+        return False
+    print(f"\n{manifest.name} declares Python dependencies:")
+    for pin in missing:
+        print(f"  - {pin}")
+    if yes_deps:
+        print("Consent given up front — preparing them without prompting.\n")
+        return True
+    if not _tty():
+        print("Non-interactive install — skipping dependency install. "
+              "Run `hermes plugins enable` when ready to prepare them.\n")
+        return False
+    if _ask("  Prepare these with Hermes through PM now?"):
+        return True
+    print("Skipped — run `hermes plugins enable` when ready to prepare them.\n")
+    return False
+
+
 def install(ctx: Context) -> int:
+    from hermes.plugins import requirements
     from hermes.plugins.installation import ops
 
     args = ctx.args
@@ -68,13 +91,10 @@ def install(ctx: Context) -> int:
     held: list[str] = []
 
     def confirm(manifest: Manifest, tree: Path) -> bool:
-        missing = ops.missing_packages(manifest)
+        missing = requirements.unmet(manifest, ctx.home, ctx.environ)
         print(panel(summary(manifest, source, missing), "Plugin"))
-        if missing and not args.no_deps:
-            print(f"Error: {manifest.id} needs Python packages this Hermes does not have: {', '.join(missing)}. "
-                  "Installing plugin packages is not in this build yet; --no-deps installs it disabled.")
-            return False
-        held.extend(missing)
+        if missing and not _consent_packages(manifest, missing, no_deps=args.no_deps, yes_deps=args.yes_deps):
+            held.extend(missing)
         return not _tty() or args.yes_deps or args.enable or _ask("Install it?")
 
     try:
@@ -94,7 +114,7 @@ def install(ctx: Context) -> int:
     turn_on = args.enable or (not args.no_enable and not held and _tty() and _ask(f"Enable {done.id} now?"))
     if turn_on and not held:
         try:
-            ops.enable(ctx.home, done.id)
+            ops.enable(ctx.home, done.id, ctx.environ)
         except ops.PluginOpError as error:
             print(f"Installed, but not enabled: {error}")
             return 1

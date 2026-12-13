@@ -151,7 +151,7 @@ def enable(ctx: Context) -> int:
         print(f"Plugin '{name}' is already enabled.")
         return 0
     try:
-        turn_on(ctx.home, name)
+        turn_on(ctx.home, name, ctx.environ)
     except PluginOpError as error:
         print(f"Error: {error}")
         return 1

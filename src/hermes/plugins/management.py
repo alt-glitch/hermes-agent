@@ -8,7 +8,7 @@ from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore
 from hermes.plugins.installation import fetch, ops
 from hermes.plugins.installation.catalog import offers
-from hermes.plugins.installation.ops import Changed, PluginOpError, lock, missing_packages
+from hermes.plugins.installation.ops import Changed, PluginOpError, lock
 from hermes.plugins.runtime.handle import secret_setting_env, setting_value, settings_path
 from hermes.plugins.runtime.host import Entry, Plugins, State
 
@@ -39,15 +39,10 @@ class Review:
         return self.manifest is not None and not self.problems
 
 
-def _missing(manifest: Manifest) -> tuple[str, ...]:
-    return tuple(f"Missing Python package {pin}" for pin in missing_packages(manifest))
-
-
 def _review(entry: Entry, user: Mapping[str, object]) -> Review:
     problems = entry.problems
     revision = entry.record.revision if entry.record else ""
     if entry.manifest is not None:
-        problems += _missing(entry.manifest)
         try:
             revision = "sha256:" + fetch.digest(entry.path)
         except (OSError, fetch.FetchError) as error:
@@ -77,15 +72,13 @@ def _current(home: Home, name: str, revision: str | None = None) -> Review:
 def inspect(identifier: str, ref: str) -> Review:
     source, _ = ops.resolve(identifier, ref=ref)
     manifest, revision = ops.inspect(source)
-    return Review(manifest.id, manifest, source.location, revision, State.NOT_ENABLED, _missing(manifest), {})
+    return Review(manifest.id, manifest, source.location, revision, State.NOT_ENABLED, (), {})
 
 
 def install(home: Home, identifier: str, ref: str, revision: str, enabled: bool) -> Review:
     source, pin = ops.resolve(identifier, ref=ref)
 
     def confirm(manifest: Manifest, tree: Path) -> bool:
-        if enabled and (missing := _missing(manifest)):
-            raise PluginOpError(". ".join(missing))
         # Provider plugins normally load on installation. An explicit choice to keep this
         # install disabled must take effect before its directory becomes visible.
         if not enabled:

@@ -532,7 +532,7 @@ def environment(args: argparse.Namespace) -> int:
 
 
 def environment_python(layout: Layout, name: str, *, extras: Sequence[str] = (),
-                       requirements: Sequence[str] = ()) -> Path:
+                       requirements: Sequence[str] = (), constraints: Sequence[str] = ()) -> Path:
     """Build or reuse the side environment *name* and return its interpreter."""
     if not name or "/" in name or "\\" in name or name.startswith("."):
         raise InstallError("environment", f"{name!r} is not an environment name")
@@ -548,7 +548,7 @@ def environment_python(layout: Layout, name: str, *, extras: Sequence[str] = (),
     with session.lock_install() as lease:
         python, uv = session.runtime(lease)
         inputs = inputs_digest(layout.checkout, extras=frozenset(), groups=(), python=python.entry.name,
-                               uv=uv.entry.name, requirements=sorted(requirements))
+                               uv=uv.entry.name, requirements=sorted(requirements), constraints=constraints)
         selected = family.selected()
         if selected is not None and selected.manifest.get("inputs") == inputs:
             return selected.python
@@ -557,6 +557,6 @@ def environment_python(layout: Layout, name: str, *, extras: Sequence[str] = (),
                                     checkout=layout.checkout, inputs=inputs, extras=frozenset(), groups=(),
                                     env=child_env(layout.environ, uv_cache=layout.uv_cache,
                                                   extra=tool_env_of([python, uv])),
-                                    requirements=sorted(requirements))
+                                    requirements=sorted(requirements), constraints=sorted(constraints))
     return generation.python
 

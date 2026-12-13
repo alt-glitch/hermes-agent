@@ -5,14 +5,16 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from pm.artifacts.packages import get
+from pm.disk.fs import KernelLock
 from pm.disk.receipt import Receipt
 from pm.environments.generation import Family
 from pm.environments.install import Session, Tool, selected_tools, tool_env_of
-from pm.environments.project import Project
+from pm.environments.project import Project, evaluate_marker, marker_environment
 from pm.environments.state import normalize
-from pm.environments.venv import site_packages
+from pm.environments.venv import current_abi, site_packages
 from pm.errors import InstallError
 from pm.layout import Layout
 
@@ -153,7 +155,53 @@ class Extras:
             importlib.invalidate_caches()
 
 
-def environment_python(layout: Layout, name: str, requirements: Sequence[str]) -> Path:
+def environment_python(layout: Layout, name: str, requirements: Sequence[str],
+                       constraints: Sequence[str] = ()) -> Path:
     from pm.commands import environment_python as build
 
-    return build(layout, name, requirements=list(requirements))
+    return build(layout, name, requirements=list(requirements), constraints=list(constraints))
+
+
+class SideEnvironment(NamedTuple):
+    """A built side environment: its site-packages, the requirements it was built from, and the
+    interpreter ABI its compiled packages are for."""
+
+    site: Path
+    requirements: tuple[str, ...]
+    abi: str
+    lease: KernelLock | None = None  # held while this process imports from it, so `gc` keeps it
+
+    @property
+    def importable_here(self) -> bool:
+        """Its compiled packages fit the running interpreter."""
+        return self.abi == current_abi()
+
+
+def side_environment(layout: Layout, name: str, *, lease: bool = False) -> SideEnvironment | None:
+    """The selected generation of side environment *name*, or None when it was never built. With
+    *lease*, it is held against collection for as long as the returned value lives."""
+    family = Family(layout.side_family(name))
+    chosen = family.selected()
+    if chosen is None or (site := site_packages(chosen.venv)) is None:
+        return None
+    hold = family.lease(chosen.id) if lease else None
+    if hold is not None:
+        os.set_inheritable(hold.fd, False)
+    return SideEnvironment(site, tuple(chosen.manifest.get("requirements", ())), str(chosen.manifest.get("abi", "")),
+                           hold)
+
+
+def build_side_environment(layout: Layout, name: str, requirements: Sequence[str],
+                           constraints: Sequence[str] = ()) -> SideEnvironment:
+    """Build (or reuse) side environment *name* holding exactly *requirements*, resolved so every
+    package named in *constraints* keeps that version. Raises `InstallError`."""
+    environment_python(layout, name, requirements, constraints)
+    built = side_environment(layout, name)
+    if built is None:
+        raise InstallError("environment", f"{name} was built but has no site-packages")
+    return built
+
+
+def marker_applies(marker: str) -> bool:
+    """A PEP 508 environment marker, evaluated for this machine and interpreter."""
+    return evaluate_marker(marker, marker_environment())

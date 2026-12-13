@@ -35,10 +35,14 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pm.api import Extras as Extras
+    from pm.api import SideEnvironment as SideEnvironment
+    from pm.api import build_side_environment as build_side_environment
     from pm.api import ensure_tool as ensure_tool
     from pm.api import environment_python as environment_python
     from pm.api import find_tool as find_tool
     from pm.api import lazy_installs_allowed as lazy_installs_allowed
+    from pm.api import marker_applies as marker_applies
+    from pm.api import side_environment as side_environment
     from pm.api import tool_env as tool_env
     from pm.artifacts.target import Target as Target
     from pm.artifacts.version import Version as Version
@@ -50,7 +54,8 @@ if TYPE_CHECKING:
 
 # Resolved on first use, so `hermes pm status` pays for the modules it reads and no others.
 _HOME = {
-    "Extras": "pm.api", "ensure_tool": "pm.api", "environment_python": "pm.api", "find_tool": "pm.api",
+    "Extras": "pm.api", "SideEnvironment": "pm.api", "side_environment": "pm.api",
+    "build_side_environment": "pm.api", "marker_applies": "pm.api", "ensure_tool": "pm.api", "environment_python": "pm.api", "find_tool": "pm.api",
     "lazy_installs_allowed": "pm.api", "tool_env": "pm.api", "InstallError": "pm.errors",
     "Tool": "pm.environments.install", "Layout": "pm.layout", "ObligationLedger": "pm.disk.ledger", "ProcessId": "pm.disk.proc",
     "Target": "pm.artifacts.target", "Version": "pm.artifacts.version",
