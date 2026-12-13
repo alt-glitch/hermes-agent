@@ -174,7 +174,7 @@ def _throwaway_dir(ctx: ToolContext, key: str) -> _TemporaryProfile:
     return _TemporaryProfile(path, path.lstat())
 
 
-def _devtools(profile: Path) -> DevToolsEndpoint | None:
+def devtools(profile: Path) -> DevToolsEndpoint | None:
     path = profile / "DevToolsActivePort"
     try:
         info = path.lstat()
@@ -239,7 +239,7 @@ def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profi
                        log: Path) -> DevToolsEndpoint:
     deadline = time.monotonic() + settings.launch_timeout
     while True:
-        found = _devtools(profile)
+        found = devtools(profile)
         if ctx.cancel.is_set:
             raise LaunchError("Chromium startup was cancelled.")
         if (code := child.poll()) is not None:

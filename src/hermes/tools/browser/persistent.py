@@ -4,24 +4,99 @@ A profile has its own startup lock. A launch is leased by each connection using
 that profile, even across homes. An unrecognized browser is never driven or stopped.
 """
 
+import json
 import os
 import socket
 import stat
 import threading
+import urllib.request
 import weakref
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from hermes.tools.browser.local import DevToolsEndpoint, LaunchError, LocalBrowser, launch_chromium
+import psutil
+
+from hermes.core.fs import FileLock, LockTimeout
+from hermes.tools.browser.local import DevToolsEndpoint, LaunchError, LocalBrowser, devtools, launch_chromium
 from hermes.tools.browser.settings import Settings
 from hermes.tools.registry.types import ToolContext
 
 
+@dataclass(frozen=True, slots=True)
+class _Attached:
+    """A Chromium another Hermes process of this host started on the folder (its real-profile browser): driven
+    through its endpoint, never stopped from here."""
+
+    cdp_url: str
+    pid: int
+    folder: Path
+
+    @property
+    def log(self) -> Path:
+        return self.folder / "hermes-chromium.log"
+
+    def alive(self) -> bool:
+        return _names_folder(self.pid, self.folder)
+
+    def stop(self) -> bool:
+        return False
+
+
+def _names_folder(pid: int, folder: Path) -> bool:
+    try:
+        return f"--user-data-dir={folder}" in psutil.Process(pid).cmdline()
+    except (psutil.Error, OSError):
+        return False
+
+
+def _holder(folder: Path) -> int | None:
+    """The live Chromium of this host holding *folder* (its SingletonLock names it and its argv carries the
+    folder), else None: no browser, or a lock a crashed one left."""
+    try:
+        host, _, pid = os.readlink(folder / "SingletonLock").rpartition("-")
+    except OSError:
+        return None
+    if host != socket.gethostname() or not pid.isdecimal():
+        return None
+    return int(pid) if _names_folder(int(pid), folder) else None
+
+
+def _endpoint_live(endpoint: DevToolsEndpoint) -> bool:
+    """The port answers `/json/version` with the browser the DevToolsActivePort file names (the file outlives a
+    crashed Chromium and its port can be recycled)."""
+    root, _, path = endpoint.url.removeprefix("ws://").partition("/")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://{root}/json/version", timeout=2) as response:
+            answer = json.loads(response.read())
+    except (OSError, ValueError):
+        return False
+    return isinstance(answer, dict) and str(answer.get("webSocketDebuggerUrl") or "").endswith("/" + path)
+
+
+def _attach_or_clear(folder: Path) -> _Launch | None:
+    """Under the folder's cross-process lock: the live browser another process runs on it, attached; else the
+    leftovers of one that died are cleared so a launch can take the folder."""
+    pid = _holder(folder)
+    if pid is None:
+        for name in ("SingletonLock", "SingletonSocket", "SingletonCookie", "DevToolsActivePort"):
+            with suppress(OSError):
+                (folder / name).unlink()
+        return None
+    endpoint = devtools(folder)
+    if endpoint is None or not _endpoint_live(endpoint):
+        raise LaunchError(f"The browser profile {folder} is in use by Chromium pid {pid}, which is not responding on "
+                          "its DevTools endpoint (paused, hung, or started without remote debugging). Hermes will not "
+                          "start a second browser on it; try again once it responds, or stop it.")
+    return _Launch(_Attached(endpoint.url, pid, folder), folder.lstat(), endpoint.identity,
+                   (folder / "SingletonLock").lstat())
+
+
 @dataclass
 class _Launch:
-    process: LocalBrowser
+    process: LocalBrowser | _Attached
     directory: os.stat_result
     endpoint: os.stat_result
     singleton: os.stat_result | None
@@ -39,7 +114,7 @@ class _Launch:
             return False
 
     def stop(self, folder: Path) -> None:
-        if not self.process.stop() or not self.owns(folder):
+        if isinstance(self.process, _Attached) or not self.process.stop() or not self.owns(folder):
             return
         # Remove our endpoint before making the profile available for a new launch.
         try:
@@ -87,6 +162,18 @@ class _Profile:
             return ProfileUse(self, self.current)
 
     def _start(self, ctx: ToolContext, settings: Settings, hooks: Hooks | None) -> _Launch:
+        if hooks is None:
+            return self._launch(ctx, settings, None)
+        # The user's own browser on a Hermes-owned copy: one per folder across this host's Hermes processes (a
+        # gateway and the Desktop's export-signins child). Attaching never re-snapshots under a live browser.
+        self.folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            with FileLock.beside(self.folder, timeout=settings.launch_timeout):
+                return _attach_or_clear(self.folder) or self._launch(ctx, settings, hooks)
+        except LockTimeout as error:
+            raise LaunchError(f"Another Hermes process is still starting the browser on {self.folder}.") from error
+
+    def _launch(self, ctx: ToolContext, settings: Settings, hooks: Hooks | None) -> _Launch:
         # Inside the profile's lock: nothing else launches on, or prepares, this folder meanwhile.
         if hooks is not None and (refused := hooks.prepare()):
             raise LaunchError(refused)

@@ -81,6 +81,7 @@ class Route:
     private_browser: bool = False       # the browser serves only this session name
     supervise: str = ""                 # the ws endpoint the supervisor attaches to
     note: str | None = None
+    real_profile: bool = False          # `local=true` under a cloud provider got the user's own browser
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -119,6 +120,7 @@ def _session_route(ctx: ToolContext, state: BrowserConnection, settings: Setting
         route.private_browser = not (session.kind is Kind.CHROMIUM and shared)
     if session.real_profile_note:
         route.note = session.real_profile_note
+    route.real_profile = key.endswith(REAL_PROFILE_SUFFIX)
     if session.fallback_reason:
         logger.warning("browser_exec: %s failed (%s); using local Chromium for this session",
                        PROVIDER_CLASS.get(cloud.name if cloud else "", ""), session.fallback_reason)
@@ -142,7 +144,7 @@ def _route(ctx: ToolContext, state: BrowserConnection, settings: Settings, name:
         route.supervise = url if url.startswith(("ws://", "wss://")) else ""
         return route, None
     base = f"bu-named-{name}" if name else ctx.session_id or "browser-exec-default"
-    if local and settings.cloud is not None and not route.sidecar:
+    if local and settings.cloud is not None:
         # The user's own browser even under a cloud backend (the consent-gated `local`); without `local` the
         # session layer makes the one real-profile-or-fresh decision for a local backend.
         if base not in state.real_profile_fell_back:
@@ -238,7 +240,9 @@ def _drive(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settin
     if error:
         return _error(error)
     run.sidecar_routes[route_key] = route.sidecar
-    if route.sidecar:
+    if route.real_profile:     # its own daemons: the cloud route's must stay on the cloud browser
+        env["BU_NAME"] = f"_rp_{name or 'default'}"[:64]
+    elif route.sidecar:
         env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
     if name and not route.private_browser:
         code = _OWN_TAB + code

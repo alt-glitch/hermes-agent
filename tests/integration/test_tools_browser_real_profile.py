@@ -8,7 +8,10 @@ consent off stops that browser and deletes the snapshot; a profile that cannot l
 
 import json
 import os
+import signal
 import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ import pytest
 from tests.integration import chromium_user
 from tests.integration.chromium_user import CHROME, COOKIE, RUNTIME
 from tests.integration.own_store import own_store
+from tests.integration.standin_http import StandIn
 from tests.integration.waiting import until
 
 from hermes.core.config.store import ConfigStore
@@ -160,3 +164,84 @@ def test_two_conversations_of_one_profile_share_one_browser(tmp_path: Path, site
         first.state.close()
         second.state.close()
     until(lambda: not _browsers_on(copy), timeout=10, interval=0.1, why=lambda: _browsers_on(copy))
+
+
+def test_the_desktops_export_attaches_to_the_browser_a_conversation_holds(tmp_path: Path, site: str) -> None:
+    """main's launcher attaches a second process to the live copy-browser and never re-snapshots under it."""
+    env = chromium_user.user(tmp_path, site)
+    ctx = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
+    copy = tmp_path / "home" / "browser-profile" / "chromium"
+    try:
+        assert _whoami(ctx, site)["output"].strip() == COOKIE
+        browser = _main_process(copy)
+        marker = (copy / ".hermes-snapshot-complete").stat()
+        done = subprocess.run([str(Path(sys.executable).parent / "hermes"), "browser", "export-signins", "--json"],
+                              env=dict(ctx.environ), cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                              check=False)
+        assert done.returncode == 0, done.stderr
+        answer = json.loads(done.stdout)
+        assert answer["status"] == "ok" and [f"{c['name']}={c['value']}" for c in answer["cookies"]] == [COOKIE]
+        assert _main_process(copy) == browser                       # the same browser, still running
+        assert (copy / ".hermes-snapshot-complete").stat().st_mtime_ns == marker.st_mtime_ns   # no new snapshot
+        assert _whoami(ctx, site)["output"].strip() == COOKIE
+    finally:
+        ctx.state.close()
+    until(lambda: not _browsers_on(copy), timeout=10, interval=0.1, why=lambda: _browsers_on(copy))
+
+
+def test_a_copy_left_by_a_killed_hermes_is_taken_over(tmp_path: Path, site: str) -> None:
+    env = chromium_user.user(tmp_path, site)
+    copy = tmp_path / "home" / "browser-profile" / "chromium"
+    first = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
+    try:
+        assert _whoami(first, site)["output"].strip() == COOKIE
+        endpoint, lock = (copy / "DevToolsActivePort").read_text(), os.readlink(copy / "SingletonLock")
+        for pid in _browsers_on(copy):            # the browser dies with its Hermes
+            os.kill(pid, signal.SIGKILL)
+        until(lambda: not _browsers_on(copy), timeout=10, interval=0.1, why=lambda: _browsers_on(copy))
+    finally:
+        first.state.close()
+    # A killed Hermes never cleans up: the dead browser's endpoint file and singleton lock stay in the copy.
+    (copy / "DevToolsActivePort").write_text(endpoint)
+    (copy / "SingletonLock").unlink(missing_ok=True)
+    (copy / "SingletonLock").symlink_to(lock)
+    again = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
+    try:
+        result = _whoami(again, site)
+        assert result["output"].strip() == COOKIE and "real_profile_unavailable" not in result, result
+    finally:
+        again.state.close()
+
+
+def test_local_under_a_cloud_provider_is_the_users_browser_and_a_failure_stays_local(tmp_path: Path, site: str) -> None:
+    """main's `local=true`: the real profile even under a cloud backend; a profile that cannot load runs on the
+    fresh local sidecar (never the vendor) and the route stays there."""
+    env = chromium_user.user(tmp_path, site)
+    with StandIn({}) as vendor:
+        cloud = {"BROWSERBASE_API_KEY": "bb_live_KEY", "BROWSERBASE_PROJECT_ID": "proj-9",
+                 "BROWSERBASE_BASE_URL": vendor.base("https://api.browserbase.com")}
+        ctx = _ctx(tmp_path, env | cloud, "browser:\n  use_real_profile: true\n  cloud_provider: browserbase\n")
+        try:
+            result = _whoami_local(ctx, site)
+            assert result["output"].strip() == COOKIE and "real_profile_unavailable" not in result, result
+        finally:
+            ctx.state.close()
+        broken = _ctx(tmp_path, env | cloud | {"PATH": str(tmp_path / "nobin") + ":" + os.environ["PATH"]},
+                      "browser:\n  use_real_profile: true\n  cloud_provider: browserbase\n")
+        (tmp_path / "nobin").mkdir()
+        (tmp_path / "nobin" / "xdg-settings").write_text("#!/bin/sh\necho firefox.desktop\n")
+        (tmp_path / "nobin" / "xdg-settings").chmod(0o755)
+        try:
+            first = _whoami_local(broken, site)
+            assert first["output"].strip() == "no cookie" and "not a supported Chromium" in first[
+                "real_profile_unavailable"], first
+            second = _whoami_local(broken, site)
+            assert second["output"].strip() == "no cookie" and "real_profile_unavailable" not in second
+        finally:
+            broken.state.close()
+        assert vendor.requests == []                  # the vendor's browser was never asked for
+
+
+def _whoami_local(ctx: ToolContext, site: str) -> dict[str, Any]:
+    return _exec(ctx, f"new_tab({site + '/whoami'!r})\nwait_for_load()\nprint(js('document.body.textContent'))",
+                 local=True)

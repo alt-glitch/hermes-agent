@@ -360,8 +360,10 @@ class BrowserState:
 
 def _names_of(key: str) -> set[str]:
     """The harness daemon names that drive session *key*'s browser."""
-    base = key.removesuffix(LOCAL_SUFFIX)
+    base = key.removesuffix(LOCAL_SUFFIX).removesuffix(REAL_PROFILE_SUFFIX)
     name = base.removeprefix("bu-named-") if base.startswith("bu-named-") else "default"
+    if key.endswith(REAL_PROFILE_SUFFIX):
+        return {f"_rp_{name}"[:64]}
     return {f"_local_{name}"[:64]} if key.endswith(LOCAL_SUFFIX) else {name}
 
 
