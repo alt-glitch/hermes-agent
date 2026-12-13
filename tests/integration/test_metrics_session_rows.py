@@ -186,3 +186,68 @@ def test_a_prompt_nobody_answered_reads_timed_out(tmp_path: Path) -> None:
     approvals, calls = approve(tmp_path, NoReply(Outcome.TIMED_OUT, "nobody answered"))
     assert only(approvals) == {"attribution": "tool_call", "outcome": "timed_out"}
     assert only(calls)["approval_outcome"] == "timed_out"
+
+
+def run_script(tmp_path: Path, steps: list[dict], options: dict | None = None) -> Path:
+    """One turn of *steps* on a consenting home; the home."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (work / "a.txt").write_text("x\n")
+    server = serve(steps, tmp_path / "requests.jsonl", measured=True)
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n" + CONSENT)
+        recorder = Metrics(home, RESOURCE)
+        with Session.open(Home.at(home), environ=environ(tmp_path, home), cwd=work,
+                          options=SessionOptions(metrics=recorder, **(options or {}))) as session:
+            session.run_turn("go")
+        recorder.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    return home
+
+
+def read(path: str) -> dict:
+    return {"tool_calls": [{"name": "read_file", "arguments": {"path": path}}]}
+
+
+def test_a_failed_call_retried_with_the_same_tool_is_a_same_tool_success(tmp_path: Path) -> None:
+    home = run_script(tmp_path, [read("missing.txt"), read("a.txt"), {"text": "found it"}])
+    assert rows(home, "hermes.tool_recovery.count") == Counter({tuple(sorted({
+        "model": "custom", "next_outcome": "success", "next_tool": "same", "provider": "custom",
+        "tool": "read_file"}.items())): 1})
+
+
+def test_a_failed_call_followed_by_another_tool_is_a_different_tool(tmp_path: Path) -> None:
+    search = {"tool_calls": [{"name": "search_files", "arguments": {"pattern": "x"}}]}
+    home = run_script(tmp_path, [read("missing.txt"), search, {"text": "ok"}])
+    [dims] = rows(home, "hermes.tool_recovery.count")
+    assert (dict(dims)["next_tool"], dict(dims)["tool"]) == ("different", "read_file")
+
+
+def test_a_failed_call_answered_in_text_is_no_tool_call(tmp_path: Path) -> None:
+    home = run_script(tmp_path, [read("missing.txt"), {"text": "it is not there"}])
+    [dims] = rows(home, "hermes.tool_recovery.count")
+    assert (dict(dims)["next_tool"], dict(dims)["next_outcome"]) == ("none", "no_tool_call")
+
+
+def test_a_successful_call_counts_no_recovery(tmp_path: Path) -> None:
+    home = run_script(tmp_path, [read("a.txt"), {"text": "read it"}])
+    assert rows(home, "hermes.tool_recovery.count") == Counter()
+
+
+def test_a_built_in_tool_this_conversation_lacks_is_unavailable(tmp_path: Path) -> None:
+    call = {"tool_calls": [{"name": "terminal", "arguments": {"command": "ls"}}]}
+    home = run_script(tmp_path, [call, {"text": "ok"}], {"toolsets": ("file",)})
+    assert rows(home, "hermes.tool_unavailable.count") == Counter({tuple(sorted({
+        "model": "custom", "provider": "custom", "tool_name": "terminal"}.items())): 1})
+
+
+def test_a_name_hermes_does_not_ship_is_never_unavailable(tmp_path: Path) -> None:
+    call = {"tool_calls": [{"name": "my_private_tool", "arguments": {}}]}
+    home = run_script(tmp_path, [call, {"text": "ok"}], {"toolsets": ("file",)})
+    assert rows(home, "hermes.tool_unavailable.count") == Counter()

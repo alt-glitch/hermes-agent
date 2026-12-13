@@ -200,4 +200,7 @@ def test_the_same_actions_send_the_same_rows_as_main(tmp_path: Path, case: str, 
         validator.validate(package)
         assert sorted(package) == sorted(main_sent[0])
         assert sorted(package["resource"]) == sorted(main_sent[0]["resource"])
-    assert dict(ours_rows) == dict(main_rows)
+    differing = {key: (ours_rows.get(key, 0), main_rows.get(key, 0)) for key in {*ours_rows, *main_rows}
+                 if ours_rows.get(key, 0) != main_rows.get(key, 0)}
+    listed = "\n".join(f"{key}: {counts}" for key, counts in sorted(differing.items()))
+    assert not differing, f"rows (ours, main) that differ:\n{listed}"

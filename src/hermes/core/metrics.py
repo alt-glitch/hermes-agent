@@ -566,6 +566,30 @@ class ToolCallCount(_Row):
 
 
 @dataclass(frozen=True, slots=True)
+class ToolUnavailable(_Row):
+    """A model called a built-in tool this conversation did not enable (any other unknown name stays the
+    `unknown_tool` quality issue only)."""
+
+    NAME: ClassVar[str] = _name("tool_unavailable.count")
+    model: Model
+    provider: Provider
+    tool_name: Shipped
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRecovery(_Row):
+    """What the model did after a failed tool call: called the same tool again, another one, or none
+    (answered in text, or the turn ended without its reply)."""
+
+    NAME: ClassVar[str] = _name("tool_recovery.count")
+    model: Model
+    next_outcome: Literal["error", "gave_up", "no_tool_call", "success"]
+    next_tool: Literal["different", "none", "same"]
+    provider: Provider
+    tool: Shipped
+
+
+@dataclass(frozen=True, slots=True)
 class ToolApproval(_Row):
     """The user answered (or did not answer) an approval prompt; `tool_call` when it was a tool call's."""
 
@@ -815,6 +839,7 @@ type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelR
                | ModelToolQuality | ToolBatch | ToolCallCount | ToolLatency | ToolUsage | ToolOutputTruncation
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
                | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression | ToolApproval
+               | ToolUnavailable | ToolRecovery
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
 
 ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
@@ -1042,6 +1067,8 @@ __all__ = [
     "ToolLatency",
     "ToolOutputTruncation",
     "ToolOverhead",
+    "ToolRecovery",
+    "ToolUnavailable",
     "ToolUsage",
     "activity_bucket",
     "bucket",
