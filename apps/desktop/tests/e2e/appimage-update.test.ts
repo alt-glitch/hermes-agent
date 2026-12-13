@@ -6,7 +6,9 @@
  *   version, the old one gone, the bytes the feed's) and starts it;
  * - the newest image finds nothing to do;
  * - a download that does not match the feed's checksum fails, and the running image stays as it was;
- * - an unreachable feed fails the check with a message, and nothing changes.
+ * - an unreachable feed fails the check with a message, and nothing changes;
+ * - with no override the image knows it is an AppImage of its own (`ownAppImage` on the real runtime's
+ *   APPIMAGE/APPDIR) and checks the feed it was built with, instead of saying it cannot update.
  *
  * Opt-in: `HERMES_DESKTOP_UPDATE_MATRIX=OUT`, under a display (xvfb-run).
  */
@@ -75,8 +77,8 @@ interface Running {
   invoke<T>(channel: string, payload?: unknown): Promise<T>
 }
 
-/** A copy of `source` in a folder of its own, started against `feed`, driven over DevTools. */
-async function launch(source: string, feed: string): Promise<Running> {
+/** A copy of `source` in a folder of its own, started against `feed` (null: the feed it was built with). */
+async function launch(source: string, feed: string | null): Promise<Running> {
   mkdirSync(TMP, { recursive: true })
   const dir = mkdtempSync(join(TMP, 'appimage-update-'))
   const folder = join(dir, 'apps')
@@ -85,9 +87,12 @@ async function launch(source: string, feed: string): Promise<Running> {
   copyFileSync(source, copy)
   spawnSync('chmod', ['+x', copy])
   const port = await freePort()
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name !== 'HERMES_DESKTOP_UPDATE_FEED'),
+  )
   const env = {
-    ...process.env,
-    HERMES_DESKTOP_UPDATE_FEED: feed,
+    ...inherited,
+    ...(feed === null ? {} : { HERMES_DESKTOP_UPDATE_FEED: feed }),
     HERMES_DESKTOP_USER_DATA_DIR: join(dir, 'user-data'),
     HERMES_HOME: join(dir, 'home'),
     HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes'),
@@ -210,6 +215,17 @@ test.skipIf(!wanted)(
     expect(checked.code).toBe('check-failed')
     expect(checked.message ?? '').not.toBe('')
     expect(readdirSync(app.folder)).toEqual(before)
+  },
+  120_000,
+)
+
+test.skipIf(!wanted)(
+  'without an override the image updates from its own feed, as an AppImage of its own',
+  async () => {
+    const app = await launch(image(join(MATRIX, 'old')), null)
+    const checked = await app.invoke<Status>('updates.check', { force: true })
+    // The baked feed (https://updates.invalid) does not resolve: a feed check that fails, not "unsupported".
+    expect(checked).toMatchObject({ state: 'failed', code: 'check-failed' })
   },
   120_000,
 )
