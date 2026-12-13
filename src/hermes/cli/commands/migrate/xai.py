@@ -4,7 +4,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.config import effective
-from hermes.cli.commands.migrate.paint import BOLD, CYAN, DIM, GREEN, RED, YELLOW, Paint, painter
+from hermes.cli.paint import BOLD, CYAN, DIM, GREEN, RED, YELLOW, Paint, painter
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.services.migrate import xai
 

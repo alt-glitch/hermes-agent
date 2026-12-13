@@ -1,4 +1,4 @@
-"""`main`'s `hermes_cli.colors.color` for the migrate commands: ANSI codes only on a terminal that wants them."""
+"""`main`'s `hermes_cli.colors.color`: ANSI codes only on a terminal that wants them (no NO_COLOR, no TERM=dumb)."""
 
 import sys
 from collections.abc import Callable, Mapping

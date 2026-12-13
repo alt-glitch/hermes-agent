@@ -22,6 +22,14 @@ from hermes.core.config.yaml import parse
 
 pytestmark = requires_main
 
+# Compared above with a stand-in plugin, but no real import can run yet: the catalog's agent-importers pin
+# (hermes-official-plugins@f814c83) is a plugin.yaml plugin for `main`'s API, which the rewrite refuses at
+# install, so on a real home these end in "could not be installed". The ledger reads them as failing until
+# `test_the_catalog_importers_still_cannot_install` stops holding.
+PENDING_CLI = frozenset({"hermes migrate", "hermes migrate openclaw", "hermes migrate claude-code",
+                         "hermes migrate codex", "hermes migrate cursor", "hermes migrate grok-bot",
+                         "hermes migrate openbot"})
+
 _MAIN_PLUGIN = {
     "plugin.yaml": "name: agent-importers\nlabel: Agent Importers\nkind: standalone\nversion: 1.2.3\n"
                    "description: stand-in\nprovides_tools: []\nprovides_hooks: []\n",
@@ -275,3 +283,14 @@ def test_relay_env_becomes_plugins_toml(tmp_path: Path, dotenv: str | None, args
     assert files[1] == files[0]
     for text in (v for k, v in files[1].items() if k.endswith(".toml")):
         tomllib.loads(text)
+
+
+def test_the_catalog_importers_still_cannot_install(tmp_path: Path) -> None:
+    """The gap behind PENDING_CLI, on the real catalog pin (fetched from GitHub): when this fails, the plugin
+    installs, and the paths come off the list to be proven against `main` with the real importers."""
+    _home(tmp_path, "rewrite", plugin=False)
+    code, out, err = _run(tmp_path, "rewrite", "migrate", "codex", "--dry-run")
+    if "needs porting to plugin.toml" not in out + err and "could not be installed" in out + err:
+        pytest.skip(f"the catalog could not be fetched: {out + err}")
+    assert code == 1 and "needs porting to plugin.toml" in out, (out, err, "remove these from PENDING_CLI")
+    assert not (tmp_path / "home" / "plugins" / "agent-importers").exists()

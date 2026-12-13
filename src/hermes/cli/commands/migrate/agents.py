@@ -8,13 +8,11 @@ nothing); the agent checklist is the setup menu (all ticked; without a terminal,
 
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from hermes.cli.commands.migrate.paint import RED, YELLOW, painter
 from hermes.cli.context import Context
+from hermes.cli.paint import RED, YELLOW, painter
 from hermes.core.home import account_home
 from hermes.plugins import commands as plugin_commands
 from hermes.services.migrate.agents import BY_NAME, PLUGIN, SOURCES, Flags, Source, detect, import_argv
@@ -161,24 +159,15 @@ def _named(ctx: Context[object], name: str, flags: Flags) -> int:
 # -- the plugin and its child -------------------------------------------------------------------------
 
 
-def _plugin_step(ctx: Context[object], step: Callable[[Context], int], **args: object) -> bool:
-    """Run one of `hermes plugins`' own steps (its messages are the user's report); False when it failed."""
-    try:
-        return step(Context(ctx.invocation, ctx.home, ctx.environ, SimpleNamespace(**args), ctx.config_ignored)) == 0
-    except SystemExit as stop:
-        return stop.code in (0, None)
-
-
 def _ensure_plugin(ctx: Context[object]) -> bool:
     """The plugin installed and enabled: the catalog install when it is missing, else an enable."""
     present = (ctx.home.path / "plugins" / PLUGIN).is_dir()
     if present:
-        done = _plugin_step(ctx, plugin_commands.enable, name=PLUGIN, allow_tool_override=False)
+        done = plugin_commands.enable_plugin(ctx.home, ctx.environ, PLUGIN) == 0
     else:
         print()
         _say(_info(f"Importing is done by the '{PLUGIN}' plugin from the Hermes plugin catalog. Installing it now..."))
-        done = _plugin_step(ctx, plugin_commands.install, identifier=PLUGIN, ref="", allow_removed=False,
-                            force=False, no_deps=False, yes_deps=True, enable=True, no_enable=False)
+        done = plugin_commands.install_plugin(ctx.home, PLUGIN, yes_deps=True, enable=True) == 0
     if done and (ctx.home.path / "plugins" / PLUGIN).is_dir():
         return True
     verb, command = ("enabled", "enable") if present else ("installed", "install")
@@ -198,7 +187,7 @@ def _import(ctx: Context[object], source: Source, flags: Flags) -> int:
     if code == 2:
         print()
         _say(_info(f"Your '{PLUGIN}' plugin predates the {source.label} importer. Updating it..."))
-        if _plugin_step(ctx, plugin_commands.update, name=PLUGIN, yes=True):
+        if plugin_commands.update_plugins(ctx.home, PLUGIN, yes=True) == 0:
             code = subprocess.run(argv, env=env, check=False).returncode
     if code == 2:
         _warning(f"The {source.label} import did not run. If the error names an invalid choice or "

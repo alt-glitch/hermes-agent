@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.config import effective
 from hermes.cli.commands.config.read import load
-from hermes.cli.commands.mcp import BOLD, CYAN, DIM, GREEN, _hide, _painter, arguments
+from hermes.cli.commands.mcp import _hide, arguments
+from hermes.cli.paint import BOLD, CYAN, DIM, GREEN, painter
 from hermes.core.config.store import ConfigStore
 from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
@@ -169,7 +170,7 @@ def show_tools(tools: tuple[tuple[str, str], ...], width: int, limit: int) -> No
 
 
 def _test(ctx: Context[object], name: str, entry: Mapping[str, Any]) -> int:
-    paint, redactor = _painter(ctx.environ), Redactor()
+    paint, redactor = painter(ctx.environ), Redactor()
     print()
     print(paint(f"  Testing '{name}'...", CYAN))
     if "url" in entry:
@@ -231,7 +232,7 @@ def get(ctx: Context[mcp.Get]) -> int:
     if ctx.args.as_json:
         print(json.dumps(payload, indent=2))
         return code
-    paint = _painter(ctx.environ)
+    paint = painter(ctx.environ)
     print()
     print(paint(f"  MCP Server: {name}", CYAN, BOLD))
     print(paint(f"  Transport: {payload['transport']}", DIM))

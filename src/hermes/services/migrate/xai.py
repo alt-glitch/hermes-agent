@@ -5,7 +5,8 @@ The slots scanned: the main model (`model`, or `model.default`), every `auxiliar
 the main model, a key no config has (6f3a020e62), so its scan never saw the model most users set: the
 rewrite reads the key the main model really lives under (contracts/intended/REASONS.md). A model id
 matches with or without an `x-ai/` or `xai/` prefix, in any case. The rewrite edits only the slots it names
-(the kernel's `Document` splices each value, so comments, order and quoting elsewhere keep their bytes); a
+(the kernel's `Document` splices each value, so comments, order and quoting elsewhere keep their bytes; the new
+value itself is written plain, where `main` kept its quotes: REASONS.md); a
 non-reasoning model's replacement also sets `reasoning_effort: none` beside it (`agent.reasoning_effort`
 for the main model), as xAI's migration guide says.
 """
