@@ -14,11 +14,12 @@ from typing import TYPE_CHECKING, assert_never
 from hermes.core.config import retention as preferences
 from hermes.core.config.store import Unreadable
 from hermes.core.ids import stored_session_id
+from hermes.core.metrics import Metric, ModelFriction, ModelSwitch
 from hermes.core.profiles.ownership import RunsElsewhere, require_local
 from hermes.core.scalars import parse_bool
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, effort, folders
+from hermes.rpc.handlers import config_files, effort, folders, settings
 from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
@@ -32,6 +33,7 @@ from hermes.rpc.types import (
     Message,
     MessageId,
     MessageMatch,
+    ModelChoice,
     SearchHit,
     SearchMatch,
     SearchRole,
@@ -59,7 +61,9 @@ from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported
 
 if TYPE_CHECKING:
     import sqlite3
+    from collections.abc import Callable
 
+    from hermes.agent import CompactionReport, ContextBreakdown
     from hermes.rpc.assembly import Services
     from hermes.store.catalog import Catalog, SessionRow, StoredMessage
 
@@ -167,15 +171,24 @@ def get(call: Call[Services], params: m.SessionRef) -> Session:
 
 def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionContext:
     """A passive read. Never open a session, refresh a login, or ask the provider for a window."""
+    report = stored_context(call.services, params.session)
+    return m.SessionContext(model=report.model, context_max=report.context_max, context_used=report.context_used,
+                            estimated_total=report.estimated_total, source=report.source,
+                            categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+
+
+def stored_context(services: Services, session: SessionId) -> ContextBreakdown:
+    """The stored conversation's context reading (its tip's prompt, rows and the provider's last count),
+    without opening it: a cron run stays read-only and an ended conversation stays ended."""
     from hermes.agent import context_usage
     from hermes.model import context_window
     from hermes.store import SessionStore
 
-    saved = SessionStore(call.services.catalog.db).load_tip(stored_session_id(params.session))
+    saved = SessionStore(services.catalog.db).load_tip(stored_session_id(session))
     if saved is None:
-        raise Fail("not_found", f"no session {params.session}")
+        raise Fail("not_found", f"no session {session}")
     try:
-        route = config_files.read(call.services.home).merged.get("model")
+        route = config_files.read(services.home).merged.get("model")
     except Fail:
         route = None
     configured = None
@@ -184,10 +197,7 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
         configured = route.get("context_length")
     window = context_window(saved.model, saved.provider or "",
                             configured if isinstance(configured, int) else None, default=0) if saved.model else 0
-    report = context_usage.stored(saved, window)
-    return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
-                            estimated_total=report.estimated_total, source=report.source,
-                            categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+    return context_usage.stored(saved, window)
 
 
 def _offer(services: Services) -> prune_advisor.Offer | None:
@@ -257,29 +267,42 @@ def prune(call: Call[Services], params: m.PruneSessions) -> m.Pruned:
 
 def compress(call: Call[Services], params: m.Compress) -> m.Compressed:
     """The confirmation belongs to the last visible message, even across a lineage change."""
-    from hermes.agent import SessionBusy
-    from hermes.model import Cancelled
     from hermes.rpc.assembly import newest_message
 
     services = call.services
-    key = session_ref(_row(services.catalog, params.session).id)
+
+    def unchanged(key: SessionId) -> None:
+        if newest_message(services.catalog, key) != params.through:
+            raise Fail("conflict", "The conversation has changed. Review it before compacting.")
+
+    report = compact_now(services, params.session, check=unchanged)
+    return m.Compressed(outcome=report.outcome, tokens_before=report.tokens_before, tokens_after=report.tokens_after,
+                        rows_before=report.rows_before, rows_after=report.rows_after)
+
+
+def compact_now(services: Services, session: SessionId, focus: str | None = None, *,
+                check: Callable[[SessionId], None] | None = None) -> CompactionReport:
+    """`sessions.compress`'s change for any caller holding this server's services (`/compress`): under the
+    conversation's compaction claim, *check* first, then summarize. Raises `Fail` with the words to show."""
+    from hermes.agent import SessionBusy
+    from hermes.model import Cancelled
+
+    key = session_ref(_row(services.catalog, session).id)
     try:
         with services.live.compacting(key) as cancel:
             require_local(services.home)
             row = _row(services.catalog, key)
             if row.source == "cron":
                 raise Fail("conflict", "This scheduled run is read-only.")
-            if newest_message(services.catalog, key) != params.through:
-                raise Fail("conflict", "The conversation has changed. Review it before compacting.")
+            if check is not None:
+                check(key)
             config = config_files.read(services.home).merged.get("compression")
             if isinstance(config, dict) and parse_bool(config.get("checkpoint_required"), False):
                 raise Fail("unsupported", "Compression requires a completed memory checkpoint.")
-            report = services.engine.compact(key, cancel)
+            report = services.engine.compact(key, cancel, focus)
             if report.outcome in ("compacted", "fallback"):
                 services.live.updated(key)
-            return m.Compressed(outcome=report.outcome, tokens_before=report.tokens_before,
-                                tokens_after=report.tokens_after, rows_before=report.rows_before,
-                                rows_after=report.rows_after)
+            return report
     except (Busy, BusyElsewhere, SessionBusy) as busy:
         raise Fail("busy", str(busy)) from None
     except RunsElsewhere:
@@ -313,6 +336,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     if project:
         require_project(services.home.path, project)
     pin = effort.change(_row(services.catalog, params.session), params) if params.reasoning is not None else None
+    switched = _switch(call, params.session, params.model) if params.model is not None else None
 
     def write() -> Session:
         row = call.services.catalog.update(
@@ -321,6 +345,9 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
             model=params.model.model if params.model else None,
             provider=params.model.provider if params.model else None, effort=pin)
         session = session_of(row)
+        if switched is not None:
+            for metric in switched:
+                services.metrics.record(metric)
         services.streams.emit(session.id, ev.SessionUpdated(session=session))
         services.streams.emit(None, ev.SessionsChanged(session=session.id, change="updated"))
         return session
@@ -408,10 +435,15 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     """Undo, retry, edit: the user message `through` and everything after it leave the conversation.
     The removed ids are the shown messages from `through` on that are gone afterwards, so a client
     drops exactly those (a failed turn's notice after them included)."""
+    return rewind_through(call.services, params.session, params.through)
+
+
+def rewind_through(services: Services, session: SessionId, through: MessageId) -> m.Rewound:
+    """`sessions.rewind`'s change, for any caller holding this server's services (`/undo`, `/retry`)."""
     from hermes.agent import SessionBusy
     from hermes.rpc.assembly import newest_message
 
-    services = call.services
+    params = m.Rewind(session=session, through=through)
     row = _row(services.catalog, params.session)
     if row.source == "cron":
         raise Fail("conflict", "This scheduled run is read-only.")
@@ -528,6 +560,24 @@ def _markdown(session: Session, messages: tuple[Message, ...]) -> str:
                 case _:
                     pass
     return "\n".join(lines)
+
+
+def _switch(call: Call[Services], session: SessionId, choice: ModelChoice) -> tuple[Metric, ...] | None:
+    """A conversation moved to another model (a typed `/model`, a picker): `main`'s `record_model_switch`
+    rows, `hermes.model_switch.count` and the `switch_away` friction against the model it left. None when
+    the choice is the one it already runs."""
+    from hermes.agent.metering import Attribution, chosen_names  # deferred like every hermes.agent import here
+
+    row = _row(call.services.catalog, session)
+    current = (row.provider, row.model) if row.provider and row.model else None
+    if current is None and (default := settings.models_list(call, m.Empty()).current) is not None:
+        current = (default.provider, default.model)
+    if current is None or current == (choice.provider, choice.model):
+        return None
+    left = chosen_names(*current)
+    chosen = chosen_names(choice.provider, choice.model)
+    return (ModelSwitch(Attribution.of(row.source).surface, left[0], chosen[0]),
+            ModelFriction(left[1], left[0], "switch_away"))
 
 
 def _row(catalog: Catalog, session: SessionId) -> SessionRow:

@@ -259,6 +259,7 @@ __all__ = [
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
+    "census",
     "checkpoints",
     "compaction",
     "context_usage",
@@ -267,6 +268,7 @@ __all__ += [
     "events",
     "failures",
     "memory",
+    "metering",
     "notices",
     "oneshot",
     "prompt",

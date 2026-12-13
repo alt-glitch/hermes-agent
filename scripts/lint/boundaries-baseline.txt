@@ -1,8 +1,6 @@
 # Known boundary violations, one per line: kind, importer -> imported, then the lead who owns the fix.
 # The check fails on a violation missing here and on a line here that no longer occurs:
 # this file only shrinks.
-layer hermes.services.insights.command -> hermes.slash:Call  # services
-layer hermes.services.insights.command -> hermes.slash:Reply  # services
 private hermes.agent.setup -> hermes.plugins.bindings.hooks  # agent
 private hermes.agent.setup -> hermes.plugins.runtime.shared  # agent
 private hermes.cli.entry -> hermes.plugins.bindings.cli  # cli

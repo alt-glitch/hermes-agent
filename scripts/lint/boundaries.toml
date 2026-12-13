@@ -89,6 +89,9 @@ owner = "cli"
 "hermes.plugins" = ["hermes.model", "hermes.tools"]
 "hermes.telemetry" = ["hermes.model", "hermes.tools"]
 "hermes.rpc" = ["hermes.slash"]
+# Slash commands are a surface over the services (`/insights`, `/kanban`, `/curator`...): the CLI, RPC and gateway
+# bind them, and the services never import them.
+"hermes.slash" = ["hermes.services", "hermes.cron"]
 "hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron"]
 "hermes.services" = ["hermes.cron", "hermes.gateway"]
 "hermes.cli" = ["hermes.slash", "hermes.rpc", "hermes.gateway", "hermes.cron", "hermes.services"]

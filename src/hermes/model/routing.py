@@ -9,6 +9,7 @@ import enum
 import ipaddress
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Any
 
 from hermes.core import home, units
@@ -16,10 +17,11 @@ from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model.credentials import AuthSnapshot, Binding, RowStatus, credential_for
 from hermes.model.custom_endpoints import NamedEndpoint
 from hermes.model.custom_endpoints import find as find_named
+from hermes.model.errors import ModelError
 from hermes.model.local.server import LLAMACPP_ALIASES, Runtime
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.reasoning import Reasoning, parse_reasoning
-from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
+from hermes.model.types import ENTRA_SCOPE, ApiMode, Minted, Purpose, Route, Secret, Timeouts
 
 NO_KEY = "no-key-required"
 USER_AGENT = "HermesAgent"
@@ -34,13 +36,16 @@ class RouteProblem(enum.Enum):
 class RouteError(Exception):
     """Why a request does not resolve; `provider` names the provider asked for when that is the cause."""
 
-    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "") -> None:
+    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "", safe: bool = False) -> None:
         super().__init__(message)
         self.problem = problem
         self.provider = provider
+        self.safe = safe   # the message names no value from the config: it may be shown as it is
 
     def guidance(self) -> str:
         """Safe to show before a chat opens. A malformed base URL may include credentials."""
+        if self.safe:
+            return str(self)
         return "The selected model is unavailable. Check the provider and endpoint in the profile settings."
 
 
@@ -153,7 +158,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = is_local(endpoint)
     key = request.api_key or (found.secret.reveal() if found else "")
-    if not key and (auth is None or _own_endpoint(row, endpoint)):
+    minted = None if request.api_key else _minted(row, request)
+    if minted is not None:
+        quirks, key = dataclasses.replace(quirks, mint=minted), ""   # the token is minted per request
+    elif not key and (auth is None or _own_endpoint(row, endpoint)):
         # credential_for already checked the provider's own environment variables. A second
         # lookup here would resurrect a removed or throttled key, bypassing its pool row.
         key = _env_key(row, endpoint, environ, checked=auth is not None)
@@ -164,6 +172,34 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
                  client_version=request.client_version,
                  local_runtime=request.local_runtime)
+
+
+def _minted(row: Provider, request: RouteRequest) -> Minted | None:
+    """Vertex always; Azure Foundry with `model.auth_mode: entra_id` (keyless Microsoft Entra ID, scope
+    `model.entra.scope`, else Foundry's inference scope), `main`'s `_resolve_azure_foundry_runtime`."""
+    if row.auth == "vertex":
+        return Minted("vertex", _vertex().token)
+    section = _section(request.config, "model")
+    if row.id != "azure-foundry" or str(section.get("auth_mode") or "").strip().lower() != "entra_id":
+        return None
+    try:
+        from hermes.model import azure_entra  # azure-identity loads only for such a route
+    except ImportError as error:
+        raise RouteError(RouteProblem.MISSING, "The 'azure-identity' package is required for Azure AI Foundry "
+                         "Entra ID authentication. Run: pip install 'hermes-agent[azure-identity]'",
+                         provider=row.id, safe=True) from error
+    entra = section.get("entra")
+    scope = str(entra.get("scope") or "").strip() if isinstance(entra, Mapping) else ""
+    return Minted("entra_id", azure_entra.token, scope or ENTRA_SCOPE)
+
+
+def _vertex() -> ModuleType:
+    try:
+        from hermes.model import vertex_auth  # google-auth loads only for a Vertex route
+    except ImportError as error:
+        raise RouteError(RouteProblem.MISSING, "Vertex AI needs the vertex extra (google-auth is not installed): "
+                         "pip install 'hermes-agent[vertex]'", provider="vertex", safe=True) from error
+    return vertex_auth
 
 
 def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str, str],
@@ -224,6 +260,11 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
+    if not base_url and row.auth == "vertex":   # the project's and region's, from its credentials (no token yet)
+        try:
+            base_url = _vertex().endpoint_url(environ, request.config)
+        except ModelError as error:
+            raise RouteError(RouteProblem.MISSING, str(error), provider=provider, safe=True) from None
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:
         main = _section(request.config, "model")
         if str(main.get("provider") or "").strip() in ("custom", ""):

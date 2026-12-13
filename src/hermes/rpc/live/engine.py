@@ -68,6 +68,7 @@ from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
@@ -137,6 +138,8 @@ class AgentEngine:
     notice: Callable[[SessionId, str], None] | None = None
     """Shows a line on a conversation's stream outside its turns: what a background review saved
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
+    metrics: Recorder = DISCARD
+    """Where the conversations' shared metrics go (the profile's recorder)."""
     background: Callable[[SessionId, Process | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
@@ -157,10 +160,11 @@ class AgentEngine:
                 self._running.discard(key)
             self._evict()
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
         with self._running_session(key):
             opened, _ = self._session(key, None, for_turn=True)
-            report = opened.session.compact(cancel=cancel)
+            report = opened.session.compact(focus, cancel=cancel)
             if report.outcome in ("compacted", "fallback"):
                 opened.last = self.catalog.last_message(opened.session.id)
             return report
@@ -299,6 +303,19 @@ class AgentEngine:
                                                          length if isinstance(length, int) else None),
                            cwd=str(session.cwd))
 
+    def use[T](self, key: SessionId, act: Callable[[Session], T]) -> T:
+        """*act* on the stored conversation *key*, opening it when it is not open (a slash command
+        between turns: `/config`, `/undo`, `/rollback`). Raises KeyError when it is not stored."""
+        if self.catalog.get(key) is None:
+            raise KeyError(key)
+        opened, _created = self._session(key, None)
+        return act(opened.session)
+
+    def peek(self, key: SessionId) -> Session | None:
+        """The conversation *key* when this server has it open, without opening it."""
+        opened = self._opened(key)
+        return opened.session if opened else None
+
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         """Take back the stored conversation from the user message *through* on (`Session.rewind`);
         its text, or None when *through* is not a user message of it."""
@@ -378,7 +395,8 @@ class AgentEngine:
             cwd = Path(pinned)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt,
-                                 options=SessionOptions(source=source, platform=self._platform(source)))
+                                 options=SessionOptions(source=source, platform=self._platform(source),
+                                                        metrics=self.metrics))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
@@ -396,7 +414,7 @@ class AgentEngine:
     def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
         source = create.source if create else "desktop"
-        options = SessionOptions(source=source, platform=self._platform(source),
+        options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project,

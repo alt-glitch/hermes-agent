@@ -12,7 +12,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hermes.agent.census import provider_metric
+from hermes.core.config import layers
 from hermes.core.endpoint import provider_id
+from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, REASK_NOTE, Consent, SetupCompleted
 from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.files import Files
@@ -34,9 +37,7 @@ from hermes.services.setup.steps import (
     YesNo,
     env_name,
 )
-from hermes.telemetry import consent
-from hermes.telemetry.contract import SetupSurface
-from hermes.telemetry.record import Telemetry
+from hermes.store.metrics import consent_answered
 
 DOCS = "https://hermes-agent.nousresearch.com/docs"
 _BORDER_TOP = "┌─────────────────────────────────────────────────────────┐"
@@ -513,8 +514,11 @@ _SHARING_TEXT = (
     "you opt in is never sent. Sharing can be turned off again at",
     "any time.",
 )
+
+
 def _save_sharing(files: Files, share: bool) -> None:
-    consent.save(files.store, files.home, share, share)
+    files.apply(*(SetValue(path, value, always=True) for path, value in Consent.answer(share)), whole=False)
+    consent_answered(files.store.config_path.parent, share)
 
 
 def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
@@ -530,20 +534,27 @@ def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
 
 
 def offer_sharing(ctx: Ctx, files: Files) -> Flow[None]:
-    """The end of every setup flow: the one-time offer when the question is undecided (asked once more,
-    with the reason, for an off answer an older build may have saved unseen), then the finished setup is
-    counted (`main`'s `_record_setup_completed`; a no-op unless shared metrics are on)."""
-    telemetry = Telemetry(files.home, ctx.environ)
-    standing = telemetry.consent()
+    """The end of every setup flow: the one-time offer when the question was never answered, then the
+    run counts as completed (`main`'s `_record_setup_completed`: a user who opts in now is counted)."""
+    standing = Consent.parse(files.store.user())
     if not standing.decided:
-        lines = (consent.REASK_NOTE, *consent.OFFER_DESCRIPTION) if standing.reask else consent.OFFER_DESCRIPTION
-        labels = tuple(label for label, _ in consent.OFFER_CHOICES)
-        answer = yield from ask(Choice(consent.OFFER_TITLE, labels, consent.NO_THANKS, "\n".join(lines)), "offer")
-        share = consent.OFFER_CHOICES[_picked(answer)][1]
-        _save_sharing(files, share)
-        outcome = "sent to Nous once a day" if share else "off"
-        ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
-    telemetry.setup_completed(SetupSurface.CLI, current.read(files.store, ctx.environ).provider or None)
+        text = (REASK_NOTE, *OFFER_TEXT) if standing.reask else OFFER_TEXT
+        offer = Choice(OFFER_TITLE, tuple(label for label, _ in OFFER_CHOICES), NO_THANKS, "\n".join(text),
+                       leavable=True)
+        match (yield from ask(offer, "offer")):
+            case Picked(index):
+                share = OFFER_CHOICES[index][1]
+                _save_sharing(files, share)
+                outcome = "sent to Nous once a day" if share else "off"
+                ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+            case _ if standing.reask:   # left on the second asking: the recorded "No thanks" stands
+                _save_sharing(files, False)
+                ctx.info("Kept \"No thanks\". Change it any time with `hermes setup telemetry`.")
+            case _:
+                ctx.info("Not answered; Hermes will ask again. Decide any time with `hermes setup telemetry`.")
+    model = layers.get(files.store.user(), "model", "provider")
+    provider = provider_metric(model) if isinstance(model, str) and model.strip() else "none"
+    ctx.metrics.record(SetupCompleted(provider, "cli"))
 
 
 # -- sections by name, Blank Slate, quick, portal ------------------------------------------------------------

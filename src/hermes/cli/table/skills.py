@@ -65,6 +65,12 @@ class SkillsInstall(Args):
     yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt (needed in TUI mode)')]
 
 
+class SkillsPublish(Args):
+    skill_path: Annotated[str, A('skill_path', help='Path to skill directory')]
+    to: Annotated[str, A('--to', default='github', choices=['github', 'clawhub'], help='Target registry')]
+    repo: Annotated[str, A('--repo', default='', help='Target GitHub repo (e.g. openai/skills)')]
+
+
 class SkillsInspect(Args):
     identifier: Annotated[str, A('identifier', help='Skill identifier')]
 
@@ -196,12 +202,9 @@ NODES = (
       handler=_bundled('repair_official'),
       arguments=SkillsRepair),
     C(('skills', 'publish'),
+      handler=_hub('publish'),
       help='Publish a skill to a registry',
-      arguments=(
-        A('skill_path', help='Path to skill directory'),
-        A('--to', default='github', choices=['github', 'clawhub'], help='Target registry'),
-        A('--repo', default='', help='Target GitHub repo (e.g. openai/skills)'),
-    )),
+      arguments=SkillsPublish),
     C(('skills', 'snapshot'),
       help='Export/import skill configurations',
       arguments=(

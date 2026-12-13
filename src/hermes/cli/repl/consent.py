@@ -9,56 +9,45 @@ is written; a "No thanks" written before offer version 2 may never have been see
 during start-up could answer it), so it is asked once more with the reason. Escape on a first
 question leaves it unanswered (asked again next time); on that second asking it keeps "No thanks".
 
-The answer, its copy and its writer are `hermes.telemetry.consent`'s, shared with `hermes setup` and the Desktop.
+What the answer allows is `hermes.store.metrics`: collection and the daily upload, both or neither.
 """
 
 import contextlib
 import os
 import sys
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
+from typing import Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
-from hermes.telemetry.consent import (
-    NO_THANKS,
-    OFFER_CHOICES,
-    OFFER_DESCRIPTION,
-    OFFER_TITLE,
-    OFFER_VERSION,
-    REASK_NOTE,
-    Consent,
-    save,
-)
+from hermes.core.home import Home
+from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, OFFER_VERSION, REASK_NOTE, Consent
+from hermes.core.platform import managed_system
+from hermes.store.metrics import consent_answered
 
-if TYPE_CHECKING:
-    from hermes.cli.repl.conversation import Conversation
-
-TITLE, CHOICES, DESCRIPTION, REASK = OFFER_TITLE, OFFER_CHOICES, OFFER_DESCRIPTION, REASK_NOTE
 HINT = "  ↑↓ navigate  ENTER/SPACE select  ESC cancel"
-Standing = Consent   # the answer as config.yaml holds it: `decided`, `reask` (hermes.telemetry.consent)
 
 
-def should_offer(conversation: Conversation, *, query: str | None) -> bool:
-    """A person at a terminal, starting an interactive chat whose config can be saved."""
-    from hermes.cli.install import managed_system
-
-    environ = conversation.environ
-    if query or conversation.launch.options.ignore_user_config:
+def should_offer(home: Home, environ: Mapping[str, str], *, query: str | None, ignore_user_config: bool) -> bool:
+    """A person at a terminal, starting an interactive chat whose config can be saved (not `-q`, not a
+    desktop-spawned pane, which shows its own strip)."""
+    if query or ignore_user_config:
         return False
     if environ.get("HERMES_DESKTOP") or _on(environ.get("HERMES_NONINTERACTIVE", "")):
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
-    return managed_system(conversation.home, environ) is None
+    return managed_system(home, environ) is None
 
 
-def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
-    """Ask the question when this profile has not answered it; record and report the answer."""
-
-    if not should_offer(conversation, query=query):
+def offer_before_chat(home: Home, environ: Mapping[str, str], *, query: str | None = None,
+                      ignore_user_config: bool = False) -> None:
+    """Ask the question when this profile has not answered it; record and report the answer. The
+    REPL and `hermes --tui` call it before their chat starts."""
+    if not should_offer(home, environ, query=query, ignore_user_config=ignore_user_config):
         return
-    store = ConfigStore(conversation.home.path)
+    store = ConfigStore(home.path)
     try:
-        standing = Standing.of(store.user())
+        standing = Consent.parse(store.user())
     except (Unreadable, OSError, ValueError):
         return
     if standing.decided:
@@ -71,8 +60,8 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
     if picked is None and not standing.reask:
         _say("  Not answered; Hermes will ask again. Decide any time with `hermes setup telemetry`.", "2")
         return
-    opted_in = picked is not None and CHOICES[picked][1]
-    record(store, opted_in)
+    opted_in = picked is not None and OFFER_CHOICES[picked][1]
+    record(home, opted_in)
     if picked is None:
         _say("  Kept \"No thanks\". Change it any time with `hermes setup telemetry`.", "2")
     else:
@@ -80,9 +69,16 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
         _say(f"✓ Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.", "32")
 
 
-def record(store: ConfigStore, opted_in: bool) -> None:
-    """Both opt-ins and the offer version, through the one writer (`hermes.telemetry.consent.save`)."""
-    save(store, store.config_path.parent, opted_in, opted_in)
+def record(home: Home, opted_in: bool) -> None:
+    """Both opt-ins and the offer version in one write of config.yaml (only these keys change), then
+    the send window's edge in the shared-metrics store."""
+
+    def change(doc: Any) -> None:
+        for path, value in Consent.answer(opted_in):
+            doc.set(path, value)
+
+    ConfigStore(home.path).update(change)
+    consent_answered(home.path, opted_in)
 
 
 def ask(*, reask: bool) -> int | None:
@@ -90,7 +86,7 @@ def ask(*, reask: bool) -> int | None:
     import curses
     import termios
 
-    description = (REASK, *DESCRIPTION) if reask else DESCRIPTION
+    description = (REASK_NOTE, *OFFER_TEXT) if reask else OFFER_TEXT
     _flush()   # an Enter typed while Hermes started must not answer a question never seen
     chosen: list[int | None] = [None]
 
@@ -101,7 +97,7 @@ def ask(*, reask: bool) -> int | None:
             _draw(curses, screen, description, cursor)
             action = _action(curses, screen, screen.getch())
             if action in ("up", "down"):
-                cursor = (cursor + (1 if action == "down" else -1)) % len(CHOICES)
+                cursor = (cursor + (1 if action == "down" else -1)) % len(OFFER_CHOICES)
             elif action == "select":
                 chosen[0] = cursor
                 return
@@ -135,17 +131,17 @@ def _draw(curses: Any, screen: Any, description: tuple[str, ...], cursor: int) -
     a blank row, then one row per choice: an arrow at the cursor, a filled radio at the default."""
     screen.clear()
     rows, columns = screen.getmaxyx()
-    room = max(0, rows - 4 - min(len(CHOICES), 5))
+    room = max(0, rows - 4 - min(len(OFFER_CHOICES), 5))
     shown = list(description[:room])
     if len(description) > room and shown:
         shown[-1] = f"  ... {len(description) - room + 1} more description lines (enlarge terminal)"
     for row, line in enumerate(shown, start=1):
         _put(curses, screen, row, 0, line, columns - 1, curses.A_NORMAL)
     colored = curses.has_colors()
-    _put(curses, screen, 0, 0, TITLE, columns - 1, curses.A_BOLD | (curses.color_pair(2) if colored else 0))
+    _put(curses, screen, 0, 0, OFFER_TITLE, columns - 1, curses.A_BOLD | (curses.color_pair(2) if colored else 0))
     _put(curses, screen, len(shown) + 1, 0, HINT, columns - 1, curses.A_DIM)
     top = len(shown) + 3
-    for index, (label, _) in enumerate(CHOICES):
+    for index, (label, _) in enumerate(OFFER_CHOICES):
         if top + index >= rows - 1:
             break
         attr = curses.A_BOLD | (curses.color_pair(1) if colored else 0) if index == cursor else curses.A_NORMAL
@@ -192,4 +188,4 @@ def _on(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-__all__ = ["OFFER_VERSION", "Standing", "ask", "offer_before_chat", "record", "should_offer"]
+__all__ = ["OFFER_VERSION", "ask", "offer_before_chat", "record", "should_offer"]

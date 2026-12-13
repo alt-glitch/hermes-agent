@@ -1,330 +1,206 @@
-"""Shared metrics against `main` (`hermes_cli/observability/`): the same actions through both trees
-leave the same consent in `config.yaml`, the same counter rows (for every counter this build records),
-packages each side can make from the other's store, and the same request at a local stand-in for the
-telemetry service. Nothing reaches the real endpoint: both homes name the stand-in or nothing.
+"""Shared metrics against `main`: the same user actions, through `main` (`b.sh`) and through this tree, put
+the same rows on the wire to a local stand-in for the Nous ingest service (`tests/e2e/metrics_capture.py`;
+no real network).
 
-Known differences, each a case of sending less: a one-shot turn's time to first token reads `unknown`
-here (the turn shows nothing, so the host never sees the stream start; `main` times it in the
-transport), and the counters this build does not record yet are left out of the comparison (the
-mapping table in `notes/plans/desktop-v1-telem.md` lists them)."""
+Each case is one `hermes -z` conversation (and, for the chat path, one `hermes chat -Q -q`) on a profile
+that opted in three days ago (its store seeded with
+the consent window a consented store records). A package is sent only once its whole
+UTC day lies inside a consent window, so the day is closed the only way a test can close it: the store,
+whose file and schema `main` and this build share, is aged by one day, and a second `hermes -z` (the
+trigger) packages and sends. Both sides then sent the aged day's packages; their rows, summed by metric
+and dimensions, must be equal.
 
-import gzip
+What is not compared, and why:
+- `resource.hermes_version`: each binary's own version.
+- the install snapshot's `behind_bucket`, `release_channel` and `version_age_bucket`: facts about each
+  binary's own install (its checkout, branch and commit date), not about the user's actions.
+- the buckets that time each binary's own work (`latency_bucket`, `duration_bucket`,
+  `active_duration_bucket`, `ttft_bucket`; every other dimension and every count is compared): start-up,
+  tool, turn and first-token times, which this build means to beat and which a loaded host moves across a
+  bucket edge on either side. Each package still validates against `main`'s schema.
+- `main`'s CLI turns run through its local gateway, which records `hermes.startup.latency`
+  (`gateway_boot`), `hermes.platform.delivery` and `hermes.gateway.reply_latency` for platform `local`.
+  This build's one-shot prints its own reply; the gateway it keeps behind `-z` records nothing yet
+  (`notes/plans/telemetry.md`, "No counterpart").
+"""
+
 import json
 import os
-import shutil
+import select
+import signal
 import sqlite3
 import subprocess
-from contextlib import closing
-from datetime import UTC, datetime, timedelta
+import sys
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
+import jsonschema
+import psutil
 import pytest
 from tests.differential import oneshot
-from tests.integration.standin_http import Reply, StandIn
-from tests.integration.test_rpc_telemetry import DesktopClient
+from tests.e2e import fake_provider, metrics_capture
 
-from hermes.core.config.store import ConfigStore
-from hermes.telemetry.consent import Consent, save
-from hermes.telemetry.sender import Sender, post
-from hermes.telemetry.store import COUNTERS, Store
+from hermes.store.metrics import MetricsStore
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
-MAIN_PYTHON = oneshot.MAIN_BIN.parent / "python"
-BASELINE = Path("/home/dev/workspaces/_refs/hermes-baseline")
-OURS = frozenset(metric.wire for metric in COUNTERS)
-PATH = "/telemetry.nousresearch.com/v1/telemetry"
-ON = "telemetry:\n  shared_metrics:\n    enabled: true\n    send: false\n    offer_version: 2\n"
-
-
-def main_python(home: Path, code: str, payload: object = None) -> Any:
-    """Run *code* in `main`'s interpreter with HERMES_HOME=*home*; it prints one JSON document last."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_") and k != "PYTHONPATH"}
-    env.update(BENCH_HOME=str(home), HERMES_HOME=str(home), BENCH_CWD=str(BASELINE), TZ="UTC")
-    proc = subprocess.run([str(oneshot.BSH), str(MAIN_PYTHON), "-c", code], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env, timeout=600, check=False)
-    assert proc.returncode == 0, proc.stderr[-4000:]
-    return json.loads(proc.stdout.strip().splitlines()[-1])
-
-
-def rows(home: Path, metrics: frozenset[str] = OURS) -> dict[tuple[str, str], int]:
-    """(metric, dimensions) -> value, for the given counters, from a home's store as SQLite holds it."""
-    path = home / "telemetry" / "shared_metrics" / "metrics.sqlite3"
-    with closing(sqlite3.connect(path)) as conn:
-        found = conn.execute("SELECT metric_name, dimensions_json, value FROM counter_aggregates").fetchall()
-    out: dict[tuple[str, str], int] = {}
-    for metric, dims, value in found:
-        if metric in metrics:
-            key = (metric, json.dumps(json.loads(dims), sort_keys=True))
-            out[key] = out.get(key, 0) + value
-    return out
-
-
-def turn_rows(counted: dict[tuple[str, str], int]) -> dict[tuple[str, str], int]:
-    """A turn's rows as both trees can agree on them: the time to first token masked, a token sum's
-    amount masked (each tree's prompt differs by a few tokens: not telemetry), and the messaging
-    gateway's own boot, which `main` starts beside a one-shot, left out."""
-    out = {}
-    for (metric, dims), value in counted.items():
-        data = json.loads(dims)
-        if data.get("surface") == "gateway_boot":
-            continue
-        if "ttft_bucket" in data:
-            data["ttft_bucket"] = "*"
-        out[(metric, json.dumps(data, sort_keys=True))] = 0 if metric == "hermes.model_tokens.sum" else value
-    return out
-
-
-# -- a turn ----------------------------------------------------------------------------------------------
-
+SCHEMA = Path("/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/observability/schemas/"
+              "hermes.shared_metrics.v4.schema.json")
+INSTALL_FACTS = frozenset({"behind_bucket", "release_channel", "version_age_bucket"})
+# Dimensions that time each binary's own work (start-up, a tool's run, a turn, a first token), not the
+# user's action: a loaded host moves them across a bucket edge on either side.
+TIMED = frozenset({"latency_bucket", "duration_bucket", "active_duration_bucket", "ttft_bucket"})
+MAIN_GATEWAY_ROWS = {("hermes.startup.latency", "surface", "gateway_boot"),
+                     ("hermes.platform.delivery", "platform", "local"),
+                     ("hermes.gateway.reply_latency", "platform", "local")}
 READ = {"tool_calls": [{"name": "read_file", "arguments": {"path": "a.txt"}}]}
-TURNS = {
-    "answer": [{"text": "hello there"}],
-    "tool": [READ, {"text": "read it"}],
-    "refused": [{"status": 400, "error": "bad request: nope"}],
+CASES = {
+    "answer": ([{"text": "hello there"}], ""),
+    "tool": ([READ, {"text": "read it"}], ""),
+    "two_tools": ([{"tool_calls": [READ["tool_calls"][0], {"name": "search_files",
+                                                            "arguments": {"pattern": "x"}}]}, {"text": "ok"}], ""),
+    "unknown_tool": ([{"tool_calls": [{"name": "no_such_tool", "arguments": {}}]}, {"text": "ok"}], ""),
+    "rejected": ([{"status": 400, "error": "bad request: nope"}], ""),
+    "cap": ([READ, {"text": "summary"}], "agent:\n  max_turns: 1\n"),
 }
+# How the user asks: `-z` (the one-shot), and the chat command's single query (`-q`, quiet).
+ASKS = {"oneshot": ("-z", "go"), "query": ("chat", "-Q", "-q", "go")}
+QUERY_CASES = ("answer", "tool", "two_tools", "unknown_tool")
 
 
-@pytest.mark.parametrize("case", sorted(TURNS))
-def test_a_turn_is_counted_as_main_counts_it(tmp_path: Path, case: str) -> None:
-    def prepare(work: Path) -> None:
-        (work / "a.txt").write_text("x\n")
-
-    oneshot.invoke("main", tmp_path, "go", TURNS[case], ON, prepare)
-    oneshot.invoke("ours", tmp_path, "go", TURNS[case], ON, prepare)
-    mains, ours = rows(tmp_path / "main" / "home"), rows(tmp_path / "ours" / "home")
-    assert turn_rows(ours) == turn_rows(mains)
-    assert {json.loads(k[1])["ttft_bucket"] for k in ours if k[0] == "hermes.model_route.count"} <= {"unknown"}
+def _config(port: int, endpoint: str, extra: str) -> str:
+    return ("model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{port}/v1\n"
+            "telemetry:\n  shared_metrics:\n    enabled: true\n    send: true\n    offer_version: 2\n"
+            f"    endpoint: {endpoint}\n{extra}")
 
 
-# -- the answer ------------------------------------------------------------------------------------------
-
-_MAIN_CONSENT = """
-import json, sys
-from hermes_cli.config import read_raw_config
-from hermes_cli.observability.shared_metrics_consent import consent_state, save_consent
-from hermes_cli.observability.shared_metrics import SharedMetricsStore
-job = json.load(sys.stdin)
-states = [consent_state(raw) for raw in job["raws"]]
-for enabled, send in job["answers"]:
-    save_consent(enabled, send)
-section = read_raw_config().get("telemetry", {}).get("shared_metrics", {})
-with SharedMetricsStore()._connection() as conn:
-    windows = [list(r) for r in conn.execute("SELECT closed_at IS NULL FROM send_consent_windows ORDER BY rowid")]
-print(json.dumps({"states": states, "section": section, "windows": windows}))
-"""
-
-RAWS = [
-    {}, {"telemetry": None}, {"telemetry": {"shared_metrics": "yes"}},
-    {"telemetry": {"shared_metrics": {"enabled": True, "send": True, "offer_version": 2}}},
-    {"telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}}},
-    {"telemetry": {"shared_metrics": {"enabled": False, "send": False}}},
-    {"telemetry": {"shared_metrics": {"enabled": False, "offer_version": 1}}},
-    {"telemetry": {"shared_metrics": {"enabled": True}}},
-    {"telemetry": {"shared_metrics": {"enabled": "true", "send": True}}},
-    {"telemetry": {"shared_metrics": {"send": True, "offer_version": 2}}},
-    {"telemetry": {"shared_metrics": {"enabled": True, "send": False, "offer_version": 2}}},
-]
+def _run(side: str, home: Path, work: Path, steps: list[dict], endpoint: str, extra: str = "",
+         ask: tuple[str, ...] = ASKS["oneshot"]) -> str:
+    log = home.parent / f"requests-{len(list(home.parent.glob('requests-*')))}.jsonl"
+    server = fake_provider.serve(steps, log, "Fake title", measured=True)
+    try:
+        (home / "config.yaml").write_text(_config(server.server_address[1], endpoint, extra))
+        env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
+                   NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
+        argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN)] if side == "main" else [
+            str(Path(sys.executable).parent / "hermes")]
+        proc = subprocess.run([*argv, *ask], env=env, cwd=work, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=300)
+    finally:
+        server.shutdown()
+        server.server_close()
+    return proc.stdout
 
 
-@pytest.mark.parametrize("answers", [[(True, True)], [(False, False)], [(True, True), (False, True)],
-                                     [(False, False), (True, True), (True, True)]])
-def test_an_answer_is_stored_and_read_as_main_stores_and_reads_it(tmp_path: Path, answers: list) -> None:
-    for side in ("main", "ours"):
-        (tmp_path / side).mkdir()
-        (tmp_path / side / "config.yaml").write_text("model:\n  provider: openrouter\n")
-    mains = main_python(tmp_path / "main", _MAIN_CONSENT, {"raws": RAWS, "answers": answers})
-    home = tmp_path / "ours"
-    for enabled, send in answers:
-        save(ConfigStore(home), home, enabled, send)
-    states = [Consent.of(raw) for raw in RAWS]
-    assert [{"enabled": s.enabled, "send": s.send, "decided": s.decided, "reask": s.reask} for s in states] \
-        == mains["states"]
-    assert ConfigStore(home).user()["telemetry"]["shared_metrics"] == mains["section"]
-    with Store(home).connection() as conn:
-        windows = [list(r) for r in conn.execute("SELECT closed_at IS NULL FROM send_consent_windows ORDER BY rowid")]
-    assert windows == mains["windows"]
+def stop_gateway(home: Path) -> None:
+    """The gateway either build keeps behind `-z` (`--idle-exit`), and anything else it started on *home*
+    (`main`'s launcher and runtime processes): stopped, and waited for, so their exit writes land before the
+    store is aged and no process outlives the test. A gateway still starting has no pid file yet, so the
+    processes are found by their `HERMES_HOME`."""
+    try:
+        pid = json.loads((home / "gateway.pid").read_text())["pid"]
+        handle = os.pidfd_open(pid)
+    except (OSError, ValueError, KeyError, TypeError):
+        handle = None
+    if handle is not None:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            select.select([handle], [], [], 30)
+        finally:
+            os.close(handle)
+    started = []
+    for process in psutil.process_iter():
+        try:
+            if process.uids().real == os.getuid() and process.environ().get("HERMES_HOME") == str(home):
+                process.terminate()
+                started.append(process)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    _, alive = psutil.wait_procs(started, timeout=30)
+    for process in alive:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            continue
 
 
-# -- what the Desktop reports ----------------------------------------------------------------------------
+def age(database: Path, days: int = 1) -> None:
+    """Move every day the store counted, packaged or exported back by *days* (consent windows stay)."""
+    shift = timedelta(days=days)
 
-_YESTERDAY = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
-_MAIN_DESKTOP = """
-import json, sys
-from hermes_cli.observability import relay_shared_metrics as relay
-from hermes_cli.observability.shared_metrics_desktop import (
-    record_desktop_connections, record_desktop_daily, record_desktop_feature_use, record_desktop_friction,
-    record_desktop_long_frames, record_desktop_onboarding)
-from hermes_cli.observability.shared_metrics_events import record_setup_completed, record_slash_command
-from hermes_cli.observability.shared_metrics_startup import record_rpc_startup_latency
-from hermes_cli.observability.shared_metrics_update import record_desktop_update
-day = json.load(sys.stdin)
-record_setup_completed(surface="desktop", provider="openrouter")
-for command in ("model", "skin", "who-knows"):
-    record_slash_command(command=command, surface="desktop")
-for _ in range(2):
-    record_desktop_feature_use(area="kanban")
-    record_rpc_startup_latency(client_surface="desktop", elapsed_ms=2400, launch_id="a")
-    record_desktop_onboarding(step="consent", event="completed")
-record_desktop_feature_use(area="settings_keys")
-record_desktop_friction(kind="renderer_crash", detail="oom")
-record_desktop_friction(kind="backend_disconnect", detail="network")
-record_desktop_update(outcome="failed", failed_stage="download", duration_ms=45000, mechanism="electron-updater")
-record_desktop_update(outcome="success", failed_stage=None, duration_ms=1000, mechanism="electron-updater")
-record_desktop_daily(day=day, modes=[{"mode": "sessions", "active_ms": 600000, "messages_sent": 4},
-                                     {"mode": "bots", "active_ms": 0, "messages_sent": 0}], actions=[], bot_count=2)
-record_desktop_long_frames(day=day, frames=[{"bucket": "250ms_to_1s", "count": 3}], visible_ms=4000000)
-record_desktop_connections(day=day, inventory={"saved_ssh": 2, "token_auth": 1, "primary_kind": "local",
-                                               "launch_mode": "primary"},
-                           used_kinds=["local"], used_count=1,
-                           switches=[{"kind": "ssh", "trigger": "switch", "outcome": "ok", "count": 3}])
-relay.shutdown_runtimes()
-print(json.dumps("done"))
-"""
+    def back(stamp: str) -> str:
+        if len(stamp) == 10:
+            return (date.fromisoformat(stamp) - shift).isoformat()
+        return (datetime.fromisoformat(stamp) - shift).astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+    db = sqlite3.connect(database)
+    with db:
+        days = db.execute("SELECT DISTINCT period_start FROM counter_aggregates ORDER BY period_start").fetchall()
+        for (day,) in days:
+            db.execute("UPDATE counter_aggregates SET period_start = ? WHERE period_start = ?", (back(day), day))
+        rows = db.execute("SELECT package_id, period_start, period_end, created_at, exported_at, payload_json"
+                          " FROM package_outbox").fetchall()
+        for package_id, start, end, created, exported, payload in rows:
+            body = json.loads(payload)
+            for key in ("period_start", "period_end", "generated_at"):
+                body[key] = back(body[key])
+            db.execute("UPDATE package_outbox SET period_start = ?, period_end = ?, created_at = ?, exported_at = ?,"
+                       " payload_json = ? WHERE package_id = ?",
+                       (back(start), back(end), back(created), back(exported) if exported else None,
+                        json.dumps(body, sort_keys=True, separators=(",", ":")), package_id))
+        db.execute("UPDATE consent_marks SET stamp = ? WHERE name = 'data'",
+                   (back(db.execute("SELECT stamp FROM consent_marks WHERE name = 'data'").fetchone()[0]),))
+    db.close()
 
 
-def desktop_session(home: Path) -> None:
-    with closing(DesktopClient(home)) as client:
-        client.ok("shared_metrics.set", {"enabled": True, "send": False, "first_run": True})
-        for command in ("model", "skin", "who-knows"):
-            client.ok("shared_metrics.slash_command", {"command": command})
-        for _ in range(2):
-            client.ok("shared_metrics.desktop_feature_use", {"area": "kanban"})
-            client.ok("shared_metrics.startup_latency", {"surface": "desktop", "elapsed_ms": 2400, "launch_id": "a"})
-            client.ok("shared_metrics.desktop_onboarding", {"step": "consent", "event": "completed"})
-        client.ok("shared_metrics.desktop_feature_use", {"area": "settings_keys"})
-        client.ok("shared_metrics.desktop_friction", {"friction": "renderer_crash", "detail": "oom"})
-        client.ok("shared_metrics.desktop_friction", {"friction": "backend_disconnect", "detail": "network"})
-        client.ok("shared_metrics.update_run", {"outcome": "failed", "failed_stage": "download",
-                                                "duration_ms": 45000, "mode": "package"})
-        client.ok("shared_metrics.update_run", {"outcome": "success", "duration_ms": 1000, "mode": "package"})
-        client.ok("shared_metrics.desktop_daily", {"day": _YESTERDAY, "bot_count": 2, "modes": [
-            {"mode": "sessions", "active_ms": 600000, "messages_sent": 4}, {"mode": "bots"}]})
-        client.ok("shared_metrics.desktop_long_frames", {"day": _YESTERDAY, "visible_ms": 4000000,
-                                                         "frames": [{"bucket": "250ms_to_1s", "count": 3}]})
-        client.ok("shared_metrics.desktop_connections", {
-            "day": _YESTERDAY, "inventory": {"saved_ssh": 2, "token_auth": 1, "primary_kind": "local",
-                                             "launch_mode": "primary"},
-            "used_kinds": ["local"], "used_count": 1,
-            "switches": [{"kind": "ssh", "trigger": "switch", "outcome": "ok", "count": 3}]})
+def wire(side: str, root: Path, steps: list[dict], extra: str,
+         ask: tuple[str, ...] = ASKS["oneshot"]) -> tuple[Counter, list[dict]]:
+    """The aged day's rows *side* sent, summed by (metric, dimensions), and every package it sent."""
+    home, work = root / side / "home", root / side / "work"
+    home.mkdir(parents=True)
+    work.mkdir(parents=True)
+    (work / "a.txt").write_text("x\n")
+    MetricsStore(home).reconcile(True, datetime.now(UTC) - timedelta(days=3))   # opted in three days ago
+    capture = metrics_capture.serve()
+    try:
+        _run(side, home, work, steps, capture.url, extra, ask)
+        stop_gateway(home)
+        age(home / "telemetry" / "shared_metrics" / "metrics.sqlite3")
+        day = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+        _run(side, home, work, [{"text": "trigger"}], capture.url)
+        capture.wait_for(1, timeout=15)
+        stop_gateway(home)
+        sent = [p for p in capture.packages if p["period_start"].startswith(day)]
+    finally:
+        capture.close()
+    rows: Counter = Counter()
+    for package in sent:
+        for metric in package["metrics"]:
+            dims = metric["dimensions"]
+            if metric["name"] == "hermes.install.snapshot":
+                dims = {k: v for k, v in dims.items() if k not in INSTALL_FACTS}
+            dims = {k: v for k, v in dims.items() if k not in TIMED}
+            if any(metric["name"] == name and dims.get(key) == value for name, key, value in MAIN_GATEWAY_ROWS):
+                continue
+            rows[(metric["name"], json.dumps(dims, sort_keys=True))] += metric["value"]
+    return rows, sent
 
 
-def both_desktops(tmp_path: Path) -> tuple[Path, Path]:
-    main_home, our_home = tmp_path / "main", tmp_path / "ours"
-    for home in (main_home, our_home):
-        home.mkdir()
-        (home / "config.yaml").write_text("model:\n  provider: openrouter\n" + ON)
-    main_python(main_home, _MAIN_DESKTOP, _YESTERDAY)
-    desktop_session(our_home)
-    return main_home, our_home
-
-
-def test_what_the_desktop_reports_is_counted_as_main_counts_it(tmp_path: Path) -> None:
-    main_home, our_home = both_desktops(tmp_path)
-    mains, ours = rows(main_home), rows(our_home)
-    assert ours == mains
-    assert len(ours) >= 15
-
-
-# -- packages and the wire -------------------------------------------------------------------------------
-
-_MAIN_PACKAGE = """
-import json
-from hermes_cli.observability.shared_metrics import SharedMetricsStore
-paths = SharedMetricsStore().create_and_export_package()
-print(json.dumps([json.loads(p.read_text()) for p in paths]))
-"""
-
-
-def metrics_of(packages: list[dict]) -> list[tuple[str, str, str, int]]:
-    return sorted((p["period_start"], m["name"], json.dumps(m["dimensions"], sort_keys=True), m["value"])
-                  for p in packages for m in p["metrics"])
-
-
-def unpackaged(home: Path) -> None:
-    """Put a store back to before any package was made (`main` packages at its exit flush): the rows
-    unpackaged, no package, no consent marks or windows. The same edit on either tree's store."""
-    root = home / "telemetry" / "shared_metrics"
-    with closing(sqlite3.connect(root / "metrics.sqlite3")) as conn, conn:
-        conn.execute("UPDATE counter_aggregates SET packaged_value = 0")
-        for table in ("package_outbox", "consent_marks", "send_consent_windows"):
-            conn.execute(f"DELETE FROM {table}")
-    for path in (root / "outbox").glob("*.json"):
-        path.unlink()
-
-
-def test_each_side_packages_the_others_store_alike(tmp_path: Path) -> None:
-    """The rows `main` wrote, packaged by this build, are `main`'s packages; the rows this build wrote,
-    packaged by `main`, are this build's."""
-    main_home, our_home = both_desktops(tmp_path)
-    mains_own = [json.loads(p.read_text()) for p in (main_home / "telemetry/shared_metrics/outbox").glob("*.json")]
-    for source, target in ((main_home, tmp_path / "ours-of-main"), (our_home, tmp_path / "main-of-ours"),
-                           (our_home, tmp_path / "ours-of-ours")):
-        shutil.copytree(source / "telemetry", target / "telemetry")
-        (target / "config.yaml").write_text(ON)
-    unpackaged(tmp_path / "ours-of-main")
-    ours_of_main = [json.loads(p.read_text()) for p in Store(tmp_path / "ours-of-main").package_now()]
-    ours_own = [json.loads(p.read_text()) for p in Store(tmp_path / "ours-of-ours").package_now()]
-    main_of_ours = main_python(tmp_path / "main-of-ours", _MAIN_PACKAGE)
-    assert metrics_of(ours_of_main) == metrics_of(mains_own)
-    assert metrics_of(main_of_ours) == metrics_of(ours_own) == metrics_of(mains_own)
-    assert {p["install_id"] for p in ours_of_main} == {rows_id(main_home)}
-    for package in (*ours_of_main, *ours_own):
-        assert set(package) == set(mains_own[0]) and package["schema_version"] == mains_own[0]["schema_version"]
-
-
-def rows_id(home: Path) -> str:
-    with closing(sqlite3.connect(home / "telemetry" / "shared_metrics" / "metrics.sqlite3")) as conn:
-        return conn.execute("SELECT value FROM telemetry_state WHERE key = 'install_id'").fetchone()[0]
-
-
-_MAIN_SEND = """
-import json, sys
-from hermes_cli.observability.shared_metrics import SharedMetricsStore
-from hermes_cli.observability.shared_metrics_sender import SharedMetricsSender
-endpoint = json.load(sys.stdin)
-store = SharedMetricsStore()
-store.create_and_export_package()
-outcome = SharedMetricsSender(store, endpoint, consent_check=None).send_pending()
-print(json.dumps(outcome.sent))
-"""
-
-
-def ready_to_send(home: Path) -> None:
-    """The same edit on both stores: unpackaged, today's rows moved to yesterday (a whole day), and a
-    consent window open from three days ago until now, so that day may be sent."""
-    unpackaged(home)
-    now = datetime.now(UTC)
-    opened = (now - timedelta(days=3)).isoformat().replace("+00:00", "Z")
-    with closing(sqlite3.connect(home / "telemetry" / "shared_metrics" / "metrics.sqlite3")) as conn, conn:
-        conn.execute("UPDATE counter_aggregates SET period_start = ? WHERE period_start > ?",
-                     (_YESTERDAY, _YESTERDAY))
-        conn.execute("INSERT INTO send_consent_windows VALUES (?, ?, NULL)",
-                     (opened, now.isoformat().replace("+00:00", "Z")))
-
-
-def test_both_senders_post_the_same_package_to_the_service(tmp_path: Path) -> None:
-    main_home, our_home = both_desktops(tmp_path)
-    with StandIn({f"POST {PATH}": Reply({"accepted": True}, 202)}) as server:
-        endpoint = f"{server.url}{PATH}"
-        for home in (main_home, our_home):
-            ready_to_send(home)
-        assert main_python(main_home, _MAIN_SEND, endpoint) == 1
-        store = Store(our_home)
-        store.package_now()
-        assert Sender(store, endpoint, consented=lambda: True, post=post, sleep=lambda _s: None).run().sent == 1
-    main_request, our_request = server.requests
-
-    def comparable(body: bytes) -> dict:
-        data = json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
-        for key in ("package_id", "install_id", "generated_at"):
-            data.pop(key)
-        data["resource"].pop("hermes_version")
-        data["metrics"] = sorted(data["metrics"],
-                                 key=lambda m: (m["name"], json.dumps(m["dimensions"], sort_keys=True)))
-        return data
-
-    assert comparable(our_request.body) == comparable(main_request.body)
-    for header in ("content-type", "user-agent", "content-encoding"):
-        assert our_request.headers.get(header) == main_request.headers.get(header)
+@pytest.mark.parametrize(("case", "how"), [*((c, "oneshot") for c in sorted(CASES)),
+                                           *((c, "query") for c in QUERY_CASES)])
+def test_the_same_actions_send_the_same_rows_as_main(tmp_path: Path, case: str, how: str) -> None:
+    steps, extra = CASES[case]
+    main_rows, main_sent = wire("main", tmp_path, steps, extra, ASKS[how])
+    ours_rows, ours_sent = wire("ours", tmp_path, steps, extra, ASKS[how])
+    assert main_sent, "main sent nothing: the comparison would be of two empty sets"
+    validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text()))
+    for package in ours_sent:
+        validator.validate(package)
+        assert sorted(package) == sorted(main_sent[0])
+        assert sorted(package["resource"]) == sorted(main_sent[0]["resource"])
+    differing = {key: (ours_rows.get(key, 0), main_rows.get(key, 0)) for key in {*ours_rows, *main_rows}
+                 if ours_rows.get(key, 0) != main_rows.get(key, 0)}
+    listed = "\n".join(f"{key}: {counts}" for key, counts in sorted(differing.items()))
+    assert not differing, f"rows (ours, main) that differ:\n{listed}"

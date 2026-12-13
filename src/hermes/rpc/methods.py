@@ -31,7 +31,6 @@ from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
 from hermes.rpc import starmap_types as sm
-from hermes.rpc import telemetry_types as tm
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -940,6 +939,59 @@ class SetSecret:
     value: str | None = field(repr=False)
     """None removes it."""
 
+
+# Shared metrics: the profile's consent (the desktop's settings switch and first-run strip) and what a client
+# measures itself.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MetricsConsent:
+    """The profile's shared-metrics answer as its own config.yaml holds it (defaults are not an answer)."""
+
+    enabled: bool
+    """Counters are kept locally."""
+    send: bool
+    """They are uploaded to Nous once a day (never without `enabled`)."""
+    decided: bool
+    """The profile answered; false: offer the question."""
+    reask: bool
+    """An old "No thanks" that may never have been seen: offer it once more, with the reason."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetMetricsConsent:
+    enabled: bool
+    send: bool = False
+    """Forced off when `enabled` is off: sending cannot outlive collection."""
+    first_run: bool = False
+    """The desktop's first-run answer: also counts `hermes.setup.completed` for the desktop."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SlashCommandTyped:
+    command: str
+    """What the person typed (`/model gpt-5`, `model`): only its registry name (or `skill`, `plugin`,
+    `unknown`) is counted."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClientReady:
+    surface: Literal["tui", "desktop", "desktop_attach"]
+    elapsed_ms: int
+    """Launch to usable, as the client measured it."""
+    launch_id: str = ""
+    """The client's per-launch id: a reconnect to this backend never counts twice."""
+
+
+METRICS_STATUS = Method("shared_metrics.status", Empty, MetricsConsent, "The profile's shared-metrics answer.")
+METRICS_SET = Method("shared_metrics.set", SetMetricsConsent, MetricsConsent,
+                     "Write both opt-ins and the offer version in one locked write; reconcile the send window.",
+                     Lane.WRITE)
+METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", SlashCommandTyped, Ok,
+                               "Count one slash command a person typed in the client, a locally handled one too.",
+                               Lane.WRITE)
+METRICS_STARTUP = Method("shared_metrics.startup_latency", ClientReady, Ok,
+                         "Count the client's launch-to-ready time once per launch.", Lane.WRITE)
 
 CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
 CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
@@ -2016,14 +2068,56 @@ class RunCommand:
     line: str
     """The whole line as typed, starting with "/"."""
     session: SessionId | None = None
+    answer: str | None = None
+    """The key of the choice the user made when `line` answered with `CommandResult.confirm`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandSpan:
+    text: str
+    tone: Literal["plain", "dim", "bold", "accent", "error", "warn", "ok"] = "plain"
+    """How the client draws it: the skin's accent, a dimmed hint, an error..."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandChoice:
+    key: str
+    """What `commands.run` is given back as `answer`: "once", "always", "cancel"."""
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandConfirm:
+    """A destructive command waiting for a yes (`approvals.destructive_slash_confirm`): ask, then run
+    `commands.run` again with the same `line` and `answer` set to the chosen key."""
+
+    kind: Literal["confirm"] = "confirm"
+    command: str
+    title: str
+    detail: str
+    choices: tuple[CommandChoice, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandEffect:
+    """What only the client can do after a command. `value`: the text for `draft`, the setting's
+    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes."""
+
+    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]
+    value: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandResult:
     output: str
-    """Text to show the user (markdown)."""
+    """Text to show the user (markdown): `lines` flattened, for a client that draws no tones."""
     session: SessionId | None = None
     """A session the command created or switched to (/new, /branch, /resume); open it."""
+    lines: tuple[tuple[CommandSpan, ...], ...] = ()
+    """The reply's lines, each a run of spans with their tone."""
+    effect: CommandEffect | CommandConfirm | None = None
+    """What the client does after drawing `lines`: apply an effect, or ask the question first."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2280,33 +2374,6 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
-# Shared metrics (`hermes.telemetry`): the profile's answer, and what a client reports about itself.
-
-SHARED_METRICS_STATUS = Method("shared_metrics.status", Empty, tm.SharedMetricsConsent,
-                               "The profile's shared-metrics answer, read from its config.yaml alone.")
-SHARED_METRICS_SET = Method("shared_metrics.set", tm.SetSharedMetrics, tm.SharedMetricsConsent,
-                            "Save the shared-metrics answer (both opt-ins) and settle the consent windows.",
-                            Lane.WRITE, (ev.ConfigChanged,))
-SHARED_METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", tm.SlashCommandUsed, Ok,
-                                      "Count a slash command the person typed.", Lane.WRITE)
-SHARED_METRICS_STARTUP_LATENCY = Method("shared_metrics.startup_latency", tm.StartupMeasured, Ok,
-                                        "Count the client's launch-to-ready time, once per launch.", Lane.WRITE)
-SHARED_METRICS_UPDATE_RUN = Method("shared_metrics.update_run", tm.UpdateRunReported, Ok,
-                                   "Count one packaged Desktop self-update.", Lane.WRITE)
-SHARED_METRICS_DESKTOP_FEATURE_USE = Method("shared_metrics.desktop_feature_use", tm.FeatureUsed, Ok,
-                                            "Count a Desktop area the person opened, once a UTC day.", Lane.WRITE)
-SHARED_METRICS_DESKTOP_FRICTION = Method("shared_metrics.desktop_friction", tm.FrictionSeen, Ok,
-                                         "Count one Desktop friction event (capped per day).", Lane.WRITE)
-SHARED_METRICS_DESKTOP_ONBOARDING = Method("shared_metrics.desktop_onboarding", tm.OnboardingStepped, Ok,
-                                           "Count one Desktop first-run step, once per profile.", Lane.WRITE)
-SHARED_METRICS_DESKTOP_DAILY = Method("shared_metrics.desktop_daily", tm.DesktopDay, tm.DayRecorded,
-                                      "Count one finished Desktop day of mode use.", Lane.WRITE)
-SHARED_METRICS_DESKTOP_LONG_FRAMES = Method("shared_metrics.desktop_long_frames", tm.LongFramesDay, tm.DayRecorded,
-                                            "Count one finished Desktop day of long frames.", Lane.WRITE)
-SHARED_METRICS_DESKTOP_CONNECTIONS = Method("shared_metrics.desktop_connections", tm.ConnectionsDay, tm.DayRecorded,
-                                            "Count one finished Desktop day of machine connections.", Lane.WRITE)
-
-
 # Local models: the managed llama.cpp runtime (machine-wide), the default model (this profile).
 
 LOCAL_MODELS_STATUS = Method("local_models.status", Empty, lm.LocalModelsStatus,
@@ -2359,6 +2426,7 @@ METHODS: tuple[Method, ...] = (
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
+    METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
@@ -2401,8 +2469,4 @@ METHODS: tuple[Method, ...] = (
     LOCAL_MODELS_INSTALL_RUNTIME, LOCAL_MODELS_DOWNLOAD, LOCAL_MODELS_DOWNLOAD_BROWSED, LOCAL_MODELS_PAUSE,
     LOCAL_MODELS_RESUME, LOCAL_MODELS_DELETE, LOCAL_MODELS_QUICKSTART, LOCAL_MODELS_SERVER, LOCAL_MODELS_EJECT,
     LOCAL_MODELS_ACTIVATE, LOCAL_MODELS_SEARCH, LOCAL_MODELS_SEARCH_FILES, LOCAL_MODELS_SIDELOAD,
-    SHARED_METRICS_STATUS, SHARED_METRICS_SET, SHARED_METRICS_SLASH_COMMAND, SHARED_METRICS_STARTUP_LATENCY,
-    SHARED_METRICS_UPDATE_RUN, SHARED_METRICS_DESKTOP_FEATURE_USE, SHARED_METRICS_DESKTOP_FRICTION,
-    SHARED_METRICS_DESKTOP_ONBOARDING, SHARED_METRICS_DESKTOP_DAILY, SHARED_METRICS_DESKTOP_LONG_FRAMES,
-    SHARED_METRICS_DESKTOP_CONNECTIONS,
 )

@@ -46,6 +46,7 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, fence_reply, shown, watching
+from hermes.agent.metering import Attribution, Meter
 from hermes.agent.notices import (
     Intent,
     Kind,
@@ -64,18 +65,19 @@ from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
-from hermes.core import ids
+from hermes.core import ids, units
 from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
-from hermes.telemetry.turns import Conversation as Metrics
-from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
+from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
 
@@ -156,6 +158,10 @@ class SessionOptions:
     # a one-shot or a child never reviews.
     background_review: bool = True
     curator: CuratorTask | None = None  # standalone skill review, outside user history
+    # Where the conversation's shared metrics go (`hermes.store.metrics.Metrics`); who dispatched it
+    # (None: read from `source`). A delegated child inherits both, as delegated.
+    metrics: Recorder = DISCARD
+    attribution: Attribution | None = None
 
 
 _DEFAULTS = SessionOptions()
@@ -214,23 +220,27 @@ class Session:
             window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
-        self._metrics = Metrics.open(setup.home.path, setup.environ, setup.options)
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
             if setup.memory_notice and setup.options.memory is not None else ()
         if self._memory is not None:
             self._memory.initialize(session_id, cwd=cwd, model=setup.route.model)
+        options = setup.options
+        self._meter = Meter(options.metrics, options.attribution or Attribution.of(options.source,
+                                                                                   oneshot=options.oneshot),
+                            lambda: self.surface, lambda: self._caller.route,
+                            lambda: self._compaction.policy.context_length or 0)
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
              packages: Provisioner | None = None, session_id: str | None = None, ask: Ask | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
-        answers for optional packages (None: none is installed or installable). *session_id* lets
+        answers for optional packages (None: this install's extras, installed on first use as the profile allows). *session_id* lets
         a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
         questions tools put to the user (None: nobody can answer)."""
         started = time.time()
         with ExitStack() as opening:
             cwd = cwd.resolve()
-            setup = _open.setup(home, environ, options, packages or NoProvisioner(), cwd=cwd)
+            setup = _open.setup(home, environ, options, packages or tool_packages.for_home(home.path, environ), cwd=cwd)
             opening.callback(setup.store.db.close)
             if setup.memory is not None:
                 opening.callback(setup.memory.discard)
@@ -286,7 +296,7 @@ class Session:
                 raise SessionNotFound(sid)
             if adopt is not None:
                 stored = replace(stored, model=None, provider=None, usage_anchor=None)
-            setup = _open.setup(home, environ, options, packages or NoProvisioner(),
+            setup = _open.setup(home, environ, options, packages or tool_packages.for_home(home.path, environ),
                                 resume=_open.Resume(store, stored, owner))
             if setup.memory is not None:
                 opening.callback(setup.memory.discard)
@@ -361,7 +371,7 @@ class Session:
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
-        on_event = self._metrics.watch(on_event, lambda: self._caller.route)
+        on_event = self._meter.turn(on_event, typed=not isinstance(text, Notice))
         emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
@@ -522,7 +532,7 @@ class Session:
         try:
             lease = self._lease()
             self._cancel = cancel or Cancel()
-            sink = _serialized(on_event) if on_event else _ignore
+            sink = self._meter.watch(_serialized(on_event) if on_event else _ignore)
             report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
             if report.outcome in ("compacted", "fallback"):
                 self._readings = [None, None]
@@ -671,7 +681,8 @@ class Session:
     def end(self, reason: str) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
         the first reason wins, and resuming clears it. False when it had ended already or was never
-        stored (no message yet)."""
+        stored (no message yet). The surface closing it reports the conversation's shared metrics."""
+        self._meter.end()
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
@@ -772,6 +783,11 @@ class Session:
         rows = stored.messages if stored is not None else []
         return notice_delivery.stored(notice, (stored_rows.user(m) for m in rows if m.role == "user"))
 
+    def side_text(self, task: str, system: str, user: str, *, max_tokens: int, timeout: units.Seconds) -> str:
+        """One side call on the `auxiliary.<task>` route (`/goal`'s judge: `goal_judge`), outside the
+        conversation: nothing is stored; callable while a turn runs. Raises `ModelError`/`RouteError`."""
+        return _open.side_text(self._setup, task, system, user, max_tokens=max_tokens, timeout=timeout)
+
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
         plus the side question; tools denied; at most three requests). Nothing is stored or changed;
@@ -815,8 +831,10 @@ class Session:
 
     def close(self) -> None:
         """Interrupts the running turn and every background delegation (each still records its
-        interrupted result), then closes the store."""
+        interrupted result), then closes the store. A conversation no surface ended reports its
+        shared metrics here."""
         self.interrupt("the session was closed")
+        self._meter.end()
         self._review.cancel("session ended")
         if self._built is not None:
             self._built.close()
@@ -829,7 +847,6 @@ class Session:
             self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close(self.transcript.written())
-        self._metrics.close()
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()

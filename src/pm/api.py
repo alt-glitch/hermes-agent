@@ -5,15 +5,17 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from pm.artifacts.download import Progress
 from pm.artifacts.packages import get
+from pm.disk.fs import KernelLock
 from pm.disk.receipt import Receipt
 from pm.environments.generation import Family
 from pm.environments.install import Session, Tool, selected_tools, tool_env_of
-from pm.environments.project import Project
+from pm.environments.project import Project, evaluate_marker, marker_environment
 from pm.environments.state import normalize
-from pm.environments.venv import site_packages
+from pm.environments.venv import current_abi, site_packages
 from pm.errors import InstallError
 from pm.layout import Layout
 
@@ -83,6 +85,13 @@ class Extras:
     def load(cls, layout: Layout) -> Extras:
         return cls(layout, Project.load(layout.checkout))
 
+    @classmethod
+    def for_home(cls, home: Path, environ: Mapping[str, str]) -> Extras | None:
+        """The extras of the install serving *home*, or None for a copy of Hermes with no
+        `pyproject.toml` to read them from (pm imported from someone else's site-packages)."""
+        layout = Layout.resolve({**environ, "HERMES_HOME": str(home)})
+        return cls.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
+
     @property
     def declared(self) -> tuple[str, ...]:
         return tuple(sorted(self.project.extras))
@@ -137,6 +146,15 @@ class Extras:
             receipt.finish(self.layout.receipts, code)
         self._adopt(generation.venv, Family(self.layout.venv_family), generation.id)
 
+    def ensure_tool(self, name: str) -> None:
+        """Install pm's tool *name* (ffmpeg, node, ...) into the store when this install does not have it
+        and lazy installs are allowed. Raises `InstallError` when refused."""
+        if find_tool(self.layout, name) is not None:
+            return
+        if not lazy_installs_allowed(self.layout):
+            raise InstallError(name, "is not installed and lazy installs are disabled", f"hermes pm install {name}")
+        ensure_tool(self.layout, name)
+
     def _adopt(self, venv: Path, family: Family, gen_id: str) -> None:
         found = site_packages(venv)
         if found is None:
@@ -148,7 +166,47 @@ class Extras:
             importlib.invalidate_caches()
 
 
-def environment_python(layout: Layout, name: str, requirements: Sequence[str]) -> Path:
-    from pm.commands import environment_python as build
+class SideEnvironment(NamedTuple):
+    """A built side environment: its site-packages, the requirements it was built from, and the
+    interpreter ABI its compiled packages are for."""
 
-    return build(layout, name, requirements=list(requirements))
+    site: Path
+    requirements: tuple[str, ...]
+    abi: str
+    lease: KernelLock | None = None  # held while this process imports from it, so `gc` keeps it
+
+    @property
+    def importable_here(self) -> bool:
+        """Its compiled packages fit the running interpreter."""
+        return self.abi == current_abi()
+
+    @classmethod
+    def selected(cls, layout: Layout, name: str, *, lease: bool = False) -> SideEnvironment | None:
+        """The selected generation of side environment *name*, or None when it was never built. With
+        *lease*, it is held against collection for as long as the returned value lives."""
+        family = Family(layout.side_family(name))
+        chosen = family.selected()
+        if chosen is None or (site := site_packages(chosen.venv)) is None:
+            return None
+        hold = family.lease(chosen.id) if lease else None
+        if hold is not None:
+            os.set_inheritable(hold.fd, False)
+        return cls(site, tuple(chosen.manifest.get("requirements", ())), str(chosen.manifest.get("abi", "")), hold)
+
+    @classmethod
+    def build(cls, layout: Layout, name: str, requirements: Sequence[str],
+              constraints: Sequence[str] = ()) -> SideEnvironment:
+        """Build (or reuse) side environment *name* holding exactly *requirements*, resolved so every
+        package named in *constraints* keeps that version. Raises `InstallError`."""
+        from pm.commands import environment_python
+
+        environment_python(layout, name, requirements=list(requirements), constraints=list(constraints))
+        built = cls.selected(layout, name)
+        if built is None:
+            raise InstallError("environment", f"{name} was built but has no site-packages")
+        return built
+
+    @staticmethod
+    def applies(marker: str) -> bool:
+        """A requirement's PEP 508 environment marker, evaluated for this machine and interpreter."""
+        return evaluate_marker(marker, marker_environment())

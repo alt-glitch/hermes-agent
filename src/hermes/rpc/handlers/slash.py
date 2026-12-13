@@ -10,25 +10,43 @@ is sent as a turn under the command's own request id (so a retried command sends
 """
 
 import hashlib
+import sqlite3
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.core.json import JsonMapping, JsonObject, JsonValue
+from hermes.core.config.views import AgentSection, ModelSection
+from hermes.core.ids import stored_session_id
+from hermes.core.json import JsonMapping
+from hermes.model import ModelError, RouteError, context_window
+from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
-from hermes.rpc.types import Command, SessionId
-from hermes.slash import Effect, Surface, dispatch, registry
+from hermes.rpc.handlers.records import message_ref
+from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
+from hermes.rpc.server import Fail
+from hermes.rpc.types import Command, NoticeId, SessionId
+from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
+from hermes.slash.goals import GoalManager, goal_budget
+from hermes.slash.reports import Facts
+from hermes.store import lineage
+from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
+    from hermes.agent import CompactionReport, ContextBreakdown, Session
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
     from hermes.slash import Reply
+    from hermes.slash.reply import RetryTarget
     from hermes.tools.toolsets import Selection
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
+# Commands `capabilities.commands_run` answers before the table, because they change what this server
+# publishes: /title and /branch (sessions.changed), /model.
+OWN = frozenset({"title", "branch", "model"})
 
 
 def listed(strings: Strings) -> tuple[Command, ...]:
@@ -42,23 +60,26 @@ def listed(strings: Strings) -> tuple[Command, ...]:
         for command in table.commands if command.runs_on(Surface.CLI) and command.name not in hidden)
 
 
-class RpcHost:
-    """One `commands.run` call as a slash-command host (`hermes.slash.Host`). Display settings a
-    command changes (`/verbose`, `/reasoning show`) are the client's to apply; saved choices go to
-    config.yaml through the handlers themselves."""
+class ServerHost:
+    """A conversation this server holds, as a slash-command host (`hermes.slash.Host` and the
+    capabilities over it): what `/status`, `/usage`, `/config`, `/context`, `/undo` and `/retry` read
+    and change, from the stored conversation and, when this server has it open, its live session.
+    The terminal UI and desktop (`RpcHost`) and a chat (`gateway.inbound.slash_host.GatewayHost`) are
+    this with their own members. Display settings a command changes are the client's to apply; saved
+    choices go to config.yaml through the handlers themselves."""
 
     def __init__(self, services: Services, session: SessionId | None, environ: Mapping[str, str],
-                 config: JsonMapping, strings: Strings) -> None:
-        self.surface = Surface.CLI
+                 config: Mapping[str, Any], strings: Strings, surface: Surface, cwd: Path) -> None:
+        self.surface = surface
         self.home = services.home
         self.profile_owner = services.profile_owner
         self.environ = environ
         self.config = config
         self.strings = strings
-        self.cwd = Path.cwd()
+        self.cwd = cwd
         self._services = services
         self._session = session
-        self._settings: JsonObject = {}
+        self._settings: dict[str, Any] = {}
 
     @property
     def busy(self) -> bool:
@@ -69,15 +90,159 @@ class RpcHost:
         return self._session
 
     def messages(self) -> Sequence[Mapping[str, object]]:
-        if self._session is None:
+        if self._session is None or self._services.catalog.get(self._session) is None:
             return ()
         rows, _more = self._services.catalog.messages(self._session, before=None, limit=10_000)
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
                  **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
 
-    def platform_homes(self) -> dict[str, str | None]:
-        from hermes.rpc.server import Fail
+    def setting(self, name: str) -> Any:
+        return self._settings.get(name)
 
+    def set_setting(self, name: str, value: Any) -> None:
+        self._settings[name] = value
+
+    def _stored(self) -> bool:
+        return self._session is not None and self._services.catalog.get(self._session) is not None
+
+    def facts(self) -> Facts:
+        """The open session's route; a conversation this server has not opened is described from what is
+        stored and the configured route (main's terminal UI answers from a slash worker with no agent), and
+        is not opened just to be read: a cron run stays read-only, an ended conversation stays ended."""
+        services, key = self._services, self._session
+        model = ModelSection.of(self.config)
+        row = services.catalog.get(key) if key else None
+        opened = services.engine.peek(key) if key else None
+        route = opened.route if opened is not None else None
+        reading = stored_context(services, key) if key and row else None
+        saved = SessionStore(services.catalog.db).load_tip(stored_session_id(key)) if key and row else None
+        anchor = saved.replay()[1] if saved is not None else None
+        window = context_window(route.model, route.provider, model.context_length
+                                if isinstance(model.context_length, int) else None) if route else (
+            reading.context_max if reading else 0)
+        base_url = str(model.base_url or "") or self.environ.get("OPENROUTER_BASE_URL", "")
+        turns = AgentSection.of(self.config).max_turns
+        return Facts(
+            model=route.model if route else (row.model if row and row.model else str(model.default or "")),
+            provider=route.provider if route else (row.provider if row and row.provider else str(model.provider or "")),
+            base_url=route.endpoint.url if route else base_url,
+            api_key=route.api_key.reveal() if route else _seeded_key(base_url, self.environ),
+            toolsets=(), started=row.started_at if row else services.started,
+            context_tokens=reading.context_used if reading else None, context_length=window,
+            estimated=reading.estimated if reading else False, prompt_tokens=anchor.prompt if anchor else 0,
+            max_turns=turns if isinstance(turns, int) and turns > 0 else None,
+            verbose=self.setting("tool_progress") == "verbose",
+            messages=sum(1 for message in self.messages() if message.get("role") != "system"),
+            compressions=_compressions(services, key) if key and row else 0)
+
+    def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None:
+        """The open session's full reading; a stored conversation this server has not opened is priced from
+        what is stored (`sessions.stored_context`), as `main`'s terminal UI does for an agentless session."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        if (session := self._services.engine.peek(key)) is not None:
+            return session.context_breakdown(expanded=expanded)
+        return stored_context(self._services, key)
+
+    def _writable(self, key: SessionId) -> None:
+        """Raise ValueError with the user's words when the conversation may not change (a cron run)."""
+        row = self._services.catalog.get(key)
+        if row is not None and row.source == "cron":
+            raise ValueError("This scheduled run is read-only.")
+
+    def retry_target(self) -> RetryTarget | None:
+        """The newest user turn `rewind(1)` would take. Raises ValueError with the user's words."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        self._writable(key)
+        return self._services.engine.use(key, live.retry_target)
+
+    def rewind(self, turns: int) -> tuple[int, str, int] | None:
+        """Take back the newest *turns* typed user turns (fewer when there are fewer), as
+        `sessions.rewind` does, so every client following the conversation drops them."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        self._writable(key)
+        typed = self._services.engine.use(key, live.typed_uids)
+        if not typed:
+            return None
+        taken = min(turns, len(typed))
+        try:
+            rewound = rewind_through(self._services, key, message_ref(typed[-taken]))
+        except Fail as failure:   # busy, busy elsewhere, summarized by compaction, an attachment gone
+            raise ValueError(failure.message) from None
+        return taken, rewound.text, len(rewound.removed)
+
+    def compress(self, focus: str | None) -> CompactionReport:
+        """`sessions.compress` without its client's review check (the user typed the command just now)."""
+        key = self._session
+        if key is None or not self._stored():
+            raise ValueError("no active session for /compress")
+        try:
+            return compact_now(self._services, key, focus)
+        except Fail as failure:
+            raise ValueError(failure.message) from None
+
+    def goals(self) -> GoalManager | None:
+        """The conversation's standing goal, in this profile's state.db (`goals.max_turns` its budget)."""
+        if self._session is None:
+            return None
+        return GoalManager(self._services.catalog.db, stored_session_id(self._session), goal_budget(self.config))
+
+    def last_user_message(self) -> str:
+        for message in reversed(self.messages()):
+            if message.get("role") == "user":
+                content = message.get("content")
+                return content if isinstance(content, str) else ""
+        return ""
+
+    def ask_aside(self, question: str) -> str | None:
+        """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
+        its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
+        `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
+        `error: <why>`). The task's id, None without a stored conversation."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        task = f"btw_{uuid.uuid4().hex[:6]}"
+        services = self._services
+
+        def answer() -> None:
+            try:
+                text = services.engine.use(key, lambda session: session.side_question(question))
+            except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
+                text = f"error: {error}"
+            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
+                                                 text=f'[btw "{question}"] {text}'))
+
+        services.live.aside(key, answer)
+        return task
+
+    def use_personality(self, name: str) -> None:
+        if self._session is not None and (opened := self._services.engine.peek(self._session)) is not None:
+            opened.set_personality(name or "none")
+
+    def toggle_yolo(self) -> bool | None:
+        """The open conversation's bypass (a new chat is open before its first message is stored)."""
+        def flip(session: Session) -> bool:
+            approvals = session.tool_state.approvals
+            approvals.yolo = not approvals.yolo
+            return approvals.yolo
+
+        key = self._session
+        if key is None:
+            return None
+        if (opened := self._services.engine.peek(key)) is not None:
+            return flip(opened)
+        if not self._stored():
+            return None
+        self._writable(key)
+        return self._services.engine.use(key, flip)
+
+    def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
         if messaging is None:
             raise Fail("unsupported", "Connect to a running gateway to inspect messaging.")
@@ -91,11 +256,43 @@ class RpcHost:
         platform = self.setting("platform")
         return preview_selection(self, platform if isinstance(platform, str) else "cli")
 
-    def setting(self, name: str) -> JsonValue:
-        return self._settings.get(name)
 
-    def set_setting(self, name: str, value: JsonValue) -> None:
-        self._settings[name] = value
+def _seeded_key(base_url: str, environ: Mapping[str, str]) -> str:
+    """The key `main`'s CLI seeds before it resolves a provider (`cli_init_mixin`): OpenAI's, then
+    OpenRouter's; OpenRouter's first for an openrouter.ai endpoint, where an OpenAI key only counts when
+    it is an OpenRouter one."""
+    openrouter, openai = environ.get("OPENROUTER_API_KEY", ""), environ.get("OPENAI_API_KEY", "")
+    if "openrouter.ai" in base_url:
+        return openrouter or (openai if openai.startswith("sk-or-") else "")
+    return openai or openrouter
+
+
+def _compressions(services: Services, key: SessionId) -> int:
+    """How many times the conversation was compacted: its lineage's segments ended by compaction."""
+    def count(conn: sqlite3.Connection) -> int:
+        owners = lineage.conversation(conn, stored_session_id(key))
+        if not owners:
+            return 0
+        marks = ",".join("?" * len(owners))
+        query = f"SELECT COUNT(*) FROM sessions WHERE end_reason = 'compression' AND id IN ({marks})"
+        return int(conn.execute(query, owners).fetchone()[0])
+
+    return services.catalog.db.read(count)
+
+
+class RpcHost(ServerHost):
+    """One `commands.run` call as a slash-command host: the terminal UI's and the desktop's."""
+
+    def __init__(self, services: Services, session: SessionId | None, environ: Mapping[str, str],
+                 config: JsonMapping, strings: Strings) -> None:
+        super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
+
+
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
+                             groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
+                             groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
+                             groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
+                             groups.APP_ASIDE, groups.APP_PERSONALITY, elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
@@ -105,31 +302,55 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
     if call.connection.client == "tui" or (call.connection.authenticated_socket and
                                            call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
-    reply = dispatch(params.line, host)
+    reply = dispatch(params.line, host, TABLE)
+    if params.answer is not None and reply.confirm is not None:
+        reply = answer(reply.confirm, params.answer, host, TABLE)
     return _applied(call, params, reply)
 
 
+# The effects only a client can apply, by the name the wire gives them.
+_CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]] = {
+    Effect.EXIT: "exit", Effect.NEW_SESSION: "new_session", Effect.CLEAR: "clear", Effect.REDRAW: "redraw",
+    Effect.SETTING: "setting", Effect.DRAFT: "draft"}
+
+
+def _typed(reply: Reply, session: SessionId | None = None, output: str | None = None) -> m.CommandResult:
+    """*reply* on the wire: its text, its lines with their tones, and what the client applies."""
+    confirm = reply.confirm
+    lines = list(reply.lines)
+    while lines and not "".join(span.text for span in lines[-1]).strip():   # `main` strips each answer's end
+        lines.pop()
+    text = "\n".join("".join(span.text for span in line) for line in lines) if output is None else output
+    if confirm is not None:
+        text = "\n".join(filter(None, (text, confirm.title, confirm.detail)))
+    kind = _CLIENT_EFFECTS.get(reply.effect)
+    return m.CommandResult(
+        output=text, session=session,
+        lines=tuple(tuple(m.CommandSpan(text=span.text, tone=span.tone.value) for span in line) for line in lines),
+        effect=m.CommandConfirm(command=confirm.command, title=confirm.title, detail=confirm.detail,
+                                choices=tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail)
+                                              for c in confirm.choices)) if confirm
+        else m.CommandEffect(kind=kind, value=reply.payload) if kind else None)
+
+
 def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.CommandResult:
-    output = reply.plain()
-    if reply.confirm is not None:
-        output = "\n".join(filter(None, (output, reply.confirm.title, reply.confirm.detail)))
     match reply.effect:
         case Effect.SKILL:
             key = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
             create = None if params.session else m.NewSession()
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, skill=True, create=create))
-            return m.CommandResult(output=f"Invoked {reply.payload.split()[0]}.", session=key if create else None)
+            return _typed(reply, key if create else None, f"Invoked {reply.payload.split()[0]}.")
         case Effect.RESUME:
-            return m.CommandResult(output=output, session=SessionId(reply.payload))
+            return _typed(reply, SessionId(reply.payload))
         case Effect.INTERRUPT if params.session is not None:
             call.services.live.interrupt(params.session, None)
         case Effect.SUBMIT if params.session is None and reply.payload:
             key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, create=m.NewSession()))
-            return m.CommandResult(output=output, session=key)
+            return _typed(reply, key)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
             mode = "steer" if reply.effect is Effect.STEER else "queue"
             turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode))
         case _:
             pass
-    return m.CommandResult(output=output)
+    return _typed(reply)

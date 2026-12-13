@@ -1,0 +1,263 @@
+# The 25 rules of Anthropic's security-guidance hooks (claude-plugins-official, commit 0bde168, Apache-2.0;
+# see NOTICE), as data. `path_filter` keeps a content rule to file types (js, python, not_docs); `path_check`
+# makes a rule fire on the path alone (github_workflow). Strings are TOML literal strings: no escapes.
+
+[[rule]]
+name = 'github_actions_workflow'
+reminder = '''
+⚠️ Security Warning: You are editing a GitHub Actions workflow file. Be aware of these security risks:
+
+1. **Command Injection**: Never use untrusted input (like issue titles, PR descriptions, commit messages) directly in run: commands without proper escaping
+2. **Use environment variables**: Instead of ${{ github.event.issue.title }}, use env: with proper quoting
+3. **Review the guide**: https://github.blog/security/vulnerability-research/how-to-catch-github-actions-workflow-injections-before-attackers-do/
+
+Example of UNSAFE pattern to avoid:
+run: echo "${{ github.event.issue.title }}"
+
+Example of SAFE pattern:
+env:
+  TITLE: ${{ github.event.issue.title }}
+run: echo "$TITLE"
+
+Other risky inputs to be careful with:
+- github.event.issue.body
+- github.event.pull_request.title
+- github.event.pull_request.body
+- github.event.comment.body
+- github.event.review.body
+- github.event.review_comment.body
+- github.event.pages.*.page_name
+- github.event.commits.*.message
+- github.event.head_commit.message
+- github.event.head_commit.author.email
+- github.event.head_commit.author.name
+- github.event.commits.*.author.email
+- github.event.commits.*.author.name
+- github.event.pull_request.head.ref
+- github.event.pull_request.head.label
+- github.event.pull_request.head.repo.default_branch
+- github.event.client_payload.* (repository_dispatch events — attacker can set any field)
+
+4. **Ref injection**: Never use untrusted input in `ref:` parameters of `actions/checkout`. For `client_payload.pr_number`, validate it matches `^[0-9]+$` before using in `ref: refs/pull/${{ ... }}/head`
+- github.head_ref'''
+path_check = 'github_workflow'
+
+[[rule]]
+name = 'child_process_exec'
+reminder = '''
+⚠️ Security Warning: Using child_process.exec() can lead to command injection vulnerabilities.
+
+exec() runs the command string through a shell, so any user input interpolated into it can inject arbitrary commands. Prefer child_process.execFile() (or spawn()) with an argument array instead of building a shell string.
+
+Instead of:
+  exec(`command ${userInput}`)
+
+Use:
+  import { execFile } from 'node:child_process'
+  execFile('command', [userInput], callback)
+
+Why execFile/spawn with an argument array is safer:
+- No shell is involved, so shell metacharacters in arguments are not interpreted
+- Arguments are passed directly to the program rather than interpolated into a command string
+
+Only use exec() if you absolutely need shell features and the input is guaranteed to be safe.'''
+substrings = ['child_process.exec', 'execSync(']
+regex = '(?<![a-zA-Z0-9_\.])exec\('
+path_filter = 'js'
+
+[[rule]]
+name = 'new_function_injection'
+reminder = '''
+⚠️ Security Warning: Using new Function() with string interpolation is a CODE INJECTION vulnerability. If any variable is concatenated or interpolated into the function body string, an attacker controlling that variable can execute arbitrary code. Use safe alternatives: for property access use obj[key] or array.reduce((o, k) => o[k], root); for computation use a safe expression parser. NEVER interpolate untrusted strings into new Function() bodies.'''
+substrings = ['new Function']
+
+[[rule]]
+name = 'eval_injection'
+reminder = '''
+⚠️ Security Warning: eval() executes arbitrary code and is a major security risk. Use JSON.parse() for data, ast.literal_eval() for Python literals, or a safe expression parser. If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '(?<![a-zA-Z0-9_\.])eval\('
+path_filter = 'not_docs'
+
+[[rule]]
+name = 'react_dangerously_set_html'
+reminder = '''
+⚠️ Security Warning: dangerouslySetInnerHTML can lead to XSS vulnerabilities if used with untrusted content. Ensure all content is properly sanitized using an HTML sanitizer library like DOMPurify, or use safe alternatives.'''
+substrings = ['dangerouslySetInnerHTML']
+
+[[rule]]
+name = 'document_write_xss'
+reminder = '''
+⚠️ Security Warning: document.write() can be exploited for XSS attacks and has performance issues. Use DOM manipulation methods like createElement() and appendChild() instead.'''
+substrings = ['document.write']
+
+[[rule]]
+name = 'innerHTML_xss'
+reminder = '''
+⚠️ Security Warning: Setting innerHTML with untrusted content can lead to XSS vulnerabilities. Use textContent for plain text or safe DOM methods for HTML content. If you need HTML support, consider using an HTML sanitizer library such as DOMPurify.'''
+substrings = ['.innerHTML =', '.innerHTML=']
+
+[[rule]]
+name = 'pickle_deserialization'
+reminder = '''
+⚠️ Security Warning: Loading pickle data (or equivalents: cPickle, cloudpickle, dill, marshal, shelve, joblib, pandas.read_pickle, numpy with allow_pickle=True) from untrusted sources allows arbitrary code execution.
+
+For simple data, prefer JSON or msgspec. For typed objects, prefer a schema-validated deserializer (msgspec.Struct, pydantic, marshmallow) that constructs only declared types.
+
+If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '(?<![a-zA-Z0-9_])pickle\.(loads?|Unpickler)\b|(?<![a-zA-Z0-9_])pkl_load\('
+path_filter = 'python'
+
+[[rule]]
+name = 'os_system_injection'
+reminder = '''
+⚠️ Security Warning: os.system() runs a shell and is a command-injection sink. Use subprocess.run([...]) with a list of arguments instead. If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+substrings = ['from os import system']
+regex = '\bos\.system\s*\('
+path_filter = 'python'
+
+[[rule]]
+name = 'python_subprocess_shell'
+reminder = '''
+⚠️ Security Warning: Using subprocess with shell=True enables command injection.
+
+UNSAFE:
+  subprocess.run(f"ls {user_input}", shell=True)
+  subprocess.call("grep " + pattern, shell=True)
+
+SAFE - pass arguments as a list without shell:
+  subprocess.run(["ls", user_input])
+  subprocess.call(["grep", pattern])
+
+When arguments are passed as a list without shell=True, special characters cannot be interpreted as shell metacharacters.'''
+regex = 'subprocess\.(?:run|call|Popen|check_output|check_call)\(.*shell\s*=\s*True'
+
+[[rule]]
+name = 'go_exec_shell_injection'
+reminder = '''
+⚠️ Security Warning: Using exec.Command with a shell interpreter (sh/bash) enables command injection.
+
+UNSAFE:
+  exec.Command("sh", "-c", "ping -c 1 " + host)
+  exec.Command("bash", "-c", fmt.Sprintf("df -h %s", path))
+
+SAFE - pass arguments directly without a shell:
+  exec.Command("ping", "-c", "1", host)
+  exec.Command("df", "-h", path)
+
+When arguments are passed directly (not through a shell), special characters in user input cannot be interpreted as shell metacharacters. This prevents command injection entirely.
+
+Additionally, validate user inputs:
+- For hostnames/IPs: use net.ParseIP() or a hostname regex
+- For file paths: use filepath.Clean() and verify the result is within an allowed directory
+- For numeric values: parse to int/float first'''
+regex = 'exec\.Command\(\s*"(?:sh|bash|/bin/sh|/bin/bash)"'
+
+[[rule]]
+name = 'unsafe_yaml_load'
+reminder = '''
+⚠️ Security Warning: yaml.load() / yaml.unsafe_load() execute arbitrary Python via !!python/object tags.
+
+Use yaml.safe_load() if the file only contains simple data structures (dicts, lists, strings, numbers). If you need typed objects, parse with safe_load and validate the result against a schema (pydantic, msgspec, marshmallow) — never use a custom Loader that constructs arbitrary types.'''
+regex = '\byaml\.load\s*\((?![^)\n]{0,80}\bSafe)'
+
+[[rule]]
+name = 'node_createcipher_no_iv'
+reminder = '''
+⚠️ Security Warning: Use crypto.createCipheriv() / createDecipheriv(). createCipher was removed in Node 22 and derives the key insecurely (no IV, MD5-based KDF).'''
+regex = '\bcrypto\.(createCipher|createDecipher)\b'
+
+[[rule]]
+name = 'aes_ecb_mode'
+reminder = '''
+⚠️ Security Warning: Use AES-GCM or AES-CBC with HMAC. ECB mode leaks plaintext structure (identical blocks encrypt to identical ciphertext).'''
+regex = '\bAES\.MODE_ECB\b|\bmodes\.ECB\s*\(|[\x22\x27]aes-\d+-ecb[\x22\x27]'
+
+[[rule]]
+name = 'tls_verification_disabled'
+reminder = '''
+⚠️ Security Warning: Don't disable TLS verification. This allows MITM attacks. For self-signed dev certs, add the CA to your trust store or use a properly-issued cert.'''
+regex = '''
+\bverify\s*=\s*False\b|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\x22\x27]?0|ssl\._create_unverified_context|check_hostname\s*=\s*False'''
+
+[[rule]]
+name = 'marshal_loads'
+reminder = '''
+⚠️ Security Warning: Loading pickle data (or equivalents: cPickle, cloudpickle, dill, marshal, shelve, joblib, pandas.read_pickle, numpy with allow_pickle=True) from untrusted sources allows arbitrary code execution.
+
+For simple data, prefer JSON or msgspec. For typed objects, prefer a schema-validated deserializer (msgspec.Struct, pydantic, marshmallow) that constructs only declared types.
+
+If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '\bmarshal\.loads?\s*\('
+
+[[rule]]
+name = 'shelve_open'
+reminder = '''
+⚠️ Security Warning: Loading pickle data (or equivalents: cPickle, cloudpickle, dill, marshal, shelve, joblib, pandas.read_pickle, numpy with allow_pickle=True) from untrusted sources allows arbitrary code execution.
+
+For simple data, prefer JSON or msgspec. For typed objects, prefer a schema-validated deserializer (msgspec.Struct, pydantic, marshmallow) that constructs only declared types.
+
+If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '\bshelve\.open\s*\('
+
+[[rule]]
+name = 'xml_unsafe_parse'
+reminder = '''
+⚠️ Security Warning: Use defusedxml.ElementTree. Python's stdlib XML parsers are vulnerable to XXE (external entity) and billion-laughs attacks by default.'''
+regex = '''
+\b(xml\.etree\.ElementTree|ElementTree|ET)\.(parse|fromstring|XML)\s*\(|\bminidom\.(parse|parseString)\s*\(|\bxml\.sax\.(parse|make_parser)\b'''
+
+[[rule]]
+name = 'pickle_variants_load'
+reminder = '''
+⚠️ Security Warning: Loading pickle data (or equivalents: cPickle, cloudpickle, dill, marshal, shelve, joblib, pandas.read_pickle, numpy with allow_pickle=True) from untrusted sources allows arbitrary code execution.
+
+For simple data, prefer JSON or msgspec. For typed objects, prefer a schema-validated deserializer (msgspec.Struct, pydantic, marshmallow) that constructs only declared types.
+
+If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '\b(cPickle|cloudpickle|dill)\.(load|loads)\s*\('
+
+[[rule]]
+name = 'outerHTML_xss'
+reminder = '''
+⚠️ Security Warning: Use textContent or sanitize with DOMPurify. outerHTML assignment is an XSS sink equivalent to innerHTML.'''
+substrings = ['.outerHTML =', '.outerHTML=']
+
+[[rule]]
+name = 'insertAdjacentHTML_xss'
+reminder = '''
+⚠️ Security Warning: Use insertAdjacentText() or sanitize with DOMPurify. insertAdjacentHTML is an XSS sink.'''
+substrings = ['.insertAdjacentHTML(']
+
+[[rule]]
+name = 'script_src_without_sri'
+reminder = '''
+⚠️ Security Warning: Add integrity="sha384-..." crossorigin="anonymous" to external script tags. Loading scripts without Subresource Integrity exposes you to CDN compromise.'''
+regex = '''
+<script\s+(?![^>]{0,400}integrity\s*=)[^>]{0,200}src\s*=\s*[\x22\x27](?:https?:)?//[^\x22\x27]{1,300}[\x22\x27][^>]{0,100}>'''
+
+[[rule]]
+name = 'torch_unsafe_load'
+reminder = '''
+⚠️ Security Warning: torch.load() defaults to weights_only=False, which unpickles arbitrary Python objects and allows arbitrary code execution.
+
+If the file only contains tensors and simple data structures, pass weights_only=True (or set TORCH_FORCE_WEIGHTS_ONLY_LOAD=1).'''
+regex = '(?:\btorch\.load|\.torch_load)\s*\((?![^)\n]{0,200}weights_only\s*=\s*True)'
+
+[[rule]]
+name = 'yaml_unsafe_load_variants'
+reminder = '''
+⚠️ Security Warning: yaml.load() / yaml.unsafe_load() execute arbitrary Python via !!python/object tags.
+
+Use yaml.safe_load() if the file only contains simple data structures (dicts, lists, strings, numbers). If you need typed objects, parse with safe_load and validate the result against a schema (pydantic, msgspec, marshmallow) — never use a custom Loader that constructs arbitrary types.'''
+regex = '(?:\byaml\.unsafe_load|\.yaml_unsafe_load)\s*\('
+
+[[rule]]
+name = 'pickle_wrapper_load'
+reminder = '''
+⚠️ Security Warning: Loading pickle data (or equivalents: cPickle, cloudpickle, dill, marshal, shelve, joblib, pandas.read_pickle, numpy with allow_pickle=True) from untrusted sources allows arbitrary code execution.
+
+For simple data, prefer JSON or msgspec. For typed objects, prefer a schema-validated deserializer (msgspec.Struct, pydantic, marshmallow) that constructs only declared types.
+
+If this is safe or is explicitly needed, briefly document that in a comment before continuing.'''
+regex = '''
+\bjoblib\.load\s*\(|\b(?:pd|pandas)\.read_pickle\s*\(|\.cloudpickle_load\s*\(|\b(?:np|numpy)\.load\s*\([^)\n]{0,200}allow_pickle\s*=\s*True'''

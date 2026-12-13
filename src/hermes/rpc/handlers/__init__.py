@@ -35,8 +35,8 @@ def table() -> Handlers[Services]:
         projects,
         sessions,
         settings,
+        shared_metrics,
         starmap,
-        telemetry,
         turns,
         workspace,
     )
@@ -52,6 +52,7 @@ def table() -> Handlers[Services]:
     groups.register(handlers)
     turns.register(handlers)
     settings.register(handlers)
+    shared_metrics.register(handlers)
     profiles.register(handlers)
     projects.register(handlers)
     workspace.register(handlers)
@@ -83,5 +84,7 @@ __all__ += [
     "records",
     "sessions",
     "settings",
+    "shared_metrics",
+    "slash",
     "turns",
 ]

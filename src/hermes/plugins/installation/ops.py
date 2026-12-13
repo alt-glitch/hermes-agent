@@ -11,17 +11,19 @@ directory, record row, list entries and nothing else.
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.fs import FileLock, read_json, write_json
+from hermes.plugins import requirements
 from hermes.plugins.installation import catalog, fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
 from hermes.plugins.runtime import discover
+from pm import InstallError
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -100,7 +102,8 @@ def _fetch(source: Source, staging: Path) -> tuple[Path, str, Manifest]:
     except ManifestError as error:
         if any((tree / old).is_file() for old in discover.PREVIOUS_MANIFESTS):
             raise PluginOpError("this plugin is written for the previous plugin API (plugin.yaml) and does not "
-                                "load in this Hermes; it needs porting to plugin.toml") from None
+                                "load in this Hermes; it needs porting to plugin.toml (`hermes plugins doctor "
+                                "<its folder>` lists what each part becomes)") from None
         raise PluginOpError("plugin.toml has problems:\n  " + "\n  ".join(map(str, error.problems))) from None
     if not API_VERSION.loads(manifest.api):
         raise PluginOpError(f"{manifest.id} needs plugin API {manifest.api}; this Hermes offers {API_VERSION}: "
@@ -203,6 +206,7 @@ def _remove(home: Home, plugin_id: str, step: Step) -> None:
     set_lists(home, plugin_id, enabled=None)
     step("listed")
     shutil.rmtree(aside, ignore_errors=True)
+    requirements.remove(home, target)
 
 
 def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:
@@ -222,19 +226,22 @@ def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:
     ConfigStore(home.path).update(change)
 
 
-def enable(home: Home, plugin_id: str) -> None:
-    """Turn an installed, usable plugin on (refused, with the reasons, for one that cannot load)."""
+def enable(home: Home, plugin_id: str, environ: Mapping[str, str] | None = None) -> None:
+    """Turn an installed, usable plugin on (refused, with the reasons, for one that cannot load), preparing
+    its Python packages first: they and the config change together or not at all."""
     from hermes.plugins.runtime.host import Plugins, State
 
-    entry = Plugins.open(home).entry(plugin_id)
+    plugins = Plugins.open(home, environ)
+    entry = plugins.entry(plugin_id)
     if entry is None:
         raise PluginOpError(f"No plugin named {plugin_id!r}. Run `hermes plugins list` to see installed plugins.")
     if entry.state not in (State.ENABLED, State.NOT_ENABLED, State.DISABLED) or entry.manifest is None:
         raise PluginOpError(f"{plugin_id} cannot be enabled ({entry.state}):\n  " + "\n  ".join(entry.problems))
-    missing = missing_packages(entry.manifest)
-    if missing:
-        raise PluginOpError(f"{plugin_id} needs Python packages this Hermes does not have: {', '.join(missing)}. "
-                            "Installing plugin packages is not in this build yet.")
+    try:
+        requirements.prepare(entry.manifest, home, plugins.environ)
+    except InstallError as error:
+        raise PluginOpError(f"{plugin_id} was not enabled: its Python packages could not be prepared ({error}).") \
+            from None
     set_lists(home, plugin_id, enabled=True)
 
 
@@ -244,24 +251,6 @@ def disable(home: Home, plugin_id: str) -> None:
     if Plugins.open(home).entry(plugin_id) is None:
         raise PluginOpError(f"No plugin named {plugin_id!r}. Run `hermes plugins list` to see installed plugins.")
     set_lists(home, plugin_id, enabled=False)
-
-
-def missing_packages(manifest: Manifest) -> list[str]:
-    """The manifest's exact pins this environment does not satisfy."""
-    from importlib import metadata
-
-    missing = []
-    for pin in manifest.python:
-        requirement = pin.split(";", 1)[0].strip()
-        name, _, version = requirement.partition("==")
-        name = name.split("[", 1)[0].strip()
-        try:
-            installed = metadata.version(name)
-        except metadata.PackageNotFoundError:
-            installed = ""
-        if installed != version.strip():
-            missing.append(pin)
-    return missing
 
 
 def update(home: Home, plugin_id: str, *, catalog_dir: Path | None = None, step: Step = _nothing) -> Installed:

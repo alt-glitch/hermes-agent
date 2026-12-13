@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.skills import _config
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
         SkillsBrowse,
         SkillsInspect,
         SkillsInstall,
+        SkillsPublish,
         SkillsSearch,
         SkillsUninstall,
         SkillsUpdate,
@@ -241,3 +243,48 @@ def audit(ctx: Context[SkillsAudit]) -> int:
             print(f"{name}: {error}", file=sys.stderr)
             failed = True
     return int(failed)
+
+
+def publish(ctx: Context[SkillsPublish]) -> int:
+    """`main`'s publish: the skill must have a description and pass the guard's scan; GitHub gets a pull request
+    from a fork, ClawHub takes submissions on its website."""
+    from hermes.tools.knowledge.skills import guard, publish
+    from hermes.tools.knowledge.skills.manifest import Manifest, read_manifest
+    from hermes.tools.net import Http, UrlPolicy
+
+    args = ctx.args
+    path = Path(args.skill_path).expanduser()
+    path = path if path.is_absolute() else ctx.home.path / "skills" / path
+    if not (path / "SKILL.md").is_file():
+        print(f"Error: No SKILL.md found at {path}", file=sys.stderr)
+        return 1
+    manifest = read_manifest(path / "SKILL.md", lenient=True)
+    if not isinstance(manifest, Manifest) or not manifest.description:
+        print("Error: SKILL.md must have a 'description' in frontmatter.", file=sys.stderr)
+        return 1
+    name = manifest.name or path.name
+    print(f"Scanning '{name}' before publish...")
+    verdict, findings = guard.scan(path)
+    print(f"Scan: {name}  Verdict: {verdict.upper()}")
+    for finding in findings:
+        print(f"  {finding.file}:{finding.line} {finding.severity}  {finding.description}")
+    if verdict == "dangerous":
+        print("Cannot publish a skill with DANGEROUS verdict.")
+        return 1
+    if args.to == "clawhub":
+        print(f"ClawHub publishing is not yet supported. Submit manually at {publish.CLAWHUB_SUBMIT}")
+        return 1
+    if not args.repo:
+        print("Error: --repo required for GitHub publish.\n"
+              "Usage: hermes skills publish <path> --to github --repo owner/repo", file=sys.stderr)
+        return 1
+    auth = publish.token(ctx.environ)
+    if not auth:
+        print(f"Error: GitHub authentication required.\nSet GITHUB_TOKEN in {ctx.home.path}/.env or run "
+              "'gh auth login'.", file=sys.stderr)
+        return 1
+    print(f"Publishing '{name}' to {args.repo}...")
+    http = Http(ctx.environ, policy=UrlPolicy.from_settings(_config(ctx), ctx.environ))
+    done, message = publish.github(path, name, args.repo, auth, http)
+    print(message if done else f"Error: {message}")
+    return 0 if done else 1
