@@ -307,6 +307,13 @@ class Plugin(Protocol):
         ...
 
     @property
+    def state(self) -> object:
+        """(API 1.6) What `[plugin] setup` returned in this process (None without one, or before it ran): the
+        plugin's own objects that outlive one call (running jobs, a client), owned by this activation. Close what
+        it holds in an `on_close` callback."""
+        ...
+
+    @property
     def models(self) -> ModelFacts:
         """(API 1.6) The profile's model providers, their models and reasoning levels, for the plugin's own
         pickers and checks."""
