@@ -5,7 +5,7 @@
  * laid out; their rows are cached by (message, width, options, revision) for a bounded number.
  */
 
-import type { MessageId, ToolCallId } from '@hermes/wire'
+import type { MessageId, Process, ToolCallId } from '@hermes/wire'
 import type { Line } from '../text/styled'
 import {
   BlockCache,
@@ -47,6 +47,9 @@ export class Viewport {
       readonly tool: (call: ToolCallId) => ToolLive | undefined
       readonly calls: (message: MessageId) => readonly ToolCall[]
       readonly delegated: (call: ToolCallId) => Delegated | undefined
+      readonly background?: (
+        call: ToolCall,
+      ) => { readonly process: Process; readonly now: number } | undefined
     },
   ) {}
 
@@ -65,8 +68,9 @@ export class Viewport {
       const t = this.live.tool(call)
       if (t === undefined) return ''
       active.set(call, t)
-      const seconds = t.state === 'running' ? Math.floor(t.seconds ?? 0) : ''
-      return `${t.state}:${t.progress.length}:${seconds}`
+      // A running call's row changes with its spinner (4 frames a second) and its clock.
+      const frame = t.state === 'running' ? Math.floor((t.now ?? 0) * 4) : ''
+      return `${t.state}:${t.end ?? ''}:${t.asking === true ? 1 : 0}:${t.progress.length}:${frame}`
     })
     const made = new Map<ToolCallId, Delegated>()
     for (const call of [
@@ -78,6 +82,15 @@ export class Viewport {
         made.set(call, d)
         tools.push(treeKey(d))
       }
+    }
+    const started = new Map<ToolCallId, { readonly process: Process; readonly now: number }>()
+    for (const c of [...calls, ...(message?.parts ?? []).flatMap(p => (p.kind === 'tool_call' ? [p] : []))]) {
+      const bg = started.has(c.call) ? undefined : this.live.background?.(c)
+      if (bg === undefined) continue
+      started.set(c.call, bg)
+      const p = bg.process
+      const ticking = p.state.kind === 'running' ? Math.floor(bg.now * 4) : ''
+      tools.push(`${p.id}:${p.state.kind}:${ticking}:${p.output.seen}:${p.watch.hits}`)
     }
     const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message ? this.store.stub(id)?.revision : -1}|${tools.join(',')}|${results?.key ?? ''}`
     const hit = this.cache.get(id)
@@ -93,6 +106,7 @@ export class Viewport {
         result: call => results?.parts.get(call),
         tool: call => active.get(call),
         delegated: call => made.get(call),
+        background: call => started.get(call.call),
         calls,
       },
       o,

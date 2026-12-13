@@ -5,9 +5,11 @@
  * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
  */
 
-import { parseId, SessionActivity, type Activity } from '@hermes/wire'
+import { isJsonObject, parseId, parseJson, SessionActivity, type Activity } from '@hermes/wire'
 import type {
   Event,
+  Process,
+  ToolEnd,
   Message,
   MessageId,
   Prompt,
@@ -49,6 +51,10 @@ interface Tool {
   state: ToolState
   progress: string
   finishedAt: number | null
+  /** How it ended (`tool.finished.end`), once it has. */
+  end: ToolEnd | null
+  /** How long it ran by the server's clock, once it ended. */
+  duration: number | null
 }
 
 export interface NoticeRow {
@@ -72,8 +78,15 @@ export class SessionState {
   private forest = new Forest([])
   private readonly local = new Set<MessageId>()
 
+  /** When this UI last saw each process's output grow (Unix seconds): the panel says how fresh a tail is. */
+  readonly outputAt = new Map<string, number>()
+
   constructor(readonly id: SessionId) {
     this.work = new SessionActivity(id, value => {
+      const before = new Map(this.activity.processes.map(p => [p.id, p.output.seen]))
+      for (const p of value.processes)
+        if (before.get(p.id) !== p.output.seen && p.output.tail !== '')
+          this.outputAt.set(p.id, Date.now() / 1000)
       this.activity = value
     })
   }
@@ -85,8 +98,29 @@ export class SessionState {
     return {
       state: t.state,
       progress: t.progress,
-      seconds: Math.max(0, end - t.startedAt),
+      seconds: t.duration ?? Math.max(0, end - t.startedAt),
+      end: t.end,
+      asking: this.prompts.some(p => p.call === call),
+      now,
     }
+  }
+
+  /**
+   * The background process a `terminal` call started. The value does not name its call yet (designer R1),
+   * so it is found by its command: the process of that command started nearest after the call did
+   * (the latest when the call's start is unknown). A redacted command never matches, so no row is drawn.
+   */
+  processOf(call: ToolCallId, args: string): Process | undefined {
+    const value = parseJson(args)
+    if (!isJsonObject(value) || value['background'] !== true) return undefined
+    const command = value['command']
+    if (typeof command !== 'string') return undefined
+    const same = this.activity.processes.filter(p => p.command === command)
+    if (same.length <= 1) return same[0]
+    const started = this.tools.get(call)?.startedAt
+    if (started === undefined) return same.at(-1)
+    const after = same.filter(p => p.started_at >= started - 1)
+    return after.toSorted((a, b) => a.started_at - b.started_at)[0] ?? same.at(-1)
   }
 
   /** The delegation a `delegate_task` call made, with the trees its children made, to draw under the call. */
@@ -95,7 +129,9 @@ export class SessionState {
       this.forest = new Forest(this.activity.delegations)
     const forest = this.forest
     const tree = forest.made(call)
-    return tree === undefined ? undefined : { tree, sub: session => forest.sub(session), now }
+    return tree === undefined
+      ? undefined
+      : { tree, sub: session => forest.sub(session), now, model: this.info?.model ?? null }
   }
 
   /** Tool calls the live turn started for a message, in the order they started. */
@@ -144,6 +180,8 @@ export class SessionState {
               state: t.status,
               progress: t.progress,
               finishedAt: null,
+              end: t.end,
+              duration: null,
             })
         }
         return
@@ -172,6 +210,8 @@ export class SessionState {
             state: 'running',
             progress: '',
             finishedAt: null,
+            end: null,
+            duration: null,
           })
         this.store.revision++
         return
@@ -188,6 +228,8 @@ export class SessionState {
         if (t !== undefined) {
           t.state = event.is_error ? 'error' : 'done'
           t.finishedAt = now
+          t.end = event.end
+          t.duration = event.duration_s
           this.store.revision++
         }
         return
@@ -212,8 +254,15 @@ export class SessionState {
       case 'turn.finished':
         this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
         this.usage = event.usage
+        // A call still running when the turn ended was cut off by the stop, or never got to run.
         for (const [call, t] of this.tools)
-          if (t.state === 'running') this.tools.set(call, { ...t, state: 'error', finishedAt: now })
+          if (t.state === 'running')
+            this.tools.set(call, {
+              ...t,
+              state: 'error',
+              finishedAt: now,
+              end: event.outcome === 'interrupted' ? 'interrupted' : 'not_run',
+            })
         this.prompts = this.prompts.filter(p => p.turn !== event.turn)
         if (event.error !== null) this.notices = [...this.notices, { level: 'error', text: event.error }]
         this.store.revision++

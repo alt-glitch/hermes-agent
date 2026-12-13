@@ -29,7 +29,9 @@ import { FULL_DETAILS } from '../transcript/layout'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
-import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply, recordActive } from './answers'
+import type { Over } from '../ui/root'
+import { Asking } from './asking'
+import { epilogue, imagePath, newLocalSessionId, nthReply, recordActive } from './answers'
 import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
@@ -70,6 +72,7 @@ export class TerminalApp {
     return this.inputs.draft
   }
   private readonly secret = new SecretEntry()
+  private readonly asking = new Asking()
   private strings = new Strings()
   private readonly voice = new Voice()
   private settings: Settings = DEFAULT_SETTINGS
@@ -112,7 +115,7 @@ export class TerminalApp {
     private readonly backend: Backend,
     private look: Look,
     private readonly size: () => { readonly cols: number; readonly rows: number },
-    private readonly draw: (s: Screen) => void,
+    private readonly draw: (s: Screen, over: Over) => void,
     private readonly quit: (code: number) => void,
     private readonly chrome: {
       readonly title: (text: string) => void
@@ -222,15 +225,29 @@ export class TerminalApp {
       tool: call => s.tool(call, Date.now() / 1000),
       calls: id => s.callsOf(id),
       delegated: call => s.delegated(call, Date.now() / 1000),
+      background: call => {
+        const process = s.processOf(call.call, call.arguments)
+        return process === undefined ? undefined : { process, now: Date.now() / 1000 }
+      },
     })
   }
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') this.render()
+      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work' || this.liveWork())
+        this.render()
     }, 250)
     this.render()
     trace('first-frame')
+  }
+
+  /** A background process or a delegated agent runs: its clock and spinner keep moving while you read. */
+  private liveWork(): boolean {
+    const { processes, delegations } = this.session.activity
+    return (
+      processes.some(p => p.state.kind === 'running') ||
+      delegations.some(d => d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'))
+    )
   }
 
   stop(): void {
@@ -545,9 +562,10 @@ export class TerminalApp {
   /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
   private promptKey(id: string, k: Key): boolean {
     const prompt = this.session.prompts.find(p => p.id === id)
-    const answer = prompt === undefined ? null : answerKey(prompt, k)
+    const answer = prompt === undefined ? null : this.asking.key(prompt, k)
     if (prompt === undefined || answer === null) return false
-    void this.respond(prompt.id, answer)
+    if (answer === 'moved') this.render()
+    else void this.respond(prompt.id, answer)
     return true
   }
 
@@ -601,9 +619,11 @@ export class TerminalApp {
       return this.shell(shell)
     }
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
-    if (clarify?.kind === 'clarify' && clarify.questions[0] !== undefined) {
+    const typed = clarify === undefined ? null : this.asking.typed(clarify, text)
+    if (clarify !== undefined && typed !== null) {
       this.draft.clear()
-      return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
+      if (typed === 'moved') return this.render()
+      return this.respond(clarify.id, typed)
     }
     let prepared: string | undefined
     if (hasInterpolation(text)) {
@@ -700,12 +720,12 @@ export class TerminalApp {
     const { cols, rows } = this.size()
     const o = this.secret.active ? null : this.overlays.current
     const picker = o?.kind === 'menu' ? o.menu : null
+    const work = o?.kind === 'work' ? o.panel.view(this.session.activity) : null
     const panel =
       o?.kind === 'sessions'
         ? (height: number) => o.switcher.panel(height)
-        : o?.kind === 'work'
-          ? (height: number) =>
-              o.panel.panel(this.session.activity, Math.max(1, cols - 1), height, this.look.theme)
+        : work !== null
+          ? () => []
           : undefined
     const editor = o?.kind === 'work' ? o.panel.editor : undefined
     const draft = editor ?? this.draft
@@ -758,7 +778,37 @@ export class TerminalApp {
       ],
       attachments: this.inputs.attachmentLabels,
     })
-    this.draw(s)
+    const session = this.session
+    const prompt = session.prompts[0]
+    this.draw(s, {
+      top: s.body.top,
+      card:
+        prompt === undefined || s.card === undefined || s.card.height === 0
+          ? null
+          : {
+              top: s.card.top,
+              frame: {
+                prompt,
+                asked: this.asking.state(prompt),
+                theme: this.look.theme,
+                now: Date.now() / 1000,
+                width: Math.max(20, cols - 1),
+                rows,
+              },
+            },
+      work:
+        work === null
+          ? null
+          : {
+              view: work,
+              theme: this.look.theme,
+              now: Date.now() / 1000,
+              width: Math.max(1, cols - 1),
+              height: s.body.height,
+              model: session.info?.model ?? null,
+              outputAt: id => session.outputAt.get(id),
+            },
+    })
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(
         rows,

@@ -121,71 +121,60 @@ export function processRows(p: Process, now: number, t: Theme, width: number, un
   return out
 }
 
+/** `2 running · 3 done · 1 failed`: the counts that are not zero, in a fixed order. */
+export function processCounts(all: readonly Process[]): string {
+  const n = { running: 0, done: 0, failed: 0, stopped: 0, lost: 0 }
+  for (const p of all) {
+    const st = p.state
+    if (st.kind === 'running') n.running++
+    else if (st.kind === 'exited' && st.code === 0) n.done++
+    else if (st.kind === 'exited') n.failed++
+    else if (st.kind === 'signalled') n.stopped++
+    else n.lost++
+  }
+  const parts = Object.entries(n).flatMap(([k, v]) => (v > 0 ? [`${v} ${k}`] : []))
+  return parts.length > 0 ? parts.join(' · ') : 'none yet'
+}
+
 /**
- * The processes panel: every process of the session, newest first, running ones on top; the
- * selected one's output tail below a rule. `height` is the rows the panel may use.
+ * One process in the panel: cursor, mark, command, state words and duration, the turn that started it
+ * and its backend when not local (both dropped under 88 columns). `stopping`: a stop was asked for.
  */
-export function processPanel(
-  all: readonly Process[],
-  selected: number,
+export function processPanelRow(
+  p: Process,
+  on: boolean,
   now: number,
   t: Theme,
   width: number,
-  height: number,
-): Line[] {
-  const running = all.filter(p => p.state.kind === 'running').length
-  const failed = all.filter(p => p.state.kind === 'exited' && p.state.code !== 0).length
-  const head: Line = [
-    sp(' Processes', { fg: t.label, bold: true }),
-    sp(`  ${running} running · ${all.length - running} finished${failed > 0 ? ` · ${failed} failed` : ''}`, {
-      fg: t.muted,
+  stopping: boolean,
+): Line {
+  const st = processStatus(p.state, p.started_at, now, t)
+  const s = stopping && !st.settled ? { ...st, mark: '■', style: { fg: t.warn }, words: 'stopping…' } : st
+  const wide = width >= 88
+  const turn = wide ? padEnd(`turn ${p.started_by.turn}`, 8) : ''
+  const where = wide && p.backend !== 'local' ? ` · ${sanitize(p.backend)}` : ''
+  const said = !s.settled && !stopping ? `running · ${s.words}` : s.words
+  const words = truncate(said + where, Math.max(8, Math.floor(width * 0.3)))
+  const right =
+    padEnd(words, Math.min(28, Math.max(textWidth(words), Math.floor(width * 0.3)))) +
+    (turn ? '  ' + turn : '')
+  const room = Math.max(10, width - 5 - textWidth(right) - 2)
+  return [
+    sp(on ? ' ▸ ' : '   ', { fg: t.accent, bold: true }),
+    sp(`${s.mark} `, s.style),
+    sp(padEnd(truncate(sanitize(p.command).replace(/\s+/g, ' '), room), room), {
+      fg: s.settled ? t.muted : t.text,
+      ...(on ? { bold: true } : {}),
     }),
+    sp('  '),
+    sp(right, { fg: s.mark === '✗' ? t.error : stopping ? t.warn : t.muted }),
   ]
-  const keys = '↑↓ select · x stop · tab agents · esc close '
-  const out: Line[] = [
-    [
-      ...head,
-      sp(' '.repeat(Math.max(1, width - lineWidth(head) - textWidth(keys)))),
-      sp(keys, { fg: t.muted, dim: true }),
-    ],
-    [sp('─'.repeat(width), { fg: t.border })],
-  ]
-  const listRows = Math.min(all.length, Math.max(3, Math.floor(height * 0.45)))
-  const first = Math.max(0, selected - listRows + 1)
-  all.slice(first, first + listRows).forEach((p, i) => {
-    const s = processStatus(p.state, p.started_at, now, t)
-    const on = first + i === selected
-    const where = p.backend === 'local' || width < 88 ? '' : ' ' + sanitize(p.backend)
-    const right = truncate(s.words + where, Math.max(8, width - 20))
-    const room = Math.max(10, width - 6 - textWidth(right))
-    out.push([
-      sp(on ? ' ▸ ' : '   ', { fg: t.accent }),
-      sp(`${s.mark} `, s.style),
-      sp(
-        padEnd(truncate(sanitize(p.command).replace(/\s+/g, ' '), room - 1), room),
-        on ? { fg: t.label, bold: true } : { fg: t.text },
-      ),
-      sp(right, { fg: s.mark === '✗' ? t.error : t.muted }),
-    ])
-  })
-  const p = all[selected]
-  if (p === undefined) return out
-  const size = `${p.output.seen} chars`
-  const label = ` ${p.id} · ${truncate(sanitize(p.cwd), 40)} · ${size}${p.output.truncated || p.output.tail_cut > 0 ? ' (tail)' : ''} `
-  out.push(
-    [],
-    [
-      sp('─── output', { fg: t.border }),
-      sp(label, { fg: t.muted }),
-      sp('─'.repeat(Math.max(0, width - 10 - textWidth(label))), { fg: t.border }),
-    ],
-  )
-  const room = Math.max(1, height - out.length)
-  for (const l of lastLines(p.output.tail, room))
-    out.push([sp('   '), sp(truncate(l, width - 4), { fg: t.text })])
-  return out
 }
 
-function lineWidth(line: Line): number {
-  return line.reduce((n, s) => n + textWidth(s.text), 0)
+/** The newest `n` lines of a process's tail, `back` lines up from the end (PgUp in the panel). */
+export function outputLines(p: Process, n: number, back = 0): string[] {
+  const lines = sanitize(p.output.tail).replace(/\n+$/, '').split('\n')
+  if (n <= 0 || p.output.tail === '') return []
+  const end = Math.max(Math.min(lines.length, n), lines.length - back)
+  return lines.slice(Math.max(0, end - n), end)
 }

@@ -1,0 +1,276 @@
+/**
+ * A tool call's rows in the transcript, in each state the wire carries (designer SPEC §0.2, §1.1, §2.1,
+ * §7.1): one mark vocabulary, how each call ended in words, the delegation tree headed by its call, a
+ * background process's own state under the call that started it.
+ */
+import { expect, test } from 'bun:test'
+import fc from 'fast-check'
+import {
+  newSessionId,
+  parseId,
+  type Child,
+  type Delegation,
+  type Message,
+  type Process,
+  type ToolEnd,
+  type ToolResultPart,
+} from '@hermes/wire'
+import { BlockCache, messageRows, type LayoutInput, type ToolLive } from '../../src/transcript/layout'
+import { NIGHT } from '../../src/views/palette'
+
+const NOW = 1_800_000_000
+const CALL =
+  parseId('ToolCallId', 'call-1') ??
+  (() => {
+    throw new Error('id')
+  })()
+const MSG =
+  parseId('MessageId', 'm00001') ??
+  (() => {
+    throw new Error('id')
+  })()
+
+const options = (width = 100) => ({
+  width,
+  theme: NIGHT,
+  density: 'comfortable' as const,
+  toolLines: 3,
+  expanded: new Set<string>(),
+})
+
+function assistant(name: string, args: object): Message {
+  return {
+    id: MSG,
+    role: 'assistant',
+    parts: [{ kind: 'tool_call', call: CALL, name, arguments: JSON.stringify(args) }],
+    created_at: NOW,
+    display_kind: null,
+    widget: null,
+  }
+}
+
+function result(
+  content: string,
+  end: ToolEnd | null,
+  isError = end !== null && end !== 'succeeded',
+): ToolResultPart {
+  return { kind: 'tool_result', call: CALL, name: 'x', content, is_error: isError, end, edits: [] }
+}
+
+function rows(message: Message, over: Partial<Omit<LayoutInput, 'message'>> = {}, width = 100): string[] {
+  const input: LayoutInput = {
+    message,
+    live: null,
+    result: () => undefined,
+    tool: () => undefined,
+    delegated: () => undefined,
+    calls: [],
+    ...over,
+  }
+  return messageRows(input, options(width), new BlockCache()).map(l => l.map(s => s.text).join(''))
+}
+
+test('a result that is an error in its own words is drawn failed, never a green mark (R9)', () => {
+  const m = assistant('delegate_task', { tasks: [1, 2, 3, 4, 5] })
+  const shown = rows(m, {
+    result: () =>
+      result('{"error": "Too many tasks: 5 provided, but max_concurrent_children is 4"}', 'succeeded'),
+  })
+  expect(shown[0]).toMatch(/^ {2}✗ delegate_task/)
+  expect(shown[1]).toContain('error: Too many tasks')
+  expect(shown.join('\n')).not.toContain('✓')
+})
+
+test('every end has its mark and its words; a duration never reads 0.0s', () => {
+  const cases: [ToolEnd, string, RegExp][] = [
+    ['succeeded', '✓', /0\.1s$/],
+    ['failed', '✗', /0\.1s$/],
+    ['refused', '⊘', /refused$/],
+    ['interrupted', '■', /interrupted · 0\.1s$/],
+    ['not_run', '■', /not run \(turn stopped\)$/],
+  ]
+  for (const [end, mark, words] of cases) {
+    const live: ToolLive = {
+      state: end === 'succeeded' ? 'done' : 'error',
+      progress: '',
+      seconds: 0.01,
+      end,
+      now: NOW,
+    }
+    const head = rows(assistant('read_file', { path: 'a.py' }), { tool: () => live })[0] ?? ''
+    expect(head.startsWith(`  ${mark} read_file a.py`)).toBe(true)
+    expect(head.trimEnd()).toMatch(words)
+  }
+})
+
+test('a call waiting for your approval says so instead of a clock', () => {
+  const live: ToolLive = { state: 'running', progress: '', seconds: 75, asking: true, now: NOW }
+  const head = rows(assistant('terminal', { command: 'rm -rf build/' }), { tool: () => live })[0] ?? ''
+  expect(head).toMatch(/^ {2}\? terminal \$ rm -rf build\/\s+waiting for your answer$/)
+  expect(head).not.toContain('1m 15s')
+})
+
+function child(index: number, state: Child['state'], model = 'm'): Child {
+  return {
+    index,
+    goal: `goal number ${index}`,
+    subagent: `sa-${index}`,
+    model,
+    session: newSessionId(),
+    state,
+  }
+}
+
+const states: fc.Arbitrary<Child['state']> = fc.oneof(
+  fc.record({ kind: fc.constant('queued' as const) }),
+  fc.record({
+    kind: fc.constant('running' as const),
+    since: fc.integer({ min: NOW - 3600, max: NOW }),
+    activity: fc.option(fc.constantFrom('terminal', 'read_file'), { nil: null }),
+    tools: fc.nat(40),
+  }),
+  fc.record({
+    kind: fc.constant('succeeded' as const),
+    summary: fc.string(),
+    at: fc.constant(NOW),
+    duration_s: fc.nat(500),
+  }),
+  fc.record({
+    kind: fc.constant('failed' as const),
+    error: fc.string(),
+    at: fc.constant(NOW),
+    duration_s: fc.nat(500),
+  }),
+  fc.record({
+    kind: fc.constant('interrupted' as const),
+    summary: fc.option(fc.string(), { nil: null }),
+    at: fc.constant(NOW),
+    duration_s: fc.nat(500),
+  }),
+  fc.record({
+    kind: fc.constant('timed_out' as const),
+    error: fc.string(),
+    at: fc.constant(NOW),
+    duration_s: fc.nat(500),
+  }),
+)
+
+test('the delegate_task row heads its tree: one row, the name once, every live child in one row', () => {
+  fc.assert(
+    fc.property(
+      fc.array(states, { minLength: 1, maxLength: 12 }),
+      fc.integer({ min: 60, max: 220 }),
+      (list, width) => {
+        const tree: Delegation = {
+          id: 'd',
+          parent: newSessionId(),
+          mode: 'sync',
+          call: CALL,
+          started_at: NOW - 95,
+          children: list.map((s, i) => child(i, s)),
+        }
+        const live: ToolLive = { state: 'running', progress: '', seconds: 1.3, now: NOW }
+        const shown = rows(
+          assistant('delegate_task', { goal: 'x' }),
+          { tool: () => live, delegated: () => ({ tree, sub: () => [], now: NOW }) },
+          width,
+        )
+        const head = shown[0] ?? ''
+        expect(head.match(/delegate_task/g)).toHaveLength(1)
+        expect(head).toContain(`${list.length} agent`)
+        expect(shown.some(l => l.includes('◇') || l.includes('◆'))).toBe(false)
+        // A live child is one row; its model is never repeated when it is the conversation's.
+        for (const [i, s] of list.entries()) {
+          if (s.kind !== 'running' && s.kind !== 'queued') continue
+          const at = shown.findIndex(
+            l => l.includes(`goal number ${i}`) || l.includes(`goal number ${i}`.slice(0, 6)),
+          )
+          expect(at).toBeGreaterThan(0)
+        }
+        // The metadata stays within one reading span, whatever the width.
+        for (const l of shown) expect(l.trimEnd().length).toBeLessThanOrEqual(Math.min(width, 120))
+        // Children that all succeeded fold to the head once the call returned.
+        if (list.every(s => s.kind === 'succeeded')) expect(head).toContain('all done')
+      },
+    ),
+  )
+})
+
+test('a delegation whose children all succeeded folds to its head once the call has returned', () => {
+  const tree: Delegation = {
+    id: 'd',
+    parent: newSessionId(),
+    mode: 'background',
+    call: CALL,
+    started_at: NOW - 95,
+    children: [0, 1, 2].map(i => child(i, { kind: 'succeeded', summary: 'ok', at: NOW, duration_s: 3 })),
+  }
+  const done: ToolLive = { state: 'done', progress: '', seconds: 1.3, end: 'succeeded', now: NOW }
+  const shown = rows(assistant('delegate_task', {}), {
+    tool: () => done,
+    delegated: () => ({ tree, sub: () => [], now: NOW }),
+  })
+  expect(shown).toHaveLength(1)
+  expect(shown[0]).toMatch(/^ {2}✓ delegate_task\s+3 agents · all done · background\s+1m 35s$/)
+})
+
+function proc(state: Process['state'], tail = ''): Process {
+  const id = parseId('ProcId', 'proc_282c376c2d91')
+  if (id === null) throw new Error('id')
+  return {
+    id,
+    command: 'cargo build --release',
+    cwd: '/w',
+    backend: 'local',
+    pty: false,
+    started_by: { session: 's', turn: 1, via: 'terminal' },
+    started_at: NOW - 92,
+    notify: false,
+    heartbeat_s: 0,
+    persist: false,
+    state,
+    output: {
+      seen: tail.length,
+      kept: tail.length,
+      tail,
+      tail_cut: 0,
+      truncated: false,
+      receipt: null,
+      read: false,
+    },
+    watch: { patterns: [], hits: 0, off: null },
+  }
+}
+
+const said = () => result('Background process started', 'succeeded')
+
+test("a background process shows its own state under the call, not the tool's words", () => {
+  const m = assistant('terminal', { command: 'cargo build --release', background: true })
+  const running = rows(m, {
+    result: said,
+    background: () => ({ process: proc({ kind: 'running', since: NOW - 754 }), now: NOW }),
+  })
+  expect(running[1]).toContain('⎿ ')
+  expect(running[1]).toMatch(/running in the background · 12m 34s/)
+  expect(running.join('\n')).not.toContain('Background process started')
+  const failed = rows(m, {
+    result: said,
+    background: () => ({
+      process: proc(
+        { kind: 'exited', code: 101, at: NOW },
+        'Compiling\nerror: could not compile `termdraw`\n',
+      ),
+      now: NOW,
+    }),
+  })
+  expect(failed[1]).toMatch(/✗ exit 101 · 1m 32s/)
+  expect(failed.join('\n')).toContain('could not compile')
+  const stopped = rows(m, {
+    result: said,
+    background: () => ({
+      process: proc({ kind: 'signalled', signal: 15, code: -15, stopped_by: 'user', at: NOW }),
+      now: NOW,
+    }),
+  })
+  expect(stopped[1]).toContain('■ stopped by you · signal 15')
+})

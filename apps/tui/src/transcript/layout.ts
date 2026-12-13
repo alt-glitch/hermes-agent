@@ -10,17 +10,19 @@ import {
   parseJson,
   type Delegation,
   type Message,
+  type Process,
   type ToolCallId,
   type ToolEnd,
   type ToolResultPart,
 } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
-import { truncate } from '../text/width'
+import { padEnd, textWidth, truncate } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
-import { delegationRows } from '../views/delegation'
+import { READING, treeHead, treeRows } from '../views/delegation'
+import { duration, processRows } from '../views/process'
 
 export type Density = 'comfortable' | 'compact'
 
@@ -43,6 +45,12 @@ export interface ToolLive {
   readonly state: ToolState
   readonly progress: string
   readonly seconds: number | null
+  /** How it ended, once it has (`tool.finished.end`). */
+  readonly end?: ToolEnd | null
+  /** An approval prompt is open for this call. */
+  readonly asking?: boolean
+  /** The clock the row is drawn at (Unix seconds): the spinner's frame. */
+  readonly now?: number
 }
 
 /** The delegation a `delegate_task` call made, drawn under the call with the trees its children made. */
@@ -50,6 +58,8 @@ export interface Delegated {
   readonly tree: Delegation
   readonly sub: (session: string) => readonly Delegation[]
   readonly now: number
+  /** The conversation's model: a child's is shown only when it differs. */
+  readonly model?: string | null
 }
 
 export interface ToolCall {
@@ -65,6 +75,8 @@ export interface LayoutInput {
   readonly result: (call: ToolCallId) => ToolResultPart | undefined
   readonly tool: (call: ToolCallId) => ToolLive | undefined
   readonly delegated: (call: ToolCallId) => Delegated | undefined
+  /** The background process a call started, with the clock to draw it at. */
+  readonly background?: (call: ToolCall) => { readonly process: Process; readonly now: number } | undefined
   /** Calls the live turn started for this message (a stored message carries its own). */
   readonly calls: readonly ToolCall[]
 }
@@ -171,62 +183,167 @@ export function resultText(content: string): string {
   return parts.length > 0 ? parts.join('\n') : content
 }
 
-const outcomeLabels = {
-  succeeded: '',
-  failed: '',
-  refused: ' refused',
-  not_run: ' not run',
-  interrupted: ' interrupted',
-} satisfies Record<ToolEnd, string>
+const SPIN = ['◐', '◓', '◑', '◒']
+
+/** A duration as a row's right column says it: `0.2s` under 10 s (never `0.0s`), then `14s`, `1m 05s`. */
+export function took(seconds: number): string {
+  if (seconds < 10) return `${Math.max(0.1, seconds).toFixed(1)}s`
+  return duration(seconds)
+}
+
+/**
+ * Whether a result the tool returned as a success is an error in its own words (`{"error": "..."}`:
+ * delegate_task's "Too many tasks"; designer R9). Drawn failed: never a green mark over an error.
+ */
+export function saysError(content: string): boolean {
+  if (content.startsWith('error:') || content.startsWith('Error:')) return true
+  const value = content.startsWith('{') ? parseJson(content) : undefined
+  if (!isJsonObject(value)) return false
+  const error = value['error']
+  const out = value['output'] ?? value['content'] ?? value['result']
+  return typeof error === 'string' && error !== '' && (out === undefined || out === '' || out === null)
+}
+
+interface Ending {
+  readonly mark: string
+  readonly style: Style
+  readonly words: string
+  readonly failed: boolean
+}
+
+/** The one mark vocabulary (designer SPEC §0.2) for a call: how it stands or how it ended, and for how long. */
+function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, t: Theme): Ending {
+  const secs = live?.seconds ?? null
+  const time = secs === null ? '' : took(secs)
+  if (live?.asking === true)
+    return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
+  const end = live?.end ?? result?.end ?? null
+  const running = live === undefined ? result === undefined && end === null : live.state === 'running'
+  if (running && live !== undefined) {
+    const spin = SPIN[Math.floor((live.now ?? 0) * 4) % SPIN.length] ?? '◐'
+    return { mark: spin, style: { fg: t.accent }, words: secs === null ? '' : duration(secs), failed: false }
+  }
+  const errorSaid = result !== undefined && !result.is_error && saysError(result.content)
+  switch (end) {
+    case 'refused':
+      return { mark: '⊘', style: { fg: t.warn }, words: 'refused', failed: false }
+    case 'interrupted':
+      return {
+        mark: '■',
+        style: { fg: t.warn },
+        words: time === '' ? 'interrupted' : `interrupted · ${time}`,
+        failed: false,
+      }
+    case 'not_run':
+      return { mark: '■', style: { fg: t.warn }, words: 'not run (turn stopped)', failed: false }
+    case 'failed':
+      return { mark: '✗', style: { fg: t.error }, words: time, failed: true }
+    case 'succeeded':
+    case null: {
+      const failed = errorSaid || (end === null && (live?.state === 'error' || result?.is_error === true))
+      if (failed) return { mark: '✗', style: { fg: t.error }, words: time, failed: true }
+      if (live === undefined && result === undefined)
+        return { mark: '■', style: { fg: t.muted }, words: 'no result', failed: false }
+      return { mark: '✓', style: { fg: t.ok }, words: time, failed: false }
+    }
+    default: {
+      const _exhaustive: never = end
+      return _exhaustive
+    }
+  }
+}
+
+/** A head row: mark, name, what it does, and the right column at most `READING` columns from the left. */
+function head(
+  mark: Ending | { mark: string; style: Style },
+  name: string,
+  what: Span,
+  right: string,
+  rightStyle: Style,
+  o: LayoutOptions,
+): Line {
+  const t = o.theme
+  const width = Math.min(o.width, READING)
+  const lead = 4 + textWidth(name)
+  const room = Math.max(0, width - lead - textWidth(right) - 3)
+  const said = truncate(what.text, room)
+  return [
+    gutter('  '),
+    { text: `${mark.mark} `, style: mark.style },
+    { text: name, style: { fg: t.text, bold: true } },
+    { text: ' ' + padEnd(said, room), style: what.style },
+    { text: '  ' + right, style: rightStyle },
+  ]
+}
 
 function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
   const live = input.tool(call.call)
   const result = input.result(call.call)
-  const state: ToolState =
-    live?.state ?? (result === undefined ? 'running' : result.is_error ? 'error' : 'done')
-  const mark = state === 'running' ? '◌' : state === 'error' ? '✗' : '●'
-  const markStyle: Style = { fg: state === 'error' ? t.error : state === 'running' ? t.warn : t.ok }
-  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
-  const secs = live?.seconds
-  const outcome = result?.end ? outcomeLabels[result.end] : ''
-  const elapsed =
-    secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
-  const tail = outcome + elapsed
-  const head: Line = [
-    gutter('  '),
-    { text: `${mark} `, style: markStyle },
-    { text: call.name, style: { fg: t.text, bold: true } },
-    {
-      text: ' ' + truncate(args, Math.max(0, o.width - call.name.length - 8 - tail.length)),
-      style: { fg: t.muted },
-    },
-    { text: tail, style: { fg: t.muted } },
-  ]
-  const out: Line[] = [head]
   const made = input.delegated(call.call)
-  if (made !== undefined)
-    out.push(
-      ...delegationRows(made.tree, {
-        now: made.now,
-        theme: t,
-        width: o.width,
-        sub: made.sub,
-        perLevel: 6,
-        depth: 3,
-      }),
-    )
-  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
-  // The tree says what the call's result says (dispatched, each child's end); the raw result shows with the
-  // details in full (Ctrl+O) or the call opened.
   const whole = o.expanded.has(call.call)
-  if (body === '' || (made !== undefined && !whole && o.toolLines < FULL_DETAILS)) return out
+  if (made !== undefined) {
+    // The call row IS the tree's summary: one head, the delegation's own clock, then the children.
+    const h = treeHead(made.tree, made.now, t)
+    const out: Line[] = [
+      head(
+        h,
+        call.name,
+        { text: ' ' + h.words, style: { fg: t.muted } },
+        duration(h.seconds),
+        { fg: t.muted },
+        o,
+      ),
+    ]
+    // A delegation whose children all succeeded folds to its head once its call has returned (Ctrl+O opens it).
+    const folded = h.allDone && live?.state !== 'running' && !whole && o.toolLines < FULL_DETAILS
+    if (!folded)
+      out.push(
+        ...treeRows(made.tree, {
+          now: made.now,
+          theme: t,
+          width: o.width,
+          sub: made.sub,
+          perLevel: 6,
+          depth: 3,
+          model: made.model ?? null,
+        }),
+      )
+    if (!whole && o.toolLines < FULL_DETAILS) return out
+    return [...out, ...resultRows(result === undefined ? '' : resultText(result.content), false, whole, o)]
+  }
+  const e = ending(live, result, t)
+  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
+  const out: Line[] = [
+    head(
+      e,
+      call.name,
+      { text: args, style: { fg: t.muted } },
+      e.words,
+      { fg: e.mark === '?' ? t.warn : t.muted },
+      o,
+    ),
+  ]
+  // A call that started a background process: the process's own state under it, not the tool's words.
+  const bg = input.background?.(call)
+  if (bg !== undefined && !whole)
+    return [...out, ...processRows(bg.process, bg.now, t, Math.min(o.width, READING), true)]
+  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
+  return [...out, ...resultRows(body, e.failed, whole, o)]
+}
+
+/** The result folded to `toolLines` lines under `⎿`; a failed call's first line in the error colour. */
+function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOptions): Line[] {
+  const t = o.theme
+  if (body === '' || o.toolLines <= 0) return []
+  const out: Line[] = []
   const lines = sanitize(body).split('\n')
-  const shown = whole ? lines : lines.slice(0, o.toolLines)
+  const shown = whole ? lines : lines.slice(0, Math.max(o.toolLines, failed ? 1 : 0))
   const rail: Span = gutter('    ⎿ ', { fg: t.border })
   const cont: Span = gutter('      ', {})
   shown.forEach((l, i) => {
-    const rows = wrap([{ text: l.slice(0, o.width * 2), style: { fg: t.muted } }], Math.max(4, o.width - 6), {
+    const style: Style = { fg: failed && i === 0 ? t.error : t.muted }
+    const rows = wrap([{ text: l.slice(0, o.width * 2), style }], Math.max(4, o.width - 6), {
       edgeSpace: false,
     })
     rows

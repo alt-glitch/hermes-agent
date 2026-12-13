@@ -8,8 +8,8 @@ import { parseId, type ConversationHit, type Session, type Usage } from '@hermes
 import { parseRecording, render, toAnsi, toText } from '../src/headless/frames'
 import type { Line, Span, Style } from '../src/text/styled'
 import { DAY, NIGHT } from '../src/views/palette'
-import { delegationRows } from '../src/views/delegation'
-import { processPanel, processRows } from '../src/views/process'
+import { treeRows } from '../src/views/delegation'
+import { processPanelRow, processRows } from '../src/views/process'
 import type { Look, Screen } from '../src/views/screen'
 import { toolLine, turnErrorRows } from '../src/views/states'
 import { switcher } from '../src/views/switcher'
@@ -37,7 +37,7 @@ function compose(body: readonly Line[], cols: number, rows: number, look: Look, 
       : panel
         ? [...body, ...fill]
         : [...fill, ...body]
-  return { rows: [...top, ...bottom], cursor: null }
+  return { rows: [...top, ...bottom], cursor: null, body: { top: 0, height: room } }
 }
 
 function write(name: string, s: Screen, cols: number, rows: number): void {
@@ -200,7 +200,8 @@ function processScreens(look: Look, suffix: string): void {
     [],
   ]
   write(`09-processes-inline${suffix}`, compose(body, cols, 34, look), cols, 34)
-  const panel = processPanel(PROCS, 4, NOW, t, cols - 1, 32)
+  // The panel itself is a Solid view now (ui/work-panel.tsx, captured live with termctrl); its rows are these.
+  const panel = PROCS.map((p, i) => processPanelRow(p, i === 4, NOW, t, cols - 1, false))
   write(`10a-processes-panel${suffix}`, compose(panel, cols, 34, look, true), cols, 34)
 }
 
@@ -336,9 +337,9 @@ function delegationScreens(look: Look, suffix: string): void {
       cols - 1,
     ),
   ]
-  const tree = delegationRows(TOP, { now: NOW, theme: t, width: cols - 1, sub: subOf, perLevel: 6, depth: 3 })
+  const tree = treeRows(TOP, { now: NOW, theme: t, width: cols - 1, sub: subOf, perLevel: 6, depth: 3 })
   write(`11a-delegation-tree${suffix}`, compose([...head, ...tree, []], cols, 30, look), cols, 30)
-  const folded = delegationRows(TOP, {
+  const folded = treeRows(TOP, {
     now: NOW,
     theme: t,
     width: cols - 1,

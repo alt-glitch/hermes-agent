@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { newSessionId, parseId, type Delegation, type Process } from '@hermes/wire'
 import { WorkPanel } from '../../src/run/work'
-import { DARK } from '../../src/view/theme'
 
 function job(n: number, done = false): Process {
   const id = parseId('ProcId', `proc_${String(n).padStart(12, '0')}`)
@@ -28,15 +27,14 @@ test('a completion or new job never transfers the stop key to another process', 
   const initial = { processes, delegations: [] }
   for (let target = 0; target < processes.length; target++) {
     const panel = new WorkPanel('processes')
-    panel.panel(initial, 80, 12, DARK)
+    panel.view(initial)
     panel.move(initial, processes.length - 1 - target)
     const next = { ...initial, processes: [...processes.map((_, i) => job(i, i > target)), job(40)] }
-    const rows = panel.panel(next, 60, 10, DARK)
-    const selected = rows.map(line => line.map(s => s.text).join('')).find(line => line.includes('▸'))
-    expect(selected).toContain(`build-${target} `)
+    const view = panel.view(next)
+    expect(view.processes[view.process]?.command).toBe(`build-${target}`)
     expect(panel.running(next)).toBe(job(target).id)
     const ended = { ...next, processes: next.processes.map((p, i) => (i === target ? job(i, true) : p)) }
-    panel.panel(ended, 80, 12, DARK)
+    panel.view(ended)
     expect(panel.running(ended)).toBeNull()
   }
 })
@@ -71,14 +69,14 @@ test('replayed history and another run of the same child cannot take its stop ke
   })
   const panel = new WorkPanel('agents')
   const initial = { processes: [], delegations: [run('selected')] }
-  panel.panel(initial, 80, 10, DARK)
+  panel.view(initial)
   const replay = { processes: [], delegations: [run('earlier'), run('selected')] }
-  panel.panel(replay, 36, 10, DARK)
+  panel.view(replay)
   expect(panel.key(replay, key('x'))).toMatchObject({ kind: 'control', target: { delegation: 'selected' } })
   panel.key(replay, key('s'))
   panel.editor?.paste('notes only')
   const replaced = { processes: [], delegations: [run('another')] }
-  panel.panel(replaced, 80, 10, DARK)
+  panel.view(replaced)
   expect(panel.key(replaced, key('return'))).toMatchObject({
     kind: 'control',
     target: { delegation: 'selected' },
@@ -118,13 +116,13 @@ test("k and j move like main's agents overlay; no key that moves ever stops work
   }
   for (const tab of ['agents', 'processes'] as const) {
     const panel = new WorkPanel(tab)
-    panel.panel(value, 80, 12, DARK)
+    panel.view(value)
     for (const name of ['k', 'j', 'k', 'up', 'down']) expect(panel.key(value, key(name))).toBeUndefined()
   }
   const panel = new WorkPanel('agents')
-  panel.panel(value, 80, 12, DARK)
+  panel.view(value)
   panel.key(value, key('j'))
-  panel.panel(value, 80, 12, DARK)
+  panel.view(value)
   expect(panel.key(value, key('x'))).toMatchObject({ kind: 'control', target: { child: { index: 1 } } })
 })
 
@@ -161,7 +159,7 @@ test('X stops the selected agent and every live agent below it, deepest first', 
     ] satisfies Delegation[],
   }
   const panel = new WorkPanel('agents')
-  panel.panel(value, 80, 20, DARK)
+  panel.view(value)
   const action = panel.key(value, key('X'))
   expect(action?.kind).toBe('subtree')
   const targets = action?.kind === 'subtree' ? action.targets.map(t => t.delegation) : []

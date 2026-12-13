@@ -76,6 +76,10 @@ export interface ScreenInput {
 export interface Screen {
   readonly rows: Line[]
   readonly cursor: { readonly row: number; readonly col: number } | null
+  /** The rows the transcript (or a panel over it) takes. */
+  readonly body: { readonly top: number; readonly height: number }
+  /** The rows left for the open prompt's card, above the composer (height 0: none open). */
+  readonly card?: { readonly top: number; readonly height: number }
 }
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
@@ -107,6 +111,12 @@ export function activity(input: ScreenInput): Line | null {
   const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
   const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'
   const running = input.session.running()
+  if (input.session.prompts.length > 0 && !turn.stopping)
+    return [
+      sp('? ', { fg: t.warn, bold: true }),
+      sp('waiting for your answer', { fg: t.warn }),
+      sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
+    ]
   const doing = turn.stopping
     ? 'stopping'
     : running.length > 0
@@ -125,41 +135,25 @@ export function activity(input: ScreenInput): Line | null {
   ]
 }
 
-function promptCard(p: Prompt, t: Theme, width: number): Line[] {
-  const border: Style = { fg: t.warn }
-  const w = Math.max(20, width - 2)
-  const top = (title: string): Line => [
-    sp(`╭─ ${title} `, border),
-    sp('─'.repeat(Math.max(0, w - textWidth(title) - 4)) + '╮', border),
-  ]
-  const mid = (text: string, style: Style = {}): Line => [
-    sp('│ ', border),
-    sp(padEnd(truncate(text, w - 3), w - 3), style),
-    sp('│', border),
-  ]
-  const bottom: Line = [sp('╰' + '─'.repeat(w - 1) + '╯', border)]
+/** Detail rows an approval card shows before `… N more lines` (3 on a short screen, so the choices stay). */
+export function detailRows(rows: number): number {
+  return rows <= 30 ? 3 : 6
+}
+
+/** Rows the prompt card takes above the composer (drawn by `ui/prompt-card.tsx`); borders included. */
+export function cardHeight(p: Prompt, rows: number): number {
   switch (p.kind) {
-    case 'approval':
-      return [
-        top(p.title),
-        ...p.detail
-          .split('\n')
-          .slice(0, 6)
-          .map(l => mid(l, { fg: t.text })),
-        mid(p.choices.map((c, i) => `${i + 1} ${c}`).join('   '), { fg: t.accent }),
-        bottom,
-      ]
-    case 'clarify':
-      return [
-        top('question'),
-        ...p.questions.flatMap(q => [
-          mid(q.question, { fg: t.text, bold: true }),
-          ...q.choices.map((c, i) => mid(`  ${i + 1}. ${c}`, { fg: t.muted })),
-        ]),
-        bottom,
-      ]
+    case 'approval': {
+      const lines = p.detail.split('\n').length
+      const shown = Math.min(lines, detailRows(rows)) + (lines > detailRows(rows) ? 1 : 0)
+      return 2 + shown + 1 + p.choices.length
+    }
+    case 'clarify': {
+      const most = Math.max(0, ...p.questions.map(q => q.choices.length))
+      return 2 + 1 + most
+    }
     case 'secret':
-      return [top(`secret: ${sanitize(p.name)}`), mid(sanitize(p.description), { fg: t.muted }), bottom]
+      return 3
     default: {
       const _exhaustive: never = p
       return _exhaustive
@@ -167,17 +161,29 @@ function promptCard(p: Prompt, t: Theme, width: number): Line[] {
   }
 }
 
+const plural = (n: number, word: string): string =>
+  `${n} ${word}${n === 1 ? '' : word === 'process' ? 'es' : 's'}`
+
 function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
   const ctx = s.usage?.context_tokens ?? 0
-  const jobs = s.activity.processes.length
-  const children = s.activity.delegations.reduce((n, d) => n + d.children.length, 0)
+  // Live work only (designer SPEC §2.2): settled processes and agents are history, not news.
+  const jobs = s.activity.processes.filter(p => p.state.kind === 'running').length
+  const children = s.activity.delegations.reduce(
+    (n, d) => n + d.children.filter(c => c.state.kind === 'running' || c.state.kind === 'queued').length,
+    0,
+  )
+  const work = [
+    ...(jobs > 0 ? [plural(jobs, 'process')] : []),
+    ...(children > 0 ? [plural(children, 'agent')] : []),
+  ].join(' · ')
+  const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
   const left = [
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
     sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
-    ...(jobs + children > 0 ? [sp(`  ${jobs} jobs · ${children} agents ^B`, { fg: t.accent })] : []),
+    ...(work === '' ? [] : [sp(`  ${spin} ${work}`, { fg: t.accent }), sp(' · Ctrl+B', { fg: t.muted })]),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
     ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
   ]
@@ -293,7 +299,8 @@ export function screen(input: ScreenInput): Screen {
   const t = input.look.theme
   const width = input.cols - 1
   const prompt = input.session.prompts[0]
-  const card = prompt === undefined ? [] : promptCard(prompt, t, width)
+  const card: Line[] =
+    prompt === undefined ? [] : Array.from({ length: cardHeight(prompt, input.rows) }, (): Line => [])
   const queue: Line[] = input.session.queue
     .slice(0, 3)
     .map((q, i) => [
@@ -390,5 +397,10 @@ export function screen(input: ScreenInput): Screen {
     input.editingPanel || (input.picker === null && input.panel === undefined && prompt === undefined)
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }
       : null
-  return { rows: rows.slice(0, input.rows), cursor }
+  return {
+    rows: rows.slice(0, input.rows),
+    cursor,
+    body: { top: header.length, height },
+    card: { top: notes.length + header.length + height, height: card.length },
+  }
 }

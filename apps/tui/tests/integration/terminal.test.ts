@@ -21,6 +21,11 @@ const NEW = [
 const worlds: World[] = []
 const ptys: Pty[] = []
 
+test("the bundle carries one Solid runtime (two would never deliver the app's frames to its views)", () => {
+  const bundle = readFileSync(NEW[3] ?? '', 'utf8')
+  expect(bundle.match(/Symbol\("solid-proxy"\)/g)).toHaveLength(1)
+})
+
 afterEach(async () => {
   for (const pty of ptys.splice(0)) await pty.stop()
   for (const world of worlds.splice(0)) await world.close()
@@ -126,6 +131,8 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '● ')
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
+    // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+    await waitFor(pty, '✓ done')
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -404,6 +411,8 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '● ')
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
+    // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+    await waitFor(pty, '✓ done')
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -454,7 +463,8 @@ test('background work: stop the selected process and open the delegated transcri
   await type(pty, 'Please start the work\r')
   await waitFor(pty, 'There are 3 files.')
   await type(pty, '/ps\r')
-  const jobs = await waitFor(pty, 'exit 3 ·')
+  // The process rows under the calls say `exit 3 ·` too: wait for the panel's own list.
+  const jobs = await waitFor(pty, /Processes[\s\S]*exit 3 ·/)
   // Either command may have launched first. Stop only the highlighted sleeper.
   const first = /▸ .*sleep 60/.test(jobs)
   if (!first) pty.write('\x1b[B')
@@ -462,7 +472,7 @@ test('background work: stop the selected process and open the delegated transcri
   pty.write('x')
   await waitFor(pty, 'stopped by you')
   pty.write('\x1b[B')
-  const shown = await waitFor(pty, /output[^\n]*\n\s+short-output/)
+  const shown = await waitFor(pty, /─── proc_[0-9a-f]+ ·[^\n]*\n\s+short-output/)
   expect(shown).toContain('exit 3')
   await pty.stop()
   const launch = launchFor('new', world, [], [100, 30])
@@ -503,7 +513,7 @@ for (const action of ['stop', 'steer'] as const) {
     await waitFor(pty, 'terminal ·')
     if (action === 'steer') {
       pty.write('s')
-      await waitFor(pty, 'Steer worker')
+      await waitFor(pty, 'steer it: enter sends')
       await type(pty, 'Include the appendix.\r')
       await waitFor(pty, 'Steer queued')
       await waitFor(pty, '1 done')
@@ -708,6 +718,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await waitFor(pty, '● ')
   await type(pty, 'hello\r')
   await waitFor(pty, 'First answer.')
+  // The turn has ended (not just its text arrived): /new on a running turn does not ask.
+  await waitFor(pty, '✓ done')
   await type(pty, '/new\r')
   await waitFor(
     pty,
@@ -814,6 +826,9 @@ test('a delegation three levels deep is drawn under its call and nested in the a
   )
   await waitFor(pty, '● ')
   await type(pty, 'Map the project.\r')
+  // Once every child succeeded the tree folds into its call's row (designer SPEC §1.1); Ctrl+O opens it.
+  await waitFor(pty, /✓ delegate_task {2}1 agent · all done · background/, 60_000)
+  pty.write('\x0f')
   // Under the call: each level indented under the child that made it, every child done with its summary.
   const inline = await waitFor(
     pty,
