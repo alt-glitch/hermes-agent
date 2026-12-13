@@ -26,8 +26,7 @@ from hermes_plugin.delegation import (
     TaskRequest,
 )
 
-from hermes.agent.delegation.child import section
-from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
+from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route, section
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home, InvalidProfileName, ProfileId
 from hermes.core.json import JsonObject, JsonValue
