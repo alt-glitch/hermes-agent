@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from hermes.cli.slash import TABLE as TERMINAL
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.slash import Effect, Surface, dispatch
@@ -69,28 +70,28 @@ def home(tmp_path: Path) -> Path:
 
 def test_resume_lists_numbers_and_switches(home: Path) -> None:
     host = Host(home, "20260104_000000_dddddd")
-    listing = dispatch("/resume", host).plain().splitlines()
+    listing = dispatch("/resume", host, TERMINAL).plain().splitlines()
     rows = [line for line in listing if line.startswith("  1 ") or line.startswith("  2 ") or line.startswith("  3 ")]
     assert [row.split()[-1] for row in rows] == ["20260102_000000_bbbbbb", "20260101_000000_aaaaaa"]
     assert "Older" in rows[1] and "second question" in rows[0]
-    picked = dispatch("/resume 2", host)
+    picked = dispatch("/resume 2", host, TERMINAL)
     assert (picked.effect, picked.payload) == (Effect.RESUME, "20260101_000000_aaaaaa")
     assert picked.plain() == '  ↻ Resumed session 20260101_000000_aaaaaa "Older" (1 user message, 2 total)'
-    by_title = dispatch("/resume <Older>", host)
+    by_title = dispatch("/resume <Older>", host, TERMINAL)
     assert by_title.payload == "20260101_000000_aaaaaa"
-    assert dispatch("/resume 20260104_000000_dddddd", host).plain() == "  Already on that session."
-    assert dispatch("/resume 3", host).effect is Effect.NONE
-    assert dispatch("/history", host).plain().splitlines()[1].startswith("(._.) No messages in the current chat")
+    assert dispatch("/resume 20260104_000000_dddddd", host, TERMINAL).plain() == "  Already on that session."
+    assert dispatch("/resume 3", host, TERMINAL).effect is Effect.NONE
+    assert dispatch("/history", host, TERMINAL).plain().splitlines()[1].startswith("(._.) No messages in the current chat")
 
 
 def test_title_renames_a_stored_conversation_and_refuses_a_taken_one(home: Path) -> None:
     host = Host(home, "20260102_000000_bbbbbb")
-    assert dispatch("/title  New   name ", host).plain() == "  Session title set: New name"
-    assert dispatch("/title", host).plain().splitlines()[1] == "  Title: New name"
+    assert dispatch("/title  New   name ", host, TERMINAL).plain() == "  Session title set: New name"
+    assert dispatch("/title", host, TERMINAL).plain().splitlines()[1] == "  Title: New name"
     taken = "  Title 'Older' is already in use by session 20260101_000000_aaaaaa"
-    assert dispatch("/title Older", host).plain() == taken
+    assert dispatch("/title Older", host, TERMINAL).plain() == taken
     fresh = Host(home, "20260105_000000_eeeeee")  # nothing stored yet: held for the first message
-    assert dispatch("/title Later", fresh).plain() == "  Session title set: Later"
+    assert dispatch("/title Later", fresh, TERMINAL).plain() == "  Session title set: Later"
     assert fresh.settings["pending_title"] == "Later"
-    assert dispatch("/title Older", fresh).plain() == taken
-    assert dispatch("/new now Older", fresh).plain().splitlines()[0].startswith("  Title 'Older' is already in use")
+    assert dispatch("/title Older", fresh, TERMINAL).plain() == taken
+    assert dispatch("/new now Older", fresh, TERMINAL).plain().splitlines()[0].startswith("  Title 'Older' is already in use")

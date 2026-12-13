@@ -160,10 +160,11 @@ class AgentEngine:
                 self._running.discard(key)
             self._evict()
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
         with self._running_session(key):
             opened, _ = self._session(key, None, for_turn=True)
-            report = opened.session.compact(cancel=cancel)
+            report = opened.session.compact(focus, cancel=cancel)
             if report.outcome in ("compacted", "fallback"):
                 opened.last = self.catalog.last_message(opened.session.id)
             return report
@@ -301,6 +302,19 @@ class AgentEngine:
                            context_window=context_window(route.model, route.provider,
                                                          length if isinstance(length, int) else None),
                            cwd=str(session.cwd))
+
+    def use[T](self, key: SessionId, act: Callable[[Session], T]) -> T:
+        """*act* on the stored conversation *key*, opening it when it is not open (a slash command
+        between turns: `/config`, `/undo`, `/rollback`). Raises KeyError when it is not stored."""
+        if self.catalog.get(key) is None:
+            raise KeyError(key)
+        opened, _created = self._session(key, None)
+        return act(opened.session)
+
+    def peek(self, key: SessionId) -> Session | None:
+        """The conversation *key* when this server has it open, without opening it."""
+        opened = self._opened(key)
+        return opened.session if opened else None
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         """Take back the stored conversation from the user message *through* on (`Session.rewind`);

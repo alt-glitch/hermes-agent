@@ -69,6 +69,7 @@ __all__ += [
     "session_dump",
     "session_rows",
     "sessions",
+    "state_meta",
     "sweep",
     "usage",
     "worktree_pins",

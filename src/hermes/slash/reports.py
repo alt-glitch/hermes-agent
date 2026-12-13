@@ -7,10 +7,11 @@ created and last activity, the tokens and calls summed over the conversation's l
 
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core.text import sanitize_display_text
 from hermes.slash.reply import Call, Host, Reply
@@ -50,7 +51,7 @@ class Reports(Host, Protocol):
     def facts(self) -> Facts: ...
 
 
-def _row(call: Call) -> SessionRow | None:
+def _row(call: Call[Host]) -> SessionRow | None:
     """The stored conversation, or None before its first message."""
 
     from hermes.store import StoreError
@@ -90,12 +91,28 @@ def status(call: Call[Reports]) -> Reply:
     return Reply.say(*lines, *report.status_section(host.home.path, host.environ, host.config), word_wrap=True)
 
 
-def _shown(call: Call) -> str:
+def status_app(call: Call[Reports]) -> Reply:
+    """`/status` in the terminal UI and the desktop: `main`'s `session.status` (`tui_gateway`), the
+    REPL's facts without the reasoning, approvals and context rows."""
+    host, facts, row = call.host, call.host.facts(), _row(call)
+    created = datetime.fromtimestamp(row.started_at if row else facts.started)
+    last = datetime.fromtimestamp(row.last_active_at) if row and row.last_active_at else created
+    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens) if row else 0
+    title = (row.title or "").strip() if row else ""
+    lines = ["Hermes TUI Status", "", f"Session ID: {host.session_id or ''}", f"Path: {_shown(call)}",
+             *([f"Title: {title}"] if title else []),
+             f"Model: {facts.model or '(unknown)'} ({facts.provider or 'unknown'})",
+             f"Created: {created.strftime(_STAMP)}", f"Last Activity: {last.strftime(_STAMP)}",
+             f"Tokens: {tokens:,}", f"Agent Running: {'Yes' if host.busy else 'No'}"]
+    return Reply.say(*lines)
+
+
+def _shown(call: Call[Host]) -> str:
     home, user = call.host.home.path, call.host.environ.get("HOME")
     return "~/" + home.relative_to(user).as_posix() if user and home.is_relative_to(user) else str(home)
 
 
-def _reasoning(call: Call) -> str | None:
+def _reasoning(call: Call[Host]) -> str | None:
     """The configured effort (`off` when reasoning is switched off), with whether thinking shows."""
     agent = call.host.config.get("agent")
     raw = agent.get("reasoning_effort") if isinstance(agent, Mapping) else None
@@ -208,6 +225,32 @@ def usage(call: Call[Reports]) -> Reply:
     return Reply.say(*lines)
 
 
+def usage_app(call: Call[Reports]) -> Reply:
+    """`/usage` in the terminal UI and the desktop: `main`'s `_format_live_usage_tokens` (`tui_gateway`),
+    flush-left, the context row from the last request's prompt, no duration row."""
+    row, facts = _row(call), call.host.facts()
+    if row is None or not row.api_calls:
+        return Reply.say(_NO_AGENT_USAGE)
+    prompt = row.input_tokens + row.cache_read_tokens
+    rows = [("Input tokens:", row.input_tokens), ("Output tokens:", row.output_tokens)]
+    if row.reasoning_tokens:
+        rows.append(("Reasoning tokens:", row.reasoning_tokens))
+    rows += [("Prompt tokens:", prompt), ("Completion tokens:", row.output_tokens),
+             ("Total tokens:", prompt + row.output_tokens), ("API calls:", row.api_calls)]
+    cells = [(label, f"{value:,}") for label, value in rows]
+    used, window = min(facts.prompt_tokens, facts.context_length), facts.context_length
+    if used and window:
+        mark = "~" if facts.estimated else ""
+        cells.append(("Current context:", f"{mark}{used:,} / {window:,} ({mark}{round(used / window * 100)}%)"))
+    cells += [("Messages:", f"{facts.messages:,}"), ("Compressions:", f"{facts.compressions:,}")]
+    lines = ["Session Token Usage", "─" * 40, f"Model: {facts.model or '(unknown)'}",
+             *(f"{label:<30}{value}" for label, value in cells)]
+    return Reply.say(*lines)
+
+
+_NO_AGENT_USAGE = "(._.) No active agent -- send a message first."
+
+
 def compact_duration(seconds: float) -> str:
     """`42s`, `3m`, `2h 5m`, `1.5d`."""
     if seconds < 60:
@@ -286,8 +329,7 @@ def toolsets(call: Call[ToolsetHost]) -> Reply:
 
 # --- /context --------------------------------------------------------------------------------------
 
-@runtime_checkable
-class Breakdowns(Protocol):
+class Breakdowns(Host, Protocol):
     """A host whose conversation can price its context window (`Session.context_breakdown`); None
     before a conversation is open."""
 
@@ -303,18 +345,59 @@ _COLUMNS, _ROWS = 20, 5    # 100 cells: one per percent of the window
 _SOURCES = frozenset({"local_estimate", "provider_usage", "provider_usage_plus_estimate"})
 
 
-def context(call: Call) -> Reply:
+def context(call: Call[Breakdowns]) -> Reply:
     """Show window occupancy, local estimates and the files that contributed to this prompt."""
     t = call.host.strings
     expanded = call.args.strip().lower() in ("all", "full", "details")
-    host = call.host
-    try:
-        found = host.context_breakdown(expanded=expanded) if isinstance(host, Breakdowns) else None
-    except Exception as error:  # a report: a failure is said, never raised into the chat
-        return Reply.say(f"  {t('cli.context.compute_failed', error=str(error))}")
+    found = _priced(call, expanded)
+    if isinstance(found, Exception):
+        return Reply.say(f"  {t('cli.context.compute_failed', error=str(found))}")
     if found is None:
         return Reply.say(f"  {t('cli.shared.no_active_agent')}")
-    body = [*_grid(found), "", *_category_lines(found, t)]
+    body = [*_grid(found), "", *_breakdown(found, t, expanded)]
+    if found.files:
+        body += ["", "Context files"]
+        labels = [_label(file.label) for file in found.files]
+        width = max(map(len, labels))
+        for file, label in zip(found.files, labels, strict=True):
+            glyph, reason = _FILE_STATUS[file.status]
+            note = f"  ({reason})" if reason else ""
+            body.append(f"{glyph} {label:<{width}} ~{file.tokens:>9,} tokens{note}")
+    return Reply.say("", f"  {t('cli.context.header', model=found.model)}", "", *(f"  {line}" for line in body), "")
+
+
+def context_app(call: Call[Breakdowns]) -> Reply:
+    """`/context` in the terminal UI and the desktop: `main`'s `_format_live_context_output`
+    (`tui_gateway`): the conversation's rows by role, then the breakdown without the grid."""
+    t = call.host.strings
+    expanded = call.args.strip().lower() in ("all", "full", "details")
+    rows = [row for row in call.host.messages() if row.get("role") != "system" or row.get("content")]
+    if not rows:
+        return Reply.say("Conversation is empty (no messages yet).")
+    roles = Counter(str(row.get("role") or "unknown") for row in rows)
+    lines = [f"Conversation: {len(rows)} messages",
+             "  " + ", ".join(f"{role}: {roles.get(role, 0)}" for role in ("user", "assistant", "tool", "system"))]
+    found = _priced(call, expanded)
+    if isinstance(found, Exception):
+        return Reply.say(*lines, t("cli.context.compute_failed", error=str(found)))
+    if found is not None and found.model:
+        lines.append(f"Model: {found.model}")
+    lines.append("Provider: auto")
+    return Reply.say(*lines, *(("", *_breakdown(found, t, expanded)) if found is not None else ()))
+
+
+def _priced(call: Call[Breakdowns], expanded: bool) -> ContextBreakdown | Exception | None:
+    """The host's breakdown, or the error that stopped it: `/context` is a report, so a failure is
+    said in the chat, never raised into it."""
+    try:
+        return call.host.context_breakdown(expanded=expanded)
+    except Exception as error:
+        return error
+
+
+def _breakdown(found: ContextBreakdown, t: Strings, expanded: bool) -> list[str]:
+    """The categories, the window line and its source, then the details or the hint to ask for them."""
+    body = _category_lines(found, t)
     if found.context_max > 0:
         mark = "~" if found.estimated else ""
         body += ["", t("gateway.context.window_line", mark=mark, used=f"{found.context_used:,}",
@@ -325,15 +408,7 @@ def context(call: Call) -> Reply:
         body.extend(_details(found, t))
     else:
         body += ["", t("gateway.context.hint_all")]
-    if found.files:
-        body += ["", "Context files"]
-        labels = [_label(file.label) for file in found.files]
-        width = max(map(len, labels))
-        for file, label in zip(found.files, labels, strict=True):
-            glyph, reason = _FILE_STATUS[file.status]
-            note = f"  ({reason})" if reason else ""
-            body.append(f"{glyph} {label:<{width}} ~{file.tokens:>9,} tokens{note}")
-    return Reply.say("", f"  {t('cli.context.header', model=found.model)}", "", *(f"  {line}" for line in body), "")
+    return body
 
 
 _FILE_STATUS = {

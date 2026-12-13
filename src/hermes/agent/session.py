@@ -65,7 +65,7 @@ from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
-from hermes.core import ids
+from hermes.core import ids, units
 from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
@@ -782,6 +782,11 @@ class Session:
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
         return notice_delivery.stored(notice, (stored_rows.user(m) for m in rows if m.role == "user"))
+
+    def side_text(self, task: str, system: str, user: str, *, max_tokens: int, timeout: units.Seconds) -> str:
+        """One side call on the `auxiliary.<task>` route (`/goal`'s judge: `goal_judge`), outside the
+        conversation: nothing is stored; callable while a turn runs. Raises `ModelError`/`RouteError`."""
+        return _open.side_text(self._setup, task, system, user, max_tokens=max_tokens, timeout=timeout)
 
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
