@@ -240,6 +240,6 @@ def with_message_agent(surface: ToolSurface) -> ToolSurface:
     """*surface* with `message_agent` after its tools: a Bot Chat's (main injects it there, in no toolset)."""
     if "message_agent" in surface.names:
         return surface
-    spec = ToolSpec("message_agent", "bot_mode", SCHEMA, handler="hermes.tools.bots.message:tool")
+    spec = ToolSpec("message_agent", "bot_mode", SCHEMA, handler=tool)
     return replace(surface, tools=(*surface.tools, {"type": "function", "function": SCHEMA}),
                    specs=MappingProxyType({**surface.specs, "message_agent": spec}))
