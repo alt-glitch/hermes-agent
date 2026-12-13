@@ -83,7 +83,8 @@ writeFileSync(
   join(home, 'config.yaml'),
   // multiplex_profiles: the gateway writes it on a multi-profile home after it starts, and a config change seen
   // later stops the launch profile's listener (handed to gateway-v1, plans/gateway-v1.md "From scale").
-  `model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:${modelPort}/v1\ngateway:\n  multiplex_profiles: true\n`,
+  `model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:${modelPort}/v1\ngateway:\n  multiplex_profiles: true\n` +
+    'telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n',
 )
 writeFileSync(join(home, '.env'), 'OPENAI_API_KEY=sk-fake-key-for-bench\n')
 

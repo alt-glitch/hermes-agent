@@ -26,6 +26,8 @@ import sqltrace  # noqa: E402
 from cli_bench import environment  # noqa: E402
 
 KEY = "bench-key-0123456789abcdef"
+PAGES = 40
+"""The list's offset pages read (2,000 rows): `main`'s offset grammar re-reads every row before the offset."""
 
 
 def free_port() -> int:
@@ -98,16 +100,17 @@ def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
 
         def every_page() -> str:
             offset, rows, pages = 0, 0, 0
-            while True:
+            while pages < PAGES:
                 status, body = get(port, f"/api/sessions?limit=50&offset={offset}")
                 pages += 1
                 rows += len(body.get("data", ()))
                 # Until an empty page: `has_more` is false on a page that carries pins (both trees).
                 if status != 200 or not body.get("data"):
-                    return f"{pages} pages, {rows} rows, last status {status}"
+                    break
                 offset += 50
+            return f"{pages} pages, {rows} rows"
 
-        act("GET /api/sessions every page by offset", every_page)
+        act(f"GET /api/sessions pages by offset (first {PAGES})", every_page)
         act("GET /api/sessions/{longest}", lambda: str(get(port, f"/api/sessions/{sid}")[0]))
         newest: dict = {}
 
