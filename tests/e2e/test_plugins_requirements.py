@@ -74,12 +74,13 @@ def wheel(name: str, version: str, module: str, requires: tuple[str, ...] = ()) 
 def index(tmp_path: Path) -> Iterator[str]:
     """`/simple/<project>/` pages linking wheels under `/files/`, as any PEP 503 index serves them."""
     root = tmp_path / "index"
-    # The index also serves a PyYAML that is not the version Hermes runs with: resolved alone, the greedy
-    # plugin's requirement would be satisfied by it; resolved against Hermes' versions, it cannot be.
-    assert metadata.version("PyYAML") != "1.0.0"
+    # The index also serves a psutil (a dependency of Hermes itself) that is not the version Hermes runs with:
+    # resolved alone, the greedy plugin's requirement would be satisfied by it; resolved against Hermes'
+    # versions, it cannot be.
+    assert metadata.version("psutil") != "1.0.0"
     wheels = [("hermes-test-dep", "1.0.0", "hermes_test_dep", ()),
-              ("pyyaml", "1.0.0", "yaml_stand_in", ()),
-              ("hermes-test-greedy", "1.0.0", "hermes_test_greedy", ("pyyaml==1.0.0",))]
+              ("psutil", "1.0.0", "psutil_stand_in", ()),
+              ("hermes-test-greedy", "1.0.0", "hermes_test_greedy", ("psutil==1.0.0",))]
     for name, version, module, requires in wheels:
         filename, data = wheel(name, version, module, requires)
         (root / "files").mkdir(parents=True, exist_ok=True)
