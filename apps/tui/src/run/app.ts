@@ -241,7 +241,7 @@ export class TerminalApp {
   wheel(direction: 'up' | 'down'): void {
     if (this.overlay !== null) return
     const { cols, rows } = this.size()
-    const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
+    const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded, now: Date.now() / 1000 })
     this.viewport.scroll(direction === 'up' ? 3 : -3, rows, opts, optionsKey(this.look))
     this.render()
   }
@@ -276,7 +276,7 @@ export class TerminalApp {
     if (prompt !== undefined && this.draft.empty && this.promptKey(prompt.id, k)) return
     const { rows } = this.size()
     const page = Math.max(4, rows - 8)
-    const opts = layoutOptions({ cols: this.size().cols, look: this.look, expanded: this.expanded })
+    const opts = layoutOptions({ cols: this.size().cols, look: this.look, expanded: this.expanded, now: Date.now() / 1000 })
     const okey = optionsKey(this.look)
     const busy = this.session.turn.kind === 'running'
     const matches = this.matches()
@@ -789,7 +789,7 @@ export class TerminalApp {
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(
         rows,
-        layoutOptions({ cols, look: this.look, expanded: this.expanded }),
+        layoutOptions({ cols, look: this.look, expanded: this.expanded, now: Date.now() / 1000 }),
         optionsKey(this.look),
       )
       if (win.wantsOlder) void this.older()

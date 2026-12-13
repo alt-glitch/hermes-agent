@@ -5,7 +5,7 @@
  * laid out; their rows are cached by (message, width, options, revision) for a bounded number.
  */
 
-import type { Message, MessageId, ToolCallId } from '@hermes/wire'
+import type { Message, MessageId } from '@hermes/wire'
 import type { Line } from '../text/styled'
 import { BlockCache, messageRows, type LayoutOptions, type ToolCall, type ToolLive } from './layout'
 import type { TranscriptStore } from './store'
@@ -37,7 +37,7 @@ export class Viewport {
   constructor(
     private readonly store: TranscriptStore,
     private readonly live: {
-      readonly tool: (call: ToolCallId) => ToolLive | undefined
+      readonly tool: (call: ToolCall) => ToolLive | undefined
       readonly calls: (message: MessageId) => readonly ToolCall[]
     },
   ) {}
@@ -91,12 +91,11 @@ export class Viewport {
   /** What of a message's tool calls can change after it is stored: state, result, progress, seconds. */
   private toolKey(message: Message | null, calls: readonly ToolCall[]): string {
     let key = ''
-    const one = (call: ToolCallId): void => {
-      const t = this.live.tool(call)
-      key += `${t?.state ?? '-'}${this.store.result(call) === undefined ? '' : 'r'}${t?.progress.length ?? 0}${t?.state === 'running' ? Math.floor(t.seconds ?? 0) : ''},`
+    const one = (call: ToolCall): void => {
+      key += `${this.live.tool(call)?.key ?? '-'}${this.store.result(call.call) === undefined ? '' : 'r'},`
     }
-    for (const p of message?.parts ?? []) if (p.kind === 'tool_call') one(p.call)
-    for (const c of calls) one(c.call)
+    for (const p of message?.parts ?? []) if (p.kind === 'tool_call') one(p)
+    for (const c of calls) one(c)
     return key
   }
 

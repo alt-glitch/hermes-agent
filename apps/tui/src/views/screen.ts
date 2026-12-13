@@ -14,6 +14,7 @@ import type { Viewport } from '../transcript/viewport'
 import { sanitize } from '../text/sanitize'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
+import { turnEndRows } from './states'
 
 export type StatusStyle = 'line' | 'header'
 
@@ -76,18 +77,10 @@ function short(n: number): string {
 }
 
 /** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
-export function activity(input: ScreenInput): Line | null {
+export function activity(input: ScreenInput): Line[] {
   const t = input.look.theme
   const turn = input.session.turn
-  if (turn.kind === 'idle') {
-    const f = turn.finished
-    if (f === null || input.now - f.at > 8) return null
-    const ok = f.error === null && f.outcome !== 'interrupted'
-    return [
-      sp(ok ? '✓ ' : f.outcome === 'interrupted' ? '◼ ' : '✗ ', { fg: ok ? t.ok : t.warn }),
-      sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted }),
-    ]
-  }
+  if (turn.kind === 'idle') return turn.finished === null ? [] : turnEndRows(turn.finished, t, input.cols - 1)
   const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
   const running = input.session.running()
   const doing = turn.stopping
@@ -101,10 +94,12 @@ export function activity(input: ScreenInput): Line | null {
         ? 'compressing context'
         : 'thinking'
   return [
-    sp(`${spin} `, { fg: t.accent }),
-    sp(doing, { fg: t.text }),
-    sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
-    sp('  esc to interrupt', { fg: t.muted, dim: true }),
+    [
+      sp(`${spin} `, { fg: t.accent }),
+      sp(doing, { fg: t.text }),
+      sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
+      sp('  esc to interrupt', { fg: t.muted, dim: true }),
+    ],
   ]
 }
 
@@ -159,6 +154,7 @@ function statusLine(input: ScreenInput): Line {
     sp(input.model, { fg: t.text }),
     sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
+    ...background(s.background(), t),
     ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
   ]
   const title = s.info?.title ?? ''
@@ -172,6 +168,15 @@ function statusLine(input: ScreenInput): Line {
     sp(label, { fg: title !== '' ? t.accent : t.muted }),
     sp(' '),
   ]
+}
+
+/** "◐ 2 processes · 3 agents" while anything runs in the background (/ps and /agents show them). */
+function background(b: { readonly processes: number; readonly agents: number }, t: Theme): Span[] {
+  const parts = [
+    b.processes > 0 ? `${b.processes} process${b.processes === 1 ? '' : 'es'}` : '',
+    b.agents > 0 ? `${b.agents} agent${b.agents === 1 ? '' : 's'}` : '',
+  ].filter(x => x !== '')
+  return parts.length === 0 ? [] : [sp(`  ◐ ${parts.join(' · ')}`, { fg: t.accent })]
 }
 
 function pickerRows(
@@ -237,9 +242,10 @@ export function overlay(base: Line, x: number, over: Line): Line {
   return [...out, ...over]
 }
 
-export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expanded'>): LayoutOptions {
+export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expanded' | 'now'>): LayoutOptions {
   return {
     width: input.cols - 1,
+    now: input.now,
     theme: input.look.theme,
     density: input.look.density,
     toolLines: input.look.toolLines,
@@ -307,7 +313,7 @@ export function screen(input: ScreenInput): Screen {
     ...notes,
     ...card,
     ...queue,
-    ...(act === null ? [] : [[], act]),
+    ...(act.length === 0 ? [] : [[], ...act]),
     ...pop,
     ...files,
     ...comp.lines,
@@ -336,7 +342,7 @@ export function screen(input: ScreenInput): Screen {
     height +
     card.length +
     queue.length +
-    (act === null ? 0 : 2) +
+    (act.length === 0 ? 0 : act.length + 1) +
     pop.length +
     files.length
   const cursor =

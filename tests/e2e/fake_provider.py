@@ -28,6 +28,9 @@ A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_c
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
 Any step may carry `delay` (seconds before the reply starts) and `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut).
+A step with `match` is taken only by a request whose last message holds that text (the first such
+step not yet taken, in script order); steps without it are taken in order by any request. So agents
+that run at once (delegated children, the parent) each get their own steps whatever the race.
 
 `POST .../v1/messages` is answered in Anthropic's Messages stream with the same steps; there
 `"reasoning"` is a thinking block and `"signature"` its signature. Every request is logged with its
@@ -53,6 +56,7 @@ class Script:
         self.aux_text = aux_text
         self.lock = threading.Lock()
         self.cursor = 0
+        self.taken: set[int] = set()
         self.seq = 0
         self.turns = 0
 
@@ -72,13 +76,17 @@ class Script:
         """
         if not body.get("tools"):
             return {"text": self.aux_text}, 0
+        last = json.dumps((body.get("messages") or [{}])[-1], ensure_ascii=False)
         with self.lock:
             self.turns += 1
-            if self.cursor >= len(self.steps):
-                return {"text": "done"}, self.turns
-            step = self.steps[self.cursor]
-            self.cursor += 1
-            return step, self.turns
+            for at in range(self.cursor, len(self.steps)):
+                step = self.steps[at]
+                if at not in self.taken and (step.get("match") is None or step["match"] in last):
+                    self.taken.add(at)
+                    while self.cursor in self.taken:
+                        self.cursor += 1
+                    return step, self.turns
+            return {"text": "done"}, self.turns
 
 
 def prompt_tokens(body: dict, measured: bool, prefix_tokens: int | None = None) -> int:

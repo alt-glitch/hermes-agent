@@ -12,11 +12,17 @@ import { truncate } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
+import { delegationRows } from '../views/delegation'
+import { processRows } from '../views/process'
+import { toolLine } from '../views/states'
+import type { CallView, Delegation, Process } from '../views/values'
 
 export type Density = 'comfortable' | 'compact'
 
 export interface LayoutOptions {
   readonly width: number
+  /** The clock the running marks and elapsed times are drawn at (Unix seconds). */
+  readonly now: number
   readonly theme: Theme
   readonly density: Density
   /** Result lines shown under a tool call before it folds. */
@@ -25,13 +31,16 @@ export interface LayoutOptions {
   readonly expanded: ReadonlySet<string>
 }
 
-export type ToolState = 'running' | 'done' | 'error'
-
-/** What the layout needs about a tool call that is not in the message itself (live state). */
+/** What the layout needs about a tool call that is not in its message: how it stands now and what it
+ * started (its background processes, the agents it delegated to), from the session's wire values. */
 export interface ToolLive {
-  readonly state: ToolState
-  readonly progress: string
-  readonly seconds: number | null
+  /** Null for a call this client did not see run (a stored one): its result row says how it ended. */
+  readonly view: CallView | null
+  /** What it started that has a life of its own: drawn under the call. */
+  readonly processes: readonly Process[]
+  readonly delegation: Delegation | null
+  /** Changes whenever any of the above would draw differently (the row cache's key). */
+  readonly key: string
 }
 
 export interface ToolCall {
@@ -45,7 +54,7 @@ export interface LayoutInput {
   /** Live text and reasoning for a message being written. */
   readonly live: { readonly text: string; readonly reasoning: string } | null
   readonly result: (call: ToolCallId) => ToolResultPart | undefined
-  readonly tool: (call: ToolCallId) => ToolLive | undefined
+  readonly tool: (call: ToolCall) => ToolLive | undefined
   /** Calls the live turn started for this message (a stored message carries its own). */
   readonly calls: readonly ToolCall[]
 }
@@ -152,29 +161,23 @@ export function resultText(content: string): string {
 
 function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
-  const live = input.tool(call.call)
+  const live = input.tool(call)
   const result = input.result(call.call)
-  const state: ToolState =
-    live?.state ?? (result === undefined ? 'running' : result.is_error ? 'error' : 'done')
-  const mark = state === 'running' ? '◌' : state === 'error' ? '✗' : '●'
-  const markStyle: Style = { fg: state === 'error' ? t.error : state === 'running' ? t.warn : t.ok }
-  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
-  const secs = live?.seconds
-  const tail =
-    secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
-  const head: Line = [
-    gutter('  '),
-    { text: `${mark} `, style: markStyle },
-    { text: call.name, style: { fg: t.text, bold: true } },
-    {
-      text: ' ' + truncate(args, Math.max(0, o.width - call.name.length - 8 - tail.length)),
-      style: { fg: t.muted },
-    },
-    { text: tail, style: { fg: t.muted } },
-  ]
+  const view: CallView =
+    live?.view ??
+    (result === undefined
+      ? { kind: 'running', seconds: null, progress: '' }
+      : { kind: 'ended', end: result.is_error ? 'failed' : 'succeeded', seconds: null })
+  const head = toolLine(call.name, toolPreview(call.name, call.arguments), view, o.now, t, o.width).map(
+    (s, i): Span => (i === 0 ? gutter(s.text) : s),
+  )
   const out: Line[] = [head]
-  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
-  if (body === '') return out
+  for (const p of live?.processes ?? []) out.push(...processRows(p, o.now, t, o.width))
+  const delegation = live?.delegation ?? null
+  if (delegation !== null)
+    out.push(...delegationRows(delegation, { now: o.now, theme: t, width: o.width, perLevel: o.toolLines > 3 ? 1_000 : 4 }))
+  const body = result === undefined ? (view.kind === 'running' ? view.progress : '') : resultText(result.content)
+  if (body === '' || (live?.processes.length ?? 0) > 0 || delegation !== null) return out
   const lines = sanitize(body).split('\n')
   const whole = o.expanded.has(call.call)
   const shown = whole ? lines : lines.slice(0, o.toolLines)

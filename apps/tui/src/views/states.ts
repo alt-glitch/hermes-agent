@@ -1,6 +1,7 @@
 /**
- * A tool call's mark in each of its states (product.md §4) and a failed turn's line by error kind
- * (§2): what went wrong in words, and the one thing to do about it.
+ * A tool call's mark in each of its states (product.md §4: running, waiting on your answer, and the
+ * five ends the wire names) with how long it ran, and how a turn ended (§2: the wire's outcome, its
+ * error's words, and how long it took).
  */
 
 import type { Line, Span, Style } from '../text/styled'
@@ -8,39 +9,51 @@ import { truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import type { Theme } from '../view/theme'
 import { duration } from './process'
-import type { ToolCallState, TurnError } from './values'
+import type { CallView, TurnOutcome } from './values'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
 
+/** Seconds as a tool call's time: tenths under ten seconds, whole seconds and minutes above. */
+export function took(seconds: number): string {
+  return seconds < 10 ? `${seconds.toFixed(1)}s` : duration(seconds)
+}
+
 export function toolMark(
-  state: ToolCallState,
+  state: CallView,
   now: number,
   t: Theme,
-): { mark: string; style: Style; after: string } {
+): { mark: string; style: Style; after: string; quiet: boolean } {
   switch (state.kind) {
-    case 'pending':
-      return { mark: '·', style: { fg: t.muted }, after: '' }
-    case 'awaiting_approval':
-      return { mark: '?', style: { fg: t.warn, bold: true }, after: 'waiting for your answer' }
     case 'running':
       return {
         mark: SPIN[Math.floor(now * 4) % SPIN.length] ?? '◐',
         style: { fg: t.accent },
-        after: duration(now - state.since),
+        after: state.seconds === null ? '' : took(state.seconds),
+        quiet: false,
       }
-    case 'succeeded':
-      return { mark: '●', style: { fg: t.ok }, after: state.duration_s < 1 ? '' : duration(state.duration_s) }
-    case 'failed':
-      return { mark: '✗', style: { fg: t.error }, after: state.error }
-    case 'denied':
-      return {
-        mark: '⊘',
-        style: { fg: t.warn },
-        after: state.by === 'user' ? 'denied by you' : 'denied by policy',
+    case 'waiting':
+      return { mark: '?', style: { fg: t.warn, bold: true }, after: 'waiting for your answer', quiet: false }
+    case 'ended': {
+      const time = state.seconds === null ? '' : took(state.seconds)
+      const join = (words: string): string => (time === '' ? words : `${words} · ${time}`)
+      switch (state.end) {
+        case 'succeeded':
+          return { mark: '●', style: { fg: t.ok }, after: time, quiet: false }
+        case 'failed':
+          return { mark: '✗', style: { fg: t.error }, after: join('failed'), quiet: false }
+        case 'refused':
+          return { mark: '⊘', style: { fg: t.warn }, after: 'refused', quiet: true }
+        case 'not_run':
+          return { mark: '·', style: { fg: t.muted }, after: 'not run: the turn stopped first', quiet: true }
+        case 'interrupted':
+          return { mark: '■', style: { fg: t.muted }, after: join('interrupted'), quiet: true }
+        default: {
+          const _exhaustive: never = state.end
+          return _exhaustive
+        }
       }
-    case 'interrupted':
-      return { mark: '■', style: { fg: t.muted }, after: 'interrupted' }
+    }
     default: {
       const _exhaustive: never = state
       return _exhaustive
@@ -52,72 +65,53 @@ export function toolMark(
 export function toolLine(
   name: string,
   preview: string,
-  state: ToolCallState,
+  state: CallView,
   now: number,
   t: Theme,
   width: number,
 ): Line {
   const m = toolMark(state, now, t)
-  const failed = state.kind === 'failed'
-  const room = Math.max(
-    8,
-    width - 6 - name.length - (failed ? Math.min(40, m.after.length + 2) : m.after.length + 2),
-  )
+  const failed = state.kind === 'ended' && state.end === 'failed'
+  const after = m.after === '' ? '' : `  ${truncate(m.after, 40)}`
+  const room = Math.max(8, width - 5 - name.length - after.length)
   return [
     sp('  '),
     sp(`${m.mark} `, m.style),
-    sp(name, { fg: state.kind === 'interrupted' || state.kind === 'denied' ? t.muted : t.text, bold: true }),
-    sp(` ${truncate(sanitize(preview), room)}`, { fg: t.muted, strike: state.kind === 'denied' }),
-    sp(m.after === '' ? '' : `  ${truncate(m.after, 40)}`, {
-      fg: failed ? t.error : state.kind === 'awaiting_approval' ? t.warn : t.muted,
+    sp(name, { fg: m.quiet ? t.muted : t.text, bold: true }),
+    sp(` ${truncate(sanitize(preview).replace(/\s+/g, ' '), room)}`, {
+      fg: t.muted,
+      strike: state.kind === 'ended' && state.end === 'refused',
     }),
+    sp(after, { fg: failed ? t.error : state.kind === 'waiting' ? t.warn : t.muted }),
   ]
 }
 
-const ACTION: Record<TurnError['kind'], (e: TurnError) => string> = {
-  auth: e => `sign in again: hermes auth add ${e.provider}`,
-  auth_permanent: e => `the key for ${e.provider} was refused: hermes auth`,
-  billing: e => `${e.provider} needs credit: /billing`,
-  rate_limit: e =>
-    e.retry_after === null
-      ? 'try again shortly, or /model'
-      : `retrying in ${Math.ceil(e.retry_after)}s · esc to stop`,
-  overloaded: () => 'the provider is overloaded: retry, or /model to switch',
-  timeout: () => 'no answer in time: retry with Up then Enter',
-  context_overflow: () => 'the conversation is too long: /compress, or /new',
-  model_not_found: () => 'that model is not offered: /model to pick another',
-  other: () => '',
+/** How the last turn ended, as the wire says it: outcome, how long it took, the error's own words. */
+export interface TurnEnd {
+  readonly outcome: TurnOutcome
+  readonly error: string | null
+  readonly seconds: number
+  /** Tool calls the turn made. */
+  readonly tools: number
 }
 
-const TITLE: Record<TurnError['kind'], string> = {
-  auth: 'Not signed in',
-  auth_permanent: 'Key refused',
-  billing: 'Out of credit',
-  rate_limit: 'Rate limited',
-  overloaded: 'Provider overloaded',
-  timeout: 'Timed out',
-  context_overflow: 'Context full',
-  model_not_found: 'Model not found',
-  other: 'The turn failed',
+const ENDED: Record<TurnOutcome, { mark: string; words: string; tone: 'ok' | 'warn' | 'error' }> = {
+  answered: { mark: '✓', words: 'answered', tone: 'ok' },
+  interrupted: { mark: '■', words: 'interrupted', tone: 'warn' },
+  failed: { mark: '✗', words: 'failed', tone: 'error' },
+  budget: { mark: '⏸', words: 'stopped at the turn budget', tone: 'warn' },
+  truncated: { mark: '✂', words: 'the reply hit the output limit', tone: 'warn' },
 }
 
-/** A failed turn: what happened (by kind, with the provider's words dimmed) and what to do. */
-export function turnErrorRows(e: TurnError, t: Theme, width: number): Line[] {
-  const waiting = e.kind === 'rate_limit' && e.retry_after !== null
-  const mark = waiting ? '⏱' : '✗'
-  const action = ACTION[e.kind](e)
-  const out: Line[] = [
-    [
-      sp('  '),
-      sp(`${mark} `, { fg: waiting ? t.warn : t.error }),
-      sp(TITLE[e.kind], { fg: waiting ? t.warn : t.error, bold: true }),
-      sp(` · ${e.provider}`, { fg: t.muted }),
-      ...(action === ''
-        ? []
-        : [sp('  →  ', { fg: t.muted }), sp(truncate(action, width - 30), { fg: t.text })]),
-    ],
-  ]
-  const words = sanitize(e.message).replace(/\s+/g, ' ')
-  if (words !== '') out.push([sp('    '), sp(truncate(words, width - 6), { fg: t.muted, dim: true })])
+/** One line, plus the error's words when it failed. */
+export function turnEndRows(e: TurnEnd, t: Theme, width: number): Line[] {
+  const k = ENDED[e.outcome]
+  const fg = k.tone === 'ok' ? t.ok : k.tone === 'warn' ? t.warn : t.error
+  const facts = [took(e.seconds), e.tools > 0 ? `${e.tools} tool call${e.tools === 1 ? '' : 's'}` : '']
+    .filter(x => x !== '')
+    .join(' · ')
+  const out: Line[] = [[sp(`${k.mark} `, { fg }), sp(k.words, { fg: e.outcome === 'answered' ? t.muted : fg }), sp(` · ${facts}`, { fg: t.muted })]]
+  const words = e.error === null ? '' : sanitize(e.error).replace(/\s+/g, ' ')
+  if (words !== '') out.push([sp('  '), sp(truncate(words, width - 4), { fg: t.muted, dim: true })])
   return out
 }
