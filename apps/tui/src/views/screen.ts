@@ -194,7 +194,8 @@ const plural = (n: number, word: string): string =>
 function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
-  const ctx = s.usage?.context_tokens ?? 0
+  // A reopened conversation reads its stored context until a turn of this run reports a fresh one.
+  const ctx = s.usage?.context_tokens || s.info?.usage.context_tokens || 0
   // Live work only (designer SPEC §2.2): settled processes and agents are history, not news.
   const jobs = s.activity.processes.filter(p => p.state.kind === 'running').length
   const children = s.activity.delegations.reduce(
