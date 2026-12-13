@@ -43,7 +43,12 @@ def cases(report: Path, files: set[Path]) -> list[tuple[Path | None, ET.Element]
 def durations(files: set[Path], previous: Path) -> dict[Path, float]:
     elapsed: dict[Path, float] = defaultdict(float)
     for report in sorted(previous.glob("shard-*.xml")):
-        for path, case in cases(report, files):
+        try:
+            rows = cases(report, files)
+        except ET.ParseError:  # a shard that died writing its report (disk full): its files take the median
+            print(f"timings: skipping unreadable {report}", file=sys.stderr)
+            continue
+        for path, case in rows:
             if path is not None:
                 elapsed[path] += float(case.get("time", "0"))
     return dict(elapsed)

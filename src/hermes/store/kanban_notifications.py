@@ -41,15 +41,22 @@ def _metadata(raw: object) -> Scalars:
     return {k: v for k, v in decoded.items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
 
 
+_BLANK_IS_NULL = ("user_id", "user_id_alt", "notifier_profile")  # stored NULL when "", read back as ""
+
+
 @dataclass(frozen=True, slots=True)
 class Target:
+    """Where a task's events go. An empty user id or notifier profile is an unknown one (NULL in the table,
+    as main stores it). `chat_type` and `delivery_mode` of None keep what an existing subscription has (a new one
+    is a DM in `notify` mode, `notify+wake` for the API server)."""
+
     platform: str
     chat_id: str
     thread_id: str = ""
-    user_id: str | None = None
-    user_id_alt: str | None = None
+    user_id: str = ""
+    user_id_alt: str = ""
     chat_type: str | None = None
-    notifier_profile: str | None = None
+    notifier_profile: str = ""
     delivery_mode: str | None = None
     delivery_metadata: JsonMapping = field(default_factory=dict)
 
@@ -76,6 +83,7 @@ class Delivery:
 def _row(row: sqlite3.Row) -> Subscription:
     values = dict(row)
     values["delivery_metadata"] = _metadata(values["delivery_metadata"])
+    values.update({k: values[k] or "" for k in _BLANK_IS_NULL})
     key, created, last, ping = (values.pop(k) for k in ("task_id", "created_at", "last_event_id", "last_ping_event_id"))
     return Subscription(key, Target(**values), created, last, ping)
 
@@ -141,10 +149,10 @@ class Subscriptions:
                 "delivery_metadata=excluded.delivery_metadata",
                 (
                     *key,
-                    target.user_id,
-                    target.user_id_alt,
+                    target.user_id or None,
+                    target.user_id_alt or None,
                     target.chat_type or "dm",
-                    target.notifier_profile,
+                    target.notifier_profile or None,
                     initial,
                     json.dumps(metadata) if metadata else None,
                     now,
