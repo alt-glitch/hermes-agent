@@ -19,6 +19,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers import config_files
@@ -172,12 +173,14 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def background(key: SessionId, value: Process | Delegation) -> None:
+    def background(key: SessionId, value: Process | Delegation | Program) -> None:
         match value:
             case Process():
                 streams.emit(key, ev.ProcessChanged(process=value))
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
+            case Program():
+                streams.emit(key, ev.ProgramChanged(program=value))
 
     metrics = recorder(home, config_files.environ(home))
     # also answers `session.info` beside a stand-in

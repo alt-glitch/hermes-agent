@@ -69,6 +69,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
@@ -140,9 +141,10 @@ class AgentEngine:
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     metrics: Recorder = DISCARD
     """Where the conversations' shared metrics go (the profile's recorder)."""
-    background: Callable[[SessionId, Process | Delegation], None] | None = None
+    background: Callable[[SessionId, Process | Delegation | Program], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
-    `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
+    `process.changed`), a delegation (a child started, began a tool, ended: `delegation.changed`) or a code-mode
+    program (a call started or ended, the program ended: `program.changed`)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -450,6 +452,7 @@ class AgentEngine:
         if (background := self.background) is not None:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
             opened.session.tool_state.observe_delegation = lambda value: background(key, value)
+            opened.session.tool_state.observe_program = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)

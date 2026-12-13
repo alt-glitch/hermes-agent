@@ -25,14 +25,14 @@ from typing import Literal
 
 from hermes.core.ids import InvalidId, session_id, tool_call_id
 from hermes.core.program import (
-    CallEnd,
-    CallFailed,
-    CallInterrupted,
-    CallRefused,
-    CallRunning,
-    CallSucceeded,
     Program,
     ProgramCall,
+    ProgramCallEnd,
+    ProgramCallFailed,
+    ProgramCallInterrupted,
+    ProgramCallRefused,
+    ProgramCallRunning,
+    ProgramCallSucceeded,
     ProgramFailed,
     ProgramInterrupted,
     ProgramRunning,
@@ -139,7 +139,7 @@ class ProgramRun:
                          error=f"Tool '{tool}' is not available in execute_code. Available: {available}"))
             return
         if self.made >= self.limit:
-            self._record(index, tool, args, CallRefused(reason="budget"))
+            self._record(index, tool, args, ProgramCallRefused(reason="budget"))
             reply(_reply(False, status="budget", error=f"Tool call limit reached ({self.limit}). No more tool "
                                                        "calls allowed in this execution."))
             return
@@ -188,7 +188,7 @@ class ProgramRun:
 
     def _began(self, request: Request) -> None:
         self._record(self._labels[request.index], request.tool, request.args,
-                     CallRunning(since=EpochSeconds(time.time())))
+                     ProgramCallRunning(since=EpochSeconds(time.time())))
         self._ctx.progress(f"{self.made} call{'s' if self.made != 1 else ''} · {request.tool}")
 
     def _run(self, request: Request) -> ToolOutcome:
@@ -204,23 +204,23 @@ class ProgramRun:
 
     def _settle(self, request: Request, outcome: ToolOutcome, duration: float) -> None:
         error = _error_of(outcome.content)
-        end: CallEnd
+        end: ProgramCallEnd
         if self.cancel.is_set:
-            end = CallInterrupted(duration_s=duration)
+            end = ProgramCallInterrupted(duration_s=duration)
         elif outcome.status is not Status.OK or error:
             status = outcome.status.value if outcome.status is not Status.OK else Status.ERROR.value
-            end = CallFailed(status=status, message=error or outcome.content[:300], duration_s=duration)
+            end = ProgramCallFailed(status=status, message=error or outcome.content[:300], duration_s=duration)
             if len(self.errors) < 5:
                 self.errors.append({"tool": request.tool, "error": (error or outcome.content)[:300]})
         else:
-            end = CallSucceeded(duration_s=duration)
+            end = ProgramCallSucceeded(duration_s=duration)
         self._record(self._labels[request.index], request.tool, request.args, end)
 
     def _answer(self, done: Future[ToolOutcome | Stopped]) -> str:
         result = done.result()
         if isinstance(result, Stopped):
             self._record(self._labels[result.request.index], result.request.tool, result.request.args,
-                         CallRefused(reason="stopped"))
+                         ProgramCallRefused(reason="stopped"))
             return _reply(False, status="stopped", error="The program was stopped before this call could run.")
         error = _error_of(result.content)
         if result.status is Status.OK and not error:
@@ -228,7 +228,7 @@ class ProgramRun:
         status = result.status.value if result.status is not Status.OK else Status.ERROR.value
         return _reply(False, result.content, status, error or result.content[:2000])
 
-    def _record(self, index: int, tool: str, args: object, state: CallRunning | CallEnd) -> None:
+    def _record(self, index: int, tool: str, args: object, state: ProgramCallRunning | ProgramCallEnd) -> None:
         arguments = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)
         with self._lock:
             self._calls[index] = ProgramCall(index=index, tool=tool, arguments=arguments, state=state)
