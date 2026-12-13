@@ -11,9 +11,12 @@ instead of fighting over `getUpdates`; a rejected token keeps the platform down 
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -41,7 +44,9 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
     closers.append(standin.close)
 
     def start(steps: list[dict[str, Any]], *, name: str = "home", allow: str = "TELEGRAM_ALLOWED_USERS=111",
-              token: str = TOKEN, config: str = "") -> tuple[StandIn, Path, Path]:
+              token: str = TOKEN, config: str = "",
+              before: Callable[[StandIn], object] = lambda _standin: None) -> tuple[StandIn, Path, Path]:
+        before(standin)   # what Telegram does to the gateway's first calls (a refusal queued before it connects)
         home, log = tmp_path / name, tmp_path / f"{name}-requests.jsonl"
         home.mkdir()
         server = fake_provider.serve(steps, log)
@@ -65,14 +70,14 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
         close()
 
 
-def _connected(home: Path, timeout: float = 30) -> None:
+def _connected(home: Path, timeout: float = 30, marker: str = "telegram connected as") -> None:
     deadline = time.monotonic() + timeout
     log = home / "logs" / "gateway.log"
     while time.monotonic() < deadline:
-        if log.exists() and "telegram connected as" in log.read_text():
+        if log.exists() and marker in log.read_text():
             return
         time.sleep(0.05)
-    raise AssertionError("telegram never connected:\n" + (log.read_text() if log.exists() else ""))
+    raise AssertionError(f"never logged {marker!r}:\n" + (log.read_text() if log.exists() else ""))
 
 
 def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
@@ -246,3 +251,120 @@ def test_a_topic_that_is_gone_is_answered_in_the_chat_itself(world) -> None:
     standin.wait(lambda: len(standin.messages) >= 1)
     last = standin.sent()[-1]
     assert "message_thread_id" not in last and last["text"] == "still answered" and last["chat_id"] == "-100333"
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _push(port: int, path: str, update: dict[str, Any], secret: str | None) -> int:
+    """Telegram pushing *update* to the webhook, as its servers do (the secret in its header)."""
+    headers = {"Content-Type": "application/json"} | ({"X-Telegram-Bot-Api-Secret-Token": secret} if secret else {})
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(update).encode(),
+                                     headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return answer.status
+    except urllib.error.HTTPError as refused:
+        return refused.code
+
+
+def test_webhook_mode_registers_the_url_and_answers_only_pushes_that_carry_the_secret(world) -> None:
+    """main's webhook mode (`TELEGRAM_WEBHOOK_URL`): `setWebhook` with the secret instead of polling; a push
+    without the secret is refused (GHSA-3vpc-7q5r-276h); a push Telegram sends again is answered once."""
+    port = _free_port()
+    standin, home, _log = world([{"text": "pushed answer"}, {"text": "second"}], allow=(
+        "TELEGRAM_ALLOWED_USERS=111\nTELEGRAM_WEBHOOK_URL=https://bot.example.org/tg/hook\n"
+        f"TELEGRAM_WEBHOOK_SECRET=s3cret\nTELEGRAM_WEBHOOK_HOST=127.0.0.1\nTELEGRAM_WEBHOOK_PORT={port}"))
+    _connected(home, marker="webhook server listening")
+    hook = standin.sent("setWebhook")[0]
+    assert (hook["url"], hook["secret_token"], hook.get("drop_pending_updates", False)) == (
+        "https://bot.example.org/tg/hook", "s3cret", False)
+    assert not [name for name, _ in standin.calls if name in ("getUpdates", "deleteWebhook")]
+    asked = standin.user_says("over the hook")
+    update = standin.updates.pop()   # pushed below, never polled
+    assert _push(port, "/tg/hook", update, None) == 403
+    assert _push(port, "/tg/hook", update, "wrong") == 403
+    assert _push(port, "/elsewhere", update, "s3cret") == 404
+    assert _push(port, "/tg/hook", update, "s3cret") == 200
+    standin.wait(lambda: standin.sent())
+    assert standin.sent()[0]["reply_parameters"]["message_id"] == asked
+    assert _push(port, "/tg/hook", update, "s3cret") == 200   # Telegram sending it again
+    standin.user_says("and another")
+    assert _push(port, "/tg/hook", standin.updates.pop(), "s3cret") == 200
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    assert [m["text"] for m in standin.sent()] == ["pushed answer", "second"]
+
+
+def test_webhook_mode_without_its_secret_stays_down_and_says_why(world) -> None:
+    standin, home, _log = world([], allow="TELEGRAM_ALLOWED_USERS=111\nTELEGRAM_WEBHOOK_URL=https://bot.example.org/h")
+    _connected(home, marker="TELEGRAM_WEBHOOK_SECRET is required when TELEGRAM_WEBHOOK_URL is set")
+    assert not [name for name, _ in standin.calls if name in ("getUpdates", "setWebhook")]
+
+
+def test_updates_queued_while_offline_are_kept_on_a_cold_boot(world) -> None:
+    """main a4a0447b04: a cold boot keeps what Telegram queued while the gateway was down."""
+    standin, home, _log = world([])
+    _connected(home)
+    assert [c.get("drop_pending_updates", False) for c in standin.sent("deleteWebhook")] == [False]
+
+
+def test_a_user_who_asks_for_it_drops_them(world) -> None:
+    standin, home, _log = world([], config="  drop_pending_on_cold_boot: true\n")
+    _connected(home)
+    assert [c.get("drop_pending_updates", False) for c in standin.sent("deleteWebhook")] == [True]
+
+
+def test_a_refused_first_webhook_registration_still_leaves_it_set(world) -> None:
+    """main 8bfe13bf17 (#141397): one transient `setWebhook` failure (502) must not leave the webhook unset."""
+    port = _free_port()
+    standin, home, _log = world([], before=lambda s: s.refuse("setWebhook", 502, "Bad Gateway"), allow=(
+        "TELEGRAM_ALLOWED_USERS=111\nTELEGRAM_WEBHOOK_URL=https://bot.example.org/telegram\n"
+        f"TELEGRAM_WEBHOOK_SECRET=s3cret\nTELEGRAM_WEBHOOK_HOST=127.0.0.1\nTELEGRAM_WEBHOOK_PORT={port}"))
+    _connected(home, marker="webhook server listening")
+    assert [c["url"] for c in standin.sent("setWebhook")] == ["https://bot.example.org/telegram"] * 2
+    asked = standin.user_says("after the retry")
+    assert _push(port, "/telegram", standin.updates.pop(), "s3cret") == 200
+    standin.wait(lambda: standin.sent())
+    assert standin.sent()[0]["reply_parameters"]["message_id"] == asked
+
+
+def test_a_named_profiles_webhook_is_pushed_to_through_the_one_listener(tmp_path: Path) -> None:
+    """Two profiles in webhook mode on one gateway: the default's bot binds its port; `work`'s bot, whose URL
+    carries `/p/work/` as the listener tells it, is mounted on the gateway's listener and answered from there."""
+    server = fake_provider.serve([{"text": "from work"}], tmp_path / "requests.jsonl")
+    default, work = StandIn(TOKEN), StandIn("654321:WORK-token", bot_id=998, username="work_bot")
+    root, hook, api = tmp_path / "hermes", _free_port(), _free_port()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "API_SERVER"))}
+    env |= {"HERMES_HOME": str(root), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC",
+            "HOME": str(tmp_path)}
+
+    def profile(home: Path, standin: StandIn, path: str, extra: str = "") -> None:
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            f"telegram:\n  base_url: {standin.url}\n")
+        (home / ".env").write_text(
+            f"OPENAI_API_KEY=sk-fake\nTELEGRAM_BOT_TOKEN={standin.token}\nTELEGRAM_ALLOWED_USERS=111\n"
+            f"TELEGRAM_WEBHOOK_URL=https://bot.example.org{path}\nTELEGRAM_WEBHOOK_SECRET=s3cret\n"
+            f"TELEGRAM_WEBHOOK_HOST=127.0.0.1\nTELEGRAM_WEBHOOK_PORT={hook}\n{extra}")
+
+    profile(root, default, "/telegram", f"API_SERVER_KEY=test-key-0123456789abcdef\nAPI_SERVER_PORT={api}\n")
+    assert subprocess.run([HERMES, "profile", "create", "work"], env=env, capture_output=True).returncode == 0
+    profile(root / "profiles" / "work", work, "/p/work/telegram")
+    proc = subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    try:
+        _connected(root / "profiles" / "work", marker="webhook server listening")
+        assert [c["url"] for c in work.sent("setWebhook")] == ["https://bot.example.org/p/work/telegram"]
+        asked = work.user_says("hello work")
+        assert _push(api, "/p/work/telegram", work.updates.pop(), "s3cret") == 200
+        work.wait(lambda: work.sent())
+        assert work.sent()[0]["reply_parameters"]["message_id"] == asked and not default.sent()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=30)
+        for closer in (default.close, work.close, server.shutdown, server.server_close):
+            closer()
