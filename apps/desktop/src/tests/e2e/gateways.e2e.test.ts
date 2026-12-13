@@ -1401,7 +1401,7 @@ esac`,
     const text = await app.eval<string>(`document.querySelector('${row}').innerText`)
     expect(text).toContain('Updated')
     expect(text).toContain('v1.0.0 → v1.1.0')
-    expect(text).toContain('Restored profiles: default')
+    expect(text).toContain('Restored agents: default')
     expect(readFileSync(join(local.dir, 'updates'), 'utf8').trim().split('\n')).toEqual(['run'])
     // The chat is served again after the update.
     await app.eval('location.hash = "#/"')

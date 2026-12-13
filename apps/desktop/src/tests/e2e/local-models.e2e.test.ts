@@ -73,8 +73,9 @@ const hub = async (): Promise<HubStandIn> => {
     response.write(body.subarray(0, FIRST))
     holding.resolve()
     void gate.promise.then(() => {
-      response.write(body.subarray(FIRST, FIRST + 64 * 1024))
-      response.destroy()
+      // End the connection after the bytes are on the wire (a FIN), not with a reset: a reset can
+      // drop bytes still in the socket's buffer, and the resume offset would depend on timing.
+      response.write(body.subarray(FIRST, FIRST + 64 * 1024), () => response.socket?.end())
       return undefined
     })
   })

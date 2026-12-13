@@ -108,7 +108,9 @@ test('portal: filter the model menu by provider and favorites, collapse and sear
       await open(app, model)
       const lab =
         "[...document.querySelectorAll('[data-slot=model-picker-provider-menu] [role=menuitemradio]')].find(e => /lab/i.test(e.textContent))"
-      await app.click('.mp-provider-trigger')
+      // A Radix menu trigger opens on a press or a key, not on a synthetic click.
+      await app.eval("document.querySelector('.mp-provider-trigger').focus()")
+      await app.press('Enter')
       await app.waitFor(`!!${lab}`, 'second provider')
       await app.eval(`${lab}.click()`)
       const count = "document.querySelectorAll('.model-menu-row').length"

@@ -173,7 +173,7 @@ test(`portal: provider settings create, replace and remove a custom key after a 
     )
     await fill(window, name, 'LAB_TEST_KEY')
     await window.click('.s-key-add button')
-    const field = '.s-key-row input[aria-label=LAB_TEST_KEY]'
+    const field = '.s-key-row input[data-key=LAB_TEST_KEY]'
     await window.waitFor(
       `document.querySelector('${field}')?.placeholder.endsWith("cret")`,
       'saved masked key',
