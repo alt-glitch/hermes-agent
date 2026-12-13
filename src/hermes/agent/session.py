@@ -267,7 +267,8 @@ class Session:
             session._personality = _overlay(setup, options.child)
             session._compose()
             setup.store.track_usage(sid, ())
-            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored,
+                                                 rescue=home.path / "sessions"))
             opening.pop_all()
         return session
 
@@ -345,7 +346,8 @@ class Session:
             restore_todos(transcript.messages, session._tools.state)
             if unchanged:
                 setup.store.track_usage(sid, sent)
-            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored,
+                                         rescue=home.path / "sessions"))
             opening.pop_all()  # The live session now owns the database and MCP connections.
         return session
 

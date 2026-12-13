@@ -64,6 +64,7 @@ __all__ += [
     "queries",
     "records",
     "repair",
+    "rescue",
     "retention",
     "room_sessions",
     "rooms",
