@@ -1022,6 +1022,16 @@ run(
       'Earliest question',
       ...Array.from({ length: 62 }, (_, n) => 'Question ' + (n + 1)),
     ])
+    // The rail mounts only the ticks in its own viewport (main's timeline-rail on react-virtual).
+    await window.waitFor(
+      "document.querySelectorAll('.timeline-tick').length > 0 && document.querySelectorAll('.timeline-tick').length < 63",
+      'a windowed rail',
+    )
+    await window.eval("document.querySelector('.timeline-ticks').scrollTop = 0")
+    await window.waitFor(
+      '!!document.querySelector(\'.timeline-tick[aria-label="Question 16"]\')',
+      'an early tick',
+    )
     await window.click('.timeline-tick[aria-label="Question 16"]')
     await window.waitFor(selectedPrompt(16), 'the prompt under the timeline marker')
     await window.eval(`document.querySelector('.timeline-tick[aria-current]').focus()
