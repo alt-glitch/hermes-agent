@@ -9,7 +9,6 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from hermes.cli import install as installed
 from hermes.cli.context import Context
 from hermes.cli.table.profile import ProfileInfo, ProfileInstall, ProfileUpdate
 from hermes.core import clock
@@ -20,6 +19,7 @@ from hermes.core.config.views import ConfigRoot
 from hermes.core.json import JsonValue
 from hermes.core.profiles import distribution as dist
 from hermes.core.profiles import names
+from hermes.services import install as installed
 from hermes.tools.scheduling import definitions
 from hermes.tools.scheduling.jobs import Store, StoreError
 
