@@ -34,7 +34,8 @@ from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
-from hermes.core.ids import SessionId, stored_session_id
+from hermes.core.ids import SessionId
+from hermes.core.ids import session_id as checked_session_id
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.core.text import strip_unicode_tags
@@ -665,6 +666,8 @@ class Sink:
                  stored: Callable[[Mapping[str, Any], int, str, Message | None, bool], None], rescue: Path) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
         self.rescue = rescue          # `<home>/sessions`: where rows go once the store was replaced
+        # Its file name: an id this tree minted or `Session.resume` already checked (`ids.session_id`).
+        self.rescued_as = checked_session_id(session.id)
         self.diverted = False
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
@@ -674,9 +677,9 @@ class Sink:
         if not self.diverted and self.store.db.replaced():
             self.diverted = True
             log.error("state.db was replaced under session %s; its next rows go to %s", self.session.id,
-                      rescue.path(self.rescue, stored_session_id(self.session.id)))
+                      rescue.path(self.rescue, self.rescued_as))
         if self.diverted:  # `main`'s session rescue: written where they are found, never into a file nobody reads
-            rescue.divert(self.rescue, stored_session_id(self.session.id), [message])
+            rescue.divert(self.rescue, self.rescued_as, [message])
             return
         if self.created:
             message_id = self.store.append(self.session.id, message, _delta(meta.usage))

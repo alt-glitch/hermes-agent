@@ -56,6 +56,7 @@ from hermes.agent.notices import (
 )
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
+from hermes.agent.prompt import stored as prompt_stored
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
@@ -928,18 +929,32 @@ class _Inbox:
 
 
 def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: ToolSurface) -> StoredSession:
-    """*stored* with its prompt rebuilt from today's SOUL.md, skills and context files when an operator asked for
-    it after the prompt was pinned (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`): once, the
-    tools[] pin and the history kept, the new bytes and the epoch stored so later turns replay them."""
+    """*stored* with its prompt rebuilt from today's sources when replaying it would mislead (`main`'s
+    `_restore_or_build_system_prompt`): the row holds no prompt, the prompt names another model, provider, session
+    or working directory than this run's (`prompt.stored`), or an operator asked for a refresh after it was pinned
+    (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`). Otherwise the stored bytes are replayed.
+    A rebuild keeps the tools[] pin and the history, and stores the new bytes (with the refresh epoch it satisfies,
+    read before the build) so later turns replay them. A scheduled job's session is left alone: it runs nothing
+    typed into it."""
+    if stored.source == "cron":
+        return stored
     db, sid = setup.store.db, ids.session_id(stored.id)
     epoch = db.read(lambda conn: prompt_refresh.requested(conn, sid))
-    if not epoch or stored.source == "cron" or db.read(lambda conn: prompt_refresh.applied(conn, sid)) >= epoch:
+    route = setup.route
+    why = ("the stored prompt is empty" if not stored.system_prompt.strip() else
+           prompt_stored.stale(stored.system_prompt, model=route.model, provider=route.provider, cwd=str(cwd),
+                               session_id=sid if setup.options.pass_session_id else None))
+    if why:
+        logger.info("Stored system prompt for session %s no longer fits this run (%s); rebuilding for model=%s "
+                    "provider=%s.", sid, why, route.model, route.provider)
+    elif not epoch or db.read(lambda conn: prompt_refresh.applied(conn, sid)) >= epoch:
         return stored
+    else:
+        logger.info("Operator requested a system prompt refresh (epoch %d) for session %s; rebuilding it from "
+                    "current SOUL.md, skills and context files (one prefix-cache miss).", epoch, sid)
     toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
     rebuilt = _open.prompt(setup, sid, cwd, stored.started_at or time.time(), surface, toolchain, time.time()).text
     prompt_refresh.repin(db, sid, rebuilt, epoch)
-    logger.info("Operator requested a system prompt refresh (epoch %d) for session %s; rebuilt it from current "
-             "SOUL.md, skills and context files (one prefix-cache miss).", epoch, stored.id)
     return replace(stored, system_prompt=rebuilt)
 
 

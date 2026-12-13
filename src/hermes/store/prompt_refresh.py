@@ -60,14 +60,16 @@ def has_prompt(db: Database, session_id: SessionId) -> bool:
 
 
 def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int) -> None:
-    """Store *prompt* as the session's prompt and record that it satisfies refresh epoch *epoch_number*, in one
-    transaction."""
+    """Store *prompt* as the session's prompt and, when *epoch_number* is not 0, record that it satisfies that
+    refresh epoch, in one transaction (`main` stamps no epoch when none was requested)."""
     digest = text_hash(prompt)
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, prompt))
-        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, model_config = json_set("
-                     "CASE WHEN json_valid(model_config) THEN model_config ELSE '{}' END, ?, ?) WHERE id = ?",
-                     (digest, f"$.{APPLIED}", epoch_number, session_id))
+        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ? WHERE id = ?",
+                     (digest, session_id))
+        if epoch_number:
+            conn.execute("UPDATE sessions SET model_config = json_set(CASE WHEN json_valid(model_config) THEN "
+                         "model_config ELSE '{}' END, ?, ?) WHERE id = ?", (f"$.{APPLIED}", epoch_number, session_id))
 
     db.write(write)
