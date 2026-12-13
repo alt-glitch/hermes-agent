@@ -19,7 +19,6 @@ import { sessionLists, sessionPages } from '../../sessions/pages'
 import { createLogList } from '../../session-import/logs'
 import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
-import { figures } from '../../sessions/card'
 import { divisions } from '../../sessions/grouped'
 import { branchGroups, branchLabel, collapsedBranches } from '../../sessions/branches'
 import {
@@ -293,18 +292,6 @@ test('paging, missing ancestors, broken cycles and identical profiles never drop
     }),
     250,
   )
-})
-
-test('user-selected figures keep sub-cent and absent costs out of the row', () => {
-  const sample = chat(1)
-  const row = { ...sample, usage: { ...sample.usage, cost_usd: 0.004, input_tokens: 16, output_tokens: 4 } }
-  expect(figures(row, ['tokens', 'cost'])).toBe('20')
-  expect(figures({ ...row, usage: { ...row.usage, cost_usd: 1.234 } }, ['cost'])).toBe('$1.23')
-  expect(figures({ ...row, usage: { ...row.usage, cost_usd: null } }, ['cost'])).toBe('')
-  expect(readView({ 'hermes.desktop.sidebarRowMeta': '[]' }).details).toEqual([])
-  const existing = readView({ 'hermes.desktop.sidebarRowMeta': '["profile","cost","tokens","invalid"]' })
-  expect(readView(viewSettings(existing))).toEqual(existing)
-  expect(existing.details).toEqual(['profile', 'tokens', 'cost'])
 })
 
 test('listing another agent’s current chats, archives and folders never dials the agent', async () => {

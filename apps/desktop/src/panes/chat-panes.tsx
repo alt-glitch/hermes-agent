@@ -41,7 +41,11 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
       <ContextMenu.Trigger asChild>
         <div
           ref={button}
-          aria-label={tab.route.kind === 'session' ? title : NEW_SESSION_TITLE}
+          aria-label={
+            tab.route.kind !== 'session' && title === t.t('sidebar.row.untitledPlaceholder')
+              ? NEW_SESSION_TITLE
+              : title
+          }
           title={title}
           aria-selected={selected}
           className="portal-tab"

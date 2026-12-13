@@ -180,9 +180,7 @@ test('portal: active status filters count matching chats and leave an empty view
     await pick(app, 'menuitem', 'Mark as unread')
     await app.waitFor(`${current}?.dataset.unread==='true'`, 'one unread chat')
     await openMenu(app, filter, 'filter chats')
-    await app.eval(
-      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
-    )
+    // main's portal filter menu lists the live states in its own group, no submenu.
     await pick(app, 'menuitemcheckbox', 'Unread')
     await app.press('Escape')
     await app.waitFor("!document.querySelector('[role=menu]')", 'filter menu closed')
@@ -902,7 +900,11 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
       `${rows}.filter(row=>row.innerText.includes('Same identifier')).length===2`,
       'both same-id rows',
     )
-    await openMenu(first, work + ".parentElement.querySelector('.portal-row-action')", 'work profile copy')
+    await openMenu(
+      first,
+      work + ".closest('.portal-session-item').querySelector('.portal-row-action')",
+      'work profile copy',
+    )
     await pick(first, 'menuitem', 'Rename…')
     await first.waitFor("document.activeElement?.classList.contains('app-dialog-input')", 'selected name')
     await first.type('Only the work copy')
@@ -1355,9 +1357,7 @@ test('portal: Idle excludes unread chats and drafts, and Status puts them above 
     await app.waitFor(editor + ".innerText.trim()==='Later'", 'saved draft')
     await app.waitFor(`${names}.join('/')==='Unread report/Draft report/Idle report'`, 'ranked statuses')
     await openMenu(app, "document.querySelector('button[aria-label=Filters]')", 'filter chats')
-    await app.eval(
-      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
-    )
+    // main's portal filter menu lists the live states in its own group, no submenu.
     await pick(app, 'menuitemcheckbox', 'Idle')
     await app.press('Escape')
     await app.waitFor(`${names}.join('/')==='Idle report'`, 'only idle chats')
