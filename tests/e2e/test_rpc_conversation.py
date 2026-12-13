@@ -928,6 +928,24 @@ def test_find_answers_inside_one_conversation_newest_first_with_its_words_lit(st
     assert len(limited["hits"]) == 2 and limited["more"] is True
 
 
+def test_find_shows_a_tool_call_it_matched_as_the_call_not_the_providers_json(stdio: Any) -> None:
+    """A word that only a tool call's arguments hold finds the assistant row that made the call, and its line reads
+    as the call (the tool, then what it was given), never the stored JSON (designer round 2 #21: Ctrl+F showed
+    `"{\\"command\\": \\"echo checking…`). The session list's full-text search cuts its lines the same way."""
+    peer, _log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo checking the ledger"}}]},
+                        {"text": "Done."}])
+    since = len(peer.events)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "r1", "text": "Look at it.", "create": {"source": "tui"}})
+    peer.until("turn.finished", since=since)
+
+    [hit] = peer.call("sessions.find", {"session": "chat-1", "text": "ledger"})["hits"]
+    assert hit["role"] == "assistant" and hit["snippet"] == "terminal echo checking the ledger"
+    assert [hit["snippet"][r["start"]:r["end"]] for r in hit["ranges"]] == ["ledger"]
+    [row] = peer.call("sessions.query", {"text": "ledger"})["rows"]
+    assert row["match"]["snippet"] == "terminal echo checking the ledger"
+
+
 def test_shell_exec_runs_a_typed_command_and_refuses_a_dangerous_one(stdio: Any, tmp_path: Path) -> None:
     """The terminal's `!command` (`main`'s TUI gateway `shell.exec`): a shell in the given directory, its output
     and exit code with secrets masked; a command the dangerous-command rules flag is refused with the rule's
