@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hermes.cli.repl.display.skins import Skin
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.core.skins import Skin
     from hermes.tools import ToolSurface
 
 Group = tuple[str, tuple[str, ...]]

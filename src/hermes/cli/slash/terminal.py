@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from hermes.cli.repl.display import skins
+from hermes.core import skins
 from hermes.core.config import yaml
 from hermes.slash import Call, Effect, Host, Line, Reply, Span, indent, save
 

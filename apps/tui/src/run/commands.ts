@@ -1,0 +1,406 @@
+/**
+ * The commands this terminal draws itself, as one table: what each is called, what the palette says about it,
+ * and what it does through the app's narrow `ClientHost`. Every other slash line goes to `commands.run`, so the
+ * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
+ */
+
+import type { Command, Json } from '@hermes/wire'
+import { dailyNumber, fortune, type Strings } from '../strings'
+import { formatBytes, heapDump, memoryReport } from './diagnostics'
+import type { Voice } from './voice'
+import { INDICATOR_STYLES } from './settings'
+import type { Theme } from '../view/theme'
+
+export interface ClientHost {
+  quit(code: number): void
+  openWork(tab: 'processes' | 'agents'): void
+  openSessions(): Promise<void>
+  /** `/resume TARGET`: an id, a title or `latest`. */
+  resume(target: string): Promise<void>
+  openModels(args: string): Promise<void>
+  /** A new conversation on this screen, named *title* when its first message stores it. */
+  fresh(title: string): Promise<void>
+  /** A turn runs in the conversation on screen. */
+  busy(): boolean
+  /** `approvals.destructive_slash_confirm` (default on) and no `HERMES_TUI_NO_CONFIRM`. */
+  confirmsDestructive(): boolean
+  /** Ask first (main's confirm card): *then* runs on yes. */
+  confirm(ask: { title: string; detail: string; yes: string; no: string; onYes: () => Promise<void> }): void
+  strings(): Strings
+  /** One config value (`config.get`); undefined when it cannot be read. */
+  setting(key: string): Promise<Json | undefined>
+  /** Save one config value (`config.set`) and repaint from the saved config; false (said why) when refused. */
+  save(key: string, value: string): Promise<boolean>
+  /** The n-th newest reply as text, or null. */
+  reply(n: number): string | null
+  copy(text: string): boolean
+  cycleDetails(level?: 'some' | 'all' | 'none'): void
+  attach(path: string): Promise<void>
+  /** The backend's last lines on stderr. */
+  logs(): readonly string[]
+  /** Compact display on, off, or (undefined) flipped; whether it is now on. */
+  compact(on?: boolean): boolean
+  /** Focus view on, off, or (undefined) as it is; whether it is now on. */
+  focus(on?: boolean): boolean
+  /** Run *line* through the registry (`commands.run`), as if this terminal did not draw it. */
+  forward(line: string): Promise<void>
+  find(text: string): void
+  note(level: 'info' | 'warning' | 'error', text: string): void
+  /** The conversation on screen (the daily fortune's seed). */
+  sessionId(): string
+  /** Voice mode (the record key starts and ends a take while it is on) and the key. */
+  voice(): { readonly state: Voice; readonly key: string }
+  /** `/theme-info`: the palette in use and how its light or dark side was chosen. */
+  themeInfo(): {
+    readonly mode: 'light' | 'dark'
+    readonly env: readonly (readonly [string, string | null])[]
+    readonly theme: Theme
+  }
+  /** Mouse tracking on, off, or (undefined) as it is; whether it is now on. */
+  mouse(on?: boolean): boolean
+  /** Where `/heapdump` writes and how much it keeps. */
+  heapdumps(): { readonly dir: string; readonly maxBytes: number }
+  /** The user's home directory (a leading `~/` in a path means it). */
+  userHome(): string
+}
+
+interface ClientCommand {
+  readonly description: string
+  readonly args: string
+  readonly aliases: readonly string[]
+  readonly run: (host: ClientHost, args: string) => void | Promise<void>
+}
+
+const command = (
+  description: string,
+  run: ClientCommand['run'],
+  args = '',
+  aliases: readonly string[] = [],
+): ClientCommand => ({ description, run, args, aliases })
+
+/** main's detail words (`hidden|collapsed|expanded`) and this terminal's (`none|some|all`), to a level. */
+const DETAILS = new Map<string, 'some' | 'all' | 'none'>([
+  ['hidden', 'none'],
+  ['none', 'none'],
+  ['collapsed', 'some'],
+  ['some', 'some'],
+  ['expanded', 'all'],
+  ['all', 'all'],
+])
+
+/** A name main's Ink TUI folded into `/verbose`: it says the new form (ui-tui/src/app/slashOffer.ts TUI_RETIRED). */
+function retired(old: string, next: string, aliases: readonly string[] = []): ClientCommand {
+  return command(
+    `now /${next}`,
+    host => host.note('info', host.strings().t('slash.retired', old, next)),
+    '',
+    aliases,
+  )
+}
+
+/** `/verbose density [on|off|toggle]` (main's densityCommand). */
+function density(host: ClientHost, word: string): void {
+  const s = host.strings()
+  const on =
+    word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? undefined : null
+  if (on === null) return host.note('info', s.t('slashCmd.core.density.usage'))
+  host.note('info', s.t('slashCmd.core.density.state', host.compact(on) ? 'on' : 'off'))
+}
+
+/** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
+function focus(host: ClientHost, word: string): void {
+  const s = host.strings()
+  if (['status', 'show', '?'].includes(word))
+    return host.note(
+      'info',
+      s.t(host.focus() ? 'slashCmd.core.focus.statusOn' : 'slashCmd.core.focus.statusOff'),
+    )
+  const on =
+    word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? !host.focus() : null
+  if (on === null) return host.note('info', s.t('slashCmd.core.focus.usage'))
+  host.note('info', s.t(host.focus(on) ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+}
+
+/** `/verbose details [hidden|collapsed|expanded|cycle]` (main's detailsCommand, one level for every section). */
+function details(host: ClientHost, word: string): void {
+  const level = DETAILS.get(word)
+  if (word !== '' && word !== 'cycle' && level === undefined)
+    return host.note('info', host.strings().t('slashCmd.core.details.usage'))
+  host.cycleDetails(level)
+}
+
+export const CLIENT: Readonly<Record<string, ClientCommand>> = {
+  quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
+  new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]', [
+    'reset',
+  ]),
+  clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
+  ps: command('Background processes and delegated agents', host => host.openWork('processes')),
+  agents: command('Delegated agents, every level', host => host.openWork('agents')),
+  sessions: command('Browse and search conversations', host => host.openSessions()),
+  resume: command(
+    'Resume a conversation (no name: the switcher)',
+    (host, target) => (target ? host.resume(target) : host.openSessions()),
+    '[name]',
+  ),
+  model: command('Switch model', (host, args) => host.openModels(args), '[name] [--session|--global]'),
+  find: command('Find messages in this conversation', (host, text) => host.find(text), '[text]'),
+  copy: command(
+    'Copy the last reply (or the n-th newest) to the clipboard',
+    (host, args) => {
+      const n = Number(args.split(/\s+/)[0] || '1')
+      const text = host.reply(Number.isInteger(n) && n > 0 ? n : 1)
+      const ok = text !== null && host.copy(text)
+      host.note(ok ? 'info' : 'warning', ok ? `copied ${text.length} characters` : 'nothing to copy')
+    },
+    '[n]',
+  ),
+  image: command(
+    'Attach an image file to the next message',
+    async (host, path) => {
+      if (path === '') return host.note('info', 'usage: /image PATH (or paste or drop an image file)')
+      await host.attach(path.replace(/^~(?=\/)/, host.userHome()))
+    },
+    'PATH',
+  ),
+  logs: command("What Hermes's backend last said", host => {
+    const lines = host.logs()
+    host.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
+  }),
+  verbose: command(
+    'Tool output detail; also density, details and focus [args]',
+    (host, args) => {
+      const [word = '', ...rest] = args.split(/\s+/)
+      const more = rest.join(' ').toLowerCase()
+      if (word.toLowerCase() === 'density') return density(host, more)
+      if (['details', 'detail'].includes(word.toLowerCase())) return details(host, more)
+      if (word.toLowerCase() === 'focus') return focus(host, more)
+      return host.forward(`/verbose ${args}`.trimEnd())
+    },
+    '[off|new|all|verbose] | density|details [args]',
+  ),
+  density: retired('density', 'verbose density'),
+  details: retired('details', 'verbose details', ['detail']),
+  fortune: command(
+    'local fortune',
+    (host, word) => {
+      const s = host.strings()
+      const key = word.toLowerCase()
+      if (key === '' || key === 'random')
+        return host.note('info', fortune(s, Math.floor(Math.random() * 0x7fffffff)))
+      if (['daily', 'stable', 'today'].includes(key))
+        return host.note('info', fortune(s, dailyNumber(host.sessionId(), new Date().toDateString())))
+      host.note('info', s.t('slashCmd.core.fortune.usage'))
+    },
+    '[random|daily]',
+  ),
+  'theme-info': command('print live theme diagnostics (background probe, light mode, palette)', host => {
+    const s = host.strings()
+    const { mode, env, theme: colours } = host.themeInfo()
+    const unset = s.t('slashCmd.debug.themeInfo.unset')
+    const rows: [string, string][] = [
+      ...env.map(([name, value]): [string, string] => [name, value ?? unset]),
+      [
+        s.t('slashCmd.debug.themeInfo.detectedMode'),
+        s.t(mode === 'light' ? 'slashCmd.debug.themeInfo.light' : 'slashCmd.debug.themeInfo.dark'),
+      ],
+      ['skin', colours.skin],
+      ['text', colours.text],
+      ['completionBg', colours.completionBg],
+      ['selectionBg', colours.selectionBg],
+    ]
+    const width = Math.max(...rows.map(([label]) => label.length)) + 2
+    host.note(
+      'info',
+      [s.t('slashCmd.debug.themeInfo.panelTitle'), ...rows.map(([l, v]) => `  ${l.padEnd(width)}${v}`)].join(
+        '\n',
+      ),
+    )
+  }),
+  indicator: command(
+    'pick the busy indicator: kaomoji (default), emoji, unicode (braille), or ascii',
+    async (host, word) => {
+      const s = host.strings()
+      const style = word.toLowerCase()
+      if (style === '') {
+        const current = await host.setting('display.tui_status_indicator')
+        return host.note(
+          'info',
+          s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
+        )
+      }
+      if (!INDICATOR_STYLES.some(known => known === style))
+        return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
+      if (await host.save('display.tui_status_indicator', style))
+        host.note('info', s.t('slashCmd.session.indicator.switched', style))
+    },
+    '[kaomoji|emoji|unicode|ascii]',
+  ),
+  mouse: command(
+    'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',
+    (host, word) => {
+      const s = host.strings()
+      const mode = word.toLowerCase()
+      const on = ['on', 'wheel', 'buttons', 'all'].includes(mode)
+        ? true
+        : mode === 'off'
+          ? false
+          : mode === '' || mode === 'toggle'
+            ? !host.mouse()
+            : null
+      if (on === null) return host.note('info', s.t('slashCmd.core.mouse.usage'))
+      host.note(
+        'info',
+        s.t(
+          'slashCmd.core.mouse.tracking',
+          host.mouse(on) ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
+        ),
+      )
+    },
+    '[on|off|toggle]',
+    ['scroll'],
+  ),
+  mem: command('print live V8 heap + rss numbers', host => host.note('info', memoryReport(host.strings()))),
+  heapdump: command('write a V8 heap snapshot + memory diagnostics (see HERMES_HEAPDUMP_DIR)', async host => {
+    const s = host.strings()
+    const { heapUsed, rss } = process.memoryUsage()
+    host.note('info', s.t('slashCmd.debug.heapdump.writing', formatBytes(heapUsed), formatBytes(rss)))
+    const { dir, maxBytes } = host.heapdumps()
+    const done = await heapDump(dir, maxBytes)
+    if (!done.ok) return host.note('error', s.t('slashCmd.debug.heapdump.failed', done.error))
+    host.note(
+      'info',
+      `${s.t('slashCmd.debug.heapdump.heapPath', done.heapPath)}\n${s.t('slashCmd.debug.heapdump.diagPath', done.diagPath)}`,
+    )
+  }),
+  voice: command(
+    'Voice mode: the record key talks to Hermes',
+    (host, word) => {
+      const s = host.strings()
+      const { state: voice, key } = host.voice()
+      const action = word.toLowerCase() || (voice.on ? 'off' : 'on')
+      if (action === 'on') {
+        voice.on = true
+        return host.note(
+          'info',
+          [
+            s.t('slashCmd.session.voice.enabled'),
+            s.t('slashCmd.session.voice.recordHint', key),
+            s.t('slashCmd.session.voice.offHint'),
+          ].join('\n'),
+        )
+      }
+      if (action === 'off') {
+        voice.on = false
+        return host.note('info', s.t('slashCmd.session.voice.disabled'))
+      }
+      if (action === 'tts') return host.note('info', s.t('own.voiceTts'))
+      if (action !== 'status') return host.note('info', s.t('own.voiceUsage'))
+      const mode = s.t(voice.on ? 'slashCmd.session.voice.on' : 'slashCmd.session.voice.off')
+      host.note(
+        'info',
+        [
+          s.t('slashCmd.session.voice.statusTitle'),
+          s.t('slashCmd.session.voice.statusMode', mode),
+          s.t('slashCmd.session.voice.statusTts', s.t('slashCmd.session.voice.off')),
+          s.t('slashCmd.session.voice.statusRecordKey', key),
+        ].join('\n'),
+      )
+    },
+    '[on|off|status]',
+  ),
+  skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
+  theme: command(
+    'Show or set light or dark',
+    (host, word) => theme(host, word.toLowerCase()),
+    '[auto|light|dark]',
+  ),
+}
+
+/** main's Ink `/skin`: bare says the skin; a name is saved as `display.skin` and every screen repaints in it (a
+ * name no skin has paints the default look, as main's does). */
+async function skin(host: ClientHost, name: string): Promise<void> {
+  const s = host.strings()
+  if (name === '') {
+    const current = await host.setting('display.skin')
+    const shown =
+      typeof current === 'string' && current !== '' ? current : s.t('slashCmd.session.skin.defaultValue')
+    return host.note('info', s.t('slashCmd.session.skin.current', shown))
+  }
+  if (await host.save('display.skin', name)) host.note('info', s.t('slashCmd.session.skin.switched', name))
+}
+
+/** main's Ink `/theme [auto|light|dark]` (`display.tui_theme`): auto follows the terminal's background. */
+async function theme(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  if (word === '') {
+    const current = await host.setting('display.tui_theme')
+    return host.note(
+      'info',
+      s.t('slashCmd.session.theme.current', typeof current === 'string' ? current : 'auto'),
+    )
+  }
+  if (word !== 'auto' && word !== 'light' && word !== 'dark')
+    return host.note('info', s.t('slashCmd.session.theme.usage'))
+  if (await host.save('display.tui_theme', word))
+    host.note('info', s.t('slashCmd.session.theme.switched', word))
+}
+
+/**
+ * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
+ * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
+ * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
+ */
+function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
+  const s = host.strings()
+  if (host.busy()) {
+    if (kind === 'clear')
+      return host.note(
+        'info',
+        s.t('session.lifecycle.interruptBeforeSwitch', s.t('slashCmd.core.clear.switchSessions')),
+      )
+    return host.fresh(title).then(() => host.note('info', s.t('slashCmd.core.clear.previousKeptRunning')))
+  }
+  const commit = async () => {
+    await host.fresh(title)
+    if (kind === 'new') host.note('info', s.t('slashCmd.core.clear.newSessionStarted'))
+  }
+  if (!host.confirmsDestructive()) return commit()
+  host.confirm({
+    title: s.t(kind === 'new' ? 'slashCmd.core.clear.titleNew' : 'slashCmd.core.clear.titleClear'),
+    detail: s.t('slashCmd.core.clear.detail'),
+    yes: s.t(kind === 'new' ? 'slashCmd.core.clear.confirmNew' : 'slashCmd.core.clear.confirmClear'),
+    no: s.t('slashCmd.core.clear.cancelLabel'),
+    onYes: commit,
+  })
+}
+
+const NAMES = new Map<string, string>()
+for (const [name, c] of Object.entries(CLIENT)) for (const word of [name, ...c.aliases]) NAMES.set(word, name)
+
+/** How to run *line* here when it names a client command; null when it belongs to `commands.run`. */
+export function clientCommand(host: ClientHost, line: string): (() => void | Promise<void>) | null {
+  const typed = line.trim()
+  const [word = ''] = typed.slice(1).split(/\s+/)
+  const name = NAMES.get(word)
+  const found = name === undefined ? undefined : CLIENT[name]
+  const args = typed.slice(1 + word.length).trim()
+  return found === undefined ? null : () => found.run(host, args)
+}
+
+/** The palette: the server's commands, then this terminal's own that the server does not list. */
+export function palette(server: readonly Command[]): Command[] {
+  const known = new Set(server.flatMap(c => [c.name, ...c.aliases]))
+  const own = Object.entries(CLIENT)
+    .filter(([name]) => !known.has(name))
+    .map(([name, c]) => ({
+      name,
+      description: c.description,
+      aliases: [...c.aliases],
+      args: c.args,
+      category: 'Terminal',
+      runs: 'client' as const,
+      shared: false,
+    }))
+  return [...server, ...own]
+}

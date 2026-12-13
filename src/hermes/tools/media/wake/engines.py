@@ -80,9 +80,11 @@ class _Porcupine:
     def __init__(self, speech: HomeSpeech, plan: Plan, threshold: float, resources: ExitStack) -> None:
         runtime = importlib.import_module("pvporcupine")
         keyword = plan.config.porcupine.keyword.strip() or "jarvis"
-        key = "keyword_paths" if keyword.lower().endswith(".ppn") else "keywords"
-        self.model = runtime.create(access_key=speech.environ["PORCUPINE_ACCESS_KEY"].strip(),
-                                    sensitivities=[1 - threshold], **{key: [keyword]})
+        access_key, sensitivities = speech.environ["PORCUPINE_ACCESS_KEY"].strip(), [1 - threshold]
+        if keyword.lower().endswith(".ppn"):   # a keyword file the user trained
+            self.model = runtime.create(access_key=access_key, sensitivities=sensitivities, keyword_paths=[keyword])
+        else:
+            self.model = runtime.create(access_key=access_key, sensitivities=sensitivities, keywords=[keyword])
         resources.callback(_release, self.model, "delete")
         self.frame_length = int(self.model.frame_length)
         self.profile = speech.home.profile.name
@@ -153,12 +155,13 @@ class _Sherpa:
         folder = resources.enter_context(tempfile.TemporaryDirectory(prefix="hermes-kws-"))
         keywords = Path(folder) / "keywords.txt"
         self.profiles = {f"WAKE{i}": profile for i, profile in enumerate(phrases.values())}
-        keywords.write_text("".join(f"{' '.join(row)} @{label}\n"
+        keywords.write_text("".join(f"{' '.join(map(str, row))} @{label}\n"
                                     for row, label in zip(rows, self.profiles, strict=True)), encoding="utf-8")
         parts = {name: str(next(iter(sorted(model.glob(f"{name}-*[!8].onnx")))))
                  for name in ("encoder", "decoder", "joiner")}
         self.model = sherpa.KeywordSpotter(tokens=tokens, keywords_file=str(keywords), num_threads=1,
-                                           keywords_threshold=0.05 + 0.4 * threshold, **parts)
+                                           keywords_threshold=0.05 + 0.4 * threshold, encoder=parts["encoder"],
+                                           decoder=parts["decoder"], joiner=parts["joiner"])
         self.stream = self.model.create_stream()
 
     def match(self, block: bytes) -> str | None:

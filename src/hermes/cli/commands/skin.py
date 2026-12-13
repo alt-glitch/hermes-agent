@@ -41,7 +41,7 @@ def _list(ctx: Context) -> int:
 def listed(home: Path) -> list[tuple[str, str, str]]:
     """(name, source, description): the built-ins in main's order, then the profile's own skin
     files (in file-name order) whose name no skin listed before has."""
-    from hermes.cli.repl.display import skins
+    from hermes.core import skins
 
     found = [(name, "builtin", skins.load(name).description) for name in skins.builtin_order()]
     folder = home / "skins"
@@ -79,8 +79,7 @@ def _use(ctx: Context, name: str) -> None:
 
 
 def _set(ctx: Context, key: str, value: str, skin: str | None) -> int:
-    from hermes.cli.repl.display import skins
-    from hermes.core import fs
+    from hermes.core import fs, skins
     from hermes.core.config import yaml
 
     if not HEX.fullmatch(value):

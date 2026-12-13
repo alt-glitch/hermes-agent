@@ -28,8 +28,8 @@ from hermes.cli.repl.display.chrome import prompt_styles as style
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
-    from hermes.cli.repl.display.skins import Skin
     from hermes.core.i18n import Strings
+    from hermes.core.skins import Skin
 
 Answer = str | tuple[str, ...] | None
 RESERVED_BELOW = 6  # rows under a panel: hint, rules, composer, status bar

@@ -281,7 +281,6 @@ override-dependencies = [
   "pillow==13.0.0", "pynacl>=1.6,<1.7",
   "spacy-curated-transformers; sys_platform == 'never'",
 ]
-environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a
 # compromised CA must reach the lock the day it ships.

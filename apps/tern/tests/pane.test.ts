@@ -379,6 +379,7 @@ test('palette completion, background controls and a live review guide share one 
     id: 'deleg_test',
     parent: app.chat.id,
     mode: 'background',
+    call: null,
     started_at: 1,
     children: [
       {
