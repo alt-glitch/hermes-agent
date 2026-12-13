@@ -118,7 +118,8 @@ class Plugin(Protocol):
     @property
     def data_dir(self) -> Path:
         """`<profile>/plugin-data/<id>/`, created on first use; kept across updates, removed with the plugin
-        only when the user asks."""
+        only when the user asks. When only the folder the previous Hermes kept for the same id exists
+        (`plugin-data/agent-plugin-<slug>-<digest>/`), that folder, opened in place."""
         ...
 
     @property
@@ -177,7 +178,9 @@ class Plugin(Protocol):
         ...
 
     def program(self, name: str) -> Path | None:
-        """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None."""
+        """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None.
+        `chromium` is the browser Hermes' own browser tool launches for this profile (`browser.executable_path`,
+        Hermes' Chromium, the Docker image's); a pinned path that is not a browser raises `PluginError`."""
         ...
 
     def on_close(self, callback: Callable[[], None]) -> None:

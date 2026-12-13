@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.fs import FileLock, read_json, write_json
-from hermes.plugins import requirements
+from hermes.plugins import requirements, scope
 from hermes.plugins.installation import catalog, fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
@@ -211,14 +211,15 @@ def _remove(home: Home, plugin_id: str, step: Step) -> None:
 
 def set_lists(home: Home, plugin_id: str, *, enabled: bool | None) -> None:
     """`True`: in `plugins.enabled`, out of `plugins.disabled`. `False`: the reverse. `None`: in neither.
-    Only this id's entries change; a list the user never wrote is created only when the id joins it."""
+    Only this id's entries change (with `main`'s core-era keys for it: `google_meet` for `google-meet`); a list
+    the user never wrote is created only when the id joins it."""
     def change(doc: Document) -> None:
         section = doc.data.get("plugins")
         section = section if isinstance(section, dict) else {}
         for key, joins in (("enabled", enabled is True), ("disabled", enabled is False)):
             current = section.get(key)
             current = list(current) if isinstance(current, list) else None
-            kept = [v for v in current or [] if v != plugin_id]
+            kept = [v for v in current or [] if not isinstance(v, str) or scope.plugin_id(v) != plugin_id]
             wanted = [*kept, plugin_id] if joins else kept
             if wanted != (current or []) or (joins and current is None):
                 doc.set(("plugins", key), wanted)
