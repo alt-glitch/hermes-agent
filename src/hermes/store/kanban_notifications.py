@@ -4,9 +4,9 @@ import json
 import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
 from hermes.core.ids import TaskId
+from hermes.core.json import JsonMapping
 from hermes.store.db import Database
 from hermes.store.kanban import TaskEvent
 
@@ -27,7 +27,11 @@ _EVENTS = (
 )
 
 
-def _metadata(raw: object) -> dict[str, Any]:
+type Scalars = dict[str, str | int | float | bool]
+
+
+def _metadata(raw: object) -> Scalars:
+    """A stored JSON object's string, number and boolean fields; anything else is dropped."""
     try:
         decoded = json.loads(raw) if isinstance(raw, str) else raw
     except ValueError:
@@ -47,7 +51,7 @@ class Target:
     chat_type: str | None = None
     notifier_profile: str | None = None
     delivery_mode: str | None = None
-    delivery_metadata: dict[str, Any] = field(default_factory=dict)
+    delivery_metadata: JsonMapping = field(default_factory=dict)
 
     def key(self, task: str) -> tuple[str, str, str, str]:
         return task, self.platform, self.chat_id, self.thread_id

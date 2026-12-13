@@ -21,11 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core.units import Millis
 from hermes.store.db import Database
 from hermes.store.kanban_health import guard
 from hermes.store.migrate import Plan, Step
 
-BUSY_MS = 120_000  # `main`'s board timeout: dispatchers on several profiles share one file
+BUSY_MS = Millis(120_000)  # `main`'s board timeout: dispatchers on several profiles share one file
 
 
 class TaskStatus(enum.StrEnum):
