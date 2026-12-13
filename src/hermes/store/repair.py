@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.fs import FileLock, write_json
+from hermes.core.units import Seconds
 from hermes.store.db import statements
 from hermes.store.holders import refusal
 
@@ -38,29 +39,39 @@ FTS_TABLES = ("messages_fts", "messages_fts_trigram")
 MAX_ATTEMPTS = 3          # failed repairs of one damaged file before `repair` stops trying
 MAX_BACKUPS = 3           # forensic copies kept
 _SIDECARS = ("-wal", "-shm", "-journal")
-_LOCK_TIMEOUT = 120.0     # the slowest legitimate holder: a VACUUM of a multi-GB file
+_LOCK_TIMEOUT = Seconds(120.0)  # the slowest legitimate holder: a VACUUM of a multi-GB file
+_BUSY_WAIT = Seconds(5.0)
 _NOT_BUILT = ("no such table", "no such column")
 _NO_FTS = ("no such module", "no such tokenizer")
 _MANUAL = "manual restore from backup may be required"
 
 
 @dataclass(frozen=True, slots=True)
-class Repaired:
-    """What `repair` did. *strategy*: the step that healed the file (`already_healthy` when it needed none);
-    *backup*: the raw copy taken first; *error*: why it did not heal, when it did not."""
+class Healed:
+    """The file opens cleanly: *strategy* healed it (`already_healthy` when it needed nothing); *backup* is the
+    raw copy taken first."""
 
-    repaired: bool
-    strategy: str | None = None
+    strategy: str
     backup: Path | None = None
-    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NotHealed:
+    """Why the file still does not open cleanly; *backup*, the raw copy, when one was taken."""
+
+    error: str
+    backup: Path | None = None
+
+
+type Repaired = Healed | NotHealed
 
 
 def sidecars(path: Path) -> tuple[Path, ...]:
     return tuple(path.with_name(path.name + suffix) for suffix in _SIDECARS)
 
 
-def _connect(path: Path, timeout: float = 5.0) -> sqlite3.Connection:
-    return sqlite3.connect(path, timeout=timeout, isolation_level=None, check_same_thread=False)
+def _connect(path: Path, wait: Seconds = _BUSY_WAIT) -> sqlite3.Connection:
+    return sqlite3.connect(path, timeout=wait, isolation_level=None, check_same_thread=False)
 
 
 def check(path: Path) -> str | None:
@@ -301,7 +312,7 @@ def _unlink_all(path: Path) -> None:
 def _exclusive(path: Path) -> Generator[sqlite3.Connection]:
     """One connection that keeps every other writer out from the snapshot to the copy back (`locking_mode=
     EXCLUSIVE` holds after the short exclusive transaction is rolled back: the backup API needs none open)."""
-    conn = _connect(path, timeout=0.0)
+    conn = _connect(path, Seconds(0.0))
     try:
         conn.execute("PRAGMA locking_mode=EXCLUSIVE")
         conn.execute("BEGIN EXCLUSIVE")
@@ -316,36 +327,35 @@ def _exclusive(path: Path) -> Generator[sqlite3.Connection]:
 def repair(path: Path, *, keep_backup: bool = True) -> Repaired:
     """Heal *path* (see the module); the user's rows are never changed by a strategy that fails."""
     if not path.exists():
-        return Repaired(False, error=f"{path} does not exist")
+        return NotHealed(f"{path} does not exist")
     if attempts_spent(path):
-        return Repaired(False, error=f"{path} was already repaired {MAX_ATTEMPTS} times without healing; "
-                                     f"{_MANUAL}. Run: hermes sessions recover --source {path} --inspect-only")
+        return NotHealed(f"{path} was already repaired {MAX_ATTEMPTS} times without healing; {_MANUAL}. "
+                         f"Run: hermes sessions recover --source {path} --inspect-only")
     with FileLock(f"{path}.repair.lock", timeout=_LOCK_TIMEOUT):
         if (reason := check(path)) is None:  # another repairer may have healed it while this one waited
-            return Repaired(True, "already_healthy")
+            return Healed("already_healthy")
         if refusal(path, "repair") is not None:
-            return Repaired(False, error="a live writer still holds state.db; skipped schema surgery to avoid tearing "
-                                         "b-tree pages under a concurrent writer. Stop the gateway (hermes gateway "
-                                         "stop) and retry.")
+            return NotHealed("a live writer still holds state.db; skipped schema surgery to avoid tearing b-tree "
+                             "pages under a concurrent writer. Stop the gateway (hermes gateway stop) and retry.")
         fingerprint = _fingerprint(path)
         kept = None
         if keep_backup:
             kept, refused = backup(path)
             if kept is None:
-                return Repaired(False, error=f"pre-repair backup refused; aborting schema repair to avoid mutating "
-                                             f"the only copy of the damaged DB: {refused}")
+                return NotHealed(f"pre-repair backup refused; aborting schema repair to avoid mutating the only "
+                                 f"copy of the damaged DB: {refused}")
         try:
-            healed, strategy, error = _repair_locked(path, reason)
+            strategy, error = _repair_locked(path, reason)
         except (sqlite3.Error, OSError) as refused:  # not proof the damage cannot heal: no attempt is spent
-            return Repaired(False, backup=kept, error=f"could not acquire exclusive state.db repair ownership; "
-                                                      f"skipped schema surgery to avoid overwriting a concurrent "
-                                                      f"writer. Stop the gateway and retry: {refused}")
-        _record(path, repaired=healed, fingerprint=fingerprint)
-        return Repaired(healed, strategy, kept, error)
+            return NotHealed(f"could not acquire exclusive state.db repair ownership; skipped schema surgery to "
+                             f"avoid overwriting a concurrent writer. Stop the gateway and retry: {refused}", kept)
+        _record(path, repaired=strategy is not None, fingerprint=fingerprint)
+        return Healed(strategy, kept) if strategy is not None else NotHealed(error, kept)
 
 
-def _repair_locked(path: Path, reason: str) -> tuple[bool, str | None, str | None]:
-    """(healed, the strategy that healed it, why not) on a snapshot of *path*, copied back only when healed."""
+def _repair_locked(path: Path, reason: str) -> tuple[str | None, str]:
+    """(the strategy that healed a snapshot of *path*, else None; why it still fails), the snapshot copied back
+    only when healed."""
     scratch = path.with_name(f"{path.name}.repair-scratch")
     _unlink_all(scratch)
     with _exclusive(path) as live:
@@ -362,22 +372,21 @@ def _repair_locked(path: Path, reason: str) -> tuple[bool, str | None, str | Non
                 if not reason:
                     with contextlib.closing(_connect(scratch)) as healed:
                         healed.backup(live)
-                    return True, name, None
-            return False, None, reason
+                    return name, ""
+            return None, reason
         finally:
             _unlink_all(scratch)
 
 
-_attempted: set[Path] = set()  # one automatic repair per file per process: no repair loop
 # SQLite primary result codes that say nothing about the file's content: permission, busy, locked, read-only,
 # I/O, full, cannot open. A writer meeting one of these leaves the file alone.
 _NOT_DAMAGE = frozenset({3, 5, 6, 8, 10, 13, 14})
 
 
 def heal_on_open(path: Path, error: sqlite3.DatabaseError) -> bool:
-    """`main`'s repair when a writer opens a damaged `state.db`: once per file per process, never past the attempt
-    ledger, and only when *error* can be damage and `check` finds some. True when the file now opens cleanly."""
-    if (error.sqlite_errorcode & 0xFF) in _NOT_DAMAGE or path in _attempted or not path.exists():
+    """`main`'s repair when a writer opens a damaged `state.db`, only when *error* can be damage and `check` finds
+    some. The attempt ledger bounds it: a file no strategy heals is tried three times, then left for `sessions
+    recover`. True when the file now opens cleanly."""
+    if (error.sqlite_errorcode & 0xFF) in _NOT_DAMAGE or not path.exists() or attempts_spent(path):
         return False
-    _attempted.add(path)
-    return check(path) is not None and repair(path).repaired
+    return check(path) is not None and isinstance(repair(path), Healed)

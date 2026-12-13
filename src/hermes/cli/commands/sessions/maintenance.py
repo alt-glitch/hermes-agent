@@ -95,8 +95,8 @@ def repair(ctx: Context[SessionsRepair]) -> int:
     if drifted:
         return _brought_up_to_date(ctx, path)
     report = state_repair.repair(path, keep_backup=not ctx.args.no_backup)
-    if report.repaired:
-        return _repaired(path, report.backup, report.strategy or "")
+    if isinstance(report, state_repair.Healed):
+        return _repaired(path, report.backup, report.strategy)
     print(f"✗ Repair failed: {report.error}")
     if report.backup:
         print(f"  A backup is preserved at: {report.backup}")
