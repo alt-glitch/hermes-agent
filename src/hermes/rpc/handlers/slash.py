@@ -203,12 +203,17 @@ class ServerHost:
         """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
         its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
         `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
-        `error: <why>`). The task's id, None without a stored conversation."""
+        `error: <why>`). The task's id; None without a conversation to ask, or for one that answering would
+        resume (an ended conversation or a cron run this server has not open)."""
         key = self._session
         if key is None or not self._stored():
             return None
-        task = f"btw_{uuid.uuid4().hex[:6]}"
         services = self._services
+        if services.engine.peek(key) is None:
+            row = services.catalog.get(key)
+            if row is not None and (row.ended or row.source == "cron"):
+                return None   # answering would resume it (main's `prompt.btw` needs a live session too)
+        task = f"btw_{uuid.uuid4().hex[:6]}"
 
         def answer() -> None:
             try:
