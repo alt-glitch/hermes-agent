@@ -16,6 +16,12 @@ skills = "skills"
 python = ["httpx==0.28.1"]
 secrets = [{ name = "ELEVENLABS_API_KEY", description = "ElevenLabs API key (Profile → API keys; a paid plan with Music access). The music tools appear once it is set.", url = "https://elevenlabs.io/app/settings/api-keys" }]
 
+[settings.api_key]
+type = "secret"
+env = "ELEVENLABS_API_KEY"
+label = "ElevenLabs API key"
+description = "Shared with Hermes's ElevenLabs voice and the ElevenLabs Sound Effects plugin."
+
 [settings.music_model]
 type = "string"
 choices = ["music_v2_5", "music_v2", "music_v1"]

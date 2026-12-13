@@ -263,6 +263,18 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/byterover/*.py",
   "plugins/byterover/*.toml",
 ]
+"share/hermes-agent/plugins/elevenlabs-music" = [
+  "plugins/elevenlabs-music/*.py",
+  "plugins/elevenlabs-music/*.md",
+  "plugins/elevenlabs-music/*.toml",
+  "plugins/elevenlabs-music/LICENSE",
+]
+"share/hermes-agent/plugins/elevenlabs-music/schemas" = [
+  "plugins/elevenlabs-music/schemas/*.json",
+]
+"share/hermes-agent/plugins/elevenlabs-music/skills/elevenlabs-music" = [
+  "plugins/elevenlabs-music/skills/elevenlabs-music/SKILL.md",
+]
 "share/hermes-agent/plugins/elevenlabs-sound-effects" = [
   "plugins/elevenlabs-sound-effects/*.py",
   "plugins/elevenlabs-sound-effects/*.md",

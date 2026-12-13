@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from hermes_plugin import JsonValue, Plugin, PluginError
+from hermes_plugin import JsonValue, Plugin
 
 JOB_ID = re.compile(r"[0-9a-f]{12}")
 LOST_AFTER_SECONDS = 1200
@@ -81,7 +81,7 @@ class Jobs:
         """Record a running job and start *work* on a worker; its id. *work* returns the tool's result, or raises
         `Failure` with the model-readable error."""
         if self.closed:
-            raise PluginError("the plugin is stopping; start the request again")
+            raise Failure("Hermes is stopping this plugin; nothing was sent or billed. Start the request again.")
         self.prune()
         job_id = uuid.uuid4().hex[:12]
         record: Record = {"id": job_id, "kind": kind, "label": label[:200], "status": "running", "created_at": _now(),

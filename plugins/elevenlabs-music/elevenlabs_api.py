@@ -13,6 +13,7 @@ import json
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -83,12 +84,20 @@ def display_url(url: str) -> str:
     return urlunsplit(parts._replace(netloc=f"{host}:{parts.port}" if parts.port else host))
 
 
+def shown_home(home: Path) -> str:
+    """The profile folder as people write it (`~/.hermes`, main's `display_hermes_home`)."""
+    try:
+        return "~/" + home.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(home)
+
+
 def api_key(plugin: Plugin) -> str:
     """The profile's key, or `Failure` saying how to set it."""
     key = (plugin.secret(API_KEY_ENV) or "").strip()
     if not key:
         raise Failure(f"{API_KEY_ENV} is not set for this profile. Add your ElevenLabs API key to "
-                      f"{plugin.home}/.env (`hermes [-p <profile>] config set {API_KEY_ENV} <key>`) or in Settings "
+                      f"{shown_home(plugin.home)}/.env (`hermes [-p <profile>] config set {API_KEY_ENV} <key>`) or in Settings "
                       f"→ Plugins.")
     if not (key.isascii() and key.isprintable()):
         raise Failure(f"{API_KEY_ENV} contains characters an API key cannot have; re-enter the key.")
@@ -167,3 +176,77 @@ def _fetch(client: httpx.Client, method: str, url: str, key: str, request: Reque
             chunks.append(chunk)
         return Response(response.status_code, b"".join(chunks), response.reason_phrase,
                         {k.lower(): v for k, v in response.headers.items()})
+
+
+def call(plugin: Plugin, settings: Settings, method: str, path: str, *, deadline: float,
+         request: Request = Request(), cap: int = MAX_RESPONSE_BYTES) -> Response:
+    """One request under *deadline* seconds, the wait for headers included. Raises `Failure` for anything but an
+    answer; a non-2xx answer is returned for `ok` to map. The request runs on a daemon thread: closing a client does
+    not interrupt a blocked socket read on every OS, so the deadline cannot rest on that; a thread left behind ends
+    at its own read timeout."""
+    key = api_key(plugin)
+    client = httpx.Client(timeout=CONNECT_READ_TIMEOUT)
+    outcome: list[Response | Exception] = []
+
+    def work() -> None:
+        try:
+            outcome.append(_fetch(client, method, f"{settings.base_url}{path}", key, request, cap))
+        except Exception as exc:  # raised again on the caller's thread below
+            outcome.append(exc)
+
+    worker = threading.Thread(target=work, name="elevenlabs-music-request", daemon=True)
+    worker.start()
+    worker.join(deadline)
+    client.close()
+    where = display_url(settings.base_url)
+    if not outcome:
+        raise Failure(f"ElevenLabs ({where}): no complete response within {deadline:g} seconds. {NO_RETRY}")
+    result = outcome[0]
+    if isinstance(result, ResponseRefused):
+        raise Failure(f"ElevenLabs ({where}): {result}. {NO_RETRY}")
+    if isinstance(result, httpx.TimeoutException):
+        raise Failure(f"ElevenLabs ({where}) did not answer within {CONNECT_READ_TIMEOUT:g} seconds "
+                      f"({type(result).__name__}). {NO_RETRY}")
+    if isinstance(result, httpx.HTTPError | httpx.InvalidURL):  # the text can quote request headers: the class only
+        raise Failure(f"Could not reach ElevenLabs ({where}): {type(result).__name__}. {NO_RETRY}")
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def ok(response: Response) -> Response:
+    """*response* when it is a 2xx with a body, else `Failure` with ElevenLabs' message."""
+    if not 200 <= response.status < 300:
+        raise Failure(api_error(response.status, response.body, response.reason))
+    if not response.body:
+        raise Failure("ElevenLabs returned an empty response")
+    return response
+
+
+def split_multipart(response: Response) -> tuple[dict[str, JsonValue], bytes]:
+    """`(metadata, audio)` from `/v1/music/detailed`'s multipart/mixed answer: a JSON part, then the audio part.
+    Parsed by the standard library's MIME parser (bytes kept as sent)."""
+    ctype = response.headers.get("content-type", "")
+    if not ctype.lower().startswith("multipart/") or "boundary=" not in ctype.lower():
+        raise Failure(f"ElevenLabs answered with {ctype or 'no content type'}, not the multipart reply this tool "
+                      f"reads. {NO_RETRY}")
+    message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+        b"content-type: " + ctype.encode("latin-1") + b"\r\n\r\n" + response.body)
+    metadata: dict[str, JsonValue] = {}
+    audio = b""
+    for part in message.iter_parts() if message.is_multipart() else ():
+        payload = part.get_payload(decode=True)
+        content = payload if isinstance(payload, bytes) else b""
+        kind = part.get_content_type()
+        if kind == "application/json":
+            try:
+                parsed = json.loads(content)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                metadata = parsed
+        elif kind.startswith("audio/") or "attachment" in str(part.get("content-disposition", "")):
+            audio = content
+    if not audio:
+        raise Failure(f"ElevenLabs' reply held no audio part. {NO_RETRY}")
+    return metadata, audio
