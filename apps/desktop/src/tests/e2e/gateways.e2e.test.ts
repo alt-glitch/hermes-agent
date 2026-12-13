@@ -1336,6 +1336,80 @@ esac`,
   })
 }, 120_000)
 
+test('portal: Managed updates updates an SSH host and shows the versions and the profile it restored', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  // The host's real gateway, through the user's ssh; `hermes update` is played by the script
+  // (the real one would move this checkout): it records the run and the version moves.
+  const fixture = join(import.meta.dir, '../../../tests/e2e/fixture/ssh')
+  const version = join(local.dir, 'host-version')
+  writeFileSync(version, 'v1.0.0')
+  const ssh = script(
+    join(local.dir, 'ssh'),
+    `case " $* " in
+  *" -L "*)
+    export STANDIN_DIR="${local.dir}"
+    exec "${fixture}" "$@" ;;
+  *" gateway attach "*)
+    export HOME="${remote.dir}" HERMES_HOME="${remote.home}"
+    exec "${HERMES}" gateway attach --start --json ;;
+  *" --version "*)
+    echo "Hermes Agent $(cat "${version}") (2026.12.1)" ;;
+  *" update --yes "*)
+    echo run >> "${local.dir}/updates"
+    # Held until the test has seen the run in flight.
+    while [ ! -e "${local.dir}/release" ]; do sleep 0.05; done
+    echo v1.1.0 > "${version}"
+    echo "✓ Updated" ;;
+  *) exit 10 ;;
+esac`,
+  )
+  const config = join(local.home, 'config.yaml')
+  writeFileSync(config, readFileSync(config, 'utf8') + 'desktop:\n  ssh_path: ' + JSON.stringify(ssh) + '\n')
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'box',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.invalid' },
+      ],
+    }),
+  )
+  const app = await local.launch({
+    env: { HOME: local.dir, USERPROFILE: local.dir, PATH: local.dir + ':' + process.env['PATH'] },
+  })
+  await guard(local, app, 'gateway-managed-update', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the SSH host attached')
+    await app.eval('location.hash = "#/settings?tab=gateway&page=managed-updates"')
+    const row = '.s-managed-update[data-connection=box]'
+    await app.waitFor(
+      `document.querySelector('${row}')?.innerText.includes('alice@box.invalid')`,
+      'the SSH host row',
+    )
+    expect(await app.eval<string>("document.querySelector('.s-section-head h3').innerText")).toBe(
+      'Managed updates',
+    )
+    await app.eval(`document.querySelector('${row} .s-button').click()`)
+    await app.waitFor(`document.querySelector('${row}')?.dataset.status === 'updating'`, 'updating')
+    expect(await app.eval<boolean>(`document.querySelector('${row} .s-button').disabled`)).toBe(true)
+    writeFileSync(join(local.dir, 'release'), '')
+    await app.waitFor(`document.querySelector('${row}')?.dataset.status === 'updated'`, 'updated', 60_000)
+    const text = await app.eval<string>(`document.querySelector('${row}').innerText`)
+    expect(text).toContain('Updated')
+    expect(text).toContain('v1.0.0 → v1.1.0')
+    expect(text).toContain('Restored profiles: default')
+    expect(readFileSync(join(local.dir, 'updates'), 'utf8').trim().split('\n')).toEqual(['run'])
+    // The chat is served again after the update.
+    await app.eval('location.hash = "#/"')
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer back')
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
+
 test('portal: choose projects on a remote gateway before first send and between turns', async () => {
   const local = await World.create([])
   worlds.push(local)

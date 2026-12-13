@@ -5,6 +5,7 @@
  * app, the Python CLI) pushes `connections.changed`; a change of target re-dials.
  */
 
+import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { groupEndpoint } from '../group-journal.ts'
 import { CloudTransfer } from './transfer.ts'
@@ -15,6 +16,8 @@ import type {
   ConnectionsView,
   ConnectionTest,
   HandlersOf,
+  ManagedUpdateResult,
+  ManagedUpdateScope,
   ParamsOf,
   ProfileId,
   SavedConnection,
@@ -30,7 +33,7 @@ import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
 import { AGENT_PROVIDER, PORTAL_PROVIDER, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
-import type { Entry, Registry } from './registry.ts'
+import type { ConnectionId, Entry, Registry, SshTarget } from './registry.ts'
 import { findEntry, LOCAL_ID, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
 import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
 import { gatewayAuthentication, remoteEndpoint, testUpgrade } from './remote.ts'
@@ -82,6 +85,8 @@ export class Connections {
   readonly #cloud: CloudAccess
   readonly #transfer = new CloudTransfer()
   readonly handshakes = new GatewayHandshakes()
+  /** The managed update running for each SSH connection; a second request joins it (main's gate). */
+  readonly #updates = new Map<string, Promise<ManagedUpdateResult>>()
 
   constructor(deps: ConnectionsDeps) {
     this.#deps = deps
@@ -177,6 +182,76 @@ export class Connections {
     // URL and cloud gateways can explicitly open a device shell, always at home.
     if (target.kind !== 'ssh') return cwd === undefined ? { kind: 'device', signal } : null
     return this.#deps.ssh.terminal(target.id, owner.profile, cwd)
+  }
+
+  #managedUpdate(id: string): Promise<ManagedUpdateResult> {
+    const running = this.#updates.get(id)
+    if (running) return running
+    const correlationId = randomUUID()
+    const entry = findEntry(this.#registry, id)
+    const refused = (message: string): Promise<ManagedUpdateResult> =>
+      Promise.resolve({
+        connectionId: id,
+        correlationId,
+        ok: false,
+        outcome: 'refused',
+        message,
+        preVersion: null,
+        postVersion: null,
+        scopes: [],
+      })
+    if (!entry) return refused(`No connection with id "${id}".`)
+    // main's words: a URL gateway or a cloud machine updates itself.
+    if (entry.kind !== 'ssh')
+      return refused('Only registered Desktop-managed SSH connections can use this update lifecycle.')
+    const run = this.#runManagedUpdate(entry.id, entry.ssh, correlationId).finally(() =>
+      this.#updates.delete(id),
+    )
+    this.#updates.set(id, run)
+    return run
+  }
+
+  async #runManagedUpdate(
+    id: ConnectionId,
+    ssh: SshTarget,
+    correlationId: string,
+  ): Promise<ManagedUpdateResult> {
+    const tunnels = this.#deps.ssh
+    const log = this.#deps.log
+    const profiles = tunnels.attached(id)
+    log.info('connections', `managed update ${correlationId} on ${id} (${profiles.length} attached)`)
+    const preVersion = await tunnels.version(ssh)
+    const failed = await tunnels.update(ssh)
+    const head = { connectionId: id, correlationId, preVersion }
+    if (failed !== null) {
+      log.warn('connections', `managed update ${correlationId} failed: ${failed}`)
+      return { ...head, ok: false, outcome: 'update-failed', message: failed, postVersion: null, scopes: [] }
+    }
+    const postVersion = await tunnels.version(ssh)
+    // Attach each profile again: `--recover` replaces a gateway still on the old code.
+    const scopes: ManagedUpdateScope[] = await Promise.all(
+      profiles.map(async profile => {
+        const opened = await tunnels.open(id, ssh, profile, true)
+        return isFailure(opened)
+          ? { profile, restored: false, error: opened.message }
+          : { profile, restored: true, error: null }
+      }),
+    )
+    const current = this.#current()
+    if (current.kind === 'ssh' && current.id === id && scopes.some(scope => scope.restored))
+      this.#deps.redial()
+    const unrestored = scopes.filter(scope => !scope.restored)
+    log.info('connections', `managed update ${correlationId}: ${preVersion ?? '?'} -> ${postVersion ?? '?'}`)
+    return unrestored.length === 0
+      ? { ...head, ok: true, outcome: 'updated', message: null, postVersion, scopes }
+      : {
+          ...head,
+          ok: false,
+          outcome: 'restore-failed',
+          message: unrestored.map(scope => `${scope.profile}: ${scope.error ?? ''}`).join('; '),
+          postVersion,
+          scopes,
+        }
   }
 
   #current(registry = this.#registry, selected = this.#selected): BackendTarget {
@@ -494,6 +569,7 @@ export class Connections {
       },
       'connections.sshHosts': () => sshHosts(this.#deps.home),
       'connections.sshResolve': host => sshDefaults(this.#deps.home, host),
+      'connections.updateManaged': ({ id }) => this.#managedUpdate(id),
       'cloud.transfer': action =>
         this.#transfer.action(
           this.#cloud,
