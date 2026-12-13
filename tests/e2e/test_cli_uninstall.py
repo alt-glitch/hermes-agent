@@ -339,3 +339,18 @@ def test_a_desktop_app_stamp_names_the_app_as_the_steward(account: Account) -> N
     assert done.returncode == 1
     assert "Hermes is managed by the desktop app." in done.stdout
     assert who.code.exists()
+
+
+@pytest.mark.parametrize("flags", [["--yes"], ["--data", "--yes"]])
+def test_a_docker_image_points_at_the_volume_for_its_data(account: Account, flags: list[str]) -> None:
+    """In the image the home is the mounted volume, which no command inside the container can remove: both the
+    code refusal and `--data` say where the data lives on the host and change nothing."""
+    who = account
+    shutil.rmtree(who.code / ".git")
+    (who.code / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
+    done = who.run(*flags)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"is in {who.root}, the volume or host folder this" in done.stdout, done.stdout
+    assert "docker volume rm <volume>" in done.stdout
+    assert "hermes uninstall --data" not in done.stdout
+    assert who.code.exists() and (who.root / "config.yaml").is_file() and (who.root / "state.db").is_file()

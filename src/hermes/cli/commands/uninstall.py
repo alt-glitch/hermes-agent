@@ -30,10 +30,17 @@ EXIT_USAGE = 2
 _DELETE_DATA_CLI = "To delete your Hermes data (chats, configuration, etc),\nrun:\n$ hermes uninstall --data\n"
 _DELETE_DATA_DESKTOP = ("To delete your Hermes data (chats, configuration, etc),\n"
                         "Open Hermes Desktop, go to Settings -> About, and delete your data from there.\n")
+#: Inside the image the data is the volume mounted at the home: no command in the container can remove what the
+#: host mounted (`--data` refuses a home that is a mount point's whole account), so this says where it is instead.
+_DELETE_DATA_DOCKER = ("Your Hermes data (chats, configuration, etc) is in {home}, the volume or host folder this\n"
+                       "container mounts there (`docker run -v`). To delete it, remove that from the host once the\n"
+                       "container is gone:\n  docker volume rm <volume>    (a named volume)\n"
+                       "  rm -rf <host folder>        (a folder you mounted)\n")
 #: `main`'s refusal texts (hermes_cli/steward.py) for code another tool installed.
 _STEWARD_MESSAGES: Mapping[str, str] = {
     "docker": ("✗ This Hermes runs from a Docker image.\n\nThere is no code to uninstall — remove the container "
-               "and image:\n  docker rm <container> && docker rmi nousresearch/hermes-agent\n\n" + _DELETE_DATA_CLI),
+               "and image:\n  docker rm <container> && docker rmi nousresearch/hermes-agent\n\n"
+               + _DELETE_DATA_DOCKER),
     "apt-termux": ("✗ This Hermes was installed by a Termux APT package.\n\nThe package manager owns the code tree "
                    "— uninstall it with:\n  pkg uninstall hermes-agent\n\n" + _DELETE_DATA_CLI),
     "nix": ("✗ This Hermes was installed by Nix.\n\nThe store path is immutable — uninstall it the same way you\n"
@@ -84,10 +91,13 @@ def main(ctx: Context) -> int:
         print(f"Error: 'hermes uninstall{mode}' requires an interactive terminal.\nIt cannot be run through a pipe "
               "or non-interactive subprocess.\nRun it directly in your terminal instead.", file=sys.stderr)
         return 1
+    if args.data and steward == "docker":
+        print(f"\n{_DELETE_DATA_DOCKER.format(home=home.root)}")
+        return 1
     if args.data:
         return _data(args, home, account, Path(facts.root), environ)
     if steward is not None:
-        print(f"\n{_STEWARD_MESSAGES.get(steward) or _STEWARD_FALLBACK.format(steward=steward)}")
+        print(f"\n{(_STEWARD_MESSAGES.get(steward) or _STEWARD_FALLBACK).format(steward=steward, home=home.root)}")
         return 1
     if args.gui:
         return _gui(args, home, account, environ)
