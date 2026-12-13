@@ -9,7 +9,7 @@ import type { Unit } from '../model/composer'
 import type { SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate, widthMethod } from '../text/width'
-import type { Density, LayoutOptions } from '../transcript/layout'
+import type { Density, LayoutOptions, Reasoning } from '../transcript/layout'
 import type { Viewport } from '../transcript/viewport'
 import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
@@ -29,6 +29,9 @@ export interface Look {
   readonly focus?: boolean
   /** The busy indicator (`/indicator`): its frames and how long each shows. */
   readonly indicator?: { readonly frames: readonly string[]; readonly tickMs: number }
+  /** The model's reasoning: shown, folded or hidden; a settled one in full (`display.reasoning_full`). */
+  readonly reasoning?: Reasoning
+  readonly reasoningFull?: boolean
 }
 
 export interface Picker {
@@ -318,11 +321,13 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
     toolLines: input.look.toolLines,
     expanded: input.expanded,
     focus: input.look.focus === true,
+    reasoning: input.look.reasoning ?? 'expanded',
+    reasoningFull: input.look.reasoningFull === true,
   }
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}|${widthMethod()}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}|${look.reasoning ?? 'expanded'}:${look.reasoningFull === true}|${widthMethod()}`
 }
 
 export function screen(input: ScreenInput): Screen {

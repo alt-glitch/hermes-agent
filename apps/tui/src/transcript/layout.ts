@@ -37,7 +37,18 @@ export interface LayoutOptions {
   readonly expanded: ReadonlySet<string>
   /** Focus view (main's `/verbose focus`): your prompts and the answers only; no tool rows, no reasoning. */
   readonly focus?: boolean
+  /**
+   * The model's reasoning (main's `display.sections.thinking`, else `display.show_reasoning`): its text
+   * (`expanded`, main's default), one folded line, or nothing. `reasoningFull` (`display.reasoning_full`): a
+   * settled reply's reasoning in full rather than its first `REASONING_LINES`.
+   */
+  readonly reasoning?: Reasoning
+  readonly reasoningFull?: boolean
 }
+
+export type Reasoning = 'hidden' | 'collapsed' | 'expanded'
+/** A settled reply's reasoning shows this many lines unless `display.reasoning_full` (main's recap clamp). */
+export const REASONING_LINES = 10
 
 /** `queued`: the model asked for it, an earlier call of the same step is still running. */
 export type ToolState = 'queued' | 'running' | 'done' | 'error'
@@ -452,6 +463,40 @@ function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOpti
 }
 
 /** The rows of one message (no trailing gap; the viewport puts gaps between messages). */
+/**
+ * The model's reasoning before its reply: folded to `▸ thought · 1.2k chars` (`▸ thinking…` while it streams),
+ * or its text under `∴ thinking` (main Ink's open thinking section, the REPL's reasoning box): in full while it
+ * streams, a settled one cut at `REASONING_LINES` unless `reasoningFull` or details are in full (Ctrl+O).
+ */
+function reasoningRows(reasoning: string, streaming: boolean, o: LayoutOptions): Line[] {
+  const t = o.theme
+  const mode = o.reasoning ?? 'expanded'
+  if (mode === 'hidden') return []
+  const muted: Style = { fg: t.muted, italic: true }
+  const size =
+    reasoning.length >= 1000 ? `${(reasoning.length / 1000).toFixed(1)}k` : String(reasoning.length)
+  if (mode === 'collapsed')
+    return [[gutter('  '), { text: streaming ? '▸ thinking…' : `▸ thought · ${size} chars`, style: muted }]]
+  const rows = wrapped(
+    reasoning.trim(),
+    muted,
+    o.width - 2,
+    gutter('  ┊ ', { fg: t.border }),
+    gutter('  ┊ ', { fg: t.border }),
+  )
+  const whole = streaming || o.reasoningFull === true || o.toolLines >= FULL_DETAILS
+  const title: Line = [gutter('  '), { text: streaming ? '∴ thinking' : '∴ thought', style: muted }]
+  if (whole || rows.length <= REASONING_LINES) return [title, ...rows]
+  return [
+    title,
+    ...rows.slice(0, REASONING_LINES),
+    [
+      gutter('  ┊ ', { fg: t.border }),
+      { text: `… ${rows.length - REASONING_LINES} more lines · ctrl+o`, style: muted },
+    ],
+  ]
+}
+
 export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCache): Line[] {
   const t = o.theme
   const m = input.message
@@ -493,10 +538,8 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const reasoning =
     input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
-  if (reasoning !== '' && !o.focus) {
-    const tokens = Math.ceil(reasoning.length / 4)
-    out.push([gutter('  '), { text: `∴ thought · ~${tokens} tokens`, style: { fg: t.muted, italic: true } }])
-  }
+  if (reasoning !== '' && !o.focus)
+    out.push(...reasoningRows(reasoning, input.live !== null && text === '', o))
   if (text !== '') {
     const md = cache.markdown(text, t, Math.max(8, o.width - 2))
     for (const line of md) out.push([gutter('  '), ...line])

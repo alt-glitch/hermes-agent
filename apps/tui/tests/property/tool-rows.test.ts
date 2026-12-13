@@ -15,7 +15,13 @@ import {
   type ToolEnd,
   type ToolResultPart,
 } from '@hermes/wire'
-import { BlockCache, messageRows, type LayoutInput, type ToolLive } from '../../src/transcript/layout'
+import {
+  BlockCache,
+  messageRows,
+  type LayoutInput,
+  type LayoutOptions,
+  type ToolLive,
+} from '../../src/transcript/layout'
 import { NIGHT } from '../../src/views/palette'
 import { ended } from '../../src/views/turn'
 import type { Finished } from '../../src/state/session'
@@ -467,4 +473,48 @@ test("a turn's end line says how it ended, how long it ran, its calls and output
       },
     ),
   )
+})
+
+test("the model's reasoning shows as the profile says: its text (main Ink's default), one folded line, or nothing", () => {
+  const thought = Array.from({ length: 14 }, (_, i) => `step ${i} of the plan`).join('\n')
+  const m: Message = {
+    id: MSG,
+    role: 'assistant',
+    parts: [
+      { kind: 'reasoning', text: thought },
+      { kind: 'text', text: 'The answer.' },
+    ],
+    created_at: NOW,
+    display_kind: null,
+    widget: null,
+  }
+  const input: LayoutInput = {
+    message: m,
+    live: null,
+    result: () => undefined,
+    tool: () => undefined,
+    delegated: () => undefined,
+    calls: [],
+  }
+  const shown = (over: Partial<LayoutOptions>): string[] =>
+    messageRows(input, { ...options(), ...over }, new BlockCache()).map(l => l.map(s => s.text).join(''))
+  const open = shown({ reasoning: 'expanded' })
+  expect(open[0]).toBe('  ∴ thought')
+  expect(open).toContain('  ┊ step 0 of the plan')
+  expect(open).not.toContain('  ┊ step 12 of the plan')
+  expect(open).toContain('  ┊ … 4 more lines · ctrl+o')
+  expect(shown({ reasoning: 'expanded', reasoningFull: true })).toContain('  ┊ step 13 of the plan')
+  expect(shown({ reasoning: 'expanded', toolLines: 100_000 })).toContain('  ┊ step 13 of the plan')
+  expect(shown({ reasoning: 'collapsed' })[0]).toBe(`  ▸ thought · ${thought.length} chars`)
+  expect(shown({ reasoning: 'hidden' }).join('\n')).not.toMatch(/thought|step 0/)
+  // While the model is still thinking, its reasoning streams in full.
+  const live = messageRows(
+    { ...input, message: null, live: { text: '', reasoning: thought } },
+    { ...options(), reasoning: 'expanded' },
+    new BlockCache(),
+  ).map(l => l.map(s => s.text).join(''))
+  expect(live[0]).toBe('  ∴ thinking')
+  expect(live).toContain('  ┊ step 13 of the plan')
+  for (const mode of ['expanded', 'collapsed', 'hidden'] as const)
+    expect(shown({ reasoning: mode }).at(-1)).toContain('The answer.')
 })

@@ -352,7 +352,8 @@ export class TerminalApp {
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
-    this.look = { ...this.look, theme: profile.theme, indicator }
+    const { reasoning, reasoningFull } = profile.settings
+    this.look = { ...this.look, theme: profile.theme, indicator, reasoning, reasoningFull }
     this.render()
   }
 

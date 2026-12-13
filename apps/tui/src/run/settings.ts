@@ -1,6 +1,7 @@
 /** The config this terminal follows (`config.get`), read at start and again on `config.changed`. */
 
-import type { BusyMode, WireClient } from '@hermes/wire'
+import { isJsonObject, type BusyMode, type Json, type WireClient } from '@hermes/wire'
+import type { Reasoning } from '../transcript/layout'
 import { Strings } from '../strings'
 import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
@@ -19,6 +20,10 @@ export interface Settings {
   readonly busyMode: BusyMode
   /** `display.tui_status_indicator`: the busy indicator (main's default: kaomoji). */
   readonly indicator: IndicatorStyle
+  /** `display.sections.thinking` when set, else `display.show_reasoning` (on: expanded, main Ink's default). */
+  readonly reasoning: Reasoning
+  /** `display.reasoning_full`: a settled reply's reasoning in full, not its first lines. */
+  readonly reasoningFull: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,6 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
   recordKey: DEFAULT_RECORD_KEY,
   busyMode: 'interrupt',
   indicator: 'kaomoji',
+  reasoning: 'expanded',
+  reasoningFull: false,
 }
 
 const KEYS = [
@@ -35,6 +42,9 @@ const KEYS = [
   'voice.record_key',
   'display.busy_input_mode',
   'display.tui_status_indicator',
+  'display.show_reasoning',
+  'display.reasoning_full',
+  'display.sections',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -48,7 +58,16 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     busyMode: busyMode(read.values['display.busy_input_mode']),
     indicator:
       INDICATOR_STYLES.find(style => style === read.values['display.tui_status_indicator']) ?? 'kaomoji',
+    reasoning: reasoning(read.values['display.sections'], read.values['display.show_reasoning']),
+    reasoningFull: read.values['display.reasoning_full'] === true,
   }
+}
+
+/** main Ink's thinking section: its own `display.sections.thinking` first, then `show_reasoning` (default on). */
+function reasoning(sections: Json | undefined, show: Json | undefined): Reasoning {
+  const pinned = isJsonObject(sections) ? sections['thinking'] : null
+  if (pinned === 'hidden' || pinned === 'collapsed' || pinned === 'expanded') return pinned
+  return show === false ? 'collapsed' : 'expanded'
 }
 
 function busyMode(raw: unknown): BusyMode {
