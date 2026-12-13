@@ -167,7 +167,7 @@ def _ensure_plugin(ctx: Context[object]) -> bool:
     else:
         print()
         _say(_info(f"Importing is done by the '{PLUGIN}' plugin from the Hermes plugin catalog. Installing it now..."))
-        done = plugin_commands.install_plugin(ctx.home, PLUGIN, yes_deps=True, enable=True) == 0
+        done = plugin_commands.install_plugin(ctx.home, PLUGIN, environ=ctx.environ, yes_deps=True, enable=True) == 0
     if done and (ctx.home.path / "plugins" / PLUGIN).is_dir():
         return True
     verb, command = ("enabled", "enable") if present else ("installed", "install")

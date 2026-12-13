@@ -79,7 +79,8 @@ class _Collector:
             return " | ".join(json.dumps(arg) for arg in args)
         if origin is tuple:
             inner = self.ts(args[0])
-            return f"readonly ({inner})[]" if "|" in inner else f"readonly {inner}[]"
+            nested = "|" in inner or inner.startswith("readonly ")   # a union or an array of arrays
+            return f"readonly ({inner})[]" if nested else f"readonly {inner}[]"
         if origin in (Mapping, dict):
             return f"{{ readonly [key: string]: {self.ts(args[1])} }}"
         raise TypeError(f"no TypeScript for {tp!r}")

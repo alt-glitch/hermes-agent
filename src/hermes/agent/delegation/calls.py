@@ -26,6 +26,7 @@ from hermes.agent.delegation.tree import Tree, queued, relay
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
+from hermes.core import metrics as m
 from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
@@ -89,6 +90,9 @@ class Delegations:
         self._spent = 0
         self._owner = ProcessId.current()
         self.clock: Clock = Monotonic()    # what a child's quiet window is measured on
+        # Each call's children still to report, and the statuses of those that did: one
+        # `hermes.delegation.run.count` when the last unit of a call is combined (under the lock).
+        self._calls: dict[str, tuple[int, list[str]]] = {}
 
     # --- the tool call ------------------------------------------------------------------------
 
@@ -174,6 +178,8 @@ class Delegations:
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
                      for c in children], state, call)
         unit = Unit(delegation_id, tuple(tasks), children, logs, tree, goals, context=context)
+        with self.lock:
+            self._calls[delegation_id] = (len(children), [])
         if dispatch:
             return json.dumps(self._dispatch(unit), ensure_ascii=False)
         if background:
@@ -304,6 +310,7 @@ class Delegations:
         for entry in results:
             if (child := by_index.get(entry["task_index"])) is not None:
                 self._remember(child, unit, entry)
+        self._counted(unit, results)
         combined: dict[str, Any] = {"results": results, "total_duration_seconds": round(time.monotonic() - started, 2),
                                     "delegation_id": unit.tree.value.id}
         if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
@@ -311,6 +318,21 @@ class Delegations:
         if unit.group is not None:
             combined["group"] = unit.group
         return combined
+
+    def _counted(self, unit: Unit, results: list[dict[str, Any]]) -> None:
+        """Fold one combined unit into its call; the call's last unit counts it (`main`'s
+        `finish_delegation_unit`)."""
+        call = unit.tree.value.id
+        with self.lock:
+            if (pending := self._calls.get(call)) is None:
+                return
+            expected, statuses = pending
+            statuses.extend(str(r.get("status") or "") for r in results)
+            if len(statuses) < expected:
+                return
+            del self._calls[call]
+        self.family.options.metrics.record(m.DelegationRun.of(
+            tuple(statuses), self.family.depth + 1, unit.tree.value.mode == "background", expected))
 
     def _remember(self, child: Child, unit: Unit, entry: Mapping[str, Any]) -> None:
         """The child's `resumable_subagents` row (what `continue` rebuilds it from)."""

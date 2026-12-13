@@ -34,6 +34,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `tls`: TLS trust from the machine's certificate store (truststore, as `main`); `context()` per endpoint.
 - `owner`: `Background`, the one owner of threads and asyncio tasks (start in the caller's context, hear each end,
   stop and join at close).
+- `metrics`: the shared metrics `main` counts for Nous as typed rows, the consent that allows them, and buckets.
 - `liveness`: whether a home's gateway runs, from the lock its live process holds.
 - `skins`: the terminal's looks as data (`Skin`, `load`, the built-ins in `main`'s order), a profile's own
   `skins/<name>.yaml` first.
@@ -63,6 +64,7 @@ __all__ = [
     "log",
     "log_tail",
     "media_delivery",
+    "metrics",
     "owner",
     "paths",
     "platform",

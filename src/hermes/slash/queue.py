@@ -6,7 +6,8 @@ still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues.""
 
 from collections.abc import Callable
 
-from hermes.slash.reply import Call, Effect, Queued, Reply, Span, indent
+from hermes.slash.dispatch import not_built
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent
 
 _PREVIEW = 80
 
@@ -114,7 +115,7 @@ _VERBS: dict[str, tuple[Callable[[Call[Queued], str], Reply], bool]] = {
 }
 
 
-def steer(call: Call) -> Reply:
+def steer(call: Call[Host]) -> Reply:
     """Into the running turn after its next tool call; with no turn running, queued as the next one.
     Whether the running turn took it is the surface's to say: `Effect.STEER` falls back to the queue."""
     t, payload = call.host.strings, call.args
@@ -124,3 +125,21 @@ def steer(call: Call) -> Reply:
         return Reply.indented(t("cli.steer.queued", preview=_preview(payload)), effect=Effect.STEER, payload=payload)
     return Reply.indented(t("cli.steer.no_agent_queued", preview=_preview(payload)), effect=Effect.QUEUE,
                           payload=payload)
+
+
+def queue_app(call: Call[Host]) -> Reply:
+    """`/queue <prompt>` from the terminal UI or the desktop: the prompt runs after the turn in progress
+    (at once when idle), as `main`'s `command.dispatch` `_cmd_queue` hands it on. The list verbs
+    (`list`, `rm`, `edit`, `move`, `clear`) are the client's own there (`main`'s ui-tui `queueSlash.ts`)."""
+    text = call.args.strip()
+    if not text:
+        return Reply.say("usage: /queue <prompt>", tone=Tone.ERROR)
+    verb = text.split(None, 1)[0].lower()
+    if verb in _CLIENT_VERBS:   # never sent to the model as a prompt; this client does not list the queue yet
+        return not_built(f"queue {verb}")
+    return Reply(effect=Effect.QUEUE, payload=text)
+
+
+# The words main's terminal UI client takes as queue verbs (ui-tui `queueSlash.ts`), not prompts.
+_CLIENT_VERBS = frozenset({"list", "ls", "show", "rm", "remove", "delete", "del", "pop", "edit", "set", "move",
+                           "clear"})

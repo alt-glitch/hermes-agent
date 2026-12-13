@@ -404,9 +404,13 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
+    produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
+        else len(outcome.content)
     if outcome.parts:
-        return _capped_parts(outcome, call, threshold, ctx)
-    return replace(outcome, content=spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path))
+        capped = _capped_parts(outcome, call, threshold, ctx)
+        return replace(capped, produced=produced, capped=capped is not outcome)
+    content = spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path)
+    return replace(outcome, content=content, produced=produced, capped=content != outcome.content)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:

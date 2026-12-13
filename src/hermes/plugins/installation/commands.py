@@ -3,8 +3,12 @@
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from hermes.plugins import requirements
+from hermes.plugins.installation import previous
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -56,14 +60,37 @@ def summary(manifest: Manifest, source: Source, missing: list[str]) -> list[str]
     return lines
 
 
+def _consent_packages(manifest: Manifest, missing: list[str], *, no_deps: bool, yes_deps: bool) -> bool:
+    """`main`'s question before a plugin's Python packages are prepared. A decline, `--no-deps` or a
+    non-interactive run without `--yes-deps` installs the plugin and leaves it disabled."""
+    if no_deps:
+        print("--no-deps: skipping dependency consent; the plugin stays disabled.")
+        return False
+    print(f"\n{manifest.name} declares Python dependencies:")
+    for pin in missing:
+        print(f"  - {pin}")
+    if yes_deps:
+        print("Consent given up front — preparing them without prompting.\n")
+        return True
+    if not _tty():
+        print("Non-interactive install — skipping dependency install. "
+              "Run `hermes plugins enable` when ready to prepare them.\n")
+        return False
+    if _ask("  Prepare these with Hermes through PM now?"):
+        return True
+    print("Skipped — run `hermes plugins enable` when ready to prepare them.\n")
+    return False
+
+
 def install(ctx: Context) -> int:
     args = ctx.args
-    return install_plugin(ctx.home, args.identifier, ref=getattr(args, "ref", "") or "",
+    return install_plugin(ctx.home, args.identifier, environ=ctx.environ, ref=getattr(args, "ref", "") or "",
                           allow_removed=args.allow_removed, force=args.force, no_deps=args.no_deps,
                           yes_deps=args.yes_deps, enable=args.enable, no_enable=args.no_enable)
 
 
-def install_plugin(home: Home, identifier: str, *, ref: str = "", allow_removed: bool = False, force: bool = False,
+def install_plugin(home: Home, identifier: str, *, environ: Mapping[str, str], ref: str = "",
+                   allow_removed: bool = False, force: bool = False,
                    no_deps: bool = False, yes_deps: bool = False, enable: bool = False,
                    no_enable: bool = False) -> int:
     """`hermes plugins install IDENTIFIER` with its flags; prints its own report and returns the exit code."""
@@ -77,13 +104,10 @@ def install_plugin(home: Home, identifier: str, *, ref: str = "", allow_removed:
     held: list[str] = []
 
     def confirm(manifest: Manifest, tree: Path) -> bool:
-        missing = ops.missing_packages(manifest)
+        missing = requirements.unmet(manifest, home, environ)
         print(panel(summary(manifest, source, missing), "Plugin"))
-        if missing and not no_deps:
-            print(f"Error: {manifest.id} needs Python packages this Hermes does not have: {', '.join(missing)}. "
-                  "Installing plugin packages is not in this build yet; --no-deps installs it disabled.")
-            return False
-        held.extend(missing)
+        if missing and not _consent_packages(manifest, missing, no_deps=no_deps, yes_deps=yes_deps):
+            held.extend(missing)
         return not _tty() or yes_deps or enable or _ask("Install it?")
 
     try:
@@ -103,7 +127,7 @@ def install_plugin(home: Home, identifier: str, *, ref: str = "", allow_removed:
     turn_on = enable or (not no_enable and not held and _tty() and _ask(f"Enable {done.id} now?"))
     if turn_on and not held:
         try:
-            ops.enable(home, done.id)
+            ops.enable(home, done.id, environ)
         except ops.PluginOpError as error:
             print(f"Installed, but not enabled: {error}")
             return 1
@@ -202,12 +226,17 @@ def validate(ctx: Context) -> int:
 
 
 def doctor(ctx: Context) -> int:
-    from hermes.plugins.runtime.discover import plugins_root
+    from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS, plugins_root
 
     target = ctx.args.target or "."
     path = Path(target).expanduser()
     if not (path / "plugin.toml").is_file():
         installed = plugins_root(ctx.home) / target
+        old = next((folder for folder in (path, installed) if not (folder / "plugin.toml").is_file()
+                    and any((folder / name).is_file() for name in PREVIOUS_MANIFESTS)), None)
+        if old is not None:
+            print("\n".join(previous.report(old)))
+            return 1 if ctx.args.ci else 0
         if not (installed / "plugin.toml").is_file():
             print(f"ERROR: {path.resolve()} holds no plugin.toml, and '{target}' is not an installed plugin id.")
             return 1 if ctx.args.ci else 0

@@ -18,6 +18,7 @@ from hermes.core.scalars import parse_bool, parse_int
 from hermes.model import Cancel
 from hermes.tools.media.stt.settings import Settings, Transcript
 from hermes.tools.media.tts import Tool, find_tool
+from pm import InstallError
 
 SUPPORTED = frozenset({".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm", ".ogg", ".oga", ".opus", ".aac",
                        ".flac", ".caf"})
@@ -118,7 +119,7 @@ def silk_to_wav(path: str, settings: Settings) -> tuple[str | None, str | None, 
     if Path(path).suffix.lower() != ".silk":
         return path, None, None
     if not settings.packages.available("silk"):
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(InstallError):
             settings.packages.ensure("silk")
         if not settings.packages.available("silk"):
             return None, None, Transcript.failed("Unsupported format: .silk. Install the optional 'pilk' dependency "

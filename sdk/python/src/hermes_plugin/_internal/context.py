@@ -122,6 +122,12 @@ class Plugin(Protocol):
         ...
 
     @property
+    def home(self) -> Path:
+        """(API 1.4) The profile's directory, for a plugin whose job is the profile itself (finding and cleaning
+        up what sessions left in it). Hermes' own files there are not the plugin's to write."""
+        ...
+
+    @property
     def settings(self) -> Mapping[str, Any]:
         """The declared settings as the user set them (else their `env`, else their default), read now."""
         ...

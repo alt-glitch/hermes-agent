@@ -9,7 +9,7 @@ from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Keyed, Masked, SignedIn, SignIn, SignInFailed, env_name
 from hermes.services.setup.wizard import choice, yes_no
 from hermes.tools import xai_access
-from pm import Extras, InstallError, Layout
+from pm import Extras, InstallError
 
 _KEYS = {
     "elevenlabs": ("ElevenLabs", "ELEVENLABS_API_KEY"),
@@ -66,8 +66,7 @@ def credentials(ctx: Ctx, files: Files, now: Current, provider: str, feature: st
 
 def install(ctx: Ctx, extra: str, name: str, hint: str) -> Flow[bool]:
     """Install only after a positive choice. Preserve an explicit selection on unsupported hosts."""
-    layout = Layout.resolve({**ctx.environ, "HERMES_HOME": str(ctx.home)})
-    packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
+    packages = Extras.for_home(ctx.home, ctx.environ)
     if packages and packages.available(extra):
         ctx.success(f"{name} is already installed")
         return True

@@ -20,10 +20,12 @@ from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import AssistantMessage, UserMessage
 from hermes.agent.events import (
     Compacted,
+    CompactionEnded,
     CompactionNotice,
     CompactionReport,
     CompactionStarted,
     CompactionWarning,
+    CompactionWhy,
     EventSink,
 )
 from hermes.agent.memory import CheckpointUnavailable
@@ -108,6 +110,7 @@ class Compaction:
         rows = self.transcript.messages
         tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
+            emit(CompactionEnded("manual", tokens, Outcome.NOTHING.value, "few_messages"))
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
         result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel)
@@ -117,17 +120,24 @@ class Compaction:
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
             emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
+        """One attempt, ended by `CompactionEnded` however it went (a stop raises through it uncounted)."""
+        result, new, why = self._attempt(tokens, trigger, lines, focus, surface, emit, cancel)
+        emit(CompactionEnded(trigger, tokens, result.outcome.value, why))
+        return result, new
+
+    def _attempt(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
+                 emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface, CompactionWhy]:
         from hermes.agent.compaction.attempt import Outcome, Result, compact
 
-        def refuse(reason: str) -> tuple[Result, ToolSurface]:
+        def refuse(reason: str, why: CompactionWhy) -> tuple[Result, ToolSurface, CompactionWhy]:
             emit(CompactionWarning(CompactionNotice.ABORTED, reason))
-            return Result(Outcome.ABORTED, error=reason), surface
+            return Result(Outcome.ABORTED, error=reason), surface, why
 
         cancel.check()
         changed = "The conversation changed. Reopen it before compacting."
         saved = self.setup.store.compaction_input(self.session_id, self.transcript.uids)
         if saved is None:
-            return refuse(changed)
+            return refuse(changed, "changed")
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
@@ -137,14 +147,14 @@ class Compaction:
         written = self.transcript.written()
         required = self.setup.config.view(CompressionSection).checkpoint_required
         if required and memory is None:
-            return refuse("Compression requires a completed memory checkpoint.")
+            return refuse("Compression requires a completed memory checkpoint.", "checkpoint")
         context = ""
         if memory is not None:
             summaries = {i for i, entry in enumerate(before) if entry.summary is not None}
             try:
                 context = memory.pre_compress(written, require_checkpoint=required, summaries=summaries)
             except CheckpointUnavailable as error:
-                return refuse(str(error))
+                return refuse(str(error), "checkpoint")
         cancel.check()
         result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
         cancel.check()
@@ -152,7 +162,7 @@ class Compaction:
         if result.outcome in (Outcome.COMPACTED, Outcome.FALLBACK):
             committed = self._commit(result, tokens, emit, cancel, saved)
             if committed is None:
-                return refuse(changed)
+                return refuse(changed, "changed")
             new = committed
             if memory is not None:
                 memory.ended(written)
@@ -172,7 +182,7 @@ class Compaction:
         if result.outcome is Outcome.FALLBACK:
             self.guard.backoff_until, self.guard.verify = 0.0, True
         self._save_guard()
-        return result, new
+        return result, new, "summary" if result.outcome in (Outcome.FALLBACK, Outcome.ABORTED) else ""
 
     def _place(self) -> Place:
         from hermes.agent.compaction.attempt import Place

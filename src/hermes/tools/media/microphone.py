@@ -27,10 +27,11 @@ from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.core.units import seconds
 from hermes.model import Cancel
+from hermes.tools import packages as tool_packages
 from hermes.tools.media import stt, tts, wake
 from hermes.tools.media.stt import streaming
 from hermes.tools.media.stt.cache import LocalModels
-from pm import Extras, InstallError, Layout
+from pm import InstallError
 
 _STREAM_ERRORS = (WebSocketException, OSError, ValueError, RuntimeError, ImportError)
 
@@ -67,8 +68,7 @@ def context(home: Home, environ: Mapping[str, str], cancel: Cancel, *, fixed: Co
         store = ConfigStore(home.path)
         env.update(store.env().resolve(env))
         config = store.load(lookup=env.get)
-    packages = Extras.load(Layout.resolve({**env, "HERMES_HOME": str(home.path)}))
-    return stt.HomeSpeech(home, env, config, packages, cancel)
+    return stt.HomeSpeech(home, env, config, tool_packages.for_home(home.path, env), cancel)
 
 
 def _sound(ctx: stt.HomeSpeech) -> _Device:

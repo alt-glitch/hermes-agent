@@ -7,6 +7,7 @@ stand-in script that records its arguments and runs `exec`'s command with bash."
 import json
 import os
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,7 +99,17 @@ def test_the_terminal_is_offered_only_where_the_backend_can_run(tmp_path: Path, 
     assert (why is None) if reason is None else (why is not None and reason in why)
 
 
-def test_a_missing_sdk_disables_the_terminal_in_mains_words(tmp_path: Path) -> None:
+def test_a_missing_sdk_disables_the_terminal_in_mains_words(tmp_path: Path,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    # The SDK is an opt-in extra a development environment may hold (`uv sync --all-extras`): make this
+    # interpreter unable to import it, as on an install that never asked for it. The session's provisioner
+    # (`NoProvisioner`) cannot install it either.
+    shadow = tmp_path / "no-sdk" / "modal"
+    shadow.mkdir(parents=True)
+    (shadow / "__init__.py").write_text("raise ImportError(\"No module named 'modal'\")\n")
+    monkeypatch.syspath_prepend(str(shadow.parent))
+    for name in [m for m in sys.modules if m == "modal" or m.startswith("modal.")]:
+        monkeypatch.delitem(sys.modules, name)
     ctx = _tool(tmp_path, "", {**BASE, "TERMINAL_ENV": "modal", "MODAL_TOKEN_ID": "i", "MODAL_TOKEN_SECRET": "s"})
     answer = json.loads(terminal({"command": "true"}, ctx))
     assert answer["status"] == "disabled"

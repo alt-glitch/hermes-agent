@@ -317,6 +317,26 @@ GUARDIAN_MAX_TOKENS = 16      # one word: APPROVE, DENY or ESCALATE
 SIDE_TIMEOUT = 30.0           # `main`'s side-task timeout when `auxiliary.<task>.timeout` is unset
 
 
+def side_text(setup: Setup, task: str, system: str, user: str, *, max_tokens: int, timeout: units.Seconds) -> str:
+    """One request to the `auxiliary.<task>` side route (`main`'s `call_llm(task=...)`): the system and
+    user prompts, temperature 0, `auxiliary.<task>.max_tokens` else *max_tokens*, `auxiliary.<task>.timeout`
+    else *timeout*; thinking off unless the task sets `reasoning_effort` or an `extra_body.reasoning`. The
+    reply's text. Raises `ModelError` and `RouteError` (the caller decides what a failed side call means)."""
+    section = config_section(setup.config, "auxiliary", task)
+    configured = section.get("max_tokens")
+    if isinstance(configured, int) and not isinstance(configured, bool) and configured > 0:
+        max_tokens = configured
+    aux = auxiliary_request(setup.config.data, task, _route_request(setup.config, setup.options))
+    extra = section.get("extra_body")
+    if section.get("reasoning_effort") in (None, "") and not (isinstance(extra, Mapping) and "reasoning" in extra):
+        aux = replace(aux, reasoning=parse_reasoning("none"))
+    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
+    request = ChatRequest(({"role": "system", "content": system}, {"role": "user", "content": user}), (),
+                          max_tokens=max_tokens, temperature=0.0,
+                          timeout=units.seconds(parse_float(section.get("timeout"), timeout, lo=1.0)))
+    return complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES)).text
+
+
 def guardian(setup: Setup) -> Guardian:
     """`approvals.mode: smart`'s reviewer (`main`'s `approval/smart.py:_smart_approve`): one request to
     the `approval` side route, temperature 0, 16 tokens, the task's timeout (30 s), thinking off unless

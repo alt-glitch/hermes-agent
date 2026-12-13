@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from hermes.cli.repl.voice import Phase
 from hermes.core.config.store import Config, Unreadable
 from hermes.model import Cancel
-from hermes.slash import Call, Reply
+from hermes.slash import Call, Host, Reply
 from hermes.tools.media import stt
 from hermes.tools.media.microphone import context
 
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from hermes.cli.repl.slash_host import SlashHost
 
 
-def _usage(call: Call) -> Reply:
+def _usage(call: Call[Host]) -> Reply:
     t, name = call.host.strings, call.command.name
     return Reply.say(t(f"cli.commands.{name}.unknown_subcommand", subcommand=call.args),
                      t(f"cli.commands.{name}.usage"))

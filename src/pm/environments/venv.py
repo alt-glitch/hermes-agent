@@ -71,10 +71,13 @@ def project_inputs(checkout: Path) -> bytes:
 
 
 def inputs_digest(checkout: Path, *, extras: frozenset[str], groups: Sequence[str], python: str, uv: str,
-                  requirements: Sequence[str] = ()) -> str:
+                  requirements: Sequence[str] = (), constraints: Sequence[str] = ()) -> str:
     digest = hashlib.sha256(f"pm-venv-{LAYOUT_VERSION}\0".encode())
     digest.update(project_inputs(checkout) if not requirements else b"requirements\0")
-    for part in (sorted(extras), list(groups), sorted(requirements), [python, uv]):
+    parts: list[list[str]] = [sorted(extras), list(groups), sorted(requirements), [python, uv]]
+    if constraints:
+        parts.append(sorted(constraints))
+    for part in parts:
         digest.update(json.dumps(part).encode() + b"\0")
     return digest.hexdigest()
 
@@ -97,7 +100,8 @@ def _run(command: list[str], *, env: Mapping[str, str], cwd: Path | None = None,
 
 def build(family: Family, lease: Lease, *, python: Path, uv: Path, checkout: Path, inputs: str,
           extras: frozenset[str], groups: Sequence[str], env: Mapping[str, str],
-          requirements: Sequence[str] = (), prepare: Callable[[Path], None] | None = None) -> Generation:
+          requirements: Sequence[str] = (), constraints: Sequence[str] = (),
+          prepare: Callable[[Path], None] | None = None) -> Generation:
     """Build a new generation into the family and select it. A failure removes the partial tree
     (a kill leaves it to `collect`, which removes never-selected generations at once)."""
     path = family.begin(lease)
@@ -105,7 +109,12 @@ def build(family: Family, lease: Lease, *, python: Path, uv: Path, checkout: Pat
     try:
         if requirements:
             _run([str(uv), "venv", "--python", str(python), "--no-project", str(venv)], env=env, quiet=True)
-            _run([str(uv), "pip", "install", "--python", str(venv_python(venv)), *requirements], env=env, quiet=True)
+            pinned: list[str] = []
+            if constraints:  # versions every other package must keep (the environment this one joins)
+                (path / "constraints.txt").write_text("\n".join(constraints) + "\n", encoding="utf-8")
+                pinned = ["--constraint", str(path / "constraints.txt")]
+            _run([str(uv), "pip", "install", "--python", str(venv_python(venv)), *pinned, *requirements], env=env,
+                 quiet=True)
         else:
             command = [str(uv), "sync", "--frozen", "--project", str(checkout), "--python", str(python),
                        "--no-progress"]
@@ -117,6 +126,8 @@ def build(family: Family, lease: Lease, *, python: Path, uv: Path, checkout: Pat
             prepare(path)
         manifest = {"schema": 2, "inputs": inputs, "abi": abi, "extras": sorted(extras), "groups": list(groups),
                     "requirements": list(requirements), "python": str(python)}
+        if constraints:
+            manifest["constraints"] = len(constraints)
         return family.commit(lease, path, manifest)
     except BaseException:
         remove_tree(path)

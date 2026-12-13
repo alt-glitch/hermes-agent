@@ -3,12 +3,20 @@ gateway's values.
 
 Configured by `TELEGRAM_BOT_TOKEN` (or `telegram.token`). Read from the platform's block or the profile's
 environment: `base_url` (a local Bot API server), `TELEGRAM_PROXY`, `TELEGRAM_REQUIRE_MENTION` (off: a group's
-every message is for the bot, as in `main`). The library is imported with this module, which the gateway loads
-only when Telegram is configured (`PlatformSpec.load`), so nothing of it is on the path of a start without it.
+every message is for the bot, as in `main`), `drop_pending_on_cold_boot` (off: updates queued while the gateway
+was down are answered, as on `main`; a reconnect always keeps them). The library is imported with this module,
+which the gateway loads only when Telegram is configured (`PlatformSpec.load`), so nothing of it is on the path of
+a start without it.
 
 In: `getUpdates` with the offset of the last update the gateway admitted, so an update is acknowledged only after
-the sink returned (a crash replays it; the ledger drops the replay). This is why the library's `Application` and
-`Updater` are not used: they acknowledge an update before anyone has handled it. Each update is decoded here once,
+the sink returned (a crash replays it; the ledger drops the replay). With `TELEGRAM_WEBHOOK_URL` set, Telegram
+pushes each update to that URL instead (`setWebhook`, `main`'s webhook mode, for hosts that sleep until a request
+wakes them): it reaches us on `TELEGRAM_WEBHOOK_HOST:TELEGRAM_WEBHOOK_PORT` (all interfaces, 8443) at the URL's
+path, must carry `TELEGRAM_WEBHOOK_SECRET` (required: without it anyone who can reach the port could forge
+updates, main's GHSA-3vpc-7q5r-276h), and is answered 200 only after the sink returned, so Telegram sends it again
+otherwise. A profile other than the launch one is served on the gateway's listener under `/p/<profile>/`, a
+path its URL keeps. This is why the library's `Application` and `Updater` are not used: they acknowledge an update
+before anyone has handled it. Each update is decoded here once,
 from the library's typed `Update`, into an `Inbound`: `private` chats are DMs, `group`/`supergroup` groups (a forum
 topic is the thread; the General topic is "1"), `channel` channels; a button press arrives as a message whose text
 is the button's data. Out: `sendMessage` with `parse_mode=HTML` (a message Telegram cannot parse is resent once as
@@ -20,7 +28,10 @@ the gateway's: one call here is one write, never retried.
 import asyncio
 import dataclasses
 import datetime
+import hmac
+import json
 import logging
+import urllib.parse
 import warnings
 import zlib
 from collections.abc import Awaitable, Callable, Sequence
@@ -56,7 +67,8 @@ from telegram.warnings import PTBDeprecationWarning
 
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.adapter import Command, Fatal, Listener, Sink
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.platforms.telegram.menu import Menu
 from hermes.gateway.types import (
@@ -101,16 +113,53 @@ CAPS: Final = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=T
 
 type Write = Callable[[], Awaitable[Message | bool]]
 
+WEBHOOK_PORT: Final = 8443
+SECRET_HEADER: Final = "x-telegram-bot-api-secret-token"
+NO_SECRET: Final = (
+    "TELEGRAM_WEBHOOK_SECRET is required when TELEGRAM_WEBHOOK_URL is set. Without it, the webhook endpoint accepts "
+    "forged updates from anyone who can reach it — see "
+    "https://github.com/NousResearch/hermes-agent/security/advisories/GHSA-3vpc-7q5r-276h.\n\n"
+    "Generate a secret and set it in your .env:\n  export TELEGRAM_WEBHOOK_SECRET=\"$(openssl rand -hex 32)\"\n\n"
+    "Then register it with Telegram when setting the webhook via setWebhook's secret_token parameter.")
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Webhook:
+    """Where Telegram pushes updates (`url`) and where that reaches us (`host:port`, the URL's path)."""
+
+    url: str
+    secret: Secret
+    host: str = ""   # all interfaces, IPv4 and IPv6
+    port: int = WEBHOOK_PORT
+
+    @property
+    def path(self) -> str:
+        return urllib.parse.urlsplit(self.url).path or "/telegram"
+
+    def serves(self, path: str) -> bool:
+        """Whether a request for *path* is the push URL's. A profile other than the launch one is mounted on the
+        gateway's listener, which hands the handler the path without its `/p/<profile>` prefix, while the URL
+        Telegram was given keeps it."""
+        if path == self.path:
+            return True
+        head, _, rest = self.path.removeprefix("/p/").partition("/")
+        return self.path.startswith("/p/") and bool(head) and f"/{rest}" == path
+
 
 class TelegramAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (another profile's webhook shares a port)
+
     def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False,
-                 menu: Menu | None = None) -> None:
+                 menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False) -> None:
         self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
         self.bot = bot
         self.menu = menu or Menu()
         self.require_mention = require_mention
+        self.webhook = webhook
+        self.drop_pending = drop_pending
         self.me: User | None = None   # who `getMe` says we are, once connected
         self.offset: int | None = None
+        self._booted = False   # a later connect is a reconnect: it never drops what Telegram queued
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
@@ -123,10 +172,37 @@ class TelegramAdapter:
         except TelegramError as error:   # retried by the supervisor; `main`'s state text for it
             raise ConnectionError(f"Telegram startup failed: {error}") from error
         self.me = self.bot.bot
-        await self.bot.delete_webhook(drop_pending_updates=False)
+        drop = self._drop_now()
+        if self.webhook is None:
+            await self.bot.delete_webhook(drop_pending_updates=drop)
+        else:
+            await self._set_webhook(self.webhook, drop)
+        self._booted = True
         return Identity(str(self.me.id), self.me.username)
 
+    def _drop_now(self) -> bool:
+        """Whether this connect asks Telegram to discard the updates it queued: only a cold boot, only when the
+        user said so; the choice is logged (a command that never ran is otherwise invisible, main #71811)."""
+        if self._booted:
+            return False
+        log.info("Cold boot: %s Telegram updates queued while offline "
+                 "(platforms.telegram.extra.drop_pending_on_cold_boot: %s)",
+                 "dropping" if self.drop_pending else "preserving", "true" if self.drop_pending else "false")
+        return self.drop_pending
+
+    async def _set_webhook(self, hook: Webhook, drop: bool) -> None:
+        """`setWebhook`. A refusal fails this connect, which the supervisor retries, so one transient failure
+        never leaves the webhook unset (main 8bfe13bf17)."""
+        try:
+            await self.bot.set_webhook(hook.url, secret_token=hook.secret.reveal(), allowed_updates=_ALLOWED,
+                                       drop_pending_updates=drop)
+        except TelegramError as error:
+            raise ConnectionError(f"Telegram setWebhook failed: {error}") from error
+
     async def listen(self, sink: Sink) -> None:
+        if self.webhook is not None:
+            await self._serve(self.webhook, sink)
+            return
         while not self._closed.is_set():
             poll = asyncio.create_task(self.bot.get_updates(
                 offset=self.offset, timeout=POLL_SECONDS, read_timeout=POLL_SECONDS + 10, allowed_updates=_ALLOWED))
@@ -145,6 +221,37 @@ class TelegramAdapter:
                 if inbound is not None:
                     await sink(inbound)
                 self.offset = update.update_id + 1
+
+    async def _serve(self, hook: Webhook, sink: Sink) -> None:
+        """Telegram's pushes, each answered 200 once the sink admitted it (anything else: Telegram retries)."""
+        secret = hook.secret.reveal().encode()
+
+        async def handle(request: Request) -> Response:
+            if not hook.serves(request.path):
+                return Response(404)
+            if request.method != "POST":
+                return Response(405)
+            if not hmac.compare_digest(request.headers.get(SECRET_HEADER, "").encode(), secret):
+                log.warning("telegram: refused a webhook request without the secret token from %s", request.peer)
+                return Response(403)
+            try:
+                update = Update.de_json(json.loads(request.body), self.bot)
+            except (ValueError, TypeError, KeyError):
+                return Response(400)
+            if update is None:
+                return Response(400)
+            inbound = await self._inbound(update)
+            if inbound is not None:
+                await sink(inbound)
+            return Response(200)
+
+        server = await serve_on(self.listener, handle, hook.host, hook.port)
+        log.info("telegram: webhook server listening on %s:%d%s", hook.host or "* (all interfaces, IPv4+IPv6)",
+                 hook.port, hook.path)
+        try:
+            await self._closed.wait()
+        finally:
+            server.close()
 
     # --- in: one typed update to one Inbound ---------------------------------------------------
 
@@ -465,5 +572,24 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
                          default=False)
     reactions = parse_bool(settings.env("TELEGRAM_REACTIONS", str(settings.extra.get("reactions", ""))),
                            default=False)
-    return TelegramAdapter(build(token, base, str(proxy) if proxy else None), require_mention=mention,
-                           reactions=reactions, menu=Menu.parse(settings.extra.get("command_menu")))
+    adapter = TelegramAdapter(build(token, base, str(proxy) if proxy else None), require_mention=mention,
+                              reactions=reactions, menu=Menu.parse(settings.extra.get("command_menu")),
+                              webhook=_webhook(settings),
+                              drop_pending=parse_bool(str(settings.extra.get("drop_pending_on_cold_boot", "")),
+                                                      default=False))
+    adapter.listener = settings.listener
+    return adapter
+
+
+def _webhook(settings: PlatformSettings) -> Webhook | None:
+    """Webhook mode when `TELEGRAM_WEBHOOK_URL` is set (from the profile's own secrets, never another profile's)."""
+    url = settings.secret("TELEGRAM_WEBHOOK_URL")
+    if url is None:
+        return None
+    secret = settings.secret("TELEGRAM_WEBHOOK_SECRET")
+    if secret is None:
+        raise Fatal(NO_SECRET)
+    port = (settings.env("TELEGRAM_WEBHOOK_PORT") or "").strip()
+    host = ((settings.env("TELEGRAM_WEBHOOK_HOST") or "").strip()
+            or str(settings.extra.get("webhook_host") or "").strip())
+    return Webhook(url.reveal(), secret, host, int(port) if port.isdigit() else WEBHOOK_PORT)

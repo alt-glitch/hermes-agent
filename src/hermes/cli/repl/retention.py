@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 def offer_before_chat(conversation: Conversation, *, query: str | None, jobs: Background) -> None:
     """The cached estimate's question, if one is due; a stale estimate is refreshed on *jobs* (the REPL's)."""
-    from hermes.cli.consent import should_offer
+    from hermes.cli.repl.consent import should_offer
 
     if not should_offer(conversation.home, conversation.environ, query=query,
                         ignore_user_config=conversation.launch.options.ignore_user_config):

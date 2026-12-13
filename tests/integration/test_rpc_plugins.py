@@ -6,6 +6,17 @@ from pathlib import Path
 
 from tests.integration.test_rpc_settings import Client
 
+# Shipped with Hermes and listed in every profile, never on until a person enables them (as in `main`).
+BUNDLED = {"disk-cleanup", "security-guidance"}
+
+
+def own_plugins(rows: list[dict]) -> list[dict]:
+    """The profile's own plugins: the listing without the bundled ones, which must be exactly BUNDLED and off."""
+    bundled = [row for row in rows if row["source"] == "bundled"]
+    assert {row["id"] for row in bundled} == BUNDLED
+    assert not any(row["enabled"] for row in bundled)
+    return [row for row in rows if row["source"] != "bundled"]
+
 MANIFEST = """
 [plugin]
 id = "sample"
@@ -59,7 +70,7 @@ def test_review_then_activate_configure_restart_and_remove(tmp_path: Path) -> No
         spec = {"source": str(source)}
         reviewed = c.ok("plugins.inspect", spec)
         assert reviewed["id"] == "sample" and reviewed["compatible"]
-        assert c.ok("plugins.list") == {"plugins": []}
+        assert own_plugins(c.ok("plugins.list")["plugins"]) == []
         request = dict(spec, enabled=False, revision=reviewed["revision"])
         (source / "extra.py").write_text("raise RuntimeError()\n")
         assert c.fails("plugins.install", request) == "conflict"
@@ -72,7 +83,7 @@ def test_review_then_activate_configure_restart_and_remove(tmp_path: Path) -> No
         toggle = {"plugin": "sample", "enabled": True, "revision": row["revision"]}
         (home / "plugins" / "sample" / "extra.py").write_text("# reviewed\n")
         assert c.fails("plugins.enable", toggle) == "conflict"
-        toggle["revision"] = c.ok("plugins.list")["plugins"][0]["revision"]
+        toggle["revision"] = own_plugins(c.ok("plugins.list")["plugins"])[0]["revision"]
         assert c.ok("plugins.enable", toggle)["enabled"]
         assert c.ok("plugin.call", invoke)["result"] == {"mode": "quiet", "logged_in": False}
         for bad in ({"mode": "wrong"}, {"token": "do-not-store"}, {"limit": True}, {"unknown": True}):
@@ -98,7 +109,7 @@ def test_review_then_activate_configure_restart_and_remove(tmp_path: Path) -> No
         assert not c.ok("plugins.enable", {**toggle, "enabled": False})["enabled"]
         assert c.fails("plugin.call", invoke) == "not_found"
         assert c.ok("plugins.remove", {"plugin": "sample", "revision": toggle["revision"]})["deleted"]
-        assert c.ok("plugins.list")["plugins"] == []
+        assert own_plugins(c.ok("plugins.list")["plugins"]) == []
         assert data.read_text() == "saved"
         text = (home / "config.yaml").read_text()
         assert "active" in text and "other" in text and "# kept" in text
@@ -143,7 +154,7 @@ def test_offline_shipped_port_and_unported_plugin_do_not_import_on_list(tmp_path
     (legacy / "__init__.py").write_text("from pathlib import Path\nPath('imported').touch()\n")
     c = Client(tmp_path)
     try:
-        row, = c.ok("plugins.list")["plugins"]
+        row, = own_plugins(c.ok("plugins.list")["plugins"])
         assert not row["compatible"] and row["problems"]
         assert c.fails("plugins.enable", {"plugin": "legacy", "revision": row["revision"], "enabled": True}) \
             == "invalid_params"
@@ -172,7 +183,7 @@ def test_offline_catalog_never_resolves_to_a_namesake_working_directory(tmp_path
         assert offer["tier"] == "included" and not offer["ref"]
         assert client.fails("plugins.search", {"limit": -1}) == "invalid_params"
         assert client.fails("plugins.inspect", {"source": "catalog:../hermes-tern"}) == "invalid_params"
-        assert client.ok("plugins.list")["plugins"] == []
+        assert own_plugins(client.ok("plugins.list")["plugins"]) == []
         source = {"source": "catalog:hermes-tern"}
         review = client.ok("plugins.inspect", source)
         assert review["id"] == "hermes-tern" and review["compatible"]

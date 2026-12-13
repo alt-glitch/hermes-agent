@@ -5,10 +5,12 @@ A thin caller: the flags parsed once into the agent's options, the stored conver
 """
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from hermes.agent import SessionOptions, run_oneshot
+from hermes.agent.census import recorder
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 from hermes.cli.repl import directory
 from hermes.cli.repl.launch import Launch, Mode, Options, Target, resolve
@@ -53,8 +55,12 @@ def main(ctx: Context) -> int:
     from hermes.cli.gateway_demand import ensure_behind
 
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
-    return run_oneshot(args.oneshot, ctx.home, options, environ=ctx.environ, cwd=Path.cwd(),
-                       resume=resume, reserved=reserved)
+    metrics = recorder(ctx.home, ctx.environ)
+    try:
+        return run_oneshot(args.oneshot, ctx.home, replace(options, metrics=metrics), environ=ctx.environ,
+                           cwd=Path.cwd(), resume=resume, reserved=reserved)
+    finally:
+        metrics.close()
 
 
 def _resumed(ctx: Context) -> tuple[str | None, str | None] | Literal[False]:

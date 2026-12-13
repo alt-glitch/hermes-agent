@@ -2,16 +2,19 @@
 A preview resolves the requested package, including the few entries maintained upstream.
 Both the content hash in the legacy lock file and the review revision cover every file."""
 
+import dataclasses
 import hashlib
 import io
+import json
 import re
 import stat
 import zipfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
+from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
@@ -30,6 +33,7 @@ class Offer:
     upstream: str = ""
     path: str = ""
     source: str = "official"
+    metadata: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)  # lock row `metadata`
 
     @property
     def trust(self) -> str:
@@ -50,8 +54,8 @@ class Package:
     def name(self) -> str:
         if self.override:
             return self.override
-        return self.offer.name if self.offer.identifier.startswith(("https://", "http://")) else (
-            self.offer.identifier.rsplit("/", 1)[-1])
+        named = self.offer.identifier.startswith(("https://", "http://")) or self.source in hub_registries.REGISTRIES
+        return self.offer.name if named else self.offer.identifier.rsplit("/", 1)[-1]
 
     @property
     def source(self) -> str:
@@ -206,6 +210,119 @@ def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
     return from_archive(archive, offer.path, discover=offer.source == "skills-sh")
 
 
+WELL_KNOWN = "/.well-known/skills"
+
+
+@dataclass(frozen=True, slots=True)
+class WellKnown:
+    """A skill a site lists in `<base>/index.json` (`/.well-known/skills/` by convention), its files under
+    `<base>/<skill>/` (`main`'s well-known source)."""
+
+    base_url: str
+    skill: str
+
+    @property
+    def index_url(self) -> str:
+        return f"{self.base_url}/index.json"
+
+    @property
+    def skill_url(self) -> str:
+        return f"{self.base_url}/{self.skill}"
+
+    @property
+    def identifier(self) -> str:
+        return f"well-known:{self.base_url.rstrip('/')}/{self.skill}"
+
+
+def well_known(identifier: str) -> WellKnown | None:
+    """`well-known:<base>/<skill>` (what the lock records, for an index at any path), a URL under
+    `/.well-known/skills/` (the skill's folder or its SKILL.md), or `<base>/index.json#<skill>`."""
+    raw = identifier.removeprefix("well-known:")
+    explicit = raw != identifier
+    if not raw.startswith(("http://", "https://")):
+        return None
+    parts = urlsplit(raw)
+    clean = urlunsplit(parts._replace(fragment=""))
+    if clean.endswith("/index.json"):
+        return WellKnown(clean.removesuffix("/index.json"), parts.fragment) if parts.fragment else None
+    skill_url = clean.removesuffix("/SKILL.md") if clean.endswith("/SKILL.md") else clean.rstrip("/")
+    if not explicit and WELL_KNOWN + "/" not in skill_url:
+        return None
+    base, _, skill = skill_url.rpartition("/")
+    return WellKnown(base, skill) if base and skill else None
+
+
+def well_known_index(query: str) -> str | None:
+    """The index a search for a site's URL reads (`<site>/.well-known/skills/index.json`)."""
+    query = query.strip()
+    if not query.startswith(("http://", "https://")):
+        return None
+    if query.endswith("/index.json"):
+        return query
+    if WELL_KNOWN + "/" in query:
+        return query.split(WELL_KNOWN + "/", 1)[0] + WELL_KNOWN + "/index.json"
+    return query.rstrip("/") + WELL_KNOWN + "/index.json"
+
+
+def well_known_entries(index_url: str, http: Http) -> list[Mapping[str, object]]:
+    """The index's `skills` rows (an index that is not JSON with a `skills` list has none)."""
+    try:
+        data = json.loads(http.get(index_url, max_bytes=4 * 1024 * 1024).body)
+    except ValueError:
+        return []
+    skills = data.get("skills") if isinstance(data, dict) else None
+    return [row for row in skills if isinstance(row, dict)] if isinstance(skills, list) else []
+
+
+def well_known_offer(base_url: str, row: Mapping[str, object], *, description: str = "") -> Offer:
+    target = WellKnown(base_url, str(row.get("name") or ""))
+    files = row.get("files")
+    return Offer(target.identifier, target.skill, description or str(row.get("description") or ""), "",
+                 source="well-known", metadata={"index_url": target.index_url, "base_url": base_url,
+                                                "endpoint": target.skill_url,
+                                                "files": files if isinstance(files, list) and files else ["SKILL.md"]})
+
+
+def _well_known(target: WellKnown, http: Http) -> tuple[Offer, dict[str, bytes]]:
+    if relative_path(target.skill) != target.skill or "/" in target.skill:
+        raise ValueError(f"Unsafe skill name: {target.skill}")
+    row = next((r for r in well_known_entries(target.index_url, http) if r.get("name") == target.skill), None)
+    if row is None:
+        raise ValueError(f"{target.index_url} lists no skill named {target.skill!r}.")
+    offer = well_known_offer(target.base_url, row)
+    files: dict[str, bytes] = {}
+    listed_files = offer.metadata["files"]
+    for listed in listed_files if isinstance(listed_files, list) else ():
+        if not isinstance(listed, str) or not listed:
+            continue
+        relative = relative_path(listed)
+        files[relative] = http.get(f"{target.skill_url}/{relative}", max_bytes=8 * 1024 * 1024).body
+    return offer, files
+
+
+def _safe(relative: str) -> bool:
+    try:
+        return relative_path(relative) == relative
+    except ValueError:
+        return False
+
+
+def _registry(registry: str, identifier: str, http: Http, endpoints: Endpoints) -> tuple[Offer, dict[str, bytes]]:
+    """A ClawHub, LobeHub or browse.sh skill; file names that leave the skill are dropped (`main`'s rule for
+    archive members)."""
+    metadata: dict[str, object] = {}
+    if registry == "clawhub":
+        recorded, name, files = hub_registries.clawhub(identifier, http, endpoints)
+    elif registry == "lobehub":
+        recorded, name, files = hub_registries.lobehub(identifier, http, endpoints)
+    else:
+        recorded, name, files, metadata = hub_registries.browse_sh(identifier, http, endpoints)
+    if not _safe(name) or "/" in name:
+        raise ValueError(f"Unsafe skill name: {name}")
+    return (Offer(recorded, name, "", "", source=registry, metadata=metadata),
+            {relative: data for relative, data in files.items() if _safe(relative)})
+
+
 def _direct(identifier: str, http: Http, name: str) -> tuple[Offer, dict[str, bytes]]:
     if urlsplit(identifier).username is not None or url_carries_secret(identifier):
         raise ValueError("The skill URL would store a credential in the Hub lock file.")
@@ -222,7 +339,11 @@ def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: 
           policy: UrlPolicy | None = None, offline: bool = False, endpoints: Endpoints = DIRECT) -> Package:
     http = Http(environ, policy=policy or UrlPolicy())
     try:
-        if not offline and identifier.startswith(("https://", "http://")):
+        if not offline and (target := well_known(identifier)) is not None:
+            offer, files = _well_known(target, http)
+        elif not offline and (registry := hub_registries.registry_of(identifier)) is not None:
+            offer, files = _registry(registry, identifier, http, endpoints)
+        elif not offline and identifier.startswith(("https://", "http://")):
             offer, files = _direct(identifier, http, name)
         elif not offline and "/" in identifier and not identifier.startswith("official/"):
             offer = github_offer(identifier)
@@ -257,6 +378,12 @@ def pinned_identifier(source: str, identifier: str) -> str:
         return "official/" + relative_path(identifier.removeprefix("official/"))
     if source == "url" and identifier.startswith(("https://", "http://")):
         return identifier
+    if source == "well-known" and (target := well_known(identifier)) is not None:
+        return target.identifier
+    if source == "clawhub" and (parsed := hub_registries.clawhub_id(identifier)) is not None:
+        return f"clawhub/@{parsed[1]}/{parsed[0]}" if parsed[1] else f"clawhub/{parsed[0]}"
+    if source in ("lobehub", "browse-sh"):
+        return identifier if identifier.startswith(source + "/") else f"{source}/{identifier}"
     if source in ("github", "skills.sh", "skills-sh"):
         kind = "github" if source == "github" else "skills-sh"
         body = identifier.removeprefix(source + "/").removeprefix(kind + "/")

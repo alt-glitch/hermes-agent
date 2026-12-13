@@ -33,6 +33,7 @@ from hermes.gateway.delivery import render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
+from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
 from hermes.gateway.types import (
     Button,
@@ -145,6 +146,7 @@ class Feed:
         self.handled = 0
         self._stepped = asyncio.Event()
         self.after: tuple[Feed, int] | None = None   # the chat's earlier conversation, and how far it must get first
+        self.hooks = SessionHooks(runtime, session)
 
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
@@ -197,6 +199,8 @@ class Feed:
         if not isinstance(item, Say):
             for listener in list(self.listeners):
                 listener(item)
+            if self.runtime.hooks.hooks:
+                await self.hooks.observe(item)   # before the turn's start takes its new conversation's mark
         match item:
             case Say(target, text, _done, buttons):
                 lane = self.runtime.lane(target.chat)

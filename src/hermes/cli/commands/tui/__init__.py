@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.cli import consent
 from hermes.cli.context import NotBuilt
 from hermes.cli.gateway_demand import ensure_behind
 from hermes.cli.repl import directory
@@ -108,12 +107,14 @@ def main(ctx: Context) -> int:
         except (OSError, ValueError) as error:
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
-    consent.offer_before_chat(ctx.home, ctx.environ, query=seed.get("HERMES_TUI_QUERY"),
-                              ignore_user_config=_bypass(ctx.environ, args))
     from hermes.cli.commands import hooks
+    from hermes.cli.repl import consent
 
     if not hooks.prompt(ctx):
         return 1
+    # main asks before `hermes --tui` too, not when -q seeds the chat or the config cannot be saved
+    consent.offer_before_chat(ctx.home, ctx.environ, query=seed.get("HERMES_TUI_QUERY"),
+                              ignore_user_config=_bypass(ctx.environ, args))
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, seed, dev=bool(getattr(args, "tui_dev", False)))
 

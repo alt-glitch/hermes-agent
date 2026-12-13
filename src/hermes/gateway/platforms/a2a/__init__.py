@@ -302,8 +302,8 @@ class A2AAdapter:
 
         async def post() -> None:
             try:
-                answer = await Web(timeout=10.0).request("POST", url, body=json.dumps(payload).encode(),
-                                                         headers=headers)
+                async with Web(timeout=10.0) as web:
+                    answer = await web.request("POST", url, body=json.dumps(payload).encode(), headers=headers)
             except (NotSent, Lost) as error:
                 self.metrics["push_failed"] += 1
                 log.warning("A2A: push notification for task %s failed: %s", task.id, error)

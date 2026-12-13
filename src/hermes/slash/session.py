@@ -9,12 +9,11 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
 
 if TYPE_CHECKING:
-    from hermes.slash.reply import Host
     from hermes.store.records import MessageRecord
     from hermes.store.sessions import ListedSession, SessionReader
 
@@ -24,7 +23,7 @@ _INTERNAL_SOURCES = ("kanban", "tool", "oneshot")  # never offered for /resume
 _RECENT = 10
 
 
-def quit_(call: Call) -> Reply:
+def quit_(call: Call[Host]) -> Reply:
     """`/quit`, `/exit`; `--delete` (`-d`) also deletes the conversation on the way out."""
     args = call.args.lower()
     if args in ("--delete", "-d"):
@@ -54,7 +53,7 @@ def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
     return Reply(effect=Effect.CONFIRM, confirm=confirm)
 
 
-def new(call: Call) -> Reply:
+def new(call: Call[Host]) -> Reply:
     """`/new [title]`, `/reset`: a fresh conversation. The title is cleaned and checked now and stored
     with the new conversation's first message."""
     title, _ = _split_skip(call.args)
@@ -93,7 +92,7 @@ def _clean_title(host: Host, title: str, own: str | None) -> tuple[str | None, s
     return cleaned, ""
 
 
-def clear(call: Call) -> Reply:
+def clear(call: Call[Host]) -> Reply:
     """Clear the screen and start over. The surface prints the banner and main's fresh-start line
     (`cli.session.fresh_start`) and a tip after clearing: nothing printed before survives."""
     asked = _gate(call, "clear", "This clears the screen and starts a new session.\n"
@@ -104,7 +103,7 @@ def clear(call: Call) -> Reply:
     return Reply(effect=Effect.CLEAR)
 
 
-def redraw(call: Call) -> Reply:
+def redraw(call: Call[Host]) -> Reply:
     return Reply.indented(call.host.strings("cli.display.ui_redrawn"), tone=Tone.DIM, effect=Effect.REDRAW)
 
 
@@ -112,7 +111,7 @@ def _conversation(host: Host) -> list[Mapping[str, Any]]:
     return [row for row in host.messages() if row.get("role") != "system"]
 
 
-def history(call: Call) -> Reply:
+def history(call: Call[Host]) -> Reply:
     """The conversation so far (user and assistant rows, tool rows counted); before the first
     message, the recent conversations `/resume` offers."""
     t, rows = call.host.strings, _conversation(call.host)
@@ -252,7 +251,7 @@ def _stored_title(host: Host, session_id: str) -> tuple[bool, str | None]:
     return (found is not None, found[0] if found else None)
 
 
-def title(call: Call) -> Reply:
+def title(call: Call[Host]) -> Reply:
     """`/title`: this conversation's id and title. `/title <name>`: rename it. Before its first
     message the conversation has no row yet: the name is held (`pending_title`) for the surface to
     store with it, and both answers read as main's, whose gateway creates the row at start."""
@@ -332,10 +331,10 @@ def retry(call: Call[Rewinds]) -> Reply:
         if target.attachments:
             raise ValueError("retry does not support media or unknown content parts")
         text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say(t("cli.session.retry_no_user_message"))
     except ValueError as error:
         return Reply.say(t("cli.session.retry_unsafe", error=error))
-    if host.rewind(1) is None:
-        return Reply.say(t("cli.session.retry_no_user_message"))
     return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
@@ -359,7 +358,10 @@ def undo(call: Call[Rewinds]) -> Reply:
         return asked
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/undo"))
-    rewound = call.host.rewind(turns)
+    try:
+        rewound = call.host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error))
     if rewound is None:
         return Reply.say(t("cli.session.undo_no_user_message"))
     taken, text, removed = rewound
@@ -369,11 +371,108 @@ def undo(call: Call[Rewinds]) -> Reply:
                      f"  {t('cli.session.undo_remaining', count=remaining)}", effect=Effect.DRAFT, payload=text)
 
 
+def retry_app(call: Call[Rewinds]) -> Reply:
+    """`/retry` in the terminal UI and the desktop: `main`'s `command.dispatch` `_cmd_retry`: the last
+    exchange leaves and its user message is sent again, with no line of its own."""
+    host = call.host
+    if host.session_id is None:
+        return Reply.say("no active session to retry", tone=Tone.ERROR)
+    if host.busy:
+        return Reply.say(app_busy("retry"), tone=Tone.ERROR)
+    try:
+        target = host.retry_target()
+        if target is None:
+            return Reply.say("no previous user message to retry", tone=Tone.ERROR)
+        if target.attachments:
+            raise ValueError("retry does not support media or unknown content parts")
+        text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say("no previous user message to retry", tone=Tone.ERROR)
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
+    return Reply(effect=Effect.SUBMIT, payload=text)
+
+
+def undo_app(call: Call[Rewinds]) -> Reply:
+    """`/undo [N]` in the terminal UI and the desktop: `main`'s `command.dispatch` `_cmd_undo`, which
+    asks nothing first: the newest N user turns leave and the oldest goes back into the composer."""
+    host, typed = call.host, call.args.strip()
+    if host.session_id is None:
+        return Reply.say("no active session to undo", tone=Tone.ERROR)
+    if host.busy:
+        return Reply.say(app_busy("undo"), tone=Tone.ERROR)
+    try:
+        turns = max(int(typed.split()[0]), 1) if typed else 1
+    except ValueError:
+        return Reply.say(f"undo: invalid count {typed!r} — use /undo or /undo N", tone=Tone.ERROR)
+    try:
+        rewound = host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
+    if rewound is None:
+        return Reply.say("no user messages to undo", tone=Tone.ERROR)
+    taken, text, removed = rewound
+    word = "turn" if taken == 1 else "turns"
+    return Reply.say(f"↶ Undid {taken} {word} ({removed} message(s)). Edit and resubmit, or send a new message.",
+                     effect=Effect.DRAFT, payload=text)
+
+
+def retry_chat(call: Call[Rewinds]) -> Reply:
+    """`/retry` in a chat: `main`'s gateway `_handle_retry_command`: the last exchange leaves and its
+    user message is sent again as the chat's next turn; the reply is the agent's."""
+    t, host = call.host.strings, call.host
+    try:
+        target = host.retry_target()
+        if target is None:
+            return Reply.say(t("gateway.retry.no_previous"))
+        if target.attachments:
+            raise ValueError("retry does not support media or unknown content parts")
+        text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
+        if host.rewind(1) is None:
+            return Reply.say(t("gateway.retry.failed_unchanged"))
+    except ValueError as error:
+        return Reply.say(t("gateway.retry.unsafe", error=error))
+    return Reply(effect=Effect.SUBMIT, payload=text)
+
+
+def undo_chat(call: Call[Rewinds]) -> Reply:
+    """`/undo [N]` in a chat: `main`'s gateway `_handle_undo_command`, after the destructive-command
+    question (asked before the count is read, as `main`'s gate runs first); it echoes the oldest
+    removed message for the user to copy and send again."""
+    t = call.host.strings
+    args, _ = _split_skip(call.args)
+    words = args.split()
+    many = bool(words) and words[0].isdigit() and int(words[0]) > 1
+    detail = t("cli.undo.removes_last_turns", count=int(words[0])) if many else t("cli.undo.removes_last_exchange")
+    asked = _gate(call, "undo", detail, f"/undo now {args}".rstrip())
+    if asked is not None:
+        return asked
+    try:
+        turns = max(1, int(words[0])) if words else 1
+    except ValueError:
+        return Reply.say(t("gateway.undo.invalid_count", arg=words[0]))
+    try:
+        rewound = call.host.rewind(turns)
+    except ValueError as error:
+        return Reply.say(str(error))
+    if rewound is None:
+        return Reply.say(t("gateway.undo.nothing"))
+    taken, text, removed = rewound
+    preview = text[:200] + "..." if len(text) > 200 else text
+    return Reply.say(t("gateway.undo.removed", turns=taken, count=removed, preview=preview))
+
+
+def app_busy(command: str) -> str:
+    """`main`'s refusal of a history change while a reply streams (`tui_gateway.user_messages.busy_message`)."""
+    return (f"session busy — Hermes is still replying. Stop the current reply first (Stop button, "
+            f"or Ctrl+C in a terminal), then run /{command}.")
+
+
 def _preview(text: str) -> str:
     return f"{text[:60]}{'...' if len(text) > 60 else ''}"
 
 
-def resume(call: Call) -> Reply:
+def resume(call: Call[Host]) -> Reply:
     """`/resume`: the recent conversations by number. `/resume <number|id|title>`: switch to it."""
     t, host = call.host.strings, call.host
     if host.busy:
@@ -434,7 +533,7 @@ def _resumed_line(host: Host, session_id: str) -> str:
     return t(f"cli.commands.resume.resumed_{key}", session_id=session_id, title=shown, count=users, total=len(rows))
 
 
-def stop(call: Call) -> Reply:
+def stop(call: Call[Host]) -> Reply:
     """Stop the running turn (as Ctrl+C does), then the background work: this build runs no
     background processes or delegations, so there is never any to stop."""
     t = call.host.strings
@@ -444,11 +543,11 @@ def stop(call: Call) -> Reply:
     return Reply((none,))
 
 
-def autoprune(call: Call) -> Reply:
+def autoprune(call: Call[Host]) -> Reply:
     return Reply.say("", _autoprune(call), "")
 
 
-def _autoprune(call: Call) -> str:
+def _autoprune(call: Call[Host]) -> str:
     """The same explicit /autoprune decision for interactive, RPC and messaging clients."""
     from hermes.core.config import retention
     from hermes.core.config.store import Unreadable
@@ -488,3 +587,21 @@ def _autoprune(call: Call) -> str:
         return "Auto-prune is off and you will not be asked again. `hermes sessions prune` still works any time."
     except (OSError, Unreadable, ValueError):
         return retention.SAVE_FAILED
+
+
+class Asides(Host, Protocol):
+    def ask_aside(self, question: str) -> str | None:
+        """Start answering *question* beside the conversation; the task's id, None without a conversation."""
+        ...
+
+
+def btw_app(call: Call[Asides]) -> Reply:
+    """`/btw <question>` in the terminal UI and the desktop (`main`'s ui-tui `btw`, `prompt.btw`): a side
+    question answered from a snapshot of the conversation while it carries on; the answer comes later."""
+    question = call.args.strip()
+    if not question:
+        return Reply.say("/btw <question>")
+    task = call.host.ask_aside(question)
+    if task is None:
+        return Reply.say("no active session for /btw", tone=Tone.ERROR)
+    return Reply.say(f"btw {task} — answering from a conversation snapshot")

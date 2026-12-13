@@ -81,6 +81,10 @@ class PluginHandle:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    @property
+    def home(self) -> Path:
+        return self._home.path
+
     @cached_property
     def log(self) -> logging.Logger:
         return logging.getLogger(f"hermes.plugins.{self.id}")

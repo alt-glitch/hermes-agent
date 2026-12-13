@@ -8,10 +8,10 @@ from pathlib import Path
 from hermes.cli.commands.version import report
 from hermes.core import skins
 from hermes.core.config import yaml
-from hermes.slash import Call, Effect, Line, Reply, Span, indent, save
+from hermes.slash import Call, Effect, Host, Line, Reply, Span, indent, save
 
 
-def version(call: Call) -> Reply:
+def version(call: Call[Host]) -> Reply:
     """What `hermes --version` prints: label, install, Python, SDK, then the update status."""
     # This tree is the install: src/hermes/cli/slash/terminal.py.
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -19,7 +19,7 @@ def version(call: Call) -> Reply:
     return Reply.say(*report(root, call.host.home, call.host.environ))
 
 
-def _skins(call: Call) -> list[tuple[str, str, bool]]:
+def _skins(call: Call[Host]) -> list[tuple[str, str, bool]]:
     """(name, description, from the profile's skins/) for every skin: built-ins first, in main's
     order, then the profile's own whose name no built-in has."""
     found = [(name, skins.load(name).description, False) for name in skins.builtin_order()]
@@ -41,7 +41,7 @@ def _yaml(path: Path) -> Mapping[str, object] | None:
     return data if isinstance(data, Mapping) and data else None
 
 
-def skin(call: Call) -> Reply:
+def skin(call: Call[Host]) -> Reply:
     """Bare: the current skin and every skin. `/skin <name>`: switch to it and save it."""
     t, wanted = call.host.strings, call.args.lower()
     listed = _skins(call)
@@ -63,6 +63,6 @@ def skin(call: Call) -> Reply:
                           t("cli.commands.skin.colors_updated"), effect=Effect.SETTING, payload="skin")
 
 
-def _shown_home(call: Call) -> str:
+def _shown_home(call: Call[Host]) -> str:
     home, user = call.host.home.path, call.host.environ.get("HOME")
     return "~/" + home.relative_to(user).as_posix() if user and home.is_relative_to(user) else str(home)
