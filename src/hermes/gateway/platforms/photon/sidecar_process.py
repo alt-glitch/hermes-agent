@@ -63,11 +63,11 @@ class Sidecar:
     launch: Launch
     proc: subprocess.Popen[bytes] | None = None
     tail: deque[str] = field(default_factory=lambda: deque(maxlen=20))
+    web: Web = field(init=False)
 
-    @property
-    def web(self) -> Web:
-        return Web(f"http://127.0.0.1:{self.launch.port}",
-                   headers={"X-Hermes-Sidecar-Token": self.launch.token.reveal()}, timeout=30.0)
+    def __post_init__(self) -> None:
+        self.web = Web(f"http://127.0.0.1:{self.launch.port}",
+                       headers={"X-Hermes-Sidecar-Token": self.launch.token.reveal()}, timeout=30.0)
 
     def exited(self) -> int | None:
         return self.proc.poll() if self.proc is not None else None
@@ -136,12 +136,14 @@ class Sidecar:
     async def stop(self) -> None:
         proc, self.proc = self.proc, None
         if proc is None:
+            await self.web.aclose()
             return
         if proc.stdin is not None:   # its end-of-input is a stop request by itself
             with contextlib.suppress(OSError):
                 proc.stdin.close()
         with contextlib.suppress(NotSent, Lost):
             await self.web.request("POST", "/shutdown", json_body={}, timeout=2.0)
+        await self.web.aclose()
         await asyncio.to_thread(_reap, proc)
 
 

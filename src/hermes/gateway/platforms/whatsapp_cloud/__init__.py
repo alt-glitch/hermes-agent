@@ -281,6 +281,7 @@ class WhatsAppCloudAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        await self.graph.aclose()
         server, self._server = self._server, None
         if server is not None:
             server.close()

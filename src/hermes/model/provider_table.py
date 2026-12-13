@@ -15,7 +15,7 @@ from importlib import resources
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.model.types import ApiMode
+from hermes.model.types import ApiMode, Minted
 
 if TYPE_CHECKING:
     from hermes.core.endpoint import Endpoint
@@ -93,6 +93,8 @@ class Provider:
     context_window: int | None = None  # tokens, when the provider states one for all its models
     transport: Transport | None = field(default=None, compare=False, repr=False)  # never from TOML
     prepare_messages: PrepareMessages | None = field(default=None, compare=False, repr=False)
+    # a token minted per request in place of a key (Vertex, Entra ID): resolved per route by `routing`, never TOML
+    mint: Minted | None = field(default=None, compare=False, repr=False)
 
     def for_model(self, model: str) -> Provider:
         """This row with every rule matching *model* applied, in order; `rule_wire` notes a wire a

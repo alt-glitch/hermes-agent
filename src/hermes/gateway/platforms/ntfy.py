@@ -1,4 +1,4 @@
-"""ntfy: a topic's message stream in, a publish to a topic out, with the standard library.
+"""ntfy: a topic's message stream in, a publish to a topic out, over httpx.
 
 Configured by `NTFY_TOPIC` (or `topic` in the platform's block, which wins over the environment),
 with `server`/`NTFY_SERVER_URL` (https://ntfy.sh), `publish_topic`/`NTFY_PUBLISH_TOPIC` (the topic
@@ -156,6 +156,7 @@ class NtfyAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        await self.web.aclose()
 
 
 def _auth(secret: Secret | None) -> dict[str, str]:
