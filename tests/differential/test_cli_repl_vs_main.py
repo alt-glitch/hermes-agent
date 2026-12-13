@@ -26,14 +26,12 @@ query (this emulator answers only cursor-position and device-attribute queries);
 than C.UTF-8; and anything a scenario does not type.
 """
 
-import contextlib
 import difflib
 import json
 import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -47,6 +45,7 @@ from typing import Any
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
 from tests.differential.intended import as_intended
+from tests.differential.pty_pair import ANSWERED, COLUMNS, KEY_GAP, LINES, model_requests, stop_daemons, user_texts
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
 
@@ -54,10 +53,7 @@ pytestmark = [requires_main, pytest.mark.platforms("linux")]
 
 REPO = Path(__file__).resolve().parents[2]
 NEW = Path(sys.executable).parent / "hermes"
-COLUMNS, LINES = 100, 30
-ANSWERED = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
 BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder", "titles", "estimate")
-KEY_GAP = 0.15  # slower than main's paste-burst window (50 ms), so a key counts as typed, not pasted
 
 
 # -- scenarios ---------------------------------------------------------------------------------------
@@ -401,27 +397,6 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
 
 # -- one run -----------------------------------------------------------------------------------------
 
-def stop_daemons(root: Path) -> None:
-    """End processes whose HERMES_HOME lies under `root` (main's per-home gateway daemon)."""
-    marker = b"HERMES_HOME=" + str(root).encode()
-
-    def holders() -> list[int]:
-        found = []
-        for environ in Path("/proc").glob("[0-9]*/environ"):
-            with contextlib.suppress(OSError):
-                if any(v.startswith(marker) for v in environ.read_bytes().split(b"\0")):
-                    found.append(int(environ.parent.name))
-        return found
-
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        for pid in holders():
-            with contextlib.suppress(OSError):
-                os.kill(pid, sig)
-        deadline = time.monotonic() + 15
-        while holders() and time.monotonic() < deadline:
-            time.sleep(0.2)
-
-
 @dataclass
 class Side:
     """One program under test, in one run directory."""
@@ -453,9 +428,7 @@ class Side:
         return [*prefix, *classic, *args], env
 
     def requests(self) -> list[dict]:
-        log = self.run / "requests.jsonl"
-        return [r["body"] for r in fake_provider.requests(log)
-                if r["path"].rstrip("/").endswith("/chat/completions") and r["body"].get("tools")]
+        return model_requests(self.run)
 
 
 def prepare_home(side: Side, scenario: Scenario) -> None:
@@ -476,17 +449,6 @@ def run_plain(side: Side, args: list[str], clean: Callable[[str], str]) -> tuple
     done = subprocess.run(argv, env=env, cwd=side.run / "work", stdin=subprocess.DEVNULL, capture_output=True,
                           text=True, timeout=300, check=False)
     return clean(done.stdout), clean(done.stderr), done.returncode
-
-
-def user_texts(body: dict) -> list[str]:
-    texts = []
-    for message in body.get("messages", []):
-        if message.get("role") == "user":
-            content = message.get("content")
-            if isinstance(content, list):
-                content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-            texts.append(str(content))
-    return texts
 
 
 def frame_text(term: Terminal, clean: Callable[[str], str], styled: bool) -> str:
