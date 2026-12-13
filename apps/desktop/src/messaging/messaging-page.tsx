@@ -1,5 +1,4 @@
 import { PlatformIcon } from './platform-icon'
-import { Dialog } from 'radix-ui'
 import { useState } from 'react'
 import { useChatProfile } from '../app/chat-profile'
 import type { PageProps } from '../app/pages'
@@ -117,8 +116,8 @@ const Platforms = ({
       (active === 'all' || active === tone) &&
       (channel.label.toLowerCase().includes(needle) || channel.platform.includes(needle)),
   )
-  const classic = t.shell === 'classic'
-  const focus = rows.find(row => row.channel.platform === selected) ?? (classic ? shown[0] : undefined)
+  // main's Portal lists the platforms beside the open one's detail, the first shown open by default.
+  const focus = rows.find(row => row.channel.platform === selected) ?? shown[0]
   const editor = focus && <ChannelEditor key={focus.channel.platform} data={data} channel={focus.channel} />
   return (
     <>
@@ -147,7 +146,7 @@ const Platforms = ({
       </div>
       {data.platforms.status === 'failed' && <p role="alert">{String(data.platforms.error)}</p>}
       {directory.some(c => c.restart_required) && !focus?.channel.restart_required && <Restart data={data} />}
-      <div className={classic ? 'msg-master' : 'msg-directory'}>
+      <div className="msg-master">
         <div>
           {shown.length === 0 && <p>{t.t('messaging.emptyQuery', { query: search })}</p>}
           {[true, false].map(configured => {
@@ -187,38 +186,14 @@ const Platforms = ({
             )
           })}
         </div>
-        {classic
-          ? focus && (
-              <section className="msg-detail">
-                <h2>
-                  {focus.channel.label} · {focus.text}
-                </h2>
-                {editor}
-              </section>
-            )
-          : focus && (
-              <Dialog.Root
-                open
-                onOpenChange={open => {
-                  if (!open) show()
-                }}
-              >
-                <Dialog.Portal>
-                  <Dialog.Overlay className="msg-overlay" />
-                  <Dialog.Content className="msg-sheet" aria-describedby={undefined}>
-                    <div className="msg-line">
-                      <Dialog.Title>
-                        {focus.channel.label} · {focus.text}
-                      </Dialog.Title>
-                      <Dialog.Close aria-label={t.t('common.close')}>
-                        <Codicon name="close" />
-                      </Dialog.Close>
-                    </div>
-                    {editor}
-                  </Dialog.Content>
-                </Dialog.Portal>
-              </Dialog.Root>
-            )}
+        {focus && (
+          <section className="msg-detail">
+            <h2>
+              {focus.channel.label} · {focus.text}
+            </h2>
+            {editor}
+          </section>
+        )}
       </div>
     </>
   )

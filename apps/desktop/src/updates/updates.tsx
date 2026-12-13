@@ -3,6 +3,7 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
 import { Codicon } from '../ui/icon'
+import { PixelIcon } from '../ui/pixel-icon'
 import { updateLine } from './state'
 import './updates.css'
 
@@ -21,13 +22,10 @@ export const VersionButton = ({ className }: { readonly className: string }) => 
           ? 'cloud-download'
           : status?.state === 'downloading' || status?.state === 'checking'
             ? 'sync'
-            : t.shell === 'classic'
-              ? 'hash'
-              : 'tag'
+            : 'hash'
   return (
     <button
       className={className}
-      aria-label={t.t('settings.about.updates')}
       type="button"
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -35,8 +33,8 @@ export const VersionButton = ({ className }: { readonly className: string }) => 
       onClick={() => updates.open.set(true)}
       title={updateLine(status, t)}
     >
-      <Codicon name={icon} />
-      {'v' + bridge.boot.version}
+      {icon === 'hash' ? <PixelIcon className="size-3" name="hash" /> : <Codicon name={icon} />}
+      <span className="truncate">{'v' + bridge.boot.version}</span>
       {status?.state === 'downloading' && <span>{status.percent}%</span>}
     </button>
   )

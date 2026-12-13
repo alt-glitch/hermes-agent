@@ -1,4 +1,5 @@
 import type { FileEdit } from '@hermes/wire'
+import { AnimatedInt } from '../ui/animated-int'
 import { useContext } from 'react'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
@@ -42,8 +43,12 @@ export const ChangedFiles = ({ edits }: { readonly edits: readonly FileEdit[] })
           >
             <Codicon name="file-text" size="0.875rem" />
             <span>{edit.path.split(/[\\/]/).at(-1)}</span>
-            <b>+{edit.added}</b>
-            <b>−{edit.removed}</b>
+            <b>
+              +<AnimatedInt value={edit.added} />
+            </b>
+            <b>
+              −<AnimatedInt value={edit.removed} />
+            </b>
           </button>
         ))}
       </div>

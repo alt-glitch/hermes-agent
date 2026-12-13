@@ -54,21 +54,13 @@ const FolderOptions = ({ className }: { readonly className: string }) => {
         }
       }}
     >
-      <DropdownMenu.Trigger
-        className={className}
-        aria-label={t.t('shell.statusbar.toggleWorkspace')}
-        title={cwd ?? label}
-        type="button"
-      >
-        <Codicon name={cwd ? 'folder' : 'home'} />
-        <span className="folder-label">{label}</span>
+      <DropdownMenu.Trigger className={className} title={cwd ?? label} type="button">
+        <Codicon name={cwd ? 'folder-opened' : 'home'} size="0.75rem" />
+        <span className="truncate">{label}</span>
         {branch && (
-          <>
-            <Codicon name="git-branch" />
-            <span className="folder-label" data-branch={branch}>
-              {branch}
-            </span>
-          </>
+          <span className="truncate text-muted-foreground/80" data-branch={branch}>
+            {branch}
+          </span>
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

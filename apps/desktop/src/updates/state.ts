@@ -54,15 +54,17 @@ export const createUpdates = (bridge: Bridge) => {
 
 export type Updates = ReturnType<typeof createUpdates>
 
+/** main's update-status.tsx: "Tap Check now" only while there is no status at all; a known status
+ * with nothing to install is "You're running the latest version", checked or not. */
 export const updateLine = (status: UpdateStatus | null, t: Translator): string => {
-  if (!status) return t.t('common.loading')
+  if (!status) return t.t('updates.tapCheck')
   switch (status.state) {
     case 'checking':
       return t.t('updates.checking')
     case 'unsupported':
       return t.t('updates.unsupportedMessage')
     case 'idle':
-      return t.t(status.checkedAt === null ? 'updates.tapCheck' : 'updates.latestBody')
+      return t.t('updates.latestBody')
     case 'available':
       return t.t('updates.releaseAvailable', { tag: status.next })
     case 'downloading':

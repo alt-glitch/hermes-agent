@@ -1,15 +1,13 @@
-// Loads locale files and gives a translator for one locale and shell.
+// Loads locale files and gives a translator for one locale.
 //
-// A locale file (apps/desktop/locales/<locale>.json) holds `messages`, the full nested catalog as
-// the classic shell shows it, and `portal`, a flat map of the keys the portal shell words
-// differently. A translator reads a stack of such files, last one first; within a file the portal
-// shell reads `portal` before `messages`. A bundled locale is one complete file. A partial file
+// A locale file (apps/desktop/locales/<locale>.json) holds `messages`, main's full nested catalog,
+// and `portal`, a flat map of the keys main's Portal words differently. Portal is the only desktop
+// layout, so a translator reads a stack of such files, last one first, and within a file reads
+// `portal` before `messages`. A bundled locale is one complete file. A partial file
 // (`"partial": true`, or a language pack in the same shape) is layered over English.
 
 import { formatMessage, formatMessageParts, type MessageArgs, type MessagePart } from './format'
 import type { ListKey, MessageKey } from './types'
-
-export type Shell = 'classic' | 'portal'
 
 export const BUNDLED_LOCALES = ['en', 'zh', 'zh-hant', 'ja', 'ar', 'ru', 'fr', 'de', 'es'] as const
 export type BundledLocale = (typeof BUNDLED_LOCALES)[number]
@@ -28,7 +26,6 @@ export interface LocaleFile {
 
 export interface Translator {
   readonly locale: string
-  readonly shell: Shell
   /** The message for `key`, formatted with `args`; the key itself when no file has it. */
   t(key: MessageKey, args?: MessageArgs): string
   /** The same, split at placeholders whose argument is absent, for a UI that puts an element
@@ -61,11 +58,11 @@ export function flatten(tree: MessageTree): ReadonlyMap<string, Leaf> {
   return flat
 }
 
-/** A translator over `files` (later files win) for `locale`'s number and plural rules. */
-export function createTranslator(locale: string, files: readonly LocaleFile[], shell: Shell): Translator {
+/** A translator over `files` with each file's portal wording (the only desktop layout) over its base. */
+export function createTranslator(locale: string, files: readonly LocaleFile[]): Translator {
   const tables: ReadonlyMap<string, Leaf>[] = []
   for (const file of files.toReversed()) {
-    if (shell === 'portal' && file.portal) tables.push(new Map(Object.entries(file.portal)))
+    if (file.portal) tables.push(new Map(Object.entries(file.portal)))
     tables.push(flatten(file.messages))
   }
   const resolve = (key: string): Leaf | undefined => {
@@ -77,7 +74,6 @@ export function createTranslator(locale: string, files: readonly LocaleFile[], s
   }
   return {
     locale,
-    shell,
     t: (key, args) => {
       const v = resolve(key)
       return typeof v === 'string' ? formatMessage(v, args, locale) : key
@@ -124,11 +120,7 @@ export async function loadLocaleFiles(locale: string): Promise<LocaleFile[]> {
   return own.partial ? [await read('en'), own] : [own]
 }
 
-/** A translator for `locale` in `shell`, with language packs (same shape, partial) on top. */
-export async function loadTranslator(
-  locale: string,
-  shell: Shell,
-  packs: readonly LocaleFile[] = [],
-): Promise<Translator> {
-  return createTranslator(locale, [...(await loadLocaleFiles(locale)), ...packs], shell)
+/** A translator for `locale`, with language packs (same shape, partial) on top. */
+export async function loadTranslator(locale: string, packs: readonly LocaleFile[] = []): Promise<Translator> {
+  return createTranslator(locale, [...(await loadLocaleFiles(locale)), ...packs])
 }

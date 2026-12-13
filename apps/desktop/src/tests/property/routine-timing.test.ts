@@ -91,7 +91,7 @@ test('listing a peer starts no agent, and a stale success cannot erase a read fa
   let dials = 0
   const page = createCronPage({
     profile: 'work',
-    t: createTranslator('en', [], 'portal'),
+    t: createTranslator('en', []),
     client: async () => {
       dials += 1
       throw new Error('agent unexpectedly attached')
@@ -161,7 +161,7 @@ test('Run now remains queued until this job has a fresh result, then preserves e
   const page = createCronPage({
     profile: 'work',
     client: () => backends.client(),
-    t: createTranslator('en', [], 'portal'),
+    t: createTranslator('en', []),
     overview: async () => ({
       jobs: [
         done
@@ -281,7 +281,7 @@ test('a background routine poll keeps the previous failure until a successful re
   let first = true
   const page = createCronPage({
     profile: 'reporter',
-    t: createTranslator('en', [], 'portal'),
+    t: createTranslator('en', []),
     client: async () => {
       throw new Error('must not open dormant agent')
     },

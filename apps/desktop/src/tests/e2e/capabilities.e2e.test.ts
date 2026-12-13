@@ -396,7 +396,7 @@ test(`portal: trusted workspace skills are offered and invoked only in the chose
   const app = await w.launch()
   await guard(w, app, 'skill-workspace-portal', async () => {
     const composer = "document.querySelector('[data-composer-input]')"
-    const button = "document.querySelector('button[aria-label=Workspace]')"
+    const button = "document.querySelector('[data-status-item=workspace-cwd] button')"
     const offered = "document.querySelector('[role=listbox]')?.innerText.includes('/trip-log')"
     await app.waitFor(`${button}?.title==='Home' && !!${composer}`, 'detached chat')
     await app.eval(`${composer}.focus()`)

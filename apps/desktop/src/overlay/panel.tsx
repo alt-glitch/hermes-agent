@@ -1,73 +1,46 @@
 /**
- * The pieces an overlay page is built from, drawn per shell as main draws them. Classic: a small
- * heading with a count, a master list (search field, rows with a kebab menu, a quiet "+" at the
- * end) beside a detail column. Portal: the page header (a display H1, its description, actions at
- * its end) and empty states as cards.
+ * The pieces an overlay page is built from (main `app/overlays/panel.tsx`, its redesign branches):
+ * the page header (a display H1, its description, actions at its end), a master list (search field,
+ * rows with a kebab menu, a quiet "+" at the end) beside a detail column, and empty states as cards.
  */
 
 import { DropdownMenu } from 'radix-ui'
 import type { ReactNode } from 'react'
 
-import { useServices } from '../app/services'
-import { useStore } from '../core/react'
 import { MenuEntries, MenuSurface, type MenuEntry } from '../menus/menu'
+import { EmptyState } from '../ui/empty-state'
 import { Codicon } from '../ui/icon'
+import { PageHeader } from '../ui/page/page-header'
 import './panel.css'
 
-const useShell = () => {
-  const { look } = useServices()
-  return useStore(look, value => value.shell)
-}
+export { EmptyState, PageHeader }
 
-/** The portal page's header: H1, one line of description, controls at the H1 row's end. */
-export const PageHeader = ({
-  title,
-  description,
-  actions,
-}: {
-  readonly title: ReactNode
-  readonly description?: ReactNode
-  readonly actions?: ReactNode
-}) => (
-  <header className="page-header">
-    <h1>{title}</h1>
-    {description !== undefined && <div className="page-header-description">{description}</div>}
-    {actions !== undefined && <div className="page-header-actions">{actions}</div>}
-  </header>
-)
-
-/**
- * A panel's heading. Classic: the small title and its subtitle (a count), or nothing when the
- * classic page shows only its empty state; portal: the page header.
- */
+/** A panel's heading: the page header, a quiet count or status at its end before the actions. */
 export const PanelHeader = ({
   title,
   subtitle,
-  portalTitle,
-  hideInClassic = false,
+  meta,
   actions,
 }: {
   readonly title: ReactNode
   readonly subtitle?: ReactNode
-  /** The portal page's own name where it differs from classic's count title. */
-  readonly portalTitle?: ReactNode
-  readonly hideInClassic?: boolean
+  /** A quiet count or status at the heading row's end ("3 schedules"), never under the H1. */
+  readonly meta?: ReactNode
   readonly actions?: ReactNode
-}) => {
-  const shell = useShell()
-  if (shell === 'portal')
-    return <PageHeader actions={actions} description={subtitle} title={portalTitle ?? title} />
-  if (hideInClassic) return null
-  return (
-    <header className="panel-header" data-actions={actions !== undefined}>
-      <div className="panel-header-titles">
-        <h2>{title}</h2>
-        {subtitle !== undefined && <p>{subtitle}</p>}
-      </div>
-      {actions !== undefined && <div className="panel-header-actions">{actions}</div>}
-    </header>
-  )
-}
+}) => (
+  <PageHeader
+    actions={
+      (meta !== undefined || actions !== undefined) && (
+        <>
+          {meta !== undefined && <span className="panel-header-meta">{meta}</span>}
+          {actions}
+        </>
+      )
+    }
+    description={subtitle}
+    title={title}
+  />
+)
 
 /** Master list beside detail. */
 export const PanelBody = ({ children }: { readonly children: ReactNode }) => (
@@ -179,39 +152,8 @@ export const PanelDetail = ({ children }: { readonly children: ReactNode }) => (
   </div>
 )
 
-/** "Nothing here": classic centres an icon, a title and a line of help; portal draws a card. */
+/** "Nothing here": the redesign's one empty card, at the top of the content. */
 export const PanelEmpty = ({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  readonly icon: string
-  readonly title?: ReactNode
-  readonly description?: ReactNode
-  readonly action?: ReactNode
-}) => {
-  const shell = useShell()
-  if (shell === 'portal')
-    return (
-      <div className="panel-empty-card">
-        <EmptyState action={action} description={description} title={title} />
-      </div>
-    )
-  return (
-    <div className="panel-empty">
-      <div className="panel-empty-inner">
-        <Codicon className="panel-empty-icon" name={icon} />
-        {title !== undefined && <p className="panel-empty-title">{title}</p>}
-        {description !== undefined && <p className="panel-empty-description">{description}</p>}
-        {action !== undefined && <div className="panel-empty-action">{action}</div>}
-      </div>
-    </div>
-  )
-}
-
-/** The portal's one empty state: title, one line of help, one labelled action. */
-export const EmptyState = ({
   title,
   description,
   action,
@@ -220,12 +162,8 @@ export const EmptyState = ({
   readonly description?: ReactNode
   readonly action?: ReactNode
 }) => (
-  <div className="empty-state">
-    <div>
-      {title !== undefined && <div className="empty-state-title">{title}</div>}
-      {description !== undefined && <div className="empty-state-description">{description}</div>}
-      {action !== undefined && <div className="empty-state-action">{action}</div>}
-    </div>
+  <div className="panel-empty">
+    <EmptyState action={action} description={description} title={title} />
   </div>
 )
 

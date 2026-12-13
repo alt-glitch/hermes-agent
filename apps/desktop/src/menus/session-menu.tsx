@@ -120,9 +120,7 @@ export const sessionMenuEntries = (
     kind: 'item',
     key: 'copy',
     // Classic exposes this one drawing to assistive tech as an image; the portal hides it.
-    icon: (
-      <Copy aria-hidden={t.shell === 'classic' ? 'false' : 'true'} className="menu-icon menu-icon-drawn" />
-    ),
+    icon: <Copy aria-hidden="true" className="menu-icon menu-icon-drawn" />,
     label: t.t('sidebar.row.copyId'),
     onSelect: () => copyChatId(services, chat),
   },
@@ -223,14 +221,14 @@ export const SessionMenu = ({
           {children}
         </DropdownMenu.Trigger>
         <MenuSurface
-          align={t.shell === 'portal' ? 'start' : 'end'}
+          align="start"
           className="session-menu"
           onCloseAutoFocus={event => {
             if (!opening.current) return
             opening.current = false
             event.preventDefault()
           }}
-          side={t.shell === 'portal' ? 'right' : 'bottom'}
+          side="right"
         >
           <MenuEntries entries={entries} />
         </MenuSurface>

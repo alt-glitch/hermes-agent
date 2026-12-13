@@ -1,4 +1,4 @@
-/** Measure the sidebar in its actual layout. Subtract the loose chat lists
+/** Measure the sidebar's scroller (main's portal-sidebar-content) in its actual layout. Subtract the loose chat lists
  * themselves so showing more rows cannot make the next calculation shrink. */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useServices } from '../../app/services'
@@ -17,13 +17,23 @@ import {
 import { rowKey } from '../../sessions/every-profile'
 import type { useDivisions } from '../../sessions/grouped'
 
+/** Where the sidebar's content ends, in the scroller's own coordinates. main's sections column
+ * grows to fill the scroller, so its own box says nothing: the boxes that end where their content
+ * ends are the machine group, the pinned section and the agent groups. */
+function contentBottom(panel: HTMLElement): number {
+  const ends = Array.from(
+    panel.querySelectorAll('[data-slot=gateway-group], [data-slot=pinned-section], [data-slot=agent-group]'),
+    element => element.getBoundingClientRect().bottom,
+  )
+  const view = panel.getBoundingClientRect()
+  return Math.max(view.top, ...ends) - view.top + panel.scrollTop
+}
+
 function measure(panel: HTMLElement, active: string, cards: boolean) {
   const style = getComputedStyle(panel)
-  let space = panel.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
-  for (const child of panel.children) {
-    const css = getComputedStyle(child)
-    space -= child.getBoundingClientRect().height + parseFloat(css.marginTop) + parseFloat(css.marginBottom)
-  }
+  // The room left under the content, plus the rows the loose lists already hold (so showing more
+  // rows cannot make the next calculation shrink).
+  let space = panel.clientHeight - parseFloat(style.paddingBottom) - contentBottom(panel)
   const agents = Array.from(panel.querySelectorAll<HTMLElement>('[data-loose-chats]'), list => {
     space += list.getBoundingClientRect().height
     return {
@@ -37,7 +47,7 @@ function measure(panel: HTMLElement, active: string, cards: boolean) {
 }
 
 export const useChatLimits = (active: string) => {
-  const panel = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const cards = useStore(useServices().sessionView, view => view.cards)
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map())
   useLayoutEffect(() => {

@@ -5,7 +5,9 @@
  */
 
 import type { Profile } from '@hermes/wire'
-import { IconChevronRight, IconSearch } from '@tabler/icons-react'
+import { openLink } from '../../app/open-link'
+import { Codicon } from '../../ui/icon'
+import { PixelIcon } from '../../ui/pixel-icon'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { useChatProfile } from '../../app/chat-profile'
@@ -89,7 +91,8 @@ export const PortalFrame = ({
 }
 
 const Home = () => {
-  const { t, navigate, bridge, backends } = useServices()
+  const services = useServices()
+  const { t, navigate, bridge, backends } = services
   const { context } = useCommands()
   const active = useChatProfile()
   const [dismissed, dismiss] = usePrefFlag('hermes.desktop.settingsHomeBannerDismissed', false)
@@ -102,7 +105,7 @@ const Home = () => {
         type="button"
         onClick={context.togglePalette}
       >
-        <IconSearch aria-hidden size={16} />
+        <Codicon name="search" />
         <span className="sp-search-text">{t.t('settings.search.menuPlaceholder')}</span>
         <span aria-hidden className="sp-search-keys">
           {bridge.boot.platform === 'darwin' ? '⌘K' : 'Ctrl K'}
@@ -158,7 +161,7 @@ const Home = () => {
                   key={row.to}
                   onClick={() =>
                     row.to === 'docs'
-                      ? void bridge.invoke('shell.openExternal', { url: DOCS_URL }).catch(() => undefined)
+                      ? openLink(services, DOCS_URL)
                       : row.to === 'providers'
                         ? navigate({
                             kind: 'page',
@@ -173,12 +176,12 @@ const Home = () => {
                   }
                   type="button"
                 >
-                  <row.icon aria-hidden className="sp-list-icon" size={16} stroke={1.5} />
+                  <PixelIcon className="sp-list-icon" name={row.icon} />
                   <span className="sp-list-copy">
                     <span className="sp-list-label">{t.t(row.label)}</span>
                     <span className="sp-list-desc">{t.t(row.description)}</span>
                   </span>
-                  <IconChevronRight aria-hidden className="sp-list-chevron" size={16} />
+                  <Codicon className="sp-list-chevron" name="chevron-right" />
                 </button>
               ))}
             </div>

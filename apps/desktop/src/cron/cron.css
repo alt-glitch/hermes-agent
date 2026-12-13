@@ -69,20 +69,6 @@
   font-family: var(--font-mono);
 }
 
-.routines-new {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 4px;
-  background: var(--color-primary);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-}
-
 .routines-list {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,7 @@
+{
+  "extends": "../src/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../src/node_modules", "../src/node_modules/@types", "../../../node_modules/@types"]
+  },
+  "include": [".", "../ipc/window.d.ts", "../src/plugins/bundle.d.ts"]
+}

@@ -1,0 +1,14 @@
+# The Linux builder for Hermes Setup (Tauri 2): Ubuntu 24.04 (glibc 2.39), WebKitGTK 4.1, Rust stable, the
+# Tauri CLI, and tauri-driver with WebKitWebDriver for the window's E2E test. `just setup builder`.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential curl ca-certificates file pkg-config patchelf xdg-utils \
+      libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev \
+      webkit2gtk-driver xvfb xauth git \
+    && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
+    && rustc --version
+RUN cargo install tauri-cli --version "^2" --locked && cargo install tauri-driver --locked \
+    && rm -rf /opt/cargo/registry /opt/cargo/git

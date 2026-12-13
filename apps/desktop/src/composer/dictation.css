@@ -95,8 +95,6 @@
   font-size: 14px;
   line-height: 1.5;
 }
-
-.classic-composer > .dictation-partial,
 .hud-bar-surface > .dictation-partial {
   flex-basis: 100%;
   margin: 4px 0 0;

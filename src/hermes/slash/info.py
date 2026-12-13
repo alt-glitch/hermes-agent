@@ -5,8 +5,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.services import install
+from hermes.services.version import report as version_report
+from hermes.services.version import title as version_title
 from hermes.slash.registry import Surface, registry
-from hermes.slash.reply import Call, Host, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Host, Line, Reply, Span, Tone, indent, number
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -181,8 +184,8 @@ def _gateway_help(call: Call[Host]) -> Reply:
 
     t, arg = call.host.strings, call.args.strip()
     skills = _skills.skill_commands(call.host)
-    if arg.isdigit():
-        return _gateway_pages(call, int(arg), skills)
+    if (page := number(arg)) is not None:
+        return _gateway_pages(call, page, skills)
     lines = [t("gateway.help.header"), *_gateway_lines(call)]
     if skills:
         names = sorted(skills)
@@ -225,6 +228,17 @@ def _gateway_pages(call: Call, requested: int, skills: Mapping[str, SkillCommand
     if page != requested:
         lines.append(t("gateway.commands.out_of_range", requested=requested, page=page))
     return Reply.say(*lines)
+
+
+def version(call: Call[Host]) -> Reply:
+    """A terminal's `/version`: what `hermes --version` prints (label, install, Python, SDK, then the
+    update status), as `main`'s REPL and its terminal UI's slash worker print it."""
+    return Reply.say(*version_report(install.executing_root(), call.host.home, call.host.environ))
+
+
+def version_chat(call: Call[Host]) -> Reply:
+    """A chat's `/version`: the label line alone (`main`'s gateway answers `format_banner_version_label`)."""
+    return Reply.say(version_title(call.host.home, call.host.environ))
 
 
 def whoami(call: Call[Host]) -> Reply:

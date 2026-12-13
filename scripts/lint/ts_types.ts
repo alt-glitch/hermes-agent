@@ -32,7 +32,7 @@ const NOT_COUNTED = [
   /(^|\/)tests?\//,
   /\.test\.tsx?$/,
   /\.d\.ts$/,
-  /^apps\/desktop\/src\/judge\//,
+  /^apps\/desktop\/judge\//,
   /^packages\/wire\/src\/contract\.ts$/,
 ]
 
