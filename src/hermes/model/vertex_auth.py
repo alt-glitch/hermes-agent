@@ -3,8 +3,8 @@ through google-auth (the `vertex` extra, `main`'s).
 
 Credentials: the service-account JSON at `VERTEX_CREDENTIALS_PATH`, else `GOOGLE_APPLICATION_CREDENTIALS` (each
 only when the file exists), read from the profile's environment, never another profile's (main 7f64cce96d); with
-neither, Application Default Credentials (`gcloud auth application-default login`), except when the process holds
-a `GOOGLE_APPLICATION_CREDENTIALS` the profile does not (it came from another profile's `.env`). The project is
+neither, Application Default Credentials (`gcloud auth application-default login`; `main` refused them for a
+secondary profile whose process environment held the launch profile's `.env`, which never happens here). The project is
 `VERTEX_PROJECT_ID`, else `vertex.project_id` in config.yaml, else the credentials' own; the region
 `VERTEX_REGION`, else `vertex.region`, else `global` (the bare host: Gemini 3 previews are served only there).
 
@@ -16,6 +16,7 @@ a token (main 72aa6fdb46); each request asks for one.
 """
 
 import dataclasses
+import datetime
 import hashlib
 import json
 import logging
@@ -26,7 +27,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
+import google.auth
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
+from google.oauth2 import service_account
+
 from hermes.core.endpoint import Endpoint
+from hermes.model.errors import ModelError, classify
 
 log = logging.getLogger("hermes.model.vertex")
 
@@ -39,23 +46,23 @@ NO_CREDENTIALS: Final = (
     "service-account JSON via GOOGLE_APPLICATION_CREDENTIALS (or VERTEX_CREDENTIALS_PATH) in ~/.hermes/.env, "
     "or run 'gcloud auth application-default login' for ADC. Set the GCP project/region under vertex: in "
     "config.yaml if they aren't embedded in the credentials. Run `hermes setup` to install Vertex support.")
-NO_LIBRARY: Final = ("Vertex AI needs the vertex extra (google-auth is not installed): "
-                     "pip install 'hermes-agent[vertex]'")
 _ADC: Final = ("__adc__",)
 
 type Key = tuple[str, ...]
 
 
-class VertexUnavailable(Exception):
-    """No usable credentials (`NO_CREDENTIALS`) or no google-auth (`NO_LIBRARY`); the text is the user's."""
+class VertexUnavailable(ModelError):
+    """No usable credentials: a 401 whose text (`NO_CREDENTIALS`) tells the user how to provide them."""
+
+    def __init__(self) -> None:
+        super().__init__(classify(401, NO_CREDENTIALS))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Settings:
-    path: str | None      # the service-account file, when one is set and exists
+    path: Path | None     # the service-account file, when one is set and exists
     project: str | None   # the override; None: the credentials' own
     region: str
-    borrowed_adc: bool    # the process's GOOGLE_APPLICATION_CREDENTIALS is not this profile's
 
     @classmethod
     def read(cls, environ: Mapping[str, str], config: Mapping[str, object] | None = None) -> Settings:
@@ -65,12 +72,10 @@ class Settings:
         def setting(variable: str, key: str) -> str:
             return (environ.get(variable) or "").strip() or str(block.get(key) or "").strip()
 
-        path = next((value for name in ("VERTEX_CREDENTIALS_PATH", "GOOGLE_APPLICATION_CREDENTIALS")
+        path = next((Path(value) for name in ("VERTEX_CREDENTIALS_PATH", "GOOGLE_APPLICATION_CREDENTIALS")
                      if (value := (environ.get(name) or "").strip()) and os.path.exists(value)), None)
-        borrowed = bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")) and not environ.get(
-            "GOOGLE_APPLICATION_CREDENTIALS")
         return cls(path, setting("VERTEX_PROJECT_ID", "project_id") or None,
-                   setting("VERTEX_REGION", "region") or DEFAULT_REGION, borrowed)
+                   setting("VERTEX_REGION", "region") or DEFAULT_REGION)
 
 
 def signs(endpoint: Endpoint) -> bool:
@@ -90,13 +95,14 @@ def endpoint_url(environ: Mapping[str, str], config: Mapping[str, object] | None
     _creds, project = _cache.credentials(settings)
     project = settings.project or project
     if not project:
-        raise VertexUnavailable(NO_CREDENTIALS)
+        raise VertexUnavailable()
     return base_url(project, settings.region)
 
 
-def token(environ: Mapping[str, str], config: Mapping[str, object] | None = None) -> str:
-    """A fresh access token for this profile's credentials. Raises `VertexUnavailable`."""
-    return _cache.token(Settings.read(environ, config))
+def token(environ: Mapping[str, str], scope: str = "") -> str:
+    """A fresh access token for this profile's credentials (`Minted.mint`; *scope* is always cloud-platform).
+    Raises `VertexUnavailable`."""
+    return _cache.token(Settings.read(environ))
 
 
 class _Cache:
@@ -118,9 +124,6 @@ class _Cache:
         return built
 
     def token(self, settings: Settings) -> str:
-        from google.auth.exceptions import GoogleAuthError
-        from google.auth.transport.requests import Request
-
         try:
             creds, _project = self.credentials(settings)
             expiry = getattr(creds, "expiry", None)
@@ -132,52 +135,39 @@ class _Cache:
             log.error("Failed to resolve Vertex AI credentials: %s", error)
             with self._lock:
                 self._built.pop(_snapshot(settings.path)[1], None)
-            raise VertexUnavailable(NO_CREDENTIALS) from error
+            raise VertexUnavailable() from error
 
 
 def _seconds_left(expiry: Any) -> float:
-    import datetime
-
     if expiry.tzinfo is None:   # google-auth keeps naive UTC
         expiry = expiry.replace(tzinfo=datetime.UTC)
     return expiry.timestamp() - time.time()
 
 
-def _snapshot(path: str | None) -> tuple[bytes | None, Key]:
+def _snapshot(path: Path | None) -> tuple[bytes | None, Key]:
     """The file's bytes and the key they make (path, SHA-256); ADC's fixed key without a file; the path alone
     when unreadable (google-auth then reads it itself)."""
     if path is None:
         return None, _ADC
     try:
-        raw = Path(path).read_bytes()
+        raw = path.read_bytes()
     except OSError:
-        return None, (path,)
-    return raw, (path, hashlib.sha256(raw).hexdigest())
+        return None, (str(path),)
+    return raw, (str(path), hashlib.sha256(raw).hexdigest())
 
 
 def _build(settings: Settings, raw: bytes | None) -> tuple[Any, str | None]:
     try:
-        import google.auth
-        from google.auth.exceptions import GoogleAuthError
-        from google.oauth2 import service_account
-    except ImportError as error:
-        raise VertexUnavailable(NO_LIBRARY) from error
-    try:
         if settings.path is not None:
             creds = (service_account.Credentials.from_service_account_info(json.loads(raw), scopes=SCOPES)
                      if raw is not None else
-                     service_account.Credentials.from_service_account_file(settings.path, scopes=SCOPES))
+                     service_account.Credentials.from_service_account_file(str(settings.path), scopes=SCOPES))
             return creds, creds.project_id
-        if settings.borrowed_adc:
-            log.warning("Vertex ADC skipped for this profile: GOOGLE_APPLICATION_CREDENTIALS is set in the process "
-                        "environment (from another profile's .env) but not in this profile's own config. Set "
-                        "VERTEX_CREDENTIALS_PATH in this profile's .env instead of relying on ADC.")
-            raise VertexUnavailable(NO_CREDENTIALS)
         creds, project = google.auth.default(scopes=SCOPES)
         return creds, project
     except (GoogleAuthError, OSError, ValueError, KeyError) as error:
         log.debug("Vertex AI credentials could not be loaded", exc_info=True)
-        raise VertexUnavailable(NO_CREDENTIALS) from error
+        raise VertexUnavailable() from error
 
 
 _cache = _Cache()

@@ -30,6 +30,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from hermes.core.config.yaml import YamlError, parse
+from hermes.gateway.inbound.routing import live_session
 from hermes.rpc import events as ev
 from hermes.rpc.types import TextPart, ToolResultPart
 
@@ -72,21 +74,14 @@ class Hooks:
                 self._by_event.setdefault(event, []).append(hook.handle)
 
     @classmethod
-    def load(cls, home: Path) -> Hooks:
-        """Every valid hook under `<home>/hooks`, in name order; an invalid one is skipped with the reason."""
-        root = home / "hooks"
-        if not root.is_dir():
-            return cls()
+    async def load(cls, home: Path) -> Hooks:
+        """Every valid hook under `<home>/hooks`, in name order (each read and imported off the loop); an invalid
+        one is skipped with the reason."""
         found: list[Hook] = []
-        for directory in sorted(root.iterdir()):
-            if not directory.is_dir():
-                continue
-            try:
-                hook = _load(directory)
-            except Exception as error:   # the user's code: anything it raises skips only this hook
-                log.warning("hooks: error loading hook %s: %s", directory.name, error)
-                continue
-            if hook is not None:
+        for directory in await asyncio.to_thread(_directories, home / "hooks"):
+            loaded, hook = await _user(f"error loading hook {directory.name}",
+                                       lambda folder=directory: asyncio.to_thread(_load, folder))
+            if loaded and isinstance(hook, Hook):
                 found.append(hook)
                 log.info("hooks: loaded hook '%s' for events: %s", hook.name, list(hook.events))
         if found:
@@ -107,16 +102,9 @@ class Hooks:
         """Run *event*'s handlers in order; what each returned that is not None."""
         results: list[object] = []
         for handle in self.handlers(event):
-            try:
-                result = handle(event, context)
-                if inspect.isawaitable(result):
-                    result = await result
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                log.warning("hooks: error in handler for '%s': %s", event, error)
-                continue
-            if result is not None:
+            ran, result = await _user(f"error in handler for '{event}'",
+                                      lambda handle=handle: handle(event, context))
+            if ran and result is not None:
                 results.append(result)
         return results
 
@@ -213,20 +201,35 @@ class SessionHooks:
         await hooks.emit("agent:start", dict(context))
 
     def _model(self) -> tuple[str, str]:
-        from hermes.gateway.inbound.routing import live_session
-
         session = self.runtime.app.services.live.describe(live_session(self.session))
         if session is None:
             return "", ""
         return session.model or "", session.provider or ""
 
 
+async def _user(what: str, call: Callable[[], object]) -> tuple[bool, object]:
+    """Run the user's code (an import, a handler; plain or awaitable): whatever it raises is logged, never passed on,
+    so one broken hook stops neither the others nor the gateway."""
+    try:
+        result = call()
+        if inspect.isawaitable(result):
+            result = await result
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        log.warning("hooks: %s: %s", what, error)
+        return False, None
+    return True, result
+
+
+def _directories(root: Path) -> list[Path]:
+    return sorted(path for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
+
+
 def _load(directory: Path) -> Hook | None:
     manifest_path, handler_path = directory / "HOOK.yaml", directory / "handler.py"
     if not manifest_path.is_file() or not handler_path.is_file():
         return None
-    from hermes.core.config.yaml import YamlError, parse
-
     try:
         manifest = parse(manifest_path.read_text(encoding="utf-8"))
     except YamlError:
