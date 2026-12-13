@@ -17,6 +17,19 @@ import {
 import { rowKey } from '../../sessions/every-profile'
 import type { useDivisions } from '../../sessions/grouped'
 
+/** A child's own height: a child that grows to fill the scroller (main's portal-sidebar-sections
+ * is flex: 1) counts only the content it holds, or the room it takes would read as used. */
+function natural(child: Element): number {
+  const box = child.getBoundingClientRect().height
+  const css = getComputedStyle(child)
+  if (!(parseFloat(css.flexGrow) > 0)) return box
+  const rects = Array.from(child.children, item => item.getBoundingClientRect()).filter(r => r.height > 0)
+  if (!rects.length) return 0
+  const top = Math.min(...rects.map(r => r.top))
+  const bottom = Math.max(...rects.map(r => r.bottom))
+  return Math.min(box, bottom - top + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom))
+}
+
 function measure(panel: HTMLElement, active: string, cards: boolean) {
   const style = getComputedStyle(panel)
   let space = panel.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
@@ -26,7 +39,7 @@ function measure(panel: HTMLElement, active: string, cards: boolean) {
   space -= gap * Math.max(0, shown.length - 1)
   for (const child of shown) {
     const css = getComputedStyle(child)
-    space -= child.getBoundingClientRect().height + parseFloat(css.marginTop) + parseFloat(css.marginBottom)
+    space -= natural(child) + parseFloat(css.marginTop) + parseFloat(css.marginBottom)
   }
   const agents = Array.from(panel.querySelectorAll<HTMLElement>('[data-loose-chats]'), list => {
     space += list.getBoundingClientRect().height
