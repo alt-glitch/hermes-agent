@@ -12,6 +12,7 @@ export const RECORDED = [
   ['connectors.list', { public: true }],
   ['mcp.list', {}],
   ['sessions.foreign.list', {}],
+  ['shared_metrics.status', {}],
 ] as const
 
 /** A read's key: its method, then its params when any is set (a null or absent param is unset). */

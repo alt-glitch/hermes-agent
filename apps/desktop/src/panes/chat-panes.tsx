@@ -42,9 +42,9 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
         <div
           ref={button}
           aria-label={
-            tab.route.kind !== 'session' && title === t.t('sidebar.row.untitledPlaceholder')
-              ? NEW_SESSION_TITLE
-              : title
+            // main registers a draft's tab under the bare placeholder and only draws the live draft
+            // title (session-tile.tsx tileTitle vs tabTitle).
+            tab.route.kind === 'new-chat' ? NEW_SESSION_TITLE : title
           }
           title={title}
           aria-selected={selected}
