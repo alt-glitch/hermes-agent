@@ -14,10 +14,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.core.home import Home
 from hermes.tools.bots.roster import Roster
-from tests.differential.baseline import requires_baseline, run_baseline
 
 HERMES = Path(sys.executable).with_name("hermes")
 pytestmark = requires_baseline
