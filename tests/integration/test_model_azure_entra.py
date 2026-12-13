@@ -88,3 +88,44 @@ def test_a_refused_secret_fails_the_turn_with_azure_ads_reason(azure) -> None:
     said = _chat(tmp, standin, port, secret="wrong")
     assert "AADSTS7000215" in said, said
     assert not _authorizations(tmp)
+
+
+
+def test_a_served_profile_keeps_only_its_own_cloud_identity_and_refuses_the_ambient_chain(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """main's _AMBIENT_CHAIN_REFUSAL and 7f64cce96d: a gateway's non-launch profile gets none of the process's
+    AZURE_* / GOOGLE_APPLICATION_CREDENTIALS but those its own .env sets, and with none of its own, Entra's
+    DefaultAzureCredential and Vertex's ADC are refused with main's texts before any token is asked for."""
+    from hermes.core.home import resolve
+    from hermes.gateway.process.serve import profile_environ
+    from hermes.model import azure_entra, vertex_auth
+    from hermes.model.errors import ModelError
+
+    process = {"HERMES_HOME": str(tmp_path / "root"), "AZURE_TENANT_ID": TENANT, "AZURE_CLIENT_ID": APP_ID,
+               "AZURE_CLIENT_SECRET": SECRET, "GOOGLE_APPLICATION_CREDENTIALS": str(tmp_path / "launch-sa.json"),
+               "PATH": "/usr/bin"}
+    home = resolve(process, None)
+    home.path.mkdir(parents=True)
+    (home.path / ".env").write_text("AZURE_CLIENT_ID=own-managed-identity\n")
+    served = profile_environ(home, process, served=True)
+    launch = profile_environ(home, process)
+    assert {k: served.get(k) for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS",
+                                       "AZURE_CLIENT_ID", "PATH")} == {
+        "AZURE_TENANT_ID": None, "AZURE_CLIENT_SECRET": None, "GOOGLE_APPLICATION_CREDENTIALS": None,
+        "AZURE_CLIENT_ID": "own-managed-identity", "PATH": "/usr/bin"}
+    assert launch["AZURE_TENANT_ID"] == TENANT and "HERMES_GATEWAY_SERVED_PROFILE" not in launch
+    bare = {k: v for k, v in served.items() if k != "AZURE_CLIENT_ID"}   # no identity of its own at all
+    with pytest.raises(ModelError, match="Entra ID auth is refused for this profile"):
+        azure_entra.token(bare)
+    # ADC reads the process environment itself: there a working key (a local token endpoint) that a leak would use
+    from vertex_standin import StandIn as Google
+
+    google = Google(0)
+    try:
+        monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(google.service_account(tmp_path)))
+        monkeypatch.setenv("NO_GCE_CHECK", "True")
+        with pytest.raises(ModelError, match="Vertex AI credentials could not be resolved"):
+            vertex_auth.token(bare)
+        assert not google.grants
+    finally:
+        google.close()
