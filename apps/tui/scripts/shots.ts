@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import { parseRecording, render, toAnsi, toText, type FrameOptions } from '../src/headless/frames'
 import { DAY, NIGHT } from '../src/views/palette'
 import type { Look } from '../src/views/screen'
+import { measureWith } from '../src/text/width'
+import { rendererMeasure } from '../src/ui/measure'
+
+measureWith(rendererMeasure)
 
 const out = process.argv[2] ?? 'shots'
 mkdirSync(out, { recursive: true })

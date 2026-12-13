@@ -6,7 +6,10 @@
  * renderer pushed a row's right column off the screen.
  */
 
-import { measureEditText, type WidthMethod } from '@opentui/core'
+/** How OpenTUI measures: `unicode` joins clusters, `wcwidth` counts code points (its `WidthMethod`). */
+export type WidthMethod = 'wcwidth' | 'unicode' | 'unicode-wide'
+/** The cells one cluster takes under a width method: the renderer's own measure, given by the entry point. */
+export type Measure = (cluster: string, method: WidthMethod) => number
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
 
@@ -23,6 +26,13 @@ function isAscii(text: string): boolean {
 const CONTROL = /^\p{Cc}$/u
 const cache = new Map<string, number>()
 let method: WidthMethod = 'unicode'
+let measure: Measure | null = null
+
+/** Measure clusters with *m* from now on (`main.ts`: OpenTUI's `measureEditText`). Every entry point sets it. */
+export function measureWith(m: Measure): void {
+  measure = m
+  cache.clear()
+}
 
 /**
  * Measure from now on as a renderer with *next* draws (its `widthMethod`, known once the terminal answered
@@ -46,7 +56,8 @@ export function clusterWidth(cluster: string): number {
   if (cluster.length === 1 && code >= 0x20 && code < 0x7f) return 1
   const known = cache.get(cluster)
   if (known !== undefined) return known
-  const width = CONTROL.test(cluster) ? 0 : measureEditText(cluster, { widthMethod: method })
+  if (measure === null) throw new Error('text/width: no measure (an entry point calls measureWith first)')
+  const width = CONTROL.test(cluster) ? 0 : measure(cluster, method)
   if (cache.size < 10_000) cache.set(cluster, width)
   return width
 }

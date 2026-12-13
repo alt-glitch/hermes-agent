@@ -11,7 +11,8 @@ import { join } from 'node:path'
 import { createCliRenderer, type KeyEvent } from '@opentui/core'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
 import { runLines } from './lines/run'
-import { useWidthMethod } from './text/width'
+import { measureWith, useWidthMethod } from './text/width'
+import { rendererMeasure } from './ui/measure'
 import { TerminalApp } from './run/app'
 import { DAY, NIGHT } from './views/palette'
 import type { Screen } from './views/screen'
@@ -67,6 +68,8 @@ function unstickInput(stdin: NodeJS.ReadStream): void {
 }
 
 async function main(): Promise<void> {
+  // Text is measured as OpenTUI draws it, the line fallback's too.
+  measureWith(rendererMeasure)
   let launch
   try {
     launch = parseLaunch(process.env, process.argv.slice(2), process.cwd(), VERSION)
