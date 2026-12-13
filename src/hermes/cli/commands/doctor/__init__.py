@@ -14,6 +14,7 @@ check that can repair what it finds does so in place of the issue (`main`'s `sho
 counts the repairs.
 """
 
+import dataclasses
 import os
 import sys
 from typing import TYPE_CHECKING
@@ -34,8 +35,6 @@ RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 def main(ctx: Context[Doctor]) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    if ctx.args.fix:
-        initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
     return run(ctx, fix=ctx.args.fix, live=ctx.args.live)
 
 
@@ -49,6 +48,13 @@ def run(ctx: Context[object], *, fix: bool = False, live: bool = False) -> int:
     modules = (host, config, home) if remote else (host, config, home, network, tools)
     for module in modules:
         module.refuse_unbuilt(facts)
+    if remote and fix:
+        # The backend that runs this profile maintains its files (REASONS: a profile run by a plugin elsewhere):
+        # the report is the plain one.
+        facts = dataclasses.replace(facts, fix=False)
+        fix = False
+    if fix:   # only once nothing is refused: a refused form writes nothing
+        initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
     report = Report(fixing=fix)
     if remote:
         report.info(remote.keys_note())

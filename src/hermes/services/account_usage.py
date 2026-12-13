@@ -22,7 +22,9 @@ from hermes.core.endpoint import Endpoint
 from hermes.model import AuthSnapshot, RouteError, RouteRequest, resolve
 from hermes.model.client import proxy_for
 
-USAGE_PROVIDERS = frozenset({"openai-codex", "anthropic", "openrouter"})   # `main`'s built-in fetchers
+# `main`'s built-in fetchers and its OpenCode Go provider plugin's usage hook.
+USAGE_PROVIDERS = frozenset({"openai-codex", "anthropic", "openrouter", "opencode-go"})
+OPENCODE_GO_USAGE = "https://opencode.ai/zen/go/v1/usage"   # literal: /usage exists only under /v1
 _TIMEOUT = units.seconds(10)
 
 
@@ -84,6 +86,8 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
         return None
     if provider == "openrouter":
         return _openrouter(key, base_url, environ, transport)
+    if provider == "opencode-go":
+        return _opencode_go(key, environ, transport)
     if provider == "anthropic" and not _anthropic_oauth(key):
         return Snapshot("anthropic", "oauth_usage_api", _now(), unavailable_reason=(
             "Anthropic account limits are only available for OAuth-backed Claude accounts."))
@@ -137,6 +141,28 @@ def _openrouter(key: str, base_url: str, environ: Mapping[str, str],
                 spent.append(f"${value:.2f} {label}")
         details.append(" • ".join(spent))
     return Snapshot("openrouter", "credits_api", _now(), windows=tuple(windows), details=tuple(details))
+
+
+def _opencode_go(key: str, environ: Mapping[str, str], transport: httpx.BaseTransport | None = None) -> Snapshot:
+    """The Go subscription's percent windows (rolling, weekly, monthly) and when each resets."""
+    proxy = proxy_for(Endpoint.parse(OPENCODE_GO_USAGE), environ)
+    with httpx.Client(timeout=_TIMEOUT, verify=tls.context(environ), trust_env=False, transport=transport,
+                      proxy=proxy.request_url if proxy and transport is None else None) as client:
+        response = client.get(OPENCODE_GO_USAGE,
+                              headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+        response.raise_for_status()
+        body = response.json() or {}
+    usage = body.get("usage") if isinstance(body, Mapping) else None
+    usage = usage if isinstance(usage, Mapping) else {}
+    windows = []
+    for field, label in (("rolling", "Rolling window"), ("weekly", "Weekly"), ("monthly", "Monthly")):
+        window = usage.get(field)
+        percent = window.get("percent") if isinstance(window, Mapping) else None
+        if not isinstance(window, Mapping) or percent is None:
+            continue
+        raw = str(window.get("resetsAt") or "").replace("Z", "+00:00")
+        windows.append(Window(label, float(percent), datetime.datetime.fromisoformat(raw) if raw else None))
+    return Snapshot("opencode-go", "go_usage_api", _now(), windows=tuple(windows))
 
 
 def _reset(at: datetime.datetime) -> str:

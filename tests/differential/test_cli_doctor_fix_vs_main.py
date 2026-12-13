@@ -95,6 +95,22 @@ def test_doctor_fix_matches_main(name: str, tmp_path: Path) -> None:
             assert mode == main_modes[file], f"{file}: a created file has main's mode"
 
 
+def test_fix_under_ignore_user_config_matches_main(tmp_path: Path) -> None:
+    """`--ignore-user-config`: config.yaml is not read and nothing may change it."""
+    files = HOMES["stale-root-keys"]
+    results = []
+    for side in ("main", "new"):
+        root = _seed(tmp_path / side, files)
+        path = {"PATH": f"{root / 'u' / '.local' / 'bin'}:{root / 'bin'}"}
+        ran = run(side, ["--ignore-user-config", "doctor", "--fix"], root, path, timeout=300)
+        assert ran.code in (0, 1), ran.err
+        fixed = _FIXED.search(ran.out)
+        left = _left(root / "h", side)
+        results.append((doctor_sections(ran.out), fixed and fixed[1], {k: v and v[0] for k, v in left.items()}))
+    assert results[1] == results[0]
+    assert results[1][2]["config.yaml"] == files["config.yaml"].encode()
+
+
 def test_doctor_without_fix_leaves_the_repairable_home_as_it_was(tmp_path: Path) -> None:
     root = _seed(tmp_path / "new", {"config.yaml": "provider: openrouter\nagent:\n  max_turns: 60\n",
                                     ".env": "HERMES_MAX_ITERATIONS=90\n"})

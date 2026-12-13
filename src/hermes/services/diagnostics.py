@@ -37,8 +37,8 @@ from hermes.core import fs, units
 from hermes.core.config import schema
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import Home
-from hermes.core.log_tail import FILES, path_of
-from hermes.core.redact import Mode, Redactor
+from hermes.core.log_tail import FILES, open_log, path_of
+from hermes.core.redact import SECRET_HEADER_NAME_LIST, SENSITIVE_QUERY_PARAMS, Mode, Redactor, canonical_url_param_name
 from hermes.gateway.config import platform_settings
 from hermes.gateway.platforms import SPECS
 from hermes.tools.toolsets import Table
@@ -68,12 +68,76 @@ _REDACTOR = Redactor()
 
 
 def redact(value: object) -> str:
-    """Support text leaving the machine: force-mode redaction (URL credentials, bearer values included), then
-    e-mail addresses."""
+    """Support text leaving the machine, failing closed (`main`'s support scrub): force-mode redaction by the
+    engine, then the support-only rules (credential-named URL parameters raw and percent-encoded, every value of
+    an authentication header or a secret command-line flag, a bearer or basic value in free text), then e-mail
+    addresses."""
     text = "" if value is None else str(value)
     if not text:
         return text
-    return _EMAIL.sub("[REDACTED_EMAIL]", str(_REDACTOR.redact(text, Mode(force=True, urls=True, egress=True))))
+    text = str(_REDACTOR.redact(text, Mode(force=True, urls=True, egress=True)))
+    for _ in range(4):   # a URL nested in another's parameter: until nothing changes (bounded)
+        scrubbed = _ENCODED_PARAM.sub(_encoded_param, _RAW_PARAM.sub(_raw_param, text))
+        if scrubbed == text:
+            break
+        text = scrubbed
+    for rule, keep in _SUPPORT_RULES:
+        text = rule.sub(lambda found, keep=keep: f"{found.group(keep)}{_quoted(found)}", text)
+    return _EMAIL.sub("[REDACTED_EMAIL]", text)
+
+
+def _compact(name: str) -> str:
+    return "".join(ch for ch in canonical_url_param_name(name) if ch.isalnum())
+
+
+_SUPPORT_PARAMS = frozenset(_compact(n) for n in SENSITIVE_QUERY_PARAMS) | {
+    "authtoken", "privatekey", "secretkey", "sessiontoken", "ticket", "wsticket", "xamzsecuritytoken",
+    "securitytoken"}
+_RAW_PARAM = re.compile(r"(?P<sep>[?#&;])(?P<key>[A-Za-z0-9_.~+%\-]+)=(?P<value>[^?#&;\s\"'<>]*)")
+_SEP = r"%(?:25)?(?:3f|23|26|3b)"   # an encoded ? # & ; (double-encoded too, inside a redirect value)
+_ENCODED_PARAM = re.compile(rf"(?P<sep>{_SEP})(?P<key>(?:(?!%(?:25)?3d|{_SEP})[^\s\"'<>]){{1,160}}?)"
+                            rf"(?P<eq>%(?:25)?3d|=)(?P<value>.*?)(?={_SEP}|[\s\"'<>]|$)", re.IGNORECASE)
+
+
+def _raw_param(found: re.Match[str]) -> str:
+    if _compact(found.group("key")) not in _SUPPORT_PARAMS:
+        return found.group(0)
+    return f"{found.group('sep')}{found.group('key')}=***"
+
+
+def _encoded_param(found: re.Match[str]) -> str:
+    if _compact(found.group("key")) not in _SUPPORT_PARAMS:
+        return found.group(0)
+    eq = found.group("eq")
+    star = f"{eq[:-2]}2A" if eq != "=" else "*"   # %2A, or %252A when double-encoded
+    return f"{found.group('sep')}{found.group('key')}{eq}{star * 3}"
+
+
+def _quoted(found: re.Match[str]) -> str:
+    quote = found.groupdict().get("quote") or ""
+    return f"{quote}[REDACTED]{quote}"
+
+
+_HEADERS = "|".join(re.escape(n) for n in ("authorization", "proxy-authorization", "cookie", "set-cookie",
+                                           "x-hermes-session-token", *SECRET_HEADER_NAME_LIST))
+_FLAGS = (r"--(?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|client[-_]?secret|"
+          r"private[-_]?key|secret[-_]?key|password|passwd|credential|token|secret)")
+# (rule, the group kept before the masked value): each masks the whole value, never a head/tail of it.
+_SUPPORT_RULES = (
+    (re.compile(rf"(?P<lead>['\"]?(?:{_HEADERS})['\"]?\s*[:=]\s*)(?P<quote>['\"])(?!\[REDACTED\])(?:.*?)(?P=quote)",
+                re.IGNORECASE), "lead"),
+    (re.compile(rf"(?P<lead>\b(?:{_HEADERS})\b\s*[:=]\s*)(?:(?:Bearer|Basic|Digest)\s+)?(?!\[REDACTED\])"
+                r"[^\s,}\]'\"]+", re.IGNORECASE), "lead"),
+    (re.compile(rf"(?P<lead>(?P<fq>['\"]){_FLAGS}(?P=fq)\s*,\s*)(?P<quote>['\"])(?:.*?)(?P=quote)", re.IGNORECASE),
+     "lead"),
+    (re.compile(rf"(?P<lead>{_FLAGS}(?:\s*=\s*|\s+))(?P<quote>['\"]?)(?!\[REDACTED\])[^\s,}}\]'\"]+(?P=quote)",
+                re.IGNORECASE), "lead"),
+    (re.compile(rf"(?P<lead>(?P<hq>['\"])--header(?P=hq)\s*,\s*(?P<nq>['\"])(?:{_HEADERS})(?P=nq)\s*,\s*)"
+                r"(?P<quote>['\"])(?:.*?)(?P=quote)", re.IGNORECASE), "lead"),
+    (re.compile(rf"(?P<lead>--header\s+(?:{_HEADERS})\s+)(?!\[REDACTED\])[^\s,}}\]]+", re.IGNORECASE), "lead"),
+    (re.compile(r"(?P<lead>\b(?:Bearer|Basic)\s+)(?!(?:realm|scope|error|error_description|error_uri)=)"
+                r"(?!\[REDACTED\])(?=[^\s]{8})[A-Za-z0-9._~+/=:\-]+", re.IGNORECASE), "lead"),
+)
 
 
 # -- HTTP --------------------------------------------------------------------------------------------------------
@@ -280,7 +344,7 @@ def _missing(home: Home, name: str) -> str:
 
 def _tail_bytes(path: Path, size: units.ByteCount, cap: units.ByteCount, lines: int) -> tuple[bytes, int, bool]:
     """A bounded tail, its offset, and whether it starts on a line boundary."""
-    with open(path, "rb") as handle:
+    with open_log(path) as handle:   # the selected file itself, never through a link (log_tail.open_log)
         if size <= cap:
             return handle.read(), 0, True
         chunk, pos, chunks, total, newlines = 8192, size, [], 0, 0

@@ -172,7 +172,7 @@ def configuration(r: Report, f: Facts) -> None:
         _validate_model(r, f)
         _auxiliary_routes(r, f)
         _drift(r, f)
-    elif f.fix:
+    elif f.fixes_config:
         copied = seed_config(f.path / "config.yaml", install_root() / "cli-config.yaml.example")
         r.repaired(f"Created {f.shown}/config.yaml from {'cli-config.yaml.example' if copied else 'defaults'}")
         _drift(r, f.reread())
@@ -466,7 +466,7 @@ def _version(r: Report, f: Facts) -> None:
         if r.check(not due, f"Config version up to date (v{current})",
                    (f"Config v{current} still holds keys a migration step retires", "(a migration step is due)")):
             return
-    if not f.fix:
+    if not f.fixes_config:
         r.issues.append("Run 'hermes doctor --fix' or 'hermes setup' to migrate config")
         return
     try:
@@ -496,7 +496,7 @@ def _stale_root_keys(r: Report, f: Facts) -> None:
     if not stale:
         return
     r.warn(f"Stale root-level config keys: {', '.join(stale)}", "(should be under 'model:' section)")
-    if not f.fix:
+    if not f.fixes_config:
         r.issues.append("Stale root-level provider/base_url in config.yaml — run 'hermes doctor --fix'")
         return
 

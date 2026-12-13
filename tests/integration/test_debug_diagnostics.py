@@ -108,3 +108,28 @@ def test_a_paste_that_will_not_delete_is_dropped_a_day_past_its_time(tmp_path: P
     assert pending.sweep(_Client(500), now=1000.0 + 3600) == (0, 2)
     assert pending.sweep(_Client(500), now=10.0 + 86400) == (1, 1)
     assert [row["url"] for row in json.loads(pending.path.read_text())] == ["https://paste.rs/young"]
+
+
+# `main`'s support-only shapes (hermes_cli/debug_redaction.py) with the secret each carries.
+SUPPORT_SHAPES = (
+    ("run --password hunter2secretvalue --other x", "hunter2secretvalue"),
+    ("run --token=abcdEFGH12345678xyz now", "abcdEFGH12345678xyz"),
+    ("'--api-key', 'sk-live-abcdefghijklmnop'", "sk-live-abcdefghijklmnop"),
+    ("Cookie: sessionid=abcdef1234567890abcdef; other=1", "abcdef1234567890abcdef"),
+    ("x-hermes-session-token: tok_abcdefghijklmnop123456", "tok_abcdefghijklmnop123456"),
+    ("GET https://example.com/cb?ticket=TKT-abcdef123456&x=1", "TKT-abcdef123456"),
+    ("GET https://example.com/cb?authtoken=abcdef1234567890", "abcdef1234567890"),
+    ("GET https://example.com/cb?next=%2Fpath%3Fauthtoken%3Dabcdef1234567890%26a%3D1", "abcdef1234567890"),
+    ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMzQ1Njc4", "dXNlcjpwYXNzd29yZDEyMzQ1Njc4"),
+    ('headers={"Authorization": "Bearer abcdefghijklmnopqrstuvwxyz123456"}', "abcdefghijklmnopqrstuvwxyz123456"),
+    ("see Bearer abcdefghijklmnopqrstuvwxyz123456 in the trace", "abcdefghijklmnopqrstuvwxyz123456"),
+    ("https://user:pa55word123@host.example.com/path", "pa55word123"),
+)
+
+
+def test_support_text_masks_whole_values_main_masks() -> None:
+    """Not a head or a tail of any value `main`'s support scrub removes survives (the engine alone keeps them)."""
+    for text, secret in SUPPORT_SHAPES:
+        scrubbed = diagnostics.redact(text)
+        assert secret not in scrubbed, scrubbed
+        assert secret[:6] not in scrubbed.replace("sessionid", ""), scrubbed

@@ -51,14 +51,38 @@ def _both(tmp_path: Path, argv: list[str], files: dict[str, str]) -> list[tuple[
     (["--json"], {".env": "ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnop\n",
                   "config.yaml": "model:\n  provider: anthropic\n  default: claude-sonnet-4-5\n"}),
     ([], {".env": "HERMES_INFERENCE_PROVIDER=deepseek\n"}),
+    (["--provider", "opencode-go"], {}),
+    (["--provider", "opencode-zen"], {}),
 ], ids=["auto", "nous", "openrouter-no-key", "codex-no-login", "anthropic-no-key", "anthropic-api-key",
-        "anthropic-api-key-json", "provider-from-env"])
+        "anthropic-api-key-json", "provider-from-env", "opencode-go-no-key", "opencode-zen"])
 def test_without_a_fetch_matches_main(argv: list[str], files: dict[str, str], tmp_path: Path) -> None:
     theirs, ours = _both(tmp_path, argv, files)
     if "--json" in argv:
         theirs, ours = ((json.loads(out) | {"fetched_at": None}, err, code) for out, err, code in (theirs, ours))
     assert ours == theirs
 
+
+_MAIN_GO = """
+import json, sys
+import httpx
+answer_code, answer_body = json.loads(sys.argv[1])
+real = httpx.Client
+httpx.Client = lambda **kw: real(transport=httpx.MockTransport(
+    lambda request: httpx.Response(answer_code, json=answer_body)), **kw)
+import hermes_cli.runtime_provider as runtime
+runtime.resolve_runtime_provider = lambda **kw: {"api_key": "go-key", "base_url": "https://opencode.ai/zen/go/v1"}
+from providers import get_provider_profile
+import agent.account_usage as usage
+profile = get_provider_profile("opencode-go")
+try:
+    snap = profile.fetch_account_usage(base_url=None, api_key=None)
+except Exception as error:
+    print(json.dumps({"error": usage.describe_fetch_error(error)}))
+else:
+    from hermes_cli.subcommands.usage import usage_snapshot_document
+    print(json.dumps({"lines": usage.render_account_usage_lines(snap),
+                      "document": usage_snapshot_document(snap) | {"fetched_at": None}}))
+"""
 
 _MAIN_RENDER = """
 import json, sys
@@ -82,11 +106,11 @@ else:
 """
 
 
-def _main_render(answers: dict[str, list[object]]) -> dict[str, object]:
+def _main_render(answers: object, script: str = _MAIN_RENDER) -> dict[str, object]:
     base = environment()
     env = {"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", "TZ": "UTC",
            **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")}}
-    done = subprocess.run([str(venv() / "bin" / "python"), "-c", _MAIN_RENDER, json.dumps(answers)], env=env,
+    done = subprocess.run([str(venv() / "bin" / "python"), "-c", script, json.dumps(answers)], env=env,
                           cwd=CHECKOUT, capture_output=True, text=True, timeout=120, check=True)
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -119,3 +143,28 @@ def test_openrouter_block_matches_main(answers: dict[str, list[object]]) -> None
     """The OpenRouter block from the same answers: `main`'s fetch and render against this build's. (Through the CLI
     both builds call openrouter.ai itself, which a test may not reach.)"""
     assert _our_render(answers) == _main_render(answers)
+
+
+@pytest.mark.parametrize("answer", [
+    [200, {"usage": {"rolling": {"percent": 42.5, "resetsAt": "2026-01-01T00:00:00Z"},
+                     "weekly": {"percent": 10}, "monthly": {"resetsAt": "2026-02-01T00:00:00Z"}}}],
+    [200, {"usage": {}}],
+    [401, {}],
+], ids=["windows", "none", "http-401"])
+def test_opencode_go_block_matches_main(answer: list[object]) -> None:
+    """main's OpenCode Go provider hook and this build's fetch, from the same answer (resets in the past read
+    "now (...)", so the block does not depend on the clock)."""
+    seen = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.headers.get("Authorization")))
+        return httpx.Response(int(answer[0]), json=answer[1])
+
+    try:
+        snap = account_usage._opencode_go("go-key", {}, httpx.MockTransport(respond))
+    except httpx.HTTPError as error:
+        ours: dict[str, object] = {"error": account_usage.describe(error)}
+    else:
+        ours = {"lines": account_usage.lines(snap), "document": account_usage.document(snap) | {"fetched_at": None}}
+    assert seen == [("https://opencode.ai/zen/go/v1/usage", "Bearer go-key")]
+    assert ours == _main_render(answer, _MAIN_GO)

@@ -42,6 +42,11 @@ class Facts:
     fix: bool = False               # `--fix`: a check that can repair what it finds does
     context: Context[object] | None = None
 
+    @property
+    def fixes_config(self) -> bool:
+        """`--fix` may write config.yaml: not under `--ignore-user-config`/`--safe-mode` (nothing may change it)."""
+        return self.fix and not (self.context is not None and self.context.ignores_user_config)
+
     def reread(self) -> Facts:
         """config.yaml and `.env` read again, after a `--fix` repair changed them. Only the files: the route and
         logins a turn sees stay as gathered, so a repair can never turn into a refusal halfway through."""
