@@ -5,6 +5,9 @@ advanced-delegation/slash.py, cli.py); routing against `main` is in
 tests/differential/test_plugins_advanced_delegation_vs_main.py.
 """
 
+import contextlib
+import importlib
+import io
 import os
 import subprocess
 import sys
@@ -132,3 +135,70 @@ def test_the_editor_refuses_without_a_terminal_and_show_needs_none(home: Home) -
     assert show.returncode == 0
     assert show.stdout == ("Delegation mode: Default (delegation.backend: default)\n"
                            "  Subagents use delegation.model: helper-model\n")
+
+
+class Scripted:
+    """A person at the terminal, as `CliContext.ui`: each prompt takes the next scripted answer; what was offered
+    is recorded."""
+
+    def __init__(self, answers: list[object]) -> None:
+        self.answers, self.offered = list(answers), []
+
+    def _next(self, title: str, offered: object = None) -> object:
+        self.offered.append((title, offered))
+        return self.answers.pop(0)
+
+    def choose(self, title, choices, *, selected=""):
+        return self._next(title, [c.value for c in choices])
+
+    def checklist(self, title, choices, *, selected=()):
+        return self._next(title, [c.value for c in choices])
+
+    def ask(self, prompt, *, default="", secret=False):
+        answer = self._next(prompt)
+        return answer if answer is not None else default
+
+    def confirm(self, prompt, *, default=False):
+        return self._next(prompt)
+
+
+def editor(home: Home, answers: list[object]) -> tuple[Scripted, str]:
+    plugins = Plugins.open(home, {"HOME": str(home.path.parent), "OPENROUTER_API_KEY": "sk-or-test-key-0000"})
+    activation = plugins.activation("advanced-delegation")
+    activation.ensure()
+    cli = importlib.import_module(f"{activation.package}.cli")
+    ui = Scripted(answers)
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(printed):
+            cli.Editor(activation.handle, ui).run()
+    finally:
+        plugins.close()
+    return ui, printed.getvalue()
+
+
+def test_the_editor_adds_a_model_route_from_hermes_own_pickers(home: Home) -> None:
+    """Mode, add a route (name, description, provider from the profile's credentials, model from the catalog,
+    reasoning from the model's ladder), then use Model routes."""
+    ui, said = editor(home, ["model_map", "add", "cheap", "Cheapest helper.", "openrouter", "__other__",
+                             "qwen/qwen3-coder", "", "done"])
+    assert "Saved route 'cheap'." in said and "Delegation mode: Model routes (fast (default), deep, cheap)" in said
+    providers = next(offered for title, offered in ui.offered if title == "Provider for this route:")
+    assert "openrouter" in providers and providers[-1] == "__custom__"
+    saved = delegation(home)
+    assert saved["backend"] == "model_map"
+    assert saved["backends"]["model_map"]["options"][-1] == {"name": "cheap", "description": "Cheapest helper.",
+                                                             "provider": "openrouter", "model": "qwen/qwen3-coder"}
+
+
+def test_the_editor_sets_up_profile_routes_from_the_profile_list(home: Home) -> None:
+    (home.path / "profiles" / "coder").mkdir(parents=True)
+    (home.path / "profiles" / "coder" / "config.yaml").write_text("model:\n  default: x\n")
+    _ui, said = editor(home, ["profile_routes", ["coder"], "Writes code.", "coder"])
+    assert said.startswith("Delegation mode: Profile routes (coder (default))")
+    saved = delegation(home)
+    assert saved["backend"] == "profile_routes"
+    assert saved["backends"]["profile_routes"] == {"profiles": [{"name": "coder", "description": "Writes code."}],
+                                                   "default": "coder"}
+    _ui, said = editor(home, ["profile_routes", [], True])
+    assert "Profile list cleared." in said and delegation(home)["backend"] == "default"
