@@ -14,7 +14,6 @@ to placeholders. Skipped unless `HERMES_MAIN` names `main`'s checkout.
 
 import json
 import re
-import time
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,7 @@ import pytest
 from main_tree import requires_main
 from test_gateway_api_sessions_vs_main import Exchange, Step, _call, _free_port, _seed, start, stop
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
@@ -40,12 +40,12 @@ def _norm(value: Any) -> Any:
 
 def _until(port: int, run_id: str, done: tuple[str, ...]) -> Exchange:
     path = f"/v1/runs/{run_id}"
-    deadline = time.monotonic() + 120
-    while True:
-        record = _call(port, Step("poll", "GET", path), path)
-        if record.body.get("status") in done or time.monotonic() > deadline:
-            return record
-        time.sleep(0.1)
+
+    def record() -> Exchange | None:
+        exchange = _call(port, Step("poll", "GET", path), path)
+        return exchange if exchange.body.get("status") in done else None
+
+    return until(record, timeout=120, interval=0.1, why=f"run {run_id} never reached {done}")
 
 
 def _run(side: str, root: Path) -> list[tuple[str, int, Any]]:

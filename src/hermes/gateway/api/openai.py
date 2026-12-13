@@ -539,7 +539,7 @@ def _content(value: object) -> str:
 FEATURES: Final[JsonObject] = {
     "chat_completions": True, "chat_completions_streaming": True, "responses_api": True, "responses_streaming": True,
     "run_submission": True, "run_status": True, "run_events_sse": True, "run_stop": True, "run_steer": True,
-    "run_approval_response": True, "tool_progress_events": True, "approval_events": True,
+    "run_approval_response": True, "tool_progress_events": True, "approval_events": False,
     "session_resources": True, "model_options": False, "session_chat": True, "session_chat_streaming": True,
     "session_fork": True, "session_model_lock": True, "reasoning_streaming": True, "admin_config_rw": False,
     "jobs_admin": False, "memory_write_api": False, "skills_api": True, "audio_api": False, "realtime_voice": False,
