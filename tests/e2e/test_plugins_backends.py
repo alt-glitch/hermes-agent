@@ -35,7 +35,7 @@ def _plugin(root: Path, plugin_id: str, family: str) -> Path:
 def test_an_unbound_backend_family_is_refused_with_the_reason(tmp_path: Path, family: str) -> None:
     home = tmp_path / "home"
     folder = _plugin(home / "plugins", "painter", family)
-    reason = f"backend 'painter' ({family}): this Hermes lets plugins provide only memory backends so far"
+    reason = f"backend 'painter' ({family}): this Hermes lets plugins provide only delegation, memory backends so far"
     checked = run(home, "plugins", "validate", str(folder))
     assert checked.returncode == 1 and f"✗ backend — {reason}" in checked.stdout
     row = next(r for r in json.loads(run(home, "plugins", "list", "--json").stdout) if r["name"] == "painter")
