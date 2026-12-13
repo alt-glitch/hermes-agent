@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
-from hermes_plugin import Plugin, PluginError
+from hermes_plugin import CommandCall, Plugin, PluginError
 
 MODES: dict[str, str] = {"default": "Default", "model_map": "Model routes", "profile_routes": "Profile routes"}
 MODE_BLURBS: dict[str, str] = {
@@ -74,10 +74,12 @@ def write(plugin: Plugin, mode: str, change: Callable[[dict[str, Any]], None]) -
     plugin.backends.update_config(mode, change)
 
 
-def set_mode(plugin: Plugin, mode: str, *, session_id: str = "", now: bool = False) -> None:
+def set_mode(plugin: Plugin, mode: str, *, now: CommandCall | None = None) -> None:
+    """Save *mode* as `delegation.backend`; *now* (the command being run) also rebuilds that conversation's
+    tools at its next turn."""
     if mode not in MODES:
         raise PluginError(f"Unknown delegation mode {mode!r}; use one of: {', '.join(MODES)}.")
-    plugin.backends.select("delegation", mode, session_id=session_id, apply_now=now)
+    plugin.backends.select("delegation", mode, now=now)
 
 
 def save_list(plugin: Plugin, mode: str, key: str, items: list[dict[str, Any]], default: str) -> None:
@@ -274,7 +276,7 @@ def save_preset(plugin: Plugin, name: str, *, overwrite: bool = False) -> None:
     write(plugin, "model_map", change)
 
 
-def use_preset(plugin: Plugin, name: str, *, session_id: str = "", now: bool = False) -> None:
+def use_preset(plugin: Plugin, name: str, *, now: CommandCall | None = None) -> None:
     """Restore only options/default from the named snapshot, then select `model_map`."""
     preset_name(name)
 
@@ -283,7 +285,7 @@ def use_preset(plugin: Plugin, name: str, *, session_id: str = "", now: bool = F
         found.update(deepcopy(restored))
         found["active_preset"] = name
     write(plugin, "model_map", change)
-    set_mode(plugin, "model_map", session_id=session_id, now=now)
+    set_mode(plugin, "model_map", now=now)
 
 
 def rename_preset(plugin: Plugin, old: str, new: str) -> None:

@@ -159,7 +159,7 @@ def preset(call: CommandCall, words: list[str], view: Mapping[str, Any]) -> str:
             return "Not switched: --now requires a session key."
         if trouble := problem(plugin, "model_map"):
             return f"Not switched: {trouble}"
-        store.use_preset(plugin, name, session_id=call.session_id, now=now)
+        store.use_preset(plugin, name, now=call if now else None)
     except (PluginError, OSError) as exc:
         return f"Not switched: {exc}"
     head = f"Preset {name!r} saved"
@@ -178,7 +178,7 @@ def switch(call: CommandCall, mode: str, now: bool, view: Mapping[str, Any], sav
     if now and not call.session_id:
         return "Not switched: --now requires a session key."
     try:
-        store.set_mode(call.plugin, mode, session_id=call.session_id, now=now)
+        store.set_mode(call.plugin, mode, now=call if now else None)
     except (PluginError, OSError) as exc:  # cannot run here, managed install, bad config
         return f"Not switched: {exc}"
     note = " delegation.model / delegation.provider apply again." if mode == "default" else (
