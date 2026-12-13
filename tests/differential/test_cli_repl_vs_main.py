@@ -49,6 +49,7 @@ from main_tree import environment, hermes, launcher, requires_main
 from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
+from tests.integration.own_store import link_tree
 
 pytestmark = [requires_main, pytest.mark.platforms("linux")]
 
@@ -422,6 +423,36 @@ def stop_daemons(root: Path) -> None:
             time.sleep(0.2)
 
 
+def own_store(run: Path, shared: Path) -> Path:
+    """`<run>/store/runtime`: the shared store *shared* (main's, from baseline.env) as a stock install holds it.
+
+    Its entries are linked and its `facts.json` copied, with the cua-driver row a default install records (main's
+    pm/packages.py `CuaDriver.default`) when the shared facts lack it: the rewrite's pm take-over drops main's
+    `facts.json` from a store it converts, and the store main runs on was rebuilt without that row, so whether
+    computer_use was offered depended on what other runs had done to a shared folder. No `uv-cache` sits beside
+    it, so main seeds nothing from it.
+    """
+    store = run / "store" / "runtime"
+    if store.exists():
+        return store
+    store.mkdir(parents=True)
+    for entry in shared.iterdir():
+        if entry.is_dir():
+            (store / entry.name).symlink_to(entry.resolve(), target_is_directory=True)
+    facts = json.loads((shared / "facts.json").read_text(encoding="utf-8"))
+    if "cua-driver" not in facts["packages"]:
+        rows = json.loads((shared / "store.json").read_text(encoding="utf-8"))["entries"]
+        for name, row in rows.items():
+            if row.get("package") == "cua-driver" and (shared / name).is_dir():
+                # Linked file by file: an entry is the store's own folder, never a link out of it.
+                (store / name).unlink()
+                link_tree((shared / name).resolve(), store / name)
+                kept = {key: row[key] for key in ("artifacts", "digest", "target", "version")}
+                facts["packages"]["cua-driver"] = {**kept, "entry": name}
+    (store / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
+    return store
+
+
 @dataclass
 class Side:
     """One program under test, in one run directory."""
@@ -440,12 +471,13 @@ class Side:
         # b.sh always loads baseline.env. Match its tool prerequisites even when pytest runs
         # outside n.sh. An empty PM store leaves the same executables on PATH on both sides.
         base = environment()
-        runtime = str(self.run / "empty-store") if self.empty_runtime else base["HERMES_RUNTIME_DIR"]
+        shared = Path(base["HERMES_RUNTIME_DIR"])
+        runtime = self.run / "empty-store" if self.empty_runtime else own_store(self.run, shared)
         if self.main:
             env.update(PATH="/usr/bin:/bin", BENCH_HOME=env["HERMES_HOME"], BENCH_CWD=str(self.run / "work"))
-            override = ["/usr/bin/env", f"HERMES_RUNTIME_DIR={runtime}"] if self.empty_runtime else []
+            override = ["/usr/bin/env", f"HERMES_RUNTIME_DIR={runtime}"]
             return [str(launcher()), *override, str(hermes()), *args], env
-        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=runtime,
+        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=str(runtime),
                    PLAYWRIGHT_BROWSERS_PATH=base["PLAYWRIGHT_BROWSERS_PATH"])
         prefix = shlex.split(os.environ.get("HERMES_REPL_NEW", "")) or [str(NEW)]
         # Bare `hermes` here opens the terminal UI (plans/terminal.md MP7a); this judges the classic prompt.
