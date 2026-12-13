@@ -1,21 +1,14 @@
-"""OAuth tokens for `auth: oauth` servers, in the files `hermes mcp login` writes.
+"""The `mcp` SDK's OAuth over this tree's token files (`client.tokens`): `Storage`, the SDK's `TokenStorage`,
+and `provider()`, its `OAuthClientProvider`.
 
-`HERMES_HOME/mcp-tokens/<name>.json` holds the token (`access_token`, `token_type`,
-`refresh_token`, `expires_in`, `scope`, plus `expires_at`, an absolute epoch, and `hermes_issuer`);
-`<name>.client.json` the registered client (`client_id`, `client_secret`,
-`token_endpoint_auth_method`); `<name>.meta.json` the authorization server's metadata
-(`token_endpoint`). Files are 0600 in a 0700 directory.
-
-`Tokens.bearer()` answers the access token, refreshing it first when it expires within a minute;
-`Tokens.refresh()` spends the refresh token once (after a 401). A refresh holds
-`<name>.json.refresh.lock`, re-reads the file under it, and skips the POST when another process
-already refreshed. Signing in from nothing (discovery, client registration, the browser) is
-`authorize()`.
+The provider refreshes a token that expires within a minute before sending, holding
+`<name>.json.refresh.lock` across the refresh and re-reading the files under it, so two processes never
+spend one refresh token twice. A hub's provider never opens a browser: a 401 spends the refresh token
+once more, then raises `SignInNeeded` (the connection parks until the user signs in).
 """
 
-import contextlib
-import json
 import logging
+<<<<<<< HEAD
 import math
 import re
 import threading
@@ -25,8 +18,14 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+=======
+import time
+from collections.abc import Mapping
+>>>>>>> rw-tools
 from typing import Any
+from urllib.parse import urlsplit
 
+<<<<<<< HEAD
 from hermes.core.fs import FileLock, write_secret
 from hermes.core.profiles.ownership import ProfileOwner
 
@@ -51,33 +50,45 @@ def _read(path: Path) -> dict[str, Any] | None:
         return None
     return data if isinstance(data, dict) else None
 
+=======
+import anyio
+import httpx2
+from mcp.client.auth import OAuthClientProvider
+from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata, OAuthToken
+>>>>>>> rw-tools
 
-def _write(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with contextlib.suppress(OSError):
-        path.parent.chmod(0o700)
-    write_secret(path, json.dumps(data, indent=2).encode())
+from hermes.tools.mcp.client.tokens import SKEW, SignInNeeded, Tokens
 
+logger = logging.getLogger(__name__)
 
+<<<<<<< HEAD
 class Tokens:
     def __init__(self, home: Path, server: str, url: str = "") -> None:
         self.home, self.server, self.url = home, server, url
         self.owner = ProfileOwner.bind(home)
+=======
+PLACEHOLDER_REDIRECT = "http://127.0.0.1/callback"
+>>>>>>> rw-tools
 
-    def _path(self, suffix: str) -> Path:
-        return token_dir(self.home) / f"{safe_name(self.server)}{suffix}"
 
+<<<<<<< HEAD
     def stored(self) -> dict[str, Any] | None:
         return None if self.owner.problem() else _read(self._path(".json"))
+=======
+class Storage:
+    """The SDK's `TokenStorage` over `Tokens`: `expires_at` on disk becomes the seconds left on read, and
+    `hermes_issuer` is kept beside the token without reaching the SDK."""
+>>>>>>> rw-tools
 
-    def present(self) -> bool:
-        token = self.stored()
-        return bool(token and token.get("access_token"))
+    def __init__(self, tokens: Tokens, options: Mapping[str, Any]) -> None:
+        self.tokens, self.options = tokens, options
+        self.issuer: str | None = None
 
-    def bearer(self) -> str | None:
-        token = self.stored()
-        if not token or not token.get("access_token"):
+    async def get_tokens(self) -> OAuthToken | None:
+        data = self.tokens.stored()
+        if not data or not data.get("access_token"):
             return None
+<<<<<<< HEAD
         expires = token.get("expires_at")
         due = isinstance(expires, (int, float)) and expires - SKEW < time.time() and token.get("refresh_token")
         if due:
@@ -220,17 +231,51 @@ def _post_form(url: str, fields: dict[str, str], client: dict[str, Any], *,
     if not isinstance(data, dict) or (token and not data.get("access_token")):
         raise ValueError("the token endpoint answered without an access_token")
     return data
+=======
+        self.issuer = self.issuer or data.get("hermes_issuer")
+        fields = {k: v for k, v in data.items() if k in OAuthToken.model_fields}
+        expires = data.get("expires_at")
+        if isinstance(expires, (int, float)):
+            fields["expires_in"] = max(0, int(expires - SKEW - time.time()))
+        try:
+            return OAuthToken.model_validate(fields)
+        except ValueError:
+            logger.warning("MCP OAuth '%s': the stored token is unreadable; sign in again", self.tokens.server)
+            return None
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        previous = self.tokens.stored() or {}
+        self.tokens.save(tokens.model_dump(mode="json", exclude_none=True),
+                         issuer=self.issuer or previous.get("hermes_issuer"))
+
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
+        data = self.tokens.client()
+        if not data and self.options.get("client_id"):
+            data = {"client_id": str(self.options["client_id"]),
+                    **{k: self.options[k] for k in ("client_secret", "token_endpoint_auth_method")
+                       if self.options.get(k)}}
+        if not data or not data.get("client_id"):
+            return None
+        if data.get("client_secret") and not data.get("token_endpoint_auth_method"):
+            data = {**data, "token_endpoint_auth_method": "client_secret_post"}   # what a secret meant before
+        try:
+            return OAuthClientInformationFull.model_validate(data)
+        except ValueError:
+            return None
+>>>>>>> rw-tools
+
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+        self.tokens.save_client(client_info.model_dump(mode="json", exclude_none=True))
 
 
-def _get_json(url: str) -> dict[str, Any] | None:
-    import urllib.request
-
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
-                                    timeout=15) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except Exception:
+def _metadata(tokens: Tokens) -> OAuthMetadata | None:
+    """`.meta.json` as the SDK's `OAuthMetadata`. An old file may hold only `token_endpoint`: the
+    required fields it lacks are named after the token endpoint's origin."""
+    meta = tokens.meta() or {}
+    endpoint = meta.get("token_endpoint")
+    if not endpoint:
         return None
+<<<<<<< HEAD
     return data if isinstance(data, dict) else None
 
 
@@ -440,3 +485,91 @@ def authorize_device(home: Path, server: str, url: str, options: Mapping[str, An
         tokens.complete(client, meta, fresh)
         return
     raise ValueError("Device authorization expired before approval; run login again")
+=======
+    parts = urlsplit(str(endpoint))
+    origin = f"{parts.scheme}://{parts.netloc}"
+    issuer = meta.get("issuer") or (tokens.stored() or {}).get("hermes_issuer") or origin
+    try:
+        return OAuthMetadata.model_validate({"authorization_endpoint": f"{origin}/authorize", **meta,
+                                             "issuer": issuer})
+    except ValueError:
+        return None
+
+
+class Provider(OAuthClientProvider):
+    """The SDK's provider with this tree's files, refresh lock and (for hubs) no browser."""
+
+    tokens: Tokens
+    interactive: bool
+    seen: tuple[int, int]
+
+    async def _initialize(self) -> None:
+        await super()._initialize()
+        self.seen = self.tokens.stamp()
+        current = self.context.current_tokens
+        if current is not None and current.expires_in is not None:
+            self.context.token_expiry_time = time.time() + current.expires_in if current.expires_in > 0 \
+                else time.time() - 1
+        if self.context.oauth_metadata is None:
+            self.context.oauth_metadata = _metadata(self.tokens)
+
+    async def _handle_token_response(self, response: httpx2.Response) -> None:
+        meta = self.context.oauth_metadata
+        storage = self.context.storage
+        if meta is not None and isinstance(storage, Storage):
+            storage.issuer = str(meta.issuer)
+        await super()._handle_token_response(response)
+        if meta is not None:
+            self.tokens.save_meta(meta.model_dump(mode="json", exclude_none=True))
+
+    async def _auth_flow(self, request: Any) -> Any:
+        if self.tokens.stamp() != getattr(self, "seen", None):
+            self._initialized = False                # a sign-in or a refresh by another process
+        retried = False
+        while True:
+            release = None
+            if self.tokens.due() or retried:
+                release = await anyio.to_thread.run_sync(self.tokens.hold_refresh_lock)
+                self._initialized = False            # re-read under the lock: a peer may have refreshed
+                if retried:
+                    await self._initialize()
+                    self.context.token_expiry_time = time.time() - 1
+            flow = super()._auth_flow(request)
+            try:
+                out = await flow.__anext__()
+                while True:
+                    if out is request and release is not None:
+                        release.set()
+                        release = None
+                    response = yield out
+                    if out is request and response.status_code == 401 and not self.interactive:
+                        break
+                    out = await flow.asend(response)
+            except StopAsyncIteration:
+                return
+            finally:
+                if release is not None:
+                    release.set()
+                await flow.aclose()
+            if retried or not self.context.can_refresh_token():
+                raise SignInNeeded(f"MCP server '{self.tokens.server}' needs a sign-in "
+                                   f"(hermes mcp login {self.tokens.server})")
+            retried = True                           # a 401 never ran the call: refresh once, send again
+
+
+
+def provider(tokens: Tokens, options: Mapping[str, Any], *, redirect: str = PLACEHOLDER_REDIRECT,
+             redirect_handler: Any = None, callback_handler: Any = None) -> Provider:
+    """An httpx2 `Auth` for one server. Without handlers it is a hub's: refresh only, never a browser."""
+    metadata = OAuthClientMetadata.model_validate({
+        "client_name": str(options.get("client_name") or "Hermes Agent"), "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+        "token_endpoint_auth_method": str(options.get("token_endpoint_auth_method") or "none"),
+        **({"scope": str(options["scope"])} if options.get("scope") else {})})
+    made = Provider(tokens.url, metadata, Storage(tokens, options), redirect_handler=redirect_handler,
+                             callback_handler=callback_handler)
+    made.tokens, made.interactive = tokens, redirect_handler is not None
+    return made
+
+
+>>>>>>> rw-tools

@@ -12,12 +12,19 @@ before answering. Invariants after every step:
 - liveness: when the server is up, a caller's wake makes a connection that is not parked for
   credentials or config live within the wait (a parked transient one included).
 
+The server is also scheduled against the client (`World.hold`, `World.die_after_listing`), so the
+interleavings that failed once in a loaded full run are inputs here. Found that way (2026-12-11):
+a rebuild while an attempt was open left the old attempt's server running beside the new one
+(`one_transport_at_a_time`), and a server that died between its last handshake answer and the
+connection going live left a LIVE connection with a dead session while the connection's hooks ran,
+so a call in that window failed twice (`STDIO_DIED_AGAIN`; `test_tools_mcp_surface_pin` saw it
+about 1 run in 4). The hook here is slow on purpose, as the hub's schema-cache write is on a busy disk.
+
 Baseline counterexample (`main`, by its design rather than a run): a server parked after its
 retries is probed after 300 s, doubling to 3600 s, and a reload does not wake it, so a recovered
 server can stay parked for up to an hour. `test_a_recovered_parked_server_is_live_at_the_next_wake`
 is that sequence as a fixed example.
 """
-
 import itertools
 import json
 import tempfile
@@ -43,9 +50,13 @@ from hermes.tools.registry.types import ConversationState, ToolContext
 CONFIG = ServerConfig(name="s", transport=Transport.STDIO, command="standin", timeout=0.5, connect_timeout=0.5)
 
 
+def _slow_hook(_conn: Connection) -> None:
+    time.sleep(0.05)
+
+
 def _connection(world: World) -> Connection:
     return Connection(CONFIG, environ={}, cwd="/", stderr_log=None, transports=world.transport,
-                      hooks=Hooks(server_request=lambda _c, _m, _p: {}))
+                      hooks=Hooks(changed=_slow_hook))
 
 
 class Lifecycle(RuleBasedStateMachine):
@@ -72,10 +83,39 @@ class Lifecycle(RuleBasedStateMachine):
         self.world.kill()
 
     @rule()
+    def server_stalls(self) -> None:
+        """Schedule: the next handshakes wait at `initialize` (an attempt stays open) until released."""
+        self.world.hold()
+
+    @rule()
+    def server_answers(self) -> None:
+        self.world.release()
+
+    @rule()
+    def caller_knocks(self) -> None:
+        """A caller asks without waiting: the attempt runs while the next steps happen."""
+        self.conn.wake()
+
+    @rule()
+    def server_dies_as_it_lists(self) -> None:
+        """Schedule: the next handshake gets its last answer and the server dies before the connection
+        can go live with it. Then a read call, with the server up again, must reach it."""
+        if self.world.mode != "up" or self.world.held or self.conn.life.park not in (None, Park.TRANSIENT):
+            return
+        self.world.die_after_listing = True
+        self.world.kill()
+        if self.conn.ensure(3.0):
+            self.breaker.reset()             # earlier refused calls may have opened it; this asks of the connection
+            nonce = next(self.nonces)
+            text = calls.call(calls.Target("s", "read", read_only=True), self._route(), {"nonce": nonce}, self.ctx)
+            assert self.world.executions[nonce] == 1, text
+        self.world.die_after_listing = False
+
+    @rule()
     def caller_wakes(self) -> None:
         recoverable = self.conn.life.park in (None, Park.TRANSIENT)
         ok = self.conn.ensure(1.0)
-        if self.world.mode == "up" and recoverable:
+        if self.world.mode == "up" and recoverable and not self.world.held:
             assert ok, (self.conn.state, self.conn.life.park, self.conn.error)
 
     @rule(drop=st.booleans(), read_only=st.booleans())
@@ -117,6 +157,7 @@ class Lifecycle(RuleBasedStateMachine):
         assert self.world.attempts == self.parked_attempts
 
     def teardown(self) -> None:
+        self.world.release()
         self.conn.close()
         deadline = time.monotonic() + 2
         while self.world.alive and time.monotonic() < deadline:
@@ -145,6 +186,7 @@ def test_a_recovered_parked_server_is_live_at_the_next_wake() -> None:
         conn.close()
 
 
+<<<<<<< HEAD
 def test_server_lost_with_discovery_reply_never_announces_ready() -> None:
     """The transport can deliver the last handshake response and EOF together."""
     class ClosingServer(InProcess):
@@ -246,3 +288,26 @@ def test_reload_during_initialize_closes_the_old_transport_first(tmp_path: Path)
     finally:
         hub.close()
     assert not world.alive
+=======
+def test_a_rebuild_while_connecting_leaves_one_server() -> None:
+    """The schedule `server_stalls, caller_knocks, rebuild, caller_knocks` as a fixed example: the old
+    connection's attempt was still open when the new one started its own (two servers at once)."""
+    world = World()
+    world.hold()
+    old = _connection(world)
+    old.wake()
+    deadline = time.monotonic() + 5
+    while not world.alive and time.monotonic() < deadline:
+        time.sleep(0.01)
+    old.close()
+    new = _connection(world)
+    try:
+        new.wake()
+        deadline = time.monotonic() + 5
+        while world.attempts < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert world.most_alive <= 1, world.most_alive
+    finally:
+        world.release()
+        new.close()
+>>>>>>> rw-tools

@@ -22,7 +22,7 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.mcp import Hub
+from hermes.tools.mcp.hub import Hub
 from hermes.tools.questions.types import ClarifyReply, Question, Reply
 from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import ToolSurface, build
@@ -323,6 +323,11 @@ def test_a_missing_command_parks_with_the_permanent_refusal(profile: Any) -> Non
 def test_lazy_server_is_offered_from_the_schema_cache_and_starts_on_its_first_call(profile: Any) -> None:
     p = profile(stdio_entry("z"))
     first = deferred_names(p.surface())
+    written = p.path / "cache" / "mcp_schema_cache.json"
+    until = time.monotonic() + 30          # the surface waits 1.5 s; a loaded machine connects later
+    while not (first and written.exists()) and time.monotonic() < until:
+        time.sleep(0.05)
+        first = first or deferred_names(p.surface())
     p.hub.close()
     q = profile(stdio_entry("z", lazy=True))
     (q.path / "cache").mkdir(exist_ok=True)
@@ -360,15 +365,15 @@ def test_untrusted_server_asks_before_each_tool(profile: Any) -> None:
     assert len(p.asked) == 2
 
 
-def test_building_tools_imports_no_sdk_and_waits_at_most_the_discovery_timeout(profile: Any, tmp_path: Path) -> None:
-    """A server that never answers costs a surface build the discovery window, not more."""
+def test_building_tools_waits_at_most_the_discovery_timeout(profile: Any, tmp_path: Path) -> None:
+    """A server that never answers costs a surface build the discovery window, not more. (That the SDK loads
+    only to connect is `test_tools_import_cost.test_the_mcp_package_loads_the_sdk_only_to_connect`.)"""
     hang = tmp_path / "hang.py"
     hang.write_text("import time\ntime.sleep(60)\n")
     p = profile(f"  slow:\n    command: {sys.executable}\n    args: [\"{hang}\"]\n")
     began = time.monotonic()
     surface = p.surface()
     assert time.monotonic() - began < 2.5 and not deferred_names(surface)
-    assert "mcp" not in {m.split(".")[0] for m in sys.modules if m == "mcp" or m.startswith("mcp.")}
 
 
 def test_child_killed_by_a_signal_respawns_for_the_next_call(profile: Any) -> None:

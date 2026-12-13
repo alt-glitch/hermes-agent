@@ -4,7 +4,6 @@ The user is the only stand-in: a question channel that answers what a person wou
 type a key). Config writes land in the profile's `config.yaml` and `.env`; servers are real
 processes; the authorization server is a local HTTP server speaking OAuth 2.1 with PKCE.
 """
-
 import base64
 import hashlib
 import json
@@ -26,8 +25,10 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.mcp import Hub, commands
-from hermes.tools.mcp.client.oauth import Tokens, authorize
+from hermes.tools.mcp import commands
+from hermes.tools.mcp.client.signin import authorize
+from hermes.tools.mcp.client.tokens import Tokens
+from hermes.tools.mcp.hub import Hub
 from hermes.tools.questions.types import Approval, ApprovalReply, Question, Reply, Secret, SecretReply
 from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import ToolSurface, build
@@ -310,8 +311,8 @@ def test_an_expired_token_is_refreshed_once_before_connecting(session: Any, oaut
     assert json.loads((s.path / "mcp-tokens" / "locked.json").read_text())["refresh_token"] == "refresh-1"
 
 
-def test_authorize_without_metadata_fails_with_the_reason(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="publishes no OAuth authorization server metadata"):
+def test_authorize_without_a_server_fails_with_the_reason(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="the sign-in could not start: could not reach the MCP server"):
         authorize(tmp_path, "x", "http://127.0.0.1:9/mcp")
 
 

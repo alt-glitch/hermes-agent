@@ -12,8 +12,11 @@ Each session hands the same hub to its `SurfaceContext` and
   (`cache/mcp_schema_cache.json`) when its fingerprint matches; otherwise its tools arrive later.
 - `late(pick)` answers the specs that became live after a surface was built; the surface reaches
   them through tool_search / tool_call only, so a conversation's `tools[]` never changes (TS08).
+- `shared(home, environ)` is the process's one hub for a profile home (closed at exit): what a session
+  hands its surface and its tools. Plugin servers join through `refresh(config, extra=...)`.
 """
 
+import atexit
 import json
 import logging
 import os
@@ -25,13 +28,22 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+<<<<<<< HEAD
 from hermes.core.profiles.ownership import ProfileOwner
+=======
+from hermes.core.fs import update_json
+from hermes.core.json import JsonMapping
+from hermes.tools import toolsets
+>>>>>>> rw-tools
 from hermes.tools.mcp import calls, schema
-from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks, Transports
+from hermes.tools.mcp.client.attempt import Opener
+from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
-from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
+from hermes.tools.mcp.client.runtime import Runtime
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
+from hermes.tools.registry.types import ToolSpec
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -64,8 +76,6 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
     """Which servers a session gets: those its toolset selection names (bare or `mcp-<name>`; the
     platform's configured toolsets already carry every enabled server unless the saved list names some
     or says `no_mcp`), every server under `all`, minus the ones a disabled list names."""
-    from hermes.tools import toolsets
-
     chosen = toolsets.selection(toolsets.Table.load(), ctx.config.data, ctx.platform, toolsets.Facts(),
                                 enabled=ctx.enabled_toolsets, disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)
     known = set(settings.servers)
@@ -80,12 +90,20 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
 
 class Hub:
     def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None,
+<<<<<<< HEAD
                  transports: Transports | None = None,
                  plugins: Mapping[str, Mapping[str, object]] | None = None) -> None:
+=======
+                 transports: Opener | None = None) -> None:
+>>>>>>> rw-tools
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
         self._owner = ProfileOwner.bind(home.path)
         self._transports = transports
+<<<<<<< HEAD
         self._plugins = plugins or {}
+=======
+        self._runtime = Runtime(f"mcp-{home.profile}")
+>>>>>>> rw-tools
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
@@ -99,6 +117,7 @@ class Hub:
 
     # --- configuration --------------------------------------------------------------------------
 
+<<<<<<< HEAD
     def _servers(self, config: Any) -> dict[str, object]:
         """Explicit profile entries win, including disabled ones. Apply the same
         screening and environment expansion to plugin entries on every reload."""
@@ -112,6 +131,16 @@ class Hub:
     def refresh(self, config: Any, *, start: bool = True) -> Settings:
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
         settings = parse(self._servers(config), ctx, profile=str(self.home.profile))
+=======
+    def refresh(self, config: Any, extra: Mapping[str, JsonMapping] | None = None) -> Settings:
+        """*extra*: servers the profile's plugins bring (name -> a `mcp_servers` entry); a configured
+        server of the same name wins, and `plugins.mcp_tools.<name>` sets their `enabled` and `tools`."""
+        ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
+        tree = _tree(config)
+        if extra:
+            tree["mcp_servers"] = self._with_plugin_servers(tree.get("mcp_servers"), extra, config.get("plugins"))
+        settings = parse(tree, ctx, profile=str(self.home.profile))
+>>>>>>> rw-tools
         for text in settings.warnings:
             if text not in self._warned:
                 self._warned.add(text)
@@ -145,15 +174,38 @@ class Hub:
                     if start and not cfg.lazy:
                         self._conns[name].start()
 
+    def _with_plugin_servers(self, native: object, extra: Mapping[str, JsonMapping],
+                             plugins: object) -> dict[str, object]:
+        """`main`'s portable servers: merged under the configured ones, through the same screen."""
+        servers: dict[str, object] = {str(k): v for k, v in native.items()} if isinstance(native, Mapping) else {}
+        overrides = plugins.get("mcp_tools") if isinstance(plugins, Mapping) else None
+        for name, raw in extra.items():
+            if name in servers:
+                text = f"Portable MCP server '{name}' conflicts with native config; skipping"
+                if text not in self._warned:
+                    self._warned.add(text)
+                    logger.warning("%s", text)
+                continue
+            entry: dict[str, object] = dict(raw)
+            own = overrides.get(name) if isinstance(overrides, Mapping) else None
+            if isinstance(own, Mapping):
+                if isinstance(own.get("enabled"), bool):
+                    entry["enabled"] = own["enabled"]
+                if picked := {k: own[k] for k in ("include", "exclude") if isinstance(own.get(k), list)}:
+                    entry["tools"] = picked
+            servers[name] = entry
+        return servers
+
     def _revive(self, conn: Connection) -> bool:
         """A parked server is rebuilt at every reload: one fresh attempt, whatever parked it (the user
         may have fixed the command or signed in). Its own probe never retries those by itself."""
         return conn.state is State.PARKED
 
     def _connection(self, cfg: ServerConfig) -> Connection:
-        hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,
-                      bearer=self._bearer, refresh=self._refresh_token)
+        hooks = Hooks(elicit=self._elicit, sample=self._sample, changed=self._changed, connected=self._connected,
+                      auth=self._auth)
         return Connection(cfg, environ=self.environ, cwd=self.cwd, stderr_log=self.home.path / "logs" /
+<<<<<<< HEAD
                           "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports, owner=self._owner)
 
     def _bearer(self, cfg: ServerConfig) -> str | None:
@@ -167,6 +219,17 @@ class Hub:
         from hermes.tools.mcp.client.oauth import Tokens
 
         return not self._owner.problem() and Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
+=======
+                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports,
+                          runtime=self._runtime)
+
+    def _auth(self, cfg: ServerConfig) -> Tokens | None:
+        """The OAuth provider of one connect attempt: tokens from the files, refreshed under their lock,
+        never a browser."""
+        if not cfg.oauth:
+            return None
+        return Tokens(self.home.path, cfg.name, cfg.url or "")
+>>>>>>> rw-tools
 
     def learn(self, values: Mapping[str, str]) -> None:
         """Credentials saved to `.env` while running: later connects may reference them."""
@@ -182,6 +245,7 @@ class Hub:
             return self._conns.get(name)
 
     def close(self) -> None:
+<<<<<<< HEAD
         with self._reload:
             with self._lock:
                 conns, self._conns = list(self._conns.values()), {}
@@ -193,16 +257,27 @@ class Hub:
 
     def _server_request(self, conn: Connection, method: str, params: Mapping[str, Any]) -> Any:
         self._owner.check()
+=======
+        with self._lock:
+            conns, self._conns = list(self._conns.values()), {}
+        for conn in conns:
+            conn.close()
+        self._runtime.close()
+
+    # --- what servers ask of us -----------------------------------------------------------------
+
+    def _elicit(self, conn: Connection, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        """`elicitation/create`, asked of the user of the call in flight."""
+>>>>>>> rw-tools
         caller = conn.callers[-1] if conn.callers else None
-        if method == "ping":
-            return {}
-        if method == "elicitation/create":
-            return elicit(conn.name, params, caller, conn.config.elicitation)
-        if method == "sampling/createMessage" and conn.config.sampling.enabled:
-            with self._lock:
-                sampler = self._samplers.setdefault(conn.name, Sampler(conn.name, conn.config.sampling))
-            return sampler.create(params, caller)
-        raise RpcError(METHOD_NOT_FOUND, f"Method not found: {method}")
+        return elicit(conn.name, params, caller, conn.config.elicitation)
+
+    def _sample(self, conn: Connection, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        """`sampling/createMessage`, through the auxiliary model of the call in flight."""
+        caller = conn.callers[-1] if conn.callers else None
+        with self._lock:
+            sampler = self._samplers.setdefault(conn.name, Sampler(conn.name, conn.config.sampling))
+        return sampler.create(params, caller)
 
     def _connected(self, conn: Connection) -> None:
         """A (re)connected server starts with a closed breaker."""
@@ -282,8 +357,6 @@ class Hub:
         return specs
 
     def _build(self, cfg: ServerConfig, discovered: Discovered) -> tuple[ToolSpec, ...]:
-        from hermes.tools.registry.types import ToolSpec
-
         native = [schema.convert(cfg.name, t) for t in discovered.tools if cfg.tools.allows(str(t.get("name")))]
         utility = schema.utility_schemas(cfg.name, discovered.capabilities, resources=cfg.tools.resources,
                                           prompts=cfg.tools.prompts)
@@ -335,10 +408,13 @@ class Hub:
         return Discovered(tools, {("resources" if "resource" in k else "prompts"): {} for k in keys if k})
 
     def _write_cache(self, cfg: ServerConfig, discovered: Discovered) -> None:
+<<<<<<< HEAD
         if self._owner.problem():
             return
         from hermes.core.fs import update_json
 
+=======
+>>>>>>> rw-tools
         tools = [{"name": t.get("name"), "description": t.get("description") or "",
                   "inputSchema": t.get("inputSchema") or {},
                   **({"annotations": {"readOnlyHint": True}} if (t.get("annotations") or {}).get("readOnlyHint") is True
@@ -383,3 +459,28 @@ class Hub:
                 row["error"] = conn.error
             rows.append(row)
         return rows
+
+
+_SHARED: dict[str, Hub] = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def shared(home: Home, environ: Mapping[str, str]) -> Hub:
+    """The process's one hub for *home*: every session of a profile shares its servers (`main` starts them
+    once per process). Made on first ask with that ask's environment; every one is closed at exit."""
+    key = os.path.realpath(home.path)
+    with _SHARED_LOCK:
+        hub = _SHARED.get(key)
+        if hub is None:
+            if not _SHARED:
+                atexit.register(close_shared)
+            hub = _SHARED[key] = Hub(home, environ)
+        return hub
+
+
+def close_shared() -> None:
+    with _SHARED_LOCK:
+        hubs = list(_SHARED.values())
+        _SHARED.clear()
+    for hub in hubs:
+        hub.close()

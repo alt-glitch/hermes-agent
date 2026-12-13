@@ -5,7 +5,6 @@ Every write goes through `ConfigStore` (one locked read-modify-write of `config.
 security screen refuses is never saved. `probe()` connects once with a private connection, lists
 the tools and closes it, so it never disturbs a running session's servers.
 """
-
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -16,8 +15,16 @@ from urllib.parse import urlsplit
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import Document
 from hermes.core.home import Home
+<<<<<<< HEAD
 from hermes.core.profiles.ownership import marker
 from hermes.tools.mcp.config import Context, ServerConfig, interpolate, section, server, server_enabled
+=======
+from hermes.tools.mcp.client.attempt import sdk
+from hermes.tools.mcp.client.connection import Connection, Hooks
+from hermes.tools.mcp.client.lifecycle import State
+from hermes.tools.mcp.client.tokens import Tokens
+from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
+>>>>>>> rw-tools
 from hermes.tools.mcp.screening import problems
 
 
@@ -96,6 +103,7 @@ def delete_entry(doc: Document, name: str) -> None:
 
 def remove(home: Home, name: str, *, expected: Mapping[str, Any] | None = None) -> None:
     """Delete the entry and the server's OAuth token files."""
+<<<<<<< HEAD
     if owner := marker(home):
         raise Refused(owner.message())
 
@@ -103,6 +111,16 @@ def remove(home: Home, name: str, *, expected: Mapping[str, Any] | None = None) 
         if expected is not None and section(doc.data, "mcp_servers").get(name) != expected:
             raise Refused(f"Server '{name}' changed during confirmation. Try again.")
         delete_entry(doc, name)
+=======
+    def change(doc: Any) -> None:
+        current = doc.data.get("mcp_servers")
+        if not isinstance(current, Mapping) or name not in current:
+            raise NotConfigured(name, list(current or {}))
+        if len(current) == 1:
+            doc.delete(("mcp_servers",))
+        else:
+            doc.delete(("mcp_servers", name))
+>>>>>>> rw-tools
 
     ConfigStore(home.path).update(change)
     logout(home, name, forget=True)
@@ -129,10 +147,15 @@ def signed_in(home: Home, name: str) -> bool:
     return Tokens(home.path, name).present()
 
 
+<<<<<<< HEAD
 def logout(home: Home, name: str, *, forget: bool = False) -> None:
     from hermes.tools.mcp.client.oauth import Tokens
 
     Tokens(home.path, name).clear(forget=forget)
+=======
+def logout(home: Home, name: str) -> None:
+    Tokens(home.path, name).clear()
+>>>>>>> rw-tools
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +250,7 @@ def launch(entry: Mapping[str, Any]) -> str:
 def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
           timeout: float | None = None, *, cached_auth: bool = True) -> Probe:
     """Connect once, list the tools, close."""
+<<<<<<< HEAD
     from hermes.tools.mcp.client.connection import Connection, Hooks
     from hermes.tools.mcp.client.lifecycle import State
     from hermes.tools.mcp.client.oauth import Tokens
@@ -237,6 +261,10 @@ def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
     hooks = Hooks(server_request=lambda _c, _m, _p: {},
                   bearer=lambda c: tokens.bearer() if cached_auth and c.oauth else None,
                   refresh=lambda c: cached_auth and c.oauth and tokens.refresh())
+=======
+    tokens = Tokens(home.path, cfg.name, cfg.url or "")
+    hooks = Hooks(auth=lambda c: tokens if c.oauth else None)
+>>>>>>> rw-tools
     conn = Connection(cfg, environ={**environ, "HERMES_HOME": str(home.path)}, cwd=cwd,
                       stderr_log=home.path / "logs" / "mcp-stderr.log", hooks=hooks)
     began = time.monotonic()
@@ -284,9 +312,8 @@ def details(name: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
 def login(home: Home, name: str) -> Any:
     """`hermes mcp login <name>`: start the browser sign-in; returns `Started` (`url` to open, `done`
     to wait on, `error` when it failed). Raises `NotConfigured`, or `ValueError` with the reason."""
-    from hermes.tools.mcp.client.oauth import authorize
-
     entry = _entry(home, name)
+<<<<<<< HEAD
     return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))
 
 
@@ -313,3 +340,6 @@ def authenticate(home: Home, cfg: ServerConfig, flow: str, display: Callable[[st
             raise ValueError(started.error[0])
     else:
         raise ValueError("oauth.flow must be browser or device")
+=======
+    return sdk().authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))
+>>>>>>> rw-tools

@@ -4,7 +4,6 @@ them with the user's consent, in the words the model has always read.
 Every change asks first through `ToolContext.ask` (an `Approval` per server, a `Secret` per
 credential it needs). Hosted accounts use their own authorization links, aliases and account list.
 """
-
 import json
 import re
 import time
@@ -14,9 +13,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+<<<<<<< HEAD
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.connectors import gateway, managed
+=======
+from hermes.core.config.store import ConfigStore
+>>>>>>> rw-tools
 from hermes.tools.mcp import commands
+from hermes.tools.mcp.client.attempt import sdk
+from hermes.tools.mcp.render import scrub
+from hermes.tools.mcp.schema import tool_name
 from hermes.tools.mcp.screening import problems
 from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 
@@ -515,8 +521,6 @@ def _run(action: str, mcp: list[McpTarget], ctx: ToolContext) -> str:
 
 
 def _fail(op: _Operation, target: _Target, detail: str) -> None:
-    from hermes.tools.mcp.render import scrub
-
     op.move(target, "failed", detail=scrub(detail) or "error")
 
 
@@ -551,8 +555,6 @@ def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext, owne
         return
     tools, problem = _settle(ctx, target.name, secrets, wait=10.0)
     if not tools and problem is None and ctx.mcp is None:
-        from hermes.tools.mcp.schema import tool_name
-
         tools = [tool_name(target.name, name) for name, _ in found.tools]
     op.move(target, "connected", fields={"tools": tools, **extra, **({"discovery_error": problem} if problem else {})})
 
@@ -581,7 +583,6 @@ def _settle(ctx: ToolContext, name: str, secrets: Mapping[str, str], *, wait: fl
     hub: Hub | None = ctx.mcp
     if hub is None:
         return [], None
-    from hermes.core.config.store import ConfigStore
 
     hub.learn(secrets)
     hub.refresh(ConfigStore(ctx.home.path).load(lookup={**ctx.environ, **secrets}.get))
@@ -595,11 +596,9 @@ def _settle(ctx: ToolContext, name: str, secrets: Mapping[str, str], *, wait: fl
 
 
 def _authorize(op: _Operation, target: _Target, ctx: ToolContext) -> None:
-    from hermes.tools.mcp.client import oauth
-
     entry = commands.servers(ctx.home).get(target.name, {})
     try:
-        started = oauth.authorize(ctx.home.path, target.name, str(entry.get("url") or ""), entry.get("oauth"))
+        started = sdk().authorize(ctx.home.path, target.name, str(entry.get("url") or ""), entry.get("oauth"))
     except Exception as exc:
         _fail(op, target, str(exc) or type(exc).__name__)
         return

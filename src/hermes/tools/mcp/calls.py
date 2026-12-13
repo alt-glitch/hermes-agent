@@ -6,7 +6,10 @@ arguments back in the server's spelling, the request, and the result or the erro
 is re-sent at most once and only when it cannot have run (it never left, or the server refused
 the credentials first) or the tool says it only reads (`readOnlyHint` on a trusted server).
 """
+<<<<<<< HEAD
 
+=======
+>>>>>>> rw-tools
 import json
 import logging
 import threading
@@ -18,9 +21,13 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancelled
 from hermes.tools.mcp import render, result_images
+<<<<<<< HEAD
+=======
+from hermes.tools.mcp.client.attempt import Closed, Refused, RpcError
+>>>>>>> rw-tools
 from hermes.tools.mcp.client.connection import Connection, describe
-from hermes.tools.mcp.client.jsonrpc import Closed, HttpRefused, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 from hermes.tools.mcp.schema import Keys
@@ -287,11 +294,11 @@ def _retry(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
 def _recover(exc: BaseException, target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext,
              conn: Connection) -> str:
     server, safe = target.server, target.read_only and route.config.trust == "full"
-    if isinstance(exc, HttpRefused) and exc.status in (401, 403):
+    if isinstance(exc, Refused) and exc.status in (401, 403):
         return _auth(exc, target, route, args, ctx, conn)
     if isinstance(exc, Closed) and route.config.transport is Kind.STDIO:
         return _stdio_died(exc, target, route, args, ctx, conn)
-    expired = (isinstance(exc, HttpRefused) and exc.status == 404) or (isinstance(exc, Closed) and exc.in_flight)
+    expired = (isinstance(exc, Refused) and exc.status == 404) or (isinstance(exc, Closed) and exc.in_flight)
     if expired:
         conn.reconnect()
         if not (safe or (isinstance(exc, Closed) and not exc.in_flight)):
@@ -311,11 +318,17 @@ def _recover(exc: BaseException, target: Target, route: Route, args: Mapping[str
     return error(failed(exc))
 
 
-def _auth(exc: HttpRefused, target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext,
+def _auth(exc: Refused, target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext,
           conn: Connection) -> str:
-    """A 401 means the call never ran: fresh credentials, one retry, else the sign-in message."""
+    """A 401 means the call never ran. The OAuth provider has already spent the refresh token once; a
+    sign-in made meanwhile (another process) is on disk: reconnect with it and retry once, else the
+    sign-in message."""
     server, cfg = target.server, route.config
+<<<<<<< HEAD
     if cfg.oauth and conn.hooks.refresh(cfg):
+=======
+    if cfg.oauth and Tokens(route.home, server, cfg.url or "").present():
+>>>>>>> rw-tools
         conn.reconnect()
         again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
         if isinstance(again, str):
