@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
+from hermes.rpc.group_types import GroupActivity, GroupTurn
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook
 
@@ -32,6 +33,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_DISBAND)(disband)
     handlers.add(m.GROUPS_LOG)(history)
     handlers.add(m.GROUPS_DOWNLOAD)(download)
+    handlers.add(m.GROUPS_RETRY)(retry)
+    handlers.add(m.GROUPS_DISCARD)(discard)
 
 
 @contextmanager
@@ -87,7 +90,9 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
     with _access(call) as (_, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
-        return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group))
+        turn = book.peek(params.room_id) if pending else None
+        return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group),
+                          activity=GroupActivity.of(turn) if turn else None)
 
 
 def download(call: Call[Services], params: m.DownloadGroupAttachment) -> ArtifactChunk:
@@ -128,5 +133,20 @@ def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
             raise Fail("conflict", "The observed discussion has already ended.")
         if not book.finish(turn, cancelled=True):
             raise Fail("conflict", "The active agent changed. Refresh and try again.")
+        host.notify()
+        return m.Ok()
+
+
+def retry(call: Call[Services], params: GroupTurn) -> m.Ok:
+    with _access(call) as (host, book):
+        book.retry(params.room_id, params.task, params.attempt)
+        host.notify()
+        return m.Ok()
+
+
+def discard(call: Call[Services], params: GroupTurn) -> m.Ok:
+    with _access(call) as (host, book):
+        if not book.discard(params.room_id, params.task, params.attempt):
+            raise Fail("conflict", "This turn is no longer waiting. Refresh the group.")
         host.notify()
         return m.Ok()

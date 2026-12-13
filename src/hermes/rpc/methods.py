@@ -24,6 +24,7 @@ from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
+from hermes.rpc import group_types as gt
 from hermes.rpc import kanban_types as kt
 from hermes.rpc import local_model_types as lm
 from hermes.rpc import mcp_types as mt
@@ -1519,6 +1520,8 @@ class GroupLog:
     events: tuple[GroupEvent, ...]
     pending: tuple[str, ...] = ()
     pauses: tuple[GroupPause, ...] = ()
+    activity: gt.GroupActivity | None = None
+    """The turn the group waits on now."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1563,6 +1566,8 @@ GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observe
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
 GROUPS_DOWNLOAD = Method("groups.download", DownloadGroupAttachment, ArtifactChunk,
                          "Read one verified block of a file published in group history.")
+GROUPS_RETRY = Method("groups.retry", gt.GroupTurn, Ok, "Run a held turn again as a new attempt.", Lane.WRITE)
+GROUPS_DISCARD = Method("groups.discard", gt.GroupTurn, Ok, "End a held turn without its answer.", Lane.WRITE)
 
 
 # Agent Screen.
@@ -2674,7 +2679,7 @@ METHODS: tuple[Method, ...] = (
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
-    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD,
+    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,

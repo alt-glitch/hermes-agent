@@ -3,6 +3,10 @@
 A post and the queue entry that wakes the driver are one write. A member's stable
 request id joins the two databases. After a restart, consult that member's receipt
 before starting a turn. Publication and advancing the room are again one write.
+
+A turn whose member run ended with the process (its receipt `unknown`), or whose member conversation
+another process still holds, is held: the room waits for the user to retry it, as a new request, or
+discard it.
 """
 
 import asyncio
@@ -15,6 +19,7 @@ from hermes.core.home import bind
 from hermes.core.units import seconds
 from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
+from hermes.rpc.live.sessions import BusyElsewhere
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
 from hermes.store.admissions import Status
@@ -69,17 +74,20 @@ def _auto_route(host: LocalGroups, turn: Routing) -> str:
 
 def _start(app: App, session: SessionId, turn: Discussion | Routing, cwd: str) -> None:
     services = app.services
-    if services.live.ledger.find(session, turn.request) is not None:
+    if services.live.ledger.find(session, turn.run_request) is not None:
         return
     with bind(services.home):
-        services.live.send(Send(session=session, request=RequestId(turn.request), text=_prompt(turn), mode="queue",
+        services.live.send(Send(session=session, request=RequestId(turn.run_request), text=_prompt(turn), mode="queue",
                                 create=NewSession(source="bot_room", cwd=cwd), notice=True),
                            lambda key: services.catalog.get(key) is not None)
 
 
-def _reply(app: App, session: SessionId, request: str) -> tuple[str, str]:
+def _reply(app: App, session: SessionId, request: str) -> tuple[str, str] | None:
+    """The member's answer or why it has none; None when its run ended with an earlier process."""
     services = app.services
     receipt = services.live.ledger.find(session, request)
+    if receipt is not None and receipt.status is Status.UNKNOWN:
+        return None
     if receipt is None or receipt.status != Status.TERMINAL:
         return "", "The agent stopped before its answer could be confirmed."
     if receipt.outcome != "answered":
@@ -92,6 +100,8 @@ def _reply(app: App, session: SessionId, request: str) -> tuple[str, str]:
 
 async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) -> None:
     while turn := await asyncio.to_thread(book.next_turn, room):
+        if turn.held:
+            return  # until the user retries or discards it
         if isinstance(turn, Routing) and turn.lead is None:
             claimed = await asyncio.to_thread(book.claim_router, turn)
             if claimed is None:
@@ -119,19 +129,27 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             await asyncio.to_thread(_start, app, session, turn, cwd)
             live = app.services.live
             while live.running(session) is not None:
-                receipt = await asyncio.to_thread(live.ledger.find, session, turn.request)
+                receipt = await asyncio.to_thread(live.ledger.find, session, turn.run_request)
                 if receipt is not None and receipt.status is Status.TERMINAL:
                     break  # a later job now owns the session
                 if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
                     # The group input may be waiting behind a different task, or the next
                     # task may already hold the session. Only the requested input can stop.
-                    live.cancel_request(session, RequestId(turn.request))
+                    live.cancel_request(session, RequestId(turn.run_request))
                     return
                 await asyncio.sleep(0.15)
-            text, error = await asyncio.to_thread(_reply, app, session, turn.request)
+            answer = await asyncio.to_thread(_reply, app, session, turn.run_request)
+        except BusyElsewhere as busy:
+            # Another process still holds the member's room conversation: what it does is unknown here.
+            log.info("Group turn %s held: %s", turn.run_request, busy)
+            answer = None
         except Exception:
-            log.exception("Group turn %s could not run", turn.request)
-            text, error = "", "The agent could not start a turn."
+            log.exception("Group turn %s could not run", turn.run_request)
+            answer = "", "The agent could not start a turn."
+        if answer is None:
+            await asyncio.to_thread(book.defer, turn)
+            return
+        text, error = answer
         await asyncio.to_thread(book.finish, turn, text=text, error=error)
 
 

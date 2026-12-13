@@ -2,22 +2,24 @@
 
 import asyncio
 import threading
+import time
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 from tests.integration.test_gateway_reactions import Agent, _until
 
-from hermes.core.home import Home
+from hermes.core.home import Home, ProfileId
 from hermes.gateway.bots import discussion
 from hermes.gateway.bots.rooms import LocalGroups
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import App, Ended, Host, Job, start
 from hermes.rpc.methods import Send
-from hermes.rpc.types import RequestId, SessionId
-from hermes.store.records import MessageRecord
+from hermes.rpc.types import Message, MessageId, RequestId, SessionId, TextPart
+from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.room_sessions import member_session
-from hermes.store.rooms import Discussion, GroupMember, RoomBook, RoomId
+from hermes.store.rooms import Discussion, GroupMember, Refused, RoomBook, RoomId
 from hermes.store.sessions import SessionStore
 
 ROOM = RoomId("garden")
@@ -159,3 +161,129 @@ def test_group_publishes_its_finished_turn_while_a_later_job_runs(tmp_path: Path
                 delayed.release.set()
                 await asyncio.to_thread(live.join, 5)
     asyncio.run(scenario())
+
+
+class Hung(Agent):
+    """A member whose process dies during the turn: it never answers."""
+
+    def __init__(self, home: Path) -> None:
+        super().__init__(home)
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def run(self, job: Job, host: Host) -> Ended:
+        now = time.time()
+        user = MessageRecord(role="user", content=job.text, timestamp=now, uid=job.request)
+        SessionStore(self.db).create(SessionRecord(
+            id=job.session, source="bot_room", model="m", started_at=now, cwd="/", profile_name="default",
+            user_id=None, system_prompt="p", tool_surface="[]", billing_provider="custom",
+            billing_base_url="http://x"), user)
+        host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                           created_at=now), True)
+        self.started.set()
+        assert self.release.wait(10)
+        return Ended("cancelled")
+
+
+def _held_after_restart(tmp_path: Path, team: tuple[GroupMember, ...], text: str, scenario) -> None:
+    """Start a member turn in one process, then drive the room from another while it is still stuck:
+    the second sees the first's input `unknown`, as after a crash."""
+    async def run() -> None:
+        home = Home.at(tmp_path)
+        hung = Hung(tmp_path)
+        with closing(hung.db), closing(start(home, engine=hung)) as first:
+            book = RoomBook(first.services.state, "uid:8", "install:" + "a" * 32)
+            group = book.create(ROOM, "Garden", team)
+            book.post(ROOM, group.epoch, group.revision, "ask", text)
+            turn = book.next_turn(ROOM)
+            assert isinstance(turn, Discussion)
+            session = session_ref(member_session(first.services.state, group, host="default",
+                                                 profile=turn.member.profile))
+            discussion._start(first, session, turn, str(tmp_path))
+            assert await asyncio.to_thread(hung.started.wait, 5)
+
+            async def die() -> None:
+                """The first process's end: its member conversation is free again."""
+                hung.release.set()
+                await asyncio.to_thread(first.services.live.join, 5)
+                first.close()
+            engine = Agent(tmp_path)
+            peer = Home.of(tmp_path, ProfileId.parse("eve"))
+            peer.path.mkdir(parents=True)
+            other = Agent(peer.path)
+            try:
+                with closing(engine.db), closing(start(home, engine=engine)) as app, \
+                        closing(other.db), closing(start(peer, engine=other)) as eve:
+                    book = RoomBook(app.services.state, book.owner, book.authority)
+                    apps = {"default": app, "eve": eve}
+                    groups = LocalGroups(home, app.services.state, apps.get, {}, book.limits)
+                    await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 5)
+                    await scenario(app, book, groups, turn, session, die)
+            finally:
+                await die()
+    asyncio.run(run())
+
+
+def _log(book: RoomBook) -> list[tuple[str, str, str]]:
+    events = book.history(ROOM, 0, 0)[1]
+    return [(e.kind, e.author, e.text) for e in events if e.kind != "message.user"]
+
+
+def test_a_turn_lost_with_its_process_holds_the_room_until_retried(tmp_path: Path) -> None:
+    """main: an attempt whose run ended with the gateway is deferred (`member_unavailable`), never failed;
+    only an explicit Retry runs it again, under a new generation."""
+    async def scenario(app: App, book: RoomBook, groups: LocalGroups, turn: Discussion, session: SessionId,
+                       die: Callable[[], Awaitable[None]]) -> None:
+        held = book.peek(ROOM)
+        assert held is not None and held.held and (held.request, held.attempt) == (turn.request, 1)
+        assert _log(book) == [("turn.deferred", book.authority, "Turn deferred")]
+        # Driving again neither fails nor reruns it.
+        await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 5)
+        assert app.services.live.ledger.find(session, held.request + ".2") is None
+        with pytest.raises(Refused):
+            book.retry(ROOM, turn.request, 2)
+        again = book.retry(ROOM, turn.request, 1)
+        assert (again.attempt, again.held, again.run_request) == (2, False, turn.request + ".2")
+        with pytest.raises(Refused):  # a second click on the same Retry
+            book.retry(ROOM, turn.request, 1)
+        # The old process still holds the member's conversation: held again, at the new attempt.
+        await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 5)
+        assert _log(book)[1:] == [("turn.deferred", book.authority, "Turn deferred")]
+        now = book.peek(ROOM)
+        assert now is not None and (now.request, now.attempt, now.held) == (turn.request, 2, True)
+        await die()
+        book.retry(ROOM, turn.request, 2)
+        await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 5)
+        assert _log(book)[2:] == [("message.member", "default", "ok"), ("turn.settled", book.authority, "")]
+        assert app.services.live.ledger.find(session, turn.request + ".3") is not None
+        assert book.peek(ROOM) is None and not book.pending(ROOM)
+    _held_after_restart(tmp_path, TEAM, "@dawn what next?", scenario)
+
+
+def test_a_discarded_turn_lets_its_peers_answer(tmp_path: Path) -> None:
+    async def scenario(app: App, book: RoomBook, groups: LocalGroups, turn: Discussion, session: SessionId,
+                       die: Callable[[], Awaitable[None]]) -> None:
+        with pytest.raises(Refused):
+            book.discard(ROOM, turn.request, 2)
+        assert book.discard(ROOM, turn.request, 1)
+        with pytest.raises(Refused):
+            book.discard(ROOM, turn.request, 1)
+        await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 5)
+        assert _log(book) == [("turn.deferred", book.authority, "Turn deferred"),
+                              ("turn.cancelled", book.authority, "Discarded"),
+                              ("message.member", "eve", "ok"), ("turn.settled", book.authority, "")]
+        assert not book.pending(ROOM)
+    _held_after_restart(tmp_path, TEAM, "@dawn @dusk what next?", scenario)
+
+
+def test_stop_ends_a_held_discussion(tmp_path: Path) -> None:
+    async def scenario(app: App, book: RoomBook, groups: LocalGroups, turn: Discussion, session: SessionId,
+                       die: Callable[[], Awaitable[None]]) -> None:
+        held = book.next_turn(ROOM)
+        assert held is not None and held.held
+        assert book.finish(held, cancelled=True)
+        assert _log(book)[-1] == ("turn.cancelled", book.authority, "Stopped")
+        assert book.peek(ROOM) is None and not book.pending(ROOM)
+        with pytest.raises(Refused):
+            book.retry(ROOM, turn.request, 1)
+    _held_after_restart(tmp_path, TEAM, "@dawn @dusk what next?", scenario)
