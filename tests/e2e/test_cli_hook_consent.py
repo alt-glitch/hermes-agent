@@ -15,7 +15,8 @@ pytestmark = pytest.mark.platforms("posix")
 
 
 @pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
-def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_path: Path, argv: tuple[str, ...]) -> None:
+def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_path: Path,
+                                                                          argv: tuple[str, ...]) -> None:
     home = tmp_path / "home"
     home.mkdir()
     script = tmp_path / "policy.py"
