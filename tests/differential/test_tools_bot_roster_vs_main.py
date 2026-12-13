@@ -2,9 +2,9 @@
 
 Installs made with this tree's `hermes profile create` (so both builds see the same live profiles), with
 `profile.yaml` files as the Desktop writes them (`ui_meta.hermes-bots` with a title, `display_name`,
-`description`), registered peers in the root's config.yaml, a display name equal to the title or the folder id and a
-description past the 160-character role line, and an install no profile of which is Bot-Mode-managed (no section). Every profile's section
-must be `main`'s, byte for byte.
+`description`), registered peers in the root's config.yaml, a display name equal to the title or the folder id
+and a description past the 160-character role line, and an install no profile of which is Bot-Mode-managed (no
+section). Every profile's section must be `main`'s, byte for byte.
 """
 
 import json
