@@ -44,3 +44,36 @@ bench main_launcher runs='5':
 # Package for this platform (pass e.g. --linux --dir); the renderer must be built first.
 package *args: build
     bun --no-install scripts/package.ts {{ args }}
+
+# The Linux artifacts users install, with the real renderer: release/Hermes-*.AppImage and .deb.
+artifacts: renderer
+    bun --no-install scripts/package.ts --linux AppImage deb
+
+# The AppImage update matrix's inputs in OUT: a bundled-variant AppImage at 0.0.1 (OUT/old) and a feed
+# directory holding 0.0.2 (OUT/feed, stable-linux.yml beside the image). Then run it with
+# `HERMES_DESKTOP_UPDATE_MATRIX=OUT xvfb-run -a bun --no-install test tests/e2e/appimage-update.test.ts`.
+update-matrix out: renderer
+    #!/usr/bin/env sh
+    set -eu
+    out=$(realpath -m "{{ out }}")
+    mkdir -p build/agent-payload "$out/old" "$out/feed"
+    for version in 0.0.1 0.0.2; do
+        rm -rf "$out/build-$version"
+        HERMES_DESKTOP_VARIANT=bundled HERMES_PAYLOAD_VERSION=$version CLOUDFLARE_R2_PUBLIC_URL=https://updates.invalid \
+            bun --no-install scripts/package.ts --linux AppImage "-c.directories.output=$out/build-$version"
+    done
+    mv "$out"/build-0.0.1/*.AppImage "$out/old/"
+    mv "$out"/build-0.0.2/*.AppImage "$out"/build-0.0.2/*-linux*.yml "$out/feed/"
+    rm -rf "$out"/build-0.0.1 "$out"/build-0.0.2 build/agent-payload
+
+# The packaged tests on the newest AppImage, including a clean machine installing Hermes with pm (network),
+# and the newest deb installed with apt on a stock Debian container (docker, network).
+artifacts-e2e:
+    #!/usr/bin/env sh
+    set -eu
+    image=$(ls -t release/*.AppImage | head -n 1)
+    deb=$(ls -t release/*.deb | head -n 1)
+    export HERMES_DESKTOP_PACKAGED="$PWD/$image" DESKTOP_CLEAN_INSTALL=1 HERMES_DESKTOP_DEB="$PWD/$deb"
+    bun --no-install test --timeout 800000 tests/e2e/deb.test.ts
+    xvfb-run -a bun --no-install test --timeout 1500000 tests/e2e/packaged.test.ts tests/e2e/clean-install.test.ts
+    xvfb-run -a bun --no-install test --timeout 120000 tests/e2e/real-backend.test.ts tests/e2e/workspace.test.ts -t packaged

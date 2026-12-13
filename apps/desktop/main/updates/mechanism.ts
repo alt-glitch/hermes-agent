@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { relaunchTarget } from '../appimage.ts'
 import type { ChildRegistry } from '../children.ts'
 import type { Identity } from '../identity.ts'
 import type { Logger } from '../log.ts'
@@ -129,7 +130,7 @@ export async function mechanismFor(plan: UpdatePlan, deps: MechanismDeps): Promi
         recordHandoff: () => recordHandoff(deps.userData, process.pid),
         pid: process.pid,
         relaunch: {
-          command: process.env['APPIMAGE'] ?? process.execPath,
+          command: relaunchTarget(process.execPath, process.env),
           args: app.isPackaged ? [] : [app.getAppPath()],
         },
         quit: () => deps.quit(),
