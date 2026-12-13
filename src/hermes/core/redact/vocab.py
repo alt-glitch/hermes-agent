@@ -151,17 +151,6 @@ def label_of(token: str, literals: tuple[str, ...]) -> str:
     return max((lit for lit in literals if token.startswith(lit)), key=len, default="")
 
 
-_WORD_CHUNK = r"[a-z]{2,20}|[0-9]{2,4}|v[0-9]{1,3}"
-
-
-def reads_as_words(body: str) -> bool:
-    """``learn-extra``, ``prod-deployment-01``: separated lowercase words and short numbers, one of
-    them a 3+ letter word. Key material mixes case and digits inside a chunk or runs unseparated."""
-    chunks = [c for c in re.split(r"[-_.]", body) if c]
-    return (len(chunks) >= 2 and any(len(c) >= 3 and c.isalpha() for c in chunks)
-            and all(rx(_WORD_CHUNK).fullmatch(c) for c in chunks))
-
-
 def is_opaque(token: str) -> bool:
     """A 16+ alphanumeric run mixing two of lower, upper and digit."""
     for m in rx(r"[A-Za-z0-9]{16,}+").finditer(token):
@@ -171,11 +160,10 @@ def is_opaque(token: str) -> bool:
     return False
 
 
-def token_is_benign(token: str, label: str, glued: bool) -> bool:
-    """A vendor-shaped match that is a word, not a key: a slug body (``sk-learn-extra``), or a
-    non-opaque match glued to an identifier by ``-``/``_`` (``backup-sk-prod``)."""
-    if reads_as_words(token[len(label):]):
-        return True
+def token_is_benign(token: str, glued: bool) -> bool:
+    """A vendor-shaped match that is part of a word, not a key: a non-opaque match glued to an identifier
+    by ``-``/``_`` (``backup-sk-prod``). A free-standing one is masked even when its body reads as words
+    (``sk-learn-extra``), as `main` masks it: only its URL guard excuses word slugs."""
     return glued and not token.startswith(_UNMISTAKABLE_PREFIXES) and not is_opaque(token)
 
 
