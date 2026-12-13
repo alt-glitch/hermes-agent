@@ -19,7 +19,7 @@ import httpx
 import psutil
 
 from hermes.core.fs import FileLock, LockTimeout
-from hermes.core.owner import Background, Stop
+from hermes.core.owner import Background
 from hermes.core.units import seconds
 from hermes.model.local import fit
 from hermes.model.local.catalog import (
