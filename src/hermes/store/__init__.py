@@ -71,6 +71,7 @@ __all__ += [
     "room_sessions",
     "rooms",
     "routes",
+    "routing_repair",
     "session_dump",
     "session_rows",
     "sessions",

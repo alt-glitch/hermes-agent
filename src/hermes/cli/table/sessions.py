@@ -181,6 +181,11 @@ class SessionsRetitleSkills(Args):
     limit: Annotated[int, A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)')]
 
 
+class SessionsRepairRouting(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Perform the adoptions (default: report only)')]
+    max_gap_seconds: Annotated[float | None, A('--max-gap-seconds', type=float, help="Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)")]
+
+
 class SessionsRepairPrompts(Args):
     apply: Annotated[bool, A('--apply', action='store_true', help='Clear the verified prompts (default: report only)')]
     json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation')]
@@ -266,12 +271,10 @@ NODES = (
       description='Switch the on-disk journal mode of the session store. Hermes never live-downgrades a WAL database at startup (other processes may hold uncheckpointed commits), so `database.journal_mode: delete` cannot self-apply to an existing WAL store. Run this with the gateway, dashboard and every CLI stopped: it refuses while any process holds the file, switches the mode, and verifies the file header.',
       arguments=SessionsSetJournalMode),
     C(('sessions', 'repair-routing'),
+      handler=_maintenance('repair_routing'),
       help='Re-stamp gateway sessions that lost their routing identity',
       description='Find gateway conversations stranded in session rows whose routing identity (session_key/chat_id/origin) was never written — the damage a corrupt state.db write path leaves behind (#82616). Such a row is invisible to restart recovery, so the chat resumes an older session instead. Re-stamps each orphan from the keyed predecessor it continues, and only when that predecessor is unambiguous. Reports without touching the database unless --apply is given.',
-      arguments=(
-        A('--apply', action='store_true', help='Perform the adoptions (default: report only)'),
-        A('--max-gap-seconds', type=float, help="Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)"),
-    )),
+      arguments=SessionsRepairRouting),
     C(('sessions', 'repair-profiles'),
       help='Settle session/routing state that landed under the wrong profile',
       description="Scan every profile's state.db (and the gateway's voice-mode / sessions.json files) for durable state crossed between profiles: rows whose profile_name disagrees with their session key, rows sitting in another profile's store, parent links crossing namespaces, routing rows outside the default store or for a profile that no longer exists, and Telegram topic / voice-mode entries missing their bot's profile. Reports without touching anything unless --apply is given; --apply refuses while a gateway is running, snapshots every store first, and is safe to re-run.",

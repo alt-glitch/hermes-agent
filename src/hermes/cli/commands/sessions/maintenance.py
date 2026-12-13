@@ -19,7 +19,16 @@ from hermes.core.config.views import DatabaseSection
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, JsonValue
 from hermes.model import ModelError, RouteError
-from hermes.store import StoreError, holders, lineage, maintenance, prompt_refresh, recovery, skill_turns
+from hermes.store import (
+    StoreError,
+    holders,
+    lineage,
+    maintenance,
+    prompt_refresh,
+    recovery,
+    routing_repair,
+    skill_turns,
+)
 from hermes.store import repair as state_repair
 from hermes.store.sessions import TitleRefused, upgrade_state
 from hermes.store.titles import next_title_in_lineage
@@ -34,6 +43,7 @@ if TYPE_CHECKING:
         SessionsRefreshPrompts,
         SessionsRepair,
         SessionsRepairPrompts,
+        SessionsRepairRouting,
         SessionsRetitleSkills,
         SessionsSetJournalMode,
     )
@@ -539,3 +549,47 @@ def retitle_skills(ctx: Context[SessionsRetitleSkills]) -> int:
         return 0
 
     return _with_store(ctx, "retitle-skills", run)
+
+
+def repair_routing(ctx: Context[SessionsRepairRouting]) -> int:
+    """`main`'s report (and, with --apply, repair) of gateway conversations whose rows lost their routing identity
+    (#82616): each orphan re-stamped from the keyed session it unambiguously continues (`store.routing_repair`)."""
+    args = ctx.args
+    owner = ctx.home.profile.name
+
+    def run(store: SessionStore) -> int:
+        found = store.db.read(lambda conn: routing_repair.orphans(conn, owner, max_gap=args.max_gap_seconds))
+        adoptable = [o for o in found if o.adoptable]
+        for orphan in found:
+            print(f"{orphan.orphan_id}  ({orphan.source}, {orphan.message_count} messages)")
+            if orphan.adoptable:
+                print(f"  → adopt into {orphan.session_key} (from {orphan.donor_id}, evidence: {orphan.evidence})")
+            else:
+                print(f"  ✗ not repairable — {orphan.reason}")
+        if not found:
+            print("✓ No gateway sessions are missing their routing identity.")
+            return 0
+        if not adoptable:
+            print(f"\n{len(found)} orphaned session(s) found, none unambiguously repairable. Nothing to do.")
+            return 0
+        if not args.apply:
+            print(f"\n{len(adoptable)} of {len(found)} orphaned session(s) can be repaired. "
+                  "Re-run with --apply to perform them.")
+            return 0
+        print("\nStop the gateway before applying — a running gateway still holds the old routing mapping in memory.")
+        if (refused := confirm(f"Adopt {len(adoptable)} orphaned session(s)? [y/N] ",
+                               declined="Aborted — nothing was changed.", unattended=None)) is not None:
+            return refused
+        repaired = 0
+        for orphan in adoptable:
+            assert orphan.donor_id is not None
+            donor = orphan.donor_id
+            if store.db.write(lambda conn: routing_repair.adopt(conn, orphan.orphan_id, donor, owner)):
+                repaired += 1
+                print(f"✓ {orphan.orphan_id} now owns {orphan.session_key}")
+            else:
+                print(f"✗ {orphan.orphan_id} was not adopted (the row changed since it was reported)")
+        print(f"\nRepaired {repaired} of {len(adoptable)} session(s).")
+        return 0
+
+    return _with_store(ctx, "repair-routing", run)
