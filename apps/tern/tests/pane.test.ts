@@ -77,26 +77,25 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { ok: true }
       case 'models.plan': {
         const args = String(field(params, 'args'))
-        const sample = {
-          provider: 'provider',
-          revision: 'before',
-          persist: false,
-          reasoning: null,
-          choice: { model: 'New', provider: 'provider' },
-        }
+        const apply = (reasoning: string | null, model = 'New') => ({
+          kind: 'apply',
+          choice: { model, provider: 'provider' },
+          reasoning,
+        })
+        const sample = { revision: 'before', persist: false, step: apply(null) }
         switch (args) {
           case '':
-            return { ...sample, provider: null, choice: null }
+            return { ...sample, step: { kind: 'pick', provider: null } }
           case 'New --provider provider':
             return sample
           case 'New --provider provider --reasoning low --session':
-            return { ...sample, reasoning: 'low' }
+            return { ...sample, step: apply('low') }
           case 'New --global':
             return { ...sample, persist: true }
           case 'New --reasoning high --global':
-            return { ...sample, persist: true, reasoning: 'high' }
+            return { ...sample, persist: true, step: apply('high') }
           case 'reset':
-            return { ...sample, choice: { model: 'M', provider: 'provider' }, reasoning: 'inherit' }
+            return { ...sample, step: apply('inherit', 'M') }
           default:
             throw new Error('Unexpected model plan')
         }
