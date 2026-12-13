@@ -65,7 +65,7 @@ test(`portal: update panel retries the local feed and stages a checksummed downl
       },
     })
     await guard(w, app, 'updates-portal', async () => {
-      const version = 'button[aria-label="Updates"]'
+      const version = '[data-status-item="version-client"] button'
       await app.waitFor(
         "document.querySelector('" + version + "')?.dataset.updateState==='idle'",
         'desktop updater attached',

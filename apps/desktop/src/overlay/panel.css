@@ -17,48 +17,6 @@
   padding: var(--portal-page-top) var(--page-content-inset) 1.5rem;
 }
 
-.panel-header {
-  display: flex;
-  flex-shrink: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.panel-header[data-actions='true'] {
-  padding-right: 32px;
-}
-
-.panel-header-titles {
-  min-width: 0;
-}
-
-.panel-header h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--color-foreground);
-}
-
-.panel-header p {
-  margin: 0;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: color-mix(in oklab, var(--color-muted-foreground) 80%, transparent);
-}
-
-.panel-header-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-}
-
 .panel-body {
   display: flex;
   flex: 1;
@@ -235,106 +193,6 @@
   padding: 0 8px 24px 4px;
 }
 
-.panel-empty {
-  display: grid;
-  flex: 1;
-  place-items: center;
-  padding: 40px 24px;
-  text-align: center;
-}
-
-.panel-empty-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.panel-empty-inner .panel-empty-icon {
-  display: block;
-  font-size: 20px;
-  line-height: 20px;
-  color: color-mix(in oklab, var(--color-muted-foreground) 50%, transparent);
-}
-
-.panel-empty-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  color: color-mix(in oklab, var(--color-foreground) 90%, transparent);
-}
-
-.panel-empty-description {
-  max-width: 384px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 19.5px;
-  color: color-mix(in oklab, var(--color-muted-foreground) 70%, transparent);
-}
-
-.panel-empty-action {
-  margin-top: 8px;
-}
-
-.panel-empty-card {
-  min-width: 0;
-  flex: 1;
-}
-
-.empty-state {
-  display: grid;
-  min-height: 192px;
-  place-items: center;
-  text-align: center;
-}
-
-.empty-state-title {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.empty-state-description {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--color-muted-foreground);
-}
-
-.empty-state-action {
-  margin-top: 12px;
-}
-
-/* The portal's empty card (main's `[data-page-surface] .panel-empty` over EmptyState). */
-.overlay-page .empty-state {
-  min-height: 0;
-  padding: 24px 16px;
-  border-radius: 15px;
-  background: color-mix(in srgb, var(--color-foreground) 5%, transparent);
-}
-
-.overlay-page .empty-state > div {
-  max-width: 448px;
-}
-
-.overlay-page .empty-state-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 19.6px;
-  color: var(--ui-text-primary);
-}
-
-.overlay-page .empty-state-description {
-  margin-top: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 19.6px;
-  color: var(--portal-page-description-ink);
-}
-
-.overlay-page .empty-state-action {
-  margin-top: 16px;
-}
-
 .panel-section-label {
   font-size: 9.6px;
   font-weight: 500;
@@ -454,46 +312,72 @@
   font-weight: 600;
 }
 
-.page-header {
-  display: grid;
+/* main apps/desktop/src/app/overlays/panel.css at 770108ef16, carried as is. */
+/* V2 page density. Classic cards retain their existing utility styles. */
+/* Management pages (Schedules, Spawn tree, Agents, Webhooks) share the page column the searchable
+   pages use, so their H1 and content line up with Library and Capabilities. */
+[data-page-surface] .management-panel {
+  width: 100%;
+  max-width: var(--page-content-max-width);
+  margin-inline: auto;
+  padding: var(--portal-page-top) var(--page-content-inset) 1.5rem;
+}
+
+/* A quiet count at the heading row's end ("3 schedules"). */
+[data-page-surface] .panel-header-meta {
+  color: var(--ui-text-tertiary);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-page-surface] .panel-row {
+  height: 2.75rem;
   flex-shrink: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'title actions'
-    'description description';
-  align-items: center;
-  column-gap: 16px;
-  margin-bottom: 24px;
-  font-weight: 500;
+  font-size: var(--portal-type-body-size);
 }
 
-.page-header h1 {
-  grid-area: title;
+[data-page-surface] .panel-row-meta {
+  color: var(--ui-text-tertiary);
+  font-size: var(--portal-type-meta-size);
+}
+
+/* Group labels take the page's one 10px label style (895:9593 "AGENT", "BEHAVIOR"). */
+[data-page-surface] .panel-section-label {
+  color: var(--ui-text-tertiary);
+  font-size: var(--portal-type-caption-size);
+  font-weight: var(--portal-weight-regular);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1.4;
+}
+
+/* An empty panel's card sits at the top of its column and spans it. */
+[data-page-surface] .panel-empty {
   min-width: 0;
-  margin: 0;
-  padding-inline-end: 4.8px;
-  overflow: clip visible;
-  font-family: var(--portal-font-display);
-  font-size: 40px;
-  font-weight: 400;
-  line-height: 44px;
-  letter-spacing: -1px;
-  white-space: nowrap;
-  color: var(--ui-text-primary);
+  flex: 1;
 }
 
-.page-header-description {
-  grid-area: description;
-  min-width: 0;
-  margin-top: 6px;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--portal-page-description-ink);
+[data-page-surface] .panel-meta {
+  grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  font-size: var(--portal-type-ui-size);
 }
 
-.page-header-actions {
-  grid-area: actions;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+[data-page-surface] .panel-meta dt {
+  color: var(--ui-text-tertiary);
+}
+
+[data-page-surface] .panel-block {
+  padding: 1rem;
+  font-size: var(--portal-type-ui-size);
+}
+
+@media (min-width: 47.5rem) {
+  [data-page-surface] .panel-list {
+    width: clamp(15rem, 24vw, 20rem);
+  }
+
+  [data-page-surface] .panel-detail > div {
+    padding-left: 1rem;
+  }
 }

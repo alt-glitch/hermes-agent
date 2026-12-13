@@ -75,3 +75,13 @@ def test_a_queue_verb_from_the_terminal_ui_is_not_sent_as_a_prompt(server: Any) 
     app, home = server
     assert _run(app, home, "old", "/queue list") == "/queue list is not in this build of Hermes yet."
     assert _run(app, home, "old", "/q clear") == "/queue clear is not in this build of Hermes yet."
+
+
+def test_a_side_question_does_not_resume_an_ended_conversation(server: Any) -> None:
+    """`/btw` answers beside the conversation and stores nothing: an ended one stays ended."""
+    app, home = server
+    before = _rows(home)
+    assert _run(app, home, "old", "/btw what was that?") == "no active session for /btw"
+    assert _run(app, home, "run", "/btw what was that?") == "no active session for /btw"
+    app.services.live.join(timeout=60)
+    assert _rows(home) == before

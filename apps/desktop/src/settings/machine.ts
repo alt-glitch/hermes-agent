@@ -8,6 +8,7 @@
 import type { DesktopSettings, ResultOf } from '@hermes/desktop-ipc'
 import { useCallback, useEffect, useState } from 'react'
 
+import { reportFailure } from '../notify/toasts'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 
@@ -33,13 +34,13 @@ export const useDesktopSettings = (): [
   DesktopSettings | null,
   (change: Partial<DesktopSettings>) => void,
 ] => {
-  const { bridge } = useServices()
+  const { bridge, toasts, t } = useServices()
   const [value, setValue] = useState<DesktopSettings | null>(null)
   useEffect(() => {
     let live = true
     bridge.invoke('settings.get').then(
       next => live && setValue(next),
-      () => undefined,
+      error => live && reportFailure(toasts, t.t('common.error'))(error),
     )
     const off = bridge.on('settings.changed', next => setValue(next))
     return () => {
@@ -49,9 +50,11 @@ export const useDesktopSettings = (): [
   }, [bridge])
   const set = useCallback(
     (change: Partial<DesktopSettings>) => {
-      bridge.invoke('settings.set', change).then(setValue, () => undefined)
+      bridge
+        .invoke('settings.set', change)
+        .then(setValue, reportFailure(toasts, t.t('settings.config.autosaveFailed')))
     },
-    [bridge],
+    [bridge, toasts, t],
   )
   return [value, set]
 }
@@ -60,13 +63,13 @@ export const useQuickEntry = (): [
   QuickEntryState | null,
   (change: { enabled?: boolean; shortcut?: string }) => void,
 ] => {
-  const { bridge } = useServices()
+  const { bridge, toasts, t } = useServices()
   const [value, setValue] = useState<QuickEntryState | null>(null)
   useEffect(() => {
     let live = true
     bridge.invoke('quickEntry.settings').then(
       next => live && setValue(next),
-      () => undefined,
+      error => live && reportFailure(toasts, t.t('common.error'))(error),
     )
     return () => {
       live = false
@@ -74,9 +77,11 @@ export const useQuickEntry = (): [
   }, [bridge])
   const set = useCallback(
     (change: { enabled?: boolean; shortcut?: string }) => {
-      bridge.invoke('quickEntry.configure', change).then(setValue, () => undefined)
+      bridge
+        .invoke('quickEntry.configure', change)
+        .then(setValue, reportFailure(toasts, t.t('settings.config.autosaveFailed')))
     },
-    [bridge],
+    [bridge, toasts, t],
   )
   return [value, set]
 }

@@ -19,7 +19,6 @@ from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.context import NotBuilt
-from hermes.cli.install import install_id
 from hermes.core.config import migrations, schema, upgrade
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.yaml import Document
@@ -29,6 +28,7 @@ from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_re
 from hermes.model.custom_endpoints import aliases, find, slug
 from hermes.model.routing import NO_KEY
 from hermes.services import config_upgrade
+from hermes.services.install import install_id
 from hermes.services.setup.files import seed_config
 from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
 

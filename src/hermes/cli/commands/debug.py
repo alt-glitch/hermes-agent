@@ -217,7 +217,7 @@ def _dump(ctx: Context[Share], scrub: bool) -> str:
 
 
 def _version(ctx: Context[object]) -> str:
-    from hermes.cli import install
+    from hermes.services import install
 
     facts, _stamp = install.read(install.executing_root(), ctx.home, ctx.environ)
     return install.version(facts)[0]

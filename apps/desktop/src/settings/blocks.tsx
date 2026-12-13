@@ -49,17 +49,20 @@ export const LinkRow = ({
   description,
   value,
   icon,
+  pressed,
   onClick,
 }: {
   readonly label: string
   readonly description: string
   readonly value?: string
   readonly icon?: ReactNode
+  /** Marked as the suggested pick (a link named it). */
+  readonly pressed?: boolean
   readonly onClick: () => void
 }) => {
   if (!useRowMatches(label, description)) return null
   return (
-    <button className="s-link-row" onClick={onClick} type="button">
+    <button aria-pressed={pressed} className="s-link-row" onClick={onClick} type="button">
       {icon}
       <span className="s-link-copy">
         <span className="s-link-label">{label}</span>

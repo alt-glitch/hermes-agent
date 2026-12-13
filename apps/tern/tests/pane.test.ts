@@ -9,6 +9,11 @@ import { Pane } from '../src/pane'
 import { view } from '../src/presentation'
 
 const scratch: string[] = []
+
+/** A models.plan step that switches to `model` (the fake backend's plans). */
+function applyStep(reasoning: string | null, model = 'New') {
+  return { kind: 'apply', choice: { model, provider: 'provider' }, reasoning }
+}
 afterEach(() => {
   for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true })
 })
@@ -77,26 +82,20 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { ok: true }
       case 'models.plan': {
         const args = String(field(params, 'args'))
-        const sample = {
-          provider: 'provider',
-          revision: 'before',
-          persist: false,
-          reasoning: null,
-          choice: { model: 'New', provider: 'provider' },
-        }
+        const sample = { revision: 'before', persist: false, step: applyStep(null) }
         switch (args) {
           case '':
-            return { ...sample, provider: null, choice: null }
+            return { ...sample, step: { kind: 'pick', provider: null } }
           case 'New --provider provider':
             return sample
           case 'New --provider provider --reasoning low --session':
-            return { ...sample, reasoning: 'low' }
+            return { ...sample, step: applyStep('low') }
           case 'New --global':
             return { ...sample, persist: true }
           case 'New --reasoning high --global':
-            return { ...sample, persist: true, reasoning: 'high' }
+            return { ...sample, persist: true, step: applyStep('high') }
           case 'reset':
-            return { ...sample, choice: { model: 'M', provider: 'provider' }, reasoning: 'inherit' }
+            return { ...sample, step: applyStep('inherit', 'M') }
           default:
             throw new Error('Unexpected model plan')
         }
@@ -379,6 +378,7 @@ test('palette completion, background controls and a live review guide share one 
     id: 'deleg_test',
     parent: app.chat.id,
     mode: 'background',
+    call: null,
     started_at: 1,
     children: [
       {

@@ -96,7 +96,7 @@ for (const action of ['on', 'off', 'later', 'stale', 'reconnect', 'delivery']) {
       if (action === 'reconnect') {
         await app.press('Escape')
         await app.waitFor(`!${modal} && !(${trigger})`, 'dismissed without a decision')
-        await app.eval("document.querySelector('.portal-machine-state').focus()")
+        await app.eval("document.querySelector('.portal-machine-status').focus()")
         await app.press('Enter')
         await app.waitFor("!!document.querySelector('.backend-menu')", 'gateway actions')
         await app.click('.backend-menu-tool[aria-label="Reconnect machine"]')

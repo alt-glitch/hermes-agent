@@ -5,7 +5,7 @@
 #   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh
 #   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh -s -- --skip-browser
 #
-# Clones Hermes into $HERMES_HOME/hermes-agent, finds or downloads a Python >= 3.12 to run pm,
+# Clones Hermes into $HERMES_HOME/hermes-agent, finds or downloads a Python >= 3.14 to run pm,
 # lets pm install the pinned tools and the Python environment, links ~/.local/bin/hermes, and
 # prepares the data directory. Re-running converges: it moves a clean checkout forward, and when
 # pm fails after the move it puts the checkout back, so the install that worked keeps working.
@@ -170,8 +170,8 @@ fetch_pinned() {
     mv -f "$part" "$FETCHED" || fail "cannot write $FETCHED"
 }
 
-python_ok() { # a Python >= 3.12 that runs
-    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1
+python_ok() { # a Python >= 3.14 that runs: pm's source uses 3.14's lazy annotations, like the rest of the tree
+    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 14))' >/dev/null 2>&1
 }
 
 bootstrap_owned() {
@@ -188,7 +188,7 @@ release_bootstrap() { if bootstrap_owned; then rm -rf "$staging"; fi; }
 bootstrap_python() {
     BOOT_PY=""
     if [ "${HERMES_INSTALL_SYSTEM_PYTHON:-1}" != 0 ]; then
-        for name in python3.14 python3.13 python3.12 python3 python; do
+        for name in python3.14 python3 python; do
             candidate=$(command -v "$name" 2>/dev/null) || continue
             # macOS's /usr/bin/python3 is a stub that opens an install dialog without the CLT.
             [ "$(uname -s)" = Darwin ] && [ "$candidate" = /usr/bin/python3 ] && continue
@@ -201,7 +201,7 @@ bootstrap_python() {
     if [ -n "${TERMUX_VERSION:-}" ]; then
         say "Installing Python with pkg"
         pkg install -y python >&2 || fail "pkg install python failed"
-        python_ok "$PREFIX/bin/python3" || fail "Termux's python3 is older than 3.12; run pkg upgrade"
+        python_ok "$PREFIX/bin/python3" || fail "Termux's python3 is older than 3.14; run pkg upgrade"
         BOOT_PY="$PREFIX/bin/python3"
         return 0
     fi

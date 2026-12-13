@@ -34,7 +34,10 @@ class Tree(NamedTuple):
     def launcher(self) -> Path:
         return self.root / ".hermes" / "bin" / ("hermes.cmd" if os.name == "nt" else "hermes")
 
-    def git(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    def git(
+        self, *args: str, timeout: float = 120, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """git in this checkout, in this process's environment or, given `env`, in that one whole."""
         return subprocess.run(
             ["git", "-c", "core.hooksPath=", *args],
             cwd=self.root,
@@ -43,6 +46,7 @@ class Tree(NamedTuple):
             timeout=timeout,
             stdin=subprocess.DEVNULL,
             check=False,
+            env=None if env is None else dict(env),
         )
 
     def head(self) -> str | None:
@@ -142,8 +146,11 @@ def running_gateway_pid(home: Path) -> int | None:
     return pid
 
 
-def restart_gateway(launcher: Path, home: Path, environ: Mapping[str, str]) -> Outcome | None:
-    """Restart the gateway `home` runs on the code `launcher` starts; None when none runs.
+def restart_gateway(
+    launcher: Path, home: Path, environ: Mapping[str, str], *, interrupt: bool = False
+) -> Outcome | None:
+    """Restart the gateway `home` runs on the code `launcher` starts; None when none runs. `interrupt`
+    (`hermes update --force`): live turns are interrupted instead of the restart refusing while they run.
 
     The call agreed with the gateway lead (`plans/gateway.md`, "From services ... round 2"): the new
     tree.s `hermes gateway restart --detach` with that home, which also stops a gateway `main` started."""
@@ -151,7 +158,8 @@ def restart_gateway(launcher: Path, home: Path, environ: Mapping[str, str]) -> O
         return None
     try:
         done = subprocess.run(
-            [str(launcher), "gateway", "restart", "--detach"],  # no service: the replacement starts in the background
+            # no service: the replacement starts in the background
+            [str(launcher), "gateway", "restart", "--detach", *(["--interrupt"] if interrupt else [])],
             env={**clean_environment(environ), "HERMES_HOME": str(home)},
             capture_output=True,
             text=True,
@@ -164,3 +172,24 @@ def restart_gateway(launcher: Path, home: Path, environ: Mapping[str, str]) -> O
     if done.returncode != 0:
         return Outcome(False, "The gateway did not restart; run `hermes gateway restart`.")
     return Outcome(True, "Gateway restarted on the new version")
+
+
+def restart_gateways(launcher: Path, root: Path, environ: Mapping[str, str], *,
+                     interrupt: bool = False) -> list[tuple[str, Outcome]]:
+    """Every gateway running under the data root restarted once on the new code (`main`'s fleet restart):
+    the default profile's (which serves the others) first, then any profile that runs its own. A process
+    two homes name is restarted through the first."""
+    profiles = root / "profiles"
+    homes = [("default", root), *((p.name, p) for p in sorted(profiles.iterdir()) if p.is_dir())] if profiles.is_dir() \
+        else [("default", root)]
+    seen: set[int] = set()
+    restarted: list[tuple[str, Outcome]] = []
+    for name, home in homes:
+        pid = running_gateway_pid(home)
+        if pid is None or pid in seen:
+            continue
+        seen.add(pid)
+        outcome = restart_gateway(launcher, home, environ, interrupt=interrupt)
+        if outcome is not None:
+            restarted.append((name, outcome))
+    return restarted

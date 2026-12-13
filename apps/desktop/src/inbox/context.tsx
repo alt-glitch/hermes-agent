@@ -99,7 +99,7 @@ export const InboxBadge = () => {
   return (
     <span
       aria-label={t.t('inbox.unreadCount', { count })}
-      className="inbox-count portal-nav-row-count"
+      className="ml-auto min-w-4 shrink-0 rounded-full bg-(--ui-control-active-background) px-1.5 text-center text-[0.625rem] font-semibold leading-4 text-foreground tabular-nums portal-nav-row-count"
       data-slot="inbox-nav-badge"
       role="status"
     >

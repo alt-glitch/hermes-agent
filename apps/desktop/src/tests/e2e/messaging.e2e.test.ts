@@ -97,8 +97,7 @@ test('portal: manage messaging credentials, pairing, access and restart on just 
       'cleared credential',
     )
     expect(values()).not.toContain(token)
-    await app.click('.msg-sheet button[aria-label=Close]')
-    await app.waitFor("!document.querySelector('.msg-sheet')", 'the platform list')
+    // main's Portal draws the list beside the detail (c884317d35): the next platform is one click away.
     await app.click('[data-channel=loopback]')
     await app.waitFor(
       "!!document.querySelector('[data-platform=loopback] [role=switch]')",

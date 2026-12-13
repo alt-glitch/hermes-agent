@@ -45,20 +45,54 @@ export class Menu implements Picker {
     if (!plan) return null
     const catalog = await owner.client.call('models.list')
     if (!owner.current()) return null
-    return Menu.models(catalog, model => commit(route.apply(owner, plan, model)), plan.provider)
+    return Menu.models(
+      catalog,
+      model => commit(route.apply(owner, plan, model)),
+      plan.step.provider,
+      route.active ?? catalog.current,
+    )
   }
 
-  static models(catalog: ModelCatalog, use: (choice: ModelChoice) => void, provider: string | null): Menu {
-    const models = catalog.providers
+  /**
+   * Every model the catalog offers, the current one first and marked (designer #22: main Ink starts on it
+   * and says `Current:`); a provider without a key says so once, on its first row.
+   */
+  static models(
+    catalog: ModelCatalog,
+    use: (choice: ModelChoice) => void,
+    provider: string | null,
+    current: ModelChoice | null = null,
+  ): Menu {
+    const isCurrent = (p: string, m: string) =>
+      current !== null && current.provider === p && current.model === m
+    const rows = catalog.providers
       .filter(p => !provider || p.id === provider)
       .flatMap(p =>
-        p.models.map(m => ({
+        p.models.map((m, i) => ({
           label: m.name,
-          detail: `${p.name}${p.configured ? '' : ' (no key)'}`,
+          detail: isCurrent(p.id, m.id)
+            ? `${p.name} · current`
+            : i === 0 && !p.configured
+              ? `${p.name} (no key)`
+              : p.name,
           select: () => use({ provider: p.id, model: m.id }),
+          current: isCurrent(p.id, m.id),
         })),
       )
-    return new Menu('model', '', filter => {
+    const listed = rows.some(r => r.current)
+    const head =
+      current !== null && !listed
+        ? [
+            {
+              label: current.model,
+              detail: `${current.provider} · current`,
+              select: () => use(current),
+              current: true,
+            },
+          ]
+        : []
+    const models = [...head, ...rows.filter(r => r.current), ...rows.filter(r => !r.current)]
+    return new Menu(current === null ? 'model' : `model · current: ${current.model}`, '', filter => {
       const f = filter.toLowerCase()
       return models.filter(m => `${m.label} ${m.detail}`.toLowerCase().includes(f))
     })

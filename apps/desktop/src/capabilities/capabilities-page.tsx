@@ -43,12 +43,10 @@ const Scope = ({ query, page }: PageProps & { readonly page: Surface }) => {
       query: { ...query, connection: backends.connection, agentProfile: profile },
     })
   return (
-    <section className="cap-page" data-shell={t.shell}>
+    <section className="cap-page">
       <div className="cap-inner">
         <header className="cap-header">
-          {t.shell === 'portal' && (
-            <h1>{page === 'connections' ? t.t('features.connections.page.title') : 'Hermes Market'}</h1>
-          )}
+          <h1>{page === 'connections' ? t.t('features.connections.page.title') : 'Hermes Market'}</h1>
           <label>
             {t.t('skills.configuringProfile')}
             <select value={name} onChange={event => choose(event.currentTarget.value)}>
@@ -198,7 +196,7 @@ const Catalog = ({ query, profile }: CatalogProps) => {
         <Tabs.Trigger value="skills">
           {t.t('skills.tabSkills')} <small>{installed.value?.length}</small>
         </Tabs.Trigger>
-        {(t.shell === 'classic' || current === 'connectors') && (
+        {current === 'connectors' && (
           <Tabs.Trigger value="connectors">{t.t('connectorsPage.title')}</Tabs.Trigger>
         )}
         <Tabs.Trigger value="toolsets">

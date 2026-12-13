@@ -5,7 +5,8 @@
  */
 
 import { createInterface } from 'node:readline'
-import { newRequestId, newSessionId, type Event, type SessionId } from '@hermes/wire'
+import { newRequestId, type AttachmentId, type Event, type SessionId } from '@hermes/wire'
+import { newLocalSessionId } from '../run/answers'
 import { resolveResume } from '../wire/session-stream'
 import type { Launch } from '../launch'
 import { sanitize } from '../text/sanitize'
@@ -91,7 +92,7 @@ export class LinePrinter {
 
 async function open(launch: Launch, backend: Backend): Promise<SessionId> {
   const target = launch.resume
-  if (target === null) return newSessionId()
+  if (target === null) return newLocalSessionId() // a chat at this terminal, filed as main's local chat
   const session = await resolveResume(backend.client, target)
   return (await backend.client.call('sessions.get', { session })).id
 }
@@ -130,24 +131,33 @@ export async function runLines(
   const unfollow = await backend.client.follow(session, e => printer.event(e))
   const rl = createInterface({ input: out.input, terminal: false })
   let code = 0
-  if (out.interactive) out.write('> ')
-  for await (const line of rl) {
-    if (line.trim() === '') continue
-    if (line.trim() === '/quit' || line.trim() === '/exit') break
+  const send = async (text: string, attachments: readonly AttachmentId[] = []): Promise<void> => {
     const done = printer.finished()
     try {
       await backend.client.call('turn.send', {
         session,
         request: newRequestId(),
-        text: line,
+        text,
         mode: 'queue',
-        create: { source: 'tui', cwd: launch.cwd, ...launch.creation },
+        create: { source: 'cli', cwd: launch.cwd, ...launch.creation },
+        ...(attachments.length ? { attachments } : {}),
       })
       await done
     } catch (error) {
-      process.stderr.write(`hermes: ${error instanceof Error ? error.message : String(error)}\n`)
+      process.stderr.write(`hermes: ${sanitize(error instanceof Error ? error.message : String(error))}\n`)
       code = 1
     }
+  }
+  if (launch.seed !== null) {
+    const added = launch.seed.images.map(path => backend.client.call('attachments.add_path', { path }))
+    const files = (await Promise.all(added)).map(file => file.id)
+    await send(launch.seed.text, files)
+  }
+  if (out.interactive) out.write('> ')
+  for await (const line of rl) {
+    if (line.trim() === '') continue
+    if (line.trim() === '/quit' || line.trim() === '/exit') break
+    await send(line)
     if (out.interactive) out.write('> ')
   }
   unfollow()

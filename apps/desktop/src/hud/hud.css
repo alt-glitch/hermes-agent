@@ -26,10 +26,6 @@
   pointer-events: none;
 }
 
-:root[data-shell='classic'] .hud {
-  --hud-bar-height: 41px;
-}
-
 :root[data-shell='portal'] .hud {
   --hud-sheet: var(--portal-raw-navy-channels);
   --hud-ink-user: var(--portal-hud-ink-user);
@@ -132,60 +128,6 @@
   padding: 5px 32px 5px 9px;
   border: 1px solid transparent;
   background: transparent;
-}
-
-:root[data-shell='classic'] .hud > .thread .thread-body {
-  gap: 6px;
-}
-
-/* Classic draws the prompt as a full-width line, its time and Restore over its end on hover. */
-:root[data-shell='classic'] .hud > .thread .prompt-row {
-  position: relative;
-  display: block;
-  margin: 0;
-  padding: 4px 0 0;
-}
-
-:root[data-shell='classic'] .hud > .thread .prompt-line {
-  display: block;
-  max-width: none;
-}
-
-:root[data-shell='classic'] .hud > .thread .prompt-bubble-wrap {
-  align-items: stretch;
-}
-
-:root[data-shell='classic'] .hud > .thread .prompt-bubble {
-  width: 100%;
-  padding: 8px 36px 8px 12px;
-  border-radius: 3.2px;
-  font-size: 14.3px;
-  line-height: 18.59px;
-}
-
-:root[data-shell='classic'] .hud > .thread .prompt-text {
-  display: block;
-  min-height: 20px;
-}
-
-:root[data-shell='classic'] .hud > .thread .prompt-meta {
-  position: absolute;
-  top: 10px;
-  right: 8px;
-}
-
-:root[data-shell='classic'] .hud > .thread .response-text,
-:root[data-shell='classic'] .hud > .thread .response-text p {
-  padding-left: 12px;
-  font-size: 14.3px;
-  line-height: 21.45px;
-  /* The reply's Markdown sizes itself from these (conversation/markdown.tsx). */
-  --conversation-text-font-size: 14.3px;
-  --dt-line-height: 21.45px;
-}
-
-:root[data-shell='classic'] .hud > .thread .response-text p {
-  padding-left: 0;
 }
 
 .hud > .thread .response-text {
@@ -446,9 +388,4 @@
   top: 0;
   left: 0;
   cursor: nwse-resize;
-}
-
-/* Toasts sit over the HUD's own frame (the classic top stack under the bar, not a titlebar). */
-.classic-toasts.hud-toasts[data-where='top'] {
-  top: 46px;
 }

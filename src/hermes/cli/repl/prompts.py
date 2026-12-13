@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
-    from hermes.cli.repl.display.skins import Skin
     from hermes.cli.repl.modals import Finished, Modals
     from hermes.core.i18n import Strings
+    from hermes.core.skins import Skin
     from hermes.slash import Confirm
 
 CONFIRM_TIMEOUT = 120.0  # main's slash-confirm modal gives up after two minutes, as "no input"

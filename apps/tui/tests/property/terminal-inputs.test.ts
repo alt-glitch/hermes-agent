@@ -30,7 +30,13 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   const home = mkdtempSync(join(tmpdir(), 'hermes-test-input-'))
   homes.push(home)
   const dir = join(home, 'tui-pending-inputs')
-  const launch = parseLaunch({ HERMES_HOME: home, HERMES_TUI_RESUME: resume }, [], '/work', '1')
+  // /new is how these cases switch chats; its confirm card (main's default) is tested in the integration suite.
+  const launch = parseLaunch(
+    { HERMES_HOME: home, HERMES_TUI_RESUME: resume, HERMES_TUI_NO_CONFIRM: '1' },
+    [],
+    '/work',
+    '1',
+  )
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
   const history = {
@@ -116,7 +122,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       return
     }
     if (method === 'models.plan' && field(params, 'args') === '')
-      return reply({ choice: null, provider: null, reasoning: null, persist: false, revision: 'first' })
+      return reply({ step: { kind: 'pick', provider: null }, persist: false, revision: 'first' })
     if (method === 'commands.list') return reply({ commands: [] })
     if (
       [
@@ -129,6 +135,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
         'models.set_default',
         'models.list',
         'sessions.list',
+        'sessions.query',
         'sessions.update',
       ].includes(String(method))
     ) {
@@ -557,7 +564,7 @@ test('a late branch cannot open or print in a newer chat', async () => {
   await tick()
   const fresh = t.subscriptions.current()
   t.app.paste('private follow-up')
-  await t.reply({ output: 'old branch', session: 'previous' })
+  await t.reply({ output: 'old branch', session: 'previous', lines: [], effect: null })
   expect(t.history.opened).toEqual([])
   expect(t.frame()).not.toContain('old branch')
   t.key('return')
@@ -567,24 +574,38 @@ test('a late branch cannot open or print in a newer chat', async () => {
 test('a command returns an exact session ID, even if that ID spells latest', async () => {
   const t = await start()
   t.send('/branch')
-  await t.reply({ output: '', session: 'latest' })
+  await t.reply({ output: '', session: 'latest', lines: [], effect: null })
   expect(t.history.opened).toEqual(['latest'])
   expect(t.subscriptions.current()).toBe('latest')
 })
 
-for (const command of ['/model', '/sessions']) {
-  test(`a late ${command} menu cannot capture Enter in another chat`, async () => {
-    const t = await start()
-    t.send(command)
-    await tick() // the plan is ready, but the picker data is still in flight
-    t.send('/new')
-    await tick()
-    t.app.paste('independent draft')
-    await t.reply(command === '/model' ? models : { sessions: [], next: null })
-    t.key('return')
-    expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
-  })
-}
+test('a late /model menu cannot capture Enter in another chat', async () => {
+  const t = await start()
+  t.send('/model')
+  await tick() // the plan is ready, but the picker data is still in flight
+  t.send('/new')
+  await tick()
+  t.app.paste('independent draft')
+  await t.reply(models)
+  t.key('return')
+  expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
+})
+
+test("the switcher's late pages cannot capture Enter in another chat once it closed", async () => {
+  const t = await start()
+  // The switcher's frame opens at once (its rows arrive into it); Esc closes it before they do.
+  t.send('/sessions')
+  await tick()
+  t.key('escape')
+  t.send('/new')
+  await tick()
+  t.app.paste('independent draft')
+  const page = { rows: [], next: null, used: 'none', took_ms: 1 }
+  await t.reply(page)
+  await t.reply(page)
+  t.key('return')
+  expect(field(t.calls.at(-1), 'text')).toBe('independent draft')
+})
 
 test('a draft model selection affects its own first send without writing the profile', async () => {
   const t = await start()
@@ -607,6 +628,8 @@ test('a stored chat cannot dispatch to the previous provider while a model chang
   t.send('/model')
   await tick()
   await t.reply(models)
+  // The picker starts on the chat's current model (main Ink): move to the offered one, then choose it.
+  t.key('down')
   t.key('return')
   expect(t.calls.at(-1)).toEqual({ session: 'previous', model: offered })
   t.send('send to solver')
@@ -624,6 +647,8 @@ test('a stored chat model cannot follow a late response to the next draft', asyn
   t.send('/model')
   await tick()
   await t.reply(models)
+  // The picker starts on the chat's current model (main Ink): move to the offered one, then choose it.
+  t.key('down')
   t.key('return')
   t.send('/new')
   await tick()
@@ -637,9 +662,9 @@ test('the newest navigation wins when two stored page reads overlap', async () =
   const t = await start()
   t.history.hold = true
   t.send('/branch')
-  await t.reply({ output: '', session: 'earlier' })
+  await t.reply({ output: '', session: 'earlier', lines: [], effect: null })
   t.send('/branch')
-  await t.reply({ output: '', session: 'later' })
+  await t.reply({ output: '', session: 'later', lines: [], effect: null })
   expect(t.history.opened).toEqual(['earlier', 'later'])
   t.history.reads[0]?.()
   await tick()
@@ -664,9 +689,7 @@ test('leaving a stored chat before model resolution cancels both session and glo
   t.send('/new')
   await tick()
   await t.reply({
-    choice: offered,
-    provider: offered.provider,
-    reasoning: 'high',
+    step: { kind: 'apply', choice: offered, reasoning: 'high' },
     persist: true,
     revision: 'prior',
   })
@@ -679,9 +702,7 @@ test('a saved model change uses the same profile revision and effort as the sess
   const t = await start(undefined, 'previous')
   t.send('/model solver --global --reasoning high')
   await t.reply({
-    choice: offered,
-    provider: offered.provider,
-    reasoning: 'high',
+    step: { kind: 'apply', choice: offered, reasoning: 'high' },
     persist: true,
     revision: 'prior',
   })

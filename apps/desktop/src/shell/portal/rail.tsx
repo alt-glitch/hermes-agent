@@ -3,7 +3,7 @@
  * notifications and settings at the foot, and the edge that resizes or folds it.
  */
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import robot from '../../assets/figma-rail-robot.svg'
 import wing from '../../assets/catalog-wing-retro.svg'
@@ -81,6 +81,21 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
   const [preview, setPreview] = useState<number | null>(null)
   const width = sheet ? FOLDED : (preview ?? (expanded ? remembered : FOLDED))
   const collapsed = width < 160
+  // main: mirror the live rail width onto :root so the frame, overlays and status bar stay aligned.
+  useLayoutEffect(() => {
+    if (sheet) return
+    const root = document.documentElement
+    root.style.setProperty('--portal-rail-width', `${width}px`)
+    root.dataset['globalNavCollapsed'] = collapsed ? 'true' : 'false'
+    return () => {
+      root.style.removeProperty('--portal-rail-width')
+      delete root.dataset['globalNavCollapsed']
+    }
+  }, [collapsed, sheet, width])
+  // Announced only when the rail folds or opens, never on mount (main: the live region starts empty).
+  const [announced, setAnnounced] = useState({ expanded, text: '' })
+  if (!sheet && announced.expanded !== expanded)
+    setAnnounced({ expanded, text: expanded ? 'Sidebar expanded' : 'Sidebar collapsed' })
 
   const destinations: readonly Destination[] = [
     {
@@ -249,7 +264,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
       />
       {!sheet && (
         <span aria-live="polite" className="sr-only">
-          {expanded ? 'Sidebar expanded' : 'Sidebar collapsed'}
+          {announced.text}
         </span>
       )}
     </nav>

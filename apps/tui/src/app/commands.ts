@@ -114,7 +114,7 @@ async function switchModel(app: App, args: string): Promise<void> {
   const owner = app.modelOwner()
   const plan = await app.route.command(owner, args)
   if (!owner.current()) return
-  if (plan) await modelPicker(app, plan.persist ? 'global' : 'session', plan.provider ?? undefined)
+  if (plan) await modelPicker(app, plan.persist ? 'global' : 'session', plan.step.provider ?? undefined)
   else app.facts.model = app.route.active?.model ?? null
 }
 

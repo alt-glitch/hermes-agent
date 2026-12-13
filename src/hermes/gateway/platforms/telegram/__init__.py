@@ -69,6 +69,8 @@ from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms.telegram import location
+from hermes.gateway.platforms.telegram.location import LiveShares
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.platforms.telegram.menu import Menu
 from hermes.gateway.types import (
@@ -160,6 +162,7 @@ class TelegramAdapter:
         self.me: User | None = None   # who `getMe` says we are, once connected
         self.offset: int | None = None
         self._booted = False   # a later connect is a reconnect: it never drops what Telegram queued
+        self.live = LiveShares()
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
@@ -267,7 +270,10 @@ class TelegramAdapter:
         sender = message.from_user
         if sender is not None and self._ours(sender):
             return None
-        text = message.text or message.caption or ""
+        located = message.venue.location if message.venue is not None else message.location
+        if located is not None and self.live.redundant(message, located):
+            return None
+        text = location.text(located, message.venue) if located is not None else message.text or message.caption or ""
         edit = update.update_id if update.edited_message is not None else 0
         return self._message(message, sender, text, str(message.message_id), edit=edit,
                              addressed=self._addressed(message, text))

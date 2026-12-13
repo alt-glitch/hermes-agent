@@ -191,7 +191,7 @@ export const ItemPreview = ({
     <>
       {image ? (
         inline ? (
-          <div className="library-stage">
+          <div className="library-preview-canvas">
             <div className="library-image-view">
               <Picture
                 key={item.key}

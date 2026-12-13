@@ -42,11 +42,27 @@ export function markupLines(markup: string): Line[] {
   })
 }
 
-/** `base` (the dark or light palette) with skin `name` laid over it. Unknown names give `base`. */
+/** What a skin brings (a built-in's row of `skins.json`, or the backend's `skin.get` for any skin). */
+export interface SkinLook {
+  readonly colors: { readonly [key: string]: string }
+  readonly light_colors: { readonly [key: string]: string }
+  readonly dark_colors: { readonly [key: string]: string }
+  readonly branding: { readonly [key: string]: string }
+  readonly tool_prefix: string
+  readonly banner_logo: string
+  readonly banner_hero: string
+}
+
+/** `base` (the dark or light palette) with built-in skin `name` laid over it. Unknown names give `base`. */
 export function skinned(base: Theme, name: string): Theme {
-  const skin = skinData(name)
+  return skinnedWith(base, name, skinData(name))
+}
+
+/** `base` with *skin* laid over it, its polarity block (light or dark, as `base` is) over its colours. */
+export function skinnedWith(base: Theme, name: string, skin: SkinLook | undefined): Theme {
   if (skin === undefined || name === 'default') return { ...base, skin: name }
-  const colors = { ...skin.colors, ...(base.name === 'light' ? skin.light_colors : skin.dark_colors) }
+  const light = base.name === 'light' || base.name === 'day'
+  const colors = { ...skin.colors, ...(light ? skin.light_colors : skin.dark_colors) }
   const c = (...keys: string[]): string | undefined => {
     for (const key of keys) {
       const value = colors[key]

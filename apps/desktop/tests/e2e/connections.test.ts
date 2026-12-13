@@ -14,7 +14,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ConnectionsView, SignInResult } from '@hermes/desktop-ipc'
+import type { ConnectionsView, ManagedUpdateResult, SignInResult } from '@hermes/desktop-ipc'
 import { alive, App, describeProcess, Driver, FIXTURE, stopStandins, TMP, until } from './harness.ts'
 import type { Page } from './harness.ts'
 import { saveEntry } from '../../main/connections/registry.ts'
@@ -198,6 +198,139 @@ describe('connections', () => {
       5000,
       `the ssh forward to stop (${forwards.filter(alive).map(describeProcess).join('; ')})`,
     )
+  }, 60_000)
+
+  test('a managed SSH update runs hermes update on the host and attaches its profile again', async () => {
+    const dir = scratch()
+    writeList(
+      dir,
+      [
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.test' },
+        { id: 'gw', kind: 'remote', label: 'GW', url: 'http://127.0.0.1:9', authMode: 'token' },
+      ],
+      'box',
+    )
+    const { d, page } = await launch({ dir, env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}` } })
+    const remote = join(dir, 'standin', 'remote')
+    const before = await d.invoke<Connect>('backend.connect', {})
+    if (!before.ok) throw new Error(before.failure.message)
+    const oldServe = (
+      JSON.parse(readFileSync(join(remote, 'backend-default.json'), 'utf8')) as { pid: number }
+    ).pid
+
+    // Two clicks while one runs are one run on the host.
+    const [result, joined] = await Promise.all([
+      d.invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'box' }),
+      d.invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'box' }),
+    ])
+    expect(joined.correlationId).toBe(result.correlationId)
+    expect(readdirSync(remote).filter(n => n.startsWith('update-')).length).toBe(1)
+    expect(result).toMatchObject({
+      connectionId: 'box',
+      ok: true,
+      outcome: 'updated',
+      message: null,
+      preVersion: 'v1.0.0',
+      postVersion: 'v1.1.0',
+      scopes: [{ profile: 'default', restored: true, error: null }],
+    })
+    const update = JSON.parse(
+      readFileSync(join(remote, readdirSync(remote).find(n => n.startsWith('update-')) ?? ''), 'utf8'),
+    ) as { args: string[] }
+    expect(update.args).toEqual(['update', '--yes'])
+    // The old gateway stopped with the update; the profile is served again, on a new process,
+    // and the app reaches it through the forward.
+    const served = JSON.parse(readFileSync(join(remote, 'backend-default.json'), 'utf8')) as {
+      pid: number
+      token: string
+    }
+    expect(alive(oldServe)).toBe(false)
+    expect(alive(served.pid)).toBe(true)
+    const after = await until(
+      async () => {
+        const connected = await d.invoke<Connect>('backend.connect', {})
+        return connected.ok && connected.connection.token === served.token ? connected : null
+      },
+      15_000,
+      'the app on the restarted gateway',
+    )
+    expect(await ping(page, after.connection.wsUrl, after.connection.token)).toBe('pong')
+
+    expect(await d.invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'gw' })).toMatchObject({
+      ok: false,
+      outcome: 'refused',
+      message: 'Only registered Desktop-managed SSH connections can use this update lifecycle.',
+      scopes: [],
+    })
+    expect(await d.invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'gone' })).toMatchObject({
+      outcome: 'refused',
+      message: 'No connection with id "gone".',
+    })
+    expect(readdirSync(remote).filter(n => n.startsWith('update-')).length).toBe(1)
+  }, 90_000)
+
+  test('a managed SSH update runs on after the app quits; attaches wait while it runs', async () => {
+    const dir = scratch()
+    const hold = join(dir, 'release-update')
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.test' }], 'box')
+    const { app, d, page } = await launch({
+      dir,
+      env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_UPDATE_HOLD: hold },
+    })
+    const remote = join(dir, 'standin', 'remote')
+    const before = await d.invoke<Connect>('backend.connect', {})
+    if (!before.ok) throw new Error(before.failure.message)
+    const running = d
+      .invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'box' })
+      .catch(() => null)
+    await until(
+      () => (readdirSync(remote).some(n => n.startsWith('update-')) ? true : null),
+      15_000,
+      'the update started on the host',
+    )
+    // main refuses SSH startup while the host's install is changing.
+    const probe = await d.invoke<{ ok: boolean; failure?: { message: string } }>('connections.test', {
+      id: 'box',
+    })
+    expect(probe.ok).toBe(false)
+    expect(probe.failure?.message).toContain('is updating')
+    // The app goes away mid-update; the host's update is not tied to its ssh session.
+    await quit(app, page)
+    await running
+    writeFileSync(hold, '')
+    await until(
+      () =>
+        existsSync(join(remote, 'version')) &&
+        readFileSync(join(remote, 'version'), 'utf8').trim() === 'v1.1.0'
+          ? true
+          : null,
+      15_000,
+      'the update finished on the host after the app quit',
+    )
+  }, 90_000)
+
+  test('a managed SSH update the host refuses reports why and leaves its gateway running', async () => {
+    const dir = scratch()
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.test' }], 'box')
+    const { d } = await launch({
+      dir,
+      env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_UPDATE_FAIL: '1' },
+    })
+    const before = await d.invoke<Connect>('backend.connect', {})
+    if (!before.ok) throw new Error(before.failure.message)
+    const serve = JSON.parse(
+      readFileSync(join(dir, 'standin', 'remote', 'backend-default.json'), 'utf8'),
+    ) as { pid: number }
+    const result = await d.invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'box' })
+    expect(result).toMatchObject({
+      ok: false,
+      outcome: 'update-failed',
+      preVersion: 'v1.0.0',
+      postVersion: null,
+      scopes: [],
+    })
+    expect(result.message).toContain('pip install -U hermes-agent')
+    expect(alive(serve.pid)).toBe(true)
   }, 60_000)
 
   test('a changed SSH host key fails once, stays failed, and a retry asks ssh again', async () => {

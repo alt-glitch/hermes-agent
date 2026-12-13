@@ -4,18 +4,16 @@
  * This is the test that would have caught the app parsing a `token` that `gateway ensure` never
  * prints: every stand-in test passed while a real local connect failed.
  *
- * Runs on the tree's Electron, and on the packaged Linux build when one is present
- * (`just desktop package --stand-in-renderer --linux --dir`).
+ * Runs on the tree's Electron, and on the packaged Linux build when one is present (`PACKAGED` in
+ * harness.ts: an AppImage, the installed deb, or `just desktop package --linux --dir`).
  */
 
 import { afterAll, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { App, freePort, Page, until } from './harness.ts'
+import { App, freePort, PACKAGED, Page, until } from './harness.ts'
 import { available, HERMES, RealBackend, type RoundTrip, wireRoundTrip } from './fixture/real-backend.ts'
 
-const PACKAGED = join(import.meta.dir, '..', '..', 'release', 'linux-unpacked', 'Hermes')
 const cleanups: (() => void)[] = []
 afterAll(() => {
   for (const cleanup of cleanups) cleanup()
@@ -103,12 +101,12 @@ test.skipIf(!available)(
   120_000,
 )
 
-test.skipIf(!available || process.platform !== 'linux' || !existsSync(PACKAGED))(
+test.skipIf(!available || PACKAGED === null)(
   'the packaged app connects to the real backend from a fresh home',
   async () => {
     const backend = await RealBackend.create(['first answer', 'second answer'])
     const port = await freePort()
-    const child = spawn(PACKAGED, [`--remote-debugging-port=${port}`], {
+    const child = spawn(PACKAGED ?? '', [`--remote-debugging-port=${port}`], {
       stdio: 'ignore',
       env: {
         ...process.env,

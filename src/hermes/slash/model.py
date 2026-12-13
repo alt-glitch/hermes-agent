@@ -9,6 +9,11 @@ from hermes.model import parse_reasoning
 
 type Scope = Literal["default", "session", "global", "once"]
 
+# v1.0 leaves out `main`'s Codex app-server runtime (`/model --runtime`, `model.openai_runtime`; SPEC-v1 section 6).
+RUNTIME_UNAVAILABLE = ("The Codex app-server runtime (/model --runtime) is not available in this version of Hermes. "
+                       "Conversations use the built-in runtime; nothing was changed, and model.openai_runtime in "
+                       "config.yaml is left as it is.")
+
 
 @dataclass(frozen=True, slots=True)
 class Switch:
@@ -40,7 +45,9 @@ def parse(args: str) -> Switch:
     flags: set[str] = set()
     target = ""
     for raw in tokens:
-        token = re.sub(r"^[\u2012\u2013—―](?=provider|reasoning|global|session|refresh|once)", "--", raw)
+        token = re.sub(r"^[\u2012\u2013—―](?=provider|reasoning|global|session|refresh|once|runtime)", "--", raw)
+        if token == "--runtime" or token.startswith("--runtime="):
+            raise ValueError(RUNTIME_UNAVAILABLE)
         if token in {"--provider", "--reasoning"}:
             value = next(tokens, "")
             if not value or value.startswith(("--", "\u2012", "\u2013", "—", "―")):

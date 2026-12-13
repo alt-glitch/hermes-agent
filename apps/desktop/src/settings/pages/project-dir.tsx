@@ -45,7 +45,9 @@ export const useProjectDir = (): {
     const apply = (settings: DesktopSettings): void => {
       if (live) setState({ kind: 'ready', dir: settings.projectDir, fallback: fallbackOf(settings) })
     }
-    bridge.invoke('settings.get').then(apply, () => undefined)
+    bridge.invoke('settings.get').then(apply, error => {
+      if (live) setFailure(error instanceof Error ? error.message : String(error))
+    })
     const off = bridge.on('settings.changed', apply)
     return () => {
       live = false
