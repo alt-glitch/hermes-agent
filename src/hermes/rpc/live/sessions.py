@@ -30,7 +30,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.rpc import events as ev
@@ -338,6 +338,10 @@ class Live:
              resolve_skill: Callable[[], str] | None = None) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
+        if params.mode == "steer" and params.attachments:
+            # A steer joins the running turn as text: one carrying files is queued with them instead (main queues a
+            # media-carrying steer rather than dropping the photo, 01c3262c4e); its receipt says so.
+            params = replace(params, mode="queue")
         live = self.session(params.session)
         with live.lock:
             duplicate = self._duplicate_locked(live, params, skill_revision)
