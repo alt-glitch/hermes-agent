@@ -68,6 +68,8 @@ from hermes.core import ids
 from hermes.core.clock import Instant
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
+from hermes.core.i18n import Strings
+from hermes.core.json import JsonObject
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
@@ -188,6 +190,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._scheduled = False   # a scheduled job's session: it runs no message (`resume`)
         self._users_before = sum(1 for row in transcript.messages if row.get("role") == "user")   # `main`'s count
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
@@ -315,6 +318,10 @@ class Session:
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            # A scheduled job's run is read-only to a person until its Inbox item is continued (`adopt`
+            # makes it an interactive session): `main`'s `gateway/session_cron.refuses_input`.
+            session._scheduled = adopt is None and stored.source == "cron"
+            reopen = reopen and not session._scheduled   # nothing runs in it: its end mark stays
             if anchor is not None:
                 session._readings[0] = Reading(anchor.prompt + anchor.completion, anchor.rows,
                                                transcript.uids[anchor.rows - 1])
@@ -344,6 +351,18 @@ class Session:
         message (a cron run's), sent and stored with it. A caller that owns the work before the
         turn begins can supply its stop signal, including a stop already requested."""
         require_local(self._setup.owner)
+        if self._scheduled:
+            strings = Strings.for_profile(self._setup.home.path, self._setup.config.data, self._setup.environ)
+            said = strings("gateway.errors.cron_session_read_only")
+            refused = TurnResult(EndReason.REFUSED, error=said, notice=said)
+            # `main` stores the refusal as the failed-turn row a client shows on reopening (never sent), with
+            # the descriptor a viewer renders a "new chat" offer from (`CRON_SESSION_READ_ONLY_SURFACE`).
+            surface: JsonObject = {"layer": "gateway", "code": "cron_session_read_only", "retryable": False}
+            metadata: JsonObject = {"error": said, "error_surface": surface}
+            self.transcript.record_only({"role": "assistant", "content": said},
+                                        RowMeta(display_kind=FAILED_TURN, metadata=metadata))
+            (on_event or _ignore)(TurnEnded(refused, None))
+            return refused
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
@@ -668,7 +687,9 @@ class Session:
     def end(self, reason: str) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
         the first reason wins, and resuming clears it. False when it had ended already or was never
-        stored (no message yet)."""
+        stored (no message yet), or a scheduled job's session (its run's mark stays)."""
+        if self._scheduled:
+            return False
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:

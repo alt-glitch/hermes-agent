@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import TypedDict
 
 from hermes.core.ids import task_id
+from hermes.core.units import EpochSeconds, UnitError, epoch_seconds
 from hermes.store.kanban import KanbanStore, Task, TaskAttachment, TaskComment, TaskRun, TaskStatus
 from hermes.store.kanban_writes import BoardWriter
 
@@ -65,12 +66,12 @@ _PARENT_NOTE = (
 )
 
 
-def relative_age(at: int | None, now: int) -> str:
+def relative_age(at: EpochSeconds | None, now: EpochSeconds) -> str:
     """`just now`, `18m ago`, `3h ago`, `2d ago`; "" without a time. A worker reads a bare stamp as current
     fact; the age prompts it to re-verify stale work. Clock skew never reads as the future."""
     if at is None:
         return ""
-    delta = now - at
+    delta = int(now) - int(at)
     if delta < 60:
         return "just now"
     if delta < 3600:
@@ -85,7 +86,17 @@ def _cap(text: str | None, limit: int = MAX_FIELD) -> str:
     return text if len(text) <= limit else text[:limit] + f"… [truncated, {len(text) - limit} chars omitted]"
 
 
-def _stamp(at: int, now: int) -> str:
+def _when(stored: int | None) -> EpochSeconds | None:
+    """A board's stored stamp (whole epoch seconds) as an instant; None when missing or not an instant (an
+    outside writer's milliseconds): the brief is still written."""
+    try:
+        return None if stored is None else epoch_seconds(stored)
+    except UnitError:
+        return None
+
+
+def _stamp(at: EpochSeconds | None, now: EpochSeconds) -> str:
+    at = epoch_seconds(0) if at is None else at   # `main`: a missing stamp reads as the epoch
     shown = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
     age = relative_age(at, now)
     return f"{shown}, {age}" if age else shown
@@ -132,7 +143,7 @@ def _attachments(lines: list[str], files: Sequence[TaskAttachment]) -> None:
     lines.append("")
 
 
-def _prior_attempts(lines: list[str], runs: list[TaskRun], now: int) -> None:
+def _prior_attempts(lines: list[str], runs: list[TaskRun], now: EpochSeconds) -> None:
     """Closed runs on this task (an open one is this worker's), the newest in full."""
     closed = [run for run in runs if run.ended_at is not None]
     shown, note = _tail(closed, MAX_PRIOR_ATTEMPTS, "attempt")
@@ -144,7 +155,7 @@ def _prior_attempts(lines: list[str], runs: list[TaskRun], now: int) -> None:
     first = len(closed) - len(shown) + 1
     for offset, run in enumerate(shown):
         lines.append(f"### Attempt {first + offset} — {run.outcome or run.status} "
-                     f"({run.profile or '(unknown)'}, {_stamp(run.started_at, now)})")
+                     f"({run.profile or '(unknown)'}, {_stamp(_when(run.started_at), now)})")
         if run.summary and run.summary.strip():
             lines.append(_cap(run.summary))
         if run.error and run.error.strip():
@@ -154,7 +165,7 @@ def _prior_attempts(lines: list[str], runs: list[TaskRun], now: int) -> None:
         lines.append("")
 
 
-def _parent_results(lines: list[str], store: KanbanStore, parents: list[str], now: int) -> None:
+def _parent_results(lines: list[str], store: KanbanStore, parents: list[str], now: EpochSeconds) -> None:
     """Each done parent's handoff: its newest completed run, else the task's result, with its age."""
     wrote = False
     for parent in sorted(parents):
@@ -166,7 +177,7 @@ def _parent_results(lines: list[str], store: KanbanStore, parents: list[str], no
         if not wrote:
             lines += ["## Parent task results", _PARENT_NOTE]
             wrote = True
-        age = relative_age(run.ended_at if run is not None and run.ended_at else upstream.completed_at, now)
+        age = relative_age(_when(run.ended_at if run is not None and run.ended_at else upstream.completed_at), now)
         lines.append(f"### {parent}" + (f" (completed {age})" if age else ""))
         if run is not None and run.summary and run.summary.strip():
             lines.append(_cap(run.summary))
@@ -179,18 +190,18 @@ def _parent_results(lines: list[str], store: KanbanStore, parents: list[str], no
         lines.append("")
 
 
-def _role_history(lines: list[str], store: KanbanStore, task: Task, now: int) -> None:
+def _role_history(lines: list[str], store: KanbanStore, task: Task, now: EpochSeconds) -> None:
     """The assignee's recent completed work on other tasks: role continuity without a memory file."""
     if not task.assignee or not (done := store.recent_completions(task.assignee, task.id)):
         return
     lines.append(f"## Recent work by @{task.assignee}")
     for item in done:
         first = next(iter((item.summary or "").strip().splitlines()), "")[:200] or "(no summary)"
-        lines.append(f"- {item.task_id} — {item.title} ({_stamp(item.ended_at or 0, now)}): {first}")
+        lines.append(f"- {item.task_id} — {item.title} ({_stamp(_when(item.ended_at), now)}): {first}")
     lines.append("")
 
 
-def _comments(lines: list[str], comments: Sequence[TaskComment], now: int) -> None:
+def _comments(lines: list[str], comments: Sequence[TaskComment], now: EpochSeconds) -> None:
     """The author is framed as a worker's comment, so a profile named like "hermes-system" is never read
     as a system directive above a body anyone could have written (`main` #22452)."""
     shown, note = _tail(list(comments), MAX_COMMENTS, "comment")
@@ -201,7 +212,7 @@ def _comments(lines: list[str], comments: Sequence[TaskComment], now: int) -> No
         lines.append(note)
     for comment in shown:
         author = (comment.author or "").replace("`", "")
-        lines += [f"comment from worker `{author}` at {_stamp(comment.created_at, now)}:",
+        lines += [f"comment from worker `{author}` at {_stamp(_when(comment.created_at), now)}:",
                   _cap(comment.body, MAX_COMMENT), ""]
 
 
@@ -209,7 +220,7 @@ def brief(store: KanbanStore, task: Task, *, comments: Sequence[TaskComment] | N
     """Everything a worker reads about its task, as `main`'s `build_worker_context` renders it: header,
     body, attachments, prior attempts, done parents' handoffs, the assignee's recent work, comments. Lists
     keep their newest entries and fields are cut, so the prompt stays bounded on any board."""
-    now = int(time.time())  # one clock reading: every age in the brief agrees
+    now = epoch_seconds(int(time.time()))  # one clock reading, whole seconds as `main`'s: every age agrees
     lines: list[str] = []
     _header(lines, task)
     _attachments(lines, store.attachments(task.id))

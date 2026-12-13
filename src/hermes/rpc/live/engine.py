@@ -114,7 +114,7 @@ log = logging.getLogger("hermes.rpc.agent")
 
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
-                                     "truncated": "truncated", "interrupted": "interrupted"}
+                                     "truncated": "truncated", "interrupted": "interrupted", "refused": "failed"}
 
 
 @dataclass
