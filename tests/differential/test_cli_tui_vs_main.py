@@ -18,7 +18,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -214,13 +213,10 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
     if verb == "ready":
         term.wait_text(READY[side.name], timeout=150, screen_only=True)
         term.wait_idle(800, timeout=60)
-    elif verb in ("type", "keys"):
-        # Paced slower than main's paste-burst window (50 ms), so a key after text counts as typed, not pasted.
-        time.sleep(KEY_GAP)
-        if verb == "type":
-            term.type(str(said), per_key=0.01)
-        else:
-            term.press(*said, gap=KEY_GAP)
+    elif verb == "type":  # paced past main's paste-burst window (50 ms): what follows a key counts as typed
+        term.type(str(said), per_key=0.01, lead=KEY_GAP)
+    elif verb == "keys":
+        term.press(*said, gap=KEY_GAP, lead=True)
     elif verb == "paste":
         term.paste(str(said))
     elif verb == "wait":
