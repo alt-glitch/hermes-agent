@@ -42,7 +42,7 @@ def tool_specs(plugins: Plugins, builtin: frozenset[str] = frozenset()) -> tuple
 
 
 def _run(plugins: Plugins, plugin_id: str, tool: Tool, args: Mapping[str, Any], ctx: ToolContext) -> str:
-    from hermes_plugin import PluginError, ToolCall
+    from hermes_plugin import SettingError, ToolCall, ToolError
 
     from hermes.plugins.runtime.call import Failed
     from hermes.tools.registry.dispatch import tool_error
@@ -56,7 +56,7 @@ def _run(plugins: Plugins, plugin_id: str, tool: Tool, args: Mapping[str, Any], 
                     platform=ctx.platform, progress=ctx.progress, surface=ctx.surface or ctx.platform)
     result = plugins.call(plugin_id, tool.handler, dict(args), call)
     if isinstance(result, Failed):
-        if isinstance(result.error, PluginError):  # words for a person: a ToolError, a refused strict setting
+        if isinstance(result.error, ToolError | SettingError):  # words for the model: the tool's or a setting's
             return tool_error(str(result.error))
         plugins.activation(plugin_id).handle.log.warning("tool %s failed: %s", tool.name, result.reason)
         return tool_error(f"Tool execution failed in plugin {plugin_id}: {result.reason}")
