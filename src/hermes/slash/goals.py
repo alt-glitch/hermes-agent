@@ -267,6 +267,8 @@ class GoalManager:
         self.db, self.conversation = db, conversation
         self.default_max_turns = default_max_turns or DEFAULT_MAX_TURNS
         raw = state_meta.get(db, _key(conversation))
+        self._row = raw          # the row as read: the judge's writes land only while it is unchanged
+        self.superseded = False  # another writer replaced the goal while the judge ran
         self.state: GoalState | None = None
         if raw:
             try:
@@ -313,9 +315,18 @@ class GoalManager:
             return "(no active goal)"
         return self.state.subgoals_block() or "(no subgoals — use /goal add <criterion> to add criteria)"
 
-    def _save(self) -> GoalState:
+    def _save(self, *, guarded: bool = False) -> GoalState:
+        """Write the state; *guarded* (the judge's writes, `main`'s `unless_replaced`) only over the row as
+        read, so a `/goal clear` or a new goal typed while the judge ran is never overwritten."""
         assert self.state is not None
-        state_meta.put(self.db, _key(self.conversation), self.state.to_json())
+        row = self.state.to_json()
+        if guarded:
+            if self._row is None or not state_meta.replace(self.db, _key(self.conversation), self._row, row):
+                self.superseded = True
+                return self.state
+        else:
+            state_meta.put(self.db, _key(self.conversation), row)
+        self._row = row
         return self.state
 
     def _require(self) -> GoalState:
@@ -398,8 +409,13 @@ class GoalManager:
     def _pause_decision(self, paused: str, verdict: str, reason: str, message: str) -> Decision:
         assert self.state is not None
         self.state.status, self.state.paused_reason = "paused", paused
-        self._save()
-        return Decision("paused", False, None, verdict, reason, message)
+        return self._decided(Decision("paused", False, None, verdict, reason, message))
+
+    def _decided(self, decision: Decision) -> Decision:
+        """Save the judge's outcome over the row as read; when another writer replaced it meanwhile,
+        nothing is said or queued."""
+        self._save(guarded=True)
+        return Decision(None, False, None, "superseded", "", "") if self.superseded else decision
 
     def after_turn(self, response: str, judge: Judge, *, now: datetime | None = None) -> Decision:
         """`main`'s `evaluate_after_turn` without gates or wait barriers: count the turn, ask the judge,
@@ -420,8 +436,7 @@ class GoalManager:
                                         "or override with /goal resume.")
         if verdict == "done":
             state.status = "done"
-            self._save()
-            return Decision("done", False, None, "done", reason, f"✓ Goal achieved: {reason}")
+            return self._decided(Decision("done", False, None, "done", reason, f"✓ Goal achieved: {reason}"))
         failures, unparsed = state.consecutive_transport_failures, state.consecutive_parse_failures
         if failures >= _MAX_TRANSPORT_FAILURES:
             return self._pause_decision(
@@ -440,9 +455,8 @@ class GoalManager:
                 f"turn budget exhausted ({state.turns_used}/{state.max_turns})", "continue", reason,
                 f"⏸ Goal paused — {state.turns_used}/{state.max_turns} turns used. Use /goal resume to keep "
                 "going, or /goal clear to stop.")
-        self._save()
-        return Decision("active", True, self.continuation_prompt(), "continue", reason,
-                        f"↻ Continuing toward goal ({state.turns_used}/{state.max_turns}): {reason}")
+        return self._decided(Decision("active", True, self.continuation_prompt(), "continue", reason,
+                                      f"↻ Continuing toward goal ({state.turns_used}/{state.max_turns}): {reason}"))
 
     @staticmethod
     def _judge(state: GoalState, response: str, judge: Judge, now: datetime) -> tuple[str, str, bool, bool]:

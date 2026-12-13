@@ -188,7 +188,7 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
     root = tmp_path_factory.mktemp("slash-terminal")
     started: list[tuple[Server, Any, Path]] = []
 
-    def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> tuple[Side, Path, Path]:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "") -> tuple[Side, Path, Path]:
         base = root / f"{'main' if main else 'new'}-{len(started)}"
         home, user = base / "home", base / "user"
         home.mkdir(parents=True)
@@ -196,7 +196,7 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
         log = base / "requests.jsonl"
         provider = fake_provider.serve([dict(step) for step in script], log)
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
-                                          f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n")
+                                          f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n" + config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = environ(user)
         if main:
@@ -232,13 +232,14 @@ type Answer = tuple[str, str | None, str | None]
 
 
 def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
-        lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT) -> list[tuple[str, Answer, Answer]]:
+        lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT,
+        config: str = "") -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
     itself, and the next line waits for that turn on both sides."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, log = sides(main, script)
+        side, home, log = sides(main, script, config)
         LOGS[main] = log
         for text in turns:
             side.turn(text)
@@ -356,3 +357,17 @@ def test_compress_answers_as_mains_terminal_ui_but_its_token_estimates(compresse
 def test_compress_token_estimates_match_mains(compressed: Any) -> None:
     (_, theirs, ours) = compressed[1]
     assert ours == theirs
+
+
+def test_goal_verbs_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """`/goal` with no goal, setting one with a contract line (it is sent as the next turn), clearing it:
+    main's words. What follows a judged turn is in tests/e2e/test_rpc_goals.py: main's terminal-UI server
+    run standalone never judges (its shared gateway does, `gateway/run_goals.py`)."""
+    lines = ("/goal", "/goal add tests pass", "/goal write a haiku about the sea\nverify: count the syllables",
+             "/goal clear", "/goal clear")
+    found = run(sides, ("hello",), lines, config="goals:\n  max_turns: 1\n")
+    assert found[2][1][0].startswith("⊙ Goal set (1-turn budget): write a haiku about the sea")
+    for line, theirs, ours in found:
+        if theirs[2]:
+            theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
