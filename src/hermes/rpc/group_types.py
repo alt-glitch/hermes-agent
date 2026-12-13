@@ -86,6 +86,17 @@ class GroupTurn:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class UploadGroupFile:
+    room_id: RoomId
+    upload_id: str
+    """The client's id for this file: a retried upload of the same bytes is the same file."""
+    name: str
+    mime: str
+    data: str
+    """Base64 of the file's bytes (at most 15 MB)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ApproveGroupTurn:
     room_id: RoomId
     task: str

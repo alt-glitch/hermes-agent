@@ -328,3 +328,57 @@ def test_a_member_approval_is_answered_once_from_the_group(tmp_path: Path) -> No
             assert ("message.member", "default", "decided:once") in _log(book)
             assert groups.member_state(ROOM, activity.task, activity.attempt) is None
     asyncio.run(scenario())
+
+
+class Recording(Agent):
+    def __init__(self, home: Path) -> None:
+        super().__init__(home)
+        self.jobs: list[Job] = []
+
+    def run(self, job: Job, host: Host) -> Ended:
+        self.jobs.append(job)
+        return super().run(job, host)
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+
+
+def test_a_posted_file_reaches_each_member_once_and_only_its_own_message(tmp_path: Path) -> None:
+    """main (gateway/hosted_room_attachments.py, session_hosted_attachments.py): an upload is kept under
+    its upload id, bound to one message and the members in the group then, and handed to each member's
+    turn on that message; a file whose bytes are not what its type says is refused."""
+    async def scenario() -> None:
+        home = Home.at(tmp_path)
+        engine = Recording(tmp_path)
+        peer = Home.of(tmp_path, ProfileId.parse("eve"))
+        peer.path.mkdir(parents=True)
+        other = Recording(peer.path)
+        with closing(engine.db), closing(start(home, engine=engine)) as app, \
+                closing(other.db), closing(start(peer, engine=other)) as eve:
+            book = RoomBook(app.services.state, "uid:8", "install:" + "a" * 32)
+            group = book.create(ROOM, "Garden", TEAM)
+            with pytest.raises(Refused, match="does not match"):
+                book.upload(ROOM, "u0", "fake.png", "image/png", b"not an image")
+            image = book.upload(ROOM, "u1", "plot.png", "image/png", PNG)
+            assert book.upload(ROOM, "u1", "plot.png", "image/png", PNG) == image
+            with pytest.raises(Refused, match="different file"):
+                book.upload(ROOM, "u1", "plot.png", "image/png", PNG + b"\x00")
+            notes = book.upload(ROOM, "u2", "notes.txt", "text/plain", b"water the beds")
+            files = (image.attachment_id, notes.attachment_id)
+            book.post(ROOM, group.epoch, group.revision, "ask", "@dawn @dusk look", files)
+            assert book.post(ROOM, group.epoch, group.revision, "ask", "@dawn @dusk look", files)[1]
+            with pytest.raises(Refused, match="no longer available"):  # bound to the first message
+                book.post(ROOM, group.epoch, group.revision, "again", "and this", (notes.attachment_id,))
+            apps = {"default": app, "eve": eve}
+            groups = LocalGroups(home, app.services.state, apps.get, {}, book.limits)
+            await asyncio.wait_for(discussion._discuss(groups, book, ROOM, str(tmp_path)), 10)
+            for recorded, member in ((engine, "default"), (other, "eve")):
+                (job,) = recorded.jobs
+                assert [(a.name, a.mime, a.size) for a in job.attachments] == [
+                    ("plot.png", "image/png", len(PNG)), ("notes.txt", "text/plain", 14)], member
+            post = book.history(ROOM, 0, 0)[1][0]
+            assert [(f.name, f.kind) for f in post.attachments] == [("plot.png", "image"), ("notes.txt", "file")]
+            assert book.attachment(ROOM, group.epoch, post.event_id, image.attachment_id).sha256
+            with pytest.raises(Refused):
+                book.file(ROOM, post.event_id, image.attachment_id, "stranger")
+    asyncio.run(scenario())

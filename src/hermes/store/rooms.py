@@ -13,6 +13,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal, NewType
 
+from hermes.store import room_files
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
 
@@ -723,13 +724,14 @@ class RoomBook:
                 conn.execute("ROLLBACK")
         return self.db.read(read)
 
-    def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str) -> tuple[int, bool]:
+    def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str,
+             files: tuple[str, ...] = ()) -> tuple[int, bool]:
+        """Admit a message once, with the files uploaded for it (main: text or files, or both)."""
         text = text.strip()
-        if not text or len(text.encode()) > MAX_TEXT_BYTES or not _IDENTIFIER.fullmatch(request):
+        if (not text and not files) or len(text.encode()) > MAX_TEXT_BYTES or not _IDENTIFIER.fullmatch(request):
             raise Refused("A group message needs a unique identifier and up to 64 KiB of text.")
         event = "user-" + hashlib.sha256(request.encode()).hexdigest()[:40]
         actor = compact({"kind": "user", "id": self.owner, "display_name": "You"})
-        payload = compact({"text": text, "thread_id": event})
 
         def write(conn: sqlite3.Connection) -> tuple[int, bool]:
             group = _group(self._read(conn, room))
@@ -738,8 +740,37 @@ class RoomBook:
             if not group.local:
                 raise Refused("This group needs a gateway with peer support.")
             roster(group.members)
-            return append(conn, room, self.authority, event, "message.user", actor, payload, time.time())
+            now = time.time()
+            try:
+                bound = room_files.commit(conn, room, event, files, tuple(m.profile for m in group.members), now)
+            except room_files.FileRefused as error:
+                raise Refused(str(error)) from None
+            body = {"text": text, "thread_id": event}
+            if bound:
+                body["attachments"] = [asdict(item) for item in bound]
+            return append(conn, room, self.authority, event, "message.user", actor, compact(body), now)
         return self.db.write(write)
+
+    def upload(self, room: RoomId, upload: str, name: str, mime: str, data: bytes) -> GroupAttachment:
+        """Keep one composer file for the next post (an hour, as main)."""
+        def write(conn: sqlite3.Connection) -> GroupAttachment:
+            if not _group(self._read(conn, room)).local:
+                raise Refused("This group needs a gateway with peer support.")
+            try:
+                return room_files.stage(conn, self.db.path.parent, room, upload, name, mime, data, time.time())
+            except room_files.FileRefused as error:
+                raise Refused(str(error)) from None
+        return self.db.write(write)
+
+    def file(self, room: RoomId, event: str, attachment: str, member: str) -> bytes:
+        """The bytes of a file posted with *event*, for a member who was in the group then."""
+        def read(conn: sqlite3.Connection) -> bytes:
+            self._read(conn, room)
+            try:
+                return room_files.read(conn, self.db.path.parent, room, event, attachment, member)
+            except (room_files.FileRefused, OSError):
+                raise Refused("A file in this message is unavailable.") from None
+        return self.db.read(read)
 
     def pauses(self, group: Group) -> tuple[GroupPause, ...]:
         return self.db.read(lambda conn: _pauses(conn, group))

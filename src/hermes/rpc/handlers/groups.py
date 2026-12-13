@@ -1,5 +1,7 @@
 """Bot groups belong to the connected profile's running gateway."""
 
+import base64
+import binascii
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Protocol
@@ -7,10 +9,11 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
-from hermes.rpc.group_types import ApproveGroupTurn, GroupActivity, GroupTurn
+from hermes.rpc.group_types import ApproveGroupTurn, GroupActivity, GroupTurn, UploadGroupFile
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import ApprovalDecision, LiveState, PromptId
-from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook, RoomId
+from hermes.store.room_files import MAX_FILE
+from hermes.store.rooms import Group, GroupAttachment, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -40,6 +43,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_RETRY)(retry)
     handlers.add(m.GROUPS_DISCARD)(discard)
     handlers.add(m.GROUPS_APPROVE)(approve)
+    handlers.add(m.GROUPS_UPLOAD)(upload)
 
 
 @contextmanager
@@ -129,7 +133,8 @@ def resolve_pause(call: Call[Services], params: m.ResolveGroupPause) -> m.Posted
 
 def send(call: Call[Services], params: m.GroupPost) -> m.PostedGroup:
     with _access(call) as (host, book):
-        seq, duplicate = book.post(params.room_id, params.epoch, params.revision, params.request, params.text)
+        seq, duplicate = book.post(params.room_id, params.epoch, params.revision, params.request, params.text,
+                                   params.files)
         host.notify()
         return m.PostedGroup(seq=seq, duplicate=duplicate)
 
@@ -169,3 +174,14 @@ def approve(call: Call[Services], params: ApproveGroupTurn) -> m.Ok:
                 params.room_id, params.task, params.attempt, params.prompt, params.decision):
             raise Fail("conflict", "This approval is no longer pending. Refresh the group.")
         return m.Ok()
+
+
+def upload(call: Call[Services], params: UploadGroupFile) -> GroupAttachment:
+    if len(params.data) > (MAX_FILE + 2) // 3 * 4:
+        raise Fail("invalid_params", "A file is at most 15 MB.", path="$.data")
+    try:
+        data = base64.b64decode(params.data, validate=True)
+    except (ValueError, binascii.Error):
+        raise Fail("invalid_params", "The file is not valid base64.", path="$.data") from None
+    with _access(call) as (_, book):
+        return book.upload(params.room_id, params.upload_id, params.name, params.mime, data)

@@ -1538,6 +1538,8 @@ class GroupPost:
     revision: int
     request: RequestId
     text: str
+    files: tuple[str, ...] = ()
+    """Attachment ids from groups.upload: bound to this message and the members in the group now."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1568,6 +1570,8 @@ GROUPS_DOWNLOAD = Method("groups.download", DownloadGroupAttachment, ArtifactChu
                          "Read one verified block of a file published in group history.")
 GROUPS_RETRY = Method("groups.retry", gt.GroupTurn, Ok, "Run a held turn again as a new attempt.", Lane.WRITE)
 GROUPS_DISCARD = Method("groups.discard", gt.GroupTurn, Ok, "End a held turn without its answer.", Lane.WRITE)
+GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
+                       "Keep a composer file for the next message.", Lane.WRITE)
 GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
                         "Allow once or deny a member's pending tool call.", Lane.WRITE)
 
@@ -2681,7 +2685,7 @@ METHODS: tuple[Method, ...] = (
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
-    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
+    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE, GROUPS_UPLOAD,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,

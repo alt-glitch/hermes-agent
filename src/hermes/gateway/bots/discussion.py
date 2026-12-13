@@ -22,7 +22,7 @@ from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import BusyElsewhere
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import RequestId, SessionId
+from hermes.rpc.types import AttachmentId, RequestId, SessionId
 from hermes.store.admissions import Status
 from hermes.store.room_sessions import member_session
 from hermes.store.rooms import Discussion, Refused, RoomBook, RoomId, Routing
@@ -73,12 +73,25 @@ def _auto_route(host: LocalGroups, turn: Routing) -> str:
                    user=_shared(turn))
 
 
-def _start(app: App, session: SessionId, turn: Discussion | Routing, cwd: str) -> None:
+def _files(app: App, book: RoomBook, turn: Discussion | Routing) -> tuple[AttachmentId, ...]:
+    """The post's files, staged in the member's profile for its first turn on that post (main hands a
+    member the files of the message its task answers)."""
+    if isinstance(turn, Routing) or turn.context[0] != turn.post:
+        return ()
+    staged = app.services.attachments
+    return tuple(staged.put(item.name, item.mime, book.file(turn.group.room_id, turn.post.event_id,
+                                                            item.attachment_id, turn.member.profile)).id
+                 for item in turn.post.attachments)
+
+
+def _start(app: App, session: SessionId, turn: Discussion | Routing, cwd: str, book: RoomBook | None = None) -> None:
     services = app.services
     if services.live.ledger.find(session, turn.run_request) is not None:
         return
+    files = _files(app, book, turn) if book is not None else ()
     with bind(services.home):
-        services.live.send(Send(session=session, request=RequestId(turn.run_request), text=_prompt(turn), mode="queue",
+        services.live.send(Send(session=session, request=RequestId(turn.run_request), text=_prompt(turn),
+                                attachments=files, mode="queue",
                                 create=NewSession(source="bot_room", cwd=cwd), notice=True),
                            lambda key: services.catalog.get(key) is not None)
 
@@ -128,7 +141,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
                 return
             host.runs[room] = MemberRun(app, session, turn.request, turn.attempt)
-            await asyncio.to_thread(_start, app, session, turn, cwd)
+            await asyncio.to_thread(_start, app, session, turn, cwd, book)
             live = app.services.live
             while live.running(session) is not None:
                 receipt = await asyncio.to_thread(live.ledger.find, session, turn.run_request)
