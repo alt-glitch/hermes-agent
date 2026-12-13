@@ -255,6 +255,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         process.code, process.reason = EXIT_RESTART, "restart"
         process.stop.set()
 
+    await asyncio.to_thread(_sync_skills, process.home, environ)
     host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
                 restart=restart, upgrade=upgrade)
     await host.start()
@@ -286,6 +287,18 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         await host.stop()
         log.info("Gateway stopped")
         _final_state(process, down)
+
+
+def _sync_skills(home: Home, environ: Mapping[str, str]) -> None:
+    """The bundled skills into the launch home at start, as `main`'s gateway syncs them before serving
+    (`run_bootstrap._start_gateway_configure_logging`), so `/v1/skills` and a first chat see them."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.tools import sync_bundled_skills
+
+    try:
+        sync_bundled_skills(home, config=ConfigStore(home.path).load(lookup=environ.get), environ=environ)
+    except OSError as error:   # best effort, as main's: the gateway serves without them
+        log.warning("Bundled skills were not synced: %s", error)
 
 
 async def _listen(host: Any) -> Served | None:
