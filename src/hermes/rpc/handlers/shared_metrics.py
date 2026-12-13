@@ -101,5 +101,5 @@ def long_frames(call: Call[Services], params: m.LongFramesDay) -> m.DayRecorded:
     counts: dict[str, int] = {}
     for frame in params.frames:
         counts[frame.bucket] = counts.get(frame.bucket, 0) + max(0, frame.count)
-    rows = mx.DesktopLongFrames.day(counts, params.visible_ms) if day is not None else ()
+    rows = mx.DesktopLongFrames.day(counts, millis(params.visible_ms)) if day is not None else ()
     return m.DayRecorded(recorded=call.services.metrics.finished_day(day, rows))

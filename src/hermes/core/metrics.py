@@ -841,7 +841,7 @@ _ACTIVE_MS = ((300_000, "lt_5m"), (1_800_000, "5m_to_30m"), (7_200_000, "30m_to_
 DesktopMinutesBucket = Annotated[str, OneOf(frozenset({"0", *labels(_ACTIVE_MS, "gte_6h")}))]
 
 
-def desktop_minutes_bucket(ms: int) -> str:
+def desktop_minutes_bucket(ms: Millis) -> str:
     """A day's time in one Desktop state; nothing measurable reads `0` (`main`'s `desktop_active_minutes_bucket`)."""
     return "0" if ms <= 0 else bucket(ms, _ACTIVE_MS, "gte_6h")
 
@@ -907,14 +907,14 @@ class DesktopLongFrames(_Row):
         return self.amount
 
     @classmethod
-    def day(cls, frames: Mapping[str, int], visible_ms: int) -> tuple[DesktopLongFrames, ...]:
+    def day(cls, frames: Mapping[str, int], visible: Millis) -> tuple[DesktopLongFrames, ...]:
         """A finished day's rows (`main`'s `long_frame_rows`): one per bucket with frames, unknown
         buckets and non-positive counts dropped; nothing for a day the window was never visible."""
-        visible = desktop_minutes_bucket(visible_ms)
+        minutes = desktop_minutes_bucket(visible)
         counted = {b: n for b, n in frames.items() if b in DESKTOP_LONG_FRAME_BUCKETS and n > 0}
-        if not counted and visible != "0":
+        if not counted and minutes != "0":
             counted = {"none": 1}
-        return tuple(cls(b, visible, n) for b, n in sorted(counted.items()))
+        return tuple(cls(b, minutes, n) for b, n in sorted(counted.items()))
 
 
 @dataclass(frozen=True, slots=True)
