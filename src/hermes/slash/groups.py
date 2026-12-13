@@ -1,0 +1,46 @@
+"""The handlers every surface shares, grouped by what each needs from its host (`table.Group`), and
+`TERMINAL` for the commands only a terminal offers (main's `cli_only`).
+
+A surface passes the groups its host can serve to `Table.build`; the type checker refuses a group
+whose capability the host lacks, and `build` refuses a command the surface does not offer.
+"""
+
+from hermes.slash import automations, info, insights, queue, reports, session, settings, skills, write_approval
+from hermes.slash.reply import Host, Queued, Rewinds
+from hermes.slash.table import Group
+
+BASE = Group[Host]({
+    "help": info.help_,
+    "profile": info.profile,
+    "bundles": skills.list_bundles,
+    "blueprint": automations.blueprint,
+    "suggestions": automations.review,
+    "new": session.new,
+    "title": session.title,
+    "resume": session.resume,
+    "stop": session.stop,
+    "autoprune": session.autoprune,
+    "steer": queue.steer,
+    "busy": settings.busy,
+    "reasoning": settings.reasoning,
+    "insights": insights.insights,
+})
+
+TERMINAL = Group[Host]({
+    "quit": session.quit_,
+    "clear": session.clear,
+    "redraw": session.redraw,
+    "history": session.history,
+    "verbose": settings.verbose,
+    "statusbar": settings.statusbar,
+    "timestamps": settings.timestamps,
+})
+
+REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
+REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})
+QUEUE = Group[Queued]({"queue": queue.queue})
+REPORTS = Group[reports.Reports]({"status": reports.status, "usage": reports.usage})
+CONFIG = Group[reports.Reports]({"config": reports.config})
+CONTEXT = Group[reports.Breakdowns]({"context": reports.context})
+TOOLSETS = Group[reports.ToolsetHost]({"toolsets": reports.toolsets})
+PLATFORMS = Group[reports.PlatformHost]({"platforms": reports.platforms})

@@ -8,7 +8,7 @@ created and last activity, the tokens and calls summed over the conversation's l
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core.text import sanitize_display_text
 from hermes.slash.reply import Call, Host, Reply
@@ -47,7 +47,7 @@ class Reports(Host, Protocol):
     def facts(self) -> Facts: ...
 
 
-def _row(call: Call) -> SessionRow | None:
+def _row(call: Call[Host]) -> SessionRow | None:
     """The stored conversation, or None before its first message."""
     import sqlite3
 
@@ -88,12 +88,12 @@ def status(call: Call[Reports]) -> Reply:
     return Reply.say(*lines, word_wrap=True)
 
 
-def _shown(call: Call) -> str:
+def _shown(call: Call[Host]) -> str:
     home, user = call.host.home.path, call.host.environ.get("HOME")
     return "~/" + home.relative_to(user).as_posix() if user and home.is_relative_to(user) else str(home)
 
 
-def _reasoning(call: Call) -> str | None:
+def _reasoning(call: Call[Host]) -> str | None:
     """The configured effort (`off` when reasoning is switched off), with whether thinking shows."""
     agent = call.host.config.get("agent")
     raw = agent.get("reasoning_effort") if isinstance(agent, Mapping) else None
@@ -285,8 +285,7 @@ def toolsets(call: Call[ToolsetHost]) -> Reply:
 
 # --- /context --------------------------------------------------------------------------------------
 
-@runtime_checkable
-class Breakdowns(Protocol):
+class Breakdowns(Host, Protocol):
     """A host whose conversation can price its context window (`Session.context_breakdown`); None
     before a conversation is open."""
 
@@ -302,13 +301,12 @@ _COLUMNS, _ROWS = 20, 5    # 100 cells: one per percent of the window
 _SOURCES = frozenset({"local_estimate", "provider_usage", "provider_usage_plus_estimate"})
 
 
-def context(call: Call) -> Reply:
+def context(call: Call[Breakdowns]) -> Reply:
     """Show window occupancy, local estimates and the files that contributed to this prompt."""
     t = call.host.strings
     expanded = call.args.strip().lower() in ("all", "full", "details")
-    host = call.host
     try:
-        found = host.context_breakdown(expanded=expanded) if isinstance(host, Breakdowns) else None
+        found = call.host.context_breakdown(expanded=expanded)
     except Exception as error:  # a report: a failure is said, never raised into the chat
         return Reply.say(f"  {t('cli.context.compute_failed', error=str(error))}")
     if found is None:

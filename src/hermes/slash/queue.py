@@ -6,7 +6,7 @@ still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues.""
 
 from collections.abc import Callable
 
-from hermes.slash.reply import Call, Effect, Queued, Reply, Span, indent
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, indent
 
 _PREVIEW = 80
 
@@ -114,7 +114,7 @@ _VERBS: dict[str, tuple[Callable[[Call[Queued], str], Reply], bool]] = {
 }
 
 
-def steer(call: Call) -> Reply:
+def steer(call: Call[Host]) -> Reply:
     """Into the running turn after its next tool call; with no turn running, queued as the next one.
     Whether the running turn took it is the surface's to say: `Effect.STEER` falls back to the queue."""
     t, payload = call.host.strings, call.args

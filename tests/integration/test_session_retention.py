@@ -6,15 +6,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from hermes.cli.slash import TABLE as TERMINAL
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.gateway.inbound.slash_host import TABLE as CHAT
 from hermes.slash.dispatch import dispatch
 from hermes.slash.registry import Surface
 
 
 def command(root: Path, option: str, surface: Surface = Surface.CLI, **env: str) -> str:
     host = SimpleNamespace(home=Home.at(root), environ=env, surface=surface)
-    return dispatch("/autoprune " + option, host).plain().strip()
+    table = CHAT if surface is Surface.GATEWAY else TERMINAL
+    return dispatch("/autoprune " + option, host, table).plain().strip()
 
 
 def test_answer_is_shared_reversible_and_confined_to_the_current_profile(tmp_path: Path) -> None:

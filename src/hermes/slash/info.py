@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.slash.registry import Surface, registry
-from hermes.slash.reply import Call, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Host, Line, Reply, Span, Tone, indent
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -25,7 +25,7 @@ _SECTION_KEYS = {"Session": "session", "Configuration": "configuration", "Tools 
 _UNAVAILABLE = frozenset({"/fast"})
 
 
-def help_(call: Call) -> Reply:
+def help_(call: Call[Host]) -> Reply:
     """Bare: every command by section, skill commands as one count line, bundles, quick commands,
     then hints. `/help skills`: every skill command. `/help <text>`: rows whose name or description
     holds the text, matching skill commands included."""
@@ -81,7 +81,7 @@ def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
     return Reply((*lines, ()), word_wrap=True)
 
 
-def _bundle_rows(call: Call) -> list[Line]:
+def _bundle_rows(call: Call[Host]) -> list[Line]:
     from hermes.slash import skills as _skills
 
     t = call.host.strings
@@ -142,7 +142,7 @@ def _bold(text: str) -> Line:
     return (Span(text, Tone.BOLD),)
 
 
-def profile(call: Call) -> Reply:
+def profile(call: Call[Host]) -> Reply:
     """The profile's name (`display name (id)` when profile.yaml names it) and its home, under `~/`
     when it lies in the user's home. The gateway answers the same two lines."""
     home, t = call.host.home, call.host.strings
@@ -172,7 +172,7 @@ _SKILL_PREVIEW = 10
 _PAGE = 20
 
 
-def _gateway_help(call: Call) -> Reply:
+def _gateway_help(call: Call[Host]) -> Reply:
     """A chat's `/help`: every command messaging runs, one line each with its aliases, then the first
     ten skill commands. `/help <page>`: commands and every skill command, `page_size` lines a page
     (the surface's setting: Telegram's messages are shorter). Markdown, as main sends it."""
@@ -192,7 +192,7 @@ def _gateway_help(call: Call) -> Reply:
     return Reply.say(*"\n".join(lines).split("\n"))
 
 
-def _gateway_lines(call: Call) -> list[str]:
+def _gateway_lines(call: Call[Host]) -> list[str]:
     """`/name args -- description (alias: /a)` for each command messaging runs: its own, the shared
     ones, and a terminal command whose `gateway_gate` config key is on."""
     t, lines = call.host.strings, []

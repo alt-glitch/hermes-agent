@@ -266,14 +266,14 @@ class _Host:
 def test_the_terminal_slash_command_shows_the_same_page(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`/insights 36500` and `/insights --days 36500` print what `hermes insights --days 36500` prints;
     a bad `--days` is one line."""
-    from hermes.cli.slash import HANDLERS
+    from hermes.cli.slash import TABLE
 
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
     host = _Host(home)
     for line in ("/insights 36500", "/insights --days 36500"):
-        assert dispatch(line, host, HANDLERS).plain() + "\n" == PAGE
-    assert dispatch("/insights --days soon", host, HANDLERS).plain() == "  Invalid --days value: soon"
+        assert dispatch(line, host, TABLE).plain() + "\n" == PAGE
+    assert dispatch("/insights --days soon", host, TABLE).plain() == "  Invalid --days value: soon"
 
 
 def test_reading_a_snapshot_without_the_assistant_index_has_the_same_report(home: Path) -> None:

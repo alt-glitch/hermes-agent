@@ -76,7 +76,7 @@ def _setup(template: Blueprint) -> Reply:
     return Reply.say(f"Setting up '{template.title}'.", effect=Effect.SUBMIT, payload=seed)
 
 
-def blueprint(call: Call) -> Reply:
+def blueprint(call: Call[Host]) -> Reply:
     from hermes.plugins import automation_blueprints
 
     try:
@@ -103,7 +103,7 @@ def blueprint(call: Call) -> Reply:
         return Reply.say(f"Cannot set up this automation: {error}", tone=Tone.ERROR)
 
 
-def review(call: Call) -> Reply:
+def review(call: Call[Host]) -> Reply:
     verb, _, arg = call.args.strip().partition(" ")
     home = call.host.home
     try:

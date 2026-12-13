@@ -1,21 +1,22 @@
-"""The slash commands only the terminal runs, on top of the shared registry (`hermes.slash`).
+"""The classic prompt's slash table, on top of the shared registry (`hermes.slash`).
 
 - `terminal`: `/version` (the install facts live in this package), `/skin` (the skins are the REPL's).
-- `HANDLERS`: the shared handler table with these added: what the REPL hands `hermes.slash.dispatch`.
+- `voice`: `/voice` and `/wake`, on the REPL's own speech.
+- `TABLE`: the shared groups the REPL's host serves, with these added: what the REPL hands `hermes.slash.dispatch`.
 """
 
-from hermes.slash import HANDLERS as SHARED
+from hermes.cli.repl.slash_host import SlashHost
+from hermes.cli.slash import terminal, voice
+from hermes.slash import Group, Host, Surface, bind, groups
 
-HANDLERS = {
-    **SHARED,
-    "version": ("hermes.cli.slash.terminal:version", ("environ",)),
-    "skin": ("hermes.cli.slash.terminal:skin", ("environ",)),
-    "insights": ("hermes.services.insights:slash_insights", ()),
-    "voice": ("hermes.cli.slash.voice:voice", ("speech",)),
-    "wake": ("hermes.cli.slash.voice:wake", ("speech",)),
-}
+OWN = Group[Host]({"version": terminal.version, "skin": terminal.skin})
+SPEECH = Group[SlashHost]({"voice": voice.voice, "wake": voice.wake})
 
-__all__ = ["HANDLERS"]
+TABLE = bind(SlashHost).table(
+    Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN, SPEECH)
+
+__all__ = ["TABLE"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["terminal", "voice"]
