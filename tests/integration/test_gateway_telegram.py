@@ -25,6 +25,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from telegram_standin import StandIn
+from waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_tg", REPO / "tests" / "e2e" / "fake_provider.py")
@@ -71,13 +72,9 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
 
 
 def _connected(home: Path, timeout: float = 30, marker: str = "telegram connected as") -> None:
-    deadline = time.monotonic() + timeout
     log = home / "logs" / "gateway.log"
-    while time.monotonic() < deadline:
-        if log.exists() and marker in log.read_text():
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"never logged {marker!r}:\n" + (log.read_text() if log.exists() else ""))
+    until(lambda: log.exists() and marker in log.read_text(), timeout=timeout,
+          why=lambda: f"never logged {marker!r}:\n" + (log.read_text() if log.exists() else ""))
 
 
 def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
