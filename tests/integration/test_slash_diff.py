@@ -172,3 +172,40 @@ def test_init_never_targets_the_profile_folder(tmp_path: Path) -> None:
         assert not (home / "AGENTS.md").exists()
     finally:
         app.close()
+
+
+def test_init_runs_in_a_folder_that_holds_the_profile(tmp_path: Path) -> None:
+    """A folder above the profile (the user's home holding ~/.hermes) is a project like any other, as in main."""
+    from hermes.slash import Effect
+
+    user = tmp_path / "user"
+    user.mkdir()
+    home = user / "home"
+    app = _server(home, user)
+    try:
+        config: Any = yaml.parse((home / "config.yaml").read_text())
+        host = ServerHost(app.services, SessionId("chat"), dict(os.environ), config, STRINGS, Surface.CLI, home)
+        reply = dispatch("/init", host, APP)   # type: ignore[arg-type]
+        assert reply.effect is Effect.SUBMIT and f"for the project at: {user}\n" in reply.payload
+    finally:
+        app.close()
+
+
+def test_diff_never_shows_the_profile_folder(tmp_path: Path) -> None:
+    """A conversation that works in the profile folder (every chat today) would post the profile's own files into
+    the chat (config.yaml can hold keys; reproduced: its edit showed in /diff session): every form is refused."""
+    from hermes.slash.diff import DIFF_IN_PROFILE
+
+    home = tmp_path / "home"
+    app = _server(home, home, "checkpoints:\n  enabled: true\n")
+    try:
+        assert CheckpointStore.of(Home.at(home), dict(os.environ)).take(home, "before write_file")
+        config = home / "config.yaml"
+        config.write_text(config.read_text() + "# api_key: sk-after-secret\n")
+        for line in ("/diff session", "/diff", "/diff all --stat"):
+            for surface in (Surface.GATEWAY, Surface.CLI):
+                answer = _run(app, home, line, surface)
+                assert "sk-after-secret" not in answer, (line, surface)
+                assert answer.strip() == DIFF_IN_PROFILE.format(cwd=home), (line, surface)
+    finally:
+        app.close()

@@ -145,7 +145,6 @@
 "/history@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/history@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/busy@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
-"/busy@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/reasoning@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/reasoning@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/autoprune@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
