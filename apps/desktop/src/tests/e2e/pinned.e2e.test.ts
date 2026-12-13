@@ -92,7 +92,7 @@ test('portal: pin a stored chat by its row or tab, then order pins across agents
     await first.waitFor(`${titles}===${JSON.stringify(reversed)}`, 'Alt down reorders pins')
     if (!first.process) throw new Error('missing Electron process')
     const exited = once(first.process, 'exit')
-    await first.eval("window.hermes.send('app.quit')")
+    first.requestQuit()
     expect((await exited)[0]).toBe(0)
     const again = await w.launch({ env })
     await guard(w, again, 'pin-restart', async () => {
