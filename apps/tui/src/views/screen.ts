@@ -6,7 +6,7 @@
 
 import type { Prompt } from '@hermes/wire'
 import type { Unit } from '../model/composer'
-import type { SessionState } from '../state/session'
+import type { Finished, SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import type { Density, LayoutOptions } from '../transcript/layout'
@@ -102,18 +102,52 @@ function writing(session: SessionState): boolean {
   return id !== undefined && (store.liveOf(id)?.text ?? '') !== ''
 }
 
+/** Output tokens in a turn's end line: `850`, `1.2k`, `12k`, `1.5M`. */
+function outTokens(n: number): string {
+  return n >= 1000 && n < 10_000 ? `${(n / 1000).toFixed(1)}k` : compact(n)
+}
+
+/** How the last turn ended, for a few seconds after it did (SPEC §7.2): an answer muted with its clock, calls
+ * and output; a stop, a cut or the budget in amber with what did it; a failure says so (its error is drawn in
+ * the transcript). */
+export function ended(f: Finished, t: Theme): Line {
+  // Under a second reads `0.4s` (never `0s` or `0.0s`), as a call's own clock does.
+  const took = f.took < 1 ? `${Math.max(0.1, f.took).toFixed(1)}s` : elapsed(f.took)
+  if (f.error === null && f.outcome === 'answered') {
+    const parts = [
+      took,
+      ...(f.tools > 0 ? [plural(f.tools, 'tool')] : []),
+      ...(f.output > 0 ? [`${outTokens(f.output)} out`] : []),
+    ]
+    return [sp('✓ ', { fg: t.ok }), sp(parts.join(' · '), { fg: t.muted })]
+  }
+  const amber = (words: string): Line => [sp('■ ', { fg: t.warn }), sp(`${words} · ${took}`, { fg: t.warn })]
+  switch (f.outcome) {
+    case 'interrupted':
+      return amber('stopped by you')
+    case 'lost':
+      return amber('lost with the backend')
+    case 'truncated':
+      return amber('cut at the output limit')
+    case 'budget':
+      return amber(`stopped at the turn budget (${plural(f.tools, 'tool')})`)
+    case 'answered':
+    case 'failed':
+      return [sp('✗ ', { fg: t.error }), sp(`failed · ${took}`, { fg: t.muted })]
+    default: {
+      const _exhaustive: never = f.outcome
+      return _exhaustive
+    }
+  }
+}
+
 /** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
 export function activity(input: ScreenInput): Line | null {
   const t = input.look.theme
   const turn = input.session.turn
   if (turn.kind === 'idle') {
     const f = turn.finished
-    if (f === null || input.now - f.at > 8) return null
-    const ok = f.error === null && f.outcome !== 'interrupted'
-    return [
-      sp(ok ? '✓ ' : f.outcome === 'interrupted' ? '◼ ' : '✗ ', { fg: ok ? t.ok : t.warn }),
-      sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted }),
-    ]
+    return f === null || input.now - f.at > 8 ? null : ended(f, t)
   }
   const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
   const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'

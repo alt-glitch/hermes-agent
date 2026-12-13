@@ -19,6 +19,7 @@ import type {
   SessionId,
   ToolCallId,
   TurnId,
+  TurnOutcome,
   TurnPhase,
   Usage,
 } from '@hermes/wire'
@@ -29,11 +30,7 @@ import { TranscriptStore } from '../transcript/store'
 export type Turn =
   | {
       readonly kind: 'idle'
-      readonly finished: {
-        readonly at: number
-        readonly outcome: string
-        readonly error: string | null
-      } | null
+      readonly finished: Finished | null
     }
   | {
       readonly kind: 'running'
@@ -42,6 +39,19 @@ export type Turn =
       readonly startedAt: number
       readonly stopping: boolean
     }
+
+/** How the last turn ended, for the line that says so (SPEC §7.2): `lost` is a turn the backend took with it. */
+export interface Finished {
+  readonly at: number
+  readonly outcome: TurnOutcome | 'lost'
+  readonly error: string | null
+  /** Seconds the turn ran, by this client's clock (0 when it was not seen starting). */
+  readonly took: number
+  /** Tool calls the turn made. */
+  readonly tools: number
+  /** Tokens the model wrote (`usage.output_tokens`; 0 when unknown). */
+  readonly output: number
+}
 
 interface Tool {
   readonly name: string
@@ -158,9 +168,15 @@ export class SessionState {
    * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
    * user's message stays in the transcript and in the history (Up then Enter sends it again).
    */
+  /** The running turn's end: how long it ran and how many calls it made (`tools` holds this turn's only). */
+  private ended(now: number, outcome: Finished['outcome'], error: string | null, output: number): Finished {
+    const took = this.turn.kind === 'running' ? Math.max(0, now - this.turn.startedAt) : 0
+    return { at: now, outcome, error, took, tools: this.tools.size, output }
+  }
+
   lost(now: number): boolean {
     if (this.turn.kind !== 'running') return false
-    this.turn = { kind: 'idle', finished: { at: now, outcome: 'interrupted', error: null } }
+    this.turn = { kind: 'idle', finished: this.ended(now, 'lost', null, 0) }
     for (const [call, t] of this.tools)
       if (t.state === 'running')
         this.tools.set(call, { ...t, state: 'error', finishedAt: now, end: 'interrupted' })
@@ -276,7 +292,10 @@ export class SessionState {
         return
       }
       case 'turn.finished':
-        this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
+        this.turn = {
+          kind: 'idle',
+          finished: this.ended(now, event.outcome, event.error, event.usage.output_tokens),
+        }
         this.usage = event.usage
         // A call still running when the turn ended was cut off by the stop, or never got to run.
         for (const [call, t] of this.tools)

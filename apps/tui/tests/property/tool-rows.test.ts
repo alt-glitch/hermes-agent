@@ -17,6 +17,8 @@ import {
 } from '@hermes/wire'
 import { BlockCache, messageRows, type LayoutInput, type ToolLive } from '../../src/transcript/layout'
 import { NIGHT } from '../../src/views/palette'
+import { ended } from '../../src/views/screen'
+import type { Finished } from '../../src/state/session'
 
 const NOW = 1_800_000_000
 const CALL =
@@ -396,4 +398,39 @@ test("an older session's steer in the legacy markers is drawn as the user's word
       'and not a new delivery when replayed from conversation history]\nCheck the logs first\n[/OUT-OF-BAND USER MESSAGE]',
   )
   expect(rows(legacy)).toEqual(['❯ Check the logs first'])
+})
+
+/** The words of a turn's end line for *f* over a sample turn. */
+const turnEnd = (f: Partial<Finished>): string =>
+  ended({ at: 0, outcome: 'answered', error: null, took: 12, tools: 3, output: 1234, ...f }, NIGHT)
+    .map(s => s.text)
+    .join('')
+
+test("a turn's end line says how it ended, how long it ran, its calls and output (SPEC §7.2, designer #24)", () => {
+  expect(turnEnd({})).toBe('✓ 12s · 3 tools · 1.2k out')
+  expect(turnEnd({ tools: 1, output: 0, took: 0.4 })).toBe('✓ 0.4s · 1 tool')
+  expect(turnEnd({ tools: 0, output: 0, took: 0 })).toBe('✓ 0.1s')
+  expect(turnEnd({ tools: 0, output: 25_000, took: 75 })).toBe('✓ 1m 15s · 25k out')
+  expect(turnEnd({ outcome: 'interrupted' })).toBe('■ stopped by you · 12s')
+  expect(turnEnd({ outcome: 'lost' })).toBe('■ lost with the backend · 12s')
+  expect(turnEnd({ outcome: 'truncated' })).toBe('■ cut at the output limit · 12s')
+  expect(turnEnd({ outcome: 'budget', tools: 90 })).toBe('■ stopped at the turn budget (90 tools) · 12s')
+  expect(turnEnd({ outcome: 'failed', error: 'HTTP 401' })).toBe('✗ failed · 12s')
+  expect(turnEnd({ error: 'answered, then the store refused it' })).toBe('✗ failed · 12s')
+  fc.assert(
+    fc.property(
+      fc.constantFrom('answered', 'interrupted', 'lost', 'truncated', 'budget', 'failed' as const),
+      fc.double({ min: 0, max: 100_000, noNaN: true }),
+      fc.nat(500),
+      fc.nat(10_000_000),
+      (outcome, took, tools, output) => {
+        const line = turnEnd({ outcome, took, tools, output })
+        // One mark from the vocabulary, never `0.0s`, never a bare `done`.
+        expect(['✓', '■', '✗']).toContain(line.charAt(0))
+        expect(line).not.toContain('done')
+        expect(line).not.toContain('0.0s')
+        expect(line).not.toMatch(/[✓■✗·] 0s/)
+      },
+    ),
+  )
 })

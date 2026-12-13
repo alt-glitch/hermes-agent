@@ -91,6 +91,9 @@ describe('the new terminal UI against the real backend', () => {
     expect(t).toContain('terminal $ echo hello-from-tool')
     expect(t).toContain('⎿ ')
     expect(t.split('The tool printed').length - 1).toBe(1)
+    // The turn's end says how long it ran and what it did (SPEC §7.2), not a bare `done`.
+    const end = await waitFor(pty, /✓ [\d.]+s · 1 tool/)
+    expect(end).not.toContain('✓ done')
   }, 60_000)
 
   test('a clarifying question answered with a number', async () => {
@@ -132,7 +135,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
     // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-    await waitFor(pty, '✓ done')
+    await waitFor(pty, /✓ [\d.]+s/)
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -433,7 +436,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
     // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-    await waitFor(pty, '✓ done')
+    await waitFor(pty, /✓ [\d.]+s/)
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -742,7 +745,7 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await type(pty, 'hello\r')
   await waitFor(pty, 'First answer.')
   // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-  await waitFor(pty, '✓ done')
+  await waitFor(pty, /✓ [\d.]+s/)
   await type(pty, '/new\r')
   await waitFor(
     pty,
