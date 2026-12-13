@@ -1,0 +1,142 @@
+"""Drive the RPC server (what the desktop and the terminal UI talk to) on a scale fixture, the way the
+desktop does, and time each action with the SQL it ran.
+
+    .venv/bin/python scripts/bench/scale/rpc_bench.py <home> <out.json>
+
+The server runs as its own process (`python -m hermes.rpc --stdio`) with every statement traced
+(`hook/sitecustomize.py`). Actions run one after another; each one's statements are those started in
+its wall-clock window. Per action: wall time, statements, their time, the most repeated statement and
+the full scans (`sqltrace.summarise`), the server's resident memory after it.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import sqltrace  # noqa: E402
+
+
+class Server:
+    def __init__(self, home: Path, trace: Path, python: str = sys.executable) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env |= {"HERMES_HOME": str(home), "HERMES_SQLTRACE": str(trace), "PYTHONPATH": str(HERE / "hook"),
+                "HERMES_NO_UPDATE_CHECK": "1"}
+        self.began = time.time()
+        self.err = (trace / "stderr.log").open("wb")
+        self.proc = subprocess.Popen([python, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=self.err, env=env)
+        self.next = 0
+
+    def call(self, method: str, params: dict) -> dict:
+        self.next += 1
+        ident = self.next
+        assert self.proc.stdin and self.proc.stdout
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
+                                          "params": params}).encode() + b"\n")
+        self.proc.stdin.flush()
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError(f"server closed during {method}")
+            frame = json.loads(line)
+            if frame.get("id") == ident:
+                if "error" in frame:
+                    raise RuntimeError(f"{method}: {frame['error']}")
+                return frame["result"]
+
+    def rss_mb(self) -> float:
+        for line in Path(f"/proc/{self.proc.pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1024
+        return 0.0
+
+    def close(self) -> None:
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        self.err.close()
+
+
+def run(home: Path, out: Path) -> dict:
+    trace = Path(tempfile.mkdtemp(prefix="rpc-trace-", dir=out.parent))
+    actions: list[dict] = []
+    server = Server(home, trace)
+
+    def act(name: str, fn):
+        start = time.time()
+        value = fn()
+        actions.append({"action": name, "start": start, "end": time.time(), "rss_mb": round(server.rss_mb(), 1)})
+        return value
+
+    try:
+        act("cold start (hello)", lambda: server.call("hello", {"protocol": 1, "client": "desktop"}))
+        first = act("sidebar first page (sessions.list)", lambda: server.call("sessions.list", {"profile": "default"}))
+
+        def all_pages():
+            page, n = first, len(first["sessions"])
+            while page["next"]:
+                page = server.call("sessions.list", {"profile": "default", "before": page["next"]})
+                n += len(page["sessions"])
+            return n
+
+        listed = act("sidebar scroll through all (sessions.list pages)", all_pages)
+        typed = ""
+        for ch in "zq12":
+            typed += ch
+            act(f"search typing {typed!r} (sessions.query)", lambda t=typed: server.call("sessions.query", {
+                "profile": "default", "text": t, "sort": "discovery", "limit": 50,
+                "filters": [{"kind": "archived", "value": False}]}))
+        common = " ".join(first["sessions"][0]["title"].split()[:1]) if first["sessions"][0]["title"] else "the"
+        act("search a common word (sessions.query)", lambda: server.call("sessions.query", {
+            "profile": "default", "text": common.lower(), "sort": "discovery", "limit": 50,
+            "filters": [{"kind": "archived", "value": False}]}))
+        act("message search (sessions.search)", lambda: server.call("sessions.search", {"query": common.lower()}))
+        giant = max(first["sessions"], key=lambda s: s["message_count"])
+        act("open longest chat header (sessions.get)", lambda: server.call("sessions.get", {"session": giant["id"]}))
+        newest = act("open longest chat newest page (sessions.messages 50)",
+                     lambda: server.call("sessions.messages", {"session": giant["id"], "limit": 50}))
+
+        def back():
+            page, n = newest, len(newest["messages"])
+            while page["more"] and page["messages"]:
+                page = server.call("sessions.messages", {"session": giant["id"],
+                                                         "before": page["messages"][0]["id"], "limit": 50})
+                n += len(page["messages"])
+            return n
+
+        scrolled = act("scroll back through longest chat (sessions.messages pages)", back)
+        for row in first["sessions"][:20]:
+            act("click a chat (get + newest page)", lambda r=row: (
+                server.call("sessions.get", {"session": r["id"]}),
+                server.call("sessions.messages", {"session": r["id"], "limit": 50})))
+    finally:
+        server.close()
+
+    events = [e for f in trace.glob("*.jsonl") for e in sqltrace.load(f)]
+    db = home / "state.db"
+    results = []
+    for a in actions:
+        mine = [e for e in events if a["start"] <= e["t"] <= a["end"]]
+        results.append({"action": a["action"], "ms": round((a["end"] - a["start"]) * 1000, 1),
+                        "rss_mb": a["rss_mb"], **sqltrace.summarise(mine, db)})
+    report = {"surface": "rpc", "home": str(home), "listed": listed, "scrolled_messages": scrolled,
+              "giant": giant["id"], "giant_messages": giant["message_count"], "actions": results}
+    out.write_text(json.dumps(report, indent=1))
+    return report
+
+
+if __name__ == "__main__":
+    report = run(Path(sys.argv[1]), Path(sys.argv[2]))
+    for r in report["actions"]:
+        print(f"{r['ms']:>9.1f} ms {r['queries']:>6} q {r.get('ms_sql', '')} {r['rss_mb']:>7} MB  {r['action']}"
+              f"{'  FULL SCAN' if r['full_scans'] else ''}{'  N+1?' if r['repeated'] else ''}")
