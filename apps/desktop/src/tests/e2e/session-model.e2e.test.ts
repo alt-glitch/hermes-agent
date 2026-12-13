@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
 
-const model = '.portal-composer-model'
+const model = '[data-testid=model-pill]'
 const effort = '[data-testid=reasoning-pill]'
 
 const open = async (app: AppWindow, selector: string) => {

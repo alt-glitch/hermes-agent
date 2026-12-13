@@ -20,8 +20,8 @@ test(`inbox: portal: schedule a result, open it, reply and reopen after restart`
   const first = await w.launch()
   await guard(w, first, `inbox-portal`, async () => {
     await first.eval('location.hash = "#/inbox"')
-    await first.waitFor("!!document.querySelector('.inbox-empty .panel-action')", 'the empty Inbox')
-    await first.click('.inbox-empty .panel-action')
+    await first.waitFor("!!document.querySelector('.inbox-body [data-page-surface] button')", 'the empty Inbox')
+    await first.click('.inbox-body [data-page-surface] button')
     const create = '.routines-new'
     await first.waitFor(`!!document.querySelector('${create}')`, 'the new job button')
     await first.click(create)
@@ -50,10 +50,10 @@ test(`inbox: portal: schedule a result, open it, reply and reopen after restart`
     )
     await first.eval('location.hash = "#/inbox"')
     await first.waitFor(
-      `document.querySelector('.inbox-item[data-unread=true]')?.innerText.includes('${digest}')`,
+      `document.querySelector('.inbox-body li > button[data-unread=true]')?.innerText.includes('${digest}')`,
       'the run preview',
     )
-    await first.click('.inbox-item')
+    await first.click('.inbox-body li > button')
     await first.waitFor(
       `!document.querySelector('.inbox-page') && !document.querySelector('${badge}') && document.body.innerText.includes('${digest}')`,
       'the read transcript',
@@ -71,11 +71,11 @@ test(`inbox: portal: schedule a result, open it, reply and reopen after restart`
   await guard(w, second, `inbox-restart-portal`, async () => {
     await second.eval('location.hash = "#/inbox"')
     await second.waitFor(
-      "!!document.querySelector('.inbox-item[data-unread=false]')",
+      "!!document.querySelector('.inbox-body li > button[data-unread=false]')",
       'the result still read',
     )
-    expect(await second.eval("document.querySelectorAll('.inbox-item').length")).toBe(1)
-    await second.click('.inbox-item')
+    expect(await second.eval("document.querySelectorAll('.inbox-body li > button').length")).toBe(1)
+    await second.click('.inbox-body li > button')
     await second.waitFor("document.body.innerText.includes('More blue details.')", 'the same conversation')
   })
 })

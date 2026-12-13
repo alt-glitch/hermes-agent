@@ -78,7 +78,7 @@ test(`portal: import a coding conversation, recover a moved log and resume the s
     renameSync(path, moved)
     await first.click('.session-import-row')
     await first.waitFor(`!!document.querySelector('.session-import-history [role="alert"]')`, 'missing log')
-    await first.click('.overlay-tool[aria-label="Refresh"]')
+    await first.click('.overlay-page-chrome button[aria-label="Refresh"]')
     await first.waitFor(
       `!document.querySelector('.session-import-preview footer') && !!document.querySelector('.session-import-row')`,
       'recovered after refresh',
