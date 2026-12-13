@@ -1341,20 +1341,17 @@ test('portal: Managed updates updates an SSH host and shows the versions and the
   worlds.push(local)
   const remote = await World.create([])
   worlds.push(remote)
-  // The host's real gateway, through the user's ssh; `hermes update` is played by the script
-  // (the real one would move this checkout): it records the run and the version moves.
+  // The host's real gateway, through the user's ssh. Every other command runs on this machine's
+  // shell as the host's would, where `hermes` (on the host's PATH) plays the update: the real one
+  // would move this checkout. It records the run, waits for the test, and moves the version.
   const fixture = join(import.meta.dir, '../../../tests/e2e/fixture/ssh')
   const version = join(local.dir, 'host-version')
   writeFileSync(version, 'v1.0.0')
-  const ssh = script(
-    join(local.dir, 'ssh'),
+  const bin = join(local.dir, 'host-bin')
+  mkdirSync(bin)
+  script(
+    join(bin, 'hermes'),
     `case " $* " in
-  *" -L "*)
-    export STANDIN_DIR="${local.dir}"
-    exec "${fixture}" "$@" ;;
-  *" gateway attach "*)
-    export HOME="${remote.dir}" HERMES_HOME="${remote.home}"
-    exec "${HERMES}" gateway attach --start --json ;;
   *" --version "*)
     echo "Hermes Agent $(cat "${version}") (2026.12.1)" ;;
   *" update --yes "*)
@@ -1364,6 +1361,22 @@ test('portal: Managed updates updates an SSH host and shows the versions and the
     echo v1.1.0 > "${version}"
     echo "✓ Updated" ;;
   *) exit 10 ;;
+esac`,
+  )
+  const ssh = script(
+    join(local.dir, 'ssh'),
+    `case " $* " in
+  *" -L "*)
+    export STANDIN_DIR="${local.dir}"
+    exec "${fixture}" "$@" ;;
+  *" gateway attach "*)
+    export HOME="${remote.dir}" HERMES_HOME="${remote.home}"
+    exec "${HERMES}" gateway attach --start --json ;;
+  *)
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+    shift
+    export PATH="${bin}:$PATH" TMPDIR="${local.dir}"
+    exec /bin/sh -c "$*" ;;
 esac`,
   )
   const config = join(local.home, 'config.yaml')

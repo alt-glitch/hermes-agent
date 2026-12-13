@@ -13,7 +13,8 @@
  * `--version` prints `main`'s first line with the version in `<STANDIN_DIR>/version` (v1.0.0 when
  * absent). `update --yes` records `update-<pid>.json`, writes v1.1.0 there and stops every serve it
  * started (a gateway restarting on the new code); STANDIN_UPDATE_FAIL makes it refuse like an
- * install `hermes update` does not apply to (exit 2).
+ * install `hermes update` does not apply to (exit 2); STANDIN_UPDATE_HOLD=<file> holds it until the
+ * file exists.
  */
 
 import { spawn } from 'node:child_process'
@@ -82,6 +83,9 @@ if (args[0] === 'serve') {
     )
     process.exit(2)
   }
+  // STANDIN_UPDATE_HOLD names a file the update waits for, as a long install would.
+  const hold = process.env['STANDIN_UPDATE_HOLD']
+  if (hold) while (!existsSync(hold)) await Bun.sleep(50)
   writeFileSync(join(dir, 'version'), 'v1.1.0\n')
   for (const name of readdirSync(dir).filter(n => n.startsWith('backend-') && n.endsWith('.json'))) {
     const state = JSON.parse(readFileSync(join(dir, name), 'utf8')) as { pid: number }

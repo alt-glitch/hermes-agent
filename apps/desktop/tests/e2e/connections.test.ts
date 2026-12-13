@@ -269,6 +269,46 @@ describe('connections', () => {
     expect(readdirSync(remote).filter(n => n.startsWith('update-')).length).toBe(1)
   }, 90_000)
 
+  test('a managed SSH update runs on after the app quits; attaches wait while it runs', async () => {
+    const dir = scratch()
+    const hold = join(dir, 'release-update')
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.test' }], 'box')
+    const { app, d, page } = await launch({
+      dir,
+      env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_UPDATE_HOLD: hold },
+    })
+    const remote = join(dir, 'standin', 'remote')
+    const before = await d.invoke<Connect>('backend.connect', {})
+    if (!before.ok) throw new Error(before.failure.message)
+    const running = d
+      .invoke<ManagedUpdateResult>('connections.updateManaged', { id: 'box' })
+      .catch(() => null)
+    await until(
+      () => (readdirSync(remote).some(n => n.startsWith('update-')) ? true : null),
+      15_000,
+      'the update started on the host',
+    )
+    // main refuses SSH startup while the host's install is changing.
+    const probe = await d.invoke<{ ok: boolean; failure?: { message: string } }>('connections.test', {
+      id: 'box',
+    })
+    expect(probe.ok).toBe(false)
+    expect(probe.failure?.message).toContain('is updating')
+    // The app goes away mid-update; the host's update is not tied to its ssh session.
+    await quit(app, page)
+    await running
+    writeFileSync(hold, '')
+    await until(
+      () =>
+        existsSync(join(remote, 'version')) &&
+        readFileSync(join(remote, 'version'), 'utf8').trim() === 'v1.1.0'
+          ? true
+          : null,
+      15_000,
+      'the update finished on the host after the app quit',
+    )
+  }, 90_000)
+
   test('a managed SSH update the host refuses reports why and leaves its gateway running', async () => {
     const dir = scratch()
     writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.test' }], 'box')

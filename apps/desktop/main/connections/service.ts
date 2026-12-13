@@ -221,7 +221,7 @@ export class Connections {
     const profiles = tunnels.attached(id)
     log.info('connections', `managed update ${correlationId} on ${id} (${profiles.length} attached)`)
     const preVersion = await tunnels.version(ssh)
-    const failed = await tunnels.update(ssh)
+    const failed = await tunnels.update(ssh, correlationId)
     const head = { connectionId: id, correlationId, preVersion }
     if (failed !== null) {
       log.warn('connections', `managed update ${correlationId} failed: ${failed}`)

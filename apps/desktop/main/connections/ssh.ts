@@ -29,8 +29,25 @@ import type { ConnectionId, SshTarget } from './registry.ts'
 
 const ENSURE_BUDGET_MS = 75_000
 const VERSION_BUDGET_MS = 30_000
-/** main's DEFAULT_REMOTE_UPDATE_TIMEOUT_MS. */
+/** main's DEFAULT_REMOTE_UPDATE_TIMEOUT_MS and DEFAULT_REMOTE_UPDATE_POLL_MS. */
 const UPDATE_BUDGET_MS = 60 * 60 * 1000
+const UPDATE_POLL_MS = 1000
+
+/**
+ * Starts `hermes update` on the host outside the ssh session: `$0` names the run, the rest is the
+ * command. Its output goes to a log in the host's temp directory and its exit code to `<log>.code`
+ * when it ends.
+ */
+const DETACH_UPDATE =
+  'log="${TMPDIR:-/tmp}/hermes-desktop-update-$0.log"; rm -f "$log" "$log.code"; ' +
+  'nohup sh -c \'"$@" > "$0" 2>&1; echo $? > "$0.code"\' "$log" "$@" </dev/null >/dev/null 2>&1 & echo started'
+/** The run's exit code then its last lines, or exit 3 while it runs. */
+const UPDATE_STATUS =
+  'log="${TMPDIR:-/tmp}/hermes-desktop-update-$0.log"; [ -f "$log.code" ] || exit 3; ' +
+  'cat "$log.code"; tail -n 4 "$log"'
+
+/** One host, whichever saved connection names it. */
+const hostKey = (t: SshTarget): string => `${t.user ?? ''}@${t.host}:${t.port ?? 22}`
 
 export interface SshOptions {
   /** The ssh client (`desktop.ssh_path`). */
@@ -139,6 +156,8 @@ const freePort = (): Promise<number> =>
 export class SshTunnels {
   readonly #deps: SshDeps
   readonly #forwards = new Map<string, Forward>()
+  /** Hosts with a managed update running: their attaches wait it out. */
+  readonly #updating = new Set<string>()
   #generation = 0
 
   constructor(deps: SshDeps) {
@@ -170,6 +189,13 @@ export class SshTunnels {
 
   /** Runs the host's `gateway attach --start`; the endpoint is the host's own (not forwarded). */
   async ensure(target: SshTarget, profile: ProfileId, recover = false): Promise<Endpoint | BackendFailure> {
+    // main refuses SSH startup while the remote install is being changed.
+    if (this.#updating.has(hostKey(target)))
+      return {
+        kind: 'start-failed',
+        message: `Hermes on ${who(target)} is updating; SSH startup is paused until the update finishes.`,
+        retryable: true,
+      }
     const remote = target.remoteProfile ?? profile
     const run = await this.#exec(
       target,
@@ -371,21 +397,65 @@ export class SshTunnels {
   }
 
   /**
-   * Runs `hermes update --yes` on the host: the update installs the new code beside the running
-   * one (nothing is replaced under a live gateway) and restarts the gateways it owns. Resolves
-   * with null when it finished, else what went wrong in words for the person.
+   * Runs `hermes update --yes` on the host, detached from this ssh session (main's managed update
+   * runs its launcher outside the session for the same reason): quitting this app or losing the
+   * link mid-run never stops an update half way, between moving the checkout and installing it.
+   * New attaches to the host wait it out (`ensure` refuses while it runs). Resolves with null when
+   * it finished, else what went wrong in words for the person.
    */
-  async update(target: SshTarget): Promise<string | null> {
-    const run = await this.#exec(target, 'ssh update', ['update', '--yes'], UPDATE_BUDGET_MS)
-    if (run.kind === 'refused') return run.message
-    if (run.kind === 'timeout') return `The update on ${who(target)} did not finish in an hour.`
-    if (run.code === 255) return classifySsh(target, run.stderr).message
-    if (run.code === 127) return notInstalled(target)
-    if (run.code === 0) return null
-    // The refusal `hermes update` prints names the fix on its last lines (for example the
-    // package manager's own update command): keep those, not only the last one.
-    const said = (run.stderr.trim() === '' ? run.stdout : run.stderr).trim().split('\n').slice(-4).join('\n')
-    return said === '' ? `hermes update on ${who(target)} exited with ${run.code}` : said
+  async update(target: SshTarget, run: string): Promise<string | null> {
+    const host = hostKey(target)
+    this.#updating.add(host)
+    try {
+      const started = await this.#remote(target, 'ssh update', [
+        'sh',
+        '-c',
+        DETACH_UPDATE,
+        run,
+        ...hermesOn(target, ['update', '--yes']),
+      ])
+      if (started.kind === 'refused') return started.message
+      if (started.kind === 'timeout' || started.code !== 0 || !started.stdout.includes('started'))
+        return started.kind === 'exited' && started.code === 255
+          ? classifySsh(target, started.stderr).message
+          : `Could not start the update on ${who(target)}.`
+      return await this.#awaitUpdate(target, run)
+    } finally {
+      this.#updating.delete(host)
+    }
+  }
+
+  /** Polls the detached run's exit file (main's correlated marker) until it lands or an hour passes. */
+  async #awaitUpdate(
+    target: SshTarget,
+    run: string,
+    deadline = Date.now() + UPDATE_BUDGET_MS,
+  ): Promise<string | null> {
+    if (Date.now() >= deadline) return `The update on ${who(target)} did not finish in an hour.`
+    const poll = await this.#remote(target, 'ssh update status', ['sh', '-c', UPDATE_STATUS, run])
+    if (poll.kind === 'exited' && poll.code === 0) {
+      const [first = '', ...rest] = poll.stdout.trim().split('\n')
+      const code = Number(first.trim())
+      if (code === 0) return null
+      if (code === 127) return notInstalled(target)
+      // The refusal `hermes update` prints names the fix on its last lines (for example the
+      // package manager's own update command): keep those, not only the last one.
+      const said = rest.join('\n').trim()
+      return said === '' ? `hermes update on ${who(target)} exited with ${first.trim()}` : said
+    }
+    // Still running (3), or the link dropped for a moment: the run goes on on the host.
+    await new Promise(resolve => setTimeout(resolve, UPDATE_POLL_MS))
+    return this.#awaitUpdate(target, run, deadline)
+  }
+
+  #remote(target: SshTarget, label: string, words: readonly string[]): Promise<Captured> {
+    return runCaptured(
+      this.#deps.children,
+      `${label} (${who(target)})`,
+      this.#deps.options.command,
+      [...this.#base(target), target.host, '--', ...words.map(quote)],
+      { env: this.#deps.env, timeoutMs: this.#deps.options.connectTimeoutS * 1000 + VERSION_BUDGET_MS },
+    )
   }
 
   #exec(target: SshTarget, label: string, command: readonly string[], budgetMs: number): Promise<Captured> {
