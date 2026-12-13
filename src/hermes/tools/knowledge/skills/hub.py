@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hermes.core.fs import FileLock, write_json
+from hermes.core.fs import FileLock, read_regular_bytes, write_json
 from hermes.core.home import Home
 from hermes.tools.knowledge.skills import edits, guard, hub_sources, records, writes
 from hermes.tools.knowledge.skills.catalog import load_catalog
@@ -64,7 +64,7 @@ def review(package: Package) -> Review:
 def _state(local: Path) -> dict[str, Any]:
     path = contained(local, ".hub/lock.json")
     try:
-        value = json.loads(path.read_text(encoding="utf-8-sig"))
+        value = json.loads(read_regular_bytes(path, follow_symlinks=False).decode("utf-8-sig"))
     except FileNotFoundError:
         return {"version": 1, "installed": {}}
     except (UnicodeError, json.JSONDecodeError):

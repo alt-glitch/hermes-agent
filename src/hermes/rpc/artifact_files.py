@@ -248,7 +248,7 @@ def _chunk(offset: int, size: int, data: bytes, token: str) -> ArtifactChunk:
     return ArtifactChunk(data=base64.b64encode(data).decode("ascii"), size=size, version=token)
 
 
-def download_verified(path: Path, size: int, digest: str, offset: int) -> ArtifactChunk:
+def read_verified(path: Path, size: int, digest: str) -> bytes:
     """A room file has a single digest, so verify the bytes before releasing any range."""
     try:
         if path.parent.resolve(strict=True) != path.parent:
@@ -259,6 +259,11 @@ def download_verified(path: Path, size: int, digest: str, offset: int) -> Artifa
         raise Fail("not_found", "The group attachment is unavailable.") from None
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         raise Fail("conflict", "The group attachment changed.")
+    return data
+
+
+def download_verified(path: Path, size: int, digest: str, offset: int) -> ArtifactChunk:
+    data = read_verified(path, size, digest)
     return _chunk(offset, size, data[offset:offset + _CHUNK], digest)
 
 

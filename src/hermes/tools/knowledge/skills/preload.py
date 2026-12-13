@@ -109,7 +109,7 @@ def render_block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, h
     if isinstance(manifest, ManifestError):
         return ""
     folder = entry.skill_dir
-    content = view.preprocess(raw, folder, ctx.session_id, settings)
+    content = view.preprocess(raw, folder, ctx, settings)
     parts = [heading, "", content.strip(), "", f"[Skill directory: {folder}]",
              "Resolve relative paths in this skill against that directory."]
     _, extras = view.readiness(manifest.frontmatter, settings, ctx)
@@ -120,5 +120,5 @@ def render_block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, h
         parts.extend(("", "[This skill has supporting files (paths relative to the skill directory above):]",
                       *(f"- {name}" for name in sorted(files)), "",
                       f'Load these with skill_view(name="{entry.load_name}", file_path="<path>").'))
-    usage.record_view(settings.local, entry.name)
+    usage.record_view(ctx, entry.name)
     return "\n".join(parts)

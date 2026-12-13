@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import paths
 from hermes.core.platform import container_in
+from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import project
 from hermes.tools.toolsets.platforms import profile_uses_kanban
 
@@ -113,7 +114,7 @@ class SkillSettings:
             disabled=_name_set(cfg.get("disabled")),
             platform_disabled={str(k): _name_set(v) for k, v in pd.items()} if isinstance(pd, dict) else {},
             desc_limit=_desc_limit(cfg.get("index_desc_limit")),
-            template_vars=bool(cfg.get("template_vars", True)), inline_shell=bool(cfg.get("inline_shell", False)),
+            template_vars=bool(cfg.get("template_vars", True)), inline_shell=parse_bool(cfg.get("inline_shell")),
             inline_shell_timeout=int(cfg.get("inline_shell_timeout", 10) or 10),
             os_platform=sys.platform, environments=_environments(config, environ), environ=environ)
 

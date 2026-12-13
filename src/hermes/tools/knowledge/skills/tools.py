@@ -105,7 +105,7 @@ def _render(entry: SkillEntry, content: str, manifest: Manifest, settings: Skill
     result: dict[str, Any] = {
         "success": True, "name": manifest.name or skill_dir.name, "description": manifest.description,
         "tags": tags, "related_skills": related,
-        "content": view.preprocess(content, skill_dir, ctx.session_id, settings),
+        "content": view.preprocess(content, skill_dir, ctx, settings),
         "path": _rel_path(entry.path, settings.local), "skill_dir": str(skill_dir),
         "linked_files": links or None, "usage_hint": _USAGE_HINT if links else None, **fields, **extras}
     if deps_note := view.ensure_deps(fm.get("deps"), ctx.packages):
@@ -170,7 +170,7 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
         banner = f"[This skill is part of the '{plugin}' plugin."
         if others:
             banner += f" Related skills in this plugin include {', '.join(others)}."
-        text = view.preprocess(content, entry.skill_dir, ctx.session_id, settings)
+        text = view.preprocess(content, entry.skill_dir, ctx, settings)
         return view.dumps({"success": True, "name": entry.name, "description": _clip(manifest.description),
                            "content": banner + "]\n\n" + text, "skill_dir": str(entry.skill_dir),
                            "linked_files": view.linked_files(entry.skill_dir) or None,
@@ -192,6 +192,5 @@ def skill_view(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if (ctx.state.reviewed_skills is None
             and (stub := usage.repeat_view_stub(ctx.state, str(name), file_path, parsed, result)) is not None):
         return stub
-    ctx.check_profile()
-    usage.record_view(Path(ctx.home.path) / "skills", str(parsed.get("name") or name))
+    usage.record_view(ctx, str(parsed.get("name") or name))
     return result

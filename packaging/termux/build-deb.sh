@@ -33,40 +33,31 @@ if [ "$docker" = true ]; then
                sh /repo/packaging/termux/build-deb.sh --out /out --ref "$1" ${2:+--version "$2"}' _ "$ref" "$version"
 fi
 
-if [ -z "${TERMUX_VERSION:-}" ] || [ -z "${PREFIX:-}" ]; then
-    echo "build-deb.sh: run on Termux, or pass --docker" >&2
+if [ -z "${TERMUX_VERSION:-}" ] || [ "${PREFIX:-}" != /data/data/com.termux/files/usr ]; then
+    echo "build-deb.sh: run on Termux with its default prefix, or pass --docker" >&2
     exit 1
 fi
-if [ -z "$version" ]; then
-    # vX.Y.Z on a release, else 0~git<date>.<commit>, which sorts below every release.
-    if tag=$(git -C "$repo" describe --tags --exact-match --match 'v[0-9]*' "$ref" 2>/dev/null); then
-        version=${tag#v}
-    else
-        version="0~git$(git -C "$repo" log -1 --format=%cd --date=format:%Y%m%d "$ref").$(git -C "$repo" rev-parse --short "$ref")"
-    fi
-fi
+commit=$(git -C "$repo" rev-parse --verify --end-of-options "$ref^{commit}")
+case $version in
+    '') ;;
+    [!0-9]* | *[!0-9A-Za-z:.+~-]*) echo "build-deb.sh: invalid version" >&2; exit 2 ;;
+esac
 python=$(sh "$repo/packaging/install.sh" --dir "$repo" --print-python)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-(cd "$repo/src" && PYTHONPATH="$repo/src" "$python" -s -m pm bundle --ref "$ref" --out "$work/payload")
-launcher=$("$python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["runtime"]["commands"]["hermes"])' \
-    "$work/payload/manifest.json")
-
-root=$work/root
-mkdir -p "$root$PREFIX/lib" "$root$PREFIX/bin" "$root/DEBIAN"
-mv "$work/payload" "$root$PREFIX/lib/hermes-agent"
-printf 'apt\n' > "$root$PREFIX/lib/hermes-agent/.install_method"
-# A script, not a symlink: the payload launcher finds its payload from its own path.
-printf '#!%s/bin/sh\nexec %s/lib/hermes-agent/%s "$@"\n' "$PREFIX" "$PREFIX" "$launcher" > "$root$PREFIX/bin/hermes"
-chmod 0755 "$root$PREFIX/bin/hermes"
-cat > "$root/DEBIAN/control" <<CONTROL
-Package: hermes-agent
-Version: $version
-Architecture: aarch64
-Maintainer: Nous Research <noreply@nousresearch.com>
-Homepage: https://hermes-agent.nousresearch.com
-Description: Hermes Agent, the self-improving AI agent (self-contained: Python, Node and venv inside)
-CONTROL
+cd "$work"
+work=$(pwd -P)
+# Keep the actual directory open as cwd so a failed build cannot remove a replacement.
+own_stage() {
+    [ ! -L "$work" ] || return 1
+    pinned=$(pwd -P && ls -di .) || return 1
+    current=$(cd "$work" && pwd -P && ls -di .) || return 1
+    [ "$pinned" = "$current" ]
+}
+cleanup() { if own_stage; then rm -rf "$work"; fi; }
+trap cleanup EXIT
+(cd "$repo/src" && PYTHONPATH="$repo/src" "$python" -s -m pm bundle --ref "$commit" --out "$work/payload")
+own_stage || { echo "build-deb.sh: staging directory changed" >&2; exit 1; }
+version=$("$python" -I -B "$repo/packaging/termux/stage.py" "$work" "$repo" "$commit" "$version")
 deb="$out/hermes-agent_${version}_aarch64.deb"
-dpkg-deb --build --root-owner-group "$root" "$deb"
+"$python" -I -B "$repo/packaging/bundle/publish.py" "$deb" dpkg-deb --build --root-owner-group "$work/root" @archive
 echo "built $deb"

@@ -1971,6 +1971,34 @@ test('portal: remote setup follows the latest public authentication result and t
           "document.querySelector('.boot-remote').scrollWidth<=document.querySelector('.boot-remote').clientWidth",
         ),
       ).toBe(true)
+      await app.click('.boot-remote .boot-back')
+      await app.waitFor("!!document.querySelector('.boot-choice-card')", 'first-run choices again')
+      await app.click('.boot-choice-card')
+      await app.waitFor(`!!document.querySelector('${url}')`, 'gateway address again')
+      await app.eval(`document.querySelector('${url}').select()`)
+      provider = 'Example Lab'
+      await app.type(active.url)
+      await app.waitFor(
+        "document.querySelector('.boot-remote')?.innerText.includes('Sign in with Example Lab')",
+        'repeat browser sign-in',
+      )
+      await click(app, '.boot-remote', 'Sign in with Example Lab')
+      await app.waitFor("!!document.querySelector('.boot-ok, .boot-refused')", 'repeat sign-in settled')
+      expect(await app.text('.boot-remote')).toContain('Browser sign-in completed.')
+      expect(active.live.size).toBe(2)
+      await click(app, '.boot-remote-actions', 'Test connection')
+      await app.waitFor(
+        "document.querySelector('.boot-ok')?.innerText.startsWith('Connected to ')",
+        'repeat credential accepted',
+      )
+      const saved = "window.hermes.invoke('connections.list').then(view=>view.connections.map(row=>row.id))"
+      expect(await app.eval(saved)).toEqual(['local'])
+      await click(app, '.boot-remote-actions', 'Apply and reconnect')
+      await app.waitFor(
+        "window.hermes.invoke('connections.list').then(view=>view.primary !== 'local')",
+        'tested browser sign-in applied',
+      )
+      expect(await app.eval(saved)).toHaveLength(2)
     })
   } finally {
     waiting.resolve(Response.json({ auth_required: false }))

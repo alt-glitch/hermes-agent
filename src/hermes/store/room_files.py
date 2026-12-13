@@ -29,7 +29,9 @@ class GroupAttachment:
                 and isinstance(self.name, str) and 0 < len(self.name) <= 255 and self.name not in (".", "..")
                 and self.name.isprintable() and self.name.strip() == self.name
                 and "/" not in self.name and "\\" not in self.name
-                and isinstance(self.mime, str) and len(self.mime) <= 127 and _MIME.fullmatch(self.mime) is not None)
+                and isinstance(self.mime, str) and len(self.mime) <= 127 and _MIME.fullmatch(self.mime) is not None
+                and (self.kind != "image" or self.mime.startswith("image/"))
+                and (self.kind != "pdf" or self.mime == "application/pdf"))
 
 
 def manifest(raw: object) -> tuple[GroupAttachment, ...]:
@@ -54,7 +56,8 @@ class PublishedFile:
     sha256: str
 
 
-def published(conn: sqlite3.Connection, home: Path, room: str, event: str, ident: str) -> PublishedFile | None:
+def published(conn: sqlite3.Connection, home: Path, room: str, event: str, ident: str,
+              *, recipient: str | None = None) -> PublishedFile | None:
     """Only a commitment matching its visible message in this snapshot authorizes a download."""
     tables = {name for name, in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'hosted_room_%'")}
@@ -63,19 +66,30 @@ def published(conn: sqlite3.Connection, home: Path, room: str, event: str, ident
             return None
     if not {"hosted_room_attachments", "hosted_room_attachment_blobs"} <= tables:
         return None
-    if not any(row[1] == "viewer_access" for row in conn.execute("PRAGMA table_info(hosted_room_attachments)")):
+    scope = "a.viewer_access" if recipient is None else "a.recipient_member_ids_json"
+    if not any("a." + row[1] == scope for row in conn.execute("PRAGMA table_info(hosted_room_attachments)")):
         return None
-    row = conn.execute("""
-        SELECT e.payload_json, a.name, a.kind, a.size, a.mime, a.blob_id, a.sha256
+    row = conn.execute(f"""
+        SELECT e.payload_json, a.name, a.kind, a.size, a.mime, a.blob_id, a.sha256, {scope}
         FROM hosted_room_attachments a
         JOIN hosted_room_events e ON e.room_id=a.room_id AND e.event_id=a.event_id
         JOIN hosted_room_attachment_blobs b ON b.blob_id=a.blob_id AND b.sha256=a.sha256 AND b.size=a.size
         WHERE a.room_id=? AND a.event_id=? AND a.attachment_id=? AND a.state='committed'
-        AND a.viewer_access=1 AND e.kind IN ('message.user', 'message.member')
+        AND e.kind IN ('message.user', 'message.member')
         """, (room, event, ident)).fetchone()
     if row is None:
         return None
-    payload, name, kind, size, mime, blob, digest = row
+    payload, name, kind, size, mime, blob, digest, access = row
+    if recipient is None:
+        if access != 1:
+            return None
+    else:
+        try:
+            members = json.loads(access)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(members, list) or recipient not in members:
+            return None
     if not isinstance(blob, str) or not re.fullmatch(r"blob_[0-9a-f]{32}", blob):
         return None
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):

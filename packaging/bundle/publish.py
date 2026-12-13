@@ -13,6 +13,11 @@ from typing import BinaryIO
 
 
 def recognized(stream: BinaryIO, name: str) -> bool:
+    if name.endswith(".deb"):
+        # Read the opened file, never the (possibly replaced) output path.
+        result = subprocess.run(["dpkg-deb", "--show", "--showformat=${Package}_${Version}_${Architecture}.deb", "-"],
+                                stdin=stream, stdout=subprocess.PIPE, check=True)
+        return result.stdout == name.encode()
     if name.endswith(".tar.gz"):
         with tarfile.open(fileobj=stream, mode="r:gz") as archive:
             first = archive.next()
@@ -36,6 +41,10 @@ def snapshot(path: Path, *, synced: bool = False) -> tuple[int, ...] | None:
         if not stat.S_ISREG(info.st_mode) or not recognized(stream, path.name):
             raise OSError(f"expected a regular package file at {path}")
         if synced:
+            if path.name.endswith(".deb"):
+                # --show alone accepts an archive cut short after the control member.
+                stream.seek(0)
+                subprocess.run(["dpkg-deb", "--contents", "-"], stdin=stream, stdout=subprocess.DEVNULL, check=True)
             os.fsync(fd)
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 

@@ -13,8 +13,11 @@ from hermes.core.config.env import NAME, EnvFile, write_denied
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import read_regular_bytes
 from hermes.core.paths import is_within
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.exec.environment import grant
 from hermes.tools.exec.grants import permitted
+from hermes.tools.knowledge.skills import hub
+from hermes.tools.knowledge.skills.hub_sources import relative_path
 from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.knowledge.skills.writes import document
 from hermes.tools.questions.types import Secret, SecretReply
@@ -325,34 +328,57 @@ def _shell_snippet(command: str, cwd: Path, timeout: int, environ: Mapping[str, 
 
 
 def _community_hub_skill(skill_dir: Path, skills_root: Path) -> bool:
-    """A hub install of community trust: its inline shell never auto-runs on view (the hub's scan
-    gate refused it once). An unreadable lock fails closed."""
-    lock = skills_root / ".hub" / "lock.json"
-    target = skill_dir.resolve()
-    if not lock.is_file() or not target.is_relative_to(skills_root.resolve()):
-        return False
+    """Check the installation owning a nested document, including external and linked skills.
+    An absent lock means no hub installs. Unreadable provenance leaves snippets literal."""
     try:
-        installed = json.loads(read_regular_bytes(lock).decode("utf-8-sig"))["installed"]
-        entries = [e for e in installed.values() if isinstance(e, dict)]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        targets = {skill_dir, skill_dir.resolve(), (skill_dir / "SKILL.md").resolve().parent}
+        roots = {skills_root, skills_root.resolve()}
+        roots.update(root for target in targets for root in target.parents if root.name == "skills")
+        for root in roots:
+            if not any(target.is_relative_to(root) for target in targets):
+                continue
+            for entry in hub.installed(root).values():
+                if entry.get("trust_level") == "community":
+                    folder = root / relative_path(entry.get("install_path"))
+                    if any(target.is_relative_to(folder) or target.is_relative_to(folder.resolve())
+                           for target in targets):
+                        return True
+    except (OSError, ValueError, RuntimeError):
         return True
-    return any(e.get("trust_level") == "community" and (rel := str(e.get("install_path") or ""))
-               and target.is_relative_to((skills_root / rel).resolve()) for e in entries)
+    return False
 
 
-def preprocess(content: str, skill_dir: Path, session_id: str, settings: SkillSettings) -> str:
-    """``${HERMES_SKILL_DIR}``/``${HERMES_SESSION_ID}`` (on by default; unknown tokens stay so the
-    author can spot them), then ``!`cmd``` inline shell when ``skills.inline_shell`` is on."""
-    if not content:
-        return content
+def preprocess(content: str, skill_dir: Path, ctx: ToolContext, settings: SkillSettings) -> str:
+    """Expand template variables, then inline shell for explicitly enabled and trusted sources."""
     if settings.template_vars:
-        values = {"HERMES_SKILL_DIR": str(skill_dir), "HERMES_SESSION_ID": session_id or None}
+        values = {"HERMES_SKILL_DIR": str(skill_dir), "HERMES_SESSION_ID": ctx.session_id or None}
         content = _TEMPLATE.sub(lambda m: values[m.group(1)] or m.group(0), content)
-    if settings.inline_shell and "!`" in content and not _community_hub_skill(skill_dir, settings.local):
-        content = _INLINE_SHELL.sub(lambda m: _shell_snippet(cmd, skill_dir, settings.inline_shell_timeout,
-                                                            settings.environ) if (cmd := m.group(1).strip()) else "",
-                                    content)
-    return content
+    if not settings.inline_shell or "!`" not in content:
+        return content
+
+    owner = ctx.state.profile_owner or ProfileOwner.bind(ctx.home.path)
+
+    def refusal() -> str | None:
+        ctx.cancel.check()
+        if ctx.state.profile_owner is None:
+            return owner.problem()
+        ctx.check_profile()
+        return None
+
+    def expand(match: re.Match[str]) -> str:
+        if _community_hub_skill(skill_dir, settings.local):
+            return match.group(0)
+        command = match.group(1).strip()
+        if not command:
+            return ""
+        if reason := refusal():
+            return f"[inline-shell refused: {reason}]"
+        result = _shell_snippet(command, skill_dir, settings.inline_shell_timeout, settings.environ)
+        if reason := refusal():
+            return f"[inline-shell refused: {reason}]"
+        return result
+
+    return _INLINE_SHELL.sub(expand, content)
 
 
 def ensure_deps(declared: Any, packages: Provisioner) -> str | None:

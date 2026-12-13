@@ -51,9 +51,17 @@ export class Inputs {
 
   // ---- sending -----------------------------------------------------------------------------------
 
+  get unsettled(): boolean {
+    return this.pending.size > 0
+  }
+
   /** The composer's message: journaled before the composer clears, then sent. */
   async submit(text: string, display: string | null, pastes: readonly string[]): Promise<void> {
     if (this.app.stream.problem) return
+    if (this.app.route.changing) {
+      this.app.transcript.note('warn', 'Changing models. Send again once the model is ready.')
+      return
+    }
     const app = this.app
     const session = app.session
     if (session === null) {

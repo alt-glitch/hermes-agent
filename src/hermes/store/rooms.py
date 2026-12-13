@@ -674,14 +674,32 @@ class RoomBook:
         return self.db.read(read)
 
     def attachment(self, room: RoomId, epoch: int, event: str, ident: str) -> PublishedFile:
+        return self._attachment(room, epoch, event, ident, turn=None)
+
+    def member_attachment(self, turn: Discussion, event: GroupEvent, entry: GroupAttachment) -> PublishedFile:
+        if not isinstance(turn, Discussion) or event not in turn.context or entry not in event.attachments:
+            raise Refused("This file is outside the current turn.")
+        return self._attachment(turn.group.room_id, turn.group.epoch, event.event_id, entry.attachment_id, turn=turn)
+
+    def _attachment(self, room: RoomId, epoch: int, event: str, ident: str,
+                    *, turn: Discussion | None) -> PublishedFile:
         def read(conn: sqlite3.Connection) -> PublishedFile:
             conn.execute("BEGIN")
             try:
-                if self._read(conn, room)["authority_epoch"] == epoch:
-                    file = published(conn, self.db.path.parent, room, event, ident)
-                    if file is not None:
-                        return file
-                raise Refused("This file is unavailable in the current group.")
+                if turn is not None:
+                    active = self._next(conn, room)
+                    # A new post behind this discussion advances the high-water mark.
+                    # It must not interrupt the current speaker or change their inputs.
+                    if (not isinstance(active, Discussion) or active.request != turn.request
+                            or active.member != turn.member or active.context != turn.context):
+                        raise Refused("The group has moved on to another turn.")
+                elif self._read(conn, room)["authority_epoch"] != epoch:
+                    raise Refused("The group authority changed.")
+                file = published(conn, self.db.path.parent, room, event, ident,
+                                 recipient=turn.member.profile if turn else None)
+                if file is None:
+                    raise Refused("This file is unavailable in the current group.")
+                return file
             finally:
                 conn.execute("ROLLBACK")
         return self.db.read(read)

@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -194,8 +195,14 @@ def test_a_profile_handoff_stops_recovery_before_the_next_outbound_call(
             env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:9"
         sent: list[str] = []
         markers: list[Path] = []
+        auth = home.path / "auth.json"
+        at_dispatch: list[bytes | None] = []
+
+        def credentials() -> bytes | None:
+            return auth.read_bytes() if auth.exists() else None
 
         def send(route: Route, *args: object, **kwargs: object) -> AssistantTurn:
+            at_dispatch.append(credentials())
             sent.append(route.model)
             if len(sent) == 1:
                 if boundary == "retry":
@@ -214,12 +221,32 @@ def test_a_profile_handoff_stops_recovery_before_the_next_outbound_call(
         with Session.open(home, environ=env, cwd=tmp_path / "work") as session:
             session._caller.send = send
             session._caller.wait = wait
-            auth = home.path / "auth.json"
-            before = auth.read_bytes() if auth.exists() else None
+            before = credentials()
+            already_marked = _mark(home.path, "default")
+            with pytest.raises(ownership.RunsElsewhere):
+                session.run_turn("never send this")
+            assert not sent and credentials() == before
+            already_marked.rename(tmp_path / "first-release")
             interrupted = session.run_turn("interrupted")
             assert len(sent) == 1 and len(markers) == 1
             assert interrupted.reason is EndReason.INTERRUPTED and "runs elsewhere" in interrupted.error
-            assert (auth.read_bytes() if auth.exists() else None) == before
+            dispatched, = at_dispatch
+            if boundary == "rotate":
+                # As on main, concurrent sessions must see this pick before
+                # dispatch. Only that reservation precedes the handoff.
+                assert before is not None and dispatched is not None
+                expected = json.loads(before)
+                actual = json.loads(dispatched)
+                selected, other = expected["credential_pool"]["anthropic"]
+                assert selected["source"] == "env:ANTHROPIC_API_KEY" and other["request_count"] == 0
+                selected["request_count"] += 1
+                selected["row_version"] = selected.get("row_version", 0) + 1
+                assert datetime.fromisoformat(actual["updated_at"]) >= datetime.fromisoformat(expected["updated_at"])
+                expected["updated_at"] = actual["updated_at"]
+                assert actual == expected
+            else:
+                assert dispatched == before
+            assert credentials() == dispatched
             markers[0].rename(tmp_path / "released")
             assert session.run_turn("continue").text == "after release"
             assert len(sent) == 2
