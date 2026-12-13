@@ -18,6 +18,7 @@ from hermes.plugins.installation.commands import (
     update_plugins,
     validate,
 )
+from hermes.plugins.scope import left_out
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -37,6 +38,8 @@ GATEWAY_HINT = ("No running gateway answered. If one is running, restart it for 
 
 
 def unknown(name: str) -> str:
+    if reason := left_out(name):
+        return reason
     return (f"No plugin named '{name}'. Run `hermes plugins list` to see the exact names. To add one: "
             "`hermes plugins install <owner/repo>`.")
 
@@ -63,7 +66,8 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
-                     manifest.description if manifest else "; ".join(entry.problems), "source": entry.source})
+                     "; ".join(entry.problems) if entry.problems or not manifest else manifest.description,
+                     "source": entry.source})
     return rows
 
 
@@ -196,6 +200,7 @@ def remove(ctx: Context) -> int:
     from hermes.plugins.installation.ops import PluginOpError
     from hermes.plugins.installation.ops import remove as delete
     from hermes.plugins.runtime.discover import plugins_root
+    from hermes.plugins.runtime.handle import data_folder
 
     name = ctx.args.name
     try:
@@ -205,7 +210,7 @@ def remove(ctx: Context) -> int:
         return 1
     print()
     print(f"✗ Plugin {name} removed from {plugins_root(ctx.home)}")
-    print(f"Its settings and its data folder ({ctx.home.path / 'plugin-data' / name}) are kept.")
+    print(f"Its settings and its data folder ({data_folder(ctx.home.path, name)}) are kept.")
     print()
     return 0
 
@@ -242,7 +247,7 @@ def _catalog_table(ctx: Context, found: list[Any]) -> int:
 
 
 def config(ctx: Context) -> int:
-    from hermes.plugins.runtime.handle import secret_setting_env
+    from hermes.plugins.runtime.handle import Settings, secret_setting_env
 
     plugins = _open(ctx)
     name = ctx.args.name
@@ -257,7 +262,9 @@ def config(ctx: Context) -> int:
     values = plugins.activation(name).handle.settings if entry.usable else {}
     print(f"{name} settings (config.yaml: plugins.entries.{name}.settings):")
     for setting in manifest.settings:
-        shown = "(set in .env)" if setting.type == "secret" else json.dumps(values.get(setting.key, setting.default))
+        problem = values.problem(setting.key) if isinstance(values, Settings) else None
+        shown = ("(set in .env)" if setting.type == "secret" else f"refused: {problem}" if problem else
+                 json.dumps(values.get(setting.key, setting.default)))
         where = f" [{secret_setting_env(manifest, setting)}]" if setting.type == "secret" else (
             f" [env {setting.env}]" if setting.env else "")
         print(f"  {setting.key} ({setting.type}) = {shown}{where}")

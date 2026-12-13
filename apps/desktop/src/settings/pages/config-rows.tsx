@@ -11,6 +11,7 @@ import {
   BrowserProfileRow,
   DesktopRows,
   MemoryLayers,
+  MemoryProviderRow,
   ReadAloudRow,
   VoiceShortcutHint,
 } from './config-custom'
@@ -93,7 +94,7 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       sw('memory.user_profile_enabled'),
       { kind: 'number', key: 'memory.memory_char_limit', description: null },
       { kind: 'number', key: 'memory.user_char_limit', description: null },
-      text('memory.provider'),
+      { kind: 'custom', render: () => <MemoryProviderRow /> },
     ],
     context: [
       pick('context.engine', ['default', 'custom']),

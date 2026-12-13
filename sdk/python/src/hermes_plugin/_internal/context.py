@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+
 
 class PluginError(Exception):
     """A failure the plugin reports in words a person should read (a tool's, a command's, an RPC's)."""
@@ -21,6 +23,15 @@ class ToolError(PluginError):
 
 class RpcError(PluginError):
     """Raised by an RPC handler: the client gets an `invalid_params` error with *message*."""
+
+
+class SettingError(PluginError):
+    """(API 1.6) Reading a `strict` setting whose stored value does not fit: its type or its choices. The message
+    names the key, the value and what is accepted, in words for the person who set it."""
+
+    def __init__(self, message: str, key: str, value: object) -> None:
+        super().__init__(message)
+        self.key, self.value = key, value
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +62,7 @@ class SessionFacts:
     delegated: bool = False
     client: str = ""
     started_at: float = 0.0
+    cron_job: str = ""   # (1.6) the scheduler job a cron run's session belongs to
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +108,97 @@ class Sessions(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class BackendInfo:
+    """(API 1.6) One selectable backend of a family: Hermes' own or an enabled plugin's. `available` False carries
+    the `reason` it cannot run (the user-facing fix). `route_keys` are a delegation backend's own route-entry keys
+    an editor may write."""
+
+    name: str
+    label: str
+    summary: str = ""
+    available: bool = True
+    reason: str = ""
+    route_keys: tuple[str, ...] = ()
+
+
+class Backends(Protocol):
+    """(API 1.6) The backend families' selection, and the settings of the plugin's own backends.
+
+    A family is `terminal` (`terminal.backend`), `delegation` (`delegation.backend`) or `memory`. Every write goes
+    to the profile's own config.yaml in one locked, comment-preserving transaction and raises `PluginError` with
+    the reason on a package-manager-managed install."""
+
+    def list(self, family: str) -> tuple[BackendInfo, ...]:
+        """Hermes' own backends first (`default` for delegation), then every enabled plugin's, unavailable ones
+        included with their reason."""
+        ...
+
+    def selected(self, family: str) -> str:
+        """The family's saved choice (its config key as config.yaml has it now; Hermes' default when unset)."""
+        ...
+
+    def select(self, family: str, name: str, *, now: CommandCall | None = None) -> None:
+        """Save *name* as the family's choice. Running sessions keep what they were built with (a delegation
+        backend is part of the cached prompt) and pick it up from their next session; `now` (the command being
+        run) asks for that conversation's tools to be rebuilt at its next turn instead (one prompt-cache break;
+        never a fork's or a subagent's). Raises `PluginError` for a backend that cannot run, before anything is
+        written, and when `now` names no conversation."""
+        ...
+
+    def section(self, family: str) -> Mapping[str, JsonValue]:
+        """The family's whole config section (`delegation`, `terminal`) as config.yaml has it now, read-only:
+        what the family's backends are handed when they route."""
+        ...
+
+    def config(self, name: str) -> Mapping[str, JsonValue]:
+        """The settings block of backend *name*, one this plugin declares (a delegation backend's is
+        `delegation.backends.<name>`), as config.yaml has it now; empty when unset."""
+        ...
+
+    def update_config(self, name: str, change: Callable[[dict[str, JsonValue]], None]) -> None:
+        """Read-modify-write that block: *change* edits a copy in place, and the result is saved in one
+        transaction. Only a backend this plugin declares; anything else raises `PluginError`."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderRow:
+    """(API 1.6) A model provider the profile can use now: Hermes' own or a plugin's with credentials present, or
+    a custom endpoint (`custom` True, `base_url` set)."""
+
+    id: str
+    label: str
+    custom: bool = False
+    base_url: str = ""
+
+
+class ModelFacts(Protocol):
+    """(API 1.6) What Hermes knows about models, for a plugin's own model pickers (never a copy of the catalog)."""
+
+    def providers(self) -> tuple[ProviderRow, ...]: ...
+
+    def models(self, provider: str) -> tuple[str, ...]:
+        """The models Hermes lists for *provider* (the catalog's, or the endpoint's when it lists them)."""
+        ...
+
+    def efforts(self, provider: str, model: str) -> tuple[str, ...]:
+        """The reasoning levels *model* takes on *provider* (empty: none, or unknown)."""
+        ...
+
+    def known(self, provider: str) -> bool:
+        """Whether *provider* names a provider or custom endpoint Hermes can resolve."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Profiles:
+    """(API 1.6) The Hermes profiles on this machine and the one this command runs in."""
+
+    names: tuple[str, ...]
+    active: str
+
+
 class Plugin(Protocol):
     """The plugin in one profile: who it is, its settings and data, and what Hermes does for it."""
 
@@ -118,7 +221,15 @@ class Plugin(Protocol):
     @property
     def data_dir(self) -> Path:
         """`<profile>/plugin-data/<id>/`, created on first use; kept across updates, removed with the plugin
-        only when the user asks."""
+        only when the user asks. When only the folder the previous Hermes kept for the same id exists
+        (`plugin-data/agent-plugin-<slug>-<digest>/`), that folder, opened in place."""
+        ...
+
+    def cache_dir(self, kind: str) -> Path:
+        """(API 1.6) One of Hermes' own cache folders in the profile, created owner-only: `generated/audio`,
+        `generated/images`, `generated/videos` (what generation tools make), `screenshots`, `images`, `audio`,
+        `videos`, `documents` (the folders a `MEDIA:` line may name), `web` (page text kept for the agent). The
+        plugin may write and prune its own files there; any other kind raises PluginError."""
         ...
 
     @property
@@ -129,7 +240,10 @@ class Plugin(Protocol):
 
     @property
     def settings(self) -> Mapping[str, Any]:
-        """The declared settings as the user set them (else their `env`, else their default), read now."""
+        """The declared settings as the user set them (else their `env`, else their default), read now. (1.6) A
+        `strict` setting whose stored value does not fit raises `SettingError` when it is read (the rest of the
+        mapping reads normally); `config` names where else the value may be stored; `env_first` lets the
+        variable win over a stored value."""
         ...
 
     @property
@@ -176,8 +290,37 @@ class Plugin(Protocol):
         """*text* with secrets (keys, tokens, passwords) masked as Hermes masks its own logs."""
         ...
 
+    def redact_value(self, value: JsonValue) -> JsonValue:
+        """(API 1.6) A copy of a config-shaped value (mappings, lists, scalars) with every value under a
+        credential-named key masked, as `hermes config show` shows it (`sk-p...7890`)."""
+        ...
+
     def program(self, name: str) -> Path | None:
-        """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None."""
+        """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None.
+        `chromium` is the browser Hermes' own browser tool launches for this profile (`browser.executable_path`,
+        Hermes' Chromium, the Docker image's); a pinned path that is not a browser raises `PluginError`."""
+        ...
+
+    @property
+    def backends(self) -> Backends:
+        """(API 1.6) Backend selection and the plugin's own backends' settings."""
+        ...
+
+    @property
+    def state(self) -> object:
+        """(API 1.6) What `[plugin] setup` returned in this process (None without one, or before it ran): the
+        plugin's own objects that outlive one call (running jobs, a client), owned by this activation. Close what
+        it holds in an `on_close` callback."""
+        ...
+
+    @property
+    def models(self) -> ModelFacts:
+        """(API 1.6) The profile's model providers, their models and reasoning levels, for the plugin's own
+        pickers and checks."""
+        ...
+
+    def profiles(self) -> Profiles:
+        """(API 1.6) The Hermes profiles on this machine, and this one."""
         ...
 
     def on_close(self, callback: Callable[[], None]) -> None:
@@ -188,7 +331,9 @@ class Plugin(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
-    """One call of a plugin tool. `progress(text)` shows a line under the tool while it runs."""
+    """One call of a plugin tool. `progress(text)` shows a line under the tool while it runs. `surface` (1.6) is
+    where the conversation is shown (`cli`, `tui`, `desktop`, `telegram`, ..., `cron`, `api_server`): equal to
+    `platform` except in a delegated child, whose `platform` is `subagent` (main's `session_surface()`)."""
 
     name: str
     plugin: Plugin
@@ -197,17 +342,40 @@ class ToolCall:
     cwd: Path = field(default_factory=Path.cwd)
     platform: str = "cli"
     progress: Callable[[str], None] = lambda text: None
+    surface: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Choice:
+    """(API 1.6) One answer a picker offers: `value` is what the call returns."""
+
+    value: str
+    label: str
+    description: str = ""
+
+
+def _nobody(title: str, choices: Sequence[Choice]) -> str | None:
+    return None
 
 
 @dataclass(frozen=True, slots=True)
 class CommandCall:
-    """One `/command` typed in a chat. `args` is the text after the command's name."""
+    """One `/command` typed in a chat. `args` is the text after the command's name. `surface` (1.6) is where the
+    conversation is shown (equal to `platform` except in a delegated child, whose `platform` is `subagent`)."""
 
     name: str
     args: str
     plugin: Plugin
     session_id: str = ""
     platform: str = "cli"
+    surface: str = ""
+    ask: Callable[[str, Sequence[Choice]], str | None] = _nobody
+
+    def ask_choice(self, title: str, choices: Sequence[Choice]) -> str | None:
+        """(API 1.6) Put *title* and *choices* to the person who typed the command and return the chosen value,
+        or None when they cancelled or nothing on this surface can ask (then answer with text that says how to
+        choose by typing the command's arguments)."""
+        return self.ask(title, choices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,10 +388,24 @@ class RpcCall:
     client: str = ""
 
 
+class CliUI(Protocol):
+    """(API 1.6) The terminal's pickers, as `hermes setup` draws them (arrow keys, or a numbered list without a
+    terminal). Each returns None (or False) when the person cancels."""
+
+    def choose(self, title: str, choices: Sequence[Choice], *, selected: str = "") -> str | None: ...
+
+    def checklist(self, title: str, choices: Sequence[Choice], *,
+                  selected: Sequence[str] = ()) -> tuple[str, ...] | None: ...
+
+    def ask(self, prompt: str, *, default: str = "", secret: bool = False) -> str | None: ...
+
+    def confirm(self, prompt: str, *, default: bool = False) -> bool: ...
+
+
 @dataclass(frozen=True, slots=True)
 class CliContext:
     """`hermes <command>` running. `hermes` is how to run this same Hermes for this profile (argv), for a
-    program the plugin starts that calls back into Hermes."""
+    program the plugin starts that calls back into Hermes. (1.6) `ui` asks on the terminal (None without one)."""
 
     plugin: Plugin
     hermes: tuple[str, ...]
@@ -231,3 +413,4 @@ class CliContext:
     home: Path
     new_worktree: Callable[[Path], Path] | None = None
     """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""
+    ui: CliUI | None = None

@@ -29,11 +29,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import liveness, tls
+from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
+from hermes.tools import sync_bundled_skills
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -255,6 +257,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         process.code, process.reason = EXIT_RESTART, "restart"
         process.stop.set()
 
+    await asyncio.to_thread(_sync_skills, process.home, environ)
     host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
                 restart=restart, upgrade=upgrade)
     await host.start()
@@ -288,10 +291,22 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         _final_state(process, down)
 
 
+def _sync_skills(home: Home, environ: Mapping[str, str]) -> None:
+    """The bundled skills into the launch home at start, as `main`'s gateway syncs them before serving
+    (`run_bootstrap._start_gateway_configure_logging`), so `/v1/skills` and a first chat see them."""
+    try:
+        sync_bundled_skills(home, config=ConfigStore(home.path).load(lookup=environ.get), environ=environ)
+    except OSError as error:   # best effort, as main's: the gateway serves without them
+        log.warning("Bundled skills were not synced: %s", error)
+
+
 async def _listen(host: Any) -> Served | None:
     """The one OpenAI-compatible API listener, when a served profile has a usable key."""
     settings = host.api_settings()
     if settings is None:
+        for owner in host.http_plugins():
+            log.warning("Plugin %s has HTTP routes (such as the mobile app's pairing) that nothing serves: set "
+                        "API_SERVER_KEY in the default profile's .env to start the gateway's listener", owner)
         return None
     from hermes.gateway.listener import server as _http
 

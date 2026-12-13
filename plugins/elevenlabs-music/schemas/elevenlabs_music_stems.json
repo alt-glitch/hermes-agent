@@ -1,0 +1,21 @@
+{
+ "type": "object",
+ "properties": {
+  "track_id": {
+   "type": "string",
+   "description": "A track_id from an earlier result of these tools."
+  },
+  "file_path": {
+   "type": "string",
+   "description": "An audio file on this machine (absolute, or relative to the working directory)."
+  },
+  "stems": {
+   "type": "string",
+   "enum": [
+    "two",
+    "six"
+   ],
+   "description": "Default six."
+  }
+ }
+}

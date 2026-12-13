@@ -1,0 +1,17 @@
+{
+ "type": "object",
+ "properties": {
+  "job_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 240,
+   "description": "Default 0."
+  }
+ },
+ "required": [
+  "job_id"
+ ]
+}

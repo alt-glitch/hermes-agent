@@ -414,6 +414,7 @@ def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
     except (Busy, BusyElsewhere) as busy:
         raise Fail("busy", f"{busy}. Stop the turn before deleting this conversation.") from None
     if deleted:
+        services.engine.ended(key, "deleted")   # plugins' session.end, as `main`'s on_session_delete
         services.streams.emit(None, ev.SessionsChanged(session=key, change="deleted"))
     return m.Deleted(deleted=deleted)
 
