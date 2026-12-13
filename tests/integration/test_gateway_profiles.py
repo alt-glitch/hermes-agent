@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_mux", REPO / "tests" / "e2e" / "fake_provider.py")
@@ -94,10 +95,7 @@ def _state(root: Path) -> dict[str, Any]:
 
 
 def _until(check: Callable[[], bool], timeout: float = 20) -> None:
-    deadline = time.monotonic() + timeout
-    while not check():
-        assert time.monotonic() < deadline, "condition never held"
-        time.sleep(0.1)
+    until(check, timeout=timeout, interval=0.1, why="condition never held")
 
 
 @pytest.fixture

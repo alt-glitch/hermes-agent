@@ -14,6 +14,7 @@ import io
 import os
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 PNG_DEADLINE_S, JPEG_DEADLINE_S = 10.0, 60.0
@@ -38,8 +39,8 @@ def _front_if_hidden(cdp: Callable[..., Any], current_tab: Callable[[], dict[str
         return
 
 
-def _save(data: bytes, path: str, fmt: str) -> None:
-    if fmt == "jpeg" and path.lower().endswith(".png"):
+def _save(data: bytes, path: Path, fmt: str) -> None:
+    if fmt == "jpeg" and path.name.lower().endswith(".png"):
         from PIL import Image
 
         Image.open(io.BytesIO(data)).save(path, format="PNG")
@@ -68,7 +69,7 @@ def _capture(cdp: Callable[..., Any], current_tab: Callable[[], dict[str, Any]],
             except TimeoutError as exc:
                 raise RuntimeError(f"Page.captureScreenshot timed out (png after {PNG_DEADLINE_S:g}s, "
                                    f"jpeg after {JPEG_DEADLINE_S:g}s)") from exc
-        _save(base64.b64decode(shot["data"]), path, fmt)
+        _save(base64.b64decode(shot["data"]), Path(path), fmt)
         if max_dim:
             from PIL import Image
 

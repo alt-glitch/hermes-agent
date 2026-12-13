@@ -120,7 +120,7 @@ CASES: dict[str, dict[str, Any]] = {
     "allowed-list": {**_admin("list_guilds"), "config": "discord:\n  server_actions: [list_guilds]\n"},
     "missing-args": _admin("add_role", guild_id="1", role_id=""),
     "bad-snowflake": _admin("server_info", guild_id="1/../2"),
-    "unicode-digits": _admin("server_info", guild_id="１２３"),
+    "unicode-digits": _admin("server_info", guild_id="\uff11\uff12\uff13"),   # fullwidth digits 1, 2, 3
     "trailing-newline": _admin("channel_info", channel_id="20\n"),
     "list-id": _admin("channel_info", channel_id=["20"]),
     "forbidden-pin": {**_admin("pin_message", channel_id="20", message_id="100"),
@@ -154,7 +154,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
 def _routes(stand: StandIn, reply: Reply | None) -> None:
     base = "/discord.com/api/v10"
     table = {
-        f"GET {base}/users/@me/guilds": GUILDS, f"GET {base}/guilds/1": GUILD, f"GET {base}/guilds/1/channels": CHANNELS,
+        f"GET {base}/users/@me/guilds": GUILDS, f"GET {base}/guilds/1": GUILD,
+        f"GET {base}/guilds/1/channels": CHANNELS,
         f"GET {base}/channels/20": CHANNEL, f"GET {base}/guilds/1/roles": ROLES,
         f"GET {base}/guilds/1/members/5": MEMBER, f"GET {base}/guilds/1/members/search": [MEMBER, {"user": {}}],
         f"GET {base}/channels/20/messages": MESSAGES, f"GET {base}/channels/20/pins": PINS,

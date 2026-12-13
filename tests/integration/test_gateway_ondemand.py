@@ -14,10 +14,10 @@ import os
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
 
 from hermes.core.home import Home
 from hermes.gateway import StartOutcome, start_if_installed
@@ -74,10 +74,7 @@ def _pid(home: Path) -> int | None:
 
 
 def _until(check, timeout: float = 40) -> None:
-    deadline = time.monotonic() + timeout
-    while not check():
-        assert time.monotonic() < deadline, "never happened"
-        time.sleep(0.1)
+    until(check, timeout=timeout, interval=0.1, why="never happened")
 
 
 def test_start_if_installed_starts_only_an_installed_service(tmp_path: Path) -> None:

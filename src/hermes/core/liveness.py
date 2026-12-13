@@ -14,10 +14,14 @@ import os
 import time
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from hermes.core import fs, proc
 from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileMissing, ProfileState
+from hermes.core.units import Seconds, seconds
+
+RELEASE_TIMEOUT: Final = seconds(12)
+"""How long an editor waits for the default host to unroute a named profile."""
 
 
 def change_lock(home: Home) -> fs.FileLock:
@@ -79,7 +83,7 @@ class ProfileChanged(RuntimeError):
 
 
 @contextlib.contextmanager
-def release_profile(home: Home, *, timeout: float = 12, check: Callable[[], None] | None = None,
+def release_profile(home: Home, *, timeout: Seconds = RELEASE_TIMEOUT, check: Callable[[], None] | None = None,
                     expected: os.stat_result | None = None) -> Generator[None]:
     """Hold a named profile offline while an editor changes it. Never move a
     replacement that arrived during confirmation or while the host was closing."""
@@ -99,7 +103,8 @@ def release_profile(home: Home, *, timeout: float = 12, check: Callable[[], None
         yield
 
 
-def wait_for_release(home: Home, *, timeout: float = 12, check: Callable[[], None] | None = None) -> None:
+def wait_for_release(home: Home, *, timeout: Seconds = RELEASE_TIMEOUT,
+                     check: Callable[[], None] | None = None) -> None:
     """Inside change_lock, wait for the default host to unroute a named profile.
 
     Taking the publication lock once lets a start that already checked the name
@@ -123,7 +128,7 @@ def wait_for_release(home: Home, *, timeout: float = 12, check: Callable[[], Non
         time.sleep(0.05)
 
 
-def claim_gateway(home: Home, *, timeout: float,
+def claim_gateway(home: Home, *, timeout: Seconds,
                   expected: os.stat_result | None = None) -> proc.Lease | proc.Held | None:
     """Check a named profile under the same publication lock used by acquire().
     A start racing retirement either publishes its lease before the editor looks, or

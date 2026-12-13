@@ -152,9 +152,9 @@ class DelegationLedger:
         self.db = db
 
     def dispatch(self, delegation_id: str, origin_session: str, task: Mapping[str, Any], *,
-                 parent_session_id: str | None = None, owner_pid: int | None = None,
-                 owner_started_at: int | None = None) -> None:
+                 parent_session_id: str | None = None, owner: ProcessId | None = None) -> None:
         now = time.time()
+        owner_pid, owner_started_at = (owner.pid, owner.start_ticks) if owner is not None else (None, None)
 
         def change(conn: sqlite3.Connection) -> None:
             conn.execute(
@@ -201,8 +201,7 @@ class DelegationLedger:
         return self.db.read(query)
 
     def record_subagent(self, subagent_id: str, state: str, record: Mapping[str, Any], *,
-                        tree: Delegation, index: int, owner_pid: int,
-                        owner_started_at: int | None, ttl: float) -> None:
+                        tree: Delegation, index: int, owner: ProcessId, ttl: float) -> None:
         """A follow-up reuses the session and subagent id. Keep each call's result with the resume record."""
         now = time.time()
         run = _run(tree, index, record.get("outcome"))
@@ -223,7 +222,7 @@ class DelegationLedger:
                 " DO UPDATE SET state = excluded.state, owner_pid = excluded.owner_pid, owner_started_at ="
                 " excluded.owner_started_at, record_json = excluded.record_json, updated_at = excluded.updated_at,"
                 " expires_at = excluded.expires_at",
-                (subagent_id, state, owner_pid, owner_started_at, json.dumps(saved, ensure_ascii=False), now, now,
+                (subagent_id, state, owner.pid, owner.start_ticks, json.dumps(saved, ensure_ascii=False), now, now,
                  now + ttl))
 
         self.db.write(change)

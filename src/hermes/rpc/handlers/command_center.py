@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from hermes.core import liveness
-from hermes.core.log_tail import Filters, path_of, tail
+from hermes.core.log_tail import Filters, MinLevel, path_of, tail
 from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Mode, Redactor
 from hermes.rpc import methods as m
@@ -68,7 +68,7 @@ def logs(call: Call[Services], params: m.ReadLogs) -> m.LogLines:
     level = None if params.level == "all" else params.level.upper()
     needle = params.search.casefold()
     try:
-        lines = tail(path, 2000 if needle else limit, Filters(level=level))
+        lines = tail(path, 2000 if needle else limit, Filters(() if level is None else (MinLevel(level),)))
     except FileNotFoundError:
         return m.LogLines(lines=())
     except OSError:

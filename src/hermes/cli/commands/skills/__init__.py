@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+import logging
+import difflib
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -115,7 +117,6 @@ def _config(ctx: Context[object]) -> Config:
 
 def _listed(settings: SkillSettings) -> list[SkillEntry]:
     """What skill_view loads, minus what this host cannot offer: shadowed copies left out."""
-    import logging
 
     from hermes.tools.knowledge.skills import load_catalog
 
@@ -207,7 +208,6 @@ def diff(ctx: Context[SkillsDiff]) -> int:
 def _package_diff(mine: Path, stock: Path) -> list[list[str]]:
     """The lines of each differing file of two skill packages: a unified diff per changed text file,
     one line per file only one side has or per differing binary file."""
-    import difflib
 
     from hermes.tools.knowledge.skills import package_files
 

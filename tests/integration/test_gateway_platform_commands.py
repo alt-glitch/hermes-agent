@@ -3,6 +3,8 @@
 import asyncio
 from pathlib import Path
 
+from tests.integration.waiting import until_async
+
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
 from hermes.gateway.platforms.loopback import LoopbackAdapter
@@ -29,15 +31,11 @@ def test_manual_pause_survives_the_retry_deadline_and_resume_runs_once(tmp_path:
             before = len(chat.chat.messages)
             chat.deliver(Inbound(chat=ChatRef("loopback", "admin", ChatType.DM), sender=Sender(id=sender),
                                  message_id=str(before + 1), text=command, at=0.0))
-            async with asyncio.timeout(5):
-                while len(chat.chat.messages) == before:
-                    await asyncio.sleep(0.01)
+            await until_async(lambda: len(chat.chat.messages) != before, timeout=5)
             return chat.chat.texts("admin")[-1]
 
         try:
-            async with asyncio.timeout(5):
-                while not unavailable.connects:
-                    await asyncio.sleep(0.01)
+            await until_async(lambda: unavailable.connects, timeout=5)
             assert "is now `/platforms`" in await ask("/platform pause telegram", sender="guest")
             assert "admin-only" in await ask("/platforms pause telegram", sender="guest")
             assert "telegram — retrying (attempt 1)" in await ask("/platforms")
@@ -51,9 +49,7 @@ def test_manual_pause_survives_the_retry_deadline_and_resume_runs_once(tmp_path:
             status = await ask("/platforms list")
             assert "Connected: loopback" in status and "telegram — PAUSED" in status
             assert "telegram resumed" in await ask("/platforms resume telegram")
-            async with asyncio.timeout(2):
-                while len(unavailable.connects) < 2:
-                    await asyncio.sleep(0.01)
+            await until_async(lambda: len(unavailable.connects) >= 2, timeout=2)
             assert "retrying (attempt 1)" in await ask("/platforms")
             assert "already retrying" in await ask("/platforms resume telegram")
             link = running.runtime.platforms["telegram"].link
@@ -63,9 +59,7 @@ def test_manual_pause_survives_the_retry_deadline_and_resume_runs_once(tmp_path:
             assert "not in the retry queue" in await ask("/platforms pause telegram")
             unavailable.connect_failures = 1
             unavailable.drop()
-            async with asyncio.timeout(3):
-                while link.state is not LinkState.RETRYING:
-                    await asyncio.sleep(0.01)
+            await until_async(lambda: link.state is LinkState.RETRYING, timeout=3)
             assert "telegram paused" in await ask("/platforms pause telegram")
         finally:
             async with asyncio.timeout(5):

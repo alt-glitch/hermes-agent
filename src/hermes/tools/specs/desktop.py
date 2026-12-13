@@ -5,8 +5,10 @@ project (desktop_project), catalog (manage_catalog) and onboarding (setup_beat).
 Three of them follow a Settings > Appearance switch the desktop mirrors into `display.*`: a tour or a
 tip the user turned off is never offered, and agent reactions are opt-in."""
 
+from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.core.scalars import parse_bool
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability, family_schemas
@@ -49,7 +51,7 @@ _AVAILABLE = {"react_to_message": f"{_M}:reactions_available", "show_tip": f"{_M
               "gui_tour": f"{_M}:tours_available"}
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return tuple(
         ToolSpec(name, _OWN_TOOLSET.get(name, "desktop_ui"), s[name], handler=f"{_H}:{name}",
                  available=_AVAILABLE.get(name),

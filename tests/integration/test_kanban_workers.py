@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from tests.differential import routed_provider
+from tests.integration.waiting import until
 
 from hermes.core.estop import Estop
 from hermes.core.home import Home
@@ -41,13 +42,11 @@ def _dispatch(env: Mapping[str, str], *args: str) -> dict:
 
 
 def _wait(store: KanbanStore, tid: str, log: Path) -> Task:
-    end = time.monotonic() + 30
-    while time.monotonic() < end:
+    def done() -> Task | None:
         task = store.task(tid)
-        if task and task.status != "running":
-            return task
-        time.sleep(0.1)
-    pytest.fail(log.read_text() if log.exists() else "no worker log")
+        return task if task and task.status != "running" else None
+
+    return until(done, timeout=30, interval=0.1, why=lambda: log.read_text() if log.exists() else "no worker log")
 
 
 def _tool(name: str, **args: object) -> dict:
@@ -504,10 +503,7 @@ def test_worker_receives_fresh_desktop_notes_once_without_echoing_its_own(tmp_pa
             ref = {"board": "default", "task": task}
             client.ok("kanban.comment", {**ref, "body": "Existing note"})
             assert _dispatch(_env(home))["spawned"]
-            deadline = time.monotonic() + 20
-            while not requests.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert requests.exists()
+            until(requests.exists, timeout=20, interval=0.05)
             posted = client.ok("kanban.comment", {**ref, "body": "Use the revised requirements"})
             assert posted["author"] == "dashboard"
             writer.comment(task, "default", "My own progress", epoch_seconds(time.time()))

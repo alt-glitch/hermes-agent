@@ -12,7 +12,7 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.live.sessions import Busy, BusyElsewhere, DecisionNotOffered
-from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import SessionId, SessionInfo
 from hermes.store import inbox
 
@@ -57,9 +57,9 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         if not source or not widget_source(message_of(source), widget.identity):
             raise Fail("invalid_params", "widget missing from this chat's visible history", path="$.widget")
     if params.create and params.create.source == "desktop" and params.create.cwd is not None and row is None:
-        directory(params.create.cwd, path="$.create.cwd")
+        directory(params.create.cwd, path=ParamPath("$.create.cwd"))
     if params.create and params.create.project is not None and row is None:
-        require_project(services.home.path, params.create.project, path="$.create.project")
+        require_project(services.home.path, params.create.project, path=ParamPath("$.create.project"))
     if params.skill and (params.notice or params.mode == "steer" or not params.text.lstrip().startswith("/")):
         raise Fail("invalid_params", "a skill needs a /command in its own user turn", path="$.skill")
     if params.mode == "steer" and params.instructions:

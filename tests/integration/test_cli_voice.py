@@ -15,6 +15,7 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from tests.integration.test_rpc_wake import _Features, _Model, _Packages
+from tests.integration.waiting import until_async
 
 from hermes.agent import EndReason, Session, TurnEnded, TurnResult
 from hermes.cli.repl.app import Repl
@@ -152,7 +153,10 @@ class Terminal:
         view = View(Strings(), color=False, out=self.printed)
         chat = Conversation(Home.at(self.home), {}, launch, view=view)
         repl = Repl(chat, launch)
-        session = cast(Session, SimpleNamespace(id="example", route=SimpleNamespace(model="scripted"),
+        # What the status line reads of a route: its model, provider, address and stated window.
+        route = SimpleNamespace(model="scripted", provider="custom", endpoint=SimpleNamespace(url="http://127.0.0.1:9/v1"),
+                                quirks=SimpleNamespace(context_window=None))
+        session = cast(Session, SimpleNamespace(id="example", route=route,
                                                 run_turn=self.run_turn, end=self.closed.append, close=lambda: None,
                                                 interrupt=self.interrupted.set))
         repl._adopt(session)
@@ -174,11 +178,7 @@ class Terminal:
         assert self.devices.mic is None
 
     async def until(self, check: Callable[[], Any]) -> None:
-        for _ in range(350):
-            if check():
-                return
-            await asyncio.sleep(0.015)
-        pytest.fail(self.printed.getvalue())
+        await until_async(check, timeout=5.25, interval=0.015, why=self.printed.getvalue)
 
 
 @pytest.fixture()

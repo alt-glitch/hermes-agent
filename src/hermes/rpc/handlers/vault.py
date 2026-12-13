@@ -20,9 +20,10 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def _metadata(item: Item) -> m.VaultItem:
+    login = item.identifier
     return m.VaultItem(id=item.id, kind=item.kind, label=item.label, origin=item.origin,
-                       identifier_type=item.identifier_type, identifier=item.identifier, has_otp=item.has_otp,
-                       created_at=item.created_at)
+                       identifier_type=login.kind if login else None, identifier=login.value if login else None,
+                       has_otp=item.has_otp, created_at=item.created_at)
 
 
 def _vault(call: Call[Services]):

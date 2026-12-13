@@ -8,6 +8,7 @@ opt-in: `main`'s 10d719ac1b). A directory holding `plugin.toml` is a plugin for 
 
 import enum
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -133,7 +134,6 @@ def _previous(folder: Path) -> bool:
 
 def _registers(folder: Path, name: str) -> bool:
     """Whether the plugin's Python names a provider *name* (`name="<name>"` beside its profile's fields)."""
-    import re
 
     pattern = re.compile(r"\bname\s*=\s*['\"]" + re.escape(name) + r"['\"]\s*,\s*(?:aliases|display_name|api_mode)\b")
     try:

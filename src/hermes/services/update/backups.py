@@ -10,7 +10,9 @@ A backup that fails never stops the update; it says so before any code moves (`m
 """
 
 import enum
+import sqlite3
 import time
+import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +20,8 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
+from hermes.core.units import ByteCount, byte_count
+from hermes.services.backup import take_snapshot, write_archive
 
 PREFIX: Final = "pre-update-"
 SNAPSHOT_KEEP: Final = 1
@@ -108,18 +112,16 @@ def save(root: Path, home: Path, mode: Mode, keep: int, say: Callable[[str], Non
 
 
 def _snapshot(home: Path) -> str | None:
-    from hermes.services.backup import take_snapshot
 
     try:
         taken = take_snapshot(home, "pre-update", keep=SNAPSHOT_KEEP, max_file_size=MAX_FILE, prune_label_only=True)
-    except Exception:  # one profile's snapshot never stops the others or the update
+    except (OSError, sqlite3.Error, ValueError):  # one profile's snapshot never stops the others or the update
         return None
     return taken.id if taken is not None else None
 
 
 def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
     """`<root>/backups/pre-update-<stamp>.zip`, older complete ones beyond `keep` removed."""
-    from hermes.services.backup import write_archive
 
     say("◆ Creating pre-update backup...")
     folder = root / "backups"
@@ -128,7 +130,7 @@ def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         out = folder / f"{PREFIX}{datetime.now():%Y-%m-%d-%H%M%S}.zip"
         report = write_archive(root, out)
-    except Exception as error:  # the update goes on without it
+    except (OSError, sqlite3.Error, ValueError, zipfile.BadZipFile) as error:  # the update goes on without it
         say(f"  ⚠ Backup failed: {error}")
         say("  Continuing with update.")
         say("")
@@ -138,7 +140,7 @@ def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
         say("")
         return None
     _prune(folder, keep)
-    size = out.stat().st_size
+    size = byte_count(out.stat().st_size)
     say(f"  Saved:    {out} ({_bytes(size)}, {time.monotonic() - started:.1f}s)")
     say(f"  Restore:  hermes import {out}")
     say("  Disable:  set updates.pre_update_backup: quick (or off) in config.yaml")
@@ -154,7 +156,7 @@ def _prune(folder: Path, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
-def _bytes(size: int) -> str:
+def _bytes(size: ByteCount) -> str:
     """`main`'s `format_bytes`: whole bytes, then one decimal of KB, MB, GB, TB."""
     value = float(size)
     if value < 1024:

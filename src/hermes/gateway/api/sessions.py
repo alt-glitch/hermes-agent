@@ -321,7 +321,7 @@ class Sessions:
             set_flags(self.state, session, unread=flags["unread"],
                       read_at=None if flags["unread"] else Instant.now().epoch_seconds)
         if patch.end_reason:
-            store.end(session, patch.end_reason, time.time())
+            store.end(session, patch.end_reason, Instant.now().epoch_seconds)
         return None
 
     def delete(self, session: ids.SessionId) -> Response:
@@ -360,7 +360,8 @@ class Sessions:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         except TitleTaken:
             return _refuse(Refusal(400, f"Title '{title}' is already in use", "invalid_title"))
-        SessionStore(self.state).end(session, "branched", time.time())  # CLI /branch: the original ends here
+        # CLI /branch: the original ends here
+        SessionStore(self.state).end(session, "branched", Instant.now().epoch_seconds)
         self._changed(parsed.id, "created")  # the branch's row is the id the body asked for
         forked = read_session(self.state, parsed.id)
         assert forked is not None

@@ -14,10 +14,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from hermes.core.units import Seconds, seconds
+
 if TYPE_CHECKING:
     from hermes.model import Cancel
     from hermes.rpc.types import SessionId
     from hermes.tools.registry.types import Desktop
+
+
+ANSWER_TIMEOUT = seconds(15)
+"""How long a tool waits for the Desktop window to answer one request."""
 
 
 @dataclass(slots=True)
@@ -28,7 +34,8 @@ class _Pending:
 
 
 class DesktopRequests:
-    def __init__(self, send: Callable[[str], None], methods: tuple[str, ...], *, timeout: float = 15) -> None:
+    def __init__(self, send: Callable[[str], None], methods: tuple[str, ...], *,
+                 timeout: Seconds = ANSWER_TIMEOUT) -> None:
         self._send = send
         self._methods = methods
         self._timeout = timeout

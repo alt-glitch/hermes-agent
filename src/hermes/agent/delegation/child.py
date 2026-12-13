@@ -26,6 +26,7 @@ from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
 from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
 from hermes.agent.images import load
+from hermes.core.clock import Instant
 from hermes.core.config.store import Config
 from hermes.core.delegation import ChildAction, StopChild
 from hermes.core.home import Home
@@ -109,7 +110,6 @@ def _context_files(family: Family) -> str:
     from hermes.agent.prompt import context_files as context_files
     from hermes.agent.prompt.facts import Facts
     from hermes.agent.prompt.types import PromptInputs
-    from hermes.core.clock import Instant
 
     inputs = PromptInputs(home=family.home, cwd=family.cwd, scratch=family.home.path / "cache" / "scratch",
                           config=family.config, environ=family.environ,

@@ -73,7 +73,8 @@ def test_the_vault_file_reads_both_ways(tmp_path: Path) -> None:
     assert got["secrets"][mine.id] == {"password": "from-ours-pw"}
     assert got["secrets"][card.id] == payment
     theirs = next(i for i in ours.items() if i.label == "Main's")
-    assert (theirs.identifier, theirs.has_otp, theirs.origin) == ("main-user", True, "https://main.example")
+    assert (theirs.identifier, theirs.has_otp, theirs.origin) == (store.Identifier("main-user", "username"), True,
+                                                                   "https://main.example")
     assert ours.snapshot()[theirs.id][1] == {"password": "from-main-pw", "otp_secret": OTPS[0]}
     assert got["origins"] == [store.normalize_origin(o) for o in ORIGINS]
     assert got["otp"] == [store.normalize_otp(s) for s in OTPS]

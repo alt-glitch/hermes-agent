@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
+from hermes.core.config.views import SkillsSection
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -68,7 +69,7 @@ def _set(ctx: Context[SkillsProject] | Context[SkillsUntrust], enabled: bool) ->
         if count:
             print(f"{count} project skill(s) will load in sessions started inside this repo "
                   "(they take precedence over same-named profile skills).")
-        elif config.get("skills", {}).get("project_discovery") is False:
+        elif not SkillsSection.of(config).project_discovery:
             print("Project skill discovery is disabled in this profile.")
         else:
             print("No project skills found yet — add them under .hermes/skills or .agents/skills.")

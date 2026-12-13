@@ -24,6 +24,7 @@ import tempfile
 import time
 from collections.abc import Generator, Mapping
 from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -696,7 +697,6 @@ def _parent_identity(work: Path) -> dict[str, int]:
 
 def _file_count(root: Path) -> int:
     """Files a snapshot would stage (the default excludes pruned), stopping past `MAX_FILES`."""
-    from fnmatch import fnmatchcase
 
     from hermes.agent.checkpoints.shadow_git import DEFAULT_EXCLUDES
 

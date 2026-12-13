@@ -272,7 +272,8 @@ def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int 
           measured: bool = False, prefix_tokens: int | None = None,
           aux_ready: threading.Event | None = None, aux_step: dict | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
-                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready, aux_step)))
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready,
+                                                    aux_step)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
