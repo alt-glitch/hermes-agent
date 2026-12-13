@@ -141,7 +141,7 @@ export function processPanel(
       fg: t.muted,
     }),
   ]
-  const keys = '↑↓ select · k stop · tab agents · esc close '
+  const keys = '↑↓ select · x stop · tab agents · esc close '
   const out: Line[] = [
     [
       ...head,

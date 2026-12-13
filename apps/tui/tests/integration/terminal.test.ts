@@ -453,13 +453,13 @@ test('background work: stop the selected process and open the delegated transcri
   await waitFor(pty, '● ')
   await type(pty, 'Please start the work\r')
   await waitFor(pty, 'There are 3 files.')
-  pty.write('\x02')
+  await type(pty, '/ps\r')
   const jobs = await waitFor(pty, 'exit 3 ·')
   // Either command may have launched first. Stop only the highlighted sleeper.
   const first = /▸ .*sleep 60/.test(jobs)
   if (!first) pty.write('\x1b[B')
   await waitFor(pty, /▸ .*sleep 60/)
-  pty.write('k')
+  pty.write('x')
   await waitFor(pty, 'stopped by you')
   pty.write('\x1b[B')
   const shown = await waitFor(pty, /output[^\n]*\n\s+short-output/)
@@ -496,9 +496,10 @@ for (const action of ['stop', 'steer'] as const) {
     await type(pty, 'Please delegate the review\r')
     await waitFor(pty, 'Review the files')
     await type(pty, 'parent draft')
+    await waitFor(pty, '1 running')
+    // Ctrl+B opens on the tab with live work: the agents, while the child runs.
     pty.write('\x02')
-    await waitFor(pty, 'Processes')
-    pty.write('\t')
+    await waitFor(pty, 'Agents')
     await waitFor(pty, 'terminal ·')
     if (action === 'steer') {
       pty.write('s')
@@ -508,7 +509,9 @@ for (const action of ['stop', 'steer'] as const) {
       await waitFor(pty, '1 done')
       expect(readFileSync(world.requests, 'utf8')).toContain('Include the appendix.')
     } else {
+      // `k` moves, as in main's overlay; it never stops a child.
       pty.write('k')
+      pty.write('x')
       await waitFor(pty, '1 interrupted')
     }
     pty.write('\x02')

@@ -477,7 +477,7 @@ export class TerminalApp {
           if (this.draft.empty) return this.quit(0)
           break
         case 'b':
-          return this.overlays.work('processes')
+          return this.overlays.work()
         case 'x':
           void this.overlays.sessions()
           return

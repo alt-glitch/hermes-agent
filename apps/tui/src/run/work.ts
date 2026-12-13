@@ -17,6 +17,8 @@ import type { Theme } from '../view/theme'
 import { childRows, Forest, summary, type Walked } from '../views/delegation'
 import { processPanel } from '../views/process'
 
+const live = (c: Child): boolean => c.state.kind === 'running' || c.state.kind === 'queued'
+
 interface Worker {
   readonly delegation: string
   readonly child: Child
@@ -27,6 +29,8 @@ type Action =
   | { kind: 'open'; session: SessionId }
   | { kind: 'stop'; process: ProcId }
   | { kind: 'control'; target: Worker; action: ChildAction }
+  /** `X`: the selected child and every live child below it, deepest first. */
+  | { kind: 'subtree'; targets: readonly Worker[] }
 
 export class WorkPanel {
   private ids: ProcId[] = []
@@ -100,11 +104,14 @@ export class WorkPanel {
       return
     }
     if (escape) return { kind: 'close' }
+    // main's agents overlay: j/k move and x/X stop (agentsOverlay.tsx); `k` never stops anything.
+    const up = k.name === 'up' || k.text === 'k' || (k.ctrl && k.name === 'p')
+    const down = k.name === 'down' || k.text === 'j' || (k.ctrl && k.name === 'n')
     if (k.name === 'tab') this.tab = this.tab === 'agents' ? 'processes' : 'agents'
-    else if (k.name === 'up' || k.name === 'down') {
-      this.move(value, k.name === 'up' ? -1 : 1)
+    else if (up || down) {
+      this.move(value, up ? -1 : 1)
       this.selected = undefined
-    } else if (this.tab === 'processes' && k.text === 'k') {
+    } else if (this.tab === 'processes' && k.text === 'x') {
       const process = this.running(value)
       if (process) return { kind: 'stop', process }
     } else if (this.tab === 'agents' && this.selected) {
@@ -112,8 +119,11 @@ export class WorkPanel {
       const { state, session } = target.child
       if (enter && session) return { kind: 'open', session }
       if (k.text === 's' && state.kind === 'running') this.steering = { target, draft: new Draft() }
-      if (k.text === 'k' && (state.kind === 'running' || state.kind === 'queued'))
-        return { kind: 'control', target, action: { kind: 'stop' } }
+      if (k.text === 'x' && live(target.child)) return { kind: 'control', target, action: { kind: 'stop' } }
+      if (k.text === 'X') {
+        const targets = this.below(value, target).filter(w => live(w.child))
+        if (targets.length > 0) return { kind: 'subtree', targets }
+      }
     }
     return undefined
   }
@@ -135,6 +145,32 @@ export class WorkPanel {
       : -1
     this.agent = at >= 0 ? at : Math.min(this.agent, Math.max(0, this.workers.length - 1))
     return this.workers
+  }
+
+  /** `w` and every worker under it, deepest first (a parent stopped last cannot respawn what was stopped). */
+  private below(value: Activity, w: Worker): Worker[] {
+    const forest = new Forest(value.delegations)
+    const visit = (worker: Worker, seen: ReadonlySet<string>): Worker[] => {
+      const under = forest
+        .sub(worker.child.session)
+        .filter(d => !seen.has(d.id))
+        .flatMap(d =>
+          d.children.flatMap(child => visit({ delegation: d.id, child }, new Set([...seen, d.id]))),
+        )
+      return [...under, worker]
+    }
+    return visit(w, new Set([w.delegation]))
+  }
+
+  async stopAll(work: SessionActivity, client: WireClient, targets: readonly Worker[]): Promise<void> {
+    const answers = await Promise.all(
+      targets.map(t => work.control(client, t.delegation, t.child.subagent, { kind: 'stop' })),
+    )
+    const declined = answers.filter(a => !a).length
+    this.notice =
+      declined === 0
+        ? `Stop requested for ${targets.length} agent${targets.length === 1 ? '' : 's'}`
+        : `${declined} of ${targets.length} declined the stop`
   }
 
   async send(
@@ -163,9 +199,9 @@ export class WorkPanel {
     const selected = this.selected?.child
     const actions =
       selected?.state.kind === 'running'
-        ? 's steer · k stop · '
+        ? 's steer · x stop · X stop all below · '
         : selected?.state.kind === 'queued'
-          ? 'k stop · '
+          ? 'x stop · '
           : ''
     const hint = this.steering
       ? 'Steer worker · enter send · esc cancel'

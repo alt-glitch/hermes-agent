@@ -74,7 +74,7 @@ test('replayed history and another run of the same child cannot take its stop ke
   panel.panel(initial, 80, 10, DARK)
   const replay = { processes: [], delegations: [run('earlier'), run('selected')] }
   panel.panel(replay, 36, 10, DARK)
-  expect(panel.key(replay, key('k'))).toMatchObject({ kind: 'control', target: { delegation: 'selected' } })
+  expect(panel.key(replay, key('x'))).toMatchObject({ kind: 'control', target: { delegation: 'selected' } })
   panel.key(replay, key('s'))
   panel.editor?.paste('notes only')
   const replaced = { processes: [], delegations: [run('another')] }
@@ -84,4 +84,87 @@ test('replayed history and another run of the same child cannot take its stop ke
     target: { delegation: 'selected' },
     action: { kind: 'steer', message: 'notes only' },
   })
+})
+
+function child(index: number, session: ReturnType<typeof newSessionId>, kind: 'running' | 'succeeded') {
+  return {
+    index,
+    goal: `goal ${index}`,
+    subagent: `worker-${session}`,
+    model: 'm',
+    session,
+    state:
+      kind === 'running'
+        ? ({ kind: 'running', activity: null, since: 1, tools: 0 } as const)
+        : ({ kind: 'succeeded', summary: 'ok', at: 2, duration_s: 1 } as const),
+  }
+}
+
+test("k and j move like main's agents overlay; no key that moves ever stops work", () => {
+  const parent = newSessionId()
+  const kids = [newSessionId(), newSessionId(), newSessionId()]
+  const value = {
+    processes: [job(1), job(2)],
+    delegations: [
+      {
+        id: 'd',
+        parent,
+        mode: 'sync',
+        call: null,
+        started_at: 1,
+        children: kids.map((s, i) => child(i, s, 'running')),
+      } satisfies Delegation,
+    ],
+  }
+  for (const tab of ['agents', 'processes'] as const) {
+    const panel = new WorkPanel(tab)
+    panel.panel(value, 80, 12, DARK)
+    for (const name of ['k', 'j', 'k', 'up', 'down']) expect(panel.key(value, key(name))).toBeUndefined()
+  }
+  const panel = new WorkPanel('agents')
+  panel.panel(value, 80, 12, DARK)
+  panel.key(value, key('j'))
+  panel.panel(value, 80, 12, DARK)
+  expect(panel.key(value, key('x'))).toMatchObject({ kind: 'control', target: { child: { index: 1 } } })
+})
+
+test('X stops the selected agent and every live agent below it, deepest first', () => {
+  const root = newSessionId()
+  const [a, b, c, d] = [newSessionId(), newSessionId(), newSessionId(), newSessionId()]
+  const value = {
+    processes: [],
+    delegations: [
+      {
+        id: 'top',
+        parent: root,
+        mode: 'sync',
+        call: null,
+        started_at: 1,
+        children: [child(0, a, 'running'), child(1, d, 'running')],
+      },
+      {
+        id: 'mid',
+        parent: a,
+        mode: 'sync',
+        call: null,
+        started_at: 2,
+        children: [child(0, b, 'running'), child(1, c, 'succeeded')],
+      },
+      {
+        id: 'low',
+        parent: b,
+        mode: 'sync',
+        call: null,
+        started_at: 3,
+        children: [child(0, newSessionId(), 'running')],
+      },
+    ] satisfies Delegation[],
+  }
+  const panel = new WorkPanel('agents')
+  panel.panel(value, 80, 20, DARK)
+  const action = panel.key(value, key('X'))
+  expect(action?.kind).toBe('subtree')
+  const targets = action?.kind === 'subtree' ? action.targets.map(t => t.delegation) : []
+  // The settled grandchild is skipped; the sibling `d` is not below the selection; the selection goes last.
+  expect(targets).toEqual(['low', 'mid', 'top'])
 })
