@@ -699,8 +699,8 @@ class Session:
         Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and
         reopens Sessions from memory while their conversations go on (`main`'s `on_session_finalize`)."""
         plugins = self._setup.plugins
-        if self._finished or plugins is None or not plugins.any_hooks:
-            return
+        if self._finished or plugins is None or not plugins.any_hooks or not self.started:
+            return   # a conversation with no message never started, so it does not end either
         self._finished = True
         from hermes_plugin.hooks import SessionEnd
 

@@ -344,12 +344,11 @@ class AgentEngine:
 
     def close(self) -> None:
         """The process is ending: the plugins of every open conversation that has messages hear `session.end`
-        (`closed`); one opened ahead and never used never started."""
+        (`closed`; `Session.finish` skips one opened ahead and never used)."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
-            if entry.session.started:
-                entry.session.finish("closed")
+            entry.session.finish("closed")
             entry.session.close()
 
     def ended(self, key: SessionId, reason: str) -> None:
