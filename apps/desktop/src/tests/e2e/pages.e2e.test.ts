@@ -153,7 +153,7 @@ test('portal: reusing an agent name does not bring back a retired chat, project 
   const oldProject = `${group}?.innerText.includes('Private notes')`
   await guard(w, app, 'retired-agent', async () => {
     await app.waitFor(`${oldThread} && ${oldProject}`, 'the original agent with a chat and project')
-    await app.click(scout + ' .portal-chat-row-main')
+    await app.click(scout + ' .portal-session-open')
     await app.waitFor(`${group}?.querySelector('[aria-current=page]')!==null`, 'selected owner')
     await app.eval('location.hash = "#/profiles"')
     await openMenu(app, menuOf('scout'), 'the scout profile')
@@ -353,7 +353,7 @@ test('portal: a plugin-owned profile keeps its roster and opens the selected cha
   writeFileSync(marker, JSON.stringify({ plugin: 'Lab Sandbox' }))
   const app = await w.launch({ env })
   const agent = '.portal-agent-group[aria-label^=Scout]'
-  const row = agent + ' .portal-chat-row-main'
+  const row = agent + ' .portal-session-open'
   const active = '[data-pane-active=true]'
   await guard(w, app, 'marked-agent', async () => {
     await app.waitFor(
@@ -410,7 +410,7 @@ test('portal: Start blank chat follows the saved agent without sending a differe
     await outcome(app, 'Research Analyst is now the default')
     await app.press('Escape')
     await app.waitFor(`${input}?.textContent === 'Hold this draft'`, 'original draft')
-    const picker = "document.querySelector('.portal-new-chat-target')"
+    const picker = "document.querySelector('.portal-new-session-picker')"
     await app.eval(`${picker}.focus()`)
     await app.press('Enter')
     const blank =
@@ -490,7 +490,7 @@ test('portal: a saved Desktop default wins on upgrade and a newer choice leaves 
       `${activeDraft('Scout')} && ${input}?.textContent==='Private to scout'`,
       'restored draft retained by scout',
     )
-    await next.eval("document.querySelector('.portal-new-chat-target').focus()")
+    await next.eval("document.querySelector('.portal-new-session-picker').focus()")
     await next.press('Enter')
     const blank =
       "[...document.querySelectorAll('.new-chat-option')].find(item=>item.innerText.includes('Start blank chat'))"

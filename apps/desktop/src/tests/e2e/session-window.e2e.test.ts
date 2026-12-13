@@ -35,7 +35,7 @@ test('portal: modifier clicks preserve the active draft and open a window on the
   const tab = '[data-pane-active] [role=tab]'
   const count = `document.querySelectorAll('${tab}').length`
   const row =
-    "[...document.querySelectorAll('.portal-chat-row-main')].find(button=>button.innerText.includes('Other notes'))"
+    "[...document.querySelectorAll('.portal-session-open')].find(button=>button.innerText.includes('Other notes'))"
   const click = (mods: string) =>
     app.eval(`${row}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,${mods}}))`)
   const answer = "document.querySelector('.thread-scroll')?.innerText.includes('Other answer.')"
@@ -46,7 +46,7 @@ test('portal: modifier clicks preserve the active draft and open a window on the
     await click('ctrlKey:true')
     await app.waitFor(`${count}===2 && ${answer}`, 'Ctrl click opens a tab for the selected owner')
     await app.eval(
-      "[...document.querySelectorAll('.portal-chat-row-main')].find(button=>button.innerText.includes('Primary notes')).focus()",
+      "[...document.querySelectorAll('.portal-session-open')].find(button=>button.innerText.includes('Primary notes')).focus()",
     )
     await app.press('Enter', 2)
     await app.waitFor(

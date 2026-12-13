@@ -38,7 +38,7 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     }).status,
   ).toBe(0)
   const app = await w.launch({ env })
-  const row = "document.querySelector('.portal-chat-row:not([data-active])')"
+  const row = "document.querySelector('.portal-session-item:not([data-active])')"
   const count = "document.querySelectorAll('[data-pane-active=true] [role=tab]').length"
   const panel = "document.querySelector('.portal-chats-panel')"
   const within = `${group('Work')}.querySelector('.portal-agent-card').getBoundingClientRect().bottom<=${panel}.getBoundingClientRect().bottom`
@@ -49,9 +49,9 @@ test('portal: agent controls appear on hover or focus and reveal the new tab own
     )
     await app.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
     await app.waitFor(`getComputedStyle(${add('Hermes')}).opacity==='1'`, 'card actions visible on hover')
-    await app.eval(`${row}.querySelector('.portal-chat-row-main').focus()`)
+    await app.eval(`${row}.querySelector('.portal-session-open').focus()`)
     await app.waitFor(
-      `getComputedStyle(${row}.querySelector('.portal-chat-row-actions')).opacity==='1'`,
+      `getComputedStyle(${row}.querySelector('.portal-row-action')).opacity==='1'`,
       'row menu visible with keyboard',
     )
     await app.press('Enter')

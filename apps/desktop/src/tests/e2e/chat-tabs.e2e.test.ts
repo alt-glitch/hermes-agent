@@ -320,7 +320,7 @@ test('portal: New chat splits to the chosen side with the current agent and pres
     await app.eval(`document.querySelector('${box}').focus()`)
     await app.type('Unsent for scout')
     await app.eval(
-      "document.querySelector('.portal-new-chat-main').dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:270,clientY:118}))",
+      "document.querySelector('.portal-new-session-main').dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:270,clientY:118}))",
     )
     await app.waitFor(`!!(${option('Open in split')})`, 'New chat split submenu')
     await app.eval(`(${option('Open in split')}).focus()`)
@@ -354,7 +354,7 @@ test('portal: drag New chat to an edge, another pane composer or a tab slot and 
   world = w
   const app = await w.launch()
   await guard(w, app, 'drag-new-chat', async () => {
-    const start = '.portal-new-chat-main'
+    const start = '.portal-new-session-main'
     const point = (selector: string, x = 0.5, y = 0.5) =>
       app.eval<{ x: number; y: number }>(
         `(()=>{const box=document.querySelector('${selector}').getBoundingClientRect();return {x:box.left+box.width*${x},y:box.top+box.height*${y}}})()`,
@@ -506,7 +506,7 @@ test('portal: a vanished session restores an unsent message into a fresh draft w
   w.seed('Temporary conversation')
   const app = await w.launch()
   const row =
-    "[...document.querySelectorAll('.portal-chat-row-main')].find(n=>n.innerText.trim()==='Temporary conversation')"
+    "[...document.querySelectorAll('.portal-session-open')].find(n=>n.innerText.trim()==='Temporary conversation')"
   const saved =
     "JSON.parse(localStorage.getItem('hermes.desktop.tabs.v1:local/default')).groups[0].tabs[0].chat"
   const file = "document.querySelector('.composer-attachment')?.textContent.includes('saved.txt')"

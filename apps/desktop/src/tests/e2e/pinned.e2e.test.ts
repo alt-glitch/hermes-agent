@@ -17,7 +17,7 @@ const drag = (target: string, event: string) =>
   `${target}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
 const row = (name: string) =>
-  `[...document.querySelectorAll('.portal-agent-group .portal-chat-row')].find(row=>row.innerText.includes('${name}'))`
+  `[...document.querySelectorAll('.portal-agent-group .portal-session-item')].find(row=>row.innerText.includes('${name}'))`
 
 test('portal: pin a stored chat by its row or tab, then order pins across agents and restart', async () => {
   const w = await World.create([])
@@ -42,8 +42,8 @@ test('portal: pin a stored chat by its row or tab, then order pins across agents
   const first = await w.launch({ env })
   const tab = "document.querySelector('[data-pane-active] [role=tab][aria-selected=true]')"
   const target = "document.querySelector('[data-session-pin-drop]')"
-  const pinned = `[...document.querySelectorAll('[data-session-pin-drop] .portal-chat-row')]`
-  const titles = `${pinned}.map(row=>row.querySelector('.portal-chat-row-title').innerText).join(',')`
+  const pinned = `[...document.querySelectorAll('[data-session-pin-drop] .portal-session-item')]`
+  const titles = `${pinned}.map(row=>row.querySelector('.portal-session-title').innerText).join(',')`
   const start = async (source: string) => {
     await first.eval('window.transfer = new DataTransfer(); true')
     await first.eval(drag(source, 'dragstart'))
@@ -71,7 +71,7 @@ test('portal: pin a stored chat by its row or tab, then order pins across agents
       `${titles}==='Other notes' && !!${row('Primary notes')} && !${row('Other notes')}`,
       'only the other chat is pinned',
     )
-    await first.eval(`${row('Primary notes')}.querySelector('.portal-chat-row-main').click()`)
+    await first.eval(`${row('Primary notes')}.querySelector('.portal-session-open').click()`)
     await first.waitFor(`${tab}?.innerText.includes('Primary notes')`, 'stored tab')
     await start(tab)
     await drop()
@@ -79,7 +79,7 @@ test('portal: pin a stored chat by its row or tab, then order pins across agents
     const before = await first.eval<string>(titles)
     const reversed = before.split(',').toReversed().join(',')
     await first.eval(
-      `${pinned}[1].querySelector('.portal-chat-row-main').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}))`,
+      `${pinned}[1].querySelector('.portal-session-open').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}))`,
     )
     await first.waitFor(`${titles}===${JSON.stringify(reversed)}`, 'Alt up reorders pins')
     await start(`${pinned}[0]`)

@@ -45,43 +45,10 @@
   background: var(--portal-sidebar-row-selected);
 }
 
-.portal-chat-row-main {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  text-align: start;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--portal-sidebar-chat-ink);
-}
-.portal-chat-row[data-selected='true'] .portal-chat-row-main {
-  color: var(--ui-text-primary);
-}
-
-.portal-chat-row-title {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .portal-chat-row-draft {
   font-style: italic;
   font-weight: 600;
   color: var(--ui-text-primary);
-}
-
-.portal-chat-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 12px;
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.12px;
-  color: var(--portal-sidebar-dot-ink);
-  white-space: nowrap;
 }
 
 .portal-session-source-badge {
@@ -111,15 +78,6 @@
   box-shadow: var(--portal-shadow-floating);
   color: var(--portal-text-secondary);
   font-size: var(--portal-type-meta-size);
-}
-
-.portal-chat-row-actions {
-  position: absolute;
-  inset-inline-end: 6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 3px;
-  opacity: 0;
 }
 
 .portal-sidebar-empty {
@@ -344,31 +302,6 @@
   color: var(--ui-text-secondary);
   line-height: 16px;
 }
-.portal-chat-row:is(:hover, :focus-within, :has([data-state='open'])) .portal-chat-row-actions {
-  opacity: 1;
-}
-.portal-chat-row:is(:hover, :focus-within, :has([data-state='open'])) .portal-chat-row-meta time {
-  visibility: hidden;
-}
 .portal-chat-row:is(:hover, :focus-within, :has([data-state='open'])) .portal-chat-row-state {
   margin-inline-end: 24px;
-}
-.portal-chat-row-meta time {
-  min-width: 24px;
-}
-.portal-chat-row .portal-chat-row-actions:is(:hover, :focus-visible) {
-  color: var(--ui-text-primary);
-  background: var(--ui-control-hover-background);
-}
-
-@media (hover: none), (pointer: coarse) {
-  .portal-chat-row-actions {
-    opacity: 1;
-  }
-  .portal-chat-row-meta time {
-    display: none;
-  }
-  .portal-chat-row-meta {
-    margin-inline-end: 24px;
-  }
 }

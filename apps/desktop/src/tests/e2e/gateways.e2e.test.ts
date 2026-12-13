@@ -464,7 +464,7 @@ test('portal: a detached session follows its remote owner and closes on gateway 
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-window', async () => {
     const row =
-      "[...document.querySelectorAll('.portal-chat-row-main')].find(item=>item.innerText.includes('Lab window'))"
+      "[...document.querySelectorAll('.portal-session-open')].find(item=>item.innerText.includes('Lab window'))"
     await app.waitFor(`!!(${row})`, 'remote chat')
     const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
     await app.eval(
@@ -588,7 +588,7 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
   useLab(local, launchGateway(remote))
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-project', async () => {
-    const title = `[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Browse lab notes')`
+    const title = `[...document.querySelectorAll('.portal-session-open')].find(el=>el.innerText.trim()==='Browse lab notes')`
     await app.waitFor(`!!(${title})`, 'the remote project chat')
     await app.eval(`(${title}).click()`)
     await app.waitFor("document.body.innerText.includes('Project on the lab machine.')", 'project transcript')
@@ -786,7 +786,7 @@ test('portal: rename on the gateway follows previews and rejects stale selection
     const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
     await guard(local, app, 'remote-rename', async () => {
       const title =
-        "[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Edit names')"
+        "[...document.querySelectorAll('.portal-session-open')].find(el=>el.innerText.trim()==='Edit names')"
       await app.waitFor('!!(' + title + ')', 'the remote chat')
       await app.eval('(' + title + ').click()')
       await app.waitFor("document.body.innerText.includes('Rename in this project.')", 'remote transcript')
@@ -1714,7 +1714,7 @@ test('portal: blank chat uses the current remote machine and its own saved defau
   writeFileSync(join(remote.home, 'profiles', 'work', 'profile.yaml'), 'display_name: Lab Analyst\n')
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'remote-blank-chat', async () => {
-    const target = "document.querySelector('.portal-new-chat-target')"
+    const target = "document.querySelector('.portal-new-session-picker')"
     await app.waitFor(
       `${target}?.getAttribute('aria-label').endsWith(' · Lab')`,
       'current machine in the picker',

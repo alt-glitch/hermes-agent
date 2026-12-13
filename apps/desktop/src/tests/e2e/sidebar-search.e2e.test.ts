@@ -45,7 +45,7 @@ test('portal: agent search includes names, chats and groups and reports only set
     await app.waitFor(`${names}==='Hermes' && !${empty}`, 'display name')
     await search('default')
     await app.waitFor(
-      `${names}==='Hermes' && document.querySelector('.portal-chat-row-title')?.innerText.includes('Orange trees')`,
+      `${names}==='Hermes' && document.querySelector('.portal-session-title')?.innerText.includes('Orange trees')`,
       'chat by profile',
     )
     await app.eval(`(() => {

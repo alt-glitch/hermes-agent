@@ -13,8 +13,8 @@ afterEach(() => {
   world = null
 })
 
-const rows = `[...document.querySelectorAll('.portal-chat-row')].filter(e=>e.innerText.includes('Ordering '))`
-const titles = `${rows}.map(row=>row.querySelector('.portal-chat-row-main').innerText.trim()).join(',')`
+const rows = `[...document.querySelectorAll('.portal-session-item')].filter(e=>e.innerText.includes('Ordering '))`
+const titles = `${rows}.map(row=>row.querySelector('.portal-session-open').innerText.trim()).join(',')`
 const transfer = (event: string, index: number) =>
   `(${rows})[${index}].dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
@@ -97,7 +97,7 @@ test('portal: closing chat search restores keyboard focus to its toggle', async 
   })
 }, 120_000)
 const figuresVisible =
-  "document.querySelector('.session-figures')?.innerText === '42 · $1.23' && !document.querySelector('.portal-chat-row time')"
+  "document.querySelector('.session-figures')?.innerText === '42 · $1.23' && !document.querySelector('.portal-session-item time')"
 
 test(`portal: customize chat row figures and preview across restart`, async () => {
   const w = await World.create([{ text: 'A documented response.' }])
@@ -111,7 +111,7 @@ test(`portal: customize chat row figures and preview across restart`, async () =
   }
   const first = await w.launch()
   await guard(w, first, `figures-portal`, async () => {
-    await first.waitFor("!!document.querySelector('.portal-chat-row time')", 'the initial timestamp')
+    await first.waitFor("!!document.querySelector('.portal-session-item time')", 'the initial timestamp')
     await first.eval("document.querySelector('button[aria-label=Filters]').focus()")
     await first.press('Enter')
     const choose = async (label: string) => {

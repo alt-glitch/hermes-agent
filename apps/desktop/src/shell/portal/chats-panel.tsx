@@ -44,7 +44,7 @@ import { messagingSource } from '../../messaging/sources'
 import { SourceBadge } from './source-badge'
 import { WorkerDetails } from './worker-details'
 import { GroupRows, useGroupRows } from '../../bots/group-rows'
-import { SessionCard, figures, highlighted } from '../../sessions/card'
+import { highlighted } from '../../sessions/card'
 import { profileScope, rowKey } from '../../sessions/every-profile'
 import { ListMore } from '../../sessions/list-more'
 import { pinHint } from '../../sessions/pinned'
@@ -95,9 +95,9 @@ const ChatRow = ({
   readonly now: number
   readonly t: Translator
 }) => {
-  const { cards: card, details } = useStore(useServices().sessionView)
-  const numbers = figures(session, details)
-  const ownerName = agent ?? (details.includes('profile') && profile !== 'default' ? profile : null)
+  // main's portal rows show the title, then the agent (Pinned) and the age or live state; Classic's
+  // row details and card style do not reach them.
+  const ownerName = agent
   const open = useOpenSession(profile, session)
   const { pinDrag } = useCommands()
   const pinnable = !session.archived && !session.pinned
@@ -127,81 +127,99 @@ const ChatRow = ({
           : null
   return (
     <div
-      aria-current={open.selected ? 'page' : undefined}
-      className="portal-chat-row"
-      {...reorder}
-      draggable={pinnable || !!reorder}
-      onDragStart={event => {
-        reorder?.onDragStart(event)
-        if (pinnable) pinDrag.start(event, { profile, session: session.id })
-      }}
-      onContextMenu={context.onContextMenu}
+      className="portal-session-item"
+      data-actions=""
       data-selected={open.selected}
-      data-unread={session.unread}
-      data-card={card}
+      data-session-key={session.id}
       data-state={live.state}
+      data-unread={session.unread}
+      onContextMenu={context.onContextMenu}
     >
-      {(live.state !== 'idle' || session.unread) && (
-        <span aria-hidden className="portal-chat-row-mark" data-state={live.state} />
-      )}
-      <BranchMarker profile={profile} session={session} parent={parent} />
-      <WorkerDetails profile={profile} session={session.id} state={live.state}>
-        <button
-          aria-label={
-            source || stateLabel
-              ? [
-                  title,
-                  source?.label,
-                  live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel,
-                ]
-                  .filter(Boolean)
-                  .join(', ')
-              : undefined
-          }
-          className="portal-chat-row-main"
-          onClick={open.go}
-          title={session.match?.snippet}
-          type="button"
+      <div
+        aria-current={open.selected ? 'page' : undefined}
+        className="portal-session-row"
+        {...reorder}
+        data-selected={open.selected}
+        data-state={live.state}
+        data-unread={session.unread}
+        data-working={live.state === 'working' ? 'true' : undefined}
+        draggable={pinnable || !!reorder}
+        onDragStart={event => {
+          reorder?.onDragStart(event)
+          if (pinnable) pinDrag.start(event, { profile, session: session.id })
+        }}
+      >
+        {/* main's row mark (PortalRowMark): the slot is always there; a live or unread chat fills it. */}
+        <span
+          aria-hidden="true"
+          className="portal-row-mark"
+          data-slot="session-status"
+          data-state={live.state === 'idle' && session.unread ? 'unread' : live.state}
         >
-          <span className="portal-chat-row-title" style={{ color }}>
-            {card ? (
-              <SessionCard row={session} title={title} profile={profile} />
-            ) : (
-              highlighted(title, session.match)
-            )}
-          </span>
-        </button>
-      </WorkerDetails>
-      <span className="portal-chat-row-meta">
-        {ownerName !== null && <span className="portal-chat-row-agent">{ownerName}</span>}
-        {ownerName !== null && (numbers || details.includes('updated') || stateLabel) && (
-          <span aria-hidden className="portal-chat-row-dot">
-            ·
-          </span>
-        )}
-        {numbers && <span className="session-figures">{numbers}</span>}
-        {source && <SourceBadge source={source} open={open.go} />}
-        {stateLabel === null ? (
-          details.includes('updated') && (
+          {(live.state !== 'idle' || session.unread) && (
+            <span className="portal-chat-row-mark" data-state={live.state} />
+          )}
+        </span>
+        <BranchMarker profile={profile} session={session} parent={parent} />
+        <WorkerDetails profile={profile} session={session.id} state={live.state}>
+          <button
+            aria-label={
+              source || stateLabel
+                ? [
+                    title,
+                    source?.label,
+                    live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')
+                : undefined
+            }
+            className="portal-session-open"
+            data-slot="row-button"
+            onClick={open.go}
+            title={session.match?.snippet}
+            type="button"
+          >
+            <span className="portal-session-title" data-slot="session-title" style={{ color }}>
+              {highlighted(title, session.match)}
+            </span>
+          </button>
+        </WorkerDetails>
+        <span className="portal-session-meta" data-slot="session-meta">
+          {ownerName !== null && (
+            <>
+              <span
+                aria-label={`${t.t('simplifiedAgents.agents')}: ${ownerName}`}
+                className="portal-session-meta-agent"
+              >
+                {ownerName}
+              </span>
+              <span aria-hidden="true" className="portal-session-meta-sep">
+                ·
+              </span>
+            </>
+          )}
+          {source && <SourceBadge source={source} open={open.go} />}
+          {stateLabel === null ? (
             <time dateTime={new Date(session.last_active_at * 1000).toISOString()}>
               <span aria-hidden>{rowAge(t, now, session.last_active_at * 1000)}</span>
             </time>
-          )
-        ) : (
-          <span aria-hidden className="portal-chat-row-state" data-state={live.state}>
-            {stateLabel}
-          </span>
-        )}
-      </span>
+          ) : (
+            <span aria-hidden className="portal-chat-row-state" data-state={live.state}>
+              {stateLabel}
+            </span>
+          )}
+        </span>
+      </div>
       <SessionMenu
         menu={context.menu}
         chat={{ profile, session: session.id }}
-        className="portal-chat-row-actions"
+        className={cn(buttonVariants({ size: 'icon-xs', variant: 'ghost' }), 'portal-row-action')}
         label={`${t.t('sidebar.row.sessionActions')}: ${title}`}
         row={session}
         title={title}
       >
-        <Codicon name="ellipsis" />
+        <PixelIcon name="more-horizontal" />
       </SessionMenu>
     </div>
   )
@@ -312,13 +330,18 @@ const AgentGroup = ({
   } = fileProjects(names, sessions, archived ? listed.filter(session => session.archived) : listed)
   const orderedProjects = useProjectOrder(profile, groups, matchingProjects)
   const draft = showDraft ? (
-    <div className="portal-chat-row" data-active="true">
+    // main's provisional row: the unsent draft under its agent, selectable, with no history to act on.
+    <div aria-current="page" className="portal-session-row" data-provisional="true">
+      <span aria-hidden="true" className="portal-row-mark" data-slot="session-status" data-state="idle" />
       <button
-        className="portal-chat-row-main"
+        aria-current="page"
+        aria-label={t.t('sidebar.row.untitledPlaceholder')}
+        className="portal-session-open portal-chat-row-draft"
+        data-slot="row-button"
         onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
         type="button"
       >
-        <span className="portal-chat-row-title portal-chat-row-draft">
+        <span className="portal-session-title" data-slot="session-title">
           {t.t('sidebar.row.untitledPlaceholder')}
         </span>
       </button>
@@ -426,81 +449,83 @@ const AgentGroup = ({
       </div>
       {!empty && (searching || !folded) && (
         <div className="portal-agent-body-clip portal-agent-chats">
-          {!searching && <AgentScreen profile={profile} />}
-          {orderedProjects.map(({ project, members, projectOrder }) => (
-            <ProjectRow
-              key={project.id}
-              profile={profile}
-              project={project}
-              rows={members}
-              counts={counts}
-              projectOrder={projectOrder}
-              context={context.get(project) ?? NONE}
-              draft={pending === project.id ? draft : null}
-              searching={matchingProjects}
-              render={(group, reorder) => (
-                <BranchRows
-                  key={group.item.session.id}
-                  group={group}
-                  now={now}
-                  searching={searching}
-                  reorder={reorder}
-                />
-              )}
-            />
-          ))}
-          {!names.some(project => project.id === pending) && draft}
-          {searching ? (
-            [
-              ...branchGroups(
-                rows,
-                status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
-              ).values(),
-            ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
-          ) : (
-            <div data-loose-chats={profile} data-groups={fold.count} data-more={more}>
-              {fold.entries.map(entry =>
-                entry.kind === 'row' ? (
+          <div className="portal-agent-sessions">
+            {!searching && <AgentScreen profile={profile} />}
+            {orderedProjects.map(({ project, members, projectOrder }) => (
+              <ProjectRow
+                key={project.id}
+                profile={profile}
+                project={project}
+                rows={members}
+                counts={counts}
+                projectOrder={projectOrder}
+                context={context.get(project) ?? NONE}
+                draft={pending === project.id ? draft : null}
+                searching={matchingProjects}
+                render={(group, reorder) => (
                   <BranchRows
-                    key={entry.item.session.id}
-                    group={entry}
+                    key={group.item.session.id}
+                    group={group}
                     now={now}
-                    reorder={order(entry.item, fold.shown)}
+                    searching={searching}
+                    reorder={reorder}
                   />
-                ) : null,
-              )}
-              <div className="portal-session-more-row" data-expanded={fold.extra > 0}>
-                {fold.more ? (
-                  <button
-                    type="button"
-                    className="portal-session-more"
-                    onClick={fold.more}
-                    aria-expanded={fold.extra > 0}
-                  >
-                    {t.t('simplifiedAgents.showMoreChats')}
-                  </button>
-                ) : (
-                  <ListMore profile={profile} archived={archived} onPage={fold.page} />
                 )}
-                {fold.less && (
-                  <button
-                    type="button"
-                    className="portal-session-less"
-                    aria-expanded
-                    onClick={event => {
-                      const group = event.currentTarget.closest('.portal-agent-group')
-                      fold.less?.()
-                      requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }))
-                    }}
-                  >
-                    {t.t('simplifiedAgents.showFewerChats')}
-                  </button>
+              />
+            ))}
+            {!names.some(project => project.id === pending) && draft}
+            {searching ? (
+              [
+                ...branchGroups(
+                  rows,
+                  status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
+                ).values(),
+              ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
+            ) : (
+              <div data-loose-chats={profile} data-groups={fold.count} data-more={more}>
+                {fold.entries.map(entry =>
+                  entry.kind === 'row' ? (
+                    <BranchRows
+                      key={entry.item.session.id}
+                      group={entry}
+                      now={now}
+                      reorder={order(entry.item, fold.shown)}
+                    />
+                  ) : null,
                 )}
+                <div className="portal-session-more-row" data-expanded={fold.extra > 0}>
+                  {fold.more ? (
+                    <button
+                      type="button"
+                      className="portal-session-more"
+                      onClick={fold.more}
+                      aria-expanded={fold.extra > 0}
+                    >
+                      {t.t('simplifiedAgents.showMoreChats')}
+                    </button>
+                  ) : (
+                    <ListMore profile={profile} archived={archived} onPage={fold.page} />
+                  )}
+                  {fold.less && (
+                    <button
+                      type="button"
+                      className="portal-session-less"
+                      aria-expanded
+                      onClick={event => {
+                        const group = event.currentTarget.closest('.portal-agent-group')
+                        fold.less?.()
+                        requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }))
+                      }}
+                    >
+                      {t.t('simplifiedAgents.showFewerChats')}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-          {searching && <SearchMore search={search} />}
-          {!searching && <span aria-live="polite" className="sr-only" role="status" />}
+            )}
+            {searching && <SearchMore search={search} />}
+            {!searching && <span aria-live="polite" className="sr-only" role="status" />}
+          </div>
         </div>
       )}
     </div>
@@ -696,141 +721,145 @@ const ChatList = ({ now }: { readonly now: number }) => {
               </section>
             </div>
           )}
-          {pinned.length > 0 && (
-            <section
-              aria-label={t.t('sidebar.pinned')}
-              className="portal-section"
-              data-open={searching || !pinnedFolded}
-              data-pinning={pinning}
-              data-session-pin-drop=""
-              data-slot="pinned-section"
-              {...pinDrag.target}
-            >
-              <SectionHeader
-                disabled={searching}
-                label={t.t('sidebar.pinned')}
-                onToggle={() => showSection(services, PINNED_OPEN, pinnedFolded)}
-                open={searching || !pinnedFolded}
-              />
-              {(searching || !pinnedFolded) && (
-                <div className="portal-section-scroll scroll-fade-y overflow-y-auto overscroll-contain">
-                  {pinned.map(({ session, profile, reorder }) => (
-                    <ChatRow
-                      agent={agentLabels.get(profile) ?? agentName(profile)}
-                      reorder={reorder}
-                      key={rowKey(backends.connection, { profile, session })}
-                      now={now}
-                      profile={profile}
-                      session={session}
-                      t={t}
-                    />
-                  ))}
+          {/* main: Pinned and Agents sit in one sections column (portal-sidebar-sections). */}
+          <div className="portal-sidebar-sections" hidden={nothingFound}>
+            {pinned.length > 0 && (
+              <section
+                aria-label={t.t('sidebar.pinned')}
+                className="portal-section"
+                data-open={searching || !pinnedFolded}
+                data-pinning={pinning}
+                data-session-pin-drop=""
+                data-slot="pinned-section"
+                {...pinDrag.target}
+              >
+                <SectionHeader
+                  disabled={searching}
+                  label={t.t('sidebar.pinned')}
+                  onToggle={() => showSection(services, PINNED_OPEN, pinnedFolded)}
+                  open={searching || !pinnedFolded}
+                />
+                {(searching || !pinnedFolded) && (
+                  <div className="portal-section-scroll scroll-fade-y overflow-y-auto overscroll-contain">
+                    {pinned.map(({ session, profile, reorder }) => (
+                      <ChatRow
+                        agent={agentLabels.get(profile) ?? agentName(profile)}
+                        reorder={reorder}
+                        key={rowKey(backends.connection, { profile, session })}
+                        now={now}
+                        profile={profile}
+                        session={session}
+                        t={t}
+                      />
+                    ))}
+                  </div>
+                )}
+                <span aria-live="polite" className="sr-only" role="status" />
+              </section>
+            )}
+            {!nothingFound && (
+              <section
+                aria-busy={pending}
+                aria-label={t.t('simplifiedAgents.agents')}
+                className="portal-section portal-chats-section"
+                data-session-unpin-drop=""
+                data-slot="agent-section"
+              >
+                <AgentHeader count={agents.length} searching={searching} />
+                <GroupRows {...groups} />
+                <div data-open={!collapsed} data-slot="gateway-group">
+                  {(searching ? matched : agents).length > 0 && (
+                    <div
+                      aria-label={machine}
+                      data-collapsed={collapsed ? 'true' : undefined}
+                      data-slot="gateway-heading"
+                      data-tone={status.online ? 'online' : 'offline'}
+                      role="group"
+                    >
+                      <button
+                        aria-disabled={searching ? true : undefined}
+                        aria-expanded={!collapsed}
+                        aria-label={toggleAgents}
+                        className="portal-machine-row"
+                        data-slot="row-button"
+                        onClick={() => !searching && setMachineFolded(!machineFolded)}
+                        type="button"
+                      >
+                        <span className="portal-machine-name">{machine}</span>
+                        {collapsed && (
+                          <span aria-hidden="true" className="portal-machine-count">
+                            {t.t('features.settingsPages.gateway.agents', { count: matched.length })}
+                          </span>
+                        )}
+                      </button>
+                      <BackendMenu label={t.t('shell.gatewayMenu.deviceActions', { device: machine })} />
+                      <Button
+                        aria-label={`New agent: ${machine}`}
+                        className="portal-section-action portal-device-add"
+                        onClick={bots.startCreation}
+                        size="icon-xs"
+                        title={`New agent: ${machine}`}
+                        variant="ghost"
+                      >
+                        <PixelIcon className="size-4" name="plus" />
+                      </Button>
+                      <button
+                        aria-disabled={searching ? true : undefined}
+                        aria-expanded={!collapsed}
+                        aria-label={toggleAgents}
+                        className="portal-device-caret"
+                        onClick={() => !searching && setMachineFolded(!machineFolded)}
+                        type="button"
+                      >
+                        <span
+                          className="portal-caret-flip"
+                          style={{ transform: collapsed ? 'scaleY(1)' : 'scaleY(-1)' }}
+                        >
+                          <PixelIcon name="chevron-down" />
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                  {!collapsed && (
+                    <div className="portal-machine-agents-clip">
+                      <div className="portal-machine-agents">
+                        <>
+                          {!searching && agents.length > 0 && !matched.length && (
+                            <p className="portal-sidebar-empty" role="status">
+                              {t.t('sidebar.noFilterMatches')}
+                            </p>
+                          )}
+                          <AgentSections agents={matched} searching={searching}>
+                            {(agent, order) => (
+                              <AgentGroup
+                                history={history}
+                                agentOrder={order}
+                                limit={limits.get(agent.name)}
+                                current={current === agent.name}
+                                touch={touch}
+                                isHidden={hidden.has(key(agent.name))}
+                                key={key(agent.name)}
+                                machine={machine}
+                                now={now}
+                                openDraft={route.kind === 'new-chat' && agent.name === draft}
+                                agent={agent}
+                                search={search.byProfile.get(agent.name)}
+                              />
+                            )}
+                          </AgentSections>
+                        </>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-              <span aria-live="polite" className="sr-only" role="status" />
-            </section>
-          )}
-          {nothingFound ? (
+                {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
+              </section>
+            )}
+          </div>
+          {nothingFound && (
             <p className="portal-sidebar-empty" role="status">
               {t.t('sidebar.noMatch', { query: query.trim() })}
             </p>
-          ) : (
-            <section
-              aria-busy={pending}
-              aria-label={t.t('simplifiedAgents.agents')}
-              className="portal-section portal-chats-section"
-              data-session-unpin-drop=""
-              data-slot="agent-section"
-            >
-              <AgentHeader count={agents.length} searching={searching} />
-              <GroupRows {...groups} />
-              <div data-open={!collapsed} data-slot="gateway-group">
-                {(searching ? matched : agents).length > 0 && (
-                  <div
-                    aria-label={machine}
-                    data-collapsed={collapsed ? 'true' : undefined}
-                    data-slot="gateway-heading"
-                    data-tone={status.online ? 'online' : 'offline'}
-                    role="group"
-                  >
-                    <button
-                      aria-disabled={searching ? true : undefined}
-                      aria-expanded={!collapsed}
-                      aria-label={toggleAgents}
-                      className="portal-machine-row"
-                      data-slot="row-button"
-                      onClick={() => !searching && setMachineFolded(!machineFolded)}
-                      type="button"
-                    >
-                      <span className="portal-machine-name">{machine}</span>
-                      {collapsed && (
-                        <span aria-hidden="true" className="portal-machine-count">
-                          {t.t('features.settingsPages.gateway.agents', { count: matched.length })}
-                        </span>
-                      )}
-                    </button>
-                    <BackendMenu label={t.t('shell.gatewayMenu.deviceActions', { device: machine })} />
-                    <Button
-                      aria-label={`New agent: ${machine}`}
-                      className="portal-section-action portal-device-add"
-                      onClick={bots.startCreation}
-                      size="icon-xs"
-                      title={`New agent: ${machine}`}
-                      variant="ghost"
-                    >
-                      <PixelIcon className="size-4" name="plus" />
-                    </Button>
-                    <button
-                      aria-disabled={searching ? true : undefined}
-                      aria-expanded={!collapsed}
-                      aria-label={toggleAgents}
-                      className="portal-device-caret"
-                      onClick={() => !searching && setMachineFolded(!machineFolded)}
-                      type="button"
-                    >
-                      <span
-                        className="portal-caret-flip"
-                        style={{ transform: collapsed ? 'scaleY(1)' : 'scaleY(-1)' }}
-                      >
-                        <PixelIcon name="chevron-down" />
-                      </span>
-                    </button>
-                  </div>
-                )}
-                {!collapsed && (
-                  <div className="portal-machine-agents-clip">
-                    <div className="portal-machine-agents">
-                      <>
-                        {!searching && agents.length > 0 && !matched.length && (
-                          <p className="portal-sidebar-empty" role="status">
-                            {t.t('sidebar.noFilterMatches')}
-                          </p>
-                        )}
-                        <AgentSections agents={matched} searching={searching}>
-                          {(agent, order) => (
-                            <AgentGroup
-                              history={history}
-                              agentOrder={order}
-                              limit={limits.get(agent.name)}
-                              current={current === agent.name}
-                              touch={touch}
-                              isHidden={hidden.has(key(agent.name))}
-                              key={key(agent.name)}
-                              machine={machine}
-                              now={now}
-                              openDraft={route.kind === 'new-chat' && agent.name === draft}
-                              agent={agent}
-                              search={search.byProfile.get(agent.name)}
-                            />
-                          )}
-                        </AgentSections>
-                      </>
-                    </div>
-                  </div>
-                )}
-              </div>
-              {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
-            </section>
           )}
           {announcement !== null && <p className="sr-only">{announcement}</p>}
         </div>

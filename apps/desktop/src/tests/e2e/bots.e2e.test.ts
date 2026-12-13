@@ -307,7 +307,7 @@ test('portal: paused group resumes after restart and stops without sending the d
     )
     expect(await second.eval("document.querySelector('.group-compose textarea').value")).toBe('Not ready yet')
     // Each private member transcript belongs only to the group, including across restarts.
-    expect(await second.eval("document.querySelectorAll('.portal-chat-row').length")).toBe(0)
+    expect(await second.eval("document.querySelectorAll('.portal-session-item').length")).toBe(0)
     for (const home of [w.home, join(w.home, 'profiles', 'work')]) {
       const db = new Database(join(home, 'state.db'), { readonly: true })
       try {

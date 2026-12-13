@@ -35,11 +35,11 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 /** Click the list row whose title is `title`. */
 const openRow = async (window: AppWindow, title: string): Promise<void> => {
   await window.waitFor(
-    `[...document.querySelectorAll('.portal-chat-row-main')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
+    `[...document.querySelectorAll('.portal-session-open')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
     `the row ${title}`,
   )
   await window.eval(
-    `[...document.querySelectorAll('.portal-chat-row-main')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
+    `[...document.querySelectorAll('.portal-session-open')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
   )
 }
 
@@ -124,7 +124,7 @@ test('portal: the context meter shows the measured turn after restart and clears
     await second.click(meter)
     await second.waitFor(`!!document.querySelector('${panel}')`, 'reopened after restart')
     await second.press('Escape')
-    await second.click('.portal-new-chat-main')
+    await second.click('.portal-new-session-main')
     await second.waitFor(`!document.querySelector('${meter}')`, 'no stale reading on a new chat')
   })
 }, 120_000)
@@ -1051,7 +1051,7 @@ run(
     ] as const) {
       await window.eval(`${box}.select()`)
       await window.type(text)
-      const row = `[...document.querySelectorAll('.portal-chat-row-main')].find(e => e.title===${JSON.stringify(text)})`
+      const row = `[...document.querySelectorAll('.portal-session-open')].find(e => e.title===${JSON.stringify(text)})`
       await window.waitFor(`!!(${row})`, 'the matching snippet for ' + text)
       expect(await window.eval<string>(`(${row}).innerText.trim()`)).toBe('Earliest question')
       await window.eval(`(${row}).click()`)

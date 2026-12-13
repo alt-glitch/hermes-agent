@@ -104,16 +104,12 @@
   }
 }
 
-@container chat-list (max-width: 298px) {
-  .portal-new-chat-main [data-slot='kbd-group'] {
-    display: none;
-  }
-}
 @media (max-width: 455px) {
   .portal-navigation-sheet .portal-chats-panel {
     padding-inline: 10px;
   }
 }
+
 @media (max-width: 1023.98px) {
   .portal-shell:has(> .window-controls) > .portal-frame {
     margin-top: 34px;
