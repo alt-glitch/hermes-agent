@@ -5,7 +5,18 @@ A surface passes the groups its host can serve to `Table.build`; the type checke
 whose capability the host lacks, and `build` refuses a command the surface does not offer.
 """
 
-from hermes.slash import automations, info, insights, queue, reports, session, settings, skills, workflows, write_approval
+from hermes.slash import (
+    automations,
+    info,
+    insights,
+    queue,
+    reports,
+    session,
+    settings,
+    skills,
+    workflows,
+    write_approval,
+)
 from hermes.slash.reply import Host, Queued, Rewinds
 from hermes.slash.table import Group
 

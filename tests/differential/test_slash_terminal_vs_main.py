@@ -240,7 +240,8 @@ LOGS: dict[bool, Path] = {}   # each side's provider log, from the newest `run`
 def asked(main: bool) -> list[str]:
     """The newest user message of each turn the side's model was asked (requests with tools)."""
     bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
-    return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user") for b in bodies if b.get("tools")]
+    return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user")
+            for b in bodies if b.get("tools")]
 
 
 READS = ("/status", "/usage", "/config", "/context")
