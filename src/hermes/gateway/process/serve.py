@@ -292,6 +292,9 @@ async def _listen(host: Any) -> Served | None:
     """The one OpenAI-compatible API listener, when a served profile has a usable key."""
     settings = host.api_settings()
     if settings is None:
+        for owner in host.http_plugins():
+            log.warning("Plugin %s has HTTP routes (such as the mobile app's pairing) that nothing serves: set "
+                        "API_SERVER_KEY in the default profile's .env to start the gateway's listener", owner)
         return None
     from hermes.gateway.listener import server as _http
 

@@ -22,7 +22,9 @@ error shape `main`'s routes gave. The handler runs in a worker thread under the 
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+
+from hermes_plugin.memory import JsonValue
 
 if TYPE_CHECKING:
     from hermes_plugin._internal.context import Plugin
@@ -41,7 +43,7 @@ class HttpRequest:
     body: bytes
     plugin: Plugin
 
-    def json(self) -> Any:
+    def json(self) -> JsonValue:
         """The body as JSON. Raises `HttpError(400)` when it is not JSON."""
         try:
             return json.loads(self.body or b"null")
@@ -56,7 +58,7 @@ class HttpResponse:
     status: int = 200
     body: bytes = b""
     headers: tuple[tuple[str, str], ...] = ()
-    json: Any = None
+    json: JsonValue = None
 
     def encoded(self) -> tuple[bytes, tuple[tuple[str, str], ...]]:
         if self.json is None:
@@ -67,7 +69,7 @@ class HttpResponse:
 class HttpError(Exception):
     """Answer `{"detail": detail}` with *status* (400 bad input, 403 refused, 409 conflict, 503 busy...)."""
 
-    def __init__(self, status: int, detail: Any) -> None:
+    def __init__(self, status: int, detail: JsonValue) -> None:
         super().__init__(detail if isinstance(detail, str) else json.dumps(detail))
         self.status = status
         self.detail = detail

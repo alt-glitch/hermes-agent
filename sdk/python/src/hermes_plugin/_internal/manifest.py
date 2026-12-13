@@ -390,7 +390,8 @@ class Manifest:
                   "commands": len(self.commands), "cli commands": len(self.cli), "platforms": len(self.platforms),
                   "model providers": len(self.providers), "backends": len(self.backends),
                   "mcp servers": len(self.mcp), "session env": len(self.env),
-                  "rpc methods": len(self.rpc), "http routes": len(self.http), "pages": len(self.pages), "tasks": len(self.tasks),
+                  "rpc methods": len(self.rpc), "http routes": len(self.http), "pages": len(self.pages),
+                  "tasks": len(self.tasks),
                   "blueprints": len(self.blueprints), "skills": 1 if self.skills else 0}
         return {kind: n for kind, n in counts.items() if n}
 
