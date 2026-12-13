@@ -36,6 +36,9 @@ import { AgentOrb } from '../../ui/agent-orb'
 
 import { BranchRows } from './chat-row'
 
+/** main's NEW_SESSION_DRAFT_ID (provisional-chats.ts). */
+const NEW_SESSION_DRAFT_KEY = '__hermes-new-session-draft__'
+
 export const AgentGroup = ({
   agent,
   history,
@@ -97,7 +100,14 @@ export const AgentGroup = ({
   const orderedProjects = useProjectOrder(profile, groups, matchingProjects)
   const draft = showDraft ? (
     // main's provisional row: the unsent draft under its agent, selectable, with no history to act on.
-    <div aria-current="page" className="portal-session-row" data-provisional="true">
+    // main's provisional row carries a session key like a stored chat's, so the agent's list (which
+    // main's CSS hides while it holds no chat or project) shows it.
+    <div
+      aria-current="page"
+      className="portal-session-row"
+      data-provisional="true"
+      data-session-key={NEW_SESSION_DRAFT_KEY}
+    >
       <span aria-hidden="true" className="portal-row-mark" data-slot="session-status" data-state="idle" />
       <button
         aria-current="page"
@@ -215,8 +225,9 @@ export const AgentGroup = ({
       </div>
       {!empty && (searching || !folded) && (
         <div className="portal-agent-body-clip portal-agent-chats">
+          {/* main's screen row stands before the chats list, a list of its own that shows without chats. */}
+          {!searching && <AgentScreen profile={profile} />}
           <div className="portal-agent-sessions">
-            {!searching && <AgentScreen profile={profile} />}
             {orderedProjects.map(({ project, members, projectOrder }) => (
               <ProjectRow
                 key={project.id}

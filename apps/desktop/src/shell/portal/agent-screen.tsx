@@ -71,30 +71,33 @@ const ScreenRow = ({ profile, client, status }: Props & { readonly status: Displ
     openScreen(services, profile)
   }
   return (
-    <div className="portal-agent-screen">
-      <button type="button" onClick={open} aria-label={label}>
-        <Codicon name="device-desktop" />
-        <span>{title}</span>
-        <small>{holder}</small>
-      </button>
-      {!held && (
-        <Popover.Root open={preview} onOpenChange={setPreview}>
-          <Popover.Trigger type="button" aria-label={`${t.t('sidebar.filter.preview')} · ${title}`}>
-            <Codicon name="eye" />
-          </Popover.Trigger>
-          <Popover.Portal container={container}>
-            <Popover.Content
-              className="portal-screen-preview"
-              side="right"
-              sideOffset={8}
-              collisionPadding={8}
-              aria-label={label}
-            >
-              <Preview client={client} generation={status.generation} open={open} dismiss={setPreview} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      )}
+    // main's screen list (portal-agent-screen.tsx): a list of its own before the agent's chats.
+    <div className="portal-agent-sessions portal-agent-screen">
+      <div className="portal-agent-screen-row">
+        <button type="button" onClick={open} aria-label={label}>
+          <Codicon name="device-desktop" />
+          <span>{title}</span>
+          <small>{holder}</small>
+        </button>
+        {!held && (
+          <Popover.Root open={preview} onOpenChange={setPreview}>
+            <Popover.Trigger type="button" aria-label={`${t.t('sidebar.filter.preview')} · ${title}`}>
+              <Codicon name="eye" />
+            </Popover.Trigger>
+            <Popover.Portal container={container}>
+              <Popover.Content
+                className="portal-screen-preview"
+                side="right"
+                sideOffset={8}
+                collisionPadding={8}
+                aria-label={label}
+              >
+                <Preview client={client} generation={status.generation} open={open} dismiss={setPreview} />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        )}
+      </div>
     </div>
   )
 }

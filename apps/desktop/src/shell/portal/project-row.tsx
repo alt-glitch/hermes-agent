@@ -79,7 +79,13 @@ export const ProjectRow = ({
   if (filtered && !draft && !rows.length && !searching && (open ? !page.loading && !page.more : total === 0))
     return null
   return (
-    <div className="portal-project" role="group" aria-label={project.name}>
+    <div
+      aria-label={project.name}
+      className="portal-project"
+      data-open={open || undefined}
+      data-slot="portal-project-group"
+      role="group"
+    >
       <ProjectHeader
         profile={profile}
         project={project}
