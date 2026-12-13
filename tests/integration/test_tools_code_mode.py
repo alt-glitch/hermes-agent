@@ -12,10 +12,48 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.program import Program, ProgramCallFailed
+from hermes.model import ToolCall
 from hermes.tools.exec.code.handler import execute_code
-from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.registry.dispatch import run
+from hermes.tools.registry.surface import build
+from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
+
+
+class _Hooks:
+    """A plugin's `tool.before` / `tool.after`: records who each call is for."""
+
+    def __init__(self) -> None:
+        self.before_calls: list[tuple[str, str, str]] = []
+        self.after_calls: list[tuple[str, str]] = []
+
+    def before(self, session_id: str, call_id: str, name: str, args: object) -> tuple[None, str]:
+        self.before_calls.append((session_id, call_id, name))
+        return None, ""
+
+    def after(self, session_id: str, call_id: str, name: str, args: object, result: str, status: str,
+              duration_ms: int) -> None:
+        self.after_calls.append((session_id, name))
+
+
+def _dispatch(tmp_path: Path, code: str, *, disabled: tuple[str, ...] = (),
+              hooks: _Hooks | None = None) -> dict:
+    """execute_code as the agent loop runs it: through `registry.dispatch.run` on the conversation's surface."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (home / "config.yaml").write_text("code_execution:\n  code_mode: true\napprovals:\n  mode: off\n")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
+    config = ConfigStore(home).load(lookup=environ.get)
+    surface = build(SurfaceContext("cli", "fake-model", "custom", False, config, environ, disabled_toolsets=disabled))
+    state = ConversationState()
+    ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=config, session_id="s1", platform="cli",
+                      state=state, hooks=hooks)
+    try:
+        return json.loads(run(ToolCall("call_1", "execute_code", json.dumps({"code": code})), surface, ctx).content)
+    finally:
+        state.close()
 
 
 def _run(tmp_path: Path, code: str, config: str = "",
@@ -104,3 +142,43 @@ def test_a_program_cannot_reach_a_nested_program_a_question_or_a_child_agent(tmp
                                              ("execute_code", "clarify", "delegate_task")], result
     assert result["tool_calls_made"] == 0
     assert all(program.calls == () for program in seen)
+
+
+def test_a_disabled_toolset_is_out_of_reach_of_a_program(tmp_path: Path) -> None:
+    """main f75b1d21b4 / 812b6f0f40: execute_code offers only the tools of the toolsets the conversation has."""
+    code = ("import hermes_tools\nfrom hermes_tools import call_tool, ToolError\n"
+            "print(hasattr(hermes_tools, 'terminal'), hasattr(hermes_tools, 'read_file'))\n"
+            "try:\n    call_tool('terminal', command='echo reached')\nexcept ToolError as e:\n    print(e.status)\n")
+    result = _dispatch(tmp_path, code, disabled=("terminal",))
+    assert result["output"].splitlines() == ["False True", "unknown_tool"], result
+    assert result["tool_calls_made"] == 0
+
+
+def test_a_nested_call_reaches_plugin_hooks_as_the_conversations_own(tmp_path: Path) -> None:
+    """main 128820b70e / 0199d5261f: a call made from code carries the conversation's identity to hooks."""
+    hooks = _Hooks()
+    result = _dispatch(tmp_path, "from hermes_tools import terminal\nprint(terminal('echo hi')['output'].strip())\n",
+                       hooks=hooks)
+    assert result["output"].strip() == "hi", result
+    nested = [entry for entry in hooks.before_calls if entry[2] == "terminal"]
+    assert len(nested) == 1 and nested[0][0] == "s1" and nested[0][1].startswith("code_"), hooks.before_calls
+    assert ("s1", "terminal") in hooks.after_calls
+
+
+def test_a_failed_call_the_program_swallowed_is_still_reported(tmp_path: Path) -> None:
+    """main 3e1bfb2935: a tool error the script caught and ignored is listed in the result's `tool_errors`."""
+    code = ("from hermes_tools import read_file, ToolError\n"
+            "try:\n    read_file('missing.txt')\nexcept ToolError:\n    pass\nprint('done')\n")
+    result, seen = _run(tmp_path, code)
+    assert result["status"] == "success" and result["output"].strip() == "done", result
+    assert [error["tool"] for error in result["tool_errors"]] == ["read_file"], result
+    assert seen[-1].calls[0].state.kind == "failed"
+
+
+def test_long_output_keeps_its_head_and_its_tail(tmp_path: Path) -> None:
+    """main a9241f3e3e: past the cap the output keeps both ends (an error at the end stays visible)."""
+    code = "print('FIRST-LINE')\nfor i in range(20000):\n    print('x' * 20, i)\nprint('LAST-LINE')\n"
+    result, _seen = _run(tmp_path, code)
+    output = result["output"]
+    assert output.startswith("FIRST-LINE") and output.rstrip().endswith("LAST-LINE"), output[-200:]
+    assert len(output) < 60_000 and "truncated" in output.lower(), len(output)
