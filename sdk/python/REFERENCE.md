@@ -85,7 +85,7 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None`, `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)` |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |

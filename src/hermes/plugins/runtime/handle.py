@@ -4,6 +4,7 @@ It reads the profile through values it was given (home, environment, collaborato
 globals, so one gateway process serving several profiles hands each its own handle.
 """
 
+import hashlib
 import logging
 import shutil
 from collections.abc import Callable, Mapping
@@ -35,6 +36,25 @@ class Complete(Protocol):
 
     def __call__(self, task: str, system: str, user: str, *, json: bool, max_tokens: int | None,
                  timeout: float | None) -> Completion: ...
+
+
+def data_folder(home: Path, plugin_id: str) -> Path:
+    """`<home>/plugin-data/<id>/`, or the folder `main` kept the same plugin's data in when only that one exists.
+
+    `main` named every plugin's folder `agent-plugin-<slug>-<sha256(id)[:8]>` (`PluginState`,
+    `_portable_data_namespace`). A port standing in for that plugin opens it in place, so an upgraded profile
+    keeps its library and jobs and `main` still finds them; nothing is moved."""
+    root = home / DATA_DIR
+    path = root / plugin_id
+    if not path.is_dir() and (previous := root / previous_data_name(plugin_id)).is_dir():
+        return previous
+    return path
+
+
+def previous_data_name(plugin_id: str) -> str:
+    """`main`'s `plugin-data` folder name for *plugin_id* (hermes_cli/plugins_manifest.py `_portable_data_namespace`)."""
+    slug = "".join(c if c.isascii() and (c.isalnum() or c in "_-") else "-" for c in plugin_id.lower()).strip("-_")
+    return f"agent-plugin-{slug or 'plugin'}-{hashlib.sha256(plugin_id.encode()).hexdigest()[:8]}"
 
 
 def settings_path(manifest: Manifest) -> tuple[str, ...]:
@@ -77,7 +97,7 @@ class PluginHandle:
 
     @property
     def data_dir(self) -> Path:
-        path = self._home.path / DATA_DIR / self.id
+        path = data_folder(self._home.path, self.id)
         path.mkdir(parents=True, exist_ok=True)
         return path
 
@@ -196,6 +216,8 @@ class PluginHandle:
         return str(Redactor().redact(text, Mode(force=True))) if text else text
 
     def program(self, name: str) -> Path | None:
+        if name == "chromium":
+            return self._chromium()
         try:
             import pm
 
@@ -205,6 +227,21 @@ class PluginHandle:
         except Exception:
             log.debug("pm has no %s for plugin %s", name, self.id, exc_info=True)
         found = shutil.which(name)
+        return Path(found) if found else None
+
+    def _chromium(self) -> Path | None:
+        """The Chromium Hermes' own browser launches for this profile: `browser.executable_path`, pm's, the Docker
+        image's baked one, Termux's (`main`'s `chromium_executable()`, which its plugins called)."""
+        from hermes.core.paths import expand_user
+        from hermes.tools import runtime
+
+        browser = self._user_config().get("browser")
+        pinned = browser.get("executable_path") if isinstance(browser, Mapping) else None
+        environ = {**self._environ, "HERMES_HOME": str(self._home.path)}
+        try:
+            found = runtime.chromium(self._home.path, environ, expand_user(str(pinned or "").strip(), environ))
+        except runtime.Missing as missing:
+            raise PluginError(str(missing)) from None
         return Path(found) if found else None
 
     def on_close(self, callback: Callable[[], None]) -> None:

@@ -197,6 +197,7 @@ def remove(ctx: Context) -> int:
     from hermes.plugins.installation.ops import PluginOpError
     from hermes.plugins.installation.ops import remove as delete
     from hermes.plugins.runtime.discover import plugins_root
+    from hermes.plugins.runtime.handle import data_folder
 
     name = ctx.args.name
     try:
@@ -206,7 +207,7 @@ def remove(ctx: Context) -> int:
         return 1
     print()
     print(f"✗ Plugin {name} removed from {plugins_root(ctx.home)}")
-    print(f"Its settings and its data folder ({ctx.home.path / 'plugin-data' / name}) are kept.")
+    print(f"Its settings and its data folder ({data_folder(ctx.home.path, name)}) are kept.")
     print()
     return 0
 
