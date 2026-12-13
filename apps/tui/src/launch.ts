@@ -36,6 +36,8 @@ export interface Launch {
   readonly noConfirm: boolean
   /** `/heapdump`'s folder (`HERMES_HEAPDUMP_DIR`, else `<home>/heapdumps`) and its cap (`HERMES_HEAPDUMP_MAX_BYTES`). */
   readonly heapdumps: { readonly dir: string; readonly maxBytes: number }
+  /** What `/theme-info` reports about how light or dark was decided: the variables a terminal sets. */
+  readonly themeEnv: readonly (readonly [string, string | null])[]
   /** What the conversation starts with (`hermes -q TEXT --image PATH` on a terminal), sent once it is ready. */
   readonly seed: Seed | null
   /** `hermes -v` / `-Q`: tool calls drawn in full or not at all, instead of folded. */
@@ -212,6 +214,9 @@ export function parseLaunch(
           ? Number(env['HERMES_HEAPDUMP_MAX_BYTES'])
           : 2 * 1024 ** 3,
     },
+    themeEnv: ['HERMES_TUI_BACKGROUND', 'HERMES_TUI_THEME', 'COLORFGBG', 'TERM_PROGRAM'].map(
+      name => [name, env[name] ?? null] as const,
+    ),
     seed: parseSeed(env),
     toolProgress: parseToolProgress(env['HERMES_TUI_TOOL_PROGRESS']),
   })

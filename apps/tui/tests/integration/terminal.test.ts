@@ -736,6 +736,8 @@ test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump wri
   expect((await waitFor(pty, told)).match(told)?.[0]).toBe(first)
   await type(pty, '/mem\r')
   await waitFor(pty, /heap used\s+\d/)
+  await type(pty, '/theme-info\r')
+  await waitFor(pty, /Theme[\s\S]*HERMES_TUI_THEME[\s\S]*detected mode +dark[\s\S]*skin +default/)
   await type(pty, '/heapdump\r')
   expect(await waitFor(pty, `diagnostics: ${dumps}`, 60_000)).toContain(`heapdump: ${dumps}`)
   const written = readdirSync(dumps).toSorted()

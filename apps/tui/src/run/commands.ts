@@ -8,6 +8,7 @@ import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { Voice } from './voice'
+import type { Theme } from '../view/theme'
 
 export interface ClientHost {
   quit(code: number): void
@@ -48,6 +49,12 @@ export interface ClientHost {
   sessionId(): string
   /** Voice mode (the record key starts and ends a take while it is on) and the key. */
   voice(): { readonly state: Voice; readonly key: string }
+  /** `/theme-info`: the palette in use and how its light or dark side was chosen. */
+  themeInfo(): {
+    readonly mode: 'light' | 'dark'
+    readonly env: readonly (readonly [string, string | null])[]
+    readonly theme: Theme
+  }
   /** Where `/heapdump` writes and how much it keeps. */
   heapdumps(): { readonly dir: string; readonly maxBytes: number }
   /** The user's home directory (a leading `~/` in a path means it). */
@@ -184,6 +191,29 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     },
     '[random|daily]',
   ),
+  'theme-info': command('print live theme diagnostics (background probe, light mode, palette)', host => {
+    const s = host.strings()
+    const { mode, env, theme: colours } = host.themeInfo()
+    const unset = s.t('slashCmd.debug.themeInfo.unset')
+    const rows: [string, string][] = [
+      ...env.map(([name, value]): [string, string] => [name, value ?? unset]),
+      [
+        s.t('slashCmd.debug.themeInfo.detectedMode'),
+        s.t(mode === 'light' ? 'slashCmd.debug.themeInfo.light' : 'slashCmd.debug.themeInfo.dark'),
+      ],
+      ['skin', colours.skin],
+      ['text', colours.text],
+      ['completionBg', colours.completionBg],
+      ['selectionBg', colours.selectionBg],
+    ]
+    const width = Math.max(...rows.map(([label]) => label.length)) + 2
+    host.note(
+      'info',
+      [s.t('slashCmd.debug.themeInfo.panelTitle'), ...rows.map(([l, v]) => `  ${l.padEnd(width)}${v}`)].join(
+        '\n',
+      ),
+    )
+  }),
   mem: command('print live V8 heap + rss numbers', host => host.note('info', memoryReport(host.strings()))),
   heapdump: command('write a V8 heap snapshot + memory diagnostics (see HERMES_HEAPDUMP_DIR)', async host => {
     const s = host.strings()

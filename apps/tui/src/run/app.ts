@@ -200,6 +200,11 @@ export class TerminalApp {
     userHome: () => this.launch.userHome,
     sessionId: () => this.session.id,
     heapdumps: () => this.launch.heapdumps,
+    themeInfo: () => ({
+      mode: this.look.theme.name === 'day' || this.look.theme.name === 'light' ? 'light' : 'dark',
+      env: this.launch.themeEnv,
+      theme: this.look.theme,
+    }),
     voice: () => ({ state: this.voice, key: this.settings.recordKey.label }),
   }
 
