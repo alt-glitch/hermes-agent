@@ -29,6 +29,7 @@ class ElevenLabsStandIn:
         self.lock = threading.Lock()
         self.requests: list[dict[str, Any]] = []
         self.replies: deque[tuple[int, bytes, dict[str, str]]] = deque()
+        self.gate: threading.Event | None = None  # set: every answer waits until it is set (a long generation)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -69,6 +70,9 @@ class ElevenLabsStandIn:
                         "body": body})
                     status, body, headers = (standin.replies.popleft() if standin.replies
                                              else (200, standin.audio, {"content-type": "audio/mpeg"}))
+                    gate = standin.gate
+                if gate is not None:
+                    gate.wait(60)
                 self.send_response(status)
                 for name, value in headers.items():
                     self.send_header(name, value)

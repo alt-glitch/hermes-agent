@@ -1,4 +1,5 @@
-"""The playing length the ElevenLabs sound effects tool reports, against `main`'s reader, on a generated corpus.
+"""The playing length the ElevenLabs sound effects and music tools report, against `main`'s readers, on a generated
+corpus.
 
 The corpus: MP3 (with and without a LAME header, other bitrates, MPEG-2 and Layer II frames), WAV (mono,
 stereo, streamed sizes) and Ogg Opus (start offsets, pre-skips, silence packets), each also truncated, with
@@ -22,10 +23,11 @@ from tests.differential import oneshot
 from tests.integration.elevenlabs_standin import mp3, ogg_page, opus, wav
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
-READER = OFFICIAL / "elevenlabs-sound-effects" / "audio_length.py"
-PORT = Path(__file__).resolve().parents[2] / "plugins" / "elevenlabs-sound-effects"
+PLUGINS = ("elevenlabs-sound-effects", "elevenlabs-music")
+PORTS = Path(__file__).resolve().parents[2] / "plugins"
 pytestmark = [pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine"),
-              pytest.mark.skipif(not READER.is_file(), reason="no checkout of hermes-official-plugins")]
+              pytest.mark.skipif(not (OFFICIAL / PLUGINS[0] / "audio_length.py").is_file(),
+                                 reason="no checkout of hermes-official-plugins")]
 
 MAIN = """
 import base64, importlib.util, json, sys
@@ -69,15 +71,17 @@ def _corpus(rng: random.Random) -> list[bytes]:
     return corpus
 
 
-def test_every_length_matches_mains_reader() -> None:
+@pytest.mark.parametrize("plugin", PLUGINS)
+def test_every_length_matches_mains_reader(plugin: str) -> None:
     rng = random.Random(20261213)
     cases = [(data, ext) for data in _corpus(rng) for ext in ("mp3", "wav", "opus")]
     payload = json.dumps([(base64.b64encode(d).decode(), e) for d, e in cases])
     python = str(oneshot.MAIN_BIN.parent / "python")
-    proc = subprocess.run([str(oneshot.BSH), python, "-I", "-c", MAIN, str(READER)], input=payload,
+    proc = subprocess.run([str(oneshot.BSH), python, "-I", "-c", MAIN, str(OFFICIAL / plugin / "audio_length.py")],
+                          input=payload,
                           capture_output=True, text=True, timeout=300, check=True)
     theirs = json.loads(proc.stdout)
-    seconds = load(PORT).function(Ref("audio_length", "seconds"))
+    seconds = load(PORTS / plugin).function(Ref("audio_length", "seconds"))
     ours = [seconds(data, ext) for data, ext in cases]
     mismatched = [(i, cases[i][1], theirs[i], ours[i]) for i in range(len(cases)) if theirs[i] != ours[i]]
     assert not mismatched, mismatched[:10]
