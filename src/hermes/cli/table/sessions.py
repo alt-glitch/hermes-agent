@@ -162,6 +162,11 @@ class SessionsRecover(Args):
     report: Annotated[Path | None, A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)')]
 
 
+class SessionsRefreshPrompts(Args):
+    session: Annotated[str | None, A('--session', help='Refresh only this session (id or unique prefix)', metavar='SESSION_ID')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output')]
+
+
 class SessionsRepair(Args):
     check_only: Annotated[bool, A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it')]
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
@@ -264,12 +269,10 @@ NODES = (
         A('session_id', nargs='?', help='Destructive override: clear this session even when its stored prompt is healthy'),
     )),
     C(('sessions', 'refresh-prompts'),
+      handler=_maintenance('refresh_prompts'),
       help='Make continuing sessions rebuild their system prompt on their next turn',
       description='After updating SOUL.md, skills or context files in this profile, ask every continuing session (or one with --session) to rebuild its stored system prompt once, on its next turn, from the current sources. Conversation history and session ids are kept; each refreshed session pays one prompt-cache miss. Works while the gateway runs and across restarts. Use -p/--profile to target another profile.',
-      arguments=(
-        A('--session', help='Refresh only this session (id or unique prefix)', metavar='SESSION_ID'),
-        A('--json', action='store_true', help='Machine-readable output'),
-    )),
+      arguments=SessionsRefreshPrompts),
     C(('sessions', 'recover'),
       handler=_maintenance('recover'),
       help='Rebuild canonical session data into a separate clean database',

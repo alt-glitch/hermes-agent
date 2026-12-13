@@ -75,7 +75,15 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
-from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
+from hermes.store import (
+    ChatColumns,
+    MessageRecord,
+    SessionRecord,
+    SessionStore,
+    StoredSession,
+    open_state,
+    prompt_refresh,
+)
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
@@ -309,6 +317,7 @@ class Session:
             if adopt is None:
                 fresh = _open.surface(setup)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+                stored = _refreshed(setup, stored, cwd.resolve(), surface)
             else:
                 pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
                 surface = pinned.surface
@@ -910,6 +919,23 @@ class _Inbox:
             self._open = False
             left, self._pending = tuple(text for text, _uid in self._pending), []
             return left
+
+
+def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: ToolSurface) -> StoredSession:
+    """*stored* with its prompt rebuilt from today's SOUL.md, skills and context files when an operator asked for
+    it after the prompt was pinned (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`): once, the
+    tools[] pin and the history kept, the new bytes and the epoch stored so later turns replay them."""
+    db = setup.store.db
+    epoch = db.read(lambda conn: prompt_refresh.requested(conn, stored.id))
+    if not epoch or stored.source == "cron" or db.read(lambda conn: prompt_refresh.applied(conn, stored.id)) >= epoch:
+        return stored
+    toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
+    rebuilt = _open.prompt(setup, ids.session_id(stored.id), cwd, stored.started_at or time.time(), surface,
+                           toolchain, time.time()).text
+    prompt_refresh.repin(db, stored.id, rebuilt, epoch)
+    logger.info("Operator requested a system prompt refresh (epoch %d) for session %s; rebuilt it from current "
+             "SOUL.md, skills and context files (one prefix-cache miss).", epoch, stored.id)
+    return replace(stored, system_prompt=rebuilt)
 
 
 def _process_notice(event: ProcessEvent) -> Notice:

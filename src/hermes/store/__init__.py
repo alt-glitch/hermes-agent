@@ -60,6 +60,7 @@ __all__ += [
     "pets",
     "profile_moves",
     "projects",
+    "prompt_refresh",
     "prune_advisor",
     "queries",
     "records",

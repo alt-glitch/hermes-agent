@@ -12,7 +12,8 @@ from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.cli.commands.sessions import _with_store, with_reader
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import DatabaseSection
-from hermes.store import StoreError, holders, maintenance, recovery
+from hermes.core.ids import SessionId
+from hermes.store import StoreError, holders, lineage, maintenance, prompt_refresh, recovery
 from hermes.store import repair as state_repair
 from hermes.store.sessions import upgrade_state
 
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
         SessionsOptimize,
         SessionsOptimizeStorage,
         SessionsRecover,
+        SessionsRefreshPrompts,
         SessionsRepair,
         SessionsSetJournalMode,
     )
@@ -322,3 +324,31 @@ def _verdict(report: dict[str, object], output: Path | None, allow_partial: bool
     print("✗ Recovery output did not pass every verification check.\n"
           "  Do not install it. Review the JSON report for partial data or errors.")
     return 1
+
+
+def refresh_prompts(ctx: Context[SessionsRefreshPrompts]) -> int:
+    """`main`'s request that continuing sessions rebuild their stored prompt once, on their next turn: an epoch in
+    `state_meta`, so it works with the gateway running and across restarts; history and ids are kept."""
+    def run(store: SessionStore) -> int:
+        session = None
+        if target := ctx.args.session:
+            if (session := store.resolve_id(target)) is None:
+                print(f"No session matches {target!r}.")
+                return 1
+            # A compacted conversation continues on its tip: a request keyed on the ended root never fires.
+            members = store.db.read(lambda conn: lineage.conversation(conn, SessionId(session or "")))
+            session = members[-1] if members else session
+            count = 1 if prompt_refresh.has_prompt(store.db, session) else 0
+        else:
+            count = prompt_refresh.stored_prompts(store.db)
+        epoch = prompt_refresh.request(store.db, session)
+        if ctx.args.json:
+            print(json.dumps({"epoch": epoch, "session_id": session, "sessions": count}))
+            return 0
+        print(f"Requested a system prompt refresh for {session or 'every session in this profile'} ({count} "
+              "session(s) with a stored prompt).")
+        print("Each rebuilds its prompt from the current SOUL.md, skills and context files on its next turn "
+              "(one prompt-cache miss per session); conversation history is kept.")
+        return 0
+
+    return _with_store(ctx, "refresh-prompts", run)
