@@ -161,3 +161,11 @@ def test_a_process_whose_container_restarted_is_lost_not_running(tmp_path: Path)
         ctx.state.close()
         for cid in _containers(profile):
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def test_a_command_that_prints_the_daemons_words_runs_once(throwaway: ToolContext) -> None:
+    """Harness invariant 57: "is not running" in a command's own output, with exit 1, is that command's result; the
+    container is judged gone by the daemon (`docker inspect`), not by output, so the command never runs twice."""
+    done = run(throwaway, command="echo x >> /root/count; echo 'Error: container abc is not running'; exit 1")
+    assert done["exit_code"] == 1 and "is not running" in done["output"]
+    assert run(throwaway, command="wc -l < /root/count")["output"].strip() == "1"
