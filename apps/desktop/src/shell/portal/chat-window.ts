@@ -17,30 +17,23 @@ import {
 import { rowKey } from '../../sessions/every-profile'
 import type { useDivisions } from '../../sessions/grouped'
 
-/** A child's own height: a child that grows to fill the scroller (main's portal-sidebar-sections
- * is flex: 1) counts only the content it holds, or the room it takes would read as used. */
-function natural(child: Element): number {
-  const box = child.getBoundingClientRect().height
-  const css = getComputedStyle(child)
-  if (!(parseFloat(css.flexGrow) > 0)) return box
-  const rects = Array.from(child.children, item => item.getBoundingClientRect()).filter(r => r.height > 0)
-  if (!rects.length) return 0
-  const top = Math.min(...rects.map(r => r.top))
-  const bottom = Math.max(...rects.map(r => r.bottom))
-  return Math.min(box, bottom - top + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom))
+/** Where the sidebar's content ends, in the scroller's own coordinates. main's sections column
+ * grows to fill the scroller, so its own box says nothing: the boxes that end where their content
+ * ends are the machine group, the pinned section and the agent groups. */
+function contentBottom(panel: HTMLElement): number {
+  const ends = Array.from(
+    panel.querySelectorAll('[data-slot=gateway-group], [data-slot=pinned-section], [data-slot=agent-group]'),
+    element => element.getBoundingClientRect().bottom,
+  )
+  const view = panel.getBoundingClientRect()
+  return Math.max(view.top, ...ends) - view.top + panel.scrollTop
 }
 
 function measure(panel: HTMLElement, active: string, cards: boolean) {
   const style = getComputedStyle(panel)
-  let space = panel.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
-  // The scroller lays its children out with a flex gap (main's portal-sidebar-content gap-2).
-  const gap = parseFloat(style.rowGap) || 0
-  const shown = Array.from(panel.children).filter(child => child.getBoundingClientRect().height > 0)
-  space -= gap * Math.max(0, shown.length - 1)
-  for (const child of shown) {
-    const css = getComputedStyle(child)
-    space -= natural(child) + parseFloat(css.marginTop) + parseFloat(css.marginBottom)
-  }
+  // The room left under the content, plus the rows the loose lists already hold (so showing more
+  // rows cannot make the next calculation shrink).
+  let space = panel.clientHeight - parseFloat(style.paddingBottom) - contentBottom(panel)
   const agents = Array.from(panel.querySelectorAll<HTMLElement>('[data-loose-chats]'), list => {
     space += list.getBoundingClientRect().height
     return {
