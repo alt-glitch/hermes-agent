@@ -26,6 +26,9 @@ export interface Settings {
   readonly reasoningFull: boolean
   /** `display.mouse_tracking` (main's `/mouse`; legacy `tui_mouse` when it is absent): off, or on (any mode). */
   readonly mouse: boolean
+  /** `display.tui_compact` (main's `/density`) and `display.focus_view` (`/verbose focus`). */
+  readonly compact: boolean
+  readonly focus: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -37,6 +40,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reasoning: 'expanded',
   reasoningFull: false,
   mouse: true,
+  compact: false,
+  focus: false,
 }
 
 const KEYS = [
@@ -50,6 +55,8 @@ const KEYS = [
   'display.sections',
   'display.mouse_tracking',
   'display.tui_mouse',
+  'display.tui_compact',
+  'display.focus_view',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -66,6 +73,8 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     reasoning: reasoning(read.values['display.sections'], read.values['display.show_reasoning']),
     reasoningFull: read.values['display.reasoning_full'] === true,
     mouse: mouseOn(read.values['display.mouse_tracking'] ?? read.values['display.tui_mouse']),
+    compact: read.values['display.tui_compact'] === true,
+    focus: read.values['display.focus_view'] === true,
   }
 }
 

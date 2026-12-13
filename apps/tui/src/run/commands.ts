@@ -30,7 +30,7 @@ export interface ClientHost {
   /** One config value (`config.get`); undefined when it cannot be read. */
   setting(key: string): Promise<Json | undefined>
   /** Save one config value (`config.set`) and repaint from the saved config; false (said why) when refused. */
-  save(key: string, value: string): Promise<boolean>
+  save(key: string, value: string | boolean): Promise<boolean>
   /** The n-th newest reply as text, or null. */
   reply(n: number): string | null
   copy(text: string): boolean
@@ -104,7 +104,9 @@ function density(host: ClientHost, word: string): void {
   const on =
     word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? undefined : null
   if (on === null) return host.note('info', s.t('slashCmd.core.density.usage'))
-  host.note('info', s.t('slashCmd.core.density.state', host.compact(on) ? 'on' : 'off'))
+  const now = host.compact(on)
+  host.note('info', s.t('slashCmd.core.density.state', now ? 'on' : 'off'))
+  void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
 }
 
 /** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
@@ -118,7 +120,9 @@ function focus(host: ClientHost, word: string): void {
   const on =
     word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? !host.focus() : null
   if (on === null) return host.note('info', s.t('slashCmd.core.focus.usage'))
-  host.note('info', s.t(host.focus(on) ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+  const now = host.focus(on)
+  host.note('info', s.t(now ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+  void host.save('display.focus_view', now) // main's `/verbose focus` keeps it (config.set focus)
 }
 
 /** `/verbose details [hidden|collapsed|expanded|cycle]` (main's detailsCommand, one level for every section). */

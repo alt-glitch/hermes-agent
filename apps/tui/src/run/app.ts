@@ -355,8 +355,9 @@ export class TerminalApp {
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
     // The profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch turned off.
     if (!profile.settings.mouse) this.chrome.mouse?.(false)
-    const { reasoning, reasoningFull } = profile.settings
-    this.look = { ...this.look, theme: profile.theme, indicator, reasoning, reasoningFull }
+    const { reasoning, reasoningFull, compact, focus } = profile.settings
+    const density = compact ? 'compact' : 'comfortable'
+    this.look = { ...this.look, theme: profile.theme, indicator, reasoning, reasoningFull, density, focus }
     this.render()
   }
 

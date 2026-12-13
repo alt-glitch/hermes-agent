@@ -651,8 +651,8 @@ test('voice mode: the record key takes one take on the microphone and what was h
   rmSync(words, { recursive: true, force: true })
 }, 60_000)
 
-test("main's retired names point at /verbose; /verbose density switches compact display", async () => {
-  const { pty } = await start('verbose', [])
+test("main's retired names point at /verbose; /verbose density switches compact display and keeps it", async () => {
+  const { pty, world } = await start('verbose', [])
   await waitFor(pty, '● ')
   await type(pty, '/density\r')
   await waitFor(pty, '`/density` is now `/verbose density`.')
@@ -660,6 +660,12 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, '`/details` is now `/verbose details`.')
   await type(pty, '/verbose density on\r')
   await waitFor(pty, 'density on')
+  // Kept for the next launch, as main's `/density` (config.set density -> display.tui_compact).
+  const config = join(world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/tui_compact: true/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
   await type(pty, '/verbose density sideways\r')
   await waitFor(pty, 'usage: /verbose density [on|off|toggle]')
   await type(pty, '/verbose details expanded\r')
