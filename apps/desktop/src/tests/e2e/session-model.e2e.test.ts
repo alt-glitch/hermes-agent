@@ -106,35 +106,31 @@ test('portal: filter the model menu by provider and favorites, collapse and sear
     const app = await world.launch()
     await guard(world, app, 'model-filters', async () => {
       await open(app, model)
-      await app.waitFor(
-        '!!document.querySelector(\'.model-menu-source option[value="custom:lab"]\')',
-        'second provider',
-      )
-      await app.eval(`const source = document.querySelector('.model-menu-source select')
-        source.value = 'custom:lab'
-        source.dispatchEvent(new Event('change', {bubbles:true}))`)
+      const lab =
+        "[...document.querySelectorAll('[data-slot=model-picker-provider-menu] [role=menuitemradio]')].find(e => /lab/i.test(e.textContent))"
+      await app.click('.mp-provider-trigger')
+      await app.waitFor(`!!${lab}`, 'second provider')
+      await app.eval(`${lab}.click()`)
       const count = "document.querySelectorAll('.model-menu-row').length"
       await app.waitFor(`${count} === 2`, 'lab catalog')
       await app.click('.model-menu-provider')
       await app.waitFor(`${count} === 0`, 'collapsed lab group')
-      await app.eval("document.querySelector('.model-menu-search input').focus()")
+      await app.eval("document.querySelector('.mp-search-input').focus()")
       await app.type('large')
       await app.waitFor(`${count} === 1`, 'matching model in collapsed group')
       await app.click('.model-menu-star')
       await app.waitFor(`${count} === 2`, 'favorite and provider rows')
-      await app.eval("document.querySelector('.model-menu-search input').select()")
+      await app.eval("document.querySelector('.mp-search-input').select()")
       await app.type('lab')
       await app.waitFor(`${count} === 3`, 'both models and one favorite')
-      await open(app, '[aria-label="Filter models"]')
+      const favoritesOnly = "document.querySelector('[data-slot=model-picker-filter-menu] [role=checkbox]')"
+      await app.click('.mp-filter-trigger')
+      await app.waitFor(`!!${favoritesOnly}`, 'favorites filter')
+      await app.eval(`${favoritesOnly}.click()`)
       await app.waitFor(
-        "!!document.querySelector('.model-menu-filters [role=menuitemcheckbox]')",
-        'favorites filter',
+        "document.querySelector('.mp-filter-trigger + .sr-only')?.textContent === 'Task filter: favorites only'",
+        'the filter described',
       )
-      // The list can finish resizing after keyboard focus has entered the submenu.
-      await app.eval(`document.querySelector('.model-menu-action').dispatchEvent(new PointerEvent('pointerout', {
-        bubbles: true, pointerType: 'mouse', relatedTarget: document.querySelector('.model-menu')
-      }))`)
-      await app.click('.model-menu-filters [role=menuitemcheckbox]')
       await app.waitFor(`${count} === 1`, 'only the favorite')
       expect(await app.eval("document.querySelector('.model-menu-name').textContent")).toBe('Lab Large')
       expect(readFileSync(home, 'utf8')).toBe(original)

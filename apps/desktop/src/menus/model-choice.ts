@@ -9,6 +9,8 @@ import {
   type SessionId,
 } from '@hermes/wire'
 
+import { useEffect, useState } from 'react'
+
 import type { Services } from '../app/services'
 import type { KeyValue } from '../core/kv'
 import { EFFORTS, effortKey, isLevel } from '../model/effort'
@@ -125,6 +127,35 @@ export const toggleFavorite = (
   if (next.length === 0) kv.remove(FAVORITES_KEY)
   else kv.set(FAVORITES_KEY, JSON.stringify(next))
   return next
+}
+
+/** Provider groups the user folded in the model menu (main store/provider-collapse.ts): one
+ * global presentation choice, never pruned when a profile's catalog lacks a provider. */
+const COLLAPSED_KEY = 'hermes.desktop.collapsed-providers'
+
+const readCollapsed = (kv: KeyValue): readonly string[] => {
+  const data = parseJson(kv.get(COLLAPSED_KEY) ?? '')
+  return isJsonArray(data) ? data.filter((id): id is string => typeof id === 'string') : []
+}
+
+export const toggleCollapsedProvider = (kv: KeyValue, id: string): void => {
+  const current = readCollapsed(kv)
+  kv.set(
+    COLLAPSED_KEY,
+    JSON.stringify(current.includes(id) ? current.filter(s => s !== id) : [...current, id]),
+  )
+}
+
+export const useCollapsedProviders = (kv: KeyValue): readonly string[] => {
+  const [value, setValue] = useState(() => readCollapsed(kv))
+  useEffect(
+    () =>
+      kv.subscribe(key => {
+        if (key === COLLAPSED_KEY) setValue(readCollapsed(kv))
+      }),
+    [kv],
+  )
+  return value
 }
 
 const matches = (row: ModelRow, providerName: string, needle: string): boolean =>
