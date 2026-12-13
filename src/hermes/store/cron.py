@@ -33,6 +33,7 @@ from typing import NewType
 from hermes.core import clock
 from hermes.core.clock import Instant
 from hermes.core.ids import JobId
+from hermes.core.units import Millis
 from hermes.store.db import Database, statements
 from hermes.store.migrate import Plan, Step
 
@@ -124,7 +125,7 @@ Lapsed = Callable[[Execution, Instant], bool]
 
 MAX_ERROR = 2000
 KEEP_TERMINAL = 1000  # settled rows kept per file, as `main` prunes
-BUSY_MS = 30_000
+BUSY_MS = Millis(30_000)
 _COLUMNS = ("id, job_id, source, process_id, pid, process_started_at, status, claimed_at, started_at, "
             "finished_at, error, delivery_outcome, scheduled_instant, progress_at")
 _RAN = ("claimed", "running", "completed", "failed", "unknown")  # what `repeat: N` counts

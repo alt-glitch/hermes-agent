@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
 from hermes.core.ids import SessionId
-from hermes.core.json import NotJson, parse_object
+from hermes.core.json import JsonMapping, NotJson, parse_object
 from hermes.store import retirement
 from hermes.store.db import Database
 
@@ -64,7 +64,7 @@ class Admission:
     skill_revision: str | None = None
 
 
-def digest(payload: Mapping[str, Any]) -> str:
+def digest(payload: JsonMapping) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -89,8 +89,20 @@ def run_session(db: Database, job: str, execution: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class RunSession:
+    """A scheduler run's session, admitted under its execution id."""
+
     id: str
-    execution: str | None
+    execution: str
+    started: float
+    ended: float | None
+    title: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyRunSession:
+    """A run an older Hermes recorded by session id alone (`cron_<job>_<stamp>`): no execution id."""
+
+    id: str
     started: float
     ended: float | None
     title: str | None
@@ -101,7 +113,7 @@ def _after_prefix(text: str) -> str:
     return text[:-1] + chr(ord(text[-1]) + 1)
 
 
-def recent_runs(db: Database, job: str, limit: int) -> list[RunSession]:
+def recent_runs(db: Database, job: str, limit: int) -> list[RunSession | LegacyRunSession]:
     """Read the two indexed id ranges of a job's runs on old and new homes."""
     prefix = f"cron:{job}:"
     legacy = f"cron_{job}_"
@@ -115,7 +127,8 @@ def recent_runs(db: Database, job: str, limit: int) -> list[RunSession]:
         " ORDER BY started_at DESC LIMIT ?",
         (CRON_OWNER, prefix, _after_prefix(prefix), len(prefix) + 1, legacy, _after_prefix(legacy),
          len(legacy) + 1, timestamp, limit)).fetchall())
-    return [RunSession(key, request[len(prefix):] if request else None, started, ended, title)
+    return [RunSession(key, request[len(prefix):], started, ended, title) if request
+            else LegacyRunSession(key, started, ended, title)
             for key, request, started, ended, title in rows]
 
 
@@ -126,11 +139,11 @@ class Admissions:
     def find(self, session: str, request: str) -> Admission | None:
         return self.db.read(lambda conn: _find(conn, session, request))
 
-    def retry(self, session: str, request: str, payload: Mapping[str, Any]) -> Admission | None:
+    def retry(self, session: str, request: str, payload: JsonMapping) -> Admission | None:
         """Check both live admissions and exact retries whose session was deleted."""
         return self.db.read(lambda conn: _existing(conn, session, request, payload))
 
-    def queue(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any], *,
+    def queue(self, session: str, request: str, intent: Intent, payload: JsonMapping, *,
               skill_revision: str | None = None) -> tuple[Admission, bool]:
         """Admit an input to wait; (the admission, whether it is new)."""
         def write(conn: sqlite3.Connection) -> tuple[Admission, bool]:
@@ -142,7 +155,7 @@ class Admissions:
 
         return self.db.write(write)
 
-    def begin(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any], *, epoch: int,
+    def begin(self, session: str, request: str, intent: Intent, payload: JsonMapping, *, epoch: int,
               generation: int) -> tuple[Admission, bool]:
         """Mark an input started (admitting it if it never queued). Returns (the admission, whether
         this call started it)."""
@@ -237,7 +250,7 @@ def _must(conn: sqlite3.Connection, session: str, request: str) -> Admission:
     return found
 
 
-def _existing(conn: sqlite3.Connection, session: str, request: str, payload: Mapping[str, Any]) -> Admission | None:
+def _existing(conn: sqlite3.Connection, session: str, request: str, payload: JsonMapping) -> Admission | None:
     found = _find(conn, session, request)
     if found is not None:
         if digest(found.payload) != digest(payload):
@@ -249,15 +262,15 @@ def _existing(conn: sqlite3.Connection, session: str, request: str, payload: Map
         old = retirement.previous(conn, PRINCIPAL, session, request)
         if old is None:
             raise KeyError(session)
-        if old.get("payload_digest") != digest(payload):
+        if old.payload_digest != digest(payload):
             raise Reused(request)
-        return Admission(seq=old["seq"], id=AdmissionId(old["admission_id"]), session=session, request=request,
-                         intent=Intent(old["intent"]), status=Status.TERMINAL, outcome=old.get("outcome"), payload={})
+        return Admission(seq=old.seq, id=AdmissionId(old.admission_id), session=session, request=request,
+                         intent=Intent(old.intent), status=Status.TERMINAL, outcome=old.outcome, payload={})
     except (TypeError, ValueError, RecursionError) as error:
         raise Reused(request) from error
 
 
-def _insert(conn: sqlite3.Connection, session: str, request: str, intent: Intent, payload: Mapping[str, Any],
+def _insert(conn: sqlite3.Connection, session: str, request: str, intent: Intent, payload: JsonMapping,
             status: Status, epoch: int | None, generation: int | None, *, principal: str = PRINCIPAL,
             skill_revision: str | None = None) -> None:
     # The server's snapshot is separate from the client's idempotency key. A resend after an

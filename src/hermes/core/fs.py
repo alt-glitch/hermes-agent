@@ -114,7 +114,7 @@ def read_text_tolerant(path: str | os.PathLike[str]) -> str:
         return decode_text(handle.read())
 
 
-def _open_regular(path: str, flags: int, *, follow_symlinks: bool = False) -> int:
+def _open_regular(path: str | os.PathLike[str], flags: int, *, follow_symlinks: bool = False) -> int:
     """Refuse devices and pipes even if the file changes. App-owned files also refuse links."""
     before = os.stat(path, follow_symlinks=follow_symlinks)
     if not stat.S_ISREG(before.st_mode):

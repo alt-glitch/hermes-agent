@@ -164,12 +164,12 @@ def _options(job: JsonMapping) -> ct.CronOptions:
 
 
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
-    from hermes.tools.scheduling.tool.manage import OperatorOptions
+    from hermes.tools.scheduling.tool.manage import ModelEdit, OperatorOptions
 
     if params.run_limit is not None and params.run_limit < 0:
         raise Fail("invalid_params", "Run limit must be zero or a positive integer.", path="$.run_limit")
-    editor = OperatorOptions((params.model.provider, params.model.model) if params.model else None,
-                             params.reset_model, params.catch_up)
+    editor = OperatorOptions(ModelEdit((params.model.provider, params.model.model) if params.model else None,
+                                       params.reset_model), params.catch_up)
     if params.id is None:
         if params.revision is not None:
             raise Fail("invalid_params", "Creating a job does not take a revision.", path="$.revision")

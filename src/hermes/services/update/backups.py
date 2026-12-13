@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
+from hermes.core.units import ByteCount, byte_count
 from hermes.services.backup import take_snapshot, write_archive
 
 PREFIX: Final = "pre-update-"
@@ -139,7 +140,7 @@ def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
         say("")
         return None
     _prune(folder, keep)
-    size = out.stat().st_size
+    size = byte_count(out.stat().st_size)
     say(f"  Saved:    {out} ({_bytes(size)}, {time.monotonic() - started:.1f}s)")
     say(f"  Restore:  hermes import {out}")
     say("  Disable:  set updates.pre_update_backup: quick (or off) in config.yaml")
@@ -155,7 +156,7 @@ def _prune(folder: Path, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
-def _bytes(size: int) -> str:
+def _bytes(size: ByteCount) -> str:
     """`main`'s `format_bytes`: whole bytes, then one decimal of KB, MB, GB, TB."""
     value = float(size)
     if value < 1024:
