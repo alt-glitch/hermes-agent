@@ -590,6 +590,30 @@ class ToolRecovery(_Row):
 
 
 @dataclass(frozen=True, slots=True)
+class DelegationRun(_Row):
+    """One `delegate_task` call, once its last child reported: how deep, joined or in the background, how
+    many children, and how they ended together."""
+
+    NAME: ClassVar[str] = _name("delegation.run.count")
+    depth: Literal["1", "2", "3", "gte_4"]
+    mode: Literal["background", "foreground"]
+    outcome: Literal["cancelled", "failed", "partial", "success"]
+    subagent_count_bucket: CountBucket
+
+    @classmethod
+    def of(cls, statuses: tuple[str, ...], depth: int, background: bool, subagents: int) -> DelegationRun:
+        """`main`'s `delegation_run_fields`: success when every child completed, partial when some did,
+        else cancelled when one was interrupted or cancelled, else failed. *depth*: the children's."""
+        done = sum(status == "completed" for status in statuses)
+        outcome: Literal["cancelled", "failed", "partial", "success"] = (
+            "success" if statuses and done == len(statuses) else "partial" if done
+            else "cancelled" if any(status in ("interrupted", "cancelled") for status in statuses) else "failed")
+        level = max(1, depth)
+        return cls("1" if level == 1 else "2" if level == 2 else "3" if level == 3 else "gte_4",
+                   "background" if background else "foreground", outcome, count_bucket(subagents))
+
+
+@dataclass(frozen=True, slots=True)
 class ToolApproval(_Row):
     """The user answered (or did not answer) an approval prompt; `tool_call` when it was a tool call's."""
 
@@ -839,7 +863,7 @@ type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelR
                | ModelToolQuality | ToolBatch | ToolCallCount | ToolLatency | ToolUsage | ToolOutputTruncation
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
                | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression | ToolApproval
-               | ToolUnavailable | ToolRecovery
+               | ToolUnavailable | ToolRecovery | DelegationRun
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
 
 ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
@@ -1037,6 +1061,7 @@ __all__ = [
     "ConfigOffDefault",
     "Consent",
     "ContextPeak",
+    "DelegationRun",
     "Discard",
     "Fallback",
     "GroupChats",

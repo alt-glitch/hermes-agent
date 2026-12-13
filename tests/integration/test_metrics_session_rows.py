@@ -9,14 +9,20 @@ scripted provider (`tests/e2e/fake_provider.py`) and the real store.
 - `hermes.tool_approval.count` (`main`'s `record_approval`): a command put to the user counts how the
   prompt ended (approved, denied, timed out), attributed to its tool call, and that call's
   `hermes.tool_call.count` carries the same `approval_outcome` instead of `not_required`.
+- `hermes.tool_recovery.count` and `hermes.tool_unavailable.count` (`main`'s harness and signals modules):
+  what the model did after a failed call; a built-in the conversation lacks, never a name Hermes does not ship.
+- `hermes.delegation.run.count` (`main`'s `finish_delegation_unit`): one row per `delegate_task` call, once
+  its last child reported.
 """
 
 import json
 import os
 import sqlite3
+import threading
 from collections import Counter
 from pathlib import Path
 
+from tests.differential import routed_provider
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import Session, SessionOptions
@@ -251,3 +257,39 @@ def test_a_name_hermes_does_not_ship_is_never_unavailable(tmp_path: Path) -> Non
     call = {"tool_calls": [{"name": "my_private_tool", "arguments": {}}]}
     home = run_script(tmp_path, [call, {"text": "ok"}], {"toolsets": ("file",)})
     assert rows(home, "hermes.tool_unavailable.count") == Counter()
+
+
+def test_a_background_delegation_counts_one_run_when_its_last_child_ends(tmp_path: Path) -> None:
+    delegate = {"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+        {"goal": "Say the word alpha"}, {"goal": "Say the word beta"}]}}]}
+    queues = {"": [delegate, {"text": "Dispatched."}],
+              "word alpha": [{"text": "alpha"}], "word beta": [{"text": "beta"}]}
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    server = routed_provider.serve(queues, tmp_path / "requests.jsonl")
+    landed = threading.Event()
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n" + CONSENT)
+        recorder = Metrics(home, RESOURCE)
+        with Session.open(Home.at(home), environ=environ(tmp_path, home), cwd=work,
+                          options=SessionOptions(metrics=recorder)) as session:
+            session.on_completion(lambda _event: landed.set())
+            assert session.run_turn("Please delegate.").text == "Dispatched."
+            assert landed.wait(120), "the background delegation never finished"
+        recorder.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert rows(home, "hermes.delegation.run.count") == Counter({tuple(sorted({
+        "depth": "1", "mode": "background", "outcome": "success", "subagent_count_bucket": "2"}.items())): 1})
+
+
+def test_a_delegation_whose_child_fails_is_partial() -> None:
+    assert m.DelegationRun.of(("completed", "failed"), 1, False, 2).outcome == "partial"
+    assert m.DelegationRun.of(("interrupted", "failed"), 2, True, 2) == m.DelegationRun("2", "background",
+                                                                                         "cancelled", "2")
+    assert m.DelegationRun.of(("failed",), 5, False, 1).depth == "gte_4"
