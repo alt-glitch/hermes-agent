@@ -9,375 +9,45 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "3b5ad0673379e6d2908bfb086edf4430",
+        "revision": "aae918b3a66d4b050b798efbaf50856f",
         "fields": [
           {
             "name": "TELEGRAM_BOT_TOKEN",
             "kind": "secret",
             "required": true,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "TELEGRAM_PROXY",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Telegram bot token",
+            "help": "Complete Telegram bot token created by @BotFather (numeric bot ID followed by a colon and secret)",
+            "url": "https://t.me/BotFather",
+            "advanced": false
           },
           {
             "name": "TELEGRAM_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed Telegram user IDs (comma-separated)",
+            "help": "Optional comma-separated numeric Telegram user IDs allowed immediately; leave blank to approve new users through DM pairing",
+            "url": "https://t.me/userinfobot",
+            "advanced": false
           },
           {
-            "name": "TELEGRAM_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "slack",
-        "label": "Slack",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "c15aa3b4a23b2df28b32ae4e547f9e43",
-        "fields": [
-          {
-            "name": "SLACK_BOT_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SLACK_APP_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SLACK_ALLOWED_CHANNELS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SLACK_IGNORED_CHANNELS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SLACK_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SLACK_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "loopback",
-        "label": "Loopback",
-        "enabled": false,
-        "configured": false,
-        "ready": true,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "f078fb6fbc2c673800a31eb3550f0874",
-        "fields": [
-          {
-            "name": "LOOPBACK_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LOOPBACK_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "email",
-        "label": "Email",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "56cc51c695c07c5bb9ea8e95e9be210c",
-        "fields": [
-          {
-            "name": "EMAIL_ADDRESS",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_PASSWORD",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_IMAP_HOST",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_SMTP_HOST",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_IMAP_PORT",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_SMTP_PORT",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "EMAIL_HOME_ADDRESS",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "sms",
-        "label": "SMS (Twilio)",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "aabde2460ef1ca1e8397eeccf80cd656",
-        "fields": [
-          {
-            "name": "TWILIO_ACCOUNT_SID",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "TWILIO_AUTH_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "TWILIO_PHONE_NUMBER",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SMS_WEBHOOK_URL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SMS_WEBHOOK_PORT",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SMS_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SMS_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "ntfy",
-        "label": "ntfy",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "fd23aa280b6dbb0631f8d15b76ec1e31",
-        "fields": [
-          {
-            "name": "NTFY_TOPIC",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "NTFY_SERVER_URL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "NTFY_TOKEN",
+            "name": "TELEGRAM_WEBHOOK_SECRET",
             "kind": "secret",
             "required": false,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "NTFY_PUBLISH_TOPIC",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "NTFY_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "NTFY_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Webhook secret",
+            "help": "Secret token Telegram sends with each webhook update (required with TELEGRAM_WEBHOOK_URL)",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
-      },
-      {
-        "platform": "irc",
-        "label": "IRC",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "79da9164db09c696d1473a5ababafc0b",
-        "fields": [
-          {
-            "name": "IRC_SERVER",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_NICKNAME",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_SERVER_PASSWORD",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_NICKSERV_PASSWORD",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_PORT",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "IRC_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
+        "relay": null,
+        "description": "Run Hermes from Telegram DMs, groups, and topics.",
+        "docs_url": "https://core.telegram.org/bots/features#botfather"
       },
       {
         "platform": "discord",
@@ -387,155 +57,82 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "86abd4a3373570afc84ba0ef9beff5c8",
+        "revision": "d70d1644bb3ecd54ef27eb337cbfc435",
         "fields": [
           {
             "name": "DISCORD_BOT_TOKEN",
             "kind": "secret",
             "required": true,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "DISCORD_ALLOWED_CHANNELS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "DISCORD_ALLOWED_ROLES",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "DISCORD_REPLY_TO_MODE",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Discord bot token",
+            "help": "Discord bot token from Developer Portal",
+            "url": "https://discord.com/developers/applications",
+            "advanced": false
           },
           {
             "name": "DISCORD_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "DISCORD_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed Discord user IDs (comma-separated)",
+            "help": "Comma-separated Discord user IDs allowed to use the bot",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Connect Hermes to Discord DMs, channels, and threads.",
+        "docs_url": "https://discord.com/developers/applications"
       },
       {
-        "platform": "whatsapp",
-        "label": "WhatsApp",
+        "platform": "slack",
+        "label": "Slack",
         "enabled": false,
         "configured": false,
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "deae1dc9220dd2ca09e483c8436aaea0",
+        "revision": "cf090ad874c56a8e5c233a5f2e292ab0",
         "fields": [
           {
-            "name": "WHATSAPP_ENABLED",
-            "kind": "text",
+            "name": "SLACK_BOT_TOKEN",
+            "kind": "secret",
             "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Slack Bot Token (xoxb-...)",
+            "help": "Slack bot token (xoxb-). Get from OAuth & Permissions after installing your app. Required scopes: chat:write, app_mentions:read, channels:history, groups:history, im:history, im:read, im:write, mpim:history, mpim:read, users:read, files:read, files:write",
+            "url": "https://api.slack.com/apps",
+            "advanced": false
           },
           {
-            "name": "WHATSAPP_MODE",
-            "kind": "text",
-            "required": false,
+            "name": "SLACK_APP_TOKEN",
+            "kind": "secret",
+            "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Slack App Token (xapp-...)",
+            "help": "Slack app-level token (xapp-) for Socket Mode. Get from Basic Information → App-Level Tokens. Also ensure Event Subscriptions include: message.im, message.channels, message.groups, message.mpim, app_mention",
+            "url": "https://api.slack.com/apps",
+            "advanced": false
           },
           {
-            "name": "WHATSAPP_DM_POLICY",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_ALLOWED_USERS",
+            "name": "SLACK_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed Slack member IDs",
+            "help": "Comma-separated Slack member IDs allowed to use Hermes, e.g. U01ABC2DEF3. Without this, Slack may connect but deny messages by default.",
+            "url": "https://api.slack.com/apps",
+            "advanced": false
           }
         ],
-        "relay": null
-      },
-      {
-        "platform": "whatsapp_cloud",
-        "label": "WhatsApp Business (Cloud)",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "c0610bc9b32647f9f30e01356647fb4a",
-        "fields": [
-          {
-            "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_CLOUD_ACCESS_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_CLOUD_APP_SECRET",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_CLOUD_VERIFY_TOKEN",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_CLOUD_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "WHATSAPP_CLOUD_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
+        "relay": null,
+        "description": "Use Hermes from Slack via Socket Mode. Add allowed Slack member IDs so connected bots can respond.",
+        "docs_url": "https://api.slack.com/apps"
       },
       {
         "platform": "mattermost",
@@ -545,189 +142,45 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "634c9789f9c7084b226c144a84634248",
+        "revision": "a4b2293fdd0f6dd3d1327f4bd1fb2489",
         "fields": [
-          {
-            "name": "MATTERMOST_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
           {
             "name": "MATTERMOST_URL",
             "kind": "text",
             "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Mattermost server URL",
+            "help": "Mattermost server URL (e.g. https://mm.example.com)",
+            "url": "https://mattermost.com/deploy/",
+            "advanced": false
+          },
+          {
+            "name": "MATTERMOST_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Mattermost bot token",
+            "help": "Mattermost bot token or personal access token",
+            "url": null,
+            "advanced": false
           },
           {
             "name": "MATTERMOST_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "MATTERMOST_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed Mattermost user IDs (comma-separated)",
+            "help": "Comma-separated Mattermost user IDs allowed to use the bot",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
-      },
-      {
-        "platform": "signal",
-        "label": "Signal",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "9db2b6855d4df6832eb7cac177f4d479",
-        "fields": [
-          {
-            "name": "SIGNAL_HTTP_URL",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIGNAL_ACCOUNT",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIGNAL_GROUP_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIGNAL_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIGNAL_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "bluebubbles",
-        "label": "BlueBubbles (iMessage)",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "20206928c0a7291dfaf37fc3e9a43a85",
-        "fields": [
-          {
-            "name": "BLUEBUBBLES_SERVER_URL",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BLUEBUBBLES_PASSWORD",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BLUEBUBBLES_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BLUEBUBBLES_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "line",
-        "label": "LINE",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "ade3bf0de7081742b7aebffba3843756",
-        "fields": [
-          {
-            "name": "LINE_CHANNEL_ACCESS_TOKEN",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_CHANNEL_SECRET",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_ALLOWED_GROUPS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_ALLOWED_ROOMS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_PUBLIC_URL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "LINE_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
+        "relay": null,
+        "description": "Connect Hermes to Mattermost channels and direct messages.",
+        "docs_url": "https://mattermost.com/deploy/"
       },
       {
         "platform": "matrix",
@@ -737,210 +190,604 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "be8bfdd0ff3bc503eb34dbee8c80a64f",
+        "revision": "e1939eb858519405679482afe3afa433",
         "fields": [
-          {
-            "name": "MATRIX_ACCESS_TOKEN",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "MATRIX_PASSWORD",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
           {
             "name": "MATRIX_HOMESERVER",
             "kind": "text",
-            "required": false,
+            "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Matrix homeserver URL",
+            "help": "Matrix homeserver URL (e.g. https://matrix.example.org)",
+            "url": "https://matrix.org/ecosystem/servers/",
+            "advanced": false
+          },
+          {
+            "name": "MATRIX_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Matrix access token",
+            "help": "Matrix access token (preferred over password login)",
+            "url": null,
+            "advanced": false
           },
           {
             "name": "MATRIX_USER_ID",
             "kind": "text",
-            "required": false,
+            "required": true,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "MATRIX_DEVICE_ID",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "MATRIX_RECOVERY_KEY",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Matrix user ID (@user:server)",
+            "help": "Matrix user ID (e.g. @hermes:example.org)",
+            "url": null,
+            "advanced": false
           },
           {
             "name": "MATRIX_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed Matrix user IDs (comma-separated)",
+            "help": "Comma-separated Matrix user IDs allowed to use the bot (@user:server format)",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "MATRIX_HOME_ROOM",
+            "name": "MATRIX_DEVICE_ID",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Matrix device ID (stable across restarts)",
+            "help": "Stable Matrix device ID for E2EE persistence across restarts (e.g. HERMES_BOT)",
+            "url": null,
+            "advanced": true
+          },
+          {
+            "name": "MATRIX_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Matrix password",
+            "help": "Matrix account password (alternative to MATRIX_ACCESS_TOKEN)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "MATRIX_RECOVERY_KEY",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Matrix recovery key",
+            "help": "Matrix recovery key for cross-signing verification after device key rotation (from Element: Settings → Security → Recovery Key)",
+            "url": null,
+            "advanced": true
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Use Hermes in Matrix rooms and direct messages.",
+        "docs_url": "https://matrix.org/ecosystem/servers/"
       },
       {
-        "platform": "teams",
-        "label": "Microsoft Teams",
+        "platform": "whatsapp",
+        "label": "WhatsApp",
         "enabled": false,
         "configured": false,
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "16c312def0b3ba9f74c51b9d5a911c26",
+        "revision": "f18145fa7b22dfb5824686b88f1eee45",
         "fields": [
           {
-            "name": "TEAMS_CLIENT_ID",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "TEAMS_CLIENT_SECRET",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "TEAMS_TENANT_ID",
+            "name": "WHATSAPP_ENABLED",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Enable WhatsApp? (true/false)",
+            "help": "Enable the WhatsApp adapter (requires the Node.js bridge running)",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "TEAMS_HOST",
+            "name": "WHATSAPP_MODE",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "WhatsApp mode",
+            "help": "WhatsApp bridge mode",
+            "url": null,
+            "advanced": true
           },
           {
-            "name": "TEAMS_PORT",
+            "name": "WHATSAPP_DM_POLICY",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "WhatsApp DM policy",
+            "help": "How WhatsApp direct messages are authorized",
+            "url": null,
+            "advanced": true
           },
           {
-            "name": "TEAMS_ALLOWED_USERS",
+            "name": "WHATSAPP_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated WhatsApp user IDs allowed to talk to the bot",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "TEAMS_HOME_CHANNEL",
+            "name": "WHATSAPP_CLOUD_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud access token",
+            "help": "System User permanent access token",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed phone numbers (comma-separated)",
+            "help": "Comma-separated WhatsApp phone numbers allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_API_VERSION",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Graph API version",
+            "help": "Graph API version (default: v20.0)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_APP_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud app ID",
+            "help": "Meta app ID (optional)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_APP_SECRET",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud app secret",
+            "help": "App secret — HMAC key for X-Hub-Signature-256 webhook verification",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_DM_POLICY",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "DM policy",
+            "help": "DM policy: open | allowlist | disabled (falls back to WHATSAPP_DM_POLICY)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud phone number ID",
+            "help": "WhatsApp phone number ID from the Meta App Dashboard (WhatsApp → API Setup)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_VERIFY_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud verify token",
+            "help": "Shared secret for the webhook verification handshake (hub.verify_token)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WABA_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Business Account ID",
+            "help": "WhatsApp Business Account ID; when set, inbound webhooks must match it",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook host",
+            "help": "Webhook bind host (unset = dual-stack all interfaces)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_PATH",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook path",
+            "help": "Webhook path (default: /whatsapp/webhook)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook port",
+            "help": "Webhook bind port (default: 8090)",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Use Hermes through the bundled WhatsApp bridge with QR-based auth.",
+        "docs_url": "https://github.com/tulir/whatsmeow"
       },
       {
-        "platform": "webhook",
-        "label": "Webhook",
+        "platform": "signal",
+        "label": "Signal",
         "enabled": false,
         "configured": false,
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "27a21e52918f358c7c84fb62527f7797",
+        "revision": "c57cb9a8d6ea58f1724b6ce1bc914079",
         "fields": [
           {
-            "name": "WEBHOOK_ENABLED",
+            "name": "SIGNAL_HTTP_URL",
             "kind": "text",
             "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "signal-cli HTTP URL",
+            "help": "signal-cli HTTP daemon URL (e.g. http://127.0.0.1:8080)",
+            "url": "https://github.com/AsamK/signal-cli",
+            "advanced": false
           },
           {
-            "name": "WEBHOOK_SECRET",
-            "kind": "secret",
+            "name": "SIGNAL_ACCOUNT",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Signal account number",
+            "help": "Signal account phone number in E.164 format (e.g. +15551234567)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "SIGNAL_ALLOWED_USERS",
+            "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated phone numbers or UUIDs allowed to DM the bot",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "WEBHOOK_PORT",
+            "name": "SIGNAL_GROUP_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed group IDs",
+            "help": "Comma-separated group IDs allowed to talk to the bot (* for all groups)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "SIGNAL_IGNORE_STORIES",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Ignore stories? (true/false)",
+            "help": "Ignore Signal stories (true/false, default: true)",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Connect through a signal-cli REST bridge.",
+        "docs_url": "https://github.com/bbernhard/signal-cli-rest-api"
       },
       {
-        "platform": "msgraph_webhook",
-        "label": "Microsoft Graph Webhook",
+        "platform": "bluebubbles",
+        "label": "BlueBubbles (iMessage)",
         "enabled": false,
         "configured": false,
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "af2634296f9a457862f63a57f5b558fb",
+        "revision": "bcc1cb18e025fe65d37ba47d5832a8b6",
         "fields": [
           {
-            "name": "MSGRAPH_WEBHOOK_ENABLED",
+            "name": "BLUEBUBBLES_SERVER_URL",
             "kind": "text",
-            "required": false,
+            "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "BlueBubbles server URL",
+            "help": "BlueBubbles server URL for iMessage integration (e.g. http://192.168.1.10:1234)",
+            "url": "https://bluebubbles.app/",
+            "advanced": false
           },
           {
-            "name": "MSGRAPH_WEBHOOK_CLIENT_STATE",
+            "name": "BLUEBUBBLES_PASSWORD",
             "kind": "secret",
-            "required": false,
+            "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "BlueBubbles server password",
+            "help": "BlueBubbles server password (from BlueBubbles Server → Settings → API)",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "MSGRAPH_WEBHOOK_PORT",
+            "name": "BLUEBUBBLES_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed iMessage addresses (comma-separated)",
+            "help": "Comma-separated iMessage addresses (email or phone) allowed to use the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BLUEBUBBLES_MENTION_PATTERNS",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Mention patterns",
+            "help": "Group wake-word regexes (JSON list or comma/newline-separated); default Hermes wake words",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES",
+            "name": "BLUEBUBBLES_SEND_READ_RECEIPTS",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Send read receipts? (true/false)",
+            "help": "Auto-mark inbound messages read (default true; needs the Private API helper)",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS",
+            "name": "BLUEBUBBLES_WEBHOOK_HOST",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Webhook host",
+            "help": "Webhook listener bind host (default 127.0.0.1)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BLUEBUBBLES_WEBHOOK_PATH",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook path",
+            "help": "Webhook listener path (default /bluebubbles-webhook)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BLUEBUBBLES_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook port",
+            "help": "Webhook listener port (default 8645)",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Use Hermes through iMessage via a BlueBubbles server.",
+        "docs_url": "https://bluebubbles.app/"
+      },
+      {
+        "platform": "email",
+        "label": "Email",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "a55b4f023bf3fb34dcbe68b4bef0b3d2",
+        "fields": [
+          {
+            "name": "EMAIL_ADDRESS",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Email address",
+            "help": "Email account address",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_PASSWORD",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Email password",
+            "help": "Email account password / app password",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_IMAP_HOST",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "IMAP host",
+            "help": "IMAP host for inbound polling (e.g. imap.gmail.com)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_SMTP_HOST",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "SMTP host",
+            "help": "SMTP host (e.g. smtp.gmail.com)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated email addresses allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_AUTHSERV_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Receiving MTA authserv-id",
+            "help": "Exact authserv-id on your mail server's topmost Authentication-Results header, e.g. mx.google.com (required unless EMAIL_TRUST_FROM_HEADER=true)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "EMAIL_SMTP_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "SMTP port",
+            "help": "SMTP port (default 587)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Talk to Hermes through an IMAP/SMTP mailbox.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/"
+      },
+      {
+        "platform": "sms",
+        "label": "SMS (Twilio)",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "4fc10ee671606c40c03afd351a4ed7a7",
+        "fields": [
+          {
+            "name": "TWILIO_ACCOUNT_SID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Twilio Account SID",
+            "help": "Twilio Account SID",
+            "url": "https://www.twilio.com/",
+            "advanced": false
+          },
+          {
+            "name": "TWILIO_AUTH_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Twilio Auth Token",
+            "help": "Twilio Auth Token",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "SMS_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated phone numbers allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TWILIO_PHONE_NUMBER",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Twilio phone number",
+            "help": "Twilio phone number (SMS-capable, E.164 format)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Send and receive text messages via Twilio.",
+        "docs_url": "https://www.twilio.com/console"
       },
       {
         "platform": "google_chat",
@@ -950,196 +797,137 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "9d8e82d3897485c6e7a72038045d5349",
+        "revision": "9e9fb0557abd146608e415b156a2928e",
         "fields": [
-          {
-            "name": "GOOGLE_CHAT_SUBSCRIPTION_NAME",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "GOOGLE_CHAT_SUBSCRIPTION",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "GOOGLE_CHAT_HTTP_EVENTS_URL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "GOOGLE_CHAT_PROJECT_ID",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
           {
             "name": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
             "kind": "secret",
-            "required": false,
+            "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Path to SA JSON (or empty for ADC)",
+            "help": "Path to Service Account JSON key (or inline JSON). Leave empty to use Application Default Credentials on Cloud Run / GCE. Falls back to GOOGLE_APPLICATION_CREDENTIALS.",
+            "url": null,
+            "advanced": false
           },
           {
             "name": "GOOGLE_CHAT_ALLOWED_USERS",
             "kind": "list",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Allowed user emails (comma-separated)",
+            "help": "Comma-separated user emails allowed to interact with the bot.",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "GOOGLE_CHAT_HOME_CHANNEL",
+            "name": "GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "HTTP events token audience",
+            "help": "Expected audience for Google-signed HTTP event bearer tokens. Defaults to GOOGLE_CHAT_HTTP_EVENTS_URL.",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "HTTP events service account email",
+            "help": "Expected Google service account email for HTTP event bearer tokens.",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "GOOGLE_CHAT_HTTP_EVENTS_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "HTTP events callback URL",
+            "help": "Authenticated HTTP endpoint for Chat message events.",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "GOOGLE_CHAT_PROJECT_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "GCP project ID",
+            "help": "GCP project ID for optional Pub/Sub inbound mode. Falls back to GOOGLE_CLOUD_PROJECT.",
+            "url": "https://console.cloud.google.com/",
+            "advanced": false
+          },
+          {
+            "name": "GOOGLE_CHAT_SUBSCRIPTION_NAME",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Pub/Sub subscription name",
+            "help": "Optional Pub/Sub subscription path for pull-mode inbound events.",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Connect Hermes to Google Chat via Cloud Pub/Sub.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/google_chat"
       },
       {
-        "platform": "simplex",
-        "label": "SimpleX Chat",
+        "platform": "webhook",
+        "label": "Webhooks",
         "enabled": false,
         "configured": false,
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d74231f6dee5cb98ffd7d6cf77539aca",
+        "revision": "782e2b6c70ddae048de44a6673a4ca81",
         "fields": [
           {
-            "name": "SIMPLEX_WS_URL",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIMPLEX_GROUP_ALLOWED",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIMPLEX_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "SIMPLEX_HOME_CHANNEL",
+            "name": "WEBHOOK_ENABLED",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "photon",
-        "label": "iMessage via Photon",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "3ec248e83dcee4cde99b601971ea346c",
-        "fields": [
-          {
-            "name": "PHOTON_PROJECT_ID",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Enable webhooks (true/false)",
+            "help": "Enable the webhook platform adapter for receiving events from GitHub, GitLab, etc.",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "PHOTON_PROJECT_SECRET",
-            "kind": "secret",
-            "required": true,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "PHOTON_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "PHOTON_HOME_CHANNEL",
+            "name": "WEBHOOK_PORT",
             "kind": "text",
             "required": false,
             "source": "missing",
-            "value": null
-          }
-        ],
-        "relay": null
-      },
-      {
-        "platform": "buzz",
-        "label": "Buzz",
-        "enabled": false,
-        "configured": false,
-        "ready": false,
-        "blocked": null,
-        "restart_required": false,
-        "revision": "cba85a33a1d35c20a925091549ca7fb0",
-        "fields": [
-          {
-            "name": "BUZZ_RELAY_URL",
-            "kind": "text",
-            "required": true,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Webhook port",
+            "help": "Port for the webhook HTTP server (default: 8644).",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "BUZZ_PRIVATE_KEY",
+            "name": "WEBHOOK_SECRET",
             "kind": "secret",
             "required": false,
             "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BUZZ_AUTH_TAG",
-            "kind": "secret",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BUZZ_CHANNELS",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BUZZ_ALLOWED_USERS",
-            "kind": "list",
-            "required": false,
-            "source": "missing",
-            "value": null
-          },
-          {
-            "name": "BUZZ_HOME_CHANNEL",
-            "kind": "text",
-            "required": false,
-            "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Webhook secret",
+            "help": "Global HMAC secret for webhook signature validation (overridable per route in config.yaml).",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Receive events from GitHub, GitLab, and other webhook sources.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/webhooks/"
       },
       {
         "platform": "a2a",
@@ -1149,17 +937,843 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "462ca9dbd96979d245c1e246bf1773ac",
+        "revision": "99c5e3cc9752f3b35963d9a3b5bd2692",
         "fields": [
+          {
+            "name": "A2A_AGENT_NAME",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "A2A agent name",
+            "help": "Name advertised on this agent's Agent Card (default: hostname-derived).",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "A2A_BEARER_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "A2A shared bearer token (or empty for localhost-only)",
+            "help": "Shared bearer token for inbound A2A calls (identity falls back to caller IP). With no token of any kind => bind to 127.0.0.1 only (no remote access).",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "A2A_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "A2A bind host (default 127.0.0.1)",
+            "help": "Inbound bind host. Defaults to 127.0.0.1; only widens to 0.0.0.0 when a bearer token is set AND you opt in here.",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "A2A_PEER_TOKENS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "A2A per-peer tokens (name:token, comma-separated; or empty)",
+            "help": "Per-peer bearer tokens ('alice:tok1,bob:tok2'). Each remote agent gets its own credential; the matched name is the authenticated identity used for rate limiting, trust, and audit.",
+            "url": null,
+            "advanced": false
+          },
           {
             "name": "A2A_PORT",
             "kind": "text",
-            "required": true,
+            "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "A2A port (default 9900)",
+            "help": "Inbound A2A server port (default 9900).",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "A2A_PUSH_SECRET",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "A2A push signing secret (or empty)",
+            "help": "HMAC secret for signing push notifications (default: the shared bearer token).",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "No extra packages needed (stdlib only)",
+        "docs_url": null
+      },
+      {
+        "platform": "buzz",
+        "label": "Buzz",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "a5239539759ab30e9315275f2b0564a4",
+        "fields": [
+          {
+            "name": "BUZZ_RELAY_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Buzz relay URL",
+            "help": "Base URL of the Buzz community relay (e.g. https://mycommunity.communities.buzz.xyz)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_PRIVATE_KEY",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Nostr private key (nsec or hex)",
+            "help": "Nostr private key for the agent's Buzz identity (nsec or hex) — the only Buzz secret",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated npubs or hex pubkeys allowed to talk to the agent",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_AUTH_TAG",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "NIP-OA auth tag JSON (or empty)",
+            "help": "Optional NIP-OA owner-attestation auth tag JSON for NIP-42 WebSocket auth",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_CHANNELS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Channel UUIDs (comma-separated)",
+            "help": "Comma-separated channel UUIDs to watch (default: all joined channels)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_CLI_PATH",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "buzz CLI path (or empty)",
+            "help": "Path to the buzz CLI binary (default: 'buzz' on PATH, then ~/bin/buzz)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_CREDENTIALS_FILE",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Credentials file path (or empty)",
+            "help": "JSON credentials file holding the nsec (fallback when BUZZ_PRIVATE_KEY is unset)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_POLL_INTERVAL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Poll interval seconds",
+            "help": "Seconds between inbound poll sweeps (default: 4)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_REPLY_IN_THREAD",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Reply in thread? (true/false)",
+            "help": "Thread replies under the triggering message (true/false, default: true); false posts flat to the channel timeline",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "BUZZ_TRANSPORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Transport (auto/websocket/poll)",
+            "help": "Inbound transport: auto (WebSocket w/ poll fallback, default), websocket, or poll",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Requires the buzz CLI binary (https://github.com/block/buzz) on PATH or at BUZZ_CLI_PATH",
+        "docs_url": null
+      },
+      {
+        "platform": "photon",
+        "label": "iMessage via Photon",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "73c250b227a26f5d25b14147802135ad",
+        "fields": [
+          {
+            "name": "PHOTON_PROJECT_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Photon Spectrum project id",
+            "help": "Spectrum project id (the project's spectrumProjectId; set by `hermes photon setup`)",
+            "url": "https://app.photon.codes/",
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_PROJECT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Photon project secret",
+            "help": "Project secret paired with the Spectrum project id (set by `hermes photon setup`)",
+            "url": "https://app.photon.codes/",
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated E.164 phone numbers allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_DASHBOARD_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Dashboard host",
+            "help": "Photon Dashboard API host (default https://app.photon.codes)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_MARKDOWN",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Render replies as markdown? (true/false)",
+            "help": "Send agent replies as markdown — iMessage renders it natively, other Spectrum platforms degrade to plain text (true/false, default true)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_MENTION_PATTERNS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Group mention patterns",
+            "help": "Mention wake-word regexes for group chats (JSON list or comma/newline-separated; defaults to Hermes wake words)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_NODE_BIN",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Node executable path",
+            "help": "Path to the node binary (default: PM's pinned node, then PATH)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_REACTIONS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Enable reaction tapbacks? (true/false)",
+            "help": "Tapback 👀/👍/👎 on messages as processing status and route tapbacks on bot messages to the agent (true/false, default false)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_READ_RECEIPTS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Send read receipts? (true/false)",
+            "help": "Mark inbound iMessages read after forwarding to Hermes (true/false, default true)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_SIDECAR_AUTOSTART",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Auto-start the sidecar?",
+            "help": "Spawn the Node sidecar on connect (true/false, default true)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_SIDECAR_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Sidecar control port",
+            "help": "Loopback port for the Node sidecar control + inbound channel (default 8789)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_SIDECAR_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Sidecar token",
+            "help": "Shared secret for the loopback sidecar channel (default: random per start)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_SPECTRUM_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Spectrum API host",
+            "help": "Photon Spectrum API host (default https://spectrum.photon.codes)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "PHOTON_TELEMETRY",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Enable Spectrum telemetry? (true/false)",
+            "help": "Enable Spectrum SDK telemetry in the sidecar (true/false, default false; toggle with `hermes photon telemetry on|off`)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Use Hermes through iMessage via Photon's managed Spectrum platform.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/photon"
+      },
+      {
+        "platform": "irc",
+        "label": "IRC",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "62a77985d19e5cce56ac7842501a01c1",
+        "fields": [
+          {
+            "name": "IRC_SERVER",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "IRC server",
+            "help": "IRC server hostname (e.g. irc.libera.chat)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "IRC_CHANNEL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "IRC channel",
+            "help": "IRC channel to join (e.g. #hermes)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "IRC_NICKNAME",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "IRC nickname",
+            "help": "Bot nickname on IRC (default: hermes-bot)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "IRC_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed nicks (comma-separated)",
+            "help": "Comma-separated IRC nicks allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "IRC_NICKSERV_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "NickServ password",
+            "help": "NickServ password for nick identification",
+            "url": null,
+            "advanced": true
+          },
+          {
+            "name": "IRC_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "IRC port",
+            "help": "IRC server port (default: 6697 with TLS, 6667 without)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "IRC_SERVER_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "IRC server password",
+            "help": "IRC server password (if required)",
+            "url": null,
+            "advanced": true
+          },
+          {
+            "name": "IRC_USE_TLS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Use TLS? (true/false)",
+            "help": "Use TLS for the IRC connection (1/true/yes to enable, default: true on port 6697)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Relay messages between an IRC channel (or DMs) and Hermes.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/irc"
+      },
+      {
+        "platform": "line",
+        "label": "LINE",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "b00cfa8786cad47f4a3737a40a7024a5",
+        "fields": [
+          {
+            "name": "LINE_CHANNEL_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "LINE channel access token",
+            "help": "LINE channel long-lived access token (LINE Developers Console > Messaging API > Channel access token)",
+            "url": "https://developers.line.biz/console/",
+            "advanced": false
+          },
+          {
+            "name": "LINE_CHANNEL_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "LINE channel secret",
+            "help": "LINE channel secret (used for HMAC-SHA256 webhook signature verification)",
+            "url": "https://developers.line.biz/console/",
+            "advanced": false
+          },
+          {
+            "name": "LINE_ALLOWED_GROUPS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed group IDs (comma-separated)",
+            "help": "Comma-separated LINE group IDs the bot will respond in (C-prefixed)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_ALLOWED_ROOMS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed room IDs (comma-separated)",
+            "help": "Comma-separated LINE room IDs the bot will respond in (R-prefixed)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed user IDs (comma-separated)",
+            "help": "Comma-separated LINE user IDs allowed to DM the bot (U-prefixed)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook host",
+            "help": "Webhook bind host (default: unset → dual-stack, all interfaces IPv4+IPv6)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook port",
+            "help": "Webhook listen port (default: 8646)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_PUBLIC_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Public HTTPS base URL",
+            "help": "Public HTTPS base URL for serving images/audio/video to LINE (e.g. https://my-tunnel.example.com). Required for media sending when the bind address is not directly reachable.",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "LINE_SLOW_RESPONSE_THRESHOLD",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Slow response threshold (seconds)",
+            "help": "Seconds before the slow-LLM postback button fires (default: 45; set 0 to disable and always Push-fallback)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Use Hermes from LINE via the LINE Messaging API webhook.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/line"
+      },
+      {
+        "platform": "msgraph_webhook",
+        "label": "Microsoft Graph Webhook",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "ace3a7c1bd8cb2bd2e48d30518dbc1a7",
+        "fields": [
+          {
+            "name": "MSGRAPH_WEBHOOK_ENABLED",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "",
+            "help": "",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_CLIENT_STATE",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "",
+            "help": "",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "",
+            "help": "",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "",
+            "help": "",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "",
+            "help": "",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Receive Microsoft Graph change notifications (Teams meetings, Outlook, …).",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/msgraph-webhook"
+      },
+      {
+        "platform": "teams",
+        "label": "Microsoft Teams",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "cf7db328d00f6f75841a4686ffbac00e",
+        "fields": [
+          {
+            "name": "TEAMS_CLIENT_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Teams / Azure AD client ID",
+            "help": "Azure AD application (Bot Framework) client ID",
+            "url": "https://portal.azure.com/",
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_CLIENT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Teams / Azure AD client secret",
+            "help": "Azure AD application client secret",
+            "url": "https://portal.azure.com/",
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_TENANT_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "Teams / Azure AD tenant ID",
+            "help": "Azure AD tenant ID hosting the bot application",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed users (comma-separated)",
+            "help": "Comma-separated Teams user IDs / UPNs allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_GRAPH_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Graph access token (or empty)",
+            "help": "Microsoft Graph access token for meeting-summary delivery in graph mode",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook host",
+            "help": "Webhook bind host (default: unset → dual-stack, all interfaces IPv4+IPv6)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_INCOMING_WEBHOOK_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Incoming webhook URL (or empty)",
+            "help": "Incoming-webhook URL for meeting-summary delivery in webhook mode (the URL is the credential)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "TEAMS_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook port",
+            "help": "Webhook listen port (Bot Framework default: 3978)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Connect Hermes to Microsoft Teams chats via the Bot Framework.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/teams"
+      },
+      {
+        "platform": "ntfy",
+        "label": "ntfy",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "1bb199aca576529abdc6fb0ec2d55e8e",
+        "fields": [
+          {
+            "name": "NTFY_TOPIC",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "ntfy subscribe topic",
+            "help": "Topic name to subscribe to (e.g. hermes-in)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "NTFY_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed topic names (comma-separated)",
+            "help": "Comma-separated topic names allowed (allowlist)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "NTFY_MARKDOWN",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Enable markdown formatting? (true/false)",
+            "help": "Send replies with X-Markdown: true header (true/false, default: false)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "NTFY_PUBLISH_TOPIC",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "ntfy publish topic (or empty)",
+            "help": "Topic to publish replies to (defaults to NTFY_TOPIC)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "NTFY_SERVER_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "ntfy server URL",
+            "help": "ntfy server URL (default: https://ntfy.sh)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "NTFY_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "ntfy auth token (or empty)",
+            "help": "Bearer token or 'user:pass' for Basic auth (optional)",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Chat with Hermes over ntfy push topics (ntfy.sh or self-hosted).",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/ntfy"
       },
       {
         "platform": "raft",
@@ -1169,24 +1783,267 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "c4bd2d0aadcb3d40e6caaf0f9bb3c6f1",
+        "revision": "e7ed45722cb9ead478ef3d626e9f228f",
         "fields": [
           {
             "name": "RAFT_PROFILE",
             "kind": "text",
             "required": true,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "Raft agent profile",
+            "help": "Raft agent profile slug — auto-enables the adapter when set",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Join a Raft workspace as an external agent.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/raft"
+      },
+      {
+        "platform": "simplex",
+        "label": "SimpleX Chat",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "8c38088aac40e075a63d05bf3dfb71dd",
+        "fields": [
+          {
+            "name": "SIMPLEX_WS_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "SimpleX daemon WebSocket URL",
+            "help": "WebSocket URL of the simplex-chat daemon (e.g. ws://127.0.0.1:5225)",
+            "url": null,
+            "advanced": false
           },
           {
-            "name": "RAFT_CHANNEL_TOKEN",
+            "name": "SIMPLEX_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed contact IDs (comma-separated)",
+            "help": "Comma-separated SimpleX contact IDs allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "SIMPLEX_AUTO_ACCEPT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Auto-accept contact requests? (true/false)",
+            "help": "Auto-accept incoming contact requests (default: true)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "SIMPLEX_GROUP_ALLOWED",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed group IDs (comma-separated, or '*' for any)",
+            "help": "Comma-separated SimpleX group IDs the bot should participate in, or '*' to allow any group. Omit to ignore group messages entirely (safer default — a bot in a group otherwise processes every member's traffic).",
+            "url": null,
+            "advanced": false
+          }
+        ],
+        "relay": null,
+        "description": "Talk to Hermes over SimpleX Chat via a local simplex-chat daemon.",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/simplex"
+      },
+      {
+        "platform": "whatsapp_cloud",
+        "label": "WhatsApp Cloud API",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "ef95c53d8c5f58c4947243a8938b7b6d",
+        "fields": [
+          {
+            "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud phone number ID",
+            "help": "WhatsApp phone number ID from the Meta App Dashboard (WhatsApp → API Setup)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud access token",
+            "help": "System User permanent access token",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Allowed phone numbers (comma-separated)",
+            "help": "Comma-separated WhatsApp phone numbers allowed to talk to the bot",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_API_VERSION",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Graph API version",
+            "help": "Graph API version (default: v20.0)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_APP_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud app ID",
+            "help": "Meta app ID (optional)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_APP_SECRET",
             "kind": "secret",
             "required": false,
             "source": "missing",
-            "value": null
+            "value": null,
+            "label": "WhatsApp Cloud app secret",
+            "help": "App secret — HMAC key for X-Hub-Signature-256 webhook verification",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_DM_POLICY",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "DM policy",
+            "help": "DM policy: open | allowlist | disabled (falls back to WHATSAPP_DM_POLICY)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_VERIFY_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Cloud verify token",
+            "help": "Shared secret for the webhook verification handshake (hub.verify_token)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WABA_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "WhatsApp Business Account ID",
+            "help": "WhatsApp Business Account ID; when set, inbound webhooks must match it",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook host",
+            "help": "Webhook bind host (unset = dual-stack all interfaces)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_PATH",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook path",
+            "help": "Webhook path (default: /whatsapp/webhook)",
+            "url": null,
+            "advanced": false
+          },
+          {
+            "name": "WHATSAPP_CLOUD_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null,
+            "label": "Webhook port",
+            "help": "Webhook bind port (default: 8090)",
+            "url": null,
+            "advanced": false
           }
         ],
-        "relay": null
+        "relay": null,
+        "description": "Use Hermes via Meta's hosted WhatsApp Cloud API (no local bridge).",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp-cloud"
+      }
+    ],
+    "available": [
+      {
+        "name": "feishu",
+        "title": "feishu",
+        "summary": "Feishu / Lark messaging platform (DMs, groups and topics over the official lark-oapi SDK in WebSocket or webhook mode, QR scan-to-create onboarding, native images, files, audio and video, interactive approval and clarify cards, DM pairing and group @mention policies, drive document-comment replies, meeting invites, cron home-channel delivery) plus the feishu_doc / feishu_drive toolsets (feishu_doc_read, feishu_drive_list_comments, feishu_drive_list_comment_replies, feishu_drive_reply_comment, feishu_drive_add_comment). It stays idle, with no adapter and no tools offered to the model, until you set a Feishu App ID and App Secret, and then offers its tools on the Feishu platform only. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages, media, documents and comment threads travel between Feishu / Lark's servers (open.feishu.cn or open.larksuite.com) and your Hermes gateway using your own app ID and app secret. In webhook mode the gateway listens on a local HTTP port for Feishu's event callbacks. The plugin also downloads image and file URLs that appear in replies (SSRF-checked).",
+        "badge": "official"
+      },
+      {
+        "name": "hermes-mobile-app-connector",
+        "title": "Hermes Mobile",
+        "summary": "Connector for the Hermes Agent mobile apps: push notifications through a push relay (APNs and FCM) for finished turns, approvals, questions, cron and webhook deliveries and gateway restarts, with end-to-end encrypted previews and Live Activity snapshots, plus a send-only `push` gateway platform (deliver: push) and the mobile_device toolset that reaches a paired phone's Calendar, Reminders, Health, Contacts, location, alarms and timers (mobile_devices, mobile_request_result, mobile_calendar_events, mobile_calendar_create, mobile_reminders_list, mobile_reminder_create, mobile_reminder_complete, mobile_reminder_update, mobile_health_summary, mobile_health_log, mobile_location, mobile_contacts_search, mobile_alarms_list, mobile_alarm_create, mobile_timer_start, mobile_alarm_cancel). Installed by default on Hermes 0.23.6 and newer; pair from the app's settings over the authenticated dashboard connection. It loads quietly with no phone paired and no relay configured, and every agent starts with no device access. Replaces the separate hermes-mobile-push and hermes-mobile-device-access plugins (it stands aside for a sending hermes-mobile-push plugin and keeps both plugins' data paths, never removing them itself). Installs one Python dependency, cryptography (>=50,<51), for encrypted previews. Disclosure — when paired, notifications, Live Activity snapshots and device wake requests are POSTed to the push relay URL you or the app configure (HERMES_MOBILE_PUSH_RELAY_URL or the pairing), carrying the install key as a bearer token that is never forwarded across redirects; previews are AES-256-GCM encrypted (a content-free alert when that is unavailable, never plaintext) and Live Activity snapshots carry only counts, times and HMAC-keyed ids, never names or text. It adds dashboard routes under /api/plugins/hermes-mobile-app-connector/ for pairing and for the phone to claim requests and post results, stores the pairing (0600), a shared preview key and a per-profile SQLite request queue under plugin-data/, and runs two background threads for push deliveries and Live Activity snapshots. Device results (calendar, health, contacts, location) enter the conversation and go to your model provider; arguments and results are pruned after 24 hours. A device request can schedule one follow-up cron reply in the same profile when its result arrives (and never chains follow-up jobs inside a cron run unless cron.allow_agent_scheduling is enabled). No telemetry, no shell commands, no self-updates.",
+        "badge": "official"
+      },
+      {
+        "name": "qqbot",
+        "title": "qqbot",
+        "summary": "QQ Bot messaging platform on Tencent's official QQ Bot API v2, where messages and media travel between Tencent's QQ Bot servers (bots.qq.com, api.sgroup.qq.com and the bot WebSocket) and your Hermes gateway using your own QQ Bot App ID and App Secret: DMs, group and guild chats over QQ's bot WebSocket, native media, voice transcription, scan-to-configure setup and cron home-channel delivery. Installed by default on Hermes 0.24.0 and newer; it stays idle until you set a QQ App ID and secret. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — the plugin downloads attachment URLs from received messages, uploads voice audio to your configured speech-to-text provider (Zhipu GLM-ASR by default) when QQ has no transcript, contacts q.qq.com only during scan-to-configure setup, and its requests carry a User-Agent with the adapter, Python, OS and Hermes versions.",
+        "badge": "official"
+      },
+      {
+        "name": "weixin",
+        "title": "weixin",
+        "summary": "Weixin (personal WeChat) messaging platform over Tencent's iLink Bot API: QR login in `hermes gateway setup`, DMs with pairing or allowlists, native images, video, voice and documents through the encrypted CDN, and cron home-channel delivery (deliver=weixin). Installed by default on Hermes 0.24.0 and newer; it stays idle until you log in. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages and media travel between Tencent's iLink servers (ilinkai.weixin.qq.com, novac2c.cdn.weixin.qq.com) and your Hermes gateway using the bot token from your own QR login, which is saved in your profile's .env and weixin/accounts/. The plugin also downloads image URLs that appear in replies so it can send them as native media.",
+        "badge": "official"
+      },
+      {
+        "name": "xchat",
+        "title": "xchat",
+        "summary": "X Chat gateway platform: talk to Hermes in X's end-to-end encrypted DMs. Hermes runs as the X account you connect: chat with it in your own self-chat (\"message yourself\"), or give it a separate account and DM that. Messages are decrypted and encrypted locally with X's official Chat XDK, so X only routes ciphertext. Messages arrive by polling, or live over the X Activity API stream when an app Bearer token (XCHAT_BEARER_TOKEN) is set; each streamed message is billed like a DM event read. Encrypted media, threaded replies, group mention gating and cron delivery.",
+        "badge": "official"
+      },
+      {
+        "name": "stream-platform",
+        "title": "Stream",
+        "summary": "Talk to Hermes from a Stream voice ring. Stream's iPhone app posts what you say to a signed webhook on your machine; Hermes answers when you address it (\"Hermes, …\" or \"ask Hermes …\"), and the answer is saved as a note in your Stream \"Hermes\" folder, where Stream reads it back when you ask. Setup is guided in chat (\"Connect my Stream ring\"), with `hermes stream setup`, `status` and `watch` commands and a settings page in Hermes Desktop. Disclosure — opens an HTTP listener on 127.0.0.1 only (port 8655); you choose how it is reached from the internet (Tailscale Funnel, a Cloudflare named tunnel, a reverse proxy) and the plugin starts no tunnel itself; every request must carry Stream's HMAC-SHA256 signature, checked against a signing secret stored through Hermes as STREAM_WEBHOOK_SECRET; the platform is trusted_inbound, so signed requests skip user allowlists and pairing, and spoken text is never read as a gateway command; with the default STREAM_FILTER=instruction every utterance you say to your ring is sent to your configured model, which decides whether it was meant for Hermes (prefix or mention filters it on your machine first); talks to Stream only through your own Stream MCP connection in Hermes, after you add it to the plugin's mcp_allowlist: it lists folders, creates or updates the Hermes folder, saves notes there, and reads your last few interactions to see what Stream answered; during setup it posts one empty request to the public address you give it and checks local ports 20241-20245 for a Cloudflare quick tunnel so it can warn you; keeps your webhook address and last-request times in stream_session.json and a log of the ring conversation (about 1 MB) in logs/stream-ring.jsonl under the Hermes home; one Python dependency (aiohttp>=3.10,<4); no shell commands, child processes, telemetry or self-update.",
+        "badge": "verified"
       }
     ]
   },
@@ -1836,5 +2693,8 @@
         ]
       }
     ]
+  },
+  "pairing.list": {
+    "users": []
   }
 }
