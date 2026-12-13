@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import fs, units
+from hermes.core.config.views import ComputerUseSection
 from hermes.core.scalars import parse_bool
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
@@ -372,7 +373,7 @@ def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[s
     res = _input(cua, action, args)
     if not (args.get("capture_after") and res.ok and cua.target):
         return _dump(_payload(res))
-    mode = str(ctx.config.get("computer_use.capture_after_mode") or "som")
+    mode = ctx.config.view(ComputerUseSection).capture_after_mode or "som"
     target = dict(cua.target)
     cap = cua.capture(mode if mode in ("som", "ax", "vision") else "som", None, target["pid"], target["window_id"])
     return _shown(ctx, cap, *_capture_payload(ctx, desktop, cap), action=_payload(res))

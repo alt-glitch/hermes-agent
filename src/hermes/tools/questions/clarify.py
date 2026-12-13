@@ -10,6 +10,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from hermes.core.config.views import SecuritySection
 from hermes.tools.questions.types import Clarify, ClarifyQuestion, ClarifyReply, NoReply, Outcome
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
@@ -93,10 +94,9 @@ class _Shown:
 
     def __init__(self, ctx: ToolContext) -> None:
         from hermes.core.redact import Mode, Redactor, RedactPolicy
-        from hermes.core.scalars import parse_bool
         from hermes.tools.approval.display import visible
 
-        redactor = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
+        redactor = Redactor(RedactPolicy(enabled=ctx.config.view(SecuritySection).redact_secrets))
         self.one = lambda text: visible(str(redactor.redact(text, Mode())), prose=True)
 
     def labels(self, texts: tuple[str, ...]) -> tuple[str, ...]:

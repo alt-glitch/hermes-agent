@@ -13,6 +13,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from hermes.core.config.views import SkillsSection
 from hermes.core.fs import FileLock
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import batch as batch
@@ -38,8 +39,7 @@ def _dumps(result: Mapping[str, Any]) -> str:
 
 def _skills(ctx: ToolContext) -> edit.Skills:
     settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
-    section = ctx.config.get("skills")
-    scan = parse_bool(section.get("guard_agent_created"), False) if isinstance(section, dict) else False
+    scan = ctx.config.view(SkillsSection).guard_agent_created
     return edit.Skills(settings, Path(os.fspath(ctx.home.root)), ctx.home.profile.name, scan)
 
 

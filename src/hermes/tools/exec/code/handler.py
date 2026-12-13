@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import units
+from hermes.core.config.views import ConfigRoot
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
 from hermes.tools.exec.code import output, remote
@@ -130,7 +131,7 @@ def _environ(ctx: ToolContext, passthrough: tuple[str, ...]) -> dict[str, str]:
     env = child_environ(ctx.environ, passthrough)
     env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1",
                HERMES_HOME=os.fspath(ctx.home))
-    if isinstance(zone := ctx.config.get("timezone"), str) and zone.strip():
+    if (zone := ctx.config.view(ConfigRoot).timezone).strip():
         env["TZ"] = zone.strip()
     return env
 

@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from hermes.core.config.store import Config
+from hermes.core.config.views import SkillsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import usage as usage
@@ -91,9 +93,8 @@ def forget(skills_dir: Path, name: str) -> None:
 # --- the audit ledger ----------------------------------------------------------------------------
 
 
-def ledger_on(config: Any) -> bool:
-    skills = config.get("skills")
-    return parse_bool(skills.get("ledger", True), True) if isinstance(skills, dict) else True
+def ledger_on(config: Config) -> bool:
+    return config.view(SkillsSection).ledger
 
 
 def snapshot(home: Path, root: Path | None) -> list[dict[str, str]]:

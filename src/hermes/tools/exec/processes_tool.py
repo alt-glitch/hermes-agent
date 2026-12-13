@@ -21,7 +21,7 @@ from hermes.core.background import (
     from_receipt,
     termination_source,
 )
-from hermes.core.scalars import parse_bool
+from hermes.core.config.views import TerminalSection
 from hermes.core.text import strip_ansi
 from hermes.core.units import epoch_seconds
 from hermes.tools.exec import environment
@@ -289,7 +289,7 @@ def _quiet_policy(proc: Proc, action: str, result: dict[str, Any], ctx: ToolCont
         return result
     proc.quiet_checks = proc.quiet_checks + 1 if proc.tail.total == proc.last_total else 0
     proc.last_total = proc.tail.total
-    enabled = parse_bool(ctx.config.get("terminal.process_wait_auto_notify"), True)
+    enabled = ctx.config.view(TerminalSection).process_wait_auto_notify
     deliverable = ctx.async_delivery and not (ctx.environ.get("HERMES_KANBAN_TASK") or "").strip()
     if proc.quiet_checks < _PROMOTE_AFTER or not enabled or not deliverable:
         return result

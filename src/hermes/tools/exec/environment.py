@@ -14,8 +14,8 @@ from pathlib import Path
 
 from hermes.core import platform, units
 from hermes.core.background import Process, ProcId
+from hermes.core.config.views import SecuritySection
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
-from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
 from hermes.tools.exec import shell
 from hermes.tools.exec.backends.contract import Backend, BackendError
@@ -159,7 +159,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
 
 def redactors(ctx: ToolContext) -> tuple[Callable[[str, str], str], Callable[[str], str]]:
     """(what a command printed, a command line) redaction under `security.redact_secrets`."""
-    redactor = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
+    redactor = Redactor(RedactPolicy(enabled=ctx.config.view(SecuritySection).redact_secrets))
     return (lambda text, command: str(redactor.redact(strip_ansi(text), Mode(source=redaction_source(command)))),
             lambda text: str(redactor.redact(text, Mode(source=Source.TEXT))))
 

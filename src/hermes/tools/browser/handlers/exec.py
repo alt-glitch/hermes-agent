@@ -16,8 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermes.core.config.views import SecuritySection
 from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
-from hermes.core.scalars import parse_bool
 from hermes.tools.browser import harness, screenshot
 from hermes.tools.browser import session as _state
 from hermes.tools.browser import settings as _settings
@@ -173,7 +173,7 @@ def _clamp(value: Any) -> int:
 
 
 def redactor(ctx: ToolContext, state: BrowserState) -> Redactor:
-    enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+    enabled = ctx.config.view(SecuritySection).redact_secrets
     return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets))
 
 

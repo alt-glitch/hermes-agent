@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import units
+from hermes.core.config.views import SecuritySection, ToolOutputSection
 from hermes.core.paths import expand_user
-from hermes.core.scalars import parse_bool, parse_int
 from hermes.tools.exec import environment, guards, shell
 from hermes.tools.exec import hints as hints
 from hermes.tools.exec import output as output
@@ -232,11 +232,11 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             env.cwd = ended
-    limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
+    limit = ctx.config.view(ToolOutputSection).max_bytes
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
     seen = output.shown(raw, request.command, note, ctx,
-                        limit=limit, enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
+                        limit=limit, enabled=ctx.config.view(SecuritySection).redact_secrets)
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."

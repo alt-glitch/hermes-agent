@@ -31,16 +31,18 @@ pytestmark = [pytest.mark.platforms("linux"),
 
 @pytest.fixture
 def display(tmp_path: Path) -> Iterator[str]:
-    # No number given: Xvfb takes a free display and writes its number to `told` once it accepts clients (a fixed
-    # number collided with another run's display: its client then reached a server that went away).
-    ready, told = os.pipe()
-    server = subprocess.Popen(["Xvfb", "-displayfd", str(told), "-screen", "0", "800x600x24", "-nolisten", "tcp"],
+    # The first display number nobody holds (an X server keeps `/tmp/.X<n>-lock`), from one this process picks: a
+    # fixed few collided with another run's display, whose client then reached a server that went away.
+    start = 100 + os.getpid() % 800
+    number = next(n for n in range(start, start + 100) if not Path(f"/tmp/.X{n}-lock").exists())
+    ready, told = os.pipe()  # Xvfb writes the display's number to `told` once it accepts clients
+    server = subprocess.Popen(["Xvfb", f":{number}", "-displayfd", str(told), "-screen", "0", "800x600x24",
+                               "-nolisten", "tcp"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                               pass_fds=(told,))
     os.close(told)
     with os.fdopen(ready) as reader:
-        number = reader.readline().strip()
-    assert number.isdigit(), "Xvfb did not start"
+        assert reader.readline().strip() == str(number), "Xvfb did not start"
     yield f":{number}"
     server.terminate()
     server.wait(5)

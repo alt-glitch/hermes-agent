@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from hermes.core.config.views import SecuritySection
 from hermes.tools.registry.types import ToolContext
 
 MAX_STDOUT_BYTES = 50_000
@@ -20,10 +21,9 @@ Redact = Callable[[str], str]
 
 def redactor(ctx: ToolContext) -> Redact:
     from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
-    from hermes.core.scalars import parse_bool
     from hermes.core.text import strip_ansi
 
-    engine = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
+    engine = Redactor(RedactPolicy(enabled=ctx.config.view(SecuritySection).redact_secrets))
     return lambda text: str(engine.redact(strip_ansi(text), Mode(source=Source.CODE_OUTPUT)))
 
 

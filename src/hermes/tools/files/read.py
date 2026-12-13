@@ -11,6 +11,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.config.views import ConfigRoot, ToolOutputSection
 from hermes.core.scalars import parse_int
 from hermes.tools.files import ledger as ledger
 from hermes.tools.files import page as page
@@ -168,8 +169,8 @@ def _refusal(raw: str, ctx: ToolContext) -> tuple[str | None, str]:
 
 
 def _max_chars(ctx: ToolContext) -> int:
-    value = ctx.config.get("file_read_max_chars")
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 100_000
+    value = ctx.config.view(ConfigRoot).file_read_max_chars
+    return value if value > 0 else 100_000
 
 
 def _tail_start(path: str, tail: int, max_len: int) -> int:
@@ -185,8 +186,8 @@ def read_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
 
 
 def _read(raw: str, args: Mapping[str, Any], ctx: ToolContext) -> str:
-    offset, limit, tail = _pagination(args, parse_int(ctx.config.get("tool_output.max_lines"), 2000))
-    max_len = parse_int(ctx.config.get("tool_output.max_line_length"), 2000)
+    offset, limit, tail = _pagination(args, ctx.config.view(ToolOutputSection).max_lines)
+    max_len = ctx.config.view(ToolOutputSection).max_line_length
     answer, resolved = _refusal(raw, ctx)
     if answer is not None:
         return answer
