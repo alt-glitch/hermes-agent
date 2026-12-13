@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -56,18 +56,29 @@ _RELOAD_ERRORS: Final = {
 
 @dataclass(frozen=True, slots=True)
 class Status:
+    """A snapshot of the proxy: the binary found (and its version when asked), which of the proxy directory's
+    files exist, the daemon's pid when it is running and whether its tunnel listener accepts."""
+
+    files: ProxyState
     binary: Path | None = None
     binary_version: str = ""
-    config: Path | None = None
-    ca_cert: Path | None = None
+    has_config: bool = False
+    has_ca: bool = False
     pid: int | None = None
     listening: bool = False
     tunnel_port: int = DEFAULT_TUNNEL_PORT
-    warnings: tuple[str, ...] = field(default=())
+
+    @property
+    def config(self) -> Path | None:
+        return self.files.config if self.has_config else None
+
+    @property
+    def ca_cert(self) -> Path | None:
+        return self.files.ca_cert if self.has_ca else None
 
     @property
     def configured(self) -> bool:
-        return self.config is not None and self.ca_cert is not None
+        return self.has_config and self.has_ca
 
 
 # -- the binary ---------------------------------------------------------------------------------------
@@ -190,10 +201,9 @@ def status(home: Path, environ: Mapping[str, str], *, with_version: bool = False
     binary = find_binary(home, environ)
     pid = read_pid(state)
     running = pid is not None and alive(state, pid)
-    return Status(binary=binary, binary_version=version(binary, environ) if binary and with_version else "",
-                  config=state.config if state.config.exists() else None,
-                  ca_cert=state.ca_cert if state.ca_cert.exists() else None,
-                  pid=pid if running else None, listening=running and listening(host, port), tunnel_port=port)
+    return Status(state, binary=binary, binary_version=version(binary, environ) if binary and with_version else "",
+                  has_config=state.config.exists(), has_ca=state.ca_cert.exists(), pid=pid if running else None,
+                  listening=running and listening(host, port), tunnel_port=port)
 
 
 # -- start and stop -----------------------------------------------------------------------------------

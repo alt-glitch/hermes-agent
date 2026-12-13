@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, NewType
 
 from hermes.tools.exec.egress.state import EgressError
 from pm import InstallError, Layout, ensure_tool, find_tool
@@ -22,6 +22,21 @@ _UUID: Final = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 _NAME: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _ENV_ALLOW: Final = ("PATH", "HOME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "SSL_CERT_DIR", "SSL_CERT_FILE",
                      "SYSTEMROOT", "USERPROFILE", "BWS_SERVER_URL")
+
+
+ProjectId = NewType("ProjectId", str)
+
+
+def project(raw: str) -> ProjectId:
+    """A Bitwarden project id from config (it goes into `bws`'s argv, so anything but a UUID is refused here)."""
+    candidate = raw.strip()
+    if not candidate:
+        raise EgressError("Bitwarden project_id is empty")
+    if not _UUID.match(candidate):
+        raise EgressError(f"secrets.bitwarden.project_id {candidate!r} is not a project UUID "
+                          "(xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).  Run `hermes secrets bitwarden setup` to pick a "
+                          "project.")
+    return ProjectId(candidate)
 
 
 def _binary(home: Path, environ: Mapping[str, str]) -> Path:
@@ -37,18 +52,16 @@ def _binary(home: Path, environ: Mapping[str, str]) -> Path:
                           f"`hermes secrets bitwarden setup`. ({error})") from error
 
 
-def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project_id: str,
+def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
           server_url: str = "") -> dict[str, str]:
-    """name -> value for every secret of *project_id* whose name is a valid variable name."""
+    """name -> value for every secret of *project* whose name is a valid variable name."""
     if not access_token:
         raise EgressError("Bitwarden access token is empty")
-    if not _UUID.match(project_id.strip()):
-        raise EgressError(f"secrets.bitwarden.project_id is not a project id: {project_id!r}")
     env = {name: environ[name] for name in _ENV_ALLOW if name in environ}
     env["BWS_ACCESS_TOKEN"] = access_token
     if server_url:
         env["BWS_SERVER_URL"] = server_url
-    argv = [str(_binary(home, environ)), "secret", "list", "--output", "json", "--", project_id.strip()]
+    argv = [str(_binary(home, environ)), "secret", "list", "--output", "json", "--", project]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                               stdin=subprocess.DEVNULL, timeout=60, check=False)

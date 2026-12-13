@@ -50,8 +50,8 @@ def _mappings(rng: random.Random) -> list[TokenMapping]:
     return found
 
 
-def _plan(mappings: list[TokenMapping], enforce: bool) -> sandbox.Plan:
-    status = Status(config=Path("/p/proxy.yaml"), ca_cert=Path(__file__), pid=1, listening=True, tunnel_port=9090)
+def _plan(mappings: list[TokenMapping], enforce: bool, files: state.ProxyState) -> sandbox.Plan:
+    status = Status(files, has_config=True, has_ca=True, pid=1, listening=True, tunnel_port=9090)
     return sandbox.plan(enabled=True, enforce=enforce, status=status, mappings=mappings) if mappings else \
         sandbox.Plan(enforce=enforce)
 
@@ -90,13 +90,16 @@ print(json.dumps(out))
 """
 
 
-def test_guards_merge_and_fingerprint_match_main() -> None:
+def test_guards_merge_and_fingerprint_match_main(tmp_path: Path) -> None:
+    files = state.ProxyState(tmp_path / "proxy")
+    files.ensure_dir()
+    files.ca_cert.write_text("CA")
     rng = random.Random(20261213)
     cases, ours = [], []
     for _ in range(400):
         mappings = _mappings(rng)
         enforce = rng.random() < 0.8
-        plan = _plan(mappings, enforce)
+        plan = _plan(mappings, enforce, files)
         user = {_case(rng, n): rng.choice(["v", "http://x:1", "--use-bundled-ca --max-old-space-size=4096", ""])
                 for n in rng.sample(NAMES, rng.randint(0, 4))}
         if rng.random() < 0.3:

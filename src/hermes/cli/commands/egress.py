@@ -146,8 +146,8 @@ def _bitwarden_names(console: Console, ctx: Context[object], secrets: Mapping[st
                       "environment.[/red]")
         return None
     try:
-        names = list(bitwarden.fetch(ctx.home.path, ctx.environ, access_token=token, project_id=bw.project_id or "",
-                                     server_url=bw.server_url or ""))
+        names = list(bitwarden.fetch(ctx.home.path, ctx.environ, access_token=token,
+                                     project=bitwarden.project(bw.project_id or ""), server_url=bw.server_url or ""))
     except _FAILURES as error:
         console.print(f"  [red]✗ Could not enumerate Bitwarden secrets: {escape(str(error))}[/red]")
         console.print("  Either fix the Bitwarden config and retry, or rerun setup without --from-bitwarden (the "
@@ -338,7 +338,7 @@ def _daemon_sources(ctx: Context[object], proxy: ProxySection) -> tuple[dict[str
         raise EgressError("credential_source=bitwarden but the access-token env or project_id is empty.  Either set "
                           "both, switch to credential_source: env, or set `proxy.allow_env_fallback: true` to opt "
                           "into the legacy fallback behaviour.")
-    fresh = bitwarden.fetch(ctx.home.path, ctx.environ, access_token=token, project_id=bw.project_id,
+    fresh = bitwarden.fetch(ctx.home.path, ctx.environ, access_token=token, project=bitwarden.project(bw.project_id),
                             server_url=bw.server_url or "")
     missing = sorted(needed - set(fresh))
     if missing and not fallback:
