@@ -231,6 +231,10 @@ export const useThreadWindow = (
     initialOffset: () => Number.MAX_SAFE_INTEGER,
     // Chat mode: prepending an older page keeps the turn being read where it was.
     anchorTo: 'end',
+    // use-stick-to-bottom follows the newest reply. The list's own follow (a reader within this many
+    // pixels of the end) would write the same scroll a second time on every delta and read the
+    // scroller's height before React drew the growth (a forced layout per update): never "at the end".
+    scrollEndThreshold: Number.NEGATIVE_INFINITY,
     rangeExtractor: range => {
       const indexes = defaultRangeExtractor(range)
       const extra = kept.filter(index => index < range.count && !indexes.includes(index))

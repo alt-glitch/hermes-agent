@@ -180,9 +180,11 @@ const watchFrames = (page: Page) =>
 
 const takeFrames = (page: Page) =>
   page.evaluate(() => {
-    const w = window as unknown as { __stress: { busy: number; gaps: number[]; on: boolean } }
+    const w = window as unknown as { __stress: { busy: number; gaps: number[]; on: boolean; moved?: number } }
     w.__stress.on = false
     return {
+      // How far the wheel actually moved the content (an app that stops at the top of what it drew moves less).
+      ...(w.__stress.moved === undefined ? {} : { movedPx: Math.round(w.__stress.moved) }),
       busyMs: Math.round(w.__stress.busy),
       frames: w.__stress.gaps.length,
       slow: w.__stress.gaps.filter(g => g > 33).length,
@@ -190,17 +192,23 @@ const takeFrames = (page: Page) =>
   })
 
 /** Wheel the scroller holding `text` by 120 steps of `dy`, one a frame. */
-const wheel = async (page: Page, text: string, dy: number) => {
+/** The thread's own scroller in each app (main's assistant-ui viewport, the rewrite's thread). Found by
+ * walking up from the text, a nested scroller (a wide table, a code block) took the wheel instead. */
+const THREAD_SCROLLER = '[data-slot="aui_thread-viewport"], .thread-scroll'
+
+const wheel = async (page: Page, text: string, dy: number, selector?: string) => {
   await watchFrames(page)
   await page.evaluate(
-    ({ text: needle, dy: step }) =>
+    ({ text: needle, dy: step, selector: named }) =>
       new Promise<void>(done => {
         const holder = [...document.querySelectorAll('body *')].find(
           node => node.childElementCount === 0 && node.textContent?.includes(needle),
         )
         const scrolls = (node: Element) =>
           node.scrollHeight > node.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(node).overflowY)
-        let scroller: Element | null = holder ?? null
+        let scroller: Element | null = named
+          ? (holder?.closest(named) ?? document.querySelector(named))
+          : (holder ?? null)
         while (scroller && !scrolls(scroller)) scroller = scroller.parentElement
         // Not under the text (a virtualized or portaled list): the tallest scroller on that side of the window.
         if (!scroller) {
@@ -211,15 +219,19 @@ const wheel = async (page: Page, text: string, dy: number) => {
               .sort((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? null
         }
         let left = 120
+        const w = window as unknown as { __stress: { moved: number } }
+        w.__stress.moved = 0
         const step1 = () => {
           if (!scroller || left-- <= 0) return done()
+          const before = scroller.scrollTop
           scroller.scrollTop += step
+          w.__stress.moved += Math.abs(scroller.scrollTop - before)
           scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: step, bubbles: true }))
           requestAnimationFrame(step1)
         }
         requestAnimationFrame(step1)
       }),
-    { text, dy },
+    { text, dy, selector },
   )
   return takeFrames(page)
 }
@@ -268,7 +280,7 @@ const run = async (
     // STRESS_PROFILE=<dir>: a CPU profile of each app's thread scroll, for finding what a slow frame spends.
     const profile = process.env.STRESS_PROFILE
     if (profile) await cdp.send('Profiler.enable').then(() => cdp.send('Profiler.start'))
-    const threadScroll = await wheel(page, END_MARKER, -400)
+    const threadScroll = await wheel(page, END_MARKER, -400, THREAD_SCROLLER)
     if (profile) {
       const { profile: taken } = await cdp.send('Profiler.stop')
       await Bun.write(`${profile}/${which}-scroll.cpuprofile`, JSON.stringify(taken))
