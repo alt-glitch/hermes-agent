@@ -28,6 +28,7 @@ from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import Part, Ran, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.verdict import reads_failed
 
 logger = logging.getLogger(__name__)
 
@@ -255,7 +256,9 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
                           error_type="tool_result_contract", tool=spec.name, result_type=kind)
         return ToolOutcome(text, Status.ERROR)
-    return ToolOutcome(_bound_json_error(result), Status.OK, edits=tuple(edits))
+    # A result that says the call failed ends it failed, as main reads results (terminal request R9).
+    status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
+    return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,

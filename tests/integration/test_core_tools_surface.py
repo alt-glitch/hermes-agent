@@ -153,11 +153,12 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     blind = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "process_manage", "arguments": {}}]}'),
                          surface, ctx).outcome
     assert blind.status is Status.INVALID and "missing required argument(s): action" in blind.content
-    # The bridge reaches a deferred tool's handler (text_to_speech, its engine not installed here).
+    # The bridge reaches a deferred tool's handler (text_to_speech, its engine not installed here); its
+    # `success: false` with an error ends the call failed, as main reads it (R9).
     spoken = dispatch.run(ToolCall("c", "tool_call",
                                    '{"calls": [{"name": "text_to_speech", "arguments": {"text": "x"}}]}'),
                           surface, ctx).outcome
-    assert spoken.status is Status.OK and json.loads(spoken.content)["success"] is False
+    assert spoken.status is Status.ERROR and json.loads(spoken.content)["success"] is False
     alias = dispatch.normalize(ToolCall("p", "process", '{"action": "list"}'), surface)
     assert (alias.name, json.loads(alias.arguments)) == ("tool_call", {"calls": [{"name": "process_manage",
                                                                                      "arguments": {"action": "list"}}]})
