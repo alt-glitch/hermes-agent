@@ -13,6 +13,7 @@ from hermes.slash import (
     insights,
     queue,
     reports,
+    rollback,
     session,
     settings,
     skills,
@@ -70,6 +71,7 @@ APP_WORKFLOWS = Group[Host]({"plan": workflows.plan_app, "learn": workflows.lear
 APPROVALS = Group[Host]({"approvals": settings.approvals})
 CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
 CHAT_INFO = Group[Host]({"version": info.version_chat})
+CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
 CHAT_REPORTS = Group[reports.Readings]({"usage": reports.usage_chat, "context": reports.context_chat})
 CHAT_SETTINGS = Group[settings.ChatHost]({"approvals": settings.approvals_chat})
 APP_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_app})

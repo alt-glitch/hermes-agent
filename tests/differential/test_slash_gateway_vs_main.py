@@ -71,13 +71,13 @@ class Chat:
         return self.shown()[before:before + answers]
 
 
-def _config(provider: Any, standin: TelegramStandIn, main: bool) -> str:
+def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None) -> str:
     port = provider.server_address[1]
     model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
         "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
         else {"telegram": {"base_url": standin.url}})
-    return json.dumps({"model": model, **telegram}, indent=2) + "\n"   # JSON is YAML
+    return json.dumps({"model": model, **telegram, **(extra or {})}, indent=2) + "\n"   # JSON is YAML
 
 
 @contextlib.contextmanager
@@ -86,7 +86,8 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
     sides: list[Chat] = []
     closers: list[Callable[[], None]] = []
 
-    def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> Chat:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
+              environ: dict[str, str] | None = None) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -94,18 +95,19 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         closers.append(standin.close)
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
-        (home / "config.yaml").write_text(_config(provider, standin, main))
+        (home / "config.yaml").write_text(_config(provider, standin, main, config))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
                                    f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
         if main:
             ensure_sites()
-            gateway = MainGateway(base, home, {})
+            gateway = MainGateway(base, home, environ or {})
             gateway.start()
             chat = Chat(standin, gateway.stop, base / "requests.jsonl")
         else:
             env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "BENCH_"))}
-            env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"), "TZ": "UTC"}
+            env |= {**(environ or {}), "HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(base / "locks"),
+                    "TZ": "UTC"}
             proc = subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL)
 
@@ -312,3 +314,46 @@ def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[st
         label, printed = answers[6], answers[9]
         assert len(label) == 1 and label[0].startswith("Hermes Agent v")
         assert label == printed, "main" if main else "new"
+
+
+def test_rollback_answers_as_mains_gateway(chats: Callable[..., Chat], tmp_path: Path) -> None:
+    """With checkpoints on, a turn that writes a file leaves a snapshot: `/rollback` lists it, a number past the
+    list is refused, `/rollback 1` restores the files and says what it kept. The directory, hashes and times differ
+    per side and are masked.
+
+    WAITING (gateway, plans/gateway-v1.md "From slash ~18:30"): the rewrite's chat conversations run in the profile
+    home (`NewSession` without a cwd), where main's run in `TERMINAL_CWD` (default the user's home), so the
+    rewrite's snapshot also holds the home's databases and its restore keeps them as hand-edits. The restore's
+    first two lines are compared; the whole answers by the strict xfail below."""
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
+              {"text": "Wrote it."}]
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        work = tmp_path / ("work-main" if main else "work-new")
+        work.mkdir()
+        chat = chats(main, script, {"checkpoints": {"enabled": True}, "terminal": {"cwd": str(work)}},
+                     {"TERMINAL_CWD": str(work)})
+        answers = [chat.say("write a note", 1)]
+        chat.idle()
+        answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/rollback 1")]
+        directory = str(work) if main else str(chat.home)
+        shown[main] = [_rollback_masked(text.replace(directory, "$DIR")) for step in answers for text in step]
+    ROLLBACK.update(shown)
+    assert shown[True][1].startswith("📸 Checkpoints for $DIR:\n\n  1. $HASH  $TIME  before write_file")
+    assert shown[True][2] == "Invalid checkpoint number. Use 1-1."
+    assert shown[True][3].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
+    assert shown[False][:3] == shown[True][:3]
+    assert shown[False][3].splitlines()[:2] == shown[True][3].splitlines()[:2]
+
+
+ROLLBACK: dict[bool, list[str]] = {}
+
+
+def _rollback_masked(text: str) -> str:
+    text = re.sub(r"\b[0-9a-f]{7,8}\b", "$HASH", text)
+    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "$TIME", text)
+
+
+@pytest.mark.xfail(reason="WAITING (gateway): chat conversations run in the profile home", strict=True)
+def test_rollback_restore_keeps_what_mains_keeps() -> None:
+    assert ROLLBACK and ROLLBACK[False] == ROLLBACK[True]

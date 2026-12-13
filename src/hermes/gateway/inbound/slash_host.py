@@ -58,7 +58,7 @@ CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "
 TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
-                                groups.CHAT_REPORTS, elsewhere=CHAT,
+                                groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not
                                 # start (asked in plans/gateway-v1.md); built for the terminal UI.
                                 refused={"bg": NOT_BUILT})

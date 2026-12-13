@@ -16,7 +16,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.agent import CompactionPolicy, Session, SessionOptions
+from hermes.agent import (
+    CheckpointError,
+    CheckpointsOff,
+    CompactionPolicy,
+    Session,
+    SessionBusy,
+    SessionOptions,
+)
+from hermes.agent.checkpoints import CheckpointPolicy
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
@@ -36,7 +44,7 @@ from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
 if TYPE_CHECKING:
-    from hermes.agent import CompactionReport, ContextBreakdown
+    from hermes.agent import Checkpoint, CompactionReport, ContextBreakdown, Rollback
     from hermes.core.i18n import Strings
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
@@ -236,6 +244,28 @@ class ServerHost:
 
         services.live.aside(key, answer)
         return task
+
+    def checkpoints(self) -> tuple[list[Checkpoint], str]:
+        """`/rollback`'s list for the conversation's directory. A conversation not stored yet has no
+        directory of its own: this host's, with nothing in it, when checkpoints are on."""
+        key = self._session
+        if key is None or not self._stored():
+            if not CheckpointPolicy.from_config(Config(dict(self.config))).enabled:
+                raise CheckpointsOff(key or "")
+            return [], str(self.cwd)
+        return self._services.engine.use(key, lambda session: (session.checkpoints(), str(session.cwd)))
+
+    def roll_back(self, target: str, *, everything: bool) -> Rollback:
+        """Restore the files only (the conversation is not taken back), as `main`'s messaging `/rollback`."""
+        key = self._session
+        if key is None or not self._stored():
+            raise CheckpointError("No checkpoints found")
+        self._writable(key)
+        try:
+            return self._services.engine.use(key, lambda session: session.rollback(target, everything=everything,
+                                                                                   rewind=False))
+        except SessionBusy:
+            raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
 
     def background(self, prompt: str) -> str | None:
         """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any

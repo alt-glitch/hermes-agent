@@ -192,7 +192,8 @@ def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
     host = FakeHost(home)
     host.surface = Surface.GATEWAY
     chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
-                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"))
+                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"),
+                                refused={"bg": NOT_BUILT})
     words = shared_dispatch("/config", host, chat).plain()
     assert words == STRINGS("gateway.unknown_command", command="config")
 
