@@ -16,6 +16,7 @@ from hermes.slash import (
     goal_command,
     info,
     insights,
+    login,
     queue,
     reports,
     rollback,
@@ -108,3 +109,4 @@ CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator
 CRON = Group[Host]({"cron": cron_command.cron})
 BACKUP = Group[Host]({"backup": backup_command.backup})
 CHAT_BILLING = Group[billing.NousAccount]({"billing": billing.billing_chat})
+CHAT_LOGIN = Group[login.ChatLogin]({"login": login.login_chat})

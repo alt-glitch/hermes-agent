@@ -12,6 +12,7 @@ is sent as a turn under the command's own request id (so a retried command sends
 import hashlib
 import sqlite3
 import subprocess
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -30,9 +31,10 @@ from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
-from hermes.core.units import seconds
+from hermes.core.units import epoch_seconds, seconds
 from hermes.model import ModelError, RouteError, context_window
 from hermes.model.credentials import AuthStore
+from hermes.model.credentials.login import free_tier
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import maintenance, turns
@@ -383,6 +385,12 @@ class ServerHost:
         login = None if snapshot.corrupt else snapshot.provider_state("nous")
         token = login.get("access_token") if login else None
         return isinstance(token, str) and bool(token.strip())
+
+    def nous_account_signed_in(self) -> bool:
+        snapshot = AuthStore.at(self.home.path).read()
+        if snapshot.corrupt:
+            return False
+        return free_tier.signed_in_account(snapshot.provider_state("nous"), epoch_seconds(time.time()))
 
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging

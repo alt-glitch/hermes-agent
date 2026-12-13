@@ -28,6 +28,7 @@ _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
 _INVALID = re.compile(r"[^a-z0-9_]")
 _UNDERSCORES = re.compile(r"_{2,}")
 _PAGE = {"telegram": 15}
+LOGIN_BLOCKED = frozenset({"ntfy", "raft", "a2a"})   # `main`'s `_LOGIN_BLOCKED_PLATFORMS`
 
 
 class GatewayHost(ServerHost):
@@ -52,6 +53,13 @@ class GatewayHost(ServerHost):
     @property
     def busy(self) -> bool:
         return self._running
+
+    def direct_message(self) -> bool:
+        """`main`'s paired-DM rule for /login: a private chat with an id, not on ntfy, raft or a2a."""
+        if self.inbound is None:
+            return False
+        chat = self.inbound.chat
+        return chat.chat_type.value == "dm" and bool(chat.chat_id) and chat.platform not in LOGIN_BLOCKED
 
     def subscribe(self, task: str, board: str | None) -> bool:
         """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
@@ -84,7 +92,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, gro
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_DIFF, groups.CHAT_PAUSE, groups.CHAT_INIT,
-                                groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING,
+                                groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not
                                 # start (asked in plans/gateway-v1.md); built for the terminal UI.

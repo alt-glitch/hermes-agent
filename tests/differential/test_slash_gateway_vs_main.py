@@ -491,20 +491,67 @@ CLOSED_PORTAL = "http://127.0.0.1:9"
 BILLING = ("/billing", "/billing topup", "/billing upgrade", "/BILLING  Upgrade ", "/billing now", "/billing topup 5")
 
 
+GROUP = -4001
+
+
+def _portal_side(tmp_path: Path, main: bool, signed_in: bool, start: Callable[..., Chat]) -> Chat:
+    chat = start(main, environ={"HERMES_PORTAL_BASE_URL": CLOSED_PORTAL, "NOUS_PORTAL_BASE_URL": CLOSED_PORTAL})
+    if signed_in:
+        (chat.home / "auth.json").write_text(json.dumps({"version": 1, "active_provider": "nous", "providers": {
+            "nous": {"portal_base_url": CLOSED_PORTAL, "client_id": "hermes-cli", "token_type": "Bearer",
+                     "access_token": "nous-at-1", "refresh_token": "nous-rt-1",
+                     "obtained_at": "2026-12-01T00:00:00+00:00", "expires_at": "2099-01-01T00:00:00+00:00"}}}))
+    return chat
+
+
 def _billing(tmp_path: Path, signed_in: bool) -> dict[bool, list[list[str]]]:
     shown: dict[bool, list[list[str]]] = {}
     for main in (True, False):
         with started(tmp_path / ("main" if main else "new")) as start:
-            chat = start(main, environ={"HERMES_PORTAL_BASE_URL": CLOSED_PORTAL, "NOUS_PORTAL_BASE_URL": CLOSED_PORTAL})
-            if signed_in:
-                home = tmp_path / ("main" if main else "new") / ("main" if main else "new") / "home"
-                (home / "auth.json").write_text(json.dumps({"version": 1, "active_provider": "nous", "providers": {
-                    "nous": {"portal_base_url": CLOSED_PORTAL, "client_id": "hermes-cli", "token_type": "Bearer",
-                             "access_token": "nous-at-1", "refresh_token": "nous-rt-1",
-                             "obtained_at": "2026-01-01T00:00:00+00:00",
-                             "expires_at": "2099-01-01T00:00:00+00:00"}}}))
+            chat = _portal_side(tmp_path, main, signed_in, start)
             shown[main] = [chat.say(line) for line in BILLING]
     return shown
+
+
+def _in_group(chat: Chat, text: str) -> str:
+    """*text* from the user in a group chat; the chat's answer there."""
+    def answers() -> list[str]:
+        texts = []
+        for params in chat.standin.sent():
+            if str(params.get("chat_id")) == str(GROUP):
+                rendered = render(str(params["text"]), params.get("parse_mode"))
+                texts.append(f"REJECTED: {rendered.reason}" if isinstance(rendered, Rejected) else rendered.text)
+        return texts
+
+    before = len(answers())
+    chat.standin.user_says(text, chat=GROUP, chat_type="group", user=USER)
+    until(lambda: len(answers()) > before, timeout=120, why=f"no answer to {text!r} in the group")
+    return answers()[before]
+
+
+def _login(tmp_path: Path, signed_in: bool) -> dict[bool, tuple[str, list[str]]]:
+    shown: dict[bool, tuple[str, list[str]]] = {}
+    for main in (True, False):
+        with started(tmp_path / ("main" if main else "new")) as start:
+            chat = _portal_side(tmp_path, main, signed_in, start)
+            shown[main] = (_in_group(chat, "/login"), chat.say("/login"))
+    return shown
+
+
+def test_login_answers_as_mains_gateway_without_a_sign_in_attempt(tmp_path: Path) -> None:
+    """A group chat is sent to a direct message; a profile already holding a signed-in account says so."""
+    assert main_python()
+    shown = _login(tmp_path, signed_in=True)
+    assert shown[True] == ("Sign in from a direct message with Hermes.", ["Already signed in."])
+    assert shown[False] == shown[True]
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING core: starting a Nous sign-in from a chat needs a start/wait/cancel "
+                   "attempt API a server can drive (plans/core-v1.md, 'From slash' /login); the rewrite answers the "
+                   "not-built words there")
+def test_login_from_a_signed_out_dm_answers_as_mains_gateway(tmp_path: Path) -> None:
+    shown = _login(tmp_path, signed_in=False)
+    assert shown[False] == shown[True]
 
 
 def test_billing_signed_out_answers_as_mains_gateway(tmp_path: Path) -> None:
