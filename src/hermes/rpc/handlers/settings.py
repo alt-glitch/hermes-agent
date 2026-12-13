@@ -116,26 +116,26 @@ def models_plan(call: Call[Services], params: m.ModelCommand) -> m.ModelPlan:
     if request.reset:
         if not default:
             raise Fail("invalid_params", "There is no profile default to restore.", path="$.args")
-        return m.ModelPlan(choice=default, provider=default.provider, reasoning="inherit",
-                           persist=False, revision=profile.revision)
+        return m.ModelPlan(step=m.ModelApply(choice=default, reasoning="inherit"), persist=False,
+                           revision=profile.revision)
     named = request.provider
     provider = next((p.id for p in available.providers
                      if named and (p.id == named or named in p.aliases)
                      and (p.configured or (current and p.id == current.provider))), None)
     if named and not provider:
         raise Fail("invalid_params", "Choose a configured provider with /model.", path="$.args")
-    choice = None
+    step: m.ModelStep = m.ModelPick(provider=provider)
     if request.target:
         provider = provider or (current.provider if current else None) or (default.provider if default else None)
         if not provider or not any(p.id == provider for p in available.providers):
             raise Fail("invalid_params", "Supply --provider with a configured provider.", path="$.args")
         if request.reasoning:
             effort.require(provider, request.target, request.reasoning, ParamPath("$.args"))
-        choice = ModelChoice(model=request.target, provider=provider)
+        step = m.ModelApply(choice=ModelChoice(model=request.target, provider=provider),
+                            reasoning=request.reasoning or None)
     elif request.reasoning:
         raise Fail("invalid_params", "Choose a model with --reasoning.", path="$.args")
-    return m.ModelPlan(choice=choice, provider=provider, reasoning=request.reasoning or None,
-                       persist=request.persist(profile.user.get("model")), revision=profile.revision)
+    return m.ModelPlan(step=step, persist=request.persist(profile.user.get("model")), revision=profile.revision)
 
 
 def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.ModelCatalog:

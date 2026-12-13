@@ -122,7 +122,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       return
     }
     if (method === 'models.plan' && field(params, 'args') === '')
-      return reply({ choice: null, provider: null, reasoning: null, persist: false, revision: 'first' })
+      return reply({ step: { kind: 'pick', provider: null }, persist: false, revision: 'first' })
     if (method === 'commands.list') return reply({ commands: [] })
     if (
       [
@@ -689,9 +689,7 @@ test('leaving a stored chat before model resolution cancels both session and glo
   t.send('/new')
   await tick()
   await t.reply({
-    choice: offered,
-    provider: offered.provider,
-    reasoning: 'high',
+    step: { kind: 'apply', choice: offered, reasoning: 'high' },
     persist: true,
     revision: 'prior',
   })
@@ -704,9 +702,7 @@ test('a saved model change uses the same profile revision and effort as the sess
   const t = await start(undefined, 'previous')
   t.send('/model solver --global --reasoning high')
   await t.reply({
-    choice: offered,
-    provider: offered.provider,
-    reasoning: 'high',
+    step: { kind: 'apply', choice: offered, reasoning: 'high' },
     persist: true,
     revision: 'prior',
   })

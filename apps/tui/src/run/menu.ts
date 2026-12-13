@@ -48,7 +48,7 @@ export class Menu implements Picker {
     return Menu.models(
       catalog,
       model => commit(route.apply(owner, plan, model)),
-      plan.provider,
+      plan.step.provider,
       route.active ?? catalog.current,
     )
   }
