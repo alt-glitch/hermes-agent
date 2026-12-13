@@ -912,11 +912,30 @@ class ModelCommand:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ModelPlan:
-    choice: ModelChoice | None
-    """Null opens the picker, optionally filtered to provider."""
+class ModelPick:
+    """No model was named: open the picker."""
+
+    kind: Literal["pick"] = "pick"
     provider: str | None
+    """Filter the picker to this configured provider."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelApply:
+    """A model was named (or `--reset` restores the profile default): switch to it."""
+
+    kind: Literal["apply"] = "apply"
+    choice: ModelChoice
     reasoning: str | None
+    """The effort to set with it; `inherit` follows the profile default; null leaves it."""
+
+
+type ModelStep = ModelPick | ModelApply
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelPlan:
+    step: ModelStep
     persist: bool
     """Apply to the active chat first, then save for new chats if requested."""
     revision: str

@@ -19,6 +19,7 @@ import {
   Driver,
   FIXTURE,
   freePort,
+  PACKAGED,
   Page,
   stopStandins,
   TMP,
@@ -187,13 +188,12 @@ describe('workspace', () => {
     expect(readFileSync(join(running.home, 'logs', 'desktop.log'), 'utf8')).toContain('running -> quitting')
   }, 60_000)
 
-  const packaged = join(import.meta.dir, '..', '..', 'release', 'linux-unpacked', 'Hermes')
-  test.skipIf(process.platform !== 'linux' || !existsSync(packaged))(
+  test.skipIf(PACKAGED === null)(
     'packaged: the terminal host loads node-pty unpacked from the archive',
     async () => {
       const dir = mkdtempSync(join(TMP, 'packaged-'))
       const port = await freePort()
-      const child = spawn(packaged, [`--remote-debugging-port=${port}`], {
+      const child = spawn(PACKAGED ?? '', [`--remote-debugging-port=${port}`], {
         stdio: 'ignore',
         env: {
           ...process.env,

@@ -22,6 +22,24 @@ allow = [
     "hermes.gateway.platforms",                      # PlatformSpec.factory, loaded by PlatformSpec.load
 ]
 
+[detached_entries]
+# The modules the product starts as a separate process (`python -m <module>`): the module, not the file that
+# starts it. Each must run as a script (a package with `__main__.py`, or a module with a `__main__` guard). A name
+# here is exempt only where it stands right after "-m" in a list or tuple; anywhere else it still counts.
+allow = [
+    "hermes.cli",                          # the `hermes` command table run as a child: the systemd unit when no
+                                           # `hermes` launcher sits beside the interpreter, `hermes migrate
+                                           # agents` driving its own verbs, the RPC maintenance verbs
+    "hermes.gateway",                      # the gateway daemon: login services, `--ensure` from the RPC client,
+                                           # `--restart` from the command center; outlives the process that asked
+    "hermes.services.maintenance",         # the curator/maintenance worker: detached so a review or a gateway
+                                           # tick never runs inside the caller's process or blocks its loop
+    "hermes.services.kanban.worker",       # a kanban task's worker, one process per claimed run (-P keeps the
+                                           # untrusted task directory off sys.path)
+    "hermes.plugins.installation.doctor",  # `hermes plugins doctor` loads a plugin in a throwaway interpreter, so
+                                           # a plugin that crashes or hangs on import cannot take the CLI with it
+]
+
 [broad_except]
 # Functions that must hear every failure and turn it into a typed result (a thread's run loop, a request's
 # outermost handler). The baseline carries today's others.

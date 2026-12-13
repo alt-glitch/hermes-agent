@@ -127,6 +127,7 @@ def _config(**allow: tuple[str, ...]):
         allow.get("background", ()),
         allow.get("environ", ()),
         allow.get("config_reads", ()),
+        allow.get("detached_entries", ()),
     )
 
 
@@ -203,3 +204,38 @@ def test_ruff_findings_are_counted_per_package(tmp_path: Path) -> None:
     (root / "src/hermes/x/unused.py").write_text("import os\n", encoding="utf-8")  # F401
     sites = [s for s in slop.ruff_sites(root) if s.path.name == "unused.py"]
     assert [s.what.split()[0] for s in sites] == ["F401"]
+
+
+SPAWNS = """\
+import sys
+
+DECLARED = [sys.executable, "-I", "-m", "hermes.x.worker", "tick"]
+UNDECLARED = (sys.executable, "-u", "-m", "hermes.x.other")
+ELSEWHERE = "hermes.x.worker"
+"""
+
+
+def test_only_a_declared_detached_entry_after_dash_m_is_exempt(tmp_path: Path) -> None:
+    """A spawned module is exempt only where it follows "-m" and `[detached_entries]` names it: an undeclared
+    `-m` target and the declared name used anywhere else still count."""
+    for rel, text in {"src/hermes/x/__init__.py": "", "src/hermes/x/worker.py": "", "src/hermes/x/other.py": "",
+                      "src/hermes/x/spawn.py": SPAWNS}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    undeclared, _ = slop.measure(tmp_path, _config(), with_ruff=False)
+    declared, _ = slop.measure(tmp_path, _config(detached_entries=("hermes.x.worker",)), with_ruff=False)
+    assert undeclared["hermes.x"]["module_string"] == 3
+    assert declared["hermes.x"]["module_string"] == 2  # UNDECLARED's target and ELSEWHERE
+
+
+def test_every_declared_detached_entry_runs_as_a_script() -> None:
+    """`python -m <entry>` must run something: a package with `__main__.py` or a module with a `__main__` guard
+    (a module without one imports, does nothing and exits 0, as the systemd fallback `-m hermes.cli.entry` did)."""
+    entries = slop.load_config().detached_entries
+    assert entries
+    for entry in entries:
+        base = ROOT / "src" / Path(*entry.split("."))
+        if base.is_dir():
+            assert (base / "__main__.py").is_file(), entry
+        else:
+            assert 'if __name__ == "__main__":' in base.with_suffix(".py").read_text(encoding="utf-8"), entry
