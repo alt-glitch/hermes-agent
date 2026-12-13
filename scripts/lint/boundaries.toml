@@ -87,7 +87,7 @@ owner = "cli"
 # Kanban tools resolve the same shared board and workspace as the CLI and desktop.
 "hermes.tools" = ["hermes.model", "hermes.kanban"]
 "hermes.plugins" = ["hermes.model", "hermes.tools"]
-"hermes.telemetry" = ["hermes.model"]
+"hermes.telemetry" = ["hermes.model", "hermes.tools"]
 "hermes.rpc" = ["hermes.slash"]
 "hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron"]
 "hermes.services" = ["hermes.cron", "hermes.gateway"]
