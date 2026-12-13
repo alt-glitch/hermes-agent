@@ -214,12 +214,11 @@ export function toolPreview(args: string): string {
   if (pattern !== undefined) return path === undefined ? pattern : `${pattern}  in ${path}`
   if (path !== undefined) return get('offset') === undefined ? path : `${path}:${get('offset')}`
   // clarify asks `questions: [{question, choices}]`: the first question, and how many follow.
-  const questions = value['questions']
-  if (Array.isArray(questions)) {
-    const first = questions[0]
-    const asked = isJsonObject(first) && typeof first['question'] === 'string' ? first['question'] : ''
-    if (asked !== '') return questions.length > 1 ? `${asked} (+${questions.length - 1} more)` : asked
-  }
+  const listed = value['questions']
+  const questions: readonly Json[] = Array.isArray(listed) ? listed : []
+  const first = questions[0]
+  const asked = isJsonObject(first) && typeof first['question'] === 'string' ? first['question'] : ''
+  if (asked !== '') return questions.length > 1 ? `${asked} (+${questions.length - 1} more)` : asked
   // Nothing worth saying beside the name: say nothing, never the name twice (designer #19, #32).
   return Object.values(value)
     .filter(v => typeof v === 'string')
