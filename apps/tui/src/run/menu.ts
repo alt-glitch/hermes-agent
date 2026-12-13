@@ -2,6 +2,7 @@
 import type { ModelCatalog, ModelChoice } from '@hermes/wire'
 import type { History } from '@hermes/terminal-model/history'
 import type { Picker } from '../views/screen'
+import type { ModelOwner, ModelRoute } from '../model/route'
 import type { Key } from './key'
 
 interface Choice {
@@ -33,14 +34,30 @@ export class Menu implements Picker {
     )
   }
 
-  static models(catalog: ModelCatalog, use: (choice: ModelChoice) => void): Menu {
-    const models = catalog.providers.flatMap(p =>
-      p.models.map(m => ({
-        label: m.name,
-        detail: `${p.name}${p.configured ? '' : ' (no key)'}`,
-        select: () => use({ provider: p.id, model: m.id }),
-      })),
-    )
+  /** A typed choice can complete immediately. A bare command needs the provider list. */
+  static async modelCommand(
+    owner: ModelOwner,
+    route: ModelRoute,
+    args: string,
+    commit: (choice: Promise<void>) => void,
+  ): Promise<Menu | null> {
+    const plan = await route.command(owner, args)
+    if (!plan) return null
+    const catalog = await owner.client.call('models.list')
+    if (!owner.current()) return null
+    return Menu.models(catalog, model => commit(route.apply(owner, plan, model)), plan.provider)
+  }
+
+  static models(catalog: ModelCatalog, use: (choice: ModelChoice) => void, provider: string | null): Menu {
+    const models = catalog.providers
+      .filter(p => !provider || p.id === provider)
+      .flatMap(p =>
+        p.models.map(m => ({
+          label: m.name,
+          detail: `${p.name}${p.configured ? '' : ' (no key)'}`,
+          select: () => use({ provider: p.id, model: m.id }),
+        })),
+      )
     return new Menu('model', '', filter => {
       const f = filter.toLowerCase()
       return models.filter(m => `${m.label} ${m.detail}`.toLowerCase().includes(f))

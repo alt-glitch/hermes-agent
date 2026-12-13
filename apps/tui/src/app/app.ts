@@ -21,6 +21,7 @@ import {
   type Usage,
 } from '@hermes/wire'
 import type { Launch } from '../launch'
+import { ModelRoute, type ModelOwner } from '../model/route'
 import { Draft } from '../model/composer'
 import { readSession, resolveResume, SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
@@ -167,6 +168,7 @@ export class App {
   private outcome: Outcome = null
   /** Sessions the backend has stored (a resume record names only those). */
   private readonly stored = new Set<string>()
+  route = new ModelRoute()
   /** An Esc on an idle, empty composer primes the next one (main's backtrack prime). */
   escPrimed = false
   previous: Frame | null = null
@@ -300,6 +302,8 @@ export class App {
   private useSession(id: SessionId): void {
     this.navigation++
     this.session = id
+    this.route = new ModelRoute()
+    this.route.active = this.launch.creation.model ?? null
     this.sessionLabel = createHash('sha256').update(id).digest('hex').slice(0, 8)
     if (this.launch.activeSessionFile !== null) {
       try {
@@ -318,6 +322,7 @@ export class App {
       if (!current()) return false
       this.useSession(info.id)
       this.stored.add(info.id)
+      this.route.observe(info)
       this.facts.title = info.title
       this.facts.usage = info.usage
       this.facts.systemPromptChars = info.system_prompt_chars ?? 0
@@ -332,7 +337,25 @@ export class App {
 
   /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
   create(): NewSession {
-    return { source: 'tui', cwd: this.launch.cwd, ...this.launch.creation }
+    return { source: 'tui', cwd: this.launch.cwd, ...this.launch.creation, ...this.route.selection }
+  }
+
+  modelOwner(): ModelOwner {
+    const session = this.session
+    if (!session) throw new Error('Hermes is still starting.')
+    const current = this.owner()
+    const stored = this.stored.has(session)
+    return {
+      session,
+      stored,
+      client: this.backend.client,
+      current: () => current() && this.stored.has(session) === stored,
+      pending: () => this.inputs.unsettled,
+      updated: row => {
+        this.facts.model = row.model
+      },
+      note: text => this.transcript.note('system', text),
+    }
   }
 
   /** An idle send: the turn is the user's from Enter on, titled by the prompt until named. */
@@ -350,6 +373,7 @@ export class App {
   private async loadFacts(): Promise<void> {
     const client = this.backend.client
     const session = this.session
+    const currentChat = this.owner()
     const [tools, skills, models, config] = await Promise.allSettled([
       session === null
         ? Promise.reject(new Error('no session'))
@@ -370,7 +394,10 @@ export class App {
         ],
       }),
     ])
+    if (!currentChat()) return
     if (tools.status === 'fulfilled') {
+      if (!this.route.selection.model) this.route.observe(tools.value)
+      this.facts.model = this.route.active?.model ?? tools.value.model
       this.facts.toolsets = tools.value.tools
         .map(group => ({ name: group.toolset, tools: group.tools.toSorted() }))
         .toSorted((a, b) => a.name.localeCompare(b.name))
@@ -388,7 +415,7 @@ export class App {
     }
     if (models.status === 'fulfilled') {
       const current = models.value.current
-      this.facts.model = current?.model ?? null
+      if (tools.status !== 'fulfilled') this.facts.model = this.route.active?.model ?? current?.model ?? null
       for (const provider of models.value.providers) {
         for (const model of provider.models) {
           if (model.id === current?.model && model.context_length !== null && tools.status !== 'fulfilled')
@@ -478,6 +505,7 @@ export class App {
         this.facts.title = event.session.title
         this.facts.systemPromptChars = event.session.system_prompt_chars ?? 0
         if (event.session.model !== null) this.facts.model = event.session.model
+        this.route.observe(event.session)
         break
       case 'notice':
         this.transcript.note(

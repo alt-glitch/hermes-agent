@@ -74,7 +74,6 @@ export class TerminalApp {
   private readonly stream = new SessionStream(() => this.render())
   private navigation = 0
   private stored = false
-  private model = ''
   private fetching = false
   private lastEsc = 0
   /** Notices before this index were seen before the last send and are no longer shown. */
@@ -181,14 +180,14 @@ export class TerminalApp {
     ])
     if (session !== this.session || this.stopped) return
     if (commands !== null) this.commands = commands.commands
-    if (info !== null) this.model = info.model
+    if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
     this.trace('ready')
     this.checkDisk()
   }
 
   private create(): NewSession {
-    return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.selection }
+    return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.route.selection }
   }
 
   private activate(id: SessionId, stored: boolean): void {
@@ -201,7 +200,7 @@ export class TerminalApp {
     this.session = new SessionState(id)
     this.viewport = this.makeViewport()
     this.stored = stored
-    this.model = this.launch.creation.model?.model ?? ''
+    this.inputs.route.active = this.launch.creation.model ?? null
   }
 
   /** Open a stored session: its newest page, then follow its stream. */
@@ -213,6 +212,7 @@ export class TerminalApp {
     const id = info.id
     this.activate(id, true)
     this.session.info = info
+    this.inputs.route.observe(info)
     this.session.page(page.messages, page.more, false)
     if (!(await this.stream.select(client, id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
@@ -245,6 +245,7 @@ export class TerminalApp {
     if (e.kind === 'reset' && this.stream.subscribed && this.stored)
       void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
+    if (e.kind === 'session.updated') this.inputs.route.observe(e.session)
     this.secret.focus(this.session.prompts[0])
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
@@ -624,8 +625,7 @@ export class TerminalApp {
       case 'sessions':
         return this.openSessions()
       case 'model':
-        if (line.trim() === '/model') return this.openModels()
-        break
+        return this.updateWork(this.openModels(line.slice(6).trim()))
       case 'new':
       case 'clear':
         this.activate(newLocalSessionId(), false)
@@ -710,15 +710,17 @@ export class TerminalApp {
     this.render()
   }
 
-  private async openModels(): Promise<void> {
-    const owner = this.session
-    const cat = await this.backend.client.call('models.list').catch(() => null)
-    if (!cat || this.stopped || owner !== this.session || this.overlay) return
-    const menu = Menu.models(cat, model => {
-      void this.updateWork(this.inputs.selectModel(owner, model, this.stored))
-    })
-    this.overlay = { kind: 'menu', menu }
-    this.render()
+  private async openModels(args: string): Promise<void> {
+    const session = this.session
+    const route = this.inputs.route
+    const stored = this.stored
+    const owner = this.inputs.owner(
+      session,
+      stored,
+      () => !this.stopped && session === this.session && this.stored === stored,
+    )
+    const menu = await Menu.modelCommand(owner, route, args, p => void this.updateWork(p))
+    if (menu && owner.current() && !this.overlay) this.overlay = { kind: 'menu', menu }
   }
 
   private overlayKey(k: Key): void {
@@ -772,7 +774,7 @@ export class TerminalApp {
       picker,
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
-      model: this.session.info?.model || this.inputs.selection.model?.model || this.model || '…',
+      model: this.session.info?.model || this.inputs.route.active?.model || '…',
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: [

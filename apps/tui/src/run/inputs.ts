@@ -4,7 +4,6 @@ import {
   parseId,
   RpcError,
   type Attachment,
-  type ModelChoice,
   type NewSession,
   type QueuedInput,
   type RequestId,
@@ -13,6 +12,7 @@ import {
 } from '@hermes/wire'
 import { deliver, type Journal, triage, type PendingInput } from '../app/journal'
 import { errorMessage } from '../errors'
+import { ModelRoute, type ModelOwner } from '../model/route'
 import { Draft } from '../model/composer'
 import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
@@ -22,12 +22,11 @@ type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: nu
 
 export class ChatInputs {
   readonly draft = new Draft()
-  selection: Pick<NewSession, 'model'> = {}
+  readonly route = new ModelRoute()
   attached: readonly DraftFile[] = []
   private readonly pending = new Map<RequestId, PendingInput>()
   private readonly busy = new Set<RequestId>()
   private adding = 0
-  private switching = false
   error: string | null = null
   needsHistory = false
 
@@ -40,25 +39,21 @@ export class ChatInputs {
     private readonly client: WireClient,
   ) {}
 
-  /** Before first admission only this chat's creation options own its model. */
-  async selectModel(owner: SessionState, model: ModelChoice, stored: boolean): Promise<void> {
-    if (this.switching) throw new Error('A model change is already in progress.')
-    if (this.busy.size || this.pending.size)
-      throw new Error('Finish submitting the pending input before changing models.')
-    if (!stored) {
-      this.selection = { model }
-      return
-    }
-    this.switching = true
-    const before = owner.info
-    try {
-      const result = await this.client.call('sessions.update', { session: owner.id, model })
-      if (result.id !== owner.id) throw new Error('Model update belongs to another session')
-      // A session.updated event may already have delivered a newer row.
-      if (owner.info === before) owner.info = result
-      this.selection = {}
-    } finally {
-      this.switching = false
+  owner(chat: SessionState, stored: boolean, current: () => boolean): ModelOwner {
+    const before = chat.info
+    return {
+      client: this.client,
+      session: chat.id,
+      stored,
+      current,
+      pending: () => this.busy.size > 0 || this.pending.size > 0,
+      updated: row => {
+        // A session.updated event may already have delivered a newer row.
+        if (chat.info === before) chat.info = row
+      },
+      note: text => {
+        chat.notices = [...chat.notices, { level: 'info', text }]
+      },
     }
   }
 
@@ -189,7 +184,7 @@ export class ChatInputs {
   }
 
   async send(create: NewSession, retry = false): Promise<void> {
-    if (this.switching) {
+    if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
     }
