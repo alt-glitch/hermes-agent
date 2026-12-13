@@ -5193,11 +5193,7 @@
       "dropFiles": "拖曳檔案以附加",
       "dropSession": "拖曳以連結此聊天",
       "messageHermes": "傳訊息給 Hermes",
-      "portalPlaceholders": [
-        "向 {agent} 提問",
-        "給 {agent} 一個任務",
-        "與 {agent} 建立例行工作"
-      ],
+      "portalPlaceholders": ["向 {agent} 提問", "給 {agent} 一個任務", "與 {agent} 建立例行工作"],
       "talkToHermes": "與 Hermes 對話",
       "dictate": "聽寫",
       "cancelDictation": "取消聽寫",

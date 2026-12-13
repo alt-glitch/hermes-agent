@@ -5193,11 +5193,7 @@
       "dropFiles": "ファイルをドロップして添付",
       "dropSession": "ドロップしてこのチャットをリンク",
       "messageHermes": "Hermes へのメッセージ",
-      "portalPlaceholders": [
-        "{agent} に何でも聞く",
-        "{agent} にタスクを渡す",
-        "{agent} とルーティンを作る"
-      ],
+      "portalPlaceholders": ["{agent} に何でも聞く", "{agent} にタスクを渡す", "{agent} とルーティンを作る"],
       "talkToHermes": "Hermes と話す",
       "dictate": "音声入力",
       "cancelDictation": "音声入力をキャンセル",

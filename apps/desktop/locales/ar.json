@@ -4992,11 +4992,7 @@
         "اطلب من Hermes تنفيذ مهمة...",
         "ابدأ محادثة جديدة..."
       ],
-      "followUpPlaceholders": [
-        "اكتب متابعة...",
-        "أضف توجيها...",
-        "اسأل سؤالا آخر..."
-      ],
+      "followUpPlaceholders": ["اكتب متابعة...", "أضف توجيها...", "اسأل سؤالا آخر..."],
       "startVoice": "بدء الصوت",
       "openDirective": "فتح",
       "queueMessage": "إضافة الرسالة للطابور",
@@ -5179,11 +5175,7 @@
       "dropFiles": "أفلت الملفات للإرفاق",
       "dropSession": "أفلت الجلسة للفتح",
       "messageHermes": "راسل Hermes",
-      "portalPlaceholders": [
-        "اسأل {agent} أي شيء",
-        "أعطِ {agent} مهمة",
-        "أنشئ روتينًا مع {agent}"
-      ],
+      "portalPlaceholders": ["اسأل {agent} أي شيء", "أعطِ {agent} مهمة", "أنشئ روتينًا مع {agent}"],
       "talkToHermes": "تحدث مع Hermes",
       "dictate": "إملاء",
       "cancelDictation": "إلغاء الإملاء",
