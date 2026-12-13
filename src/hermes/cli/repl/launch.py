@@ -23,10 +23,8 @@ if TYPE_CHECKING:
     from hermes.core.ids import SessionId
     from hermes.store.sessions import SessionReader
 
-# Flags that select another program around the chat (the terminal UI).
-_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev",
-                 "base_url": "--base-url", "api_key": "--api-key",
-                 "run_budget": "--run-budget"}
+# Flags the one-query path cannot honour (the agent has no wall-clock run budget yet).
+_OTHER_LAUNCH = {"run_budget": "--run-budget"}
 
 
 class Mode(enum.Enum):
@@ -57,6 +55,8 @@ class Options:
     stream_deltas: bool = False
     model: str | None = None
     provider: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
     reasoning: str | None = None
     max_turns: int | None = None
     toolsets: tuple[str, ...] | None = None
@@ -89,7 +89,7 @@ def parse(ctx: Context) -> Launch:
     command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
     if other:
         raise NotBuilt(f"{command} {other}")
-    query, images = _attachments(_query(args), getattr(args, "image", None), ctx.environ)
+    query, images = attachments(read_query(args), getattr(args, "image", None), ctx.environ)
     streaming = getattr(args, "output_format", None) == "stream-json"
     quiet = bool(getattr(args, "quiet", False)) or streaming
     oneshot = getattr(args, "oneshot_exit", False) is True
@@ -116,6 +116,7 @@ def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
     safe = bool(getattr(args, "safe_mode", False))
     return Options(
         source=source, model=getattr(args, "model", None), provider=getattr(args, "provider", None),
+        base_url=getattr(args, "base_url", None), api_key=getattr(args, "api_key", None),
         max_turns=getattr(args, "max_turns", None),
         reasoning=getattr(args, "reasoning", None), toolsets=_split(getattr(args, "toolsets", None)),
         skills=tuple(name for value in getattr(args, "skills", None) or () for name in _split(value) or ()),
@@ -132,7 +133,7 @@ class QueryError(ValueError):
     """The requested query did not make it into the process."""
 
 
-def _query(args: Any) -> str | None:
+def read_query(args: Any) -> str | None:
     path = getattr(args, "query_file", None)
     if not path:
         return getattr(args, "query", None)
@@ -149,7 +150,7 @@ _IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif", ".
 _IMAGE_END = re.compile("(?:" + "|".join(re.escape(ext) for ext in _IMAGES) + r""")["']?(?=\s|$)""", re.I)
 
 
-def _attachments(query: str | None, image: str | None,
+def attachments(query: str | None, image: str | None,
                  environ: Mapping[str, str]) -> tuple[str | None, tuple[Path, ...]]:
     """A pasted image may precede the prompt. Unlike --image, a miss is ordinary prose."""
     paths: list[Path] = []

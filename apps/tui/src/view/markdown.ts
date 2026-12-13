@@ -378,6 +378,8 @@ interface Rendered {
   readonly first: readonly Span[]
   readonly rest: readonly Span[]
   readonly body: readonly Span[]
+  /** Code and tables use the full width; prose wraps at the reading measure. */
+  readonly wide?: boolean
 }
 
 function inlineSpans(inline: readonly Inline[], theme: Theme, base: Style): Span[] {
@@ -424,6 +426,7 @@ function blockLines(block: Block, theme: Theme): Rendered[] {
           first: [pad(2)],
           rest: [pad(2)],
           body: highlight(line, block.lang, theme),
+          wide: true,
         })),
       ]
     }
@@ -473,9 +476,14 @@ function tableLines(block: Extract<Block, { kind: 'table' }>, theme: Theme): Ren
   }
   const rule: Span[] = [{ text: widths.map(w => '─'.repeat(w)).join('  '), style: { fg: theme.muted } }]
   return [
-    { first: [pad(2)], rest: [pad(2)], body: row(block.header, { fg: theme.accent, bold: true }) },
-    { first: [pad(2)], rest: [pad(2)], body: rule },
-    ...block.rows.map(cells => ({ first: [pad(2)], rest: [pad(2)], body: row(cells, {}) })),
+    {
+      first: [pad(2)],
+      rest: [pad(2)],
+      body: row(block.header, { fg: theme.accent, bold: true }),
+      wide: true,
+    },
+    { first: [pad(2)], rest: [pad(2)], body: rule, wide: true },
+    ...block.rows.map(cells => ({ first: [pad(2)], rest: [pad(2)], body: row(cells, {}), wide: true })),
   ]
 }
 
@@ -499,13 +507,20 @@ function blocksLines(blocks: readonly Block[], theme: Theme, tight = false): Ren
   return out
 }
 
-/** A reply as lines at most `width` cells wide (prefixes such as list markers included). */
-export function renderMarkdown(source: string, theme: Theme, width: number): Line[] {
+/** Prose wraps at this many cells at most: a 190-column line of prose is unreadable (designer SPEC §4.1). */
+export const MEASURE = 100
+
+/**
+ * A reply as lines at most `width` cells wide (prefixes such as list markers included); prose at most
+ * `MEASURE`, code blocks and tables the full width.
+ */
+export function renderMarkdown(source: string, theme: Theme, width: number, measure = MEASURE): Line[] {
   const out: Line[] = []
   for (const r of blocksLines(parse(source), theme)) {
     const first = textWidth(r.first.map(s => s.text).join(''))
+    const room = r.wide === true ? width : Math.min(width, measure)
     // main's markdown wraps its own lines: no space carried over an edge (resize/01).
-    const wrapped = wrap(r.body, Math.max(1, width - first), { edgeSpace: false })
+    const wrapped = wrap(r.body, Math.max(1, room - first), { edgeSpace: false })
     wrapped.forEach((w, n) => out.push([...(n === 0 ? r.first : r.rest), ...w.spans]))
   }
   return out

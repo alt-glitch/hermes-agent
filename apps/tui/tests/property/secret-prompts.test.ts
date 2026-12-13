@@ -57,7 +57,13 @@ async function start(modern: boolean, accepted = true) {
         backend,
         { theme: NIGHT, density: 'compact', toolLines: 3, status: 'line' },
         () => ({ cols: 100, rows: 28 }),
-        screen => frames.push(screen.rows.map(r => r.map(s => s.text).join('')).join('\n')),
+        // The card over the rows is a Solid view (tests/property/prompt-card.test.tsx draws it); here the
+        // frame records which prompt it is handed, so the secret's isolation covers it too.
+        (screen, over) => {
+          const p = over.card?.frame.prompt
+          const card = p?.kind === 'secret' ? `\n[card ${p.name}: ${p.description}]` : ''
+          frames.push(screen.rows.map(r => r.map(s => s.text).join('')).join('\n') + card)
+        },
         () => {},
       )
     : new App(launch, new Terminal({ stdin: process.stdin, stdout: process.stdout }), backend, () => {})

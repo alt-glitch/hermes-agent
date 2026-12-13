@@ -37,6 +37,7 @@ def table() -> Handlers[Services]:
         settings,
         shared_metrics,
         starmap,
+        terminal,
         turns,
         workspace,
     )
@@ -53,6 +54,7 @@ def table() -> Handlers[Services]:
     turns.register(handlers)
     settings.register(handlers)
     shared_metrics.register(handlers)
+    terminal.register(handlers)
     profiles.register(handlers)
     projects.register(handlers)
     workspace.register(handlers)

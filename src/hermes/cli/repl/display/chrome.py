@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from hermes.cli.repl.display.markdown import width as cells
 
 if TYPE_CHECKING:
-    from hermes.cli.repl.display.skins import Skin
+    from hermes.core.skins import Skin
 
 Fragments = list[tuple[str, str]]
 Strings = Callable[..., str]

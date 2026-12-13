@@ -8,7 +8,9 @@
   "dependencies": {
     "@hermes/terminal-model": "workspace:*",
     "@hermes/wire": "workspace:*",
-    "@opentui/core": "0.9.9"
+    "@opentui/core": "0.9.9",
+    "@opentui/solid": "0.9.9",
+    "solid-js": "1.9.20"
   },
   "devDependencies": {
     "@xterm/addon-unicode11": "0.9.0",

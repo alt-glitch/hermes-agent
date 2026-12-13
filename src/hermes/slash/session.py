@@ -4,6 +4,7 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
+import json
 import math
 import sqlite3
 import time
@@ -11,7 +12,22 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
+from hermes.slash.reply import (
+    Call,
+    Choice,
+    Confirm,
+    Effect,
+    Host,
+    Line,
+    Reply,
+    Rewinds,
+    SkillLine,
+    Span,
+    Tone,
+    indent,
+    number,
+)
+from hermes.tools.preview import preview as tool_preview
 
 if TYPE_CHECKING:
     from hermes.store.records import MessageRecord
@@ -156,6 +172,47 @@ def history(call: Call[Host]) -> Reply:
     return Reply((*lines, ()))
 
 
+def history_app(call: Call[Host]) -> Reply:
+    """`main`'s terminal-UI server form (`tui_gateway` `_format_live_history_output`): one line per shown row,
+    numbered, user and assistant text cut at 400 characters, a tool row as its call's argument preview; an
+    assistant row with only tool calls, hidden rows and empty rows are left out."""
+    calls: dict[str, tuple[str, dict[str, object]]] = {}
+    shown: list[str] = []
+    for row in call.host.messages():
+        role = str(row.get("role") or "")
+        requested = row.get("tool_calls") if role == "assistant" else None
+        for item in requested if isinstance(requested, (list, tuple)) else ():
+            if isinstance(item, Mapping):
+                calls[str(item.get("id") or "")] = _call_of(item)
+        if role not in ("user", "assistant", "tool", "system") or row.get("display_kind") == "hidden":
+            continue
+        if role == "tool":
+            name, args = calls.get(str(row.get("tool_call_id") or ""), (str(row.get("tool_name") or "tool"), {}))
+            text = tool_preview(name, args, 80) or ""
+        else:
+            text = "" if row.get("content") is None else str(row.get("content")).strip()
+            if not text or (role == "user" and text.startswith("[System:")):   # a stored gateway notice
+                continue
+        text = f"{text[:400]}..." if len(text) > 400 else text
+        label = {"user": "You", "assistant": "Hermes"}.get(role, role.title())
+        shown.append(f"[{label} #{len(shown) + 1}] {text or '(no text)'}")
+    if not shown:
+        return Reply.say("No conversation history yet.")
+    return Reply.say("Conversation History", "─" * 40, *shown)
+
+
+def _call_of(item: Mapping[object, object]) -> tuple[str, dict[str, object]]:
+    """A stored tool call's name and arguments (OpenAI's `function` shape, or flat)."""
+    function = item.get("function")
+    spec = function if isinstance(function, Mapping) else item
+    raw = spec.get("arguments")
+    try:
+        args = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        args = None
+    return str(spec.get("name") or "tool"), {str(k): v for k, v in args.items()} if isinstance(args, Mapping) else {}
+
+
 def _stamper(host: Host) -> Any:
     """`  [HH:MM]` after a row's header when timestamps are on and the row holds its time."""
 
@@ -227,8 +284,8 @@ def _recent_lines(host: Host, reason: str) -> list[Line]:
                          (Span(f"  {'#':<3} {t('cli.session.column_title'):<32} {t('cli.session.column_preview'):<40}"
                                f" {t('cli.session.column_last_active'):<13} {t('cli.session.column_id')}"),),
                          (Span(f"  {'─' * 3} {'─' * 32} {'─' * 40} {'─' * 13} {'─' * 24}"),)]
-    for number, row in enumerate(rows, start=1):
-        lines.append((Span(f"  {number:<3} {row.title or '—':<32} {(row.preview or '')[:38]:<40} "
+    for position, row in enumerate(rows, start=1):
+        lines.append((Span(f"  {position:<3} {row.title or '—':<32} {(row.preview or '')[:38]:<40} "
                            f"{relative_time(row.last_active, now):<13} {row.id}"),))
     return [*lines, (), indent(t("cli.session.resume_usage")), indent(t("cli.session.resume_example")), ()]
 
@@ -442,8 +499,9 @@ def undo_chat(call: Call[Rewinds]) -> Reply:
     t = call.host.strings
     args, _ = _split_skip(call.args)
     words = args.split()
-    many = bool(words) and words[0].isdigit() and int(words[0]) > 1
-    detail = t("cli.undo.removes_last_turns", count=int(words[0])) if many else t("cli.undo.removes_last_exchange")
+    count = number(words[0]) if words else None
+    many = count is not None and count > 1
+    detail = t("cli.undo.removes_last_turns", count=count) if many else t("cli.undo.removes_last_exchange")
     asked = _gate(call, "undo", detail, f"/undo now {args}".rstrip())
     if asked is not None:
         return asked
@@ -484,12 +542,12 @@ def resume(call: Call[Host]) -> Reply:
         recent = _recent_lines(host, "resume")
         usage = indent(t("cli.commands.resume.usage"))
         return Reply((usage, *recent)) if recent else Reply((usage, indent(t("cli.commands.resume.tip_find_sessions"))))
-    if target.isdigit():
+    if (index := number(target)) is not None:
         rows = _recent(host)
-        if not 1 <= int(target) <= len(rows):
-            text = t("gateway.resume.out_of_range", index=int(target))
+        if not 1 <= index <= len(rows):
+            text = t("gateway.resume.out_of_range", index=index)
             return Reply(tuple(indent(line) for line in text.splitlines()))
-        found: str | None = rows[int(target) - 1].id
+        found: str | None = rows[index - 1].id
     else:
         found = _by_name(host, target)
     if found is None:
@@ -605,3 +663,23 @@ def btw_app(call: Call[Asides]) -> Reply:
     if task is None:
         return Reply.say("no active session for /btw", tone=Tone.ERROR)
     return Reply.say(f"btw {task} — answering from a conversation snapshot")
+
+
+class Backgrounds(Host, Protocol):
+    def background(self, prompt: str) -> str | None:
+        """Start *prompt* as a conversation of its own beside this one; the task's id, None without a
+        conversation."""
+        ...
+
+
+def bg_app(call: Call[Backgrounds]) -> Reply:
+    """`/bg <prompt>` (`/background`) in the terminal UI and the desktop (`main`'s ui-tui `bg`,
+    `prompt.background`): the prompt runs as a separate conversation on this one's route while this one
+    carries on; its answer comes later as `[bg <task>] <answer>`."""
+    prompt = call.args.strip()
+    if not prompt:
+        return Reply.say("/bg <prompt>")
+    task = call.host.background(prompt)
+    if task is None:
+        return Reply.say("no active session for /bg", tone=Tone.ERROR)
+    return Reply.say(f"bg {task} started")

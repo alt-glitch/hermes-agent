@@ -124,6 +124,8 @@ class SessionOptions:
     stream_deltas: bool = False        # a one-shot caller consumes live events (e.g. JSON lines)
     model: str | None = None
     provider: str | None = None
+    base_url: str | None = None        # `--base-url`: this launch's endpoint (stored as the billing URL, as main)
+    api_key: str | None = None         # `--api-key`: this launch only, never stored
     reasoning: str | None = None
     max_turns: int | None = None       # None inherits agent.max_turns, <= 0 disables the limit
     toolsets: tuple[str, ...] | None = None
@@ -697,12 +699,14 @@ class Session:
         store = self._checkpoint_store()
         return store.diff(self._cwd, self._checkpoint_ref(store, target))
 
-    def rollback(self, target: str, *, file: str | None = None, everything: bool = False) -> Rollback:
+    def rollback(self, target: str, *, file: str | None = None, everything: bool = False,
+                 rewind: bool = True) -> Rollback:
         """`/rollback <target> [file] [--all]`: restore this directory (or one *file*) to a snapshot,
         after snapshotting the present tree. A whole-tree restore keeps the files someone else
         changed since the agent wrote them, unless *everything*. When the newest chat turn made or
         followed that snapshot it is taken back too (as `/undo`), so the model does not remember
-        edits that are gone. Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
+        edits that are gone; not when *rewind* is False (`main`'s messaging `/rollback` restores
+        files only). Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
         store = self._checkpoint_store()
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
@@ -713,7 +717,7 @@ class Session:
             stamps = self._newest_turn_stamps()
         finally:
             self._lock.release()
-        rewind = stamps is not None and (taken is None or not stamps or max(stamps) >= (
+        rewind = rewind and stamps is not None and (taken is None or not stamps or max(stamps) >= (
             taken[0] if taken[1] else int(taken[0]) + 1))
         from hermes.agent.checkpoints.store import Rollback
 

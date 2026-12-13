@@ -8,71 +8,17 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  createCliRenderer,
-  Renderable,
-  RGBA,
-  TextAttributes,
-  type KeyEvent,
-  type OptimizedBuffer,
-} from '@opentui/core'
+import { createCliRenderer, type KeyEvent } from '@opentui/core'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
 import { runLines } from './lines/run'
 import { TerminalApp } from './run/app'
-import type { Line } from './text/styled'
-import { textWidth } from './text/width'
 import { DAY, NIGHT } from './views/palette'
 import type { Screen } from './views/screen'
+import { mount, type Over } from './ui/root'
 import { Backend, type Connection } from './wire/backend'
 
 declare const HERMES_TUI_BUILD: string | undefined
 const VERSION = typeof HERMES_TUI_BUILD === 'string' ? HERMES_TUI_BUILD : '0.0.0'
-
-const colours = new Map<string, RGBA>()
-function rgba(hex: string | null | undefined, fallback: RGBA): RGBA {
-  if (hex === null || hex === undefined) return fallback
-  let c = colours.get(hex)
-  if (c === undefined) {
-    c = RGBA.fromHex(hex)
-    colours.set(hex, c)
-  }
-  return c
-}
-
-/** `NO_COLOR`: the terminal's own colours (SGR 39/49), never a colour of ours (O08). */
-const PLAIN_FG = RGBA.defaultForeground()
-const PLAIN_BG = RGBA.defaultBackground()
-
-/** One drawing surface: the screen's rows written into OpenTUI's buffer; no renderable per message. */
-class Surface extends Renderable {
-  rows: readonly Line[] = []
-  plain = false
-  protected override renderSelf(buffer: OptimizedBuffer): void {
-    const fg = RGBA.fromInts(215, 215, 215, 255)
-    const bg = RGBA.fromInts(0, 0, 0, 0)
-    this.rows.forEach((row, y) => {
-      let x = 0
-      for (const s of row) {
-        const st = s.style
-        const attrs =
-          (st.bold === true ? TextAttributes.BOLD : 0) |
-          (st.dim === true ? TextAttributes.DIM : 0) |
-          (st.italic === true ? TextAttributes.ITALIC : 0) |
-          (st.underline === true ? TextAttributes.UNDERLINE : 0) |
-          (st.inverse === true ? TextAttributes.INVERSE : 0)
-        buffer.drawText(
-          s.text,
-          x,
-          y,
-          this.plain ? PLAIN_FG : rgba(st.fg, fg),
-          this.plain ? PLAIN_BG : rgba(st.bg, bg),
-          attrs,
-        )
-        x += textWidth(s.text)
-      }
-    })
-  }
-}
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
@@ -158,9 +104,8 @@ async function main(): Promise<void> {
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
   unstickInput(process.stdin)
-  const surface = new Surface(renderer.root.ctx, { width: '100%', height: '100%' })
-  surface.plain = (process.env['NO_COLOR'] ?? '') !== ''
-  renderer.root.add(surface)
+  const ui = await mount(renderer, (process.env['NO_COLOR'] ?? '') !== '')
+  const surface = ui.surface
   const exit = (code: number): void => {
     app?.stop()
     backend.stop()
@@ -174,8 +119,9 @@ async function main(): Promise<void> {
       process.exit(code)
     })()
   }
-  const draw = (s: Screen): void => {
+  const draw = (s: Screen, over: Over): void => {
     surface.rows = s.rows
+    ui.over(over)
     if (s.cursor === null) renderer.setCursorPosition(0, 0, false)
     else renderer.setCursorPosition(s.cursor.col + 1, s.cursor.row + 1, true)
     surface.requestRender()
@@ -183,7 +129,13 @@ async function main(): Promise<void> {
   app = new TerminalApp(
     launch,
     backend,
-    { theme: launch.theme === 'light' ? DAY : NIGHT, density: 'comfortable', toolLines: 3, status: 'line' },
+    {
+      theme: launch.theme === 'light' ? DAY : NIGHT,
+      density: 'comfortable',
+      // `hermes -v` shows tool results in full, `-Q` hides them (main's HERMES_TUI_TOOL_PROGRESS).
+      toolLines: launch.toolProgress === 'verbose' ? 100_000 : launch.toolProgress === 'off' ? 0 : 3,
+      status: 'line',
+    },
     () => ({ cols: renderer.width, rows: renderer.height }),
     draw,
     exit,
@@ -205,6 +157,10 @@ async function main(): Promise<void> {
           // only when all of it has stopped.
           process.kill(0, 'SIGTSTP')
         })()
+      },
+      mouse: on => {
+        if (on !== undefined) renderer.useMouse = on
+        return renderer.useMouse
       },
       edit: async text => {
         const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)
