@@ -23,11 +23,11 @@ from hypothesis import strategies as st
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import Outcome, QuestionClosed, QuestionOpened, Session, TurnEnded
-from hermes.cli.repl.display.skins import load
 from hermes.cli.repl.host import Host, TurnState
 from hermes.cli.repl.prompts import Prompts
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
+from hermes.core.skins import load
 
 ACTIONS = st.lists(st.sampled_from(("answer", "ctrl-c", "interrupt", "expire")), max_size=5)
 

@@ -83,6 +83,17 @@ class Strings:
             text = self._catalog(DEFAULT).get(key)
         return text
 
+    def surface(self, name: str) -> dict[str, str]:
+        """A client's own catalog in this language (`locales/<lang>.<name>.yaml`, flat dotted keys with `{0}`
+        placeholders, `main`'s TUI and desktop packs), under the profile's overlay; empty in English, whose words
+        the client carries."""
+        if self.language == DEFAULT:
+            return {}
+        merged = _read(LOCALES / f"{self.language}.{name}.yaml")
+        if self._home is not None:
+            merged.update(_read(self._home / "locales" / f"{self.language}.{name}.yaml"))
+        return merged
+
     def random_numbered(self, prefix: str, width: int, rng: random.Random | None = None) -> str:
         """Choose from contiguous numbered messages. Partial translations use English per item."""
         english = self if self.language == DEFAULT else Strings()

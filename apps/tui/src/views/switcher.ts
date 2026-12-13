@@ -77,19 +77,30 @@ function count(n: number): string {
 // SQLite offsets count Unicode code points, while JS string indices count UTF-16 code units.
 // Split before scrubbing terminal controls so a tab before the match cannot move its highlight.
 export function matchLine(m: SearchMatch, t: Theme, width: number): Line {
-  const text = Array.from(m.snippet)
+  return litText(m.snippet, m.ranges, width, { fg: t.muted }, { fg: t.accent, bold: true })
+}
+
+/** *snippet* in *width* cells with *ranges* (code points) drawn in *lit*, scrolled so the first one shows. */
+export function litText(
+  snippet: string,
+  ranges: readonly { readonly start: number; readonly end: number }[],
+  width: number,
+  base: Style,
+  lit: Style,
+): Line {
+  const text = Array.from(snippet)
   const piece = (start: number, end?: number) => sanitize(text.slice(start, end).join('')).replace(/\s/g, ' ')
-  const first = m.ranges[0]?.start ?? 0
+  const first = ranges[0]?.start ?? 0
   const from = Math.max(0, first - Math.floor(width / 3))
-  const spans: Span[] = from > 0 ? [sp('…', { fg: t.muted })] : []
+  const spans: Span[] = from > 0 ? [sp('…', base)] : []
   let at = from
-  for (const { start, end } of m.ranges) {
+  for (const { start, end } of ranges) {
     if (end <= at) continue
-    if (start > at) spans.push(sp(piece(at, start), { fg: t.muted }))
-    spans.push(sp(piece(Math.max(start, at), end), { fg: t.accent, bold: true }))
+    if (start > at) spans.push(sp(piece(at, start), base))
+    spans.push(sp(piece(Math.max(start, at), end), lit))
     at = end
   }
-  if (at < text.length) spans.push(sp(piece(at), { fg: t.muted }))
+  if (at < text.length) spans.push(sp(piece(at), base))
   return clip(spans, width)
 }
 

@@ -15,6 +15,7 @@ import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
+import { litText } from './switcher'
 
 export type StatusStyle = 'line' | 'header'
 
@@ -23,15 +24,26 @@ export interface Look {
   readonly density: Density
   readonly toolLines: number
   readonly status: StatusStyle
+  /** `/verbose focus`: your prompts and the answers only. */
+  readonly focus?: boolean
+  /** The busy indicator (`/indicator`): its frames and how long each shows. */
+  readonly indicator?: { readonly frames: readonly string[]; readonly tickMs: number }
 }
 
 export interface Picker {
   readonly title: string
-  readonly items: readonly { readonly label: string; readonly detail: string }[]
+  /** `lit`: code-point ranges of `label` to draw highlighted (a search's matches); the label then gets the row. */
+  readonly items: readonly {
+    readonly label: string
+    readonly detail: string
+    readonly lit?: readonly { readonly start: number; readonly end: number }[]
+  }[]
   readonly index: number
   readonly filter: string
   /** A popup over the middle of the transcript, or a panel over all of it. */
   readonly style: 'popup' | 'panel'
+  /** A line said instead of the filter (a confirm card's detail). */
+  readonly prompt?: string
 }
 
 export interface ScreenInput {
@@ -46,6 +58,8 @@ export interface ScreenInput {
   readonly completions: readonly { readonly name: string; readonly description: string }[]
   readonly completion: number
   readonly picker: Picker | null
+  /** A box drawn over the bottom of the transcript, just above the composer (the `?` quick help). */
+  readonly help?: (width: number, height: number) => readonly Line[]
   /** A full panel over the transcript (the session switcher, the processes panel): rows, top first. */
   readonly editingPanel?: boolean
   readonly panel?: (height: number) => readonly Line[]
@@ -90,7 +104,8 @@ export function activity(input: ScreenInput): Line | null {
       sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted }),
     ]
   }
-  const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
+  const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
+  const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'
   const running = input.session.running()
   const doing = turn.stopping
     ? 'stopping'
@@ -196,23 +211,40 @@ function pickerRows(
       sp(p.title, { fg: t.accent, bold: true }),
       sp(' ' + '─'.repeat(Math.max(0, w - textWidth(p.title) - 5)) + '╮', b),
     ],
-    [
-      sp('│ ', b),
-      sp('› ', { fg: t.accent }),
-      sp(padEnd(truncate(p.filter, w - 6), w - 5), { fg: t.text }),
-      sp('│', b),
-    ],
+    p.prompt === undefined
+      ? [
+          sp('│ ', b),
+          sp('› ', { fg: t.accent }),
+          sp(padEnd(truncate(p.filter, w - 6), w - 5), { fg: t.text }),
+          sp('│', b),
+        ]
+      : [sp('│ ', b), sp(padEnd(truncate(p.prompt, w - 4), w - 3), { fg: t.text }), sp('│', b)],
   ]
   for (let i = start; i < start + visible && i < p.items.length; i++) {
     const it = p.items[i]
     if (it === undefined) continue
     const on = i === p.index
+    const base: Style = on ? { fg: t.text, bold: true } : { fg: t.text }
+    if (it.lit !== undefined) {
+      const detail = truncate(it.detail, 12)
+      const room = w - 6 - textWidth(detail) - 2
+      const label = litText(it.label, it.lit, room, base, { fg: t.accent, bold: true, underline: true })
+      const used = label.reduce((n, s) => n + textWidth(s.text), 0)
+      rows.push([
+        sp('│ ', b),
+        sp(on ? '▸ ' : '  ', { fg: t.accent }),
+        ...label,
+        sp(padEnd(' '.repeat(Math.max(0, room - used)) + '  ' + detail, w - 4 - used), { fg: t.muted }),
+        sp('│', b),
+      ])
+      continue
+    }
     const label = truncate(it.label, Math.floor((w - 6) * 0.6))
     const detail = truncate(it.detail, w - 6 - textWidth(label) - 2)
     rows.push([
       sp('│ ', b),
       sp(on ? '▸ ' : '  ', { fg: t.accent }),
-      sp(label, on ? { fg: t.text, bold: true } : { fg: t.text }),
+      sp(label, base),
       sp(padEnd('  ' + detail, w - 4 - textWidth(label)), { fg: t.muted }),
       sp('│', b),
     ])
@@ -249,11 +281,12 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
     density: input.look.density,
     toolLines: input.look.toolLines,
     expanded: input.expanded,
+    focus: input.look.focus === true,
   }
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}|${look.density}|${look.toolLines}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}`
 }
 
 export function screen(input: ScreenInput): Screen {
@@ -346,6 +379,13 @@ export function screen(input: ScreenInput): Screen {
     (act === null ? 0 : 2) +
     pop.length +
     files.length
+  if (input.help !== undefined) {
+    const box = input.help(width, height)
+    const top = Math.max(header.length, header.length + height - box.length)
+    box.forEach((r, j) => {
+      if (top + j < header.length + height) rows[top + j] = overlay(rows[top + j] ?? [], 0, r)
+    })
+  }
   const cursor =
     input.editingPanel || (input.picker === null && input.panel === undefined && prompt === undefined)
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }

@@ -5,7 +5,7 @@
  * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
  */
 
-import { SessionActivity, type Activity } from '@hermes/wire'
+import { parseId, SessionActivity, type Activity } from '@hermes/wire'
 import type {
   Event,
   Message,
@@ -20,7 +20,8 @@ import type {
   TurnPhase,
   Usage,
 } from '@hermes/wire'
-import type { ToolCall, ToolLive, ToolState } from '../transcript/layout'
+import type { Delegated, ToolCall, ToolLive, ToolState } from '../transcript/layout'
+import { Forest } from '../views/delegation'
 import { TranscriptStore } from '../transcript/store'
 
 export type Turn =
@@ -68,6 +69,8 @@ export class SessionState {
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
+  private forest = new Forest([])
+  private readonly local = new Set<MessageId>()
 
   constructor(readonly id: SessionId) {
     this.work = new SessionActivity(id, value => {
@@ -84,6 +87,15 @@ export class SessionState {
       progress: t.progress,
       seconds: Math.max(0, end - t.startedAt),
     }
+  }
+
+  /** The delegation a `delegate_task` call made, with the trees its children made, to draw under the call. */
+  delegated(call: ToolCallId, now: number): Delegated | undefined {
+    if (this.forest.delegations !== this.activity.delegations)
+      this.forest = new Forest(this.activity.delegations)
+    const forest = this.forest
+    const tree = forest.made(call)
+    return tree === undefined ? undefined : { tree, sub: session => forest.sub(session), now }
   }
 
   /** Tool calls the live turn started for a message, in the order they started. */
@@ -238,8 +250,30 @@ export class SessionState {
     this.store.addPage(messages, more, older)
   }
 
-  /** The newest message id held (for `before` when paging older). */
+  /** The oldest stored message held (for `before` when paging older): rows only this screen has are skipped. */
   oldest(): MessageId | undefined {
-    return this.store.oldest
+    for (let i = 0; i < this.store.count; i++) {
+      const id = this.store.idAt(i)
+      if (id !== undefined && !this.local.has(id)) return id
+    }
+    return undefined
+  }
+
+  /**
+   * A row only this screen shows (a `!command` and what it printed): never stored, gone when the chat is
+   * opened again, as in `main`'s TUI.
+   */
+  addLocal(role: 'user' | 'system', text: string, now: number): void {
+    const id = parseId('MessageId', `local-${this.local.size + 1}-${Math.round(now * 1000)}`)
+    if (id === null) return
+    this.local.add(id)
+    this.store.commit({
+      id,
+      role,
+      parts: [{ kind: 'text', text }],
+      created_at: now,
+      display_kind: null,
+      widget: null,
+    })
   }
 }

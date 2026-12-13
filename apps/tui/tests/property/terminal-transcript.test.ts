@@ -39,7 +39,7 @@ const OPTIONS = {
   toolLines: 3,
   expanded: new Set<string>(),
 }
-const NO_LIVE = { tool: () => undefined, calls: () => [] }
+const NO_LIVE = { tool: () => undefined, calls: () => [], delegated: () => undefined }
 
 test('quitting before commit leaves the visible reply, never reasoning or a duplicate', () => {
   const store = new TranscriptStore()
@@ -192,6 +192,7 @@ test('a live tool reusing an id cannot change a previous reply', () => {
   const vp = new Viewport(state.store, {
     tool: key => state.tool(key, 2),
     calls: key => state.callsOf(key),
+    delegated: key => state.delegated(key, 2),
   })
   for (const n of [1, 3]) {
     state.store.commit({

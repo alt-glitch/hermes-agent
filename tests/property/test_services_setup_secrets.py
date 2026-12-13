@@ -13,6 +13,7 @@ from pathlib import Path
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from ruamel.yaml import YAML
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.secret import Secret
@@ -47,9 +48,19 @@ def _answer(step: Step, key: str) -> Picked | Keyed | Typed:
 _ROW = [0]
 
 
+def _strings(node: object) -> set[str]:
+    """Every string a parsed YAML document holds, keys and values."""
+    if isinstance(node, dict):
+        return {s for k, v in node.items() for s in _strings(k) | _strings(v)}
+    if isinstance(node, list):
+        return {s for item in node for s in _strings(item)}
+    return {node} if isinstance(node, str) else set()
+
+
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(row=st.sampled_from(_KEYED), key=KEYS)
 @example(row=_KEYED[0], key="0012345")
+@example(row=_KEYED[0], key="true")  # in a comment of the config main writes
 def test_a_typed_key_reaches_env_only(row: int, key: str) -> None:
     _ROW[0] = row
     with tempfile.TemporaryDirectory() as raw:
@@ -65,9 +76,13 @@ def test_a_typed_key_reaches_env_only(row: int, key: str) -> None:
         assert isinstance(step, Done)
         said.extend(line.text for line in step.said)
         config = home / "config.yaml"
-        assert not config.exists() or key not in config.read_text()
+        if config.exists():
+            # A key written to config.yaml would be a whole value there; the file's comments (main's "true")
+            # and numbers are not values the key could hide in.
+            assert key not in _strings(YAML(typ="safe").load(config.read_text()))
         if len(key) >= 8:  # shorter ones can occur in any text by chance (a year, a model's version)
             assert not any(key in text for text in said)
+            assert not config.exists() or key not in config.read_text()
         env = ConfigStore(home).env()
         assert env.get("OTHER_SETTING") == "keep me"
         provider = picker()["providers"][_LISTED[row].key]
