@@ -21,6 +21,9 @@ from hermes.tools.knowledge.skills.hub_sources import (
     github_offer,
     optional_skills_dir,
     relative_path,
+    well_known_entries,
+    well_known_index,
+    well_known_offer,
 )
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy
@@ -164,6 +167,18 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         for offer in catalog(optional_skills_dir(environ)):
             if text in f"{offer.identifier} {offer.name} {offer.description}".casefold():
                 matches[offer.identifier] = offer
+    if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
+        http = Http(environ, policy=policy or UrlPolicy())
+        try:
+            rows = well_known_entries(index, http)
+        except (Blocked, HttpError, TooLarge) as error:
+            raise ValueError(f"Unable to read {index}: {error}") from None
+        base = index.removesuffix("/index.json")
+        for row in rows:
+            if isinstance(row.get("name"), str) and row["name"]:
+                offer = well_known_offer(base, row)
+                matches[offer.identifier] = offer
+        return Results(tuple(matches.values()), False)
     if source != "official":
         http = Http(environ, policy=policy or UrlPolicy())
         issues = []
