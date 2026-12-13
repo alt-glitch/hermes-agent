@@ -56,5 +56,5 @@ def model(ctx: Invocation) -> int:
 __all__ = ["model", "setup", "start"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["changes", "commands", "current", "files", "first_run", "flow", "menu", "steps", "stt", "terminal",
-            "tool_install", "tools", "tts", "wizard"]
+__all__ += ["changes", "commands", "current", "files", "first_run", "flow", "menu", "moa", "steps", "stt",
+            "terminal", "tool_install", "tools", "tts", "wizard"]
