@@ -1192,6 +1192,15 @@ run(
   seedTimeline,
 )
 
+/** Whether the element `selector` names lies inside the thread's viewport. */
+const inView = (selector: string) => `(() => {
+  const item = document.querySelector(${JSON.stringify(selector)})
+  if (!item) return false
+  const box = item.getBoundingClientRect()
+  const view = document.querySelector('.thread-scroll').getBoundingClientRect()
+  return box.top >= view.top && box.bottom <= view.bottom
+})()`
+
 // GFM footnotes as main draws them (remark-gfm through streamdown): the reference jumps to its note
 // inside the reply and back, and never changes the app's route (which lives in the location hash).
 run(
@@ -1207,13 +1216,6 @@ run(
     await window.eval("document.querySelector('.thread-scroll').scrollTop = 0")
     await window.waitFor("!!document.querySelector('a[data-footnote-ref]')", 'the reference')
     await window.eval("document.querySelector('a[data-footnote-ref]').click()")
-    const inView = (selector: string) => `(() => {
-      const item = document.querySelector(${JSON.stringify(selector)})
-      if (!item) return false
-      const box = item.getBoundingClientRect()
-      const view = document.querySelector('.thread-scroll').getBoundingClientRect()
-      return box.top >= view.top && box.bottom <= view.bottom
-    })()`
     await window.waitFor(inView('a[data-footnote-backref]'), 'the note in view')
     expect(await window.eval<string>("document.querySelector('a[data-footnote-backref]').ariaLabel")).toBe(
       'Back to reference 1',
