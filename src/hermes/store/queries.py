@@ -592,7 +592,7 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
         return newest, more, table
     if not q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset:
         top = _pinned(conn, q) if any(isinstance(f, Pinned) and f.value for f in q.filters) else None
-        top = top or _freshest_first(conn, q)
+        top = top or (_freshest_first(conn, q) if q.after is None else None)
         if top is not None:
             return top[0], top[1], None
     found: list[_Hit] = []
@@ -741,45 +741,38 @@ TOP_CHUNK: Final = 256
 TOP_GIVE_UP: Final = 4096
 TOP_FROM: Final = 2000
 """Sessions below which the whole-table query is cheaper than reading the freshest first."""
-_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions{seek}"
+_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions"
                      " ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC LIMIT ? OFFSET ?")
 _NEWEST_MESSAGES: Final = (f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
-                           f" WHERE timestamp {lineage.IN_WINDOW}{{seek}} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
-# Both reads as ranges of their indexes: from the top, or from a cursor's activity down.
-_READS: Final = {False: (_EFFECTIVE.format(seek=""), _NEWEST_MESSAGES.format(seek="")),
-                 True: (_EFFECTIVE.format(seek=" WHERE COALESCE(last_activity_at, started_at) <= ?"),
-                        _NEWEST_MESSAGES.format(seek=" AND timestamp <= ?"))}
-# Sessions neither stream places by their activity: a stamp outside the trusted window (or not a number), and
-# no stamp with a start outside it. Few; always candidates.
-_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE (last_activity_at IS NOT NULL"
-                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})) OR (last_activity_at IS NULL"
-                     f" AND (started_at IS NULL OR NOT (started_at {lineage.IN_WINDOW})))")
+                           f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
+_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE last_activity_at IS NOT NULL"
+                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})")
 
 
 def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
-    """A page of a list by activity without computing every conversation's activity: sessions by their activity
-    stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
+    """The first page of a list by activity without computing every conversation's activity: sessions by their
+    activity stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
     conversation admitted and its exact activity read once, until `limit + 1` admitted conversations are fresher
     than anything not yet read. A conversation's activity is the freshest stamp or message of any of its rows, so
-    nothing unread can pass them. A later page (`q.after`) starts both reads at the cursor's activity: a
-    conversation listed after the cursor has a stamp or a message no fresher than it. Every page costs what the
-    first does. None when the file lacks the index, or the filters admit too few of the freshest (then the
-    whole-table query is the cheaper one)."""
+    nothing unread can pass them. None when the file lacks the index, or the filters admit too few of the
+    freshest (then the whole-table query is the cheaper one).
+
+    Only the first page: below a cursor the message read meets the older messages of every conversation already
+    listed (a long chat has hundreds just under its activity), so it reads many chunks for few new
+    conversations and costs more than the whole-table query (measured: 0.5 s a page against 0.09 s on 12,011
+    sessions). `main` leaves most stamps behind their messages (it appends without stamping), so the message
+    read cannot be dropped."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (TIMESTAMP_INDEX,)).fetchone() \
             is None or conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < TOP_FROM:
         return None
-    after = _decode(q.after, q) if q.after is not None else None
-    ceiling = after[0] if after is not None else None
     roots: dict[str, str] = {}
     known: dict[str, tuple[float, object]] = {}      # admitted root -> (activity, started_at as stored)
     seen: set[str] = set()                          # roots already put to the filters
     pending = [str(row[0]) for row in conn.execute(_UNSTAMPED)]  # their stamp sorts nowhere: always candidates
     offset = 0
-    by_stamp, by_message = _READS[ceiling is not None]
-    seek = () if ceiling is None else (ceiling,)
     while True:
-        stamped = conn.execute(by_stamp, (*seek, TOP_CHUNK, offset)).fetchall()
-        recent = conn.execute(by_message, (*seek, TOP_CHUNK, offset)).fetchall()
+        stamped = conn.execute(_EFFECTIVE, (TOP_CHUNK, offset)).fetchall()
+        recent = conn.execute(_NEWEST_MESSAGES, (TOP_CHUNK, offset)).fetchall()
         offset += TOP_CHUNK
         pending += [str(row[0]) for row in [*stamped, *recent]]
         roots |= lineage.roots_of(conn, (session for session in pending if session not in roots))
@@ -794,9 +787,8 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
         done = len(stamped) < TOP_CHUNK and len(recent) < TOP_CHUNK
         bound = max([_bound(stamped[-1][1]) if len(stamped) == TOP_CHUNK else -1.0,
                      _bound(recent[-1][1]) if len(recent) == TOP_CHUNK else -1.0])
-        ranked = sorted(((root, keys) for root, keys in known.items()
-                         if after is None or _precedes((root, keys), after)),
-                        key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
+        ranked = sorted(known.items(), key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]),
+                        reverse=True)
         final = ranked if done else [item for item in ranked if item[1][0] > bound]
         if done or len(final) > q.limit:
             page = final[:q.limit + 1]

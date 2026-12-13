@@ -213,11 +213,15 @@ def all_pages(conn: sqlite3.Connection, q: SessionQuery) -> list[QueryPage]:
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(histories(), filters_st, st.sampled_from(["activity", "started"]), st.integers(1, 4), st.booleans())
+# Three pinned conversations a page each: the pinned list (`queries._pinned`) must page from its cursor.
+@example([[Segment(f"s{i}", "cli", "m1", 100.0 + 50 * i, 0, f"Alpha plans s{i}", True, False, False, False,
+                   (("user", "alpha", 100.0 + 50 * i, True),))] for i in range(3)], (Pinned(True),), "activity", 1,
+         True)
 def test_listing_is_the_model_paged_in_order(chains: list[list[Segment]], filters: tuple[Filter, ...],
                                              sort: str, limit: int, indexed: bool) -> None:
     """Also with `hermes_messages_timestamp` (a fresh file has it; `main` can drop it) and a freshest-first read
-    of two rows a chunk (every page of a large file: `queries._freshest_first`, the first from the top, each later
-    one from its cursor), which must answer exactly what the whole-table query does."""
+    of two rows a chunk (the first page of a large file: `queries._freshest_first`; pinned conversations read by
+    their flag: `queries._pinned`), which must answer exactly what the whole-table query does."""
     conn = build(chains)
     if not indexed:
         conn.execute(f"DROP INDEX {queries.TIMESTAMP_INDEX}")

@@ -19,6 +19,7 @@ from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage, retirement
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata, effort_pin, pinned_effort
+from hermes.store.state_upgrade import UID_INDEX
 from hermes.store.titles import next_title_in_lineage
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
@@ -324,8 +325,13 @@ _NEWEST_SHOWN = {bounded: "SELECT {columns} FROM messages m WHERE m.session_id =
 def _newest_shown(conn: sqlite3.Connection, members: Sequence[str], columns: str, before: int | None,
                   limit: int) -> list[Any]:
     """The newest *limit* rows history shows below row *before* (None: from the newest), newest first, with
-    *columns* (the first must be `m.id`): each segment read down its own index range, the pages merged."""
+    *columns* (the first must be `m.id`): each segment read down its own index range, the pages merged. A file
+    without `hermes_messages_uid` (a reader that does not upgrade, or `main` dropped it) groups the whole
+    conversation instead, as before: asking each row without the index would read the conversation per row."""
     ids = json.dumps(list(members))
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (UID_INDEX,)).fetchone() is None:
+        return conn.execute(f"SELECT {columns} FROM messages m WHERE m.id IN ({_SHOWN}) AND (? IS NULL OR m.id < ?)"
+                            " ORDER BY m.id DESC LIMIT ?", (ids, ids, ids, before, before, limit)).fetchall()
     sql = _NEWEST_SHOWN[before is not None].format(columns=columns)
     bound = () if before is None else (before,)
     rows = [row for member in members for row in conn.execute(sql, (member, *bound, ids, ids, limit))]

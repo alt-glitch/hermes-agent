@@ -86,7 +86,8 @@ def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
         changed = 0
         for _ in range(40):
             before = screen(name)
-            subprocess.run([TERMCTRL, "send", name, "page-up"], check=True, capture_output=True)
+            if subprocess.run([TERMCTRL, "send", name, "page-up"], check=False, capture_output=True).returncode:
+                break  # the UI is gone
             deadline = time.time() + 10
             while time.time() < deadline:
                 if screen(name) != before:

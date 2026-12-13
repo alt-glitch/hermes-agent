@@ -240,11 +240,23 @@ try {
     await win!.eval("document.querySelector('[data-composer-input]').focus()")
     await win!.type('Write the long answer.')
     await win!.press('Enter')
-    await win!.waitFor(
-      "document.querySelector('.thread-scroll')?.innerText.includes('REPLYENDMARK')",
-      'the end of the reply',
-      600_000,
-    )
+    // Poll with a long per-call patience: while the stream renders the page can stop answering for seconds; the
+    // longest answer time is the worst main-thread stall a person would feel.
+    let stall = 0
+    const deadline = performance.now() + 900_000
+    for (;;) {
+      if (performance.now() > deadline) throw new Error(`no end of the reply in 900 s (worst stall ${stall} ms)`)
+      const asked = performance.now()
+      // oxlint-disable-next-line no-await-in-loop -- one probe at a time
+      const done = await win!
+        .eval<boolean>("document.querySelector('.thread-scroll')?.innerText.includes('REPLYENDMARK') ?? false")
+        .catch(() => false)
+      stall = Math.max(stall, Math.round(performance.now() - asked))
+      if (done) break
+      // oxlint-disable-next-line no-await-in-loop
+      await Bun.sleep(250)
+    }
+    return `worst main-thread stall ${stall} ms`
   })
 
   await act('click around fast: 15 chats, 80 ms apart, then settle', async () => {
