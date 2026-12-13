@@ -932,32 +932,21 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
       `${work}?.innerText.includes('Only the work copy') && ${rows}.filter(row=>row.innerText.includes('Same identifier')).length===1`,
       'only the work copy renamed',
     )
+    // main's portal filter menu has no grouping or card rows (Classic's): it offers ordering, live
+    // states, the archive and the messaging source only.
     await openMenu(first, filter, 'filters')
-    await first.eval(
-      `[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.querySelector('.menu-label')?.textContent==='Grouping').click()`,
-    )
-    await pick(first, 'menuitemradio', 'Machine & agent')
-    await first.waitFor("document.querySelectorAll('.portal-agent-group').length===2", 'two profile sections')
+    expect(
+      await first.eval<string>(
+        "[...document.querySelectorAll('[role=menu] [data-slot=dropdown-menu-label]')].map(e=>e.textContent).join(',')",
+      ),
+    ).toBe('Ordering,Status')
     await first.press('Escape')
-    await first.waitFor("!document.querySelector('[role=menu]')", 'Escape closes the grouping menu')
-    await openMenu(first, filter, 'top-level filters')
-    await pick(first, 'menuitemcheckbox', 'Inbox style')
-    await first.waitFor("document.querySelectorAll('.session-card').length===2", 'expanded rows')
-    await first.press('Escape')
-    await until(
-      async () =>
-        readFileSync(join(w.home, 'ui-preferences.json'), 'utf8').includes(
-          'hermes.desktop.sidebarCardRows',
-        ) || null,
-      15000,
-      'saved card preference',
-    )
   })
   const second = await w.launch({ env })
   await guard(w, second, 'all-profiles-reopened', async () => {
     await second.waitFor(
-      "document.querySelectorAll('.session-card').length===2 && document.querySelectorAll('.portal-agent-group').length===2",
-      'restored profile grouping and cards',
+      "document.querySelectorAll('.portal-agent-group').length===2",
+      'both agents after restart',
     )
     await second.click('[data-open-chat-search]')
     await second.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'search field')

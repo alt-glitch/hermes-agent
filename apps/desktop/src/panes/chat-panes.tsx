@@ -18,6 +18,10 @@ import './chat-panes.css'
 
 const TAB_DRAG = 'application/x-hermes-chat-tab'
 
+/** A fresh draft's pane title, which names its tab to assistive tech (main `lib/chat-runtime.ts`, in
+ * English in every language); the tab itself shows the localized untitled placeholder. */
+const NEW_SESSION_TITLE = 'New session'
+
 const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) => {
   const { t, workspace } = useServices()
   const { tabs } = workspace
@@ -40,7 +44,7 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
       <ContextMenu.Trigger asChild>
         <div
           ref={button}
-          aria-label={title}
+          aria-label={tab.route.kind === 'session' ? title : NEW_SESSION_TITLE}
           title={title}
           aria-selected={selected}
           className="portal-tab"
@@ -195,7 +199,7 @@ const Pane = ({
             {shown && group.tabs.map(item => <Tab key={item.key} tab={item} group={group} />)}
           </div>
           {shown && <TabOverflow group={group} strip={strip} />}
-          {shown && (
+          {shown && group.tabs.some(item => item.route.kind === 'session') && (
             <button
               aria-label={t.t('zones.newSessionTab')}
               className="portal-tab-new"

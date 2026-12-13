@@ -316,10 +316,11 @@ const AgentGroup = ({
       </button>
     </div>
   ) : null
-  const { entries: grouped, order } = useDivisions(rows, [profile], now)
+  const { entries, order } = useDivisions(rows, [profile], now)
+  // main's portal list is flat: its ordering sorts, it never draws date or state dividers (those
+  // are Classic's sessions-section, whose saved grouping a migrated user may still carry).
+  const grouped = entries.filter(entry => entry.kind === 'row')
   const fold = useChatWindow(profile, grouped, now, limit)
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  let hidden = false
   const name = agentName(profile, agent.display_name)
   const summary = useLiveSummary(
     profile,
@@ -439,36 +440,16 @@ const AgentGroup = ({
             ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
           ) : (
             <div data-loose-chats={profile} data-groups={fold.count} data-more={more}>
-              {fold.entries.map(entry => {
-                if (entry.kind === 'row')
-                  return hidden ? null : (
-                    <BranchRows
-                      key={entry.item.session.id}
-                      group={entry}
-                      now={now}
-                      reorder={order(entry.item, fold.shown)}
-                    />
-                  )
-                hidden = closed.has(entry.key)
-                return (
-                  <button
-                    type="button"
-                    className="portal-section-toggle"
-                    aria-expanded={!hidden}
-                    key={'group:' + entry.key}
-                    onClick={() =>
-                      setClosed(previous => {
-                        const next = new Set(previous)
-                        if (!next.delete(entry.key)) next.add(entry.key)
-                        return next
-                      })
-                    }
-                  >
-                    {entry.label}
-                    <Codicon name={hidden ? 'chevron-right' : 'chevron-down'} />
-                  </button>
-                )
-              })}
+              {fold.entries.map(entry =>
+                entry.kind === 'row' ? (
+                  <BranchRows
+                    key={entry.item.session.id}
+                    group={entry}
+                    now={now}
+                    reorder={order(entry.item, fold.shown)}
+                  />
+                ) : null,
+              )}
               <div className="portal-session-more-row" data-expanded={fold.extra > 0}>
                 {fold.more ? (
                   <button

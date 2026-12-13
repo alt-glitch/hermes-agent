@@ -622,8 +622,10 @@ export class FakeBackend {
         // main's stand-in ignores `archived` and answers the archive with the visible chats,
         // newest first (scripts/contracts/desktop/main/backend.ts `visibleSessions`).
         const archive = params['archived'] === true
+        // One server lists any profile's chats when the call names it (ListSessions.profile).
+        const owner = typeof params['profile'] === 'string' ? params['profile'] : profile
         const rows = [...this.sessions.values()]
-          .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
+          .filter(s => this.profileOf(s) === owner && !(s.archived ?? false))
           .toSorted(
             (a, b) =>
               (archive ? 0 : Number(b.pinned ?? false) - Number(a.pinned ?? false)) ||

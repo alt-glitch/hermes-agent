@@ -1,10 +1,11 @@
 /** Portable profile through the real renderer, main process and backend. */
 import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { until, World } from './world'
+import { HERMES, until, World } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -172,7 +173,9 @@ test('portal: organize agents in sections from the directory, then unfile after 
     meta,
     '# keep me\nui_meta:\n  hermes-bots:\n    sectionId: old\n    sectionName: Research\n    pinned: true\n',
   )
-  const card = "document.querySelector('.agent-directory-card')"
+  // The home's own agent: the extra agents made before the restart never move.
+  const card =
+    "[...document.querySelectorAll('.agent-directory-card')].find(c => !c.getAttribute('aria-label').startsWith('extra'))"
   const first = await w.launch()
   await guard(w, first, 'directory-section', async () => {
     await first.eval('location.hash="#/profiles"')
@@ -207,14 +210,24 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await first.click('[aria-label="Clients"] .agent-directory-group-toggle')
     await first.waitFor(`!${card}`, 'collapse the populated section')
   })
-  const second = await w.launch()
+  // main offers the directory's search from nine agents: grow the roster so the restart has it.
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  for (const index of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const made = spawnSync(HERMES, ['profile', 'create', `extra${index}`], {
+      cwd: w.dir,
+      env: { ...process.env, ...env },
+      timeout: 60000,
+    })
+    expect(made.status).toBe(0)
+  }
+  const second = await w.launch({ env })
   await guard(w, second, 'directory-unfile', async () => {
     await second.eval('location.hash="#/profiles"')
     await second.waitFor(
       `!!${group('Clients')}?.querySelector('[aria-expanded=false]') && !!${group('Research')}`,
       'both headings and the folded state after restart',
     )
-    const search = "document.querySelector('.agent-directory input[type=search]')"
+    const search = "document.querySelector('.agent-directory [data-slot=search-field] input')"
     await second.eval(`${search}.focus()`)
     await second.type('default')
     await second.waitFor(
