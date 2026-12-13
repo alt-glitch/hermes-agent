@@ -22,6 +22,8 @@ from hermes.core.config.views import VertexSection
 from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.secret import Secret
+from hermes.model import context_window, models
+from hermes.model.metadata import DEFAULT_CONTEXT
 from hermes.services.setup import current
 from hermes.services.setup.changes import DropValue, SetEnv, SetKey, SetRoute, SetValue
 from hermes.services.setup.files import Files
@@ -80,7 +82,6 @@ def bedrock(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[
     if choice == "2":
         return (yield from _bedrock_key(ctx, files, region, now))
     ctx.say(f"  Discovering models in {region}...")
-    from hermes.model import models
 
     # The live list (ListFoundationModels, signed as a turn is) is the model layer's to build
     # (plans/services-model.md "For other leads"); until then the curated list, as main offline.
@@ -120,7 +121,6 @@ def _bedrock_key(ctx: Ctx, files: Files, region: str, now: current.Current) -> F
         files.apply(SetKey(env_name(_BEDROCK_KEY), Secret(key)))
         ctx.say("  ✓ API key saved.")
     ctx.say()
-    from hermes.model import models
 
     ids = list(models("bedrock"))
     ctx.say(f"  Showing {len(ids)} curated models")
@@ -166,7 +166,6 @@ def vertex(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[b
     if typed is None:
         return False
     region = typed or region_now
-    from hermes.model import models
 
     picked = yield from model_menu(ctx, list(models(known.slug) or _VERTEX_FALLBACK), now.model)
     if not picked:
@@ -418,8 +417,6 @@ def _deployment(ctx: Ctx, found: tuple[str, ...], present: str) -> Flow[str | No
 
 def _window(model: str, url: str) -> int | None:
     """The deployment's context window when it is known (not the fallback every unknown model gets)."""
-    from hermes.model import context_window
-    from hermes.model.metadata import DEFAULT_CONTEXT
 
     found = context_window(model, "azure-foundry", None, base_url=url)
     return found if found and found != DEFAULT_CONTEXT else None

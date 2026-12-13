@@ -237,6 +237,11 @@ def nothing_to_settle(login: dict[str, Any], environ: Mapping[str, str]) -> None
     """A login a refresh writes as it finds it."""
 
 
+def owner_places(spec: RefreshSpec, root: Path, places: Places) -> tuple[RefreshSpec, Places]:
+    """A borrowed grant refreshed as it is, its file grants under the owner's home *root*."""
+    return spec, dataclasses.replace(places, home=root)
+
+
 @dataclass(frozen=True, slots=True)
 class RefreshSpec:
     """One provider's refresh, as data plus the function that reads its reply. `tokens_key`: the
@@ -268,8 +273,9 @@ class RefreshSpec:
     # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
     # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
     exchange: Callable[[Mapping[str, object]], Tokens | Refused] | None = None
-    # Bind provider-specific routing and storage to the owner before refreshing a borrowed grant.
-    for_owner: Callable[[RefreshSpec, Path], tuple[RefreshSpec, Places]] | None = None
+    # Bind provider-specific routing and storage to the owner (its home, the caller's places) before refreshing a
+    # borrowed grant.
+    for_owner: Callable[[RefreshSpec, Path, Places], tuple[RefreshSpec, Places]] = owner_places
 
     def requests(self, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds,
                  post: Post) -> tuple[TokenRequest, ...]:
@@ -584,14 +590,11 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
         if holder is not store:
             # A grant a profile borrows is refreshed in the root's store, under the root's lock (held
             # now, after the profile's), so the rotated pair lands where every profile reads it.
-            if spec.for_owner:
-                try:
-                    spec, places = spec.for_owner(spec, holder.path.parent)
-                except (OSError, ValueError) as error:
-                    message = "Cannot verify the login owner's settings."
-                    raise RefreshUnavailable(ref, "refresh_blocked", message) from error
-            else:
-                places = dataclasses.replace(places, home=holder.path.parent)
+            try:
+                spec, places = spec.for_owner(spec, holder.path.parent, places)
+            except (OSError, ValueError) as error:
+                message = "Cannot verify the login owner's settings."
+                raise RefreshUnavailable(ref, "refresh_blocked", message) from error
             return refresh(holder, ref, post, force=force, failed_access_token=failed_access_token, clock=clock,
                            timeout=timeout, user_agent=user_agent, places=places, spec=spec, reason=reason)
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))

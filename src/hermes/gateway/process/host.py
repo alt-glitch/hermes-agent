@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.profiles import ownership
+from hermes.core.units import seconds
 from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 from hermes.gateway.relay_chat import RelayChat
@@ -267,7 +268,7 @@ class Host:
             return
         lease: Lease | None = None
         if not launch:
-            held = claim_gateway(home, timeout=5)
+            held = claim_gateway(home, timeout=seconds(5))
             if held is None:
                 return
             if not isinstance(held, Lease):

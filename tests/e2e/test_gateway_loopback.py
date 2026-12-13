@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
 HERMES = str(Path(sys.executable).parent / "hermes")
@@ -105,10 +106,8 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
         record = home / "gateway" / "loopback.json"
-        deadline = time.monotonic() + 30
-        while not record.exists():
-            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start"
-            time.sleep(0.02)
+        until(lambda: record.exists() or procs[-1].poll() is not None, why="the gateway did not start")
+        assert record.exists(), "the gateway did not start"
         time.sleep(0.05)
         return Chat(json.loads(record.read_text())["port"]), log
 
@@ -121,10 +120,8 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
-        deadline = time.monotonic() + 30
-        while not record.exists():
-            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start again"
-            time.sleep(0.02)
+        until(lambda: record.exists() or procs[-1].poll() is not None, why="the gateway did not start again")
+        assert record.exists(), "the gateway did not start again"
         time.sleep(0.05)
         return Chat(json.loads(record.read_text())["port"])
 
@@ -180,9 +177,7 @@ def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -
     with "↪ Redirected current run"; the cut answer is never sent."""
     chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
     chat.send("first")
-    deadline = time.monotonic() + 20
-    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     chat.send("actually, this")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
     chat.drain(4.5)
@@ -208,9 +203,7 @@ def test_queue_mode_merges_a_burst_sent_while_busy_into_one_turn(gateway) -> Non
     one next turn, joined by newlines, and nothing acknowledges them."""
     chat, log = gateway([{"text": "one", "delay": 1.5}, {"text": "two"}], "display:\n  busy_input_mode: queue\n")
     chat.send("first")
-    deadline = time.monotonic() + 20
-    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     chat.send("second")
     chat.send("third")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "two")
@@ -223,9 +216,7 @@ def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
              {"text": "steered answer"}]
     chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n")
     chat.send("run the thing")
-    deadline = time.monotonic() + 20
-    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     time.sleep(0.3)
     chat.send("also check the logs")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "steered answer")
@@ -272,9 +263,7 @@ def test_localized_commands_confirm_the_same_actions_and_keep_their_wire_ids(gat
 def test_stop_then_new(gateway, tmp_path: Path) -> None:
     chat, log = gateway([{"text": "never shown", "delay": 3}, {"text": "after new"}])
     chat.send("long task")
-    deadline = time.monotonic() + 20
-    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     chat.send("/stop")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "⚡ Stopped. You can continue this session.")
     chat.send("/new")   # idle: `main` asks first (approvals.destructive_slash_confirm), with buttons
@@ -595,15 +584,11 @@ def test_queued_skill_cannot_expand_a_changed_target(gateway: Gateway, tmp_path:
     original = "---\nname: public\ndescription: Guide\n---\nOriginal content."
     (folder / "SKILL.md").write_text(original)
     chat.send("Start first")
-    deadline = time.monotonic() + 20
-    while not model_calls(log):
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
+    until(lambda: model_calls(log), timeout=20, why="the model was never called")
     request = chat.send("/public /private Edit")
     with sqlite3.connect(tmp_path / "home/state.db") as db:
-        while not db.execute("SELECT 1 FROM session_admissions WHERE status='queued'").fetchone():
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        until(lambda: db.execute("SELECT 1 FROM session_admissions WHERE status='queued'").fetchone(), timeout=20,
+              why="the edit was never queued")
     if change == "add":
         extra = folder.parent / "private"
         extra.mkdir()

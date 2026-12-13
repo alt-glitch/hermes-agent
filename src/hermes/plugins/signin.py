@@ -17,6 +17,7 @@ import sys
 import webbrowser
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -130,7 +131,6 @@ def flow(found: Found) -> SignInFlow:
 
 def row_fields(found: Found, credential: Credential, label: str) -> dict[str, Any]:
     """The pool row a credential is stored as (`auth.json` v1 `credential_pool.<provider>[]`)."""
-    from datetime import UTC, datetime
 
     fields: dict[str, Any] = {
         "label": label or credential.label or found.declared.id,

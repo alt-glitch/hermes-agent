@@ -17,7 +17,7 @@ import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NewType, Protocol
 
 from hermes.rpc import methods
 from hermes.rpc.desktop import DesktopRequests
@@ -34,6 +34,11 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.rpc")
 
 POOL_SIZES = {Lane.READ: 8, Lane.WRITE: 8, Lane.CONTROL: 4, Lane.PLUGIN: 2}
+
+
+ParamPath = NewType("ParamPath", str)
+"""Where a refused value sits in a request's params, as JSONPath (`$.name`, `$.create.cwd`): the error's
+`data.path`. Not a file system path."""
 
 
 class Fail(Exception):

@@ -23,7 +23,9 @@ from typing import Any
 
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
+from hermes.core.units import EpochSeconds
 from hermes.store import lineage, queries, retirement, skill_turns
+from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
 from hermes.store.migrate import UpgradeRefused, upgrade
@@ -152,7 +154,6 @@ class SessionStore:
         def insert(conn: sqlite3.Connection) -> int:
             insert_session(conn, record)
             if record.cron is not None:
-                from hermes.store.admissions import record_run
 
                 record_run(conn, record.id, *record.cron)
             return insert_message(conn, record.id, first, None)
@@ -258,13 +259,12 @@ class SessionStore:
             (guard.cooldown_until or None, guard.cooldown_error or None, guard.ineffective,
              guard.recovery_deadline or None, session_id)))
 
-    def end(self, session_id: str, reason: str, at: float) -> bool:
+    def end(self, session_id: SessionId, reason: str, at: EpochSeconds) -> bool:
         """Mark the session ended; the first reason wins. False when it had already ended."""
         def change(conn: sqlite3.Connection) -> bool:
             cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
                                   (at, reason, session_id))
             if cursor.rowcount and reason == "cron_complete":
-                from hermes.store.admissions import finish_run
 
                 finish_run(conn, session_id)
             return cursor.rowcount == 1

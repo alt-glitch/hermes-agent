@@ -8,6 +8,7 @@ Binding a board stores its slug and, as `main` does, points the bound board's `b
 at the project's primary folder through the kanban service's writer (`point_board_at`, best effort).
 """
 
+import sys
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -29,7 +30,6 @@ class Invocation(Protocol):
 
 def command(ctx: Invocation) -> int:
     """`hermes project <verb> ...` (the verb is argparse's `project_action`)."""
-    import sys
 
     from hermes.services.projects.request import Invalid, parse
     from hermes.services.projects.verbs import run

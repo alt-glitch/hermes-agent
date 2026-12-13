@@ -39,6 +39,7 @@ from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
 from hermes.cli.repl.voice import Voice
+from hermes.core.owner import Background
 from hermes.model import cached_windows, context_window
 from hermes.slash.registry import registry
 from hermes.slash.reply import Confirm, Effect, Reply, SkillLine
@@ -154,7 +155,8 @@ class Repl:
         model = session.route.model if session else self.conversation.model
         self.view.write(self.view.banner(self.conversation, model=model, session_id=self.session_id,
                                          surface=session.surface if session else None))
-        retention.offer_before_chat(self.conversation, query=self.launch.query)
+        jobs = Background("hermes-repl")   # what the REPL starts beside its prompt, ended when it exits
+        retention.offer_before_chat(self.conversation, query=self.launch.query, jobs=jobs)
         if session is not None:
             self._show_resumed(session)
         from hermes.plugins import previous_api_notice
@@ -170,6 +172,7 @@ class Repl:
                 self.app.run(pre_run=self._start)
         finally:
             self.speech.close()
+            jobs.close()
         self._finish()
         return self.exit_code
 

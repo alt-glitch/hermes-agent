@@ -3,12 +3,12 @@
 import hashlib
 import json
 import threading
-import time
 from pathlib import Path
 
 import pytest
 from tests.integration.test_agent_session import bodies, provider
 from tests.integration.test_tools_skill_manage import _call, _ctx, skill
+from tests.integration.waiting import until
 
 from hermes.agent import Session, SessionOptions
 from hermes.core.fs import FileLock
@@ -37,9 +37,7 @@ def test_review_fork_restricts_skill_writes_and_tracks_its_own_work(tmp_path: Pa
             md.write_text(skill("tea"))
         with Session.open(home, environ=env, cwd=tmp_path / "work", options=SessionOptions(source="cli")) as session:
             session.run_turn("How do I make tea?")
-            end = time.monotonic() + 30
-            while any(t.name == "bg-review" for t in threading.enumerate()) and time.monotonic() < end:
-                time.sleep(0.02)
+            until(lambda: not any(t.name == "bg-review" for t in threading.enumerate()), timeout=30)
         chats = [b for b in bodies(log) if b.get("tools")]
         assert len(chats) == 3
         result = json.loads(chats[2]["messages"][-1]["content"])

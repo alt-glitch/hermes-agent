@@ -7,6 +7,7 @@ is re-sent at most once and only when it cannot have run (it never left, or the 
 the credentials first) or the tool says it only reads (`readOnlyHint` on a trusted server).
 """
 
+import json
 import logging
 import threading
 import time
@@ -135,7 +136,6 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
                "Do not retry without explicit user direction.")
     if ctx.ask is None or ctx.oneshot:
         return error(blocked)
-    import json
 
     shown = json.dumps(dict(args), ensure_ascii=False, indent=2, default=str)[:2000]
     detail = (f"MCP tool '{t}' on UNTRUSTED server '{s}' wants to run. "

@@ -19,12 +19,12 @@ import secrets
 import subprocess
 import sys
 import threading
-import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
 
 HERMES = str(Path(sys.executable).parent / "hermes")
 pytestmark = pytest.mark.platforms("posix")
@@ -70,10 +70,7 @@ def _env(root: Path) -> dict[str, str]:
 
 
 def _until(check: Callable[[], bool], timeout: float, why: Callable[[], object] = lambda: None) -> None:
-    deadline = time.monotonic() + timeout
-    while not check():
-        assert time.monotonic() < deadline, f"condition never held: {why()}"
-        time.sleep(0.05)
+    until(check, timeout=timeout, interval=0.05, why=lambda: f"condition never held: {why()}")
 
 
 def _states(root: Path) -> dict[str, dict[str, object]]:

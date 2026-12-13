@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core import worktrees
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
 
@@ -36,7 +38,6 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
         return None
     from hermes_plugin import CliContext
 
-    from hermes.core import worktrees
     from hermes.plugins.runtime.call import Failed
     from hermes.plugins.runtime.host import Plugins
 

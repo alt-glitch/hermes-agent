@@ -5,11 +5,14 @@ key wins (`models.grok-4.6.ctx` reads the `grok-4.6` entry); creating a mapping 
 sibling it would shadow (`grok-4` next to `grok-4.5`) is refused. Lists are indexed, never grown.
 """
 
+import hashlib
 import json
 import re
+import textwrap
 from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from hermes.cli.commands.config.keys import DISPLAY_KEYS, MISSING, nested, split_key, validate
 from hermes.core.config import schema
@@ -128,7 +131,6 @@ def coerce(key: str, segs: list[str], text: str) -> Any:
     schema's reading of the text."""
     path = tuple(segs)
     if _structured(text) and (schema.kind(path) not in (schema.Kind.TEXT, schema.Kind.STR) or path == ("model",)):
-        import textwrap
 
         from hermes.core.config.yaml import YamlError, parse
 
@@ -308,7 +310,6 @@ def _owns_route(provider: str, base_url: str, user: dict[str, Any]) -> bool | No
     """Whether *base_url* is *provider*'s own endpoint (main's `provider_owns_route`): True for bare
     custom/local (the URL is the route), a user entry's endpoint, or the provider table's host; False
     when the host is another known provider's; None for an unknown host."""
-    from urllib.parse import urlsplit
 
     from hermes.model import providers
 
@@ -475,7 +476,6 @@ class Stored:
 
 
 def _digest(text: str) -> str:
-    import hashlib
 
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8].upper()
 

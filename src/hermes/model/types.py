@@ -64,7 +64,7 @@ class Route:
     local_runtime: bool = False        # the llama-server Hermes manages
     credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
-    named_provider: str | None = None
+    named_provider: str = ""         # the named endpoint (`providers.<name>`) chosen, else ""
 
     @property
     def session_provider(self) -> str:

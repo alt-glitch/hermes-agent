@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from tests.integration.standin_http import Reply, StandIn
+from tests.integration.waiting import until
 
 from hermes.agent.conversation.wire import tool_sent
 from hermes.core.config.store import ConfigStore
@@ -103,10 +104,7 @@ def test_local_chromium_navigates_reads_and_screenshots(tmp_path: Path, site: st
         assert _ours(str(tmp_path / "home" / "cache" / "browser" / "chromium"))
     finally:
         ctx.state.close()
-    deadline = time.monotonic() + 5
-    while _ours(str(tmp_path)) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    assert _ours(str(tmp_path)) == []      # Chromium and the harness daemon died with the conversation
+    until(lambda: not _ours(str(tmp_path)), timeout=5, interval=0.1, why=lambda: _ours(str(tmp_path)))      # Chromium and the harness daemon died with the conversation
 
 
 def test_a_named_session_and_the_result_shape(tmp_path: Path) -> None:
@@ -252,10 +250,8 @@ def test_the_lightpanda_engine_is_launched_and_driven(tmp_path: Path, site: str)
     finally:
         ctx.state.close()
         shutil.rmtree(bin_dir, ignore_errors=True)
-    deadline = time.monotonic() + 5
-    while _ours(str(tmp_path / "lp-profile")) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    assert _ours(str(tmp_path / "lp-profile")) == []
+    until(lambda: not _ours(str(tmp_path / "lp-profile")), timeout=5, interval=0.1,
+          why=lambda: _ours(str(tmp_path / "lp-profile")))
 
 
 def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_path: Path, site: str) -> None:

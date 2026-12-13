@@ -316,8 +316,7 @@ class Delegations:
                   "failure_reason": entry.get("failure_reason"), "stopped_at": time.time()}
         ttl = float((self.family.config.get("delegation") or {}).get("resumable_ttl_hours") or _TTL_HOURS)
         self.ledger.record_subagent(child.subagent_id, state, record, tree=unit.tree.value,
-                                    index=child.task.index, owner_pid=self._owner.pid,
-                                    owner_started_at=self._owner.start_ticks, ttl=ttl * 3600)
+                                    index=child.task.index, owner=self._owner, ttl=ttl * 3600)
 
     # --- background units ---------------------------------------------------------------------
 
@@ -359,7 +358,7 @@ class Delegations:
             "_children": {c.session.id: {"subagent": c.subagent_id, "index": c.task.index} for c in unit.children},
             "task_transcripts": {str(c.task.index): unit.logs.path(c.task.index) for c in unit.children},
             "owner_cwd": str(self.family.cwd)}, parent_session_id=self.family.parent_id,
-            owner_pid=self._owner.pid, owner_started_at=self._owner.start_ticks)
+            owner=self._owner)
         worker = threading.Thread(target=self._run_unit, args=(unit,), name=f"delegation-{unit.id}", daemon=True)
         # _run takes this same lock before starting children. Close can join
         # only a started worker, and the worker cannot retire before registration.

@@ -4,12 +4,12 @@ import os
 import sqlite3
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
 
 from hermes.core import liveness, proc
 from hermes.core.home import Home, ProfileId, ProfileState
@@ -59,10 +59,8 @@ def test_interrupted_change_blocks_racing_start_and_gives_the_name_back(peer: Ho
         connection = Connection(send=lambda _: None)
         call = Call(connection, app.services)
         future = pool.submit(profiles.profiles_delete, call, methods.ProfileRef(name="work"))
-        deadline = time.monotonic() + 4
-        while not liveness.changing(peer):
-            assert time.monotonic() < deadline and not future.done()
-            time.sleep(0.01)
+        until(lambda: liveness.changing(peer) or future.done(), timeout=4, interval=0.01)
+        assert not future.done()
         try:
             assert liveness.claim_gateway(peer, timeout=1) is None
             with pytest.raises(Fail, match="being changed"):

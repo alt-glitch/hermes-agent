@@ -7,6 +7,7 @@ It reads only. A key the credential pool holds (`hermes auth add`, a sign-in) re
 It shares profile-scoped supervisor and process observations with both status views.
 """
 
+import json
 import os
 import platform
 import re
@@ -165,7 +166,6 @@ def _gateway(ctx: Context) -> str:
 
 
 def _cron(home: Path) -> str:
-    import json
 
     jobs_file = home / "cron" / "jobs.json"
     if not jobs_file.exists():

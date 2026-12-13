@@ -158,7 +158,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         # lookup here would resurrect a removed or throttled key, bypassing its pool row.
         key = _env_key(row, endpoint, environ, checked=auth is not None)
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire, api_key=Secret(key),
-                 named_provider=named.pools[0] if named else None,
+                 named_provider=named.pools[0] if named else "",
                  credential=None if request.api_key else found, reasoning=reasoning,
                  quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),

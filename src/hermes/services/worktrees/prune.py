@@ -1,7 +1,7 @@
 """A read-only plan followed by a fresh ownership and content check for every removal."""
 
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -30,14 +30,20 @@ class Decision:
     action: str
     reason: str
     age_hours: float
-    branch: str | None = None
     mtime: float = 0
     force: bool = False
     verdict: str = ""
-    lock_state: str | None = None
     size_mb: int | None = None
     tier_hours: float = 0
     planned_at: float = 0
+
+    def as_json(self) -> dict[str, object]:
+        """`main`'s decision row, keys in its order. Its `branch` and `lock_state` are never filled here (a lock
+        or a live owner is the `action`), so they stay null."""
+        return {"name": self.name, "path": self.path, "action": self.action, "reason": self.reason,
+                "age_hours": self.age_hours, "branch": None, "mtime": self.mtime, "force": self.force,
+                "verdict": self.verdict, "lock_state": None, "size_mb": self.size_mb, "tier_hours": self.tier_hours,
+                "planned_at": self.planned_at}
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +60,12 @@ class Reclaimed:
     actions: list[str] = field(default_factory=list)
     preserved: list[Tree] = field(default_factory=list)
     sweep: list[Decision] = field(default_factory=list)
+
+    def as_json(self) -> dict[str, object]:
+        """`hermes worktree prune --json`."""
+        return {"repo": self.repo, "dry_run": self.dry_run, "actions": self.actions,
+                "preserved": [asdict(tree) for tree in self.preserved],
+                "sweep": [decision.as_json() for decision in self.sweep]}
 
 
 def _activity(git: Git, tree: Inspection) -> float:

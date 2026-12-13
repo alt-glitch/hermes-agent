@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NewType
 
-from hermes.store.db import Database
+from hermes.store.db import Database, statements
 from hermes.store.migrate import Plan, Step
 
 _LATER = ("board_slug", "primary_path", "icon", "color")  # `projects` columns in the order `main` added them
@@ -101,7 +101,6 @@ def _tables_due(conn: sqlite3.Connection) -> bool:
 
 
 def _create_missing(conn: sqlite3.Connection) -> None:
-    from hermes.store.db import statements
 
     present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
     for statement in statements((Path(__file__).parent / "schema" / "projects.sql").read_text(encoding="utf-8")):

@@ -7,6 +7,7 @@ desktop and the messaging platforms share one process per profile.
 import argparse
 import os
 import sys
+from types import SimpleNamespace
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,7 +36,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     set_process_home(home)
     if args.restart:
-        from types import SimpleNamespace
 
         from hermes.gateway.commands import restart
 

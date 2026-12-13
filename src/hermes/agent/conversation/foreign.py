@@ -11,6 +11,8 @@ from itertools import groupby
 from pathlib import Path
 from typing import BinaryIO, Literal
 
+from hermes.agent.conversation import codec, wire
+from hermes.agent.conversation.parts import UserMessage
 from hermes.core.json import JsonObject, NotJson, as_object, as_str, parse_object
 from hermes.store.foreign import ForeignOrigin
 from hermes.store.records import MessageRecord
@@ -50,8 +52,6 @@ class Conversation:
 
     def records(self) -> tuple[MessageRecord, ...]:
         """Preserve typed text even when it happens to look like a Hermes control message."""
-        from hermes.agent.conversation import codec, wire
-        from hermes.agent.conversation.parts import UserMessage
 
         # Main's portability limits apply to the normalized chat, independent of the log scan budget.
         if len(self.turns) > MAX_MESSAGES:
@@ -87,7 +87,7 @@ class Log:
         return self.info.st_mtime_ns, self.handle
 
     def read(self, *, limit: int | None = MAX_LOG_BYTES) -> Conversation:
-        def regular(path: str, flags: int) -> int:
+        def regular(path: str | os.PathLike[str], flags: int) -> int:
             # If the file was replaced by a pipe, reach fstat without blocking on a writer.
             return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
