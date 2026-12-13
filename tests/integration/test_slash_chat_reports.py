@@ -13,7 +13,7 @@ from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.gateway.inbound.slash_host import TABLE
 from hermes.rpc import assembly
-from hermes.rpc.handlers.slash import ServerHost
+from hermes.rpc.handlers.slash import PROFILE_FOLDER, ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, dispatch
 from hermes.store.records import MessageRecord, SessionRecord
@@ -22,11 +22,11 @@ from hermes.store.sessions import SessionStore, open_state
 STRINGS = Strings.for_profile(Path("/nonexistent"), {}, {})
 
 
-def _server(home: Path, config: str = "") -> Any:
+def _server(home: Path, config: str = "", cwd: str | None = None) -> Any:
     (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                       "  base_url: http://127.0.0.1:9/v1\n" + config)
     store = SessionStore(open_state(home))
-    store.create(SessionRecord(id="chat", source="telegram", model="fake-model", started_at=1.0, cwd=None,
+    store.create(SessionRecord(id="chat", source="telegram", model="fake-model", started_at=1.0, cwd=cwd,
                                profile_name="default", user_id=None, system_prompt="sys", tool_surface="[]",
                                billing_provider="custom", billing_base_url="http://127.0.0.1:9/v1"),
                  MessageRecord(role="user", content="hello there, how are you today?", timestamp=1.0))
@@ -100,5 +100,31 @@ def test_rollback_with_checkpoints_on_and_none_taken(tmp_path: Path) -> None:
         cwd = listed.removeprefix("No checkpoints found for ")
         for line in ("/rollback 1", "/rollback abcd1234", "/rollback 2 --force"):
             assert _run(app, tmp_path, "chat", line) == STRINGS("gateway.rollback.none_found", cwd=cwd), line
+    finally:
+        app.close()
+
+
+def test_rollback_all_never_overwrites_the_profile_folder(tmp_path: Path) -> None:
+    """A chat conversation that works in the profile folder (the gateway opens chats without a directory yet:
+    plans/gateway-v1.md "From slash ~18:30") has the server's own files in its snapshots. `--all` would put
+    every one back under the running server, and so would a plain restore when no agent write was recorded
+    (`main`'s full-restore fallback). Both are refused in words and nothing changes."""
+    import os
+
+    from hermes.agent.checkpoints import CheckpointStore
+
+    app = _server(tmp_path, "checkpoints:\n  enabled: true\n", cwd=str(tmp_path))   # as the engine opens it
+    try:
+        listed = _run(app, tmp_path, "chat", "/rollback")
+        cwd = Path(listed.removeprefix("No checkpoints found for "))
+        assert cwd == tmp_path
+        assert CheckpointStore.of(Home.at(tmp_path), dict(os.environ)).take(cwd, "before write_file")
+        config = tmp_path / "config.yaml"
+        config.write_text(config.read_text() + "# changed after the snapshot\n")
+        before = config.read_text()
+        for line in ("/rollback 1 --all", "/rollback 1 --force", "/rollback 1"):
+            answer = _run(app, tmp_path, "chat", line)
+            assert answer == STRINGS("gateway.rollback.restore_failed", error=PROFILE_FOLDER.format(cwd=cwd)), line
+            assert config.read_text() == before
     finally:
         app.close()

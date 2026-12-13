@@ -55,6 +55,8 @@ if TYPE_CHECKING:
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
+PROFILE_FOLDER = ("Not restored: this conversation works in {cwd}, which holds the Hermes profile, and a restore "
+                  "there could overwrite the running server's own files. Nothing was changed.")
 # Commands `capabilities.commands_run` answers before the table, because they change what this server
 # publishes: /title and /branch (sessions.changed), /model.
 OWN = frozenset({"title", "branch", "model"})
@@ -261,9 +263,18 @@ class ServerHost:
         if key is None or not self._stored():
             raise CheckpointError("No checkpoints found")
         self._writable(key)
+        profile = self.home.path.resolve()
+
+        def restore(session: Session) -> Rollback:
+            # A conversation working in the profile folder (or above it) has the running server's own files
+            # in its snapshots, and any restore can put them back (with no agent-write ledger a plain restore
+            # is a full one, as in `main`).
+            if profile.is_relative_to(session.cwd.resolve()):
+                raise ValueError(PROFILE_FOLDER.format(cwd=session.cwd))
+            return session.rollback(target, everything=everything, rewind=False)
+
         try:
-            return self._services.engine.use(key, lambda session: session.rollback(target, everything=everything,
-                                                                                   rewind=False))
+            return self._services.engine.use(key, restore)
         except SessionBusy:
             raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
 

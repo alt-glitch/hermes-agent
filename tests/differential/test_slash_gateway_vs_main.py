@@ -27,6 +27,8 @@ from telegram_parse import Rejected, render
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
+from hermes.rpc.handlers.slash import PROFILE_FOLDER
+
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 TOKEN = "123456:slash-diff"
@@ -316,38 +318,41 @@ def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[st
         assert label == printed, "main" if main else "new"
 
 
-def test_rollback_answers_as_mains_gateway(chats: Callable[..., Chat], tmp_path: Path) -> None:
-    """With checkpoints on, a turn that writes a file leaves a snapshot: `/rollback` lists it, a number past the
-    list is refused, `/rollback 1` restores the files and says what it kept. The directory, hashes and times differ
-    per side and are masked.
-
-    WAITING (gateway, plans/gateway-v1.md "From slash ~18:30"): the rewrite's chat conversations run in the profile
-    home (`NewSession` without a cwd), where main's run in `TERMINAL_CWD` (default the user's home), so the
-    rewrite's snapshot also holds the home's databases and its restore keeps them as hand-edits. The restore's
-    first two lines are compared; the whole answers by the strict xfail below."""
+@pytest.fixture(scope="module")
+def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
+    """With checkpoints on, a turn that writes a file leaves a snapshot; then `/rollback`, a number past the list,
+    `/rollback 1`. The directory, hashes and times differ per side and are masked."""
+    root = tmp_path_factory.mktemp("slash-gateway-rollback")
     script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
               {"text": "Wrote it."}]
     shown: dict[bool, list[str]] = {}
     for main in (True, False):
-        work = tmp_path / ("work-main" if main else "work-new")
+        work = root / ("work-main" if main else "work-new")
         work.mkdir()
         (work / "readme.txt").write_text("kept\n")   # main snapshots nothing of an empty tree
-        chat = chats(main, script, {"checkpoints": {"enabled": True}, "terminal": {"cwd": str(work)}},
-                     {"TERMINAL_CWD": str(work)})
-        answers = [chat.say("write a note", 1)]
-        chat.idle()
-        answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/rollback 1")]
-        directory = str(work) if main else str(chat.home)
-        shown[main] = [_rollback_masked(text.replace(directory, "$DIR")) for step in answers for text in step]
-    ROLLBACK.update(shown)
-    assert shown[True][1].startswith("📸 Checkpoints for $DIR:\n\n  1. $HASH  $TIME  before write_file")
-    assert shown[True][2] == "Invalid checkpoint number. Use 1-1."
-    assert shown[True][3].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
-    assert shown[False][:3] == shown[True][:3]
-    assert shown[False][3].splitlines()[:2] == shown[True][3].splitlines()[:2]
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, script, {"checkpoints": {"enabled": True}, "terminal": {"cwd": str(work)}},
+                         {"TERMINAL_CWD": str(work)})
+            answers = [chat.say("write a note", 1)]
+            chat.idle()
+            answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/rollback 1")]
+            directory = str(work) if main else str(chat.home)
+            shown[main] = [_rollback_masked(text.replace(directory, "$DIR")) for step in answers for text in step]
+    return shown
 
 
-ROLLBACK: dict[bool, list[str]] = {}
+def test_rollback_answers_as_mains_gateway(rollback: dict[bool, list[str]]) -> None:
+    """The list and the refused number read as main's.
+
+    WAITING (gateway, plans/gateway-v1.md "From slash ~18:30"): the rewrite's chat conversations run in the profile
+    home (`NewSession` without a cwd), where main's run in `TERMINAL_CWD` (default the user's home). A snapshot of
+    the profile folder holds the running server's files, so the rewrite refuses the restore there
+    (`rpc/handlers/slash.py` PROFILE_FOLDER) where main restores; the strict xfail below compares the restore."""
+    assert rollback[True][1].startswith("📸 Checkpoints for $DIR:\n\n  1. $HASH  $TIME  before write_file")
+    assert rollback[True][2] == "Invalid checkpoint number. Use 1-1."
+    assert rollback[True][3].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
+    assert rollback[False][:3] == rollback[True][:3]
+    assert rollback[False][3] == "❌ " + PROFILE_FOLDER.format(cwd="$DIR")
 
 
 def _rollback_masked(text: str) -> str:
@@ -356,5 +361,5 @@ def _rollback_masked(text: str) -> str:
 
 
 @pytest.mark.xfail(reason="WAITING (gateway): chat conversations run in the profile home", strict=True)
-def test_rollback_restore_keeps_what_mains_keeps() -> None:
-    assert ROLLBACK and ROLLBACK[False] == ROLLBACK[True]
+def test_rollback_restores_as_main_does(rollback: dict[bool, list[str]]) -> None:
+    assert rollback[False] == rollback[True]
