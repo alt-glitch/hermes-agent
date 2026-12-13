@@ -1,5 +1,6 @@
 /** About, Backup & Transfer, plugin management, Web Access and archived chats. */
 
+import { reportFailure } from '../../notify/toasts'
 import { openLink } from '../../app/open-link'
 import { useStore } from '../../core/react'
 import { updateLine } from '../../updates/state'
@@ -241,13 +242,13 @@ const ArchivedList = ({
   readonly sessions: readonly Session[]
   readonly changed: () => void
 }) => {
-  const { t, backends } = useServices()
+  const { t, backends, toasts } = useServices()
   const [doomed, setDoomed] = useState<Session | null>(null)
   const unarchive = (session: Session): void =>
     void backends
       .client()
       .then(client => client.call('sessions.update', { session: session.id, archived: false }))
-      .then(changed, () => undefined)
+      .then(changed, reportFailure(toasts, t.t('common.error')))
   return (
     <>
       {sessions.map(session => (
