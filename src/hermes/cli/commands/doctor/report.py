@@ -49,11 +49,18 @@ class Probed:
 
 @dataclass(slots=True)
 class Report:
-    """Rows in print order, `issues` (fixable with --fix in main) and `manual` ones."""
+    """Rows in print order, `issues` (fixable with --fix) and `manual` ones, and how many `--fix` repaired."""
 
     lines: list[Line] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
     manual: list[str] = field(default_factory=list)
+    fixed: int = 0
+    fixing: bool = False   # `--fix`: the closing summary counts repairs and drops the tip
+
+    def repaired(self, text: str, detail: str = "") -> None:
+        """A `--fix` repair that worked: its row, counted in the summary."""
+        self.ok(text, detail)
+        self.fixed += 1
 
     def ok(self, text: str, detail: str = "") -> None:
         self.lines.append(Line(Kind.OK, text, detail))
@@ -139,10 +146,15 @@ def _summary(report: Report, painter: Painter, out: TextIO) -> int:
     remaining = [*report.issues, *report.manual]
     numbered = "".join(f"  {i}. {issue}\n" for i, issue in enumerate(remaining, 1))
     lines = [""]
-    if remaining:
+    if report.fixing and report.fixed:
+        manual = painter(f" {len(remaining)} issue(s) require manual intervention.", YELLOW, BOLD) if remaining else ""
+        lines += [painter("─" * 60, GREEN), painter(f"  Fixed {report.fixed} issue(s).", GREEN, BOLD) + manual, ""]
+        if remaining:
+            lines.append(numbered)
+    elif remaining:
         lines += [painter("─" * 60, YELLOW), painter(f"  Found {len(remaining)} issue(s) to address:", YELLOW, BOLD),
                   "", numbered]
-        if report.issues:
+        if report.issues and not report.fixing:
             lines.append(painter("  Tip: run 'hermes doctor --fix' to auto-fix what's possible.", DIM))
     else:
         lines += [painter("─" * 60, GREEN), painter("  All checks passed! 🎉", GREEN, BOLD)]

@@ -286,16 +286,37 @@ def command_installation(r: Report, f: Facts) -> None:
             r.warn(f"{display}/hermes points to wrong target", f"(→ {target}, expected → {expected})")
             tree = _checkout()
             owned = tree is not None and target in {(tree / n / "bin" / "hermes").resolve() for n in ("venv", ".venv")}
-            if owned:
-                r.issues.append(f"Broken symlink at {display}/hermes — run 'hermes doctor --fix'")
-            else:
+            if not owned:
                 r.manual.append(f"Review {display}/hermes manually; its target is user-managed and was not changed")
+            elif f.fix:
+                _relink(link, entry)
+                r.repaired(f"Fixed symlink: {display}/hermes → {entry}")
+            else:
+                r.issues.append(f"Broken symlink at {display}/hermes — run 'hermes doctor --fix'")
     elif link.exists():
         r.ok(f"{display}/hermes exists (non-symlink)")
     else:
-        r.fail(f"{display}/hermes not found", "(hermes command may not work outside the venv)",
-               issue=f"Missing {display}/hermes symlink — run 'hermes doctor --fix'")
+        r.fail(f"{display}/hermes not found", "(hermes command may not work outside the venv)")
+        if not f.fix:
+            r.issues.append(f"Missing {display}/hermes symlink — run 'hermes doctor --fix'")
+        else:
+            link_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                link.symlink_to(entry)
+            except FileExistsError:   # something published the command after the check: not ours to replace
+                r.warn(f"{display}/hermes appeared while doctor was creating it", "(left unchanged)")
+                r.manual.append(f"Rerun 'hermes doctor' to check {display}/hermes")
+            else:
+                r.repaired(f"Created symlink: {display}/hermes → {entry}")
     _on_path(r, f, (link_dir, display), entry, termux)
+
+
+def _relink(link: Path, target: Path) -> None:
+    """Point the symlink *link* at *target* in one rename: no moment without a `hermes` command."""
+    staged = link.with_name(f".{link.name}.{os.getpid()}.tmp")
+    staged.unlink(missing_ok=True)
+    staged.symlink_to(target)
+    os.replace(staged, link)
 
 
 def _checkout() -> Path | None:
@@ -441,6 +462,18 @@ def _pm_tool(f: Facts, name: str) -> str | None:
     return str(tool.binary) if tool is not None and tool.binary is not None else None
 
 
+def _install_chromium(r: Report, f: Facts) -> str | None:
+    """`--fix` fetches the pinned Chromium through pm (`main` acquires it only on --fix)."""
+    from pm import InstallError, Layout, ensure_tool
+
+    try:
+        tool = ensure_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), "chromium")
+    except (InstallError, OSError, RuntimeError) as error:
+        r.warn("Chromium install failed", f"({error})")
+        return None
+    return str(tool.binary) if tool.binary is not None else None
+
+
 def _chromium(r: Report, f: Facts, search: Search) -> None:
     """The Chromium browser_exec would launch, in the launcher's order: `browser.executable_path`
     (a file, or a name on PATH), else pm's. main shows the pin without looking at it; a pin that is
@@ -456,6 +489,8 @@ def _chromium(r: Report, f: Facts, search: Search) -> None:
                 "or clear it to use Hermes's Chromium.")
     else:
         found, hint = _pm_tool(f, "chromium"), ""
+        if not found and f.fix and not _termux(f):
+            found = _install_chromium(r, f)
     if found:
         r.ok("Chromium", f"({found})")
         return

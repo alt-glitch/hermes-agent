@@ -39,6 +39,7 @@ class Facts:
     auth: AuthSnapshot
     managed_dir: Path | None        # the administrator's managed scope (`/etc/hermes`), when present
     inventory: Inventory            # per provider: is its credential or sign-in usable (read-only)
+    fix: bool = False               # `--fix`: a check that can repair what it finds does
 
     def section(self, *path: str) -> Mapping[str, Any]:
         """The effective config's mapping at *path*, `{}` when absent or not a mapping."""
@@ -51,7 +52,7 @@ class Facts:
         return str(self.env.get(name) or self.dotenv.get(name) or "").strip()
 
 
-def gather(ctx: Context) -> Facts:
+def gather(ctx: Context[object], *, fix: bool = False) -> Facts:
     from hermes.cli.commands.config.read import load
     from hermes.cli.commands.status import turn_view
     from hermes.core.config.store import ConfigStore, Unreadable
@@ -71,7 +72,7 @@ def gather(ctx: Context) -> Facts:
     return Facts(home, home.path, shown(home.path, account), account, ctx.environ, profile.env, profile.dotenv,
                  (home.path / ".env").exists(), profile.written, profile.config,
                  (home.path / "config.yaml").exists(), view, AuthStore.at(home.path).read(), profile.managed_dir,
-                 inventory(home.path, profile.config, profile.env))
+                 inventory(home.path, profile.config, profile.env), fix)
 
 
 def _account(environ: Mapping[str, str]) -> str:
