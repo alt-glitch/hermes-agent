@@ -90,6 +90,13 @@ slack = [
 bedrock = [
   "boto3==1.43.115",
 ]
+# Google Vertex AI: OAuth2 tokens from a service account or ADC (main's [vertex] google-auth pin) and the requests
+# transport google-auth refreshes them over (main has requests in its base; the google-chat extra's pins here).
+vertex = [
+  "google-auth==2.62.0",
+  "requests==2.34.2",
+  "urllib3>=2.8.0,<3",
+]
 # Google Chat, as main drives it: Pub/Sub pull (main's [google-chat]; grpcio has no win_arm64 wheel), the Chat
 # REST client, google-auth (service account / ADC credentials, the ID-token check on HTTP pushes, users' tokens)
 # and its requests transport (main's [google] pins and its base requests/urllib3 pins, CVE floors included:

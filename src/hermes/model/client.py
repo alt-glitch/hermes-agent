@@ -115,6 +115,13 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
         if aws_auth.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
             headers = aws_auth.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
+    if route.quirks.auth == "vertex":   # a short-lived OAuth2 token, never a stored key (`hermes.model.vertex_auth`)
+        from hermes.model import vertex_auth
+
+        try:
+            headers["Authorization"] = f"Bearer {vertex_auth.token(environ)}"
+        except vertex_auth.VertexUnavailable as error:
+            raise ModelError(classify(401, str(error))) from None
     proxy = None if target.is_loopback else _proxy_for(target, environ)
     # The sockets this request opened (the proxy's, then the tunnel's TLS), so a cancel from another thread
     # can cut a read that is still waiting for the first byte; httpx shows a socket only with the headers.

@@ -33,13 +33,16 @@ class RouteProblem(enum.Enum):
 class RouteError(Exception):
     """Why a request does not resolve; `provider` names the provider asked for when that is the cause."""
 
-    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "") -> None:
+    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "", safe: bool = False) -> None:
         super().__init__(message)
         self.problem = problem
         self.provider = provider
+        self.safe = safe   # the message names no value from the config: it may be shown as it is
 
     def guidance(self) -> str:
         """Safe to show before a chat opens. A malformed base URL may include credentials."""
+        if self.safe:
+            return str(self)
         return "The selected model is unavailable. Check the provider and endpoint in the profile settings."
 
 
@@ -211,6 +214,13 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
+    if not base_url and row.auth == "vertex":   # the project's and region's, from its credentials (no token yet)
+        from hermes.model import vertex_auth
+
+        try:
+            base_url = vertex_auth.endpoint_url(environ, request.config)
+        except vertex_auth.VertexUnavailable as error:
+            raise RouteError(RouteProblem.MISSING, str(error), provider=provider, safe=True) from None
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:
         main = _section(request.config, "model")
         if str(main.get("provider") or "").strip() in ("custom", ""):
