@@ -58,7 +58,7 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
-from hermes.plugins import bind_memory, left_out, mcp_servers, profile_skill_dirs, skill_dirs
+from hermes.plugins import bind_memory, left_out, mcp_servers, plugin_terminals, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
@@ -73,6 +73,8 @@ from hermes.tools import (
     shell_hooks,
     sync_bundled_skills,
 )
+from hermes.tools.exec import PolicyError
+from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.knowledge.skills import preload
 
 if TYPE_CHECKING:
@@ -465,10 +467,6 @@ def _delegation(setup: Setup) -> DelegationSchema:
 
 def _terminals(setup: Setup) -> PluginTerminals:
     """The enabled plugins' terminal backends (`terminal.backend`), for the terminal tool and its availability."""
-    if setup.plugins is None:
-        return PluginTerminals()
-    from hermes.plugins.bindings.terminal import plugin_terminals
-
     return plugin_terminals(setup.plugins)
 
 
@@ -497,17 +495,15 @@ def _plugin_sections(setup: Setup, session_id: SessionId, cwd: Path) -> tuple[tu
     from hermes.plugins import prompt_sections
 
     options = setup.options
-    from hermes.tools.exec.policy import PolicyError, policy
-
     try:
-        backend = policy(setup.config, setup.environ).backend
+        terminal = terminal_policy(setup.config, setup.environ)
+        backend, home_mode = terminal.backend, terminal.home_mode
     except PolicyError:
-        backend = ""
-    home_mode = str(setup.config.get("terminal.home_mode") or setup.environ.get("TERMINAL_HOME_MODE") or "auto")
+        backend, home_mode = "", "auto"
     return prompt_sections(setup.plugins, PromptFacts(session_id=session_id, platform=options.platform,
                                                       source=options.source, client=options.source, cwd=str(cwd),
                                                       model=setup.route.model, terminal_backend=backend,
-                                                      terminal_home_mode=home_mode.strip().lower()))
+                                                      terminal_home_mode=home_mode))
 
 
 def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: float | None = None) -> Pinned:

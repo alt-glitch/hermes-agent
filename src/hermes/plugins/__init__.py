@@ -29,6 +29,7 @@ _WHERE = {
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
     "delegation_rows": "bindings.delegation", "open_delegation": "bindings.delegation",
+    "BoundTerminal": "bindings.terminal", "plugin_terminals": "bindings.terminal", "terminal_choices": "bindings.terminal",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
@@ -47,6 +48,7 @@ _WHERE = {
 }
 
 __all__ = [
+    "BoundTerminal",
     "CatalogEntry",
     "CatalogPin",
     "Entry",
@@ -81,6 +83,7 @@ __all__ = [
     "open_delegation",
     "platform_specs",
     "plugin_table",
+    "plugin_terminals",
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",
@@ -89,6 +92,7 @@ __all__ = [
     "remove",
     "repair",
     "skill_dirs",
+    "terminal_choices",
     "tool_specs",
     "unloaded",
     "update",
@@ -112,6 +116,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
+    from hermes.plugins.bindings.terminal import BoundTerminal, plugin_terminals, terminal_choices
     from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
     from hermes.plugins.installation.fetch import FetchError, Source

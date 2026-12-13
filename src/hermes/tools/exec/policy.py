@@ -66,6 +66,8 @@ class TerminalPolicy:
     ssh_port: int = 22
     ssh_key: str = ""
     persistent_shell: bool = True
+    home_mode: str = "auto"                         # HOME for host tool subprocesses (auto, real, profile)
+    sandbox_dir: str = ""                           # where a sandboxing backend keeps per-environment state
     # From `proxy.*`, not `terminal.*`: the egress firewall the Docker backend routes a sandbox through.
     egress_enabled: bool = False
     egress_enforce: bool = True
@@ -144,6 +146,7 @@ def policy(config: Config, environ: Mapping[str, str]) -> TerminalPolicy:
     values["backend"] = str(values.get("backend") or "local").strip().lower()
     values["modal_mode"] = values.get("modal_mode", "auto") if values.get("modal_mode") in MODAL_MODES else "auto"
     values["cwd"] = "" if str(values.get("cwd", "")).strip() in _CWD_PLACEHOLDERS else values["cwd"]
+    values["home_mode"] = str(values.get("home_mode") or "auto").strip().lower()
     proxy = config.view(ProxySection)
     values["egress_enabled"], values["egress_enforce"] = proxy.enabled, proxy.enforce_on_docker
     return TerminalPolicy(**values)
