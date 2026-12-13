@@ -50,7 +50,9 @@ def home(tmp_path: Path) -> Home:
 
 def test_failing_plugins_are_contained_and_the_good_one_answers(home: Home) -> None:
     plugins = Plugins.open(home, {})
-    assert {e.id: e.state for e in plugins.entries} == dict.fromkeys([*BODIES, "setup-raises"], State.ENABLED)
+    expected = dict.fromkeys([*BODIES, "setup-raises"], State.ENABLED)
+    expected |= {"disk-cleanup": State.NOT_ENABLED, "security-guidance": State.NOT_ENABLED}  # bundled, off
+    assert {e.id: e.state for e in plugins.entries} == expected
     started = time.monotonic()
     answers = {pid: plugins.call(pid, Ref("code", "echo")) for pid in [*BODIES, "setup-raises"]}
     took = time.monotonic() - started

@@ -64,7 +64,10 @@ class Commands:
         # `main` treats the session as idle from that answer on (`_interrupt_and_clear_session`).
         self.stopping: dict[str, TurnId] = {}
 
-    async def handle(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str) -> None:
+    async def handle(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str, *,
+                     hooks: bool = True) -> None:
+        """*hooks*: whether the user's `command:<name>` hooks are asked first (not again for the command
+        one of them rewrote this one to, as `main`)."""
         rt = self.runtime
         prefix = served.adapter.caps.command_prefix
         name, _, rest = text[len(prefix):].partition(" ") if text.startswith(prefix) else text[1:].partition(" ")
@@ -86,6 +89,21 @@ class Commands:
         if turn != self.stopping.get(session):
             self.stopping.pop(session, None)   # that turn is over
         running = turn is not None and session not in self.stopping
+        if hooks and command is not None and not answering and not running and rt.hooks.hooks:
+            # `main` asks them only with no turn running: a slow hook must not hold up /stop for a live agent
+            decision = await rt.hooks.decide(name, {"platform": inbound.chat.platform, "user_id": inbound.sender.id,
+                                                    "command": name, "raw_command": typed, "args": rest,
+                                                    "raw_args": rest})
+            if decision is not None and decision.kind == "rewrite":
+                rewritten = f"{prefix}{decision.command} {decision.args}".strip()
+                await self.handle(served, replace(inbound, text=rewritten), target, request, rewritten, hooks=False)
+                return
+            if decision is not None:
+                said = decision.message if decision.kind == "handled" else (
+                    decision.message or rt.labels("gateway.hooks.command_blocked", command=typed))
+                if said:
+                    await rt.say(session, target, said)
+                return
         if answering and not waiting:
             await self.answer_confirm(served, inbound, target, {"approve": "once", "deny": "cancel"}.get(name, name))
             return
@@ -271,6 +289,9 @@ class Commands:
         if tip:
             body += labels("gateway.reset.tip", tip=tip)
         await rt.say(route.session, target, body + suffix)
+        ended = {"platform": inbound.chat.platform, "user_id": inbound.sender.id, "session_key": route.key}
+        await rt.hooks.emit("session:end", dict(ended))
+        await rt.hooks.emit("session:reset", dict(ended))
         # the old conversation's answer may still be on the wire: the new one's writes come after it
         rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 

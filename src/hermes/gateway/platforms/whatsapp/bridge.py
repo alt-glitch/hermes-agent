@@ -83,16 +83,14 @@ class Bridge:
         self.base = f"http://127.0.0.1:{layout.port}"
         self.proc: subprocess.Popen[bytes] | None = None
         self.token = ""
-
-    @property
-    def web(self) -> Web:
-        return Web(self.base, headers={"Authorization": f"Bearer {self.token}"}, timeout=30.0)
+        self.web = Web(self.base, timeout=30.0)
 
     def exited(self) -> int | None:
         return self.proc.poll() if self.proc is not None else None
 
     async def call(self, method: str, path: str, body: Any = None, *, timeout: float = 30.0) -> Reply:
-        return await self.web.request(method, path, json_body=body, timeout=timeout)
+        return await self.web.request(method, path, json_body=body, timeout=timeout,
+                                      headers={"Authorization": f"Bearer {self.token}"})
 
     async def start(self) -> None:
         if self.proc is not None and self.proc.poll() is None:
@@ -158,15 +156,15 @@ class Bridge:
         """The listener's `/health`, asked only after it proved it holds *token* (an impostor that bound
         the port never sees the secret); None when it cannot prove it. No answer raises `Lost`/`NotSent`."""
         nonce = secrets.token_urlsafe(24)
-        bare = Web(self.base, timeout=2.0)
-        proof = await bare.request("GET", "/auth-proof", headers={"X-Hermes-Bridge-Challenge": nonce})
-        given = proof.json() if proof.status == 200 else None
-        expected = hmac.new(token.encode(), nonce.encode(), hashlib.sha256).hexdigest().encode()
-        claimed = given.get("authProof") if isinstance(given, dict) else None
-        if not token or not isinstance(claimed, str) or not hmac.compare_digest(
-                claimed.encode("utf-8", "surrogatepass"), expected):
-            return None
-        answer = await bare.request("GET", "/health", headers={"Authorization": f"Bearer {token}"})
+        async with Web(self.base, timeout=2.0) as bare:
+            proof = await bare.request("GET", "/auth-proof", headers={"X-Hermes-Bridge-Challenge": nonce})
+            given = proof.json() if proof.status == 200 else None
+            expected = hmac.new(token.encode(), nonce.encode(), hashlib.sha256).hexdigest().encode()
+            claimed = given.get("authProof") if isinstance(given, dict) else None
+            if not token or not isinstance(claimed, str) or not hmac.compare_digest(
+                    claimed.encode("utf-8", "surrogatepass"), expected):
+                return None
+            answer = await bare.request("GET", "/health", headers={"Authorization": f"Bearer {token}"})
         data = answer.json() if answer.status == 200 else None
         return data if isinstance(data, dict) else None
 
@@ -197,6 +195,7 @@ class Bridge:
 
     async def stop(self) -> None:
         """SIGTERM the bridge and what it started, SIGKILL after a second."""
+        await self.web.aclose()
         proc, self.proc = self.proc, None
         if proc is None:
             return

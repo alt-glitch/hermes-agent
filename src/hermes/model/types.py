@@ -4,9 +4,9 @@ into an `HttpRequest` and a stream into one `AssistantTurn`.
 
 import dataclasses
 import enum
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
@@ -34,6 +34,24 @@ class Purpose(enum.StrEnum):
 
 
 _CONNECT, _READ, _TOTAL = seconds(30.0), seconds(120.0), seconds(1800.0)
+
+
+ENTRA_SCOPE: Final = "https://ai.azure.com/.default"   # Foundry's inference scope for every endpoint shape
+
+
+@dataclass(frozen=True, slots=True)
+class Minted:
+    """A credential minted for every request in place of a stored key: `vertex` (google-auth,
+    `hermes.model.vertex_auth`) or `entra_id` (azure-identity for *scope*, `hermes.model.azure_entra`). `mint`
+    is that module's `token(environ, scope)`, bound when the route was resolved (only then is the library
+    imported); it raises `ModelError`."""
+
+    kind: str
+    mint: Callable[[Mapping[str, str], str], str] = field(repr=False, compare=False)
+    scope: str = ""
+
+    def token(self, environ: Mapping[str, str]) -> str:
+        return self.mint(environ, self.scope)
 
 
 @dataclass(frozen=True, slots=True)

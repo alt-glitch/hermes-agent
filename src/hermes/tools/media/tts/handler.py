@@ -24,6 +24,7 @@ from hermes.tools.media.tts import settings as cfg
 from hermes.tools.media.tts.spoken import spoken_text
 from hermes.tools.media.tts.vendors import Call
 from hermes.tools.registry.types import ToolContext
+from pm import InstallError
 
 if TYPE_CHECKING:
     from hermes.tools.media.stt import Speech
@@ -339,8 +340,8 @@ def _installed(ctx: Speech, extra: str) -> bool:
         return True
     try:
         ctx.packages.ensure(extra)
-    except Exception:
-        return False
+    except InstallError:
+        return False  # the refusal that follows names the extra to install
     return ctx.packages.available(extra)
 
 

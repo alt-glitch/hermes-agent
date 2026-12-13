@@ -1,4 +1,4 @@
-"""Signal through a signal-cli daemon in HTTP mode, with the standard library.
+"""Signal through a signal-cli daemon in HTTP mode, over httpx.
 
 Configured by `SIGNAL_HTTP_URL` (the daemon, e.g. `http://127.0.0.1:8080`, started with
 `signal-cli --account <number> daemon --http 127.0.0.1:8080`) and `SIGNAL_ACCOUNT` (the bot's number,
@@ -275,6 +275,7 @@ class SignalAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        await self.web.aclose()
 
 
 def _service_id(contact: Mapping[str, Any]) -> str | None:

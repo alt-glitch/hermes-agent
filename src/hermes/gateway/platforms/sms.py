@@ -1,4 +1,4 @@
-"""SMS through Twilio: inbound by Twilio's webhook, replies by its REST API, with the standard library.
+"""SMS through Twilio: inbound by Twilio's webhook, replies by its REST API, over httpx.
 
 Configured by `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER` (the number replies
 come from, E.164), with `SMS_WEBHOOK_HOST` (127.0.0.1) and `SMS_WEBHOOK_PORT` (8080) where the webhook
@@ -178,6 +178,7 @@ class SmsAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        await self.web.aclose()
 
 
 def _twiml(status: int) -> Response:

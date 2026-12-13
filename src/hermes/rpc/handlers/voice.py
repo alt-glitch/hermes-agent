@@ -18,7 +18,6 @@ from hermes.rpc.server import Call, Fail
 from hermes.tools.media.stt import HomeSpeech
 from hermes.tools.media.tts import spoken_text, strip_reasoning
 from hermes.tools.net import Http, HttpError, TooLarge
-from pm import Extras, Layout
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -44,10 +43,7 @@ def check_owner(call: Call[Services]) -> None:
 
 def context(home: Home) -> HomeSpeech:
     """Resolve providers and optional engines from the speaking profile on every request."""
-    environ = config_files.environ(home)
-    layout = Layout.resolve({**environ, "HERMES_HOME": str(home.path)})
-    packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
-    return HomeSpeech.of(home, environ, packages)
+    return HomeSpeech.of(home, config_files.environ(home))
 
 
 @dataclass(frozen=True, slots=True)

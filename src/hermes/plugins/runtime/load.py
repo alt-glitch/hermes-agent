@@ -17,15 +17,18 @@ import importlib.util
 import sys
 import threading
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from hermes_plugin import Ref
 
+from hermes.core.home import Home
+from hermes.plugins import requirements
 from hermes.plugins.runtime.call import Failed, Stuck, call
 from hermes.plugins.runtime.handle import PluginHandle
+from pm import InstallError, SideEnvironment
 
 NAMESPACE = "hermes_plugins"
 DEFAULT_LOAD_TIMEOUT = 10.0
@@ -50,7 +53,8 @@ _TRANSITIONS = {
 
 @dataclass(frozen=True, slots=True)
 class Unavailable(Exception):
-    """The plugin cannot be used in this process: `stage` is `import`, `setup`, `resolve` or `closed`."""
+    """The plugin cannot be used in this process: `stage` is `requirements`, `import`, `setup`, `resolve` or
+    `closed`."""
 
     plugin: str
     stage: str
@@ -76,13 +80,16 @@ def package_name(plugin_id: str, root: Path) -> str:
 class Activation:
     """One plugin in one profile in this process."""
 
-    def __init__(self, handle: PluginHandle, *, load_timeout: float = DEFAULT_LOAD_TIMEOUT) -> None:
+    def __init__(self, handle: PluginHandle, home: Home, environ: Mapping[str, str], *,
+                 load_timeout: float = DEFAULT_LOAD_TIMEOUT) -> None:
         self.handle = handle
+        self.home, self.environ = home, environ
         self.package = package_name(handle.id, handle.root)
         self.load_timeout = load_timeout
         self.phase = Phase.NOT_LOADED
         self.failure: Unavailable | None = None
         self.stuck = Stuck()
+        self.packages: SideEnvironment | None = None  # the plugin's own packages, held while it is loaded
         self._lock = threading.Lock()
 
     def _move(self, to: Phase) -> None:
@@ -103,6 +110,11 @@ class Activation:
                 raise self.failure
 
     def _load(self) -> Unavailable | None:
+        try:
+            self.packages = requirements.activate(self.handle.manifest, self.home, self.environ)
+        except InstallError as missing:
+            return Unavailable(self.handle.id, "requirements", missing.cause + (f"; {missing.remedy}"
+                                                                                if missing.remedy else ""))
         result = call(_import_package, self.package, self.handle.root, deadline=self.load_timeout,
                       stuck=self.stuck, name=f"{self.handle.id}:import")
         if isinstance(result, Failed):

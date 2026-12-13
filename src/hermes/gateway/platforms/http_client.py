@@ -1,30 +1,40 @@
-"""HTTP for adapters, with the standard library: one request, one answer, and what went wrong told apart.
+"""HTTP for adapters, on httpx: one request, one answer, and what went wrong told apart.
 
 Most platforms are an HTTPS JSON API plus a WebSocket or a webhook. `Web.request` sends one request
-in a worker thread and returns the platform's answer whatever its status, so each adapter reads its
-own error shapes. What cannot be an answer is raised: the request never left (`NotSent`, safe to
-retry: nothing happened) or it left and no answer came (`Lost`: a write's fate is unknown, which an
-adapter reports as `SendResult.unknown`). `lines` reads a streamed response (server-sent events,
-JSON lines) line by line. Proxies come from the adapter's settings; TLS trusts the machine's store (`core.tls`).
+and returns the platform's answer whatever its status, so each adapter reads its own error shapes.
+What cannot be an answer is raised: the request never left (`NotSent`, safe to retry: nothing
+happened) or it left and no answer came (`Lost`: a write's fate is unknown, which an adapter reports
+as `SendResult.unknown`). `lines` reads a streamed response (server-sent events, JSON lines) line by
+line. Proxies come from the adapter's settings, never the environment; TLS trusts the machine's store
+(`core.tls`).
+
+httpx is the client `main`'s adapters for Signal, ntfy, BlueBubbles, Buzz, Photon, A2A and WhatsApp
+Cloud used. `main`'s LINE, Mattermost, SMS and WhatsApp-bridge adapters used aiohttp's client only
+because httpx was not yet a dependency when they were written ("Mattermost needs no extra deps (uses
+aiohttp)", cd67f60e01); here httpx is a base dependency, so every adapter uses the one client and
+aiohttp stays the gateway's server, as on `main`.
+
+A `Web` owns one `httpx.AsyncClient`, made at its first request on the running loop; `aclose` (or
+`async with`) closes it, and a later request makes a new one.
 """
 
-import asyncio
-import contextlib
-import http.client
 import json
 import os
-import ssl
-import threading
-import urllib.parse
-import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
+
+import httpx
 
 from hermes.core import tls
 from hermes.gateway.types import SendResult, Wait
 
 _REDIRECTS = 5
+# The request never reached the server: no connection, no proxy tunnel, a pool slot never came, or
+# httpx refused to build it (an empty header value). Everything else after sending began is `Lost`.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError,
+             httpx.UnsupportedProtocol, httpx.LocalProtocolError)
 
 
 class NotSent(Exception):
@@ -74,21 +84,33 @@ type Files = Mapping[str, tuple[str, bytes, str]]
 
 class Web:
     """Requests to one service. *base* is prefixed to relative paths; *headers* go with every
-    request (an `Authorization`); *proxy* is an `http://host:port` proxy for every request."""
+    request (an `Authorization`); *proxy* is a proxy URL for every request."""
 
     def __init__(self, base: str = "", *, headers: Mapping[str, str] | None = None, proxy: str | None = None,
                  timeout: float = 20.0, verify: bool = True) -> None:
         self.base = base.rstrip("/")
         self.headers = dict(headers or {})
-        self.proxy = urllib.parse.urlsplit(proxy) if proxy else None
+        self.proxy = proxy or None
         self.timeout = timeout
         self.verify = verify
-        self._context: ssl.SSLContext | None = None
+        self._client: httpx.AsyncClient | None = None
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, kind: type[BaseException] | None, error: BaseException | None,
+                        trace: TracebackType | None) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close the connections; a later request opens new ones."""
+        client, self._client = self._client, None
+        if client is not None:
+            await client.aclose()
 
     def url(self, url: str) -> str:
         """An absolute URL overrides the base. A URL in the query does not."""
-        parts = urllib.parse.urlsplit(url)
-        return url if parts.scheme and parts.netloc else f"{self.base}{url}"
+        return url if httpx.URL(url).is_absolute_url else f"{self.base}{url}"
 
     async def request(self, method: str, url: str, *, json_body: Any = None, form: Mapping[str, str] | None = None,
                       files: Files | None = None, body: bytes | None = None, content_type: str | None = None,
@@ -96,13 +118,23 @@ class Web:
                       limit: int | None = None, follow: bool = False) -> Reply:
         """One request. Exactly one of *json_body*, *form* (urlencoded, or multipart with *files*)
         or *body* is the payload. *limit* caps the bytes read (`ValueError` past it); *follow*
-        follows redirects (an `Authorization` header is not carried to another host)."""
-        payload, kind = _payload(json_body, form, files, body, content_type)
-        sent = {**self.headers, **(headers or {})}
-        if kind:
-            sent["Content-Type"] = kind
-        return await asyncio.to_thread(self._request, method, self.url(url), payload, sent,
-                                       timeout or self.timeout, limit, follow)
+        follows redirects (httpx does not carry an `Authorization` header to another origin)."""
+        request = self._build(method, url, json_body=json_body, form=form, files=files, body=body,
+                              content_type=content_type, headers=headers, timeout=timeout)
+        client = self._open()
+        try:
+            response = await client.send(request, stream=True, follow_redirects=follow)
+        except _NOT_SENT as error:
+            raise NotSent(f"{method} {request.url.host}: {type(error).__name__}: {error}") from None
+        except (httpx.TransportError, httpx.TooManyRedirects) as error:
+            raise Lost(f"{method} {request.url.path}: {type(error).__name__}") from None
+        try:
+            data = await _read(response, limit)
+        except httpx.TransportError as error:
+            raise Lost(f"{method} {request.url.path}: {type(error).__name__}") from None
+        finally:
+            await response.aclose()
+        return Reply(response.status_code, dict(response.headers.items()), data)
 
     async def download(self, url: str, limit: int, *, headers: Mapping[str, str] | None = None,
                        timeout: float = 60.0) -> bytes:
@@ -114,149 +146,63 @@ class Web:
 
     async def lines(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                     json_body: Any = None, timeout: float = 90.0) -> AsyncIterator[str]:
-        """Each line of a streamed response as it arrives (without its line break); ends when the
-        server closes. A non-2xx answer raises `Lost` with its status; a stalled stream (nothing for
-        *timeout* seconds) raises `Lost`."""
-        payload, kind = _payload(json_body, None, None, None, None)
-        sent = {**self.headers, **(headers or {})}
-        if kind:
-            sent["Content-Type"] = kind
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[str | BaseException | None] = asyncio.Queue()
-        stop = threading.Event()
-        holder: list[http.client.HTTPConnection] = []
-
-        def put(item: str | BaseException | None) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, item)
-
-        target = self.url(url)
-
-        def run() -> None:
-            try:
-                conn = self._connection(urllib.parse.urlsplit(target), timeout)
-                holder.append(conn)
-                response = self._send(conn, method, target, payload, sent)
-                if response.status // 100 != 2:
-                    put(Lost(f"HTTP {response.status}: {response.read(300).decode('utf-8', 'replace')}"))
-                    return
-                while not stop.is_set():
-                    raw = response.readline()
-                    if not raw:
-                        break
-                    put(raw.decode("utf-8", "replace").rstrip("\r\n"))
-                put(None)
-            except NotSent as error:
-                put(error)
-            except (OSError, http.client.HTTPException) as error:
-                put(None if stop.is_set() else Lost(f"stream: {type(error).__name__}"))
-
-        worker = threading.Thread(target=run, daemon=True, name="hermes-web-lines")
-        worker.start()
+        """Each line of a streamed response as it arrives (without its line break, blank lines
+        included); ends when the server closes. A non-2xx answer raises `Lost` with its status; a
+        stalled stream (nothing for *timeout* seconds) raises `Lost`."""
+        request = self._build(method, url, json_body=json_body, headers=headers, timeout=timeout)
+        client = self._open()
         try:
-            while (item := await queue.get()) is not None:
-                if isinstance(item, BaseException):
-                    raise item
-                yield item
+            response = await client.send(request, stream=True)
+        except _NOT_SENT as error:
+            raise NotSent(f"{method} {request.url.host}: {type(error).__name__}: {error}") from None
+        except httpx.TransportError as error:
+            raise Lost(f"stream: {type(error).__name__}") from None
+        try:
+            if response.status_code // 100 != 2:
+                head = await _read(response, 300, cut=True)
+                raise Lost(f"HTTP {response.status_code}: {head.decode('utf-8', 'replace')}")
+            async for line in response.aiter_lines():
+                yield line
+        except httpx.TransportError as error:
+            raise Lost(f"stream: {type(error).__name__}") from None
         finally:
-            stop.set()
-            for conn in holder:
-                with contextlib.suppress(Exception):
-                    if conn.sock is not None:
-                        conn.sock.shutdown(2)
-                    conn.close()
+            await response.aclose()
 
-    # --- the blocking side ------------------------------------------------------------------------
+    def _open(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                headers=self.headers, proxy=self.proxy, timeout=self.timeout, max_redirects=_REDIRECTS,
+                verify=tls.context(os.environ, verify=self.verify), trust_env=False)
+        return self._client
 
-    def _request(self, method: str, url: str, payload: bytes | None, headers: dict[str, str], timeout: float,
-                 limit: int | None, follow: bool) -> Reply:
-        for _ in range(_REDIRECTS + 1):
-            parts = urllib.parse.urlsplit(url)
-            conn = self._connection(parts, timeout)
-            try:
-                response = self._send(conn, method, url, payload, headers)
-                try:
-                    data = response.read() if limit is None else response.read(limit + 1)
-                except (TimeoutError, ConnectionError, http.client.HTTPException, OSError) as error:
-                    raise Lost(f"{method} {parts.path}: {type(error).__name__}") from None
-                answer = {key.lower(): value for key, value in response.getheaders()}
-            finally:
-                conn.close()
-            if follow and response.status in (301, 302, 303, 307, 308) and answer.get("location"):
-                target = urllib.parse.urljoin(url, answer["location"])
-                if urllib.parse.urlsplit(target).netloc != parts.netloc:
-                    headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
-                url, method, payload = target, ("GET" if response.status == 303 else method), payload
-                continue
-            if limit is not None and len(data) > limit:
-                raise ValueError(f"the file is larger than {limit} bytes")
-            return Reply(response.status, answer, data)
-        raise Lost(f"{method}: too many redirects")
-
-    def _send(self, conn: http.client.HTTPConnection, method: str, url: str, payload: bytes | None,
-              headers: Mapping[str, str]) -> http.client.HTTPResponse:
-        parts = urllib.parse.urlsplit(url)
-        try:
-            conn.connect()
-        except OSError as error:
-            conn.close()
-            raise NotSent(f"{method} {parts.netloc}: {type(error).__name__}: {error}") from None
-        target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        if self.proxy is not None and parts.scheme == "http":
-            target = url   # a plain-HTTP proxy takes the absolute URL
-        try:
-            conn.request(method, target, body=payload, headers=dict(headers))
-            return conn.getresponse()
-        except (TimeoutError, ConnectionError, http.client.HTTPException, OSError) as error:
-            conn.close()
-            raise Lost(f"{method} {parts.path}: {type(error).__name__}") from None
-
-    def _connection(self, parts: urllib.parse.SplitResult, timeout: float) -> http.client.HTTPConnection:
-        host = parts.hostname or "localhost"
-        secure = parts.scheme in ("https", "wss")
-        port = parts.port or (443 if secure else 80)
-        if self.proxy is not None and self.proxy.hostname:
-            proxy_port = self.proxy.port or 8080
-            if not secure:
-                return http.client.HTTPConnection(self.proxy.hostname, proxy_port, timeout=timeout)
-            conn = http.client.HTTPSConnection(self.proxy.hostname, proxy_port, timeout=timeout, context=self._ssl())
-            conn.set_tunnel(host, port)
-            return conn
-        if secure:
-            return http.client.HTTPSConnection(host, port, timeout=timeout, context=self._ssl())
-        return http.client.HTTPConnection(host, port, timeout=timeout)
-
-    def _ssl(self) -> ssl.SSLContext:
-        if self._context is None:
-            self._context = tls.context(os.environ, verify=self.verify)
-        return self._context
+    def _build(self, method: str, url: str, *, json_body: Any = None, form: Mapping[str, str] | None = None,
+               files: Files | None = None, body: bytes | None = None, content_type: str | None = None,
+               headers: Mapping[str, str] | None = None, timeout: float | None = None) -> httpx.Request:
+        sent = dict(headers or {})
+        if content_type is not None:
+            sent["Content-Type"] = content_type
+        fields = {name: value if isinstance(value, str) else json.dumps(value) for name, value in (form or {}).items()}
+        return self._open().build_request(
+            method, self.url(url), headers=sent, timeout=timeout or self.timeout,
+            content=body, json=json_body if body is None else None,
+            data=fields if body is None and json_body is None and form is not None else None,
+            files=dict(files) if body is None and json_body is None and files else None)
 
 
-def _payload(json_body: Any, form: Mapping[str, str] | None, files: Files | None, body: bytes | None,
-             content_type: str | None) -> tuple[bytes | None, str | None]:
-    if body is not None:
-        return body, content_type
-    if json_body is not None:
-        return json.dumps(json_body).encode(), "application/json"
-    if files:
-        return multipart(form or {}, files)
-    if form is not None:
-        return urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded"
-    return None, None
-
-
-def multipart(fields: Mapping[str, Any], files: Files) -> tuple[bytes, str]:
-    """A `multipart/form-data` body: each field a part (objects as JSON), each file a part."""
-    boundary = "hermes" + uuid.uuid4().hex
+async def _read(response: httpx.Response, limit: int | None, *, cut: bool = False) -> bytes:
+    """The body, at most *limit* bytes: past it `ValueError`, or (with *cut*) the first *limit* bytes."""
+    if limit is None:
+        return await response.aread()
     chunks: list[bytes] = []
-    for name, value in fields.items():
-        text = value if isinstance(value, str) else json.dumps(value)
-        chunks.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{text}\r\n'.encode())
-    for name, (filename, data, kind) in files.items():
-        safe = filename.replace('"', "_").replace("\r", "_").replace("\n", "_")
-        chunks.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{safe}"\r\n'
-                      f"Content-Type: {kind or 'application/octet-stream'}\r\n\r\n".encode() + data + b"\r\n")
-    chunks.append(f"--{boundary}--\r\n".encode())
-    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+    size = 0
+    async for chunk in response.aiter_bytes():
+        chunks.append(chunk)
+        size += len(chunk)
+        if size > limit:
+            if cut:
+                return b"".join(chunks)[:limit]
+            raise ValueError(f"the file is larger than {limit} bytes")
+    return b"".join(chunks)
 
 
 async def write(call: Any) -> Reply | SendResult:

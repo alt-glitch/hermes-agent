@@ -102,3 +102,11 @@ HERMES_LANGUAGE: Final = EnvVar("HERMES_LANGUAGE", as_text, "The language of use
 TZ: Final = EnvVar("TZ", as_text, "The host's zone, when the configured `timezone` is unset.")
 HOME: Final = EnvVar("HOME", as_path, "The user's home directory (what `~` means).")
 NO_COLOR: Final = EnvVar("NO_COLOR", as_text, "Any value: no colour in terminal output (no-color.org).")
+SERVED_PROFILE: Final = EnvVar(
+    "HERMES_GATEWAY_SERVED_PROFILE", as_text,
+    "Set by a gateway serving several profiles in a profile other than the launch one: its model calls never mint a "
+    "cloud identity the profile did not configure itself (`AMBIENT_IDENTITY`, main's ambient-chain refusal).")
+# The cloud identities the process environment can lend a profile's model calls: a served profile keeps only those
+# its own `.env` sets.
+AMBIENT_IDENTITY: Final = ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_FEDERATED_TOKEN_FILE",
+                           "GOOGLE_APPLICATION_CREDENTIALS", "VERTEX_CREDENTIALS_PATH")

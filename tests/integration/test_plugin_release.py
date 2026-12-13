@@ -17,7 +17,9 @@ def test_wheel_data_preserves_port_paths() -> None:
     files = {Path(folder) / file.name: file for folder, patterns in data.items()
              for pattern in patterns for file in checkout.glob(pattern) if file.is_file()}
     assert release_root() == checkout
-    for manifest in (checkout / "plugins").glob("*/plugin.toml"):
+    manifests = [*(checkout / "plugins").glob("*/plugin.toml"), *(checkout / "plugins").glob("bundled/*/plugin.toml")]
+    assert {m.parent.name for m in manifests} >= {"spotify", "disk-cleanup", "security-guidance"}
+    for manifest in manifests:
         for entry in manifest.parent.rglob("*"):
             if not entry.is_file() or entry.suffix not in {".py", ".js", ".json", ".toml", ".md"}:
                 continue
