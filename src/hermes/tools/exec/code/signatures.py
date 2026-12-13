@@ -19,6 +19,7 @@ from typing import Any
 EXCLUDED = frozenset({"execute_code", "clarify", "delegate_task", "tool_search", "tool_describe", "tool_call"})
 HELPERS = frozenset({"json_parse", "shell_quote", "retry", "call_tool", "ToolError"})
 _SUMMARY_CHARS = 160
+_SHOWN_CHARS = 110                     # a longer signature is shown cut after its last whole parameter, then "..."
 _SCALARS = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "object": "dict",
             "array": "list", "null": "None"}
 
@@ -27,6 +28,7 @@ _SCALARS = {"string": "str", "integer": "int", "number": "float", "boolean": "bo
 class Stub:
     name: str
     signature: str                     # "path: str, offset: int = 1"
+    parts: tuple[str, ...]             # one entry per parameter, as in the signature
     params: tuple[str, ...]            # the parameter names, in signature order
     summary: str                       # the description's first sentence
     doc: str                           # the whole description
@@ -83,13 +85,25 @@ def stub(name: str, schema: Mapping[str, Any]) -> Stub | None:
     parts = [f"{p}: {_annotation(properties[p])}" + ("" if p in required else f" = {_default(properties[p])}")
              for p in names]
     description = str(schema.get("description") or "")
-    return Stub(name, ", ".join(parts), tuple(names), _summary(description), description.strip())
+    return Stub(name, ", ".join(parts), tuple(parts), tuple(names), _summary(description), description.strip())
 
 
 def line(stub: Stub, *, returns: str | None, parallel: bool) -> str:
     """The tool's entry in execute_code's description."""
     mark = "  [parallel]" if parallel else ""
-    return f"  {stub.name}({stub.signature}){mark}\n    {returns or stub.summary}"
+    return f"  {stub.name}({_shown(stub)}){mark}\n    {returns or stub.summary}"
+
+
+def _shown(stub: Stub) -> str:
+    """The signature as the description shows it: whole, or its first parameters and "..." (`help()` has the rest)."""
+    if len(stub.signature) <= _SHOWN_CHARS:
+        return stub.signature
+    shown: list[str] = []
+    for part in stub.parts:
+        if shown and len(", ".join([*shown, part])) > _SHOWN_CHARS:
+            return ", ".join([*shown, "..."])
+        shown.append(part)
+    return ", ".join(shown)
 
 
 def function(stub: Stub) -> str:
