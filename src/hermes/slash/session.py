@@ -176,18 +176,19 @@ def history_app(call: Call[Host]) -> Reply:
     """`main`'s terminal-UI server form (`tui_gateway` `_format_live_history_output`): one line per shown row,
     numbered, user and assistant text cut at 400 characters, a tool row as its call's argument preview; an
     assistant row with only tool calls, hidden rows and empty rows are left out."""
-    calls: dict[str, tuple[str, Any]] = {}
+    calls: dict[str, tuple[str, dict[str, object]]] = {}
     shown: list[str] = []
     for row in call.host.messages():
         role = str(row.get("role") or "")
-        if role == "assistant":
-            for item in row.get("tool_calls") or ():   # type: ignore[union-attr]
+        requested = row.get("tool_calls") if role == "assistant" else None
+        for item in requested if isinstance(requested, (list, tuple)) else ():
+            if isinstance(item, Mapping):
                 calls[str(item.get("id") or "")] = _call_of(item)
         if role not in ("user", "assistant", "tool", "system") or row.get("display_kind") == "hidden":
             continue
         if role == "tool":
             name, args = calls.get(str(row.get("tool_call_id") or ""), (str(row.get("tool_name") or "tool"), {}))
-            text = (tool_preview(name, args, 80) or "") if isinstance(args, dict) else ""
+            text = tool_preview(name, args, 80) or ""
         else:
             text = "" if row.get("content") is None else str(row.get("content")).strip()
             if not text or text.startswith("[System:"):
@@ -200,14 +201,16 @@ def history_app(call: Call[Host]) -> Reply:
     return Reply.say("Conversation History", "─" * 40, *shown)
 
 
-def _call_of(item: Mapping[str, Any]) -> tuple[str, Any]:
-    function = item.get("function") if isinstance(item.get("function"), Mapping) else item
-    raw = function.get("arguments") if isinstance(function, Mapping) else None
+def _call_of(item: Mapping[object, object]) -> tuple[str, dict[str, object]]:
+    """A stored tool call's name and arguments (OpenAI's `function` shape, or flat)."""
+    function = item.get("function")
+    spec = function if isinstance(function, Mapping) else item
+    raw = spec.get("arguments")
     try:
-        args = json.loads(raw) if isinstance(raw, str) else raw if isinstance(raw, Mapping) else {}
+        args = json.loads(raw) if isinstance(raw, str) else raw
     except ValueError:
-        args = {}
-    return str(function.get("name") or "tool") if isinstance(function, Mapping) else "tool", dict(args or {})
+        args = None
+    return str(spec.get("name") or "tool"), {str(k): v for k, v in args.items()} if isinstance(args, Mapping) else {}
 
 
 def _stamper(host: Host) -> Any:
