@@ -129,6 +129,7 @@ class Activation:
         result = call(fn, self.handle, deadline=self.load_timeout, stuck=self.stuck, name=f"{self.handle.id}:setup")
         if isinstance(result, Failed):
             return Unavailable(self.handle.id, "setup", result.reason)
+        self.handle.adopt(result)
         return None
 
     def resolve(self, ref: Ref) -> Callable[..., Any]:

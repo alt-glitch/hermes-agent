@@ -1,0 +1,13 @@
+{
+ "type": "object",
+ "properties": {
+  "created_by": {
+   "type": "string",
+   "enum": [
+    "self",
+    "workspace",
+    "elevenlabs"
+   ]
+  }
+ }
+}

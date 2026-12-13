@@ -32,6 +32,7 @@ from hermes.gateway.config import (
     GatewaySettings,
     PlatformSettings,
     _block,
+    chat_cwd,
     platform_settings,
     plugin_disabled,
     stranger,
@@ -114,6 +115,10 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     `room:<id>@<profile>` reach (None: this profile alone). *inherited*: process environment
     before applying this profile's .env overrides."""
     from hermes.gateway.api.openai import Api, ApiSettings
+    from hermes.model.runtimes import left_out_notice
+
+    if note := left_out_notice(tree):
+        log.warning("%s", note)
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
@@ -220,7 +225,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
-                      speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path))
+                      speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path),
+                      cwd=chat_cwd(tree, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,
@@ -241,6 +247,9 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             log.warning("%s stays off: plugins.disabled lists %s", spec.label, entry)
             continue
         configured = dataclasses.replace(configured, listener=listener, jobs=jobs)
+        if spec.name == "msgraph_webhook" and _teams_pipeline(home, user):
+            log.warning("%s", platforms.TEAMS_PIPELINE_NOTICE)
+            configured = dataclasses.replace(configured, drop_inbound=platforms.TEAMS_PIPELINE_NOTICE)
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, settings, user)
         if isinstance(served, str):
             if down is not None:
@@ -248,7 +257,26 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         else:
             served.voice = voice
             runtime.platforms[spec.name] = served
+    named = {spec.name for spec in specs}
+    for slot in platforms.LEFT_OUT:   # main's plugin platforms this version does not ship
+        if slot.name not in named and platform_settings(tree, user, environ, slot.name, slot.env,
+                                                        slot.env_prefix) is not None:
+            log.warning("%s", slot.notice())
+            if down is not None:
+                down[slot.name] = slot.notice()
     return runtime
+
+
+def _teams_pipeline(home: Home, user: Mapping[str, Any]) -> bool:
+    """Whether the profile enabled `main`'s Teams meeting pipeline plugin (installed in its plugins folder and
+    listed in `plugins.enabled`, not in `plugins.disabled`): its Graph notifications were the pipeline's."""
+    section = user.get("plugins")
+    if not isinstance(section, Mapping):
+        return False
+    enabled, disabled = section.get("enabled"), section.get("disabled")
+    return (isinstance(enabled, list) and platforms.TEAMS_PIPELINE in enabled
+            and not (isinstance(disabled, list) and platforms.TEAMS_PIPELINE in disabled)
+            and (home.path / "plugins" / platforms.TEAMS_PIPELINE).is_dir())
 
 
 def _plugin_platforms(home: Home, environ: Mapping[str, str], runtime: Runtime) -> tuple[Any, ...]:

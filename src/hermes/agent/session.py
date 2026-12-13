@@ -67,6 +67,7 @@ from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids, units
 from hermes.core.clock import Instant
+from hermes.core.config.store import ConfigStore
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.metrics import DISCARD, Recorder
@@ -199,6 +200,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._finished = False  # plugin `session.end` told, once per Session object
         self._users_before = sum(1 for row in transcript.messages if row.get("role") == "user")   # `main`'s count
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
@@ -208,6 +210,7 @@ class Session:
         self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
         self._built: Delegations | None = None   # `_delegations`: built at the first delegation call or result
+        self._sink: _open.Sink | None = None     # stores the transcript; holds the tools[] pin until the row exists
         self._building = threading.Lock()
         self._tools = replace(self._tools, delegate=lambda args, ctx: self._delegations.handle(args, ctx))
         self._waiting: list[Notice] = []   # process events offered and not yet delivered
@@ -260,7 +263,8 @@ class Session:
                 reasoning=options.reasoning,
                 model_config=options.child.model_config if options.child else (
                     {"_preloaded_skills": setup.skills.text} if setup.skills.text else {}),
-                parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
+                parent_session_id=options.child.parent_id if options.child and not options.child.foreign else None,
+                chat=options.chat,
                 cron=options.cron)
             transcript = Transcript(pinned.prompt)
             compaction = Compaction(setup, sid, cwd, started, transcript, compacting.policy(setup))
@@ -269,7 +273,8 @@ class Session:
             session._personality = _overlay(setup, options.child)
             session._compose()
             setup.store.track_usage(sid, ())
-            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+            session._sink = _open.Sink(setup.store, record, created=False, stored=session._stored)
+            session.transcript.attach(session._sink)
             opening.pop_all()
         return session
 
@@ -343,7 +348,8 @@ class Session:
             restore_todos(transcript.messages, session._tools.state)
             if unchanged:
                 setup.store.track_usage(sid, sent)
-            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+            session._sink = _open.Sink(setup.store, record, created=True, stored=session._stored)
+            transcript.attach(session._sink)
             opening.pop_all()  # The live session now owns the database and MCP connections.
         return session
 
@@ -372,6 +378,7 @@ class Session:
         except SessionBusy:
             self._lock.release()
             raise
+        self._rebuild_if_asked()
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
@@ -454,6 +461,21 @@ class Session:
             previous = next((wire.stored(m).content for m in reversed(self.transcript.users)), "")
         return self._memory.turn_started(self._users_before + self._turns, text, model=self._caller.route.model,
                                          previous=previous)
+
+    def _rebuild_if_asked(self) -> None:
+        """A command saved a backend with `apply_now` for this session (`plugin.backends.select`): its tools are
+        rebuilt from the profile's config as it is now, once, at this turn's start (one prompt-cache break,
+        `main`'s apply_requested_tool_rebuild, 552f735368); never a subagent's. The system prompt is kept."""
+        setup = self._setup
+        if setup.plugins is None or setup.options.child is not None or not setup.plugins.take_rebuild(self.id):
+            return
+        config = ConfigStore(setup.home.path).load(lookup=setup.environ.get, keep_good=True)
+        surface = _open.surface(replace(setup, config=config))
+        if surface.tools == self.surface.tools and surface.delegation_backend == self.surface.delegation_backend:
+            return
+        self.surface = surface
+        if self._sink is not None:
+            self._sink.repin(_open.tools_document(surface))
 
     def _hook_context(self, text: str) -> str:
         """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
@@ -687,7 +709,25 @@ class Session:
         the first reason wins, and resuming clears it. False when it had ended already or was never
         stored (no message yet). The surface closing it reports the conversation's shared metrics."""
         self._meter.end()
+        self.finish("reset" if reason == "new_session" else "closed")
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
+
+    @property
+    def started(self) -> bool:
+        """Whether the conversation has a user message (stored before this Session opened it, or a turn since)."""
+        return bool(self._users_before or self._turns)
+
+    def finish(self, reason: str) -> None:
+        """Tell plugins the conversation ended (`session.end`: `closed`, `reset`, `deleted`, `expired`), once.
+        Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and
+        reopens Sessions from memory while their conversations go on (`main`'s `on_session_finalize`)."""
+        plugins = self._setup.plugins
+        if self._finished or plugins is None or not plugins.any_hooks:
+            return
+        self._finished = True
+        from hermes_plugin.hooks import SessionEnd
+
+        plugins.hooks().fire("session.end", SessionEnd(self.id, reason))
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
         """`/rollback`'s list: the snapshots of this conversation's directory, newest first; every
@@ -821,7 +861,8 @@ class Session:
                 setup, child = self._setup, self._setup.options.child
                 self._built = Delegations(
                     Family(setup.home, setup.environ, setup.config, setup.route, setup.options, self._cwd, self.id,
-                           child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers),
+                           child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers,
+                           setup.plugins, lambda: self.surface.delegation_backend, setup.launch_environ),
                     setup.store.db, self._completion_ready)
             return self._built
 
@@ -847,10 +888,6 @@ class Session:
         if self._setup.mcp is not None:
             self._setup.mcp.close()
         self._tools.state.close()   # what tools started to outlive a call (background processes, sandboxes)
-        if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
-            from hermes_plugin.hooks import SessionEnd
-
-            self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close(self.transcript.written())
         with self._lock:

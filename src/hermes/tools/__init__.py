@@ -38,6 +38,7 @@ from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import (
     ConversationState,
+    DelegationSchema,
     ImagePart,
     Mutation,
     Mutations,
@@ -62,6 +63,7 @@ __all__ = [
     "ClarifyReply",
     "ConversationState",
     "Decision",
+    "DelegationSchema",
     "ImagePart",
     "Mutation",
     "Mutations",
