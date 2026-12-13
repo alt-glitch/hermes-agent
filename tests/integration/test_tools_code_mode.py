@@ -92,3 +92,15 @@ def test_off_keeps_mains_seven_functions_and_dict_errors(tmp_path: Path) -> None
     finally:
         state.close()
     assert result["output"].splitlines() == ["['read_file']", "True"], result
+
+
+def test_a_program_cannot_reach_a_nested_program_a_question_or_a_child_agent(tmp_path: Path) -> None:
+    code = ("from hermes_tools import call_tool, ToolError\n"
+            "for name in ('execute_code', 'clarify', 'delegate_task'):\n"
+            "    try:\n        call_tool(name, code='print(1)', question='q?', goal='g')\n"
+            "    except ToolError as e:\n        print(name, e.status, 'not available in execute_code' in str(e))\n")
+    result, seen = _run(tmp_path, code)
+    assert result["output"].splitlines() == [f"{name} unknown_tool True" for name in
+                                             ("execute_code", "clarify", "delegate_task")], result
+    assert result["tool_calls_made"] == 0
+    assert all(program.calls == () for program in seen)
