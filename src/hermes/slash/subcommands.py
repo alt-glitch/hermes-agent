@@ -1,4 +1,4 @@
-"""Slash commands that are a `hermes` subcommand's own: `/curator` and `/kanban`.
+"""Slash commands that are a `hermes` subcommand's own: `/curator`, `/kanban` and the terminal's `/mcp`.
 
 `main` ran the subcommand's handler set in-process and answered with what it printed (its CLI
 `_handle_curator_command`/`_handle_kanban_command`, its gateway's, and its terminal UI through a private CLI).
@@ -38,6 +38,12 @@ def curator(call: Call[RunsHermes]) -> Reply:
     except ValueError as error:
         return Reply.say(call.host.strings("cli.commands.curator.failed", error=error))
     return Reply.say(call.host.hermes("curator", *tokens)[1].rstrip())
+
+
+def mcp(call: Call[RunsHermes]) -> Reply:
+    """`/mcp` in the terminal UI and the desktop: the configured servers (`hermes mcp list`). `main`'s REPL opens an
+    interactive picker; with no terminal to draw it in (its terminal UI's private CLI) it prints this list."""
+    return Reply.say(call.host.hermes("mcp", "list")[1].rstrip())
 
 
 # `main`'s curated block for a bare `/kanban` (hermes_cli/kanban.py `_SLASH_KANBAN_HELP`) instead of argparse's tree.

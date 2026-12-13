@@ -682,3 +682,12 @@ def test_backup_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
                                     for line, theirs, ours in differ)
     assert "first" in found[4][1][0]
+
+
+@pytest.mark.parametrize("config", ["", "mcp_servers:\n  docs:\n    url: http://127.0.0.1:9/mcp\n"
+                                        "  files:\n    command: npx\n    args: [files-server]\n    enabled: false\n"],
+                         ids=["none", "two"])
+def test_mcp_lists_the_servers_as_mains_terminal_ui(sides: Any, config: str) -> None:
+    """main's REPL opens a picker for `/mcp`; its terminal UI's private CLI has no terminal, so it lists the servers."""
+    (_, theirs, ours), = run(sides, ("hello",), ("/mcp",), config=config)
+    assert ours == theirs

@@ -100,7 +100,8 @@ CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})
 # `hermes curator` and `hermes kanban` as slash commands (`main` ran their handlers in-process); a chat's /kanban
 # subscribes it to the cards it creates and is cut to a message's length.
-SUBCOMMANDS = Group[subcommands.RunsHermes]({"curator": subcommands.curator, "kanban": subcommands.kanban})
+SUBCOMMANDS = Group[subcommands.RunsHermes]({"curator": subcommands.curator, "kanban": subcommands.kanban,
+                                             "mcp": subcommands.mcp})
 CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator, "kanban": subcommands.kanban_chat})
 # `main`'s classic CLI `/cron` (its terminal UI ran it through its private CLI).
 CRON = Group[Host]({"cron": cron_command.cron})
