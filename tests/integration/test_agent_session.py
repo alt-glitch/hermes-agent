@@ -2,6 +2,7 @@
 events a host hears, interrupting a turn from another thread, and resuming a stored session so
 its next request extends the last one it sent."""
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -13,6 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import psutil
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
@@ -185,8 +187,14 @@ def test_resume_answers_a_round_a_crash_left_open(tmp_path: Path) -> None:
         assert child.stdout is not None
         session_id = child.stdout.readline().strip()
         _until(lambda: _rows(home.path / "state.db", session_id) == ["user", "assistant"])
+        # The crash orphans the tool's command, as a real one would: this test ends it afterwards.
+        _until(lambda: bool(psutil.Process(child.pid).children(recursive=True)))
+        orphans = psutil.Process(child.pid).children(recursive=True)
         child.kill()
         child.wait()
+        for orphan in orphans:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                orphan.kill()
         with Session.resume(home, session_id, environ=environ) as again:
             assert again.run_turn("again").reason is EndReason.ANSWER
         messages = bodies(log)[-1]["messages"]
