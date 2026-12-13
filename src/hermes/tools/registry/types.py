@@ -255,6 +255,10 @@ class ConversationState:
     observe_process: Callable[[Process], None] | None = None
     """Told each background process's value when it starts, when it ends and at each watch match: the host that
     shows the conversation (the rpc server) sets it; None: nobody is watching."""
+    observe_notice: Callable[[], None] | None = None
+    """Told each time a background process leaves a notice for the conversation (its completion, a watch match, a
+    heartbeat; `Session.notices` hands them over): the host that runs turns between the user's runs them. None:
+    nobody runs them."""
     observe_output: Callable[[OutputChunk], None] | None = None
     """Told what a running background process printed, at most twice a second per process, in whole lines, redacted
     (`OutputChunk`); the last one at its end has `done`. None: nobody follows output."""

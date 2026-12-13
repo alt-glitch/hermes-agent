@@ -160,6 +160,10 @@ class AgentEngine:
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`), what a process printed (`process.output`) or a delegation (a child started, began a tool,
     ended: `delegation.changed`)."""
+    completions: Callable[[SessionId], None] | None = None
+    """Told when an open conversation has a notification to run as a turn of its own between the user's (a
+    background delegation's result, a background process's completion or watch match): the registry queues it
+    (`Live.completion`), and a job with `completion` set runs it here."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -187,6 +191,8 @@ class AgentEngine:
             return report
 
     def run(self, job: Job, host: Host) -> Ended:
+        if job.completion:
+            return self._deliver(job, host)
         with self._running_session(job.session):
             # Queued turns can wait behind another turn long after initial admission.
             for file in job.attachments:
@@ -243,6 +249,29 @@ class AgentEngine:
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
         return Ended(outcome, result.notice or result.error or None, _model_failed(result))
+
+    def _deliver(self, job: Job, host: Host) -> Ended:
+        """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
+        notification's envelope, stored under the job's request id). Nothing waiting (another process delivered it,
+        or a wait or a poll already took it): it ends without a turn. More waiting: the registry is told again."""
+        with self._running_session(job.session):
+            opened, _created = self._session(job.session, None, for_turn=True)
+            waiting = opened.session.notices()
+            if not waiting:
+                return Ended("answered")
+            stop = _Stop(job, opened.session)
+            relay = _Relay(self.catalog, job, host, opened.session, False, stop)
+            with job.cancel.on_cancel(stop):
+                result = opened.session.deliver(waiting[0], relay, uid=job.request)
+            host.steers_returned(relay.pushed)
+            opened.last = self.catalog.last_message(opened.session.id)
+            more = bool(opened.session.notices())
+        if more and self.completions is not None:
+            self.completions(job.session)
+        if result is None:
+            return Ended("answered")
+        return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
+                     _model_failed(result))
 
     def _images(self, job: Job) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
@@ -476,6 +505,9 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
+        if (completions := self.completions) is not None:
+            opened.session.on_completion(lambda _ready: completions(key))
+            opened.session.tool_state.observe_notice = lambda: completions(key)
         if (background := self.background) is not None:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
             opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)

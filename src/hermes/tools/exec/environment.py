@@ -182,8 +182,12 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
 
             def printed() -> Callable[[OutputChunk], None] | None:
                 return state.observe_output
+
+            def posted() -> None:
+                if (observe := state.observe_notice) is not None:
+                    observe()
             procs = Processes(home=ctx.home, owner=ctx.session_id, redactor=redactor,
-                              grace=grace, observe=tell, printed=printed)
+                              grace=grace, observe=tell, printed=printed, posted=posted)
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs
