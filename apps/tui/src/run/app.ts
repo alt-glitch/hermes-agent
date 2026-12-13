@@ -35,13 +35,11 @@ import { WorkPanel } from './work'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Find } from './find'
 import { ComposerKeys } from './composer'
-import { shellText } from './shell'
+import { hasInterpolation, interpolate, shellText, spliced } from './shell'
 import { helpRows } from '../views/help'
 import { Strings } from '../strings'
 import { Confirm } from './confirm'
-import { DEFAULT_SETTINGS, readSettings, type Settings } from './settings'
-import { DAY, NIGHT } from '../views/palette'
-import { skinnedWith } from '../view/skin'
+import { DEFAULT_SETTINGS, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { trace } from './trace'
 
@@ -255,18 +253,11 @@ export class TerminalApp {
   /** The profile's language (`main`'s TUI pack; English carries none), display settings and skin, read at start
    * and again when the config changes. */
   private async readProfile(): Promise<void> {
-    const client = this.backend.client
-    const [pack, settings, skin] = await Promise.all([
-      client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
-      readSettings(client),
-      client.call('skin.get').catch(() => null),
-    ])
+    const profile = await readProfile(this.backend.client, this.launch.theme)
     if (this.stopped) return
-    if (pack !== null) this.strings = new Strings(new Map(Object.entries(pack.messages)))
-    this.settings = settings
-    const light = settings.theme === 'light' || (settings.theme === 'auto' && this.launch.theme === 'light')
-    const base = light ? DAY : NIGHT
-    this.look = { ...this.look, theme: skin === null ? base : skinnedWith(base, skin.name, skin) }
+    if (profile.strings !== null) this.strings = profile.strings
+    this.settings = profile.settings
+    this.look = { ...this.look, theme: profile.theme }
     this.render()
   }
 
@@ -593,7 +584,20 @@ export class TerminalApp {
       this.draft.clear()
       return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
     }
-    await this.inputs.send(this.create())
+    let prepared: string | undefined
+    if (hasInterpolation(text)) {
+      const session = this.session
+      try {
+        prepared = await interpolate(text, async command =>
+          spliced(await this.backend.client.call('shell.exec', { command, cwd: this.launch.cwd })),
+        )
+      } catch (error) {
+        this.note('error', this.strings.t('session.common.interpolationFailed', errorMessage(error)))
+        return this.render()
+      }
+      if (session !== this.session || this.stopped || this.draft.text() !== text) return
+    }
+    await this.inputs.send(this.create(), false, undefined, prepared)
     this.render()
   }
 

@@ -525,6 +525,20 @@ test('Ctrl+F finds a message scrolled out of sight and Enter opens the transcrip
   expect(opened).not.toContain('Reply number 6.')
 }, 90_000)
 
+test('{!command} in a message is replaced by what it printed; one that cannot run keeps the message', async () => {
+  const { pty, world } = await start('interpolate', [{ text: 'Noted the branch.' }])
+  await waitFor(pty, '● ')
+  await type(pty, 'refuse {!rm -rf build} please\r')
+  await waitFor(pty, 'not sent: {!…} could not run (blocked: recursive delete.')
+  expect(await text(pty)).toContain('refuse {!rm -rf build} please')
+  pty.write('\x15') // Ctrl+U: clear the kept draft
+  await type(pty, 'the word is {!echo zebra-out} today\r')
+  await waitFor(pty, 'Noted the branch.')
+  const sent = readFileSync(world.requests, 'utf8')
+  expect(sent).toContain('the word is zebra-out today')
+  expect(sent).not.toContain('rm -rf build')
+}, 60_000)
+
 test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {
   const { pty } = await start('help', [])
   await waitFor(pty, '● ')

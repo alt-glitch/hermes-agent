@@ -177,13 +177,18 @@ export class ChatInputs {
     else this.attached = [...this.attached, ...added.flatMap(result => (result.file ? [result.file] : []))]
   }
 
-  private item(text: string, files: readonly DraftFile[], replaces: RequestId | null): PendingInput {
+  private item(
+    text: string,
+    files: readonly DraftFile[],
+    replaces: RequestId | null,
+    prepared = text,
+  ): PendingInput {
     return {
       request: newRequestId(),
       session: this.session,
       text,
       display: text,
-      prepared: text,
+      prepared,
       createdAt: this.journal.stamp(),
       replaces,
       ...(files.length ? { attachments: files.map(file => file.id) } : {}),
@@ -199,9 +204,10 @@ export class ChatInputs {
 
   /**
    * Send the draft (or, with `literal`, that text: the launcher's `-q`, never parsed as a command, the
-   * draft left as typed) with the attached files. `retry` resends the input the last attempt kept.
+   * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
+   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
    */
-  async send(create: NewSession, retry = false, literal?: string): Promise<void> {
+  async send(create: NewSession, retry = false, literal?: string, prepared?: string): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
@@ -212,7 +218,7 @@ export class ChatInputs {
     }
     const item = retry
       ? this.pending.values().next().value
-      : this.item(literal ?? this.draft.text(), this.attached, null)
+      : this.item(literal ?? this.draft.text(), this.attached, null, prepared)
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null

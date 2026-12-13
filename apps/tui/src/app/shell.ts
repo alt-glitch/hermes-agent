@@ -44,33 +44,4 @@ export function runShell(command: string, cwd: string, timeoutMs = TIMEOUT_MS): 
   })
 }
 
-/** What a command printed, as main shows and splices it: stdout and stderr joined, trimmed. */
-export function shellOutput(result: ShellResult): string {
-  return [result.stdout, result.stderr]
-    .filter(text => text !== '')
-    .join('\n')
-    .trim()
-}
-
-const INTERPOLATION = /\{!(.+?)\}/g
-
-export function hasInterpolation(text: string): boolean {
-  return /\{!.+?\}/.test(text)
-}
-
-/**
- * `text` with every `{!cmd}` replaced by what `run` gave for it, each in its own place. The
- * commands run at once; any failure rejects the whole text (the model never gets a placeholder
- * standing in for output the user expected).
- */
-export async function interpolate(text: string, run: (command: string) => Promise<string>): Promise<string> {
-  const matches = [...text.matchAll(INTERPOLATION)]
-  const outputs = await Promise.all(matches.map(match => run(match[1] ?? '')))
-  let out = ''
-  let last = 0
-  matches.forEach((match, i) => {
-    out += text.slice(last, match.index) + (outputs[i] ?? '')
-    last = match.index + match[0].length
-  })
-  return out + text.slice(last)
-}
+export { hasInterpolation, interpolate, shellOutput } from '../run/shell'

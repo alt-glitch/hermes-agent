@@ -64,7 +64,9 @@ const DETAILS = ['some', 'all', 'none'] as const
 
 export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
-  new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]'),
+  new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]', [
+    'reset',
+  ]),
   clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),

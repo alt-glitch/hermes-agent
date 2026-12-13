@@ -47,6 +47,7 @@ const EN = {
   'slashCmd.session.theme.switched': 'theme → {0}',
   'slashCmd.session.theme.usage': 'usage: /theme [auto|light|dark]',
   'slashCmd.core.fortune.usage': 'usage: /fortune [random|daily]',
+  'session.common.interpolationFailed': 'not sent: {!…} could not run ({0}) — input retained',
   'content.fortunes.fortune01': 'you are one clean refactor away from clarity',
   'content.fortunes.fortune02': 'a tiny rename today prevents a huge bug tomorrow',
   'content.fortunes.fortune03': 'your next commit message will be immaculate',
