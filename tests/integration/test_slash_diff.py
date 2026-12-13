@@ -152,3 +152,23 @@ def test_init_asks_for_the_conversations_folder(tmp_path: Path, folder: Path) ->
         assert reply.plain() == STRINGS("gateway.init.ack_update") and "# Mine\n" in reply.payload
     finally:
         app.close()
+
+
+def test_init_never_targets_the_profile_folder(tmp_path: Path) -> None:
+    """A conversation that works in the profile folder (a chat today; a terminal conversation not stored yet works
+    in this host's folder, the profile's) is refused in words: nothing is sent, no AGENTS.md is asked for there."""
+    from hermes.slash import Effect
+    from hermes.slash.workflows import INIT_IN_PROFILE
+
+    home = tmp_path / "home"
+    app = _server(home, home)
+    try:
+        config: Any = yaml.parse((home / "config.yaml").read_text())
+        for session, surface, table in ((SessionId("chat"), Surface.GATEWAY, CHAT), (None, Surface.CLI, APP)):
+            host = ServerHost(app.services, session, dict(os.environ), config, STRINGS, surface, home)
+            reply = dispatch("/init", host, table)   # type: ignore[arg-type]
+            assert reply.effect is Effect.NONE and not reply.payload
+            assert reply.plain().strip() == INIT_IN_PROFILE.format(cwd=home)
+        assert not (home / "AGENTS.md").exists()
+    finally:
+        app.close()

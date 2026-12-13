@@ -107,18 +107,34 @@ def _agents_md(folder: Path, user_home: Path | None) -> str | None:
         return None
 
 
-def _init(call: Call[Workdirs]) -> str:
-    home = call.host.environ.get("HOME")
-    return init_text(call.host.workdir(), call.args, Path(home) if home else None)
+# A conversation with no project folder of its own works in the profile folder (a chat, until the gateway gives
+# chats theirs; a terminal conversation before its first message): /init would scan it and write AGENTS.md there.
+INIT_IN_PROFILE = ("Not started: this conversation works in {cwd}, which holds the Hermes profile, and /init would "
+                   "write AGENTS.md there. Run /init in a conversation that works in a project folder.")
+
+
+def _init(call: Call[Workdirs]) -> str | None:
+    folder, home = call.host.workdir(), call.host.environ.get("HOME")
+    try:
+        if call.host.home.path.resolve().is_relative_to(folder.resolve()):
+            return None
+    except OSError:
+        return None
+    return init_text(folder, call.args, Path(home) if home else None)
 
 
 def init_app(call: Call[Workdirs]) -> Reply:
     """Sent as the next turn with no line (`main`'s terminal UI `_cmd_init`)."""
-    return Reply(effect=Effect.SUBMIT, payload=_init(call))
+    prompt = _init(call)
+    if prompt is None:
+        return Reply.indented(INIT_IN_PROFILE.format(cwd=call.host.workdir()))
+    return Reply(effect=Effect.SUBMIT, payload=prompt)
 
 
 def init_chat(call: Call[Workdirs]) -> Reply:
     """Acknowledged first, in words that say whether the file is new (`main`'s gateway `_hm_cmd_init`)."""
     prompt = _init(call)
+    if prompt is None:
+        return Reply.say(INIT_IN_PROFILE.format(cwd=call.host.workdir()))
     ack = "gateway.init.ack_update" if "UPDATE the existing AGENTS.md" in prompt else "gateway.init.ack_generate"
     return Reply.say(call.host.strings(ack), effect=Effect.SUBMIT, payload=prompt)
