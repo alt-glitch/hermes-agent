@@ -624,3 +624,41 @@ test('portal: a group turn lost with its gateway waits for Retry, then answers o
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
   })
 }, 180_000)
+
+test('portal: a member asks for approval in a group and runs once after Allow once', async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+      { text: 'The folder is gone.' },
+    ],
+    { aux: 'Ops' },
+  )
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-approval', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Ops')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await fill(app, '.group-compose textarea', '@work clean the build folder')
+    await click(app, '.group-compose button')
+    await app.waitFor("!!document.querySelector('.group-approval')", 'the member approval', 60_000)
+    const card = await app.text('.group-approval')
+    expect(card).toContain('is asking for approval. You decide.')
+    expect(card).toContain('rm -rf build-output/')
+    expect(
+      await app.eval("[...document.querySelectorAll('.group-approval button')].map(b => b.innerText)"),
+    ).toEqual(['Allow once', 'Deny'])
+    expect(await app.text('.group-working')).toContain('is running')
+    await app.screenshot(join(w.dir, 'group-approval.png'))
+    await click(app, '.group-approval button:first-of-type')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('The folder is gone.') && !document.querySelector('.group-approval, .group-working')",
+      'the answer after Allow once',
+      60_000,
+    )
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
+  })
+}, 180_000)

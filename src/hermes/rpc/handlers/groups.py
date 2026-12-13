@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
-from hermes.rpc.group_types import GroupActivity, GroupTurn
+from hermes.rpc.group_types import ApproveGroupTurn, GroupActivity, GroupTurn
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook
+from hermes.rpc.types import ApprovalDecision, LiveState, PromptId
+from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -19,6 +20,9 @@ class GroupHost(Protocol):
     def notify(self) -> None: ...
     def book(self, *, create: bool = False) -> RoomBook | None: ...
     def check_members(self, members: tuple[GroupMember, ...]) -> None: ...
+    def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None: ...
+    def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
+                decision: ApprovalDecision) -> bool: ...
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -35,6 +39,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_DOWNLOAD)(download)
     handlers.add(m.GROUPS_RETRY)(retry)
     handlers.add(m.GROUPS_DISCARD)(discard)
+    handlers.add(m.GROUPS_APPROVE)(approve)
 
 
 @contextmanager
@@ -88,11 +93,14 @@ def disband(call: Call[Services], params: GroupVersion) -> m.Ok:
 def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
     if params.after < 0 or params.epoch < 0:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
-    with _access(call) as (_, book):
+    with _access(call) as (host, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
         turn = book.peek(params.room_id) if pending else None
+        activity = None
+        if turn is not None:
+            activity = GroupActivity.of(turn, host.member_state(params.room_id, turn.request, turn.attempt))
         return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group),
-                          activity=GroupActivity.of(turn) if turn else None)
+                          activity=activity)
 
 
 def download(call: Call[Services], params: m.DownloadGroupAttachment) -> ArtifactChunk:
@@ -149,4 +157,15 @@ def discard(call: Call[Services], params: GroupTurn) -> m.Ok:
         if not book.discard(params.room_id, params.task, params.attempt):
             raise Fail("conflict", "This turn is no longer waiting. Refresh the group.")
         host.notify()
+        return m.Ok()
+
+
+
+def approve(call: Call[Services], params: ApproveGroupTurn) -> m.Ok:
+    """main's room approvals: once or deny, only for the exact attempt and prompt the user saw."""
+    with _access(call) as (host, book):
+        turn = book.peek(params.room_id)
+        if turn is None or (turn.request, turn.attempt) != (params.task, params.attempt) or not host.approve(
+                params.room_id, params.task, params.attempt, params.prompt, params.decision):
+            raise Fail("conflict", "This approval is no longer pending. Refresh the group.")
         return m.Ok()

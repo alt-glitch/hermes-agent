@@ -2,6 +2,7 @@ import {
   parseId,
   type Group,
   type GroupActivity,
+  type GroupApproval,
   type GroupLog,
   type ResolveGroupPause,
   type RoomId,
@@ -9,6 +10,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
+import type { Translator } from '../i18n/load'
 import { useServices } from '../app/services'
 import { saveFile, saveWithFeedback } from '../artifacts/download'
 import { composing } from '../core/ime'
@@ -147,6 +149,26 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     setError('')
     try {
       await decide(held, 'groups.retry')
+    } catch (reason) {
+      setError(describe(reason))
+    } finally {
+      setPending(false)
+      reload()
+    }
+  }
+  const approve = async (activity: GroupActivity, approval: GroupApproval, decision: 'once' | 'deny') => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      const client = await backends.client()
+      await client.call('groups.approve', {
+        room_id: room,
+        task: activity.task,
+        attempt: activity.attempt,
+        prompt: approval.prompt,
+        decision,
+      })
     } catch (reason) {
       setError(describe(reason))
     } finally {
@@ -349,12 +371,22 @@ const Room = ({ room }: { readonly room: RoomId }) => {
             />
           ) : (
             log.pending.length > 0 && (
-              <div className="group-working" role="status">
-                Waiting for replies…
-                <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
-                  Stop
-                </button>
-              </div>
+              <>
+                {log.activity && (
+                  <Approvals
+                    activity={log.activity}
+                    group={group}
+                    busy={pending || stale}
+                    decide={(activity, approval, decision) => void approve(activity, approval, decision)}
+                  />
+                )}
+                <div className="group-working" role="status">
+                  {working(t, group, log.activity)}
+                  <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
+                    Stop
+                  </button>
+                </div>
+              </>
             )
           )}
           {discarding && (
@@ -420,6 +452,63 @@ const Room = ({ room }: { readonly room: RoomId }) => {
 const memberName = (group: Group, profile: string | null) => {
   const member = group.members.find(m => m.profile === profile)
   return member ? member.display_name || '@' + member.handle : (profile ?? '')
+}
+
+/** Who answers now, as main's typing line; before any member has started, the group as a whole. */
+const working = (t: Translator, group: Group, activity: GroupActivity | null) => {
+  if (!activity?.member || activity.started_at === null) return 'Waiting for replies…'
+  const name = memberName(group, activity.member)
+  return activity.tool
+    ? t.t('plugins.hermesBots.canonical.typingTool', { name, tool: activity.tool })
+    : t.t('plugins.hermesBots.canonical.typing', { name })
+}
+
+/** A member's tool calls waiting for permission: main offers Allow once and Deny, never a lasting grant. */
+const Approvals = ({
+  activity,
+  group,
+  busy,
+  decide,
+}: {
+  readonly activity: GroupActivity
+  readonly group: Group
+  readonly busy: boolean
+  readonly decide: (activity: GroupActivity, approval: GroupApproval, decision: 'once' | 'deny') => void
+}) => {
+  const { t } = useServices()
+  return activity.approvals.map(approval => (
+    <div
+      className="group-held group-approval"
+      role="alert"
+      key={approval.prompt}
+      data-prompt={approval.prompt}
+    >
+      {activity.member && <AgentOrb className="group-orb" profile={activity.member} />}
+      <div>
+        <p>
+          {t.t('plugins.hermesBots.canonical.pendingApproval', { name: memberName(group, activity.member) })}
+        </p>
+        <strong>{approval.title}</strong>
+        {approval.detail && <pre dir="auto">{approval.detail}</pre>}
+      </div>
+      {approval.choices.includes('once') && (
+        <Button size="xs" type="button" disabled={busy} onClick={() => decide(activity, approval, 'once')}>
+          {t.t('plugins.hermesBots.canonical.allowOnce')}
+        </Button>
+      )}
+      {approval.choices.includes('deny') && (
+        <Button
+          size="xs"
+          variant="secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => decide(activity, approval, 'deny')}
+        >
+          {t.t('plugins.hermesBots.canonical.deny')}
+        </Button>
+      )}
+    </div>
+  ))
 }
 
 /** A turn whose member's process ended before it answered: nothing runs until the user decides. */

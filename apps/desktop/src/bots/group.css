@@ -213,6 +213,16 @@
   margin: 0;
   font-size: 12px;
 }
+.group-approval > div {
+  flex: 1;
+  min-width: 0;
+}
+.group-approval pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
 .group-pause strong {
   font-size: 12px;
   font-weight: 500;

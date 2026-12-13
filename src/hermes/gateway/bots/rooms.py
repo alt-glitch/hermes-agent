@@ -24,11 +24,23 @@ from hermes.core.config import layers
 from hermes.core.config.views import HostedRoomsDiscussionSection, HostedRoomsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
-from hermes.store.rooms import MAX_TEXT_BYTES, DiscussionLimits, GroupMember, Refused, RoomBook, RoomId, append, compact
+from hermes.store.rooms import (
+    MAX_TEXT_BYTES,
+    DiscussionLimits,
+    GroupMember,
+    Refused,
+    RoomBook,
+    RoomId,
+    append,
+    compact,
+    run_request,
+)
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.bots.lanes import Peers
+    from hermes.rpc.host import App
+    from hermes.rpc.types import ApprovalDecision, LiveState, PromptId, SessionId
     from hermes.store.db import Database
 
 POST_PREFIX, NOTICE_PREFIX = "cron:", "cron-notice:"
@@ -125,6 +137,15 @@ def discussion_limits(config: Mapping[str, object]) -> DiscussionLimits:
     return DiscussionLimits()
 
 
+@dataclass(frozen=True, slots=True)
+class MemberRun:
+    """A member attempt the driver runs now, in that member profile's conversation for the room."""
+    app: App
+    session: SessionId
+    task: str
+    attempt: int
+
+
 class LocalGroups:
     def __init__(self, home: Home, db: Database, peers: Peers, environ: Mapping[str, str],
                  limits: DiscussionLimits) -> None:
@@ -135,6 +156,32 @@ class LocalGroups:
         self.peers = peers
         self.loop = asyncio.get_running_loop()
         self.wake = asyncio.Event()
+        self.runs: dict[RoomId, MemberRun] = {}
+        """Memory only: what a restart loses is a held turn, read from the room log."""
+
+    def _run(self, room: RoomId, task: str, attempt: int) -> MemberRun | None:
+        run = self.runs.get(room)
+        return run if run is not None and (run.task, run.attempt) == (task, attempt) else None
+
+    def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None:
+        """The member conversation of this exact attempt, while the driver runs it."""
+        run = self._run(room, task, attempt)
+        return run.app.services.live.streams.state(run.session) if run else None
+
+    def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
+                decision: ApprovalDecision) -> bool:
+        """Answer the member's own approval prompt: only one this attempt opened and still waits on."""
+        from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
+
+        run = self._run(room, task, attempt)
+        if run is None:
+            return False
+        live = run.app.services.live
+        state = live.streams.state(run.session)
+        if state.turn is None or state.turn.request != run_request(task, attempt) or not any(
+                isinstance(p, ApprovalPrompt) and p.id == prompt and p.turn == state.turn.id for p in state.prompts):
+            return False
+        return live.respond(run.session, prompt, ApprovalAnswer(decision=decision))
 
     def notify(self) -> None:
         self.loop.call_soon_threadsafe(self.wake.set)

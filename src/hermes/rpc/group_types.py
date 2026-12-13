@@ -6,8 +6,31 @@ Retry or Discard of an older attempt is refused, never applied to the next one.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
+from hermes.rpc.types import ApprovalPrompt, LiveState, PromptId
 from hermes.store.rooms import Discussion, RoomId, Routing
+
+type GroupDecision = Literal["once", "deny"]
+"""What a group approval offers (main's room approvals: Allow once or Deny, never a lasting grant)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GroupApproval:
+    """A member's tool call waiting for the user's permission."""
+
+    prompt: PromptId
+    title: str
+    detail: str
+    """What will run, e.g. the command line."""
+    choices: tuple[GroupDecision, ...]
+    expires_at: float | None = None
+
+    @classmethod
+    def of(cls, prompt: ApprovalPrompt) -> GroupApproval:
+        choices = tuple(c for c in ("once", "deny") if c in prompt.choices)
+        return cls(prompt=prompt.id, title=prompt.title, detail=prompt.detail, choices=choices,
+                   expires_at=prompt.expires_at)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -20,15 +43,28 @@ class GroupActivity:
     round_index: int = 0
     held: bool = False
     """The gateway stopped during this turn and its outcome is unknown: Retry or Discard."""
+    started_at: float | None = None
+    """When the member began answering; None while it has not."""
+    tool: str | None = None
+    """The tool the member runs now, as its line shows it."""
+    approvals: tuple[GroupApproval, ...] = ()
 
     @classmethod
-    def of(cls, turn: Discussion | Routing) -> GroupActivity:
+    def of(cls, turn: Discussion | Routing, live: LiveState | None = None) -> GroupActivity:
+        """*live*: the member conversation's state while this attempt runs in it."""
+        running, tools, approvals = None, [], ()
+        if live is not None and live.turn is not None and live.turn.request == turn.run_request:
+            running = live.turn   # else the member answers something else first
+            tools = [t for t in running.tools if t.status == "running"]
+            approvals = tuple(GroupApproval.of(p) for p in live.prompts
+                              if isinstance(p, ApprovalPrompt) and p.turn == running.id)
         if isinstance(turn, Routing):
-            member = turn.lead.profile if turn.lead else None
-            return cls(task=turn.request, attempt=turn.attempt, discussion=turn.post.event_id, member=member,
-                       held=turn.held)
-        return cls(task=turn.request, attempt=turn.attempt, discussion=turn.post.event_id,
-                   member=turn.member.profile, round_index=turn.round_index, held=turn.held)
+            member, round_index = (turn.lead.profile if turn.lead else None), 0
+        else:
+            member, round_index = turn.member.profile, turn.round_index
+        return cls(task=turn.request, attempt=turn.attempt, discussion=turn.post.event_id, member=member,
+                   round_index=round_index, held=turn.held, started_at=running.started_at if running else None,
+                   tool=(tools[-1].preview or tools[-1].name) if tools else None, approvals=approvals)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -36,3 +72,12 @@ class GroupTurn:
     room_id: RoomId
     task: str
     attempt: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ApproveGroupTurn:
+    room_id: RoomId
+    task: str
+    attempt: int
+    prompt: PromptId
+    decision: GroupDecision

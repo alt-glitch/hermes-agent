@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import bind
 from hermes.core.units import seconds
+from hermes.gateway.bots.rooms import MemberRun
 from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.live.sessions import BusyElsewhere
@@ -126,6 +127,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             # Stop may have won while the member profile opened its conversation.
             if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
                 return
+            host.runs[room] = MemberRun(app, session, turn.request, turn.attempt)
             await asyncio.to_thread(_start, app, session, turn, cwd)
             live = app.services.live
             while live.running(session) is not None:
@@ -146,6 +148,8 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         except Exception:
             log.exception("Group turn %s could not run", turn.run_request)
             answer = "", "The agent could not start a turn."
+        finally:
+            host.runs.pop(room, None)
         if answer is None:
             await asyncio.to_thread(book.defer, turn)
             return

@@ -8,15 +8,17 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from tests.integration.test_gateway_approvals import Asking
 from tests.integration.test_gateway_reactions import Agent, _until
 
 from hermes.core.home import Home, ProfileId
 from hermes.gateway.bots import discussion
 from hermes.gateway.bots.rooms import LocalGroups
+from hermes.rpc.group_types import GroupActivity
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import App, Ended, Host, Job, start
 from hermes.rpc.methods import Send
-from hermes.rpc.types import Message, MessageId, RequestId, SessionId, TextPart
+from hermes.rpc.types import Message, MessageId, PromptId, RequestId, SessionId, TextPart
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.room_sessions import member_session
 from hermes.store.rooms import Discussion, GroupMember, Refused, RoomBook, RoomId
@@ -287,3 +289,42 @@ def test_stop_ends_a_held_discussion(tmp_path: Path) -> None:
         with pytest.raises(Refused):
             book.retry(ROOM, turn.request, 1)
     _held_after_restart(tmp_path, TEAM, "@dawn @dusk what next?", scenario)
+
+
+def test_a_member_approval_is_answered_once_from_the_group(tmp_path: Path) -> None:
+    """main's room approvals (tui_gateway/hosted_room_service.py approve_room_task): the group shows the
+    member's pending approval with Allow once and Deny only, and answers it for that exact attempt."""
+    async def scenario() -> None:
+        home = Home.at(tmp_path)
+        engine = Asking(tmp_path)
+        with closing(engine.db), closing(start(home, engine=engine)) as app:
+            book = RoomBook(app.services.state, "uid:8", "install:" + "a" * 32)
+            group = book.create(ROOM, "Garden", TEAM)
+            book.post(ROOM, group.epoch, group.revision, "ask", "@dawn clean up")
+            groups = LocalGroups(home, app.services.state, lambda _: app, {}, book.limits)
+            driver = asyncio.create_task(discussion._discuss(groups, book, ROOM, str(tmp_path)))
+
+            def asked() -> GroupActivity | None:
+                turn = book.peek(ROOM)
+                if turn is None:
+                    return None
+                activity = GroupActivity.of(turn, groups.member_state(ROOM, turn.request, turn.attempt))
+                return activity if activity.approvals else None
+            try:
+                await _until(lambda: asked() is not None)
+                activity = asked()
+                assert activity is not None and activity.started_at is not None
+                (approval,) = activity.approvals
+                assert (approval.title, approval.detail, approval.choices) == (
+                    "dangerous command", "rm -rf /tmp/x", ("once", "deny"))
+                assert not groups.approve(ROOM, activity.task, activity.attempt + 1, approval.prompt, "once")
+                assert not groups.approve(ROOM, activity.task, activity.attempt, PromptId("other"), "once")
+                assert groups.approve(ROOM, activity.task, activity.attempt, approval.prompt, "once")
+                assert not groups.approve(ROOM, activity.task, activity.attempt, approval.prompt, "deny")
+                await asyncio.wait_for(driver, 5)
+            finally:
+                await asyncio.to_thread(app.services.live.join, 5)
+            assert [a.decision for a in engine.answers] == ["once"]
+            assert ("message.member", "default", "decided:once") in _log(book)
+            assert groups.member_state(ROOM, activity.task, activity.attempt) is None
+    asyncio.run(scenario())
