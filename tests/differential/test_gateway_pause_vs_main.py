@@ -61,7 +61,7 @@ def _step(chat: Chat, text: str) -> list[str]:
 
 def _conversation(chat: Chat, release: threading.Event, mode: str) -> Shown:
     """A turn held open in the model; the pause lands; a follow-up reaches the running turn; the turn is let
-    go. A redirect or a steer is acknowledged, so the turn is let go once it was; a queued follow-up is not,
+    go (unless the follow-up redirected it). A redirect or a steer is acknowledged, so the turn is let go once it was; a queued follow-up is not,
     and is let go once the gateway fetched it: whether it is queued then or arrives after the turn, it is
     held, so either way the chat shows the same."""
     before = len(chat.shown())
@@ -74,7 +74,8 @@ def _conversation(chat: Chat, release: threading.Event, mode: str) -> Shown:
               timeout=120, why="the gateway never fetched the follow-up")
     else:
         chat.say("second")
-    release.set()
+    if mode != "interrupt":   # a redirect abandons the held call; letting it go would only race main's retry of it
+        release.set()
     shown: Shown = [("first, second", _since(chat, before))]
     shown += [(text, _step(chat, text)) for text in ("hello", "/whoami", "/not-a-command", "/systematic-debugging",
                                                       "/retry")]
