@@ -117,6 +117,8 @@ export class TerminalApp {
       readonly suspend: () => void
       /** The draft in `$VISUAL`/`$EDITOR`; the edited text, or null when the editor failed. */
       readonly edit: (text: string) => Promise<string | null>
+      /** Mouse tracking on or off (`/mouse`); whether it is now on. */
+      readonly mouse?: (on?: boolean) => boolean
     } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
   ) {
     this.session = new SessionState(newLocalSessionId())
@@ -200,6 +202,7 @@ export class TerminalApp {
     userHome: () => this.launch.userHome,
     sessionId: () => this.session.id,
     heapdumps: () => this.launch.heapdumps,
+    mouse: on => this.chrome.mouse?.(on) ?? false,
     themeInfo: () => ({
       mode: this.look.theme.name === 'day' || this.look.theme.name === 'light' ? 'light' : 'dark',
       env: this.launch.themeEnv,

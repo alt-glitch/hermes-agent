@@ -81,6 +81,8 @@ const EN = {
   'content.legendaryFortunes.legendary01': 'legendary drop: one-line fix, first try',
   'content.legendaryFortunes.legendary02': 'legendary drop: every flaky test passes cleanly',
   'content.legendaryFortunes.legendary03': 'legendary drop: your diff teaches by itself',
+  'slashCmd.core.mouse.usage': 'usage: /mouse [on|off|toggle|wheel|buttons|all]',
+  'slashCmd.core.mouse.tracking': 'mouse tracking {0}',
   'slashCmd.debug.themeInfo.panelTitle': 'Theme',
   'slashCmd.debug.themeInfo.unset': '(unset)',
   'slashCmd.debug.themeInfo.detectedMode': 'detected mode',

@@ -212,6 +212,10 @@ async function main(): Promise<void> {
           process.kill(0, 'SIGTSTP')
         })()
       },
+      mouse: on => {
+        if (on !== undefined) renderer.useMouse = on
+        return renderer.useMouse
+      },
       edit: async text => {
         const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)
         writeFileSync(file, text, { mode: 0o600 })

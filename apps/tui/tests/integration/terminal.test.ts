@@ -605,6 +605,20 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, 'details: tool results in full')
 }, 60_000)
 
+test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
+  const { pty } = await start('mouse', [])
+  await waitFor(pty, '● ')
+  expect(await pty.mouseTracking()).not.toBe('none')
+  await type(pty, '/mouse off\r')
+  await waitFor(pty, 'mouse tracking off')
+  expect(await pty.mouseTracking()).toBe('none')
+  await type(pty, '/mouse\r')
+  await waitFor(pty, 'mouse tracking on')
+  expect(await pty.mouseTracking()).not.toBe('none')
+  await type(pty, '/mouse sideways\r')
+  await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
+}, 60_000)
+
 test('/verbose focus shows only the prompts and the answers', async () => {
   const { pty } = await start('focus', [
     { tool_calls: [{ name: 'terminal', arguments: { command: 'echo focus-tool-output' } }] },

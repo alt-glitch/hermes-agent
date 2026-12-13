@@ -55,6 +55,8 @@ export interface ClientHost {
     readonly env: readonly (readonly [string, string | null])[]
     readonly theme: Theme
   }
+  /** Mouse tracking on, off, or (undefined) as it is; whether it is now on. */
+  mouse(on?: boolean): boolean
   /** Where `/heapdump` writes and how much it keeps. */
   heapdumps(): { readonly dir: string; readonly maxBytes: number }
   /** The user's home directory (a leading `~/` in a path means it). */
@@ -214,6 +216,30 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
+  mouse: command(
+    'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',
+    (host, word) => {
+      const s = host.strings()
+      const mode = word.toLowerCase()
+      const on = ['on', 'wheel', 'buttons', 'all'].includes(mode)
+        ? true
+        : mode === 'off'
+          ? false
+          : mode === '' || mode === 'toggle'
+            ? !host.mouse()
+            : null
+      if (on === null) return host.note('info', s.t('slashCmd.core.mouse.usage'))
+      host.note(
+        'info',
+        s.t(
+          'slashCmd.core.mouse.tracking',
+          host.mouse(on) ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
+        ),
+      )
+    },
+    '[on|off|toggle]',
+    ['scroll'],
+  ),
   mem: command('print live V8 heap + rss numbers', host => host.note('info', memoryReport(host.strings()))),
   heapdump: command('write a V8 heap snapshot + memory diagnostics (see HERMES_HEAPDUMP_DIR)', async host => {
     const s = host.strings()
