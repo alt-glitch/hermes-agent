@@ -35,7 +35,7 @@ if sys.platform == "win32":
 
 from hermes.tools.browser import cdp, persistent
 from hermes.tools.browser.local import LaunchError, browser_environ
-from hermes.tools.browser.settings import Settings
+from hermes.tools.browser.settings import Settings, read
 from hermes.tools.exec.spawn import run
 from hermes.tools.registry.types import ToolContext
 
@@ -665,6 +665,63 @@ def plan(ctx: ToolContext, settings: Settings, pin: str, autoclose: bool) -> tup
     own = replace(settings, executable=binary, user_data_dir=folder,
                   chromium_args=(*EXTRA_FLAGS, *settings.chromium_args))
     return Launch(browser, own, prepare, verify), None
+
+
+def acquire(ctx: ToolContext, settings: Settings) -> persistent.ProfileUse:
+    """A hold on this profile's real-profile browser, started (or attached to) now; LaunchError says why it
+    cannot serve. Consent is the caller's check."""
+    with home_lock(Path(ctx.home.path)):
+        launch, error = plan(ctx, settings, settings.real_profile_pin, settings.real_profile_autoclose)
+        if launch is None:
+            raise LaunchError(error or "")
+        return persistent.acquire(ctx, launch.settings, persistent.Hooks(launch.prepare, launch.verify))
+
+
+# Fields Electron's `cookies.set` can carry; the rest of CDP's cookie record has no partition-side equivalent.
+_COOKIE_FIELDS = ("name", "value", "domain", "path", "expires", "httpOnly", "secure", "session", "sameSite")
+
+
+def _portable(cookie: dict[str, object]) -> dict[str, object] | None:
+    """The fields the app's partition takes, or None for a cookie it cannot hold faithfully: a partitioned
+    (CHIPS) cookie set unpartitioned would be sent in every top-level context, a wider scope than the site gave."""
+    if cookie.get("partitionKey") or not cookie.get("name") or not cookie.get("domain"):
+        return None
+    return {k: cookie[k] for k in _COOKIE_FIELDS if k in cookie}
+
+
+def export_signins(ctx: ToolContext) -> dict[str, object]:
+    """For the Desktop's in-app browser (`hermes browser export-signins`): `{"status": "disabled"}` when consent
+    is off (the app clears what it imported), `{"status": "error", "error": ...}` when the real-profile browser
+    cannot serve, else the cookies it holds. The user's own browser decrypts its store; nothing is decrypted
+    here. Only this process's hold is released afterwards: a conversation using the browser keeps it."""
+    settings = read(ctx)
+    if not settings.real_profile:
+        revoke(Path(ctx.home.path))
+        return {"status": "disabled"}
+    try:
+        lease = acquire(ctx, settings)
+    except LaunchError as exc:
+        return {"status": "error", "error": str(exc)}
+    try:
+        raw = live_cookies(lease.cdp_url, ctx.environ)
+    finally:
+        lease.stop()
+    if raw is None:
+        return {"status": "error", "error": "could not read cookies from the real-profile browser: no answer"}
+    cookies = [c for c in map(_portable, raw) if c is not None]
+    return {"status": "ok", "cookies": cookies, "skipped": len(raw) - len(cookies)}
+
+
+def close_default(ctx: ToolContext, browser: str | None) -> tuple[bool, str]:
+    """`hermes browser close-profile`: end the browser holding *browser*'s (else the default's) profile."""
+    env = browser_environ(ctx)
+    browser = browser or default_browser(env)
+    if not browser or browser == UNSUPPORTED_CHANNEL:
+        return False, "No supported Chromium default browser detected."
+    src = data_dir(browser, env)
+    if not src:
+        return False, f"Could not resolve the {browser} profile directory."
+    return close_holding(src, read(ctx).real_profile_pin)
 
 
 @contextlib.contextmanager

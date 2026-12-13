@@ -226,13 +226,8 @@ class BrowserConnection:
     def _create_real_profile(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
         """The profile's real-profile browser (one per home, shared by its conversations); LaunchError says why
         it cannot serve."""
-        with real_profile.home_lock(Path(ctx.home.path)):
-            launch, error = real_profile.plan(ctx, settings, settings.real_profile_pin,
-                                              settings.real_profile_autoclose)
-            if launch is None:
-                raise LaunchError(error or "")
-            lease = persistent.acquire(ctx, launch.settings, persistent.Hooks(launch.prepare, launch.verify))
-        logger.info("Created real-profile local session for %s (%s)", key, launch.browser)
+        lease = real_profile.acquire(ctx, settings)
+        logger.info("Created real-profile local session for %s", key)
         return Session(key, Kind.CHROMIUM, lease.cdp_url, ctx.turn, local=lease, shared_profile=True)
 
     def _create_fresh(self, ctx: ToolContext, settings: Settings, key: str) -> Session:

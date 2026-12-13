@@ -21,9 +21,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Protocol
 
-from hermes.core.json import JsonObject, JsonValue
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
 from hermes.tools.registry.surface import ToolSurface
@@ -202,7 +202,7 @@ def no_owner(route: Route, text: str, _reply: bool) -> JsonObject:
     return {"reason": "runtime_unavailable", "delivery_id": digest, "error": UNAVAILABLE}
 
 
-def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver) -> str:
+def message_agent(sender: Sender, args: JsonMapping, deliver: Deliver) -> str:
     """The tool's answer for one call: an ack (one target) or `{status, fan_out: [...]}` (several), or a refusal."""
     if not str(args.get("message") or "").strip():
         return refused("message is required — compose what you want to say to that agent.")
@@ -231,7 +231,7 @@ NOT_BOT_CHAT = ("message_agent is only available in a Bot Mode 'Bot Chat' sessio
 NOT_MANAGED = "This install is not Bot-Mode-managed (no bot roster); message_agent is unavailable. Do not retry."
 
 
-def tool(args: dict[str, Any], ctx: ToolContext) -> str:
+def tool(args: JsonMapping, ctx: ToolContext) -> str:
     """The `message_agent` handler: the gate again (a forged call outside a Bot Chat is refused), then the call."""
     db = open_state_reader(ctx.home.path)
     try:
