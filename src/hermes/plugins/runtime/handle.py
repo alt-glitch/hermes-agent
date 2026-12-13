@@ -12,7 +12,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes_plugin import Completion, Manifest, NoModel, PluginError, Setting
+from hermes_plugin import Backends, Completion, Manifest, NoModel, PluginError, Setting
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
@@ -71,8 +71,10 @@ def secret_setting_env(manifest: Manifest, setting: Setting) -> str:
 class PluginHandle:
     def __init__(self, home: Home, manifest: Manifest, root: Path, environ: Mapping[str, str], *,
                  user_config: Callable[[], Mapping[str, Any]], dotenv: Callable[[], Mapping[str, str]],
-                 emit: Emit | None = None, complete: Complete | None = None) -> None:
+                 emit: Emit | None = None, complete: Complete | None = None,
+                 backends: Backends | None = None) -> None:
         self._home, self._manifest, self._root, self._environ = home, manifest, root, environ
+        self._backends = backends
         self._user_config, self._dotenv = user_config, dotenv
         self._emit, self._complete = emit, complete
         self._closers: list[Callable[[], None]] = []
@@ -244,6 +246,12 @@ class PluginHandle:
         except runtime.Missing as missing:
             raise PluginError(str(missing)) from None
         return Path(found) if found else None
+
+    @property
+    def backends(self) -> Backends:
+        if self._backends is None:
+            raise PluginError(f"plugin {self.id}: backend selection is not available in this process")
+        return self._backends
 
     def on_close(self, callback: Callable[[], None]) -> None:
         self._closers.append(callback)

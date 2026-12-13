@@ -118,15 +118,21 @@ def _restrict_children_line(desc: str, available: frozenset[str]) -> str:
 
 def render_delegate_task(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     """Limits follow config. A one-shot session gets the joined variant: no live-control parameters
-    (no running child to reach) and no background-delivery paragraph. Delegation backends other than
-    the built-in one (`delegation.backend`) are not in this build, so their extra task fields never appear."""
+    (no running child to reach) and no background-delivery paragraph. The session's delegation backend
+    (`delegation.backend`) adds its per-task fields and its description addendum."""
     ctx = rctx.surface
     independent = parse_bool(_delegation(ctx).get("independent_completions"), False)
     props = {k: dict(v) for k, v in fn["parameters"]["properties"].items()}
     props["tasks"] = _tasks_schema(props["tasks"], ctx, independent)
+    if ctx.delegation.parameters:  # the session's delegation backend's own per-task fields
+        items = props["tasks"]["items"]
+        props["tasks"] = {**props["tasks"], "items": {**items, "properties": {
+            **items["properties"], **{k: dict(v) for k, v in ctx.delegation.parameters.items()}}}}
     if ctx.oneshot:
         props = {k: v for k, v in props.items() if k not in _LIVE_CONTROL}
     desc = _restrict_children_line(_description(ctx, independent), rctx.available)
+    if ctx.delegation.description:
+        desc = f"{desc}\n{ctx.delegation.description}"
     return {**fn, "description": desc, "parameters": {**fn["parameters"], "properties": props}}
 
 

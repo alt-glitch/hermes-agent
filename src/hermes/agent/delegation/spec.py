@@ -29,3 +29,6 @@ class ChildSpec:
     # parent's is); its fallback chain (`delegation.fallback_providers`, or the parent's when unpinned)
     route: Route | None = None
     fallback: tuple[RouteRequest, ...] = ()
+    # the child runs as another profile (a delegation backend's profile route): its row lives in that profile's
+    # store, where the parent's row does not exist (`model_config._delegate_from` still names the parent)
+    foreign: bool = False

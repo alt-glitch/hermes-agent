@@ -21,6 +21,7 @@ from typing import Any, Literal, TypeIs, get_args
 from urllib.parse import urlsplit
 
 from hermes_plugin._internal.api_version import ApiVersion
+from hermes_plugin._internal.backends import FAMILIES, OPTIONAL_KEYS, SINCE
 
 MANIFEST_NAME = "plugin.toml"
 
@@ -43,6 +44,7 @@ SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"
 SlotType = Literal["time", "enum", "weekdays", "text"]
 SETTING_TYPES = get_args(SettingType)
 TOOL_WIRES = ("chat", "anthropic", "responses")
+BACKEND_KEYS = ("summary", "check", "doctor", "setup", "prompt", "route_keys")
 
 
 def _setting_type(value: str) -> TypeIs[SettingType]:
@@ -207,13 +209,30 @@ class ModelProvider:
 
 @dataclass(frozen=True, slots=True)
 class Backend:
-    """A provider of one of Hermes' service families (`web_search`, `image`, `speech`, `memory`), chosen by
-    name in the family's config key; `factory(plugin) -> object` implementing the family's protocol."""
+    """A provider of one of Hermes' service families (`web_search`, `image`, `speech`, `memory`; from 1.6
+    `terminal`, `delegation`, `browser_page`), chosen by name in the family's config key; `factory` builds the
+    object implementing the family's protocol (`factory(plugin)`; a terminal's `factory(setup, plugin)`).
+
+    (1.6) What Hermes shows and checks without building one: `summary` (one line for pickers), `check(plugin) ->
+    str | None` (why it cannot run here, a short check), `doctor(plugin) -> rows` (`hermes doctor`), `setup` (lines
+    `hermes setup` prints after the pick), `prompt(facts, plugin) -> str` (a terminal's system-prompt note while it
+    is the selected backend), `route_keys` (a delegation backend's own route-entry keys editors may write)."""
 
     family: str
     name: str
     label: str
     factory: Ref
+    summary: str = ""
+    check: Ref | None = None
+    doctor: Ref | None = None
+    setup: tuple[str, ...] = ()
+    prompt: Ref | None = None
+    route_keys: tuple[str, ...] = ()
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        """Whether it sets a key added in 1.6."""
+        return bool(self.summary or self.check or self.doctor or self.setup or self.prompt or self.route_keys)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,7 +377,7 @@ class Manifest:
                             ("env", self.env)):
             for i, item in enumerate(items):
                 for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh",
-                             "prepare_messages"):
+                             "prepare_messages", "check", "doctor", "prompt"):
                     ref = getattr(item, attr, None)
                     if isinstance(ref, Ref):
                         found.append((f"{kind}[{i}].{attr}", ref))
@@ -567,9 +586,19 @@ class _Reader:
             for index, hook in enumerate(fields["hooks"]):
                 if hook.event == "curator.end":
                     self.problem(f"hook[{index}].event", 'requires api = "1.3" or later')
+        if api is not None:
+            self.newer(api, fields)
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
+
+    def newer(self, api: ApiVersion, fields: Mapping[str, Any]) -> None:
+        """What a manifest uses from a later API than it declares (1.6 on)."""
+        for index, backend in enumerate(fields["backends"]):
+            if (since := SINCE.get(backend.family)) is not None and api < since:
+                self.problem(f"backend[{index}].family", f'{backend.family!r} requires api = "{since}" or later')
+            elif api < ApiVersion(1, 6) and backend.uses_newer_keys:
+                self.problem(f"backend[{index}]", f'{", ".join(BACKEND_KEYS)} require api = "1.6" or later')
 
     def api(self, plugin: _Table) -> ApiVersion | None:
         plugin.used.add("api")
@@ -738,14 +767,18 @@ class _Reader:
                              t.ref("refresh"), prepare) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
-        from hermes_plugin._internal.backends import FAMILIES
-
         family = t.text("family", required=True)
         if family and family not in FAMILIES:
             self.problem(f"{t.where}.family", f"{family!r} is not one of {', '.join(FAMILIES)}")
             family = ""
         name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
-        backend = Backend(family, name, t.text("label", required=True), t.handler("factory"))
+        allowed = OPTIONAL_KEYS.get(family, frozenset())
+        for key in BACKEND_KEYS:
+            if key in t.data and family and key not in allowed:
+                self.problem(f"{t.where}.{key}", f"is not read for a {family} backend")
+        backend = Backend(family, name, t.text("label", required=True), t.handler("factory"),
+                          t.text("summary"), t.ref("check"), t.ref("doctor"), t.texts("setup"), t.ref("prompt"),
+                          t.texts("route_keys", pattern=_IDENT, rule="a plain key name"))
         return backend if family and name and backend.factory else None
 
     def mcp(self, t: _Table) -> McpServer | None:

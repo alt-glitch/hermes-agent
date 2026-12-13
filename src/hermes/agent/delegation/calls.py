@@ -17,9 +17,9 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.delegation import control, entries, frames
+from hermes.agent.delegation.backends import TaskRoute, route_tasks
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
-from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.tree import Tree, queued
@@ -59,6 +59,7 @@ class Unit:
     group: str | None = None
     context: str | None = None         # the call's top-level `context` (a legacy single-goal call)
     cancel: Cancel = field(default_factory=Cancel)
+    refused: tuple[dict[str, Any], ...] = ()   # tasks the backend refused: reported with the unit's results
 
 
 def partition(tasks: Sequence[Task], independent: bool) -> list[tuple[str | None, list[Task]]]:
@@ -112,21 +113,20 @@ class Delegations:
             tasks = parse(args, knob(family.config, "max_concurrent_children", 10))
         except Refused as refusal:
             return error(str(refusal))
-        try:
-            routed = self.route()
-        except Unroutable as refusal:
-            return error(str(refusal))
-        if refusal := self._charge(len(tasks)):
+        routes, refusal = route_tasks(family, family.backend(), tasks, family.plugins)
+        if refusal is not None:
+            return error(refusal)
+        runnable = [(task, route) for task, route in zip(tasks, routes, strict=True) if not route.error]
+        if not runnable:  # fail closed per task; the call is an error only when no task can run
+            return error(" ".join(dict.fromkeys(route.error for route in routes)))
+        if refusal := self._charge(len(runnable)):
             return error(refusal)
         context = args.get("context")
-        return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None,
-                          routed=routed, state=ctx.state)
-
-    def route(self) -> ChildRoute:
-        """Where this call's children talk to (`routing`). Raises `Unroutable`."""
-        family = self.family
-        return child_route(section(family.config), family.route, family.config.data, family.environ, family.home,
-                           family.providers)
+        return self.spawn([task for task, _ in runnable], ctx.cancel,
+                          context=str(context) if isinstance(context, str) and context else None,
+                          routes={task.index: route for task, route in runnable}, state=ctx.state,
+                          refused=[route.refused_entry(task.index) for task, route in zip(tasks, routes, strict=True)
+                                   if route.error], every=tasks)
 
     def _charge(self, n: int) -> str | None:
         """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""
@@ -145,12 +145,19 @@ class Delegations:
         return self.family.depth == 0 and not options.oneshot and options.detached_results
 
     def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
-              routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None,
-              state: ConversationState | None = None) -> str:
-        """Build every child on this thread, in task order, then join them or dispatch them."""
+              routes: Mapping[int, TaskRoute] | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None,
+              state: ConversationState | None = None, refused: Sequence[dict[str, Any]] = (),
+              every: Sequence[Task] | None = None) -> str:
+        """Build every child on this thread, in task order, then join them or dispatch them. *routes*: each
+        task's route by index (absent: the parent's); *refused*: the entries of the call's tasks its backend
+        refused (*every* holds the call's whole task list, refused ones included)."""
         started = time.monotonic()
         delegation_id = f"deleg_{secrets.token_hex(4)}"
-        logs = LiveLogs(self.cache(), delegation_id, tasks, self.family.route.model)
+        whole = tuple(every) if every is not None else tuple(tasks)
+        logs = LiveLogs(self.cache(), delegation_id, whole, self.family.route.model)
+        for entry in refused:
+            if (log := logs.logs[entry["task_index"]]) is not None:
+                log.finalize(entry)
         overlay = system_block(self.family)
         children = []
         for task in tasks:
@@ -159,13 +166,16 @@ class Delegations:
                 children.append(rebuild(task, log))
                 continue
             subagent_id = new_subagent_id(task.index)
-            children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay, routed), log,
-                                  self.family.home))
+            route = (routes or {}).get(task.index)
+            session = open_child(self.family, subagent_id, overlay, route.child if route else None,
+                                 route.profile if route else None)
+            children.append(Child(task, subagent_id, session, log, self.family.home,
+                                  report=route.report() if route else None, request=route.request if route else {}))
         window = window_of(section(self.family.config).get("child_timeout_seconds"))
         for child in children:
             child.window, child.clock = window, self.clock
             child.native_images = bool(child.task.images) and self._sees_pictures(child)
-        goals = tuple(t.goal for t in tasks)
+        goals = tuple(t.goal for t in whole)
         background = self.background()
         with self.lock:  # every unit of one call holds the call's one slot
             at_capacity = (len({u.tree.value.id for u in self.units.values()})
@@ -174,9 +184,9 @@ class Delegations:
         tree = Tree(delegation_id, self.family.parent_id, "background" if dispatch else "sync",
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
                      for c in children], state)
-        unit = Unit(delegation_id, tuple(tasks), children, logs, tree, goals, context=context)
+        unit = Unit(delegation_id, tuple(tasks), children, logs, tree, goals, context=context, refused=tuple(refused))
         with self.lock:
-            self._calls[delegation_id] = (len(children), [])
+            self._calls[delegation_id] = (len(children) + len(refused), [])
         if dispatch:
             return json.dumps(self._dispatch(unit), ensure_ascii=False)
         if background:
@@ -278,11 +288,14 @@ class Delegations:
         return results
 
     def _combine(self, unit: Unit, results: list[dict[str, Any]], started: float) -> dict[str, Any]:
-        results.sort(key=lambda r: r["task_index"])
         by_index = {c.task.index: c for c in unit.children}
         for entry in results:
             if (child := by_index.get(entry["task_index"])) is not None:
                 entry["subagent_id"] = child.subagent_id
+                if child.report is not None and "route" not in entry:
+                    entry["route"] = child.ran_on()
+        results.extend(dict(entry) for entry in unit.refused)
+        results.sort(key=lambda r: r["task_index"])
         cap = knob(self.family.config, "max_summary_chars", entries.DEFAULT_MAX_SUMMARY_CHARS, floor=0)
         entries.apply_summary_budget(results, cap, self.cache())
         if (memory := self.family.memory) is not None:  # each child's result, as the parent will read it
@@ -290,8 +303,11 @@ class Delegations:
                 index, child = entry["task_index"], by_index.get(entry["task_index"])
                 memory.delegated(unit.goals[index] if 0 <= index < len(unit.goals) else "",
                                  str(entry.get("summary") or ""), child.session.id if child is not None else None)
+        refused = {entry["task_index"] for entry in unit.refused}
         for entry in results:
             index = entry["task_index"]
+            if index in refused:
+                continue
             if (log := unit.logs.logs[index] if index < len(unit.logs.logs) else None) is not None:
                 log.finalize(entry)
             if path := unit.logs.path(index):
@@ -335,7 +351,10 @@ class Delegations:
                   "subagent_id": child.subagent_id, "delegation_id": unit.tree.value.id, "unit_id": unit.id,
                   "owners": [self.family.parent_id],
                   "cwd": str(self.family.cwd), "outcome": status, "resume_mode": mode, "run_origin": "spawn",
-                  "failure_reason": entry.get("failure_reason"), "stopped_at": time.time()}
+                  "failure_reason": entry.get("failure_reason"), "stopped_at": time.time(),
+                  # what a continue re-routes with (`main`'s TaskRoute.request): the session's backend and the
+                  # task's own fields for it
+                  "backend": self.family.backend(), "request": dict(child.request)}
         ttl = float((self.family.config.get("delegation") or {}).get("resumable_ttl_hours") or _TTL_HOURS)
         self.ledger.record_subagent(child.subagent_id, state, record, tree=unit.tree.value,
                                     index=child.task.index, owner=self._owner, ttl=ttl * 3600)
@@ -347,7 +366,8 @@ class Delegations:
         groups = partition(call.tasks, parse_bool(section(self.family.config).get("independent_completions"), False))
         by_index = {c.task.index: c for c in call.children}
         units = [replace(call, id=call.id if len(groups) == 1 else f"{call.id}-{k + 1}", tasks=tuple(ts),
-                         children=[by_index[t.index] for t in ts], group=group, cancel=Cancel())
+                         children=[by_index[t.index] for t in ts], group=group, cancel=Cancel(),
+                         refused=call.refused if k == 0 else ())
                  for k, (group, ts) in enumerate(groups)]
         for unit in units:
             self._start(unit)
