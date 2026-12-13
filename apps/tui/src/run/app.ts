@@ -132,6 +132,10 @@ export class TerminalApp {
       readonly edit: (text: string) => Promise<string | null>
       /** Mouse tracking on or off (`/mouse`); whether it is now on. */
       readonly mouse?: (on?: boolean) => boolean
+      /** `hermes ARGS` in this terminal with the UI suspended (`/setup`): its exit code, or why it did not start. */
+      readonly hermes?: (
+        args: readonly string[],
+      ) => Promise<{ readonly code: number | null; readonly error?: string }>
     } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
   ) {
     this.session = new SessionState(newLocalSessionId())
@@ -172,6 +176,14 @@ export class TerminalApp {
       this.title = title || null
       await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
     },
+    hermes: async args => {
+      const run = this.chrome.hermes
+      if (run === undefined) return { code: null, error: 'this terminal cannot hand itself over' }
+      const done = await run(args)
+      this.render()
+      return done
+    },
+    reread: () => this.readProfile(),
     busy: () => this.session.turn.kind === 'running',
     confirmsDestructive: () => this.settings.confirmDestructive && !this.launch.noConfirm,
     confirm: ask => {

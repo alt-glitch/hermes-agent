@@ -20,6 +20,11 @@ export interface ClientHost {
   openModels(args: string): Promise<void>
   /** A new conversation on this screen, named *title* when its first message stores it. */
   fresh(title: string): Promise<void>
+  /** `hermes ARGS` in this terminal, the UI suspended meanwhile (main's setupHandoff): its exit code, or why it
+   * could not start. */
+  hermes(args: readonly string[]): Promise<{ readonly code: number | null; readonly error?: string }>
+  /** The profile read again (after something outside the UI changed it). */
+  reread(): Promise<void>
   /** A turn runs in the conversation on screen. */
   busy(): boolean
   /** `approvals.destructive_slash_confirm` (default on) and no `HERMES_TUI_NO_CONFIRM`. */
@@ -139,6 +144,7 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     'reset',
   ]),
   clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
+  setup: command('run full setup wizard (launches `hermes setup`)', (host, args) => setup(host, args)),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),
   sessions: command('Browse and search conversations', host => host.openSessions()),
@@ -361,6 +367,23 @@ async function theme(host: ClientHost, word: string): Promise<void> {
  * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
  * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
  */
+/**
+ * `/setup [args]` (main Ink's setupHandoff): `hermes setup` runs in this terminal with the UI suspended; when it
+ * exits 0 the profile is read again and a new conversation starts with what it configured.
+ */
+async function setup(host: ClientHost, args: string): Promise<void> {
+  const s = host.strings()
+  const argv = ['setup', ...args.split(/\s+/).filter(Boolean)]
+  host.note('info', s.t('session.handoff.launching', argv.join(' ')))
+  const done = await host.hermes(argv)
+  if (done.error !== undefined) return host.note('error', s.t('session.handoff.launchError', done.error))
+  if (done.code !== 0)
+    return host.note('warning', s.t('session.handoff.exitedWithCode', 'setup', done.code ?? '?'))
+  await host.reread()
+  await host.fresh('') // a new conversation's notices start empty: say it there
+  host.note('info', s.t('slashCmd.setup.setup.done'))
+}
+
 function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
   const s = host.strings()
   if (host.busy()) {

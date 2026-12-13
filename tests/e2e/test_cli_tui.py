@@ -94,6 +94,21 @@ def test_a_message_through_the_ui_then_main_epilogue(world: World) -> None:
     assert world.leftovers() == []
 
 
+@needs_ui
+def test_setup_runs_this_installs_wizard_in_the_terminal_and_comes_back(world: World) -> None:
+    """`/setup` (main's Ink setupHandoff): the UI hands the terminal to `hermes setup` of the install that started it
+    (the launcher's HERMES_BIN), and takes it back when the wizard exits, saying how it ended."""
+    with Terminal.spawn([str(NEW)], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60)
+        term.type("/setup")
+        term.press("enter")
+        term.wait_text("How do you want to power Hermes?", timeout=60)  # the wizard's own first question
+        term.press("esc")  # the wizard's cancel
+        term.wait_text(re.compile(r"hermes setup exited with code \d+|setup complete"), timeout=60)
+        term.press("ctrl-d")
+        assert term.wait_exit(30) in (0, 130)
+
+
 def _no_ui(world: World, *argv: str) -> tuple[int, str]:
     with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         code = term.wait_exit(30)

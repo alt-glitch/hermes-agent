@@ -686,6 +686,29 @@ test('/mouse turns mouse tracking off and on (main: a terminal keeps its own sel
   await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
 }, 60_000)
 
+test('/setup hands the terminal to `hermes setup` and comes back to a new conversation; a failure says its code', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'hermes-setup-'))
+  const bin = join(root, 'hermes')
+  // A stand-in for this install's `hermes` (the launcher passes HERMES_BIN): records its arguments, exits as told.
+  writeFileSync(
+    bin,
+    `#!/bin/sh\necho "$@" >> ${join(root, 'ran')}\necho "wizard ran"\nexit $(cat ${join(root, 'code')})\n`,
+    {
+      mode: 0o755,
+    },
+  )
+  writeFileSync(join(root, 'code'), '2')
+  const { pty } = await start('setup', [], { HERMES_BIN: bin })
+  await waitFor(pty, '● ')
+  await type(pty, '/setup\r')
+  await waitFor(pty, 'hermes setup exited with code 2')
+  writeFileSync(join(root, 'code'), '0')
+  await type(pty, '/setup --quick\r')
+  await waitFor(pty, 'setup complete — starting session…')
+  expect(readFileSync(join(root, 'ran'), 'utf8')).toBe('setup\nsetup --quick\n')
+  rmSync(root, { recursive: true, force: true })
+}, 60_000)
+
 test('/mouse off is kept for the next launch (main saves display.mouse_tracking)', async () => {
   const first = await start('mouse-kept', [])
   await waitFor(first.pty, '● ')

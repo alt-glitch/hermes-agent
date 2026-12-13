@@ -168,6 +168,13 @@ async function main(): Promise<void> {
         if (on !== undefined) renderer.useMouse = on
         return renderer.useMouse
       },
+      hermes: async args => {
+        await renderer.suspend()
+        // The same install that started this UI (the launcher's HERMES_BIN), as main's externalCli.
+        const run = spawnSync(launch.hermesBin, [...args], { stdio: 'inherit' })
+        await renderer.resume()
+        return run.error === undefined ? { code: run.status } : { code: null, error: run.error.message }
+      },
       edit: async text => {
         const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)
         writeFileSync(file, text, { mode: 0o600 })

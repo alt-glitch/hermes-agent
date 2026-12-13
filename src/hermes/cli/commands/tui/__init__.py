@@ -208,6 +208,7 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
     cwd = os.getcwd()
     env["HERMES_CWD"] = cwd
     env["HERMES_PYTHON"] = sys.executable
+    env.setdefault("HERMES_BIN", _hermes_bin())
     env["HERMES_TUI_NATIVE"] = "1" if _native(ctx) else "0"
     if (env.get("TERMINAL_ENV") or "local") == "local":
         env["TERMINAL_CWD"] = cwd
@@ -217,6 +218,13 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
             env["HERMES_TUI_RESUME_CWD"] = cwd
     env.update(_creation_options(ctx))
     return env
+
+
+def _hermes_bin() -> str:
+    """This install's `hermes`, for a command the UI runs in the terminal (`/setup`; main's TUI reads
+    `HERMES_BIN` the same way): the script that is running when it is one, else `hermes` on PATH."""
+    script = Path(sys.argv[0])
+    return str(script.resolve()) if script.name == "hermes" and os.access(script, os.X_OK) else "hermes"
 
 
 def _native(ctx: Context) -> bool:
