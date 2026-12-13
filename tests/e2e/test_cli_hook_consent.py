@@ -1,4 +1,5 @@
-"""Only a local operator at the terminal can accept an unseen hook interactively."""
+"""Only a local operator at the terminal can accept an unseen hook interactively: before the terminal UI
+starts (bare `hermes`) and before the classic prompt (`--cli`, while it ships)."""
 
 import json
 import sqlite3
@@ -13,7 +14,8 @@ from tests.integration.test_cli_entry import clean_env
 pytestmark = pytest.mark.platforms("posix")
 
 
-def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_path: Path) -> None:
+@pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
+def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_path: Path, argv: tuple[str, ...]) -> None:
     home = tmp_path / "home"
     home.mkdir()
     script = tmp_path / "policy.py"
@@ -28,7 +30,7 @@ def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_pa
                     HERMES_NO_UPDATE_CHECK="1")
     grants = home / "shell-hooks-allowlist.json"
     for answer in ("n", "y", None):
-        with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=tmp_path, columns=110, lines=32) as term:
+        with Terminal.spawn([str(NEW), *argv], env=env, cwd=tmp_path, columns=110, lines=32) as term:
             if answer:
                 term.wait_text("Allow this hook to run?", timeout=20)
                 assert "pre_llm_call" in term.transcript()
