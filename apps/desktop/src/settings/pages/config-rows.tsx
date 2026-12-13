@@ -15,7 +15,6 @@ import {
   VoiceShortcutHint,
 } from './config-custom'
 import { VoiceId, VoiceProvider, LiveKeyHint } from './voice-provider'
-import { WakeSettings } from './wake-settings'
 
 const sw = (key: string): FieldDef => ({ kind: 'switch', key })
 const num = (key: string): FieldDef => ({ kind: 'number', key })
@@ -118,21 +117,9 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       { kind: 'custom', render: () => <VoiceId name="voice.gpt_live.voice" /> },
       text('voice.gpt_live.instructions'),
       num('voice.max_recording_seconds'),
-      {
-        kind: 'switch',
-        key: 'voice.client_direct',
-        label: { literal: 'Direct speech for older clients' },
-        description: {
-          literal:
-            'Applies to clients that support direct provider access. This app keeps speech credentials on the Hermes host.',
-        },
-      },
-      num('voice.silence_duration'),
-      sw('voice.barge_in'),
-      num('voice.barge_in_grace_seconds'),
-      num('voice.barge_in_threshold_multiplier'),
-      list('voice.stop_phrases'),
-      { kind: 'custom', render: () => <WakeSettings /> },
+      // main's Voice conversation page (config-subpages.ts): mode, recording length and Client Direct.
+      // Wake word lives in the composer's voice options, as in main.
+      sw('voice.client_direct'),
     ],
     transcription: [
       sw('stt.enabled'),
