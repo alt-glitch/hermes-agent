@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
 
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.services.setup.steps import (
     MENUS,
     Answer,
@@ -67,6 +68,7 @@ class Ctx:
     home: Path
     environ: Mapping[str, str]
     pending: list[Line] = field(default_factory=list)
+    metrics: Recorder = DISCARD   # where a finished run's `hermes.setup.completed` goes
 
     def say(self, text: str = "", tone: Tone = Tone.PLAIN) -> None:
         self.pending.append(Line(text, tone))

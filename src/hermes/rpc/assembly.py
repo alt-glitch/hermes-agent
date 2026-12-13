@@ -14,8 +14,10 @@ from functools import partial
 from importlib import metadata
 from typing import TYPE_CHECKING
 
+from hermes.agent.census import recorder
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
 from hermes.rpc import methods
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
+    from hermes.store.metrics import Metrics
     from hermes.tools import ConversationState
     from hermes.tools.desktop.screen import Display
     from hermes.tools.toolsets import Selection
@@ -55,6 +58,7 @@ class Services:
     engine: _Engine
     attachments: Attachments
     version: str
+    metrics: Metrics
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     messaging: MessagingHost | None = None
@@ -129,6 +133,7 @@ class App:
                 self.services.screen.close()
         self.services.engine.close()
         self.services.state.close()
+        self.services.metrics.close()
 
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
@@ -165,8 +170,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
 
+    metrics = recorder(home, config_files.environ(home))
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -177,7 +183,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version())
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics)
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -195,9 +201,10 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | Delegation], None] | None = None) -> None:
+                 background: Callable[[SessionId, Process | Delegation], None] | None = None,
+                 metrics: Recorder = DISCARD) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
-        self.notice, self.background = notice, background
+        self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
         self._lock = threading.Lock()
 
@@ -238,7 +245,7 @@ class _Engine:
         factory = self.modules.load()
         with self._lock:
             if self._engine is None:
-                self._engine = factory(home=self.home, catalog=self.catalog, notice=self.notice,
+                self._engine = factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
                                        background=self.background)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of

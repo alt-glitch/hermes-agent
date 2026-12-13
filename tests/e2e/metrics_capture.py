@@ -3,6 +3,7 @@ package POSTed to it (gzip bodies inflated) and answers with a scripted status (
 
     capture = serve()                   # capture.url is the endpoint to write into a profile's config
     capture.statuses.extend([503, 429]) # the next answers, then 202 again
+    capture.hold = threading.Event()    # answers wait until the test sets it
     capture.packages                    # the JSON packages received, in order
 """
 
@@ -20,6 +21,8 @@ class Capture:
     headers: list[dict[str, str]] = field(default_factory=list)
     statuses: list[int] = field(default_factory=list)
     received: threading.Condition = field(default_factory=threading.Condition)
+    # When set, each answer waits for this event after the package is kept (a test acts mid-request).
+    hold: threading.Event | None = None
 
     @property
     def url(self) -> str:
@@ -47,6 +50,8 @@ def serve() -> Capture:
                 capture.headers.append({k.lower(): v for k, v in self.headers.items()})
                 capture.packages.append(json.loads(body))
                 capture.received.notify_all()
+            if capture.hold is not None:
+                capture.hold.wait(30)
             self.send_response(status)
             if status == 429:
                 self.send_header("Retry-After", "60")

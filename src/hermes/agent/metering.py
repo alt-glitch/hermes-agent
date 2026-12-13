@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
+from hermes.agent.census import provider_metric
 from hermes.agent.events import (
     EndReason,
     Event,
@@ -43,9 +44,8 @@ from hermes.agent.events import (
 from hermes.core import metrics as m
 from hermes.core import units
 from hermes.model import AssistantTurn, Finish, ReasoningDelta, Route, TextDelta, Usage
-from hermes.model.provider_table import providers
 from hermes.tools import Status, ToolSurface
-from hermes.tools.toolsets.table import Table
+from hermes.tools.toolsets import Table
 
 # Built-in tools `main` ships as plugins or does not have: they report `plugin`, as `main` reports them.
 NOT_IN_MAIN: Final = frozenset({"a2a_call", "a2a_discover", "a2a_history", "a2a_list", "a2a_orchestrate",
@@ -66,8 +66,6 @@ _PREFIX_CATEGORY: Final = (("mcp", "mcp"), ("browser", "browser"), (("image", "t
                            ("homeassistant", "home_automation"),
                            (("discord", "email", "feishu", "hermes-yuanbao", "slack", "sms"), "communication"))
 # A provider whose model ids the user names (their own server): the model reads `custom`.
-_LOCAL_PROVIDERS: Final = frozenset({"custom", "ollama", "local", "vllm", "llamacpp", "llama.cpp", "llama-cpp",
-                                     "lmstudio", "lm-studio"})
 _LOOPBACK: Final = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 _SURFACES: Final[dict[str, m.Surface]] = {"cli": "cli", "oneshot": "cli", "tui": "tui", "desktop": "desktop",
                                           "acp": "acp", "api_server": "api", "batch": "batch", "python": "python",
@@ -109,13 +107,7 @@ class Attribution:
 
 
 def provider_name(route: Route) -> str:
-    """A shipped provider id; a user-named provider (a custom endpoint, `custom:<name>`) reads `custom`."""
-    name = m.identifier(route.provider or "custom", m.PROVIDER_MAX)
-    if name == "unknown":
-        return name
-    if name.startswith("custom") or name in _LOCAL_PROVIDERS:
-        return "custom"
-    return name if name in _shipped() else "custom"
+    return provider_metric(route.provider or "custom")
 
 
 def model_name(route: Route, provider: str, reported: str = "") -> str:
@@ -143,10 +135,6 @@ def _names_location(model: str) -> bool:
         return True
     first = head.split(":", 1)[0]
     return first == "localhost" or (first.count(".") == 3 and all(p.isdigit() for p in first.split(".")))
-
-
-def _shipped() -> frozenset[str]:
-    return frozenset(p.id for p in providers() if p.id) | {"openrouter", "custom"}
 
 
 def tool_category(name: str, toolset: str) -> str:

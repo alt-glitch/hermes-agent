@@ -107,7 +107,8 @@ def age(database: Path, days: int = 1) -> None:
 
     db = sqlite3.connect(database)
     with db:
-        for (day,) in db.execute("SELECT DISTINCT period_start FROM counter_aggregates ORDER BY period_start").fetchall():
+        days = db.execute("SELECT DISTINCT period_start FROM counter_aggregates ORDER BY period_start").fetchall()
+        for (day,) in days:
             db.execute("UPDATE counter_aggregates SET period_start = ? WHERE period_start = ?", (back(day), day))
         rows = db.execute("SELECT package_id, period_start, period_end, created_at, exported_at, payload_json"
                           " FROM package_outbox").fetchall()

@@ -65,16 +65,26 @@ def not_built(name: str) -> Reply:
     return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
 
 
-def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
+def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS, *,
+             counted: Callable[[str], None] | None = None) -> Reply:
+    """*counted* hears what `hermes.slash_command.count` calls the typed command, once (`main`'s
+    `slash_command_metric_name`): a registered command's canonical name (an alias counts as its
+    command), `plugin` or `skill`, else `unknown` (a retired name, a prefix, a typo)."""
     word, args = split(line)
     table = registry()
     command = table.resolve(word)
-    if command is None:
+    count = counted or _uncounted
+    if command is not None:
+        count(command.name)
+    else:
         if (replacement := table.replacement(word)) is not None:
+            count("unknown")
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
         if (answered := _plugin_command(word, args, host)) is not None:
+            count("plugin")
             return answered
         found = _unregistered(word, args, host)
+        count("skill" if isinstance(found, Reply) and found.effect is Effect.SKILL else "unknown")
         if isinstance(found, Reply):
             return found
         command = found
@@ -85,6 +95,10 @@ def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
     if not target or not all(hasattr(host, need) for need in needs):
         return not_built(command.name)
     return _load(target)(Call(command, word, args, host))
+
+
+def _uncounted(_name: str) -> None:
+    return None
 
 
 def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = HANDLERS) -> Reply:

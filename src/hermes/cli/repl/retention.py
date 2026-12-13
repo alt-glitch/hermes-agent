@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
     from hermes.cli.repl.consent import should_offer
 
-    if not should_offer(conversation, query=query):
+    if not should_offer(conversation.home, conversation.environ, query=query,
+                        ignore_user_config=conversation.launch.options.ignore_user_config):
         return
     current = offer(conversation.home.path, conversation.environ)
     if current is None:

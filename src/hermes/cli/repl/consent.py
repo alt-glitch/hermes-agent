@@ -9,24 +9,24 @@ is written; a "No thanks" written before offer version 2 may never have been see
 during start-up could answer it), so it is asked once more with the reason. Escape on a first
 question leaves it unanswered (asked again next time); on that second asking it keeps "No thanks".
 
-This build collects and sends no metrics: recording the user's answer is the whole feature here.
+What the answer allows is `hermes.store.metrics`: collection and the daily upload, both or neither.
 """
 
 import contextlib
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from hermes.cli.repl.conversation import Conversation
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.home import Home
+from hermes.core.metrics import DOCS_URL, OFFER_VERSION, Consent
+from hermes.core.platform import managed_system
+from hermes.store.metrics import consent_answered
 
-OFFER_VERSION = 2
 TITLE = "Help improve Hermes?"
 CHOICES = (("Share with Nous", True), ("No thanks", False))   # (label, opted in)
 NO_THANKS = 1
-DOCS_URL = "https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics"
 DESCRIPTION = (
     "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
     "fixed-list reason when a memory write, compression, update or install fails),",
@@ -41,49 +41,29 @@ DESCRIPTION = (
 )
 REASK = "Asking once more: an earlier version could save \"No thanks\" before you saw this question."
 HINT = "  ↑↓ navigate  ENTER/SPACE select  ESC cancel"
-_SECTION = ("telemetry", "shared_metrics")
 
 
-@dataclass(frozen=True, slots=True)
-class Standing:
-    """The profile's answer as its raw config.yaml holds it (defaults are not an answer)."""
-
-    decided: bool
-    reask: bool
-
-    @classmethod
-    def of(cls, raw: Mapping[str, Any]) -> Standing:
-        telemetry = raw.get("telemetry")
-        section = telemetry.get("shared_metrics") if isinstance(telemetry, Mapping) else None
-        section = section if isinstance(section, Mapping) else {}
-        answered = "enabled" in section or "send" in section
-        reask = answered and section.get("enabled") is not True and section.get("offer_version") != OFFER_VERSION
-        return cls(answered and not reask, reask)
-
-
-def should_offer(conversation: Conversation, *, query: str | None) -> bool:
-    """A person at a terminal, starting an interactive chat whose config can be saved."""
-    from hermes.cli.install import managed_system
-
-    environ = conversation.environ
-    if query or conversation.launch.options.ignore_user_config:
+def should_offer(home: Home, environ: Mapping[str, str], *, query: str | None, ignore_user_config: bool) -> bool:
+    """A person at a terminal, starting an interactive chat whose config can be saved (not `-q`, not a
+    desktop-spawned pane, which shows its own strip)."""
+    if query or ignore_user_config:
         return False
     if environ.get("HERMES_DESKTOP") or _on(environ.get("HERMES_NONINTERACTIVE", "")):
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
-    return managed_system(conversation.home, environ) is None
+    return managed_system(home, environ) is None
 
 
-def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
-    """Ask the question when this profile has not answered it; record and report the answer."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
-    if not should_offer(conversation, query=query):
+def offer_before_chat(home: Home, environ: Mapping[str, str], *, query: str | None = None,
+                      ignore_user_config: bool = False) -> None:
+    """Ask the question when this profile has not answered it; record and report the answer. The
+    REPL and `hermes --tui` call it before their chat starts."""
+    if not should_offer(home, environ, query=query, ignore_user_config=ignore_user_config):
         return
-    store = ConfigStore(conversation.home.path)
+    store = ConfigStore(home.path)
     try:
-        standing = Standing.of(store.user())
+        standing = Consent.parse(store.user())
     except (Unreadable, OSError, ValueError):
         return
     if standing.decided:
@@ -97,7 +77,7 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
         _say("  Not answered; Hermes will ask again. Decide any time with `hermes setup telemetry`.", "2")
         return
     opted_in = picked is not None and CHOICES[picked][1]
-    record(store, opted_in)
+    record(home, opted_in)
     if picked is None:
         _say("  Kept \"No thanks\". Change it any time with `hermes setup telemetry`.", "2")
     else:
@@ -105,15 +85,16 @@ def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
         _say(f"✓ Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.", "32")
 
 
-def record(store: Any, opted_in: bool) -> None:
-    """Both opt-ins and the offer version, in one write of config.yaml (only these keys change)."""
+def record(home: Home, opted_in: bool) -> None:
+    """Both opt-ins and the offer version in one write of config.yaml (only these keys change), then
+    the send window's edge in the shared-metrics store."""
 
     def change(doc: Any) -> None:
-        doc.set((*_SECTION, "enabled"), opted_in)
-        doc.set((*_SECTION, "send"), opted_in)
-        doc.set((*_SECTION, "offer_version"), OFFER_VERSION)
+        for path, value in Consent.answer(opted_in):
+            doc.set(path, value)
 
-    store.update(change)
+    ConfigStore(home.path).update(change)
+    consent_answered(home.path, opted_in)
 
 
 def ask(*, reask: bool) -> int | None:
@@ -223,4 +204,4 @@ def _on(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-__all__ = ["OFFER_VERSION", "Standing", "ask", "offer_before_chat", "record", "should_offer"]
+__all__ = ["OFFER_VERSION", "ask", "offer_before_chat", "record", "should_offer"]

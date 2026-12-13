@@ -67,6 +67,7 @@ from hermes.agent import (
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
@@ -136,6 +137,8 @@ class AgentEngine:
     notice: Callable[[SessionId, str], None] | None = None
     """Shows a line on a conversation's stream outside its turns: what a background review saved
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
+    metrics: Recorder = DISCARD
+    """Where the conversations' shared metrics go (the profile's recorder)."""
     background: Callable[[SessionId, Process | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
@@ -378,7 +381,8 @@ class AgentEngine:
             cwd = Path(pinned)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt,
-                                 options=SessionOptions(source=source, platform=self._platform(source)))
+                                 options=SessionOptions(source=source, platform=self._platform(source),
+                                                        metrics=self.metrics))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
@@ -396,7 +400,7 @@ class AgentEngine:
     def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
         source = create.source if create else "desktop"
-        options = SessionOptions(source=source, platform=self._platform(source),
+        options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project,

@@ -69,7 +69,7 @@ class Consent:
                    endpoint, requested)
 
     @staticmethod
-    def answer(opted_in: bool) -> tuple[tuple[tuple[str, ...], object], ...]:
+    def answer(opted_in: bool) -> tuple[tuple[tuple[str, ...], int], ...]:
         """The keys every consent surface writes for one answer: both opt-ins and the offer version."""
         base = ("telemetry", "shared_metrics")
         return (((*base, "enabled"), opted_in), ((*base, "send"), opted_in), ((*base, "offer_version"), OFFER_VERSION))

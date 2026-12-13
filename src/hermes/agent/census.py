@@ -1,11 +1,15 @@
-"""The shared-metrics recorder of a process the `hermes` command starts, and the profile's daily census.
+"""A profile's shared-metrics recorder, as every surface builds it, and the profile's daily census.
 
 `recorder(home, environ)` builds the profile's `hermes.store.metrics.Metrics` with the client resource
-(this install's version, OS family, architecture, install method) and the census it records once per
-rolling day with `hermes.client.active`: the configuration snapshot (`main`'s
-`shared_metrics_snapshot.collect_install_snapshot` and `_install.install_v4_snapshot_fields`) and the
-off-default census. Every snapshot field is a bucket, a closed set, a shipped name or a provider id:
-server, plugin, skill, job and profile names, paths and URLs are read only to be counted.
+(this install's version, OS family, architecture, install method: one answer for every surface of an
+install, so one day is one package) and the census it records once per rolling day with
+`hermes.client.active`: the configuration snapshot (`main`'s `shared_metrics_snapshot.collect_install_snapshot`
+and `_install.install_v4_snapshot_fields`) and the off-default census. Every snapshot field is a bucket, a
+closed set, a shipped name or a provider id: server, plugin, skill, job and profile names, paths and URLs
+are read only to be counted.
+
+The install facts `main` reads from its update machinery (release channel, version age, commits behind)
+come from the install stamp a packaged build carries; a source checkout reports them `unknown`.
 """
 
 import contextlib
@@ -17,11 +21,13 @@ import sys
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from importlib import metadata
 from pathlib import Path
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
-from hermes.cli import install
+import psutil
+
 from hermes.core import metrics as m
 from hermes.core import units
 from hermes.core.config.schema import defaults
@@ -29,10 +35,10 @@ from hermes.core.config.store import Unreadable, read_tree
 from hermes.core.home import Home, ProfileStore
 from hermes.core.layout import config_yaml
 from hermes.core.paths import shipped_resources
-from hermes.core.platform import is_termux
+from hermes.core.platform import container_in, is_termux, managed_system
 from hermes.core.profiles import channels
-from hermes.core.units import Seconds
-from hermes.model.provider_table import providers
+from hermes.core.units import EpochSeconds, Seconds
+from hermes.model import providers
 from hermes.store.metrics import Metrics
 
 _GIB: Final = 1024 ** 3
@@ -41,6 +47,8 @@ _VERSION_AGE: Final = ((7 * 86_400, "lt_7d"), (30 * 86_400, "7d_to_30d"), (90 * 
 _TERMINAL_BACKENDS: Final = frozenset({"daytona", "docker", "local", "managed_modal", "modal", "singularity", "ssh",
                                        "vercel_sandbox"})
 _LOCAL_PROVIDERS: Final = frozenset({"ollama", "local", "vllm", "llamacpp", "llama.cpp", "llama-cpp", "lmstudio"})
+# A provider whose model ids the user names (their own server): its model reads `custom`.
+LOCAL_PROVIDERS: Final = _LOCAL_PROVIDERS | {"custom", "lm-studio"}
 _INHERITS_MAIN: Final = frozenset({"", "auto", "main"})
 _WEEK: Final = 7 * 86_400
 _GPU_VENDORS: Final = {"10de": "nvidia", "1002": "amd", "8086": "intel"}
@@ -54,19 +62,83 @@ _ROOMS: Final = (
     " FROM hosted_rooms r WHERE r.authority_gateway_id NOT LIKE '%:gateway-store'")
 
 
+def provider_metric(raw: str) -> str:
+    """A shipped provider id (`main`'s `provider_metric_name`); a user-named provider (a custom endpoint,
+    `custom:<name>`, a local server's alias, an id this build does not ship) reads `custom`."""
+    name = m.identifier(raw, m.PROVIDER_MAX)
+    if name == "unknown":
+        return name
+    if name.startswith("custom") or name in LOCAL_PROVIDERS:
+        return "custom"
+    return name if name in _shipped() else "custom"
+
+
+def _shipped() -> frozenset[str]:
+    return frozenset(p.id for p in providers() if p.id) | {"openrouter", "custom"}
+
+
 def recorder(home: Home, environ: Mapping[str, str]) -> Metrics:
-    facts, _stamp = install.read(install.executing_root(), home, environ)
-    version, _commit = install.version(facts)
+    stamp = _stamp()
+    return Metrics(home.path, client_resource(home, environ), install_age=lambda: install_age(home.path),
+                   census=lambda: census(home, environ, stamp), started=process_started())
+
+
+def client_resource(home: Home, environ: Mapping[str, str]) -> m.Resource:
+    """The install's version (its distribution's), the OS family (Termux reads `android`), the
+    architecture and how it was installed (`main`'s `detect_client_install_method` order: the code's own
+    stamp, the managed marker, a Nix store path, a git checkout, else pip)."""
+    try:
+        version = metadata.version("hermes-agent")
+    except metadata.PackageNotFoundError:
+        version = "unknown"
     os_name = "android" if is_termux(environ) else sys.platform
-    resource = m.resource(version, os_name, host.machine(), facts.method)
-    return Metrics(home.path, resource, install_age=lambda: install_age(home.path),
-                   census=lambda: census(home, environ, facts))
+    return m.resource(version, os_name, host.machine(), _install_method(home, environ))
 
 
-def census(home: Home, environ: Mapping[str, str], facts: install.Install) -> tuple[m.InstallSnapshot,
-                                                                                  list[m.ConfigOffDefault]]:
+def _install_method(home: Home, environ: Mapping[str, str]) -> str:
+    """`main`'s `detect_install_method`: the code tree's `.install_method` stamp, the home's (a `docker`
+    one only inside a container), the managed marker, a Nix store path, a git checkout, else `unknown`."""
+    root = shipped_resources()
+    if method := _method_stamp(root / ".install_method"):
+        return method
+    method = _method_stamp(home.path / ".install_method")
+    if method and (method != "docker" or container_in(environ)):
+        return method
+    if (managed := managed_system(home, environ)) is not None:
+        return managed.lower().replace(" ", "-")
+    if str(root.resolve()).startswith("/nix/store/"):
+        return "nix"
+    return "git" if (root / ".git").exists() else "unknown"
+
+
+def _method_stamp(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig").strip().lower()
+    except OSError:
+        return ""
+
+
+def _stamp() -> Mapping[str, object]:
+    """The install stamp a packaged build carries (`install-stamp.json` at the code's root), or {}."""
+    try:
+        data = json.loads((shipped_resources() / "install-stamp.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def process_started() -> EpochSeconds | None:
+    """When this process started (epoch seconds), as the OS records it."""
+    try:
+        return units.epoch_seconds(psutil.Process(os.getpid()).create_time())
+    except (psutil.Error, OSError, units.UnitError):
+        return None
+
+
+def census(home: Home, environ: Mapping[str, str], stamp: Mapping[str, object]) -> tuple[
+        m.InstallSnapshot, list[m.ConfigOffDefault]]:
     tree = _tree(home.path)
-    return snapshot(home, environ, tree, facts), m.off_default(tree, defaults())
+    return snapshot(home, environ, tree, stamp), m.off_default(tree, defaults())
 
 
 def _tree(path: Path) -> Mapping[str, object]:
@@ -87,7 +159,7 @@ def _text(value: object) -> str:
 
 
 def snapshot(home: Home, environ: Mapping[str, str], tree: Mapping[str, object],
-             facts: install.Install) -> m.InstallSnapshot:
+             stamp: Mapping[str, object]) -> m.InstallSnapshot:
     model = _section(tree, "model")
     provider = _text(model.get("provider"))
     backend = _text(_section(tree, "terminal").get("backend")) or "local"
@@ -96,7 +168,7 @@ def snapshot(home: Home, environ: Mapping[str, str], tree: Mapping[str, object],
         "nous_cloud" if _text(environ.get("HERMES_HOSTING")) == "nous_cloud" else "self_hosted")
     prepare = _section(tree, "compression").get("prepare_ahead")
     return m.InstallSnapshot(
-        behind_bucket=_behind(home, facts),
+        behind_bucket="unknown",
         compression_prepare_ahead="on" if prepare is True or _text(prepare) in ("true", "yes", "on", "1") else "off",
         cron_job_count_bucket=m.size_bucket(_cron_jobs(home.path)),
         display_language=_language(_section(tree, "display").get("language")),
@@ -104,7 +176,7 @@ def snapshot(home: Home, environ: Mapping[str, str], tree: Mapping[str, object],
         hosting=hosting,
         install_age_bucket=m.install_age_bucket(install_age(home.path)),
         local_model_provider_used="yes" if _uses_local_model(tree) else "no",
-        main_provider=_provider(provider) if provider else "none",
+        main_provider=provider_metric(provider) if provider else "none",
         mcp_server_count_bucket=m.size_bucket(sum(
             1 for spec in _section(tree, "mcp_servers").values()
             if not (isinstance(spec, Mapping) and spec.get("enabled") is False))),
@@ -114,21 +186,11 @@ def snapshot(home: Home, environ: Mapping[str, str], tree: Mapping[str, object],
             enabled := _section(tree, "plugins").get("enabled"), list) else 0),
         profile_count_bucket=m.size_bucket(1 + len(ProfileStore(home.root).profiles())),
         ram_bucket=_ram(),
-        release_channel=_channel(home, facts),
+        release_channel=_channel(stamp),
         skill_count_bucket=m.size_bucket(_skills(home.path)),
         terminal_backend=backend if backend in _TERMINAL_BACKENDS else "other",
-        version_age_bucket=_version_age(facts),
+        version_age_bucket=_version_age(stamp),
         groups=_groups(home.path))
-
-
-def _provider(name: str) -> str:
-    key = m.identifier(name, m.PROVIDER_MAX)
-    if key == "unknown":
-        return key
-    if key.startswith("custom") or key in _LOCAL_PROVIDERS:
-        return "custom"
-    shipped = {p.id for p in providers() if p.id} | {"openrouter", "custom"}
-    return key if key in shipped else "custom"
 
 
 def install_age(home: Path) -> Seconds | None:
@@ -242,44 +304,18 @@ def _gpu() -> str:
     return next((name for name in ("nvidia", "amd", "intel") if name in found), "none")
 
 
-def _channel(home: Home, facts: install.Install) -> str:
-    """`stable`, `main` (canary builds of main too) or `dev`, from the install's channel or its branch."""
-    try:
-        _found, stamp = install.read(facts.root, home, {})
-        name = install.channel(facts, install.settings(stamp, str(home.root / "config.yaml"), facts.id))
-    except (ValueError, OSError):
-        return "unknown"
-    if name != "main" or install.package_channel(facts.packaged):
-        return {"stable": "stable", "main": "main", "canary": "main"}.get(name, "unknown")
-    branch = facts.checkout.branch if facts.checkout else None
-    if not branch:
-        return "unknown"
-    return "main" if branch in ("main", "master") else "dev"
+def _channel(stamp: Mapping[str, object]) -> str:
+    """A packaged build's baked channel (canary builds of main read `main`); `unknown` otherwise."""
+    channel = stamp.get("channel")
+    return {"stable": "stable", "main": "main", "canary": "main", "dev": "dev"}.get(
+        channel.strip().lower() if isinstance(channel, str) else "", "unknown")
 
 
-def _version_age(facts: install.Install) -> str:
-    committed = facts.packaged.get("commitDate") if isinstance(facts.packaged, Mapping) else None
-    if not isinstance(committed, (int, float)) or committed <= 0:
+def _version_age(stamp: Mapping[str, object]) -> str:
+    committed = stamp.get("commitDate")
+    if not isinstance(committed, (int, float)) or isinstance(committed, bool) or committed <= 0:
         return "unknown"
     return m.bucket(max(0.0, time.time() - float(committed)), _VERSION_AGE, "gte_90d")
-
-
-def _behind(home: Home, facts: install.Install) -> str:
-    """Commits behind, only from the update check's cached result for this exact revision, under 7 days old."""
-    try:
-        cached = json.loads((home.path / "source-checks" / f"{facts.id}.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return "unknown"
-    status = cached.get("status") if isinstance(cached, dict) else None
-    identity = cached.get("identity") if isinstance(cached, dict) else None
-    behind = status.get("behind") if isinstance(status, dict) else None
-    ts = cached.get("ts") if isinstance(cached, dict) else None
-    head = identity.get("head") if isinstance(identity, dict) else None
-    current = facts.checkout.head if facts.checkout else None
-    if (isinstance(behind, bool) or not isinstance(behind, int) or behind < 0 or not isinstance(ts, (int, float))
-            or not 0 <= time.time() - ts < _WEEK or (head and current and head != current)):
-        return "unknown"
-    return m.count_bucket(behind)
 
 
 def _groups(home: Path) -> m.GroupChats | None:

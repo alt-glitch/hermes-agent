@@ -3,6 +3,7 @@
 import sys
 from typing import TYPE_CHECKING, Protocol
 
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.services.setup import terminal
 from hermes.services.setup.flow import Ctx, Wizard
 from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed
@@ -55,10 +56,11 @@ def request_of(args: object) -> Request:
 
 
 def start(home: Path, environ: Mapping[str, str], request: Request = Request.SETUP, *,
-          interactive: bool = True, reset: bool = False, cli: bool = False) -> Wizard:
+          interactive: bool = True, reset: bool = False, cli: bool = False, metrics: Recorder = DISCARD) -> Wizard:
     """One run of setup on *home*; `wizard.now` is its first step. The desktop and the RPC server call
-    this and answer each step; the terminal does the same in `terminal.run`."""
-    ctx = Ctx(home, environ)
+    this and answer each step; the terminal does the same in `terminal.run`. *metrics* hears that a
+    flow finished (`hermes.setup.completed`)."""
+    ctx = Ctx(home, environ, metrics=metrics)
     if request is Request.MODEL:
         return Wizard(ctx, model_only(ctx), cancelled=(Line("  No change."),))
     return Wizard(ctx, setup_flow(ctx, request, interactive=interactive, reset=reset, cli=cli), cancelled=CANCELLED)
@@ -71,12 +73,12 @@ def _interactive() -> bool:
         return False
 
 
-def setup(ctx: Invocation) -> int:
+def setup(ctx: Invocation, metrics: Recorder = DISCARD) -> int:
     """`hermes setup [section] [--quick|--reconfigure|--reset|--portal|--non-interactive]`."""
     args = ctx.args
     interactive = _interactive() and not getattr(args, "non_interactive", False)
     wizard = start(ctx.home.path, ctx.environ, request_of(args), interactive=interactive,
-                   reset=bool(getattr(args, "reset", False)), cli=True)
+                   reset=bool(getattr(args, "reset", False)), cli=True, metrics=metrics)
     return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
 
 

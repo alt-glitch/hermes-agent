@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent import SessionOptions, run_oneshot
+from hermes.agent.census import recorder
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 from hermes.cli.context import NotBuilt
-from hermes.cli.metrics import recorder
 from hermes.core.home import initialize
 
 if TYPE_CHECKING:

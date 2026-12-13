@@ -12,7 +12,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hermes.agent.census import provider_metric
+from hermes.core.config import layers
 from hermes.core.endpoint import provider_id
+from hermes.core.metrics import Consent, SetupCompleted
 from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.files import Files
@@ -34,6 +37,7 @@ from hermes.services.setup.steps import (
     YesNo,
     env_name,
 )
+from hermes.store.metrics import consent_answered
 
 DOCS = "https://hermes-agent.nousresearch.com/docs"
 _BORDER_TOP = "┌─────────────────────────────────────────────────────────┐"
@@ -525,9 +529,8 @@ _OFFER = "\n".join((
 
 
 def _save_sharing(files: Files, share: bool) -> None:
-    files.apply(SetValue(("telemetry", "shared_metrics", "enabled"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "send"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True), whole=False)
+    files.apply(*(SetValue(path, value, always=True) for path, value in Consent.answer(share)), whole=False)
+    consent_answered(files.store.config_path.parent, share)
 
 
 def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
@@ -543,14 +546,17 @@ def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
 
 
 def offer_sharing(ctx: Ctx, files: Files) -> Flow[None]:
-    """The one-time offer at the end of every setup flow, when the question was never answered."""
-    if current.read(files.store, ctx.environ).offered:
-        return
-    answer = yield from ask(Choice("Help improve Hermes?", ("Share with Nous", "No thanks"), 1, _OFFER), "offer")
-    share = _picked(answer) == 0
-    _save_sharing(files, share)
-    outcome = "sent to Nous once a day" if share else "off"
-    ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+    """The end of every setup flow: the one-time offer when the question was never answered, then the
+    run counts as completed (`main`'s `_record_setup_completed`: a user who opts in now is counted)."""
+    if not current.read(files.store, ctx.environ).offered:
+        answer = yield from ask(Choice("Help improve Hermes?", ("Share with Nous", "No thanks"), 1, _OFFER), "offer")
+        share = _picked(answer) == 0
+        _save_sharing(files, share)
+        outcome = "sent to Nous once a day" if share else "off"
+        ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+    model = layers.get(files.store.user(), "model", "provider")
+    provider = provider_metric(model) if isinstance(model, str) and model.strip() else "none"
+    ctx.metrics.record(SetupCompleted(provider, "cli"))
 
 
 # -- sections by name, Blank Slate, quick, portal ------------------------------------------------------------

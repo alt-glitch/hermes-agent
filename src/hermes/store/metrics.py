@@ -45,7 +45,7 @@ from hermes.core.config.store import Unreadable, read_tree
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.core.layout import config_yaml
 from hermes.core.owner import Background, Closed, Job, Stop
-from hermes.core.units import Millis, Seconds
+from hermes.core.units import EpochSeconds, Millis, Seconds
 
 logger = logging.getLogger(__name__)
 
@@ -470,6 +470,16 @@ class MetricsStore:
         return [(str(r[0]), r[1], int(r[2])) for r in rows]
 
 
+def consent_answered(home: Path, send: bool, now: datetime | None = None) -> None:
+    """A consent surface wrote an answer: record the send window's edge at once (`main`'s
+    `_record_send_consent_change`, unconditional: a send key already false may still have an open
+    window). Never blocks the surface on bookkeeping: the next flush reconciles again."""
+    try:
+        MetricsStore(home).reconcile(send, now or datetime.now(UTC))
+    except (sqlite3.Error, OSError):
+        logger.warning("Shared-metrics consent change not recorded", exc_info=True)
+
+
 def _package_of(payload: str) -> JsonObject | None:
     """A stored package that names an install id, else None (the row is rejected, never retried)."""
     try:
@@ -613,9 +623,11 @@ class Metrics:
 
     def __init__(self, home: Path, resource: m.Resource, *, now: Clock = lambda: datetime.now(UTC),
                  post: Post = post, install_age: Callable[[], Seconds | None] = lambda: None,
-                 census: Census | None = None) -> None:
+                 census: Census | None = None, started: EpochSeconds | None = None) -> None:
         self.home, self.resource = home, resource
         self._now, self._post, self._install_age, self._census = now, post, install_age, census
+        self._started = started   # when this process started, for `hermes.startup.latency`
+        self._ready: set[str] = set()
         self._store: MetricsStore | None = None
         self._owner = Background("shared-metrics")
         self._job: Job | None = None
@@ -664,6 +676,28 @@ class Metrics:
         for row in settings:
             self.record(row)
 
+    def client_ready(self, surface: m.StartupSurface, elapsed: Millis, launch: str) -> None:
+        """A client's own launch-to-ready measurement (the terminal UI, the desktop), once per surface and
+        client launch in this process; the launch id is only a latch key, never recorded."""
+        key = f"{surface}:{launch[:128]}"
+        if key in self._ready or elapsed < 0:
+            return
+        self._ready.add(key)
+        self.record(m.StartupLatency(m.startup_bucket(elapsed), surface))
+
+    def slash_command(self, typed: str, surface: m.Surface) -> None:
+        """A person typed a slash command; *typed* is its metric name (`hermes.slash.dispatch`'s `counted`)."""
+        self.record(m.SlashCommand(m.name_token(typed), surface))
+
+    def ready(self, surface: m.StartupSurface, at: EpochSeconds) -> None:
+        """*surface* became usable at *at*: `hermes.startup.latency` from the process's start, once
+        per surface and process."""
+        if surface in self._ready or self._started is None:
+            return
+        self._ready.add(surface)
+        self.record(m.StartupLatency(m.startup_bucket(Millis(round(max(0.0, at - self._started) * 1000))),
+                                     surface))
+
     def _reached(self, store: MetricsStore) -> set[str]:
         if self._milestones is None:
             self._milestones = set(store.milestones())
@@ -700,13 +734,16 @@ class Metrics:
             logger.warning("Shared-metrics send pass failed", exc_info=True)
 
     def close(self, timeout: Seconds = EXIT_WAIT) -> None:
-        """Write deferred rows, give an in-flight send pass *timeout* to finish, then stop it (a package
-        it had not settled is sent by a later pass)."""
+        """Write deferred rows, package what is due, give the send pass *timeout* to finish, then stop it
+        (a package it had not settled is sent by a later pass)."""
         if self._store is not None:
             try:
                 self._store.drain()
             except sqlite3.Error:
                 logger.warning("Deferred shared metrics not written", exc_info=True)
+        # The exit flush, collection on or off: the consent edge is observed (a process that only saw
+        # "no" still closes the window), and what this process counted is packaged and offered once more.
+        self.flush()
         if self._job is not None:
             self._job.wait(timeout)
         self._owner.close(Seconds(1.0))
