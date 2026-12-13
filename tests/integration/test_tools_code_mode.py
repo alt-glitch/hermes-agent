@@ -38,12 +38,13 @@ class _Hooks:
 
 
 def _dispatch(tmp_path: Path, code: str, *, disabled: tuple[str, ...] = (),
-              hooks: _Hooks | None = None) -> dict:
+              hooks: _Hooks | None = None, code_mode: bool = True) -> dict:
     """execute_code as the agent loop runs it: through `registry.dispatch.run` on the conversation's surface."""
     home, work = tmp_path / "home", tmp_path / "work"
     home.mkdir()
     work.mkdir()
-    (home / "config.yaml").write_text("code_execution:\n  code_mode: true\napprovals:\n  mode: off\n")
+    (home / "config.yaml").write_text(f"code_execution:\n  code_mode: {str(code_mode).lower()}\n"
+                                      "approvals:\n  mode: off\n")
     environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
     config = ConfigStore(home).load(lookup=environ.get)
     surface = build(SurfaceContext("cli", "fake-model", "custom", False, config, environ, disabled_toolsets=disabled))
@@ -152,6 +153,17 @@ def test_a_disabled_toolset_is_out_of_reach_of_a_program(tmp_path: Path) -> None
     result = _dispatch(tmp_path, code, disabled=("terminal",))
     assert result["output"].splitlines() == ["False True", "unknown_tool"], result
     assert result["tool_calls_made"] == 0
+
+
+def test_off_mode_also_leaves_a_disabled_toolset_out(tmp_path: Path) -> None:
+    """The same rule with code mode off (main's seven functions): the description already omitted terminal; the
+    script can neither import it nor send the call by hand."""
+    code = ("import hermes_tools\nprint(hasattr(hermes_tools, 'terminal'), hasattr(hermes_tools, 'read_file'))\n"
+            "print(hermes_tools._call('terminal', {'command': 'echo reached'}))\n")
+    result = _dispatch(tmp_path, code, disabled=("terminal",), code_mode=False)
+    lines = result["output"].splitlines()
+    assert lines[0] == "False True" and "not available in execute_code" in lines[1], result
+    assert "reached" not in result["output"] and result["tool_calls_made"] == 0
 
 
 def test_a_nested_call_reaches_plugin_hooks_as_the_conversations_own(tmp_path: Path) -> None:
