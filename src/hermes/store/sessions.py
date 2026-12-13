@@ -246,6 +246,18 @@ class SessionStore:
             self._pricing = updated
         return True
 
+    def repin_tools(self, session_id: str, tool_surface: str) -> None:
+        """Point the session at a new tools[] pin (a rebuild between turns), stored content-addressed like the
+        others; its rows are untouched."""
+        tools_hash = text_hash(tool_surface)
+
+        def change(conn: sqlite3.Connection) -> None:
+            conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                         (tools_hash, tool_surface))
+            conn.execute("UPDATE sessions SET tool_names = ? WHERE id = ?", (tools_hash, session_id))
+
+        self.db.write(change)
+
     def compaction_guard(self, session_id: str) -> CompactionGuard:
         row = self.db.read(lambda conn: conn.execute(
             "SELECT compression_failure_cooldown_until, compression_failure_error, compression_ineffective_count,"

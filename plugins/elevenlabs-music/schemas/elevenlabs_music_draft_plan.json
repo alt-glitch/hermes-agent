@@ -1,0 +1,32 @@
+{
+ "type": "object",
+ "properties": {
+  "prompt": {
+   "type": "string",
+   "maxLength": 4100
+  },
+  "length_seconds": {
+   "type": "number",
+   "minimum": 3,
+   "maximum": 600
+  },
+  "model": {
+   "type": "string",
+   "enum": [
+    "music_v2",
+    "music_v2_5"
+   ]
+  },
+  "source_chunks": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   },
+   "maxItems": 30,
+   "description": "A plan's chunks to rework according to the prompt."
+  }
+ },
+ "required": [
+  "prompt"
+ ]
+}

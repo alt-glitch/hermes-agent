@@ -189,6 +189,7 @@ def _run(
         with Session.open(home, environ=env, cwd=Path(env["HERMES_KANBAN_WORKSPACE"]), options=options) as session:
             print(f"Task {task.id} run {claim.run} profile {task.assignee} session {session.id}")
             _turns(session, store, claim, task, cancel, redact)
+            session.finish("closed")   # the task run's conversation ends here (plugins' session.end)
         if not _owns(store, claim):
             print(f"Task {task.id} run {claim.run} ended")
             return 0

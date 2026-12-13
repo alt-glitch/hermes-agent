@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.plugins import requirements
 from hermes.plugins.installation import previous
+from hermes.plugins.scope import left_out
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -96,6 +97,9 @@ def install_plugin(home: Home, identifier: str, *, environ: Mapping[str, str], r
     """`hermes plugins install IDENTIFIER` with its flags; prints its own report and returns the exit code."""
     from hermes.plugins.installation import ops
 
+    if reason := left_out(identifier):   # a catalog name this version leaves out: nothing is fetched
+        print(f"Not installed: {reason}")
+        return 1
     try:
         source, pin = ops.resolve(identifier, ref=ref, allow_removed=allow_removed)
     except ops.PluginOpError as error:

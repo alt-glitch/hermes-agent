@@ -90,10 +90,13 @@ UNAVAILABLE = ("⚠ Memory provider {name!r} is selected but reports unavailable
 
 
 class Inactive(MemoryProvider):
-    """Represent a configured plugin that failed to load without retaining or exposing its exception."""
+    """Represent a configured plugin that failed to load without retaining or exposing its exception.
+    *notice*, when given, is the whole message the user sees instead of the generic one (a provider this
+    version leaves out says so)."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, notice: str = "") -> None:
         self.name = name
+        self.notice = notice
 
     def is_available(self) -> bool:
         return False
@@ -201,7 +204,8 @@ def joining(provider: MemoryProvider | None, home: Home) -> tuple[MemoryProvider
     if told[0]:
         return None, ""
     reason = str(_ask(provider, "unavailable_reason", provider.unavailable_reason, "") or "").strip()
-    notice = UNAVAILABLE.format(name=provider.name, reason=f" {reason}" if reason else "")
+    notice = (provider.notice if isinstance(provider, Inactive) and provider.notice else
+              UNAVAILABLE.format(name=provider.name, reason=f" {reason}" if reason else ""))
     logger.warning("%s", notice)
     return None, notice
 
