@@ -30,6 +30,7 @@ from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
+from hermes.rpc import starmap_types as sm
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -1677,6 +1678,17 @@ CURATOR_RUN = Method("curator.run", Empty, CuratorStatus, "Review skills for ina
 MEMORY_RESET = Method("memory.reset", ResetMemory, Memory, "Delete selected profile memory files.", Lane.WRITE)
 
 
+# The Star Map: what the agent has learned.
+
+LEARNING_GRAPH = Method("learning.graph", Empty, sm.LearningGraph,
+                        "Learned skills and memory entries as the Star Map's graph.")
+LEARNING_NODE = Method("learning.node", sm.NodeRef, sm.NodeDetail, "One learned node's content, for an edit.")
+LEARNING_EDIT = Method("learning.edit", sm.EditNode, sm.NodeChange, "Rewrite a learned skill or a memory entry.",
+                       Lane.WRITE, (ev.ConfigChanged,))
+LEARNING_DELETE = Method("learning.delete", sm.NodeRef, sm.NodeChange,
+                         "Archive a learned skill or delete a memory entry.", Lane.WRITE, (ev.ConfigChanged,))
+
+
 
 # Cron, kanban, gateway.
 
@@ -2337,6 +2349,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,

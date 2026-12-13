@@ -29,6 +29,7 @@ import type { SettingId } from '../targets'
 import { RowSearch, SearchBox, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
+import { MinimizeToTrayRow } from './minimize-to-tray'
 import { OpenPets, PetSettings } from './pet-settings'
 import { ThemeGallery } from './theme-gallery'
 import { PetStudioPage } from './pet-studio'
@@ -523,6 +524,7 @@ const AdvancedRows = () => (
     <ThemeGallery compact />
     <Typography />
     <WindowLayout />
+    <MinimizeToTrayRow />
     <ChatDisplay />
     <EmbedSettings />
     <OpenPets />

@@ -185,7 +185,12 @@ export async function start(
     children,
     log,
     show: () => void windows.showMain(),
+    reveal: () => {
+      const main = windows.main
+      if (main !== null && !main.isDestroyed() && !main.isVisible()) windows.showMain()
+    },
     quit: () => lifecycle.requestQuit(),
+    changed: status => windows.broadcast('tray.changed', status),
   })
   const keepAwake = new KeepAwakeBlocker()
   const deepLinks = new DeepLinks(link => {
@@ -454,6 +459,10 @@ export async function start(
           ...workspace.handlers,
           ...gatewayService.handlers(),
           ...browser.handlers,
+          ...tray.handlers(async enabled => {
+            await settings.set({ minimizeToTray: enabled })
+            applySettings()
+          }),
           'appearance.searchThemes': ({ query }, caller) => marketplace.search(query, caller.windowId),
           'appearance.fetchTheme': ({ id }) => marketplace.fetchTheme(id),
           'appearance.translucency': state => look.set(state),
