@@ -28,7 +28,7 @@ from hermes_plugin import (
 )
 
 from hermes.core.paths import expand_user
-from hermes.core.scalars import parse_bool
+from hermes.core.scalars import FALSE_WORDS, TRUE_WORDS
 from hermes.plugins.runtime.call import Failed, call
 
 if TYPE_CHECKING:
@@ -424,8 +424,9 @@ def setting_value(setting: Setting, stored: Any, from_env: str | None = None) ->
 def _parse(kind: str, raw: str) -> Any:
     if kind == "string":
         return raw
-    if kind == "boolean":
-        return parse_bool(raw)
+    if kind == "boolean":  # a word that is neither (`maybe`) is no value: the next place is read (main's `_flag`)
+        word = raw.strip().lower()
+        return True if word in TRUE_WORDS else False if word in FALSE_WORDS else None
     if kind in ("integer", "number"):
         try:
             return int(raw.strip()) if kind == "integer" else float(raw.strip())
