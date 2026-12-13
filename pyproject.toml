@@ -69,6 +69,9 @@ dependencies = [
 [project.optional-dependencies]
 # Keep the OS keychain optional so headless installs can use the vault file.
 keychain = ["keyring==25.7.0"]
+# Telegram: the Bot API client, as main drives it (main's [telegram] pin, its webhooks extra included); loaded only
+# when the platform starts. It brings httpx (main's pin, 0.28.1, through its range).
+telegram = ["python-telegram-bot[webhooks]==22.8"]
 # Microsoft Teams: the Bot Framework SDK as on main. aiohttp, PyJWT and cryptography are in the base.
 teams = [
   "microsoft-teams-apps==2.1.1",

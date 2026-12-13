@@ -9,7 +9,7 @@ from dataclasses import replace
 from html import escape
 
 from hermes.agent.notices import neutralise
-from hermes.tools import ToolOutcome
+from hermes.tools import Part, TextPart, ToolOutcome
 
 _DELIMITER = re.compile("untrusted_tool_result", re.IGNORECASE)
 _ELISION = re.compile(r'\.\.\.\s*\d+\s+more\s+items?|"has_more"\s*:\s*true|saved to sandbox|data_preview', re.I)
@@ -40,11 +40,11 @@ def _text(source: str, raw: str, *, first: bool) -> str:
 def for_model(name: str, outcome: ToolOutcome) -> ToolOutcome:
     """Use the actual tool behind a deferred call. Leave images untouched."""
     source = outcome.deferred_tool or name
-    parts = []
+    parts: list[Part] = []
     first = True
     for part in outcome.parts:
-        if part.get("type") == "text" and isinstance(raw := part.get("text"), str):
-            part = {**part, "text": _text(source, raw, first=first)}
+        if isinstance(part, TextPart):
+            part = TextPart(_text(source, part.text, first=first))
             first = False
         parts.append(part)
     return replace(outcome, content=_text(source, outcome.content, first=True), parts=tuple(parts))

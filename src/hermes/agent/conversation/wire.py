@@ -33,6 +33,8 @@ from hermes.agent.conversation.parts import (
 )
 from hermes.agent.notices import POLICY, DisplayKind, Notice, Placement, neutralise, render
 from hermes.core.json import JsonObject
+from hermes.tools import ImagePart, TextPart
+from hermes.tools import Part as ToolPart
 
 DEFAULT_CAPTION = "What do you see in this image?"
 
@@ -251,3 +253,24 @@ def display_kind(message: UserMessage) -> DisplayKind | None:
         if isinstance(part, Earlier) and part.kind is not None and not part.by_person:
             return POLICY[part.kind].display_kind
     return None
+
+
+def tool_sent(content: str, parts: tuple[ToolPart, ...]) -> str | list[JsonObject]:
+    """What the model is sent for a tool's result: its text, or, when the tool kept typed parts for a route
+    that takes pictures, `main`'s part list (`{"type": "text", ...}`, `{"type": "image_url", ...}`). The one
+    place a tool result's parts become a provider's content; the model layer maps that to each provider."""
+    if not parts:
+        return content
+    sent: list[JsonObject] = []
+    for part in parts:
+        match part:
+            case TextPart(text=text):
+                sent.append({"type": "text", "text": text})
+            case ImagePart(url=url, detail=detail):
+                inner: JsonObject = {"url": url}
+                if detail is not None:
+                    inner["detail"] = detail
+                sent.append({"type": "image_url", "image_url": inner})
+            case _:
+                assert_never(part)
+    return sent

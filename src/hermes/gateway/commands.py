@@ -20,6 +20,7 @@ from hermes.core.profiles.ownership import marker
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import ProcessId
+    from hermes.gateway.process.serve import Upgrade
 
 
 class Invocation(Protocol):
@@ -33,7 +34,8 @@ class Invocation(Protocol):
     def args(self) -> Any: ...
 
 
-def run(ctx: Invocation) -> int:
+def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
+    """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
     from hermes.gateway.service import s6
@@ -51,7 +53,8 @@ def run(ctx: Invocation) -> int:
         print("Gateway running under s6 supervision. Use --no-supervise to run in the foreground.", file=sys.stderr)
         os.execl("/usr/bin/sleep", "sleep", "infinity")
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
-                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)))
+                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
+                      upgrade=upgrade)
     return serve(ctx.home, ctx.environ, options)
 
 

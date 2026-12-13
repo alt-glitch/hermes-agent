@@ -1,0 +1,929 @@
+{
+  "name": "reply-long-stream-portal",
+  "description": "A long reply streamed in small deltas: prose, a list, a table and a code block, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "Summarize how hygiene compression protects a long gateway session."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t1"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 0,
+        "text": "Hermes compresses long "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 23,
+        "text": "conversations to stay "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 45,
+        "text": "within the model's "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 64,
+        "text": "context window. The "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 84,
+        "text": "summarizer is a "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 100,
+        "text": "separate model call, "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 121,
+        "text": "and on a gateway it "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 141,
+        "text": "runs **before** the "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 161,
+        "text": "agent sees the next "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 181,
+        "text": "message, so a week-long "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 205,
+        "text": "chat never feeds the "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 226,
+        "text": "model its whole "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 242,
+        "text": "history.\n\nThere are "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 262,
+        "text": "three guards, each for "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 285,
+        "text": "a different failure:\n\n"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 307,
+        "text": "1. **The token "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 322,
+        "text": "threshold.** A pass "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 342,
+        "text": "starts at `threshold` "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 364,
+        "text": "(50 % of the window by "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 387,
+        "text": "default), or at "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 403,
+        "text": "`threshold_tokens` when "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 427,
+        "text": "that is lower.\n2. **The "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 451,
+        "text": "message-count valve.** "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 474,
+        "text": "`hygiene_hard_message_li"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 498,
+        "text": "mit` fires on message "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 520,
+        "text": "count alone, which is "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 542,
+        "text": "always known, even when "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 566,
+        "text": "API calls keep "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 581,
+        "text": "disconnecting and no "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 602,
+        "text": "usage data arrives.\n3. "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 625,
+        "text": "**The turn-hold "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 641,
+        "text": "budget.** The incoming "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 664,
+        "text": "turn waits at most "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 683,
+        "text": "`hygiene_max_turn_hold_s"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 707,
+        "text": "econds` for the "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 723,
+        "text": "summary, then proceeds "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 746,
+        "text": "with a clipped payload.\n"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 770,
+        "text": "\n| Setting | Default | "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 793,
+        "text": "What it bounds |\n| --- "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 816,
+        "text": "| --- | --- |\n| "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 832,
+        "text": "`threshold` | 0.50 | "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 853,
+        "text": "share of the window "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 873,
+        "text": "that starts a pass |\n| "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 896,
+        "text": "`hygiene_hard_message_li"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 920,
+        "text": "mit` | 5000 | messages "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 943,
+        "text": "before a forced pass |\n"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "table-half",
+      "description": "Streaming: the table has its header and two rows."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 966,
+        "text": "| `hygiene_timeout_secon"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 990,
+        "text": "ds` | 30 | silence from "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1014,
+        "text": "the summary model |\n| "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1036,
+        "text": "`hygiene_total_ceiling_s"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1060,
+        "text": "econds` | 600 | total "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1082,
+        "text": "wait while tokens "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1100,
+        "text": "stream |\n| `hygiene_fail"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1124,
+        "text": "ure_cooldown_seconds` | "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1148,
+        "text": "300 | first rung of the "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1172,
+        "text": "failure backoff |\n\nTo "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1194,
+        "text": "compress earlier on a "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1216,
+        "text": "small-context model, "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1237,
+        "text": "lower the threshold and "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1261,
+        "text": "cap the tokens:\n\n"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1278,
+        "text": "```yaml\ncompression:\n  "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1301,
+        "text": "enabled: true\n  "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1317,
+        "text": "threshold: 0.40\n  "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1335,
+        "text": "threshold_tokens: 60000\n"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "fence-open",
+      "description": "Streaming: a code fence is open and not yet closed."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1359,
+        "text": "  protect_last_n: 20\n  "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1382,
+        "text": "hygiene_timeout_seconds:"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1406,
+        "text": " 30\n  hygiene_max_turn_h"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1430,
+        "text": "old_seconds: 10\n"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1446,
+        "text": "auxiliary:\n  compression"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1470,
+        "text": ":\n    model: \"google/gem"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1494,
+        "text": "ini-3-flash-preview\"\n   "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1518,
+        "text": " provider: \"auto\"\n```\n\n"
+      }
+    },
+    {
+      "do": "scroll",
+      "target": {
+        "text": "To compress earlier"
+      },
+      "deltaY": -500
+    },
+    {
+      "do": "capture",
+      "name": "scrolled-up",
+      "description": "The user scrolled up while the reply streams; new text arrives below."
+    },
+    {
+      "do": "scroll",
+      "target": {
+        "text": "To compress earlier"
+      },
+      "deltaY": 5000
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1541,
+        "text": "Only the payload of one "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1565,
+        "text": "turn is clipped when "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1586,
+        "text": "hygiene does not land "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1608,
+        "text": "in time: the transcript "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1632,
+        "text": "on disk is untouched, "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1654,
+        "text": "nothing is deleted, and "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1678,
+        "text": "a summary that lands "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1699,
+        "text": "later is adopted as is. "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1723,
+        "text": "Editing any of these "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1744,
+        "text": "values on a running "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1764,
+        "text": "gateway takes effect on "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 1788,
+        "text": "the next message."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t1",
+        "text": "Hermes compresses long conversations to stay within the model's context window. The summarizer is a separate model call, and on a gateway it runs **before** the agent sees the next message, so a week-long chat never feeds the model its whole history.\n\nThere are three guards, each for a different failure:\n\n1. **The token threshold.** A pass starts at `threshold` (50 % of the window by default), or at `threshold_tokens` when that is lower.\n2. **The message-count valve.** `hygiene_hard_message_limit` fires on message count alone, which is always known, even when API calls keep disconnecting and no usage data arrives.\n3. **The turn-hold budget.** The incoming turn waits at most `hygiene_max_turn_hold_seconds` for the summary, then proceeds with a clipped payload.\n\n| Setting | Default | What it bounds |\n| --- | --- | --- |\n| `threshold` | 0.50 | share of the window that starts a pass |\n| `hygiene_hard_message_limit` | 5000 | messages before a forced pass |\n| `hygiene_timeout_seconds` | 30 | silence from the summary model |\n| `hygiene_total_ceiling_seconds` | 600 | total wait while tokens stream |\n| `hygiene_failure_cooldown_seconds` | 300 | first rung of the failure backoff |\n\nTo compress earlier on a small-context model, lower the threshold and cap the tokens:\n\n```yaml\ncompression:\n  enabled: true\n  threshold: 0.40\n  threshold_tokens: 60000\n  protect_last_n: 20\n  hygiene_timeout_seconds: 30\n  hygiene_max_turn_hold_seconds: 10\nauxiliary:\n  compression:\n    model: \"google/gemini-3-flash-preview\"\n    provider: \"auto\"\n```\n\nOnly the payload of one turn is clipped when hygiene does not land in time: the transcript on disk is untouched, nothing is deleted, and a summary that lands later is adopted as is. Editing any of these values on a running gateway takes effect on the next message."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "session.title",
+        "title": "Hygiene compression"
+      }
+    },
+    {
+      "do": "wait",
+      "until": "highlight",
+      "count": 1
+    },
+    {
+      "do": "capture",
+      "name": "done",
+      "description": "The reply finished: the table and the highlighted code block."
+    }
+  ]
+}

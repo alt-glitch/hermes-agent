@@ -5,10 +5,12 @@
 //   GET  /_standin/calls                     every request the adapter made: {method, path, body, authorized}
 //   POST /_standin/fail     {path, status, body, times}   answer the next `times` calls of `path` so
 //   GET  /_standin/env                       the environment it was started with (names and values)
+// The calls are also written to `standin-calls.json` in the session dir after each one, so a test can read
+// what the adapter sent after the adapter has stopped the bridge.
 // A file `standin-exit` in the session dir makes it exit at once with the number it holds.
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -76,6 +78,7 @@ const server = createServer(async (req, res) => {
   }
   const authorized = req.headers.authorization === `Bearer ${TOKEN}`;
   calls.push({ method: req.method, path: route, body: data, authorized });
+  if (SESSION) writeFileSync(path.join(SESSION, 'standin-calls.json'), JSON.stringify(calls));
   if (!authorized) return reply(res, 401, { error: 'Unauthorized' });
   const failure = scripted(route);
   if (failure) return reply(res, failure.status, failure.body);

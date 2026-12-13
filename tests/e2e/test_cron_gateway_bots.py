@@ -224,3 +224,35 @@ def test_each_target_that_is_not_a_chat_gets_the_run_once(world: dict[str, Any])
     assert len(_query(home / "state.db", "SELECT 1 FROM hosted_room_events")) == 1
     assert len(_query(executions, "SELECT 1 FROM executions")) == len(JOBS)
     assert _model_calls(world["log"]) == calls
+
+
+def test_a_result_for_a_desktop_chat_is_filed_there_as_a_note_not_a_turn(world: dict[str, Any]) -> None:
+    """A job made in the desktop or the terminal UI (`origin` platform `local`) delivered to `origin`: its result
+    is one note in that chat's history (`main` 65cac9a4c8, `gateway/session_cron.py`), no model call answers it;
+    a chat that does not exist is a failed delivery in `main`'s words."""
+    from hermes.core.ids import new_local_session_id
+    from hermes.core.units import epoch_seconds
+    from hermes.store.session_rows import Reservation, reserve
+    from hermes.store.sessions import open_state
+
+    home: Path = world["home"]
+    db = open_state(home)
+    session = new_local_session_id()
+    reserve(db, Reservation(id=session, source="desktop", title="", system_prompt=None, lock=None,
+                            at=epoch_seconds(time.time())))
+    db.close()
+    due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    jobs = [_record("job0lc000007", "origin", due) | {"origin": {"platform": "local", "chat_id": session}},
+            _record("job0lc000008", "origin", due) | {"origin": {"platform": "local", "chat_id": "local-gone"}}]
+    (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": jobs, "updated_at": due.isoformat()}))
+    executions = home / "cron" / "executions.db"
+
+    world["launch"]()
+    _wait(lambda: sorted(str(r[0]) for r in _query(executions, "SELECT delivery_outcome FROM executions")) == [
+        "delivered", "failed"], "both runs to be delivered")
+    rows = _query(home / "state.db", "SELECT role, content, display_kind FROM messages WHERE session_id = ?", session)
+    assert len(rows) == 1 and rows[0][0] == "user" and rows[0][2] == "internal_notification"
+    assert ANSWER in rows[0][1]
+    stored = {j["id"]: j for j in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]}
+    assert "local chat local-gone: delivery refused" in stored["job0lc000008"]["last_delivery_error"]
+    assert _model_calls(world["log"]) == 2   # the two runs; nothing answered the note

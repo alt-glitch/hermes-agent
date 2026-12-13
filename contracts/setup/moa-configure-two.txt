@@ -1,0 +1,276 @@
+scenario: moa-configure-two
+what: hermes moa configure (the default preset) on an OpenRouter home: two reference models, the aggregator
+command: hermes moa configure
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-test\n'
+answers:
+  wait: Select provider
+  keys: enter
+  wait: Select model for openrouter
+  keys: enter
+  wait: Add another reference model?
+  keys: up enter
+  idle: 1500
+  keys: enter
+  wait: Select model for openrouter
+  keys: down down enter
+  wait: Add another reference model?
+  keys: enter
+  idle: 1500
+  keys: enter
+  wait: Select model for openrouter
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) openrouter  (openrouter)
+
+=== screen 2 (at 'Select model for openrouter') ===
+Select model for openrouter
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) anthropic/claude-fable-5.2
+   (○) anthropic/claude-opus-5.5
+   (○) anthropic/claude-sonnet-5.5
+   (○) anthropic/claude-haiku-5.5
+   (○) openai/gpt-6.2-astra
+   (○) openai/gpt-6.2-astra-pro
+   (○) openai/gpt-6.2-sol
+   (○) openai/gpt-6.2-sol-pro
+   (○) openai/gpt-6.1-terra
+   (○) openai/gpt-6-luna
+   (○) openai/gpt-6-luna-pro
+   (○) openai/gpt-5.5
+   (○) openai/gpt-5.5-pro
+   (○) openai/gpt-5.4-mini
+   (○) google/gemini-4-neon
+   (○) google/gemini-4-hydrogen
+   (○) google/gemini-4-carbon
+   (○) google/gemini-4-argon
+   (○) google/gemini-3.1-pro-preview
+   (○) google/gemini-3.8-flash
+   (○) x-ai/grok-4.7
+   (○) deepseek/deepseek-v4-pro
+   (○) deepseek/deepseek-v4-pro-0813
+   (○) deepseek/deepseek-v4.1-flash
+   (○) deepseek/deepseek-v4.1-flash-1017
+   (○) qwen/qwen3.8-max-0902
+   (○) qwen/qwen3.8-flash
+   (○) moonshotai/kimi-k3
+   (○) minimax/minimax-m3
+   (○) z-ai/glm-5.3
+   (○) z-ai/glm-5.3-flash
+   (○) z-ai/glm-5.3-flashx
+   (○) xiaomi/mimo-v2.6-pro
+   (○) xiaomi/mimo-v2.6-flash
+   (○) xiaomi/mimo-v2.6-pro-ultraspeed
+   (○) tencent/hy4-preview
+
+=== screen 3 (at 'Add another reference model?') ===
+Add another reference model?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Add another
+ → (●) Done
+
+=== screen 4 (at 'Select model for openrouter') ===
+Select model for openrouter
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) anthropic/claude-fable-5.2
+   (○) anthropic/claude-opus-5.5
+   (○) anthropic/claude-sonnet-5.5
+   (○) anthropic/claude-haiku-5.5
+   (○) openai/gpt-6.2-astra
+   (○) openai/gpt-6.2-astra-pro
+   (○) openai/gpt-6.2-sol
+   (○) openai/gpt-6.2-sol-pro
+   (○) openai/gpt-6.1-terra
+   (○) openai/gpt-6-luna
+   (○) openai/gpt-6-luna-pro
+   (○) openai/gpt-5.5
+   (○) openai/gpt-5.5-pro
+   (○) openai/gpt-5.4-mini
+   (○) google/gemini-4-neon
+   (○) google/gemini-4-hydrogen
+   (○) google/gemini-4-carbon
+   (○) google/gemini-4-argon
+   (○) google/gemini-3.1-pro-preview
+   (○) google/gemini-3.8-flash
+   (○) x-ai/grok-4.7
+ → (●) deepseek/deepseek-v4-pro
+   (○) deepseek/deepseek-v4-pro-0813
+   (○) deepseek/deepseek-v4.1-flash
+   (○) deepseek/deepseek-v4.1-flash-1017
+   (○) qwen/qwen3.8-max-0902
+   (○) qwen/qwen3.8-flash
+   (○) moonshotai/kimi-k3
+   (○) minimax/minimax-m3
+   (○) z-ai/glm-5.3
+   (○) z-ai/glm-5.3-flash
+   (○) z-ai/glm-5.3-flashx
+   (○) xiaomi/mimo-v2.6-pro
+   (○) xiaomi/mimo-v2.6-flash
+   (○) xiaomi/mimo-v2.6-pro-ultraspeed
+   (○) tencent/hy4-preview
+
+=== screen 5 (at 'Add another reference model?') ===
+Add another reference model?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Add another
+ → (●) Done
+
+=== screen 6 (at 'Select model for openrouter') ===
+Select model for openrouter
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) anthropic/claude-fable-5.2
+   (○) anthropic/claude-opus-5.5
+   (○) anthropic/claude-sonnet-5.5
+   (○) anthropic/claude-haiku-5.5
+   (○) openai/gpt-6.2-astra
+   (○) openai/gpt-6.2-astra-pro
+   (○) openai/gpt-6.2-sol
+   (○) openai/gpt-6.2-sol-pro
+   (○) openai/gpt-6.1-terra
+   (○) openai/gpt-6-luna
+   (○) openai/gpt-6-luna-pro
+   (○) openai/gpt-5.5
+   (○) openai/gpt-5.5-pro
+   (○) openai/gpt-5.4-mini
+   (○) google/gemini-4-neon
+   (○) google/gemini-4-hydrogen
+   (○) google/gemini-4-carbon
+   (○) google/gemini-4-argon
+   (○) google/gemini-3.1-pro-preview
+   (○) google/gemini-3.8-flash
+   (○) x-ai/grok-4.7
+   (○) deepseek/deepseek-v4-pro
+   (○) deepseek/deepseek-v4-pro-0813
+   (○) deepseek/deepseek-v4.1-flash
+   (○) deepseek/deepseek-v4.1-flash-1017
+   (○) qwen/qwen3.8-max-0902
+   (○) qwen/qwen3.8-flash
+   (○) moonshotai/kimi-k3
+   (○) minimax/minimax-m3
+   (○) z-ai/glm-5.3
+   (○) z-ai/glm-5.3-flash
+   (○) z-ai/glm-5.3-flashx
+   (○) xiaomi/mimo-v2.6-pro
+   (○) xiaomi/mimo-v2.6-flash
+   (○) xiaomi/mimo-v2.6-pro-ultraspeed
+   (○) tencent/hy4-preview
+
+=== terminal after exit ===
+Configure MoA preset: default
+Pick at least one reference model; choose Done when finished.
+Configure aggregator model.
+The aggregator is the acting model: it runs every tool-loop step, and almost all of the run's cost l
+ands on its provider.
+Saved MoA preset: default
+Mixture of Agents presets
+Default: default
+Active in config: (off)
+
+* default
+  Reference models (advise once per user turn by default):
+    1. openrouter:anthropic/claude-fable-5.2
+    2. openrouter:deepseek/deepseek-v4.1-flash
+  Aggregator: openrouter:anthropic/claude-fable-5.2 (acting model — runs every step and carries almo
+st all of the cost)
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-test
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "credential_pool": {
+    "openrouter": [
+      {
+        "id": "44de99",
+        "label": "OPENROUTER_API_KEY",
+        "auth_type": "api_key",
+        "priority": 0,
+        "source": "env:OPENROUTER_API_KEY",
+        "last_status": null,
+        "last_status_at": null,
+        "last_error_code": null,
+        "last_error_reason": null,
+        "last_error_message": null,
+        "last_error_reset_at": null,
+        "base_url": "https://openrouter.ai/api/v1",
+        "request_count": 0,
+        "secret_fingerprint": "sha256:ea3c6d8604252029"
+      }
+    ]
+  },
+  "updated_at": "<time>"
+}
+
+=== file config.yaml ===
+moa:
+  presets:
+    default:
+      reference_models:
+        - provider: openrouter
+          model: anthropic/claude-fable-5.2
+          enabled: true
+        - provider: openrouter
+          model: deepseek/deepseek-v4.1-flash
+          enabled: true
+      aggregator:
+        model: anthropic/claude-fable-5.2
+      degraded_reference_policy: loud
+      fanout: user_turn
+  reference_models:
+    - provider: openrouter
+      model: anthropic/claude-fable-5.2
+      enabled: true
+    - provider: openrouter
+      model: deepseek/deepseek-v4.1-flash
+      enabled: true
+  aggregator:
+    provider: openrouter
+    model: anthropic/claude-fable-5.2
+  degraded_reference_policy: loud
+  fanout: user_turn
+  enabled: true
+_config_version: 57
+
+# ── Security ──────────────────────────────────────────────────────────
+# Secret redaction is ON by default — strings that look like API keys,
+# tokens, and passwords are masked in tool output, logs, and chat
+# responses before the model or user ever sees them. Set redact_secrets
+# to false to disable (e.g. when developing the redactor itself).
+#
+# security:
+#   redact_secrets: true
+
+# ── Fallback Model ────────────────────────────────────────────────────
+# Automatic provider failover when primary is unavailable.
+# Uncomment and configure to enable. Triggers on rate limits (429),
+# overload (529), service errors (503), or connection failures.
+#
+# Supported providers:
+#   openrouter   (OPENROUTER_API_KEY)  — routes to any model
+#   openai-codex (OAuth — hermes auth) — OpenAI Codex
+#   nous         (OAuth — hermes auth) — Nous Portal
+#   zai          (ZAI_API_KEY)         — Z.AI / GLM
+#   kimi-coding  (KIMI_API_KEY)        — Kimi / Moonshot
+#   kimi-coding-cn (KIMI_CN_API_KEY)   — Kimi / Moonshot (China)
+#   minimax      (MINIMAX_API_KEY)     — MiniMax
+#   minimax-cn   (MINIMAX_CN_API_KEY)  — MiniMax (China)
+#   bedrock      (AWS IAM / boto3)     — AWS Bedrock (Converse API)
+#
+# For custom OpenAI-compatible endpoints, add base_url and key_env.
+#
+# fallback_model:
+#   provider: openrouter
+#   model: anthropic/claude-sonnet-4
+
+=== file provider_models_cache.json ===

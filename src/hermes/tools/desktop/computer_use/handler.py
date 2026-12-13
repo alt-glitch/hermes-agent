@@ -23,7 +23,7 @@ from hermes.core import fs, units
 from hermes.core.scalars import parse_bool
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
+from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 _STATE = "computer_use"
 _MAX_ELEMENTS, _MAX_LABEL, _MAX_FILES, _DEDUP_STREAK = 100, 120, 20, 2
@@ -280,8 +280,7 @@ def _shown(ctx: ToolContext, cap: Capture, payload: dict[str, Any], fresh: str |
         return _dump({**payload, **(action or {})})
     text = f"{json.dumps(action)}\n\n{fresh}" if action is not None else fresh
     url = f"data:{cap.mime or ('image/jpeg' if cap.image.startswith('/9j/') else 'image/png')};base64,{cap.image}"
-    picture = {"type": "image_url", "image_url": {"url": url}}
-    return ToolOutcome(text, Status.OK, ({"type": "text", "text": text}, picture))
+    return ToolOutcome(text, Status.OK, (TextPart(text), ImagePart(url)))
 
 
 def _xy(value: Any) -> tuple[int, int] | None:

@@ -145,18 +145,41 @@ class Status(enum.Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextPart:
+    """Text inside a tool result that carries pictures."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImagePart:
+    """A picture inside a tool result: *url* is a `data:<mime>;base64,...` URL (or a remote URL an MCP server
+    named); *detail* is the OpenAI-style resolution hint, None to leave it to the provider."""
+
+    url: str
+    detail: str | None = None
+
+
+type Part = TextPart | ImagePart
+
+
+@dataclass(frozen=True, slots=True)
 class ToolOutcome:
     """The one result a call gets: the text the model sees, and how it was produced.
 
     *parts*, when a tool captured a picture (a screenshot, an image an MCP server returned): the result
-    as content parts (`{"type": "text", ...}`, `{"type": "image_url", "image_url": {"url": "data:..."}}`),
-    which the conversation sends instead of *content* on a route that takes images in a tool result.
-    *content* stays the text every text-only reader and route uses. Only a tool told it may
-    (`ToolContext.pictures`) returns parts."""
+    as typed parts, which the conversation sends instead of *content* on a route that takes images in a
+    tool result. They become a provider's content in one place, the agent's serializer
+    (`hermes.agent.conversation.wire.tool_sent`). *content* stays the text every text-only reader and
+    route uses. Only a tool told it may (`ToolContext.pictures`) returns parts."""
 
     content: str
     status: Status
-    parts: tuple[Mapping[str, Any], ...] = ()
+    parts: tuple[Part, ...] = ()
+
+    @property
+    def pictures(self) -> bool:
+        return any(isinstance(part, ImagePart) for part in self.parts)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
 

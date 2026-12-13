@@ -1,0 +1,129 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder The compression threshold test fails. Fix it and run the tests.":
+  - status "Session running"
+- button "The compression threshold test fails. Fix it and run the tests."
+- time: now
+- button "Session actions"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "The compression threshold test fails. Fix it and run the tests." [selected]:
+    - status "Session running"
+    - text: The compression threshold test fails. Fix it and run the tests.
+    - button "Close"
+  - button "New session tab"
+- button "Edit message": The compression threshold test fails. Fix it and run the tests.
+- time: 12:00 PM
+- button "Stop"
+- button "Read test_config.py 40ms"
+- button "Dismiss"
+- paragraph: The test expects 0.65. I will run it first to see the failure.
+- button "Error Ran python -m pytest tests/test_confg.py -q 900ms":
+  - img "Error"
+  - text: Ran python -m pytest tests/test_confg.py -q 900ms
+- button "Dismiss"
+- paragraph:
+  - text: Typo in the path. The default in
+  - code: config.yaml
+  - text: is still 0.50, so I will change it.
+- button "config.yaml +2 −1" [expanded]
+- button "Dismiss"
+- button "Copy file":
+  - img
+- code: "compression: enabled: true threshold: 0.50 threshold: 0.65 threshold_tokens: 120000 target_ratio: 0.20 protect_last_n: 20 in_place: true"
+- button "Ran python -m pytest tests/test_config.py -v 48 items 1.8s"
+- button "Dismiss"
+- time: 12:00 PM
+- button "Branch in new chat":
+  - img
+- button "Copy":
+  - img
+- button "Read aloud":
+  - img
+- button "Refresh" [disabled]:
+  - img
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "The compression threshold test fails. Fix it and run the tests."
+  - button "The compression threshold test fails. Fix it and run the tests."
+- button "Add context"
+- textbox "Message": Ask anything
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice dictation"
+- button "Stop"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "project":
+    - img
+    - text: project
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

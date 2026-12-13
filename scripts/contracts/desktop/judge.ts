@@ -292,7 +292,9 @@ async function capture(args: Args) {
       // Two runs: the first is the golden, the second measures noise.
       const first = await runScenario(browser, args, scenario, captureFilter, { recordDraws: true })
       const second = await runScenario(browser, args, scenario, captureFilter)
-      const failed = first.failure ?? second.failure
+      // A golden screen is drawn in full: a run whose `wait` ran out caught it half drawn.
+      const timedOut = [...first.log, ...second.log].find(line => line.startsWith('wait timed out'))
+      const failed = first.failure ?? second.failure ?? timedOut
 
       if (failed) {
         throw new Error(`${scenario.name}: ${failed}`)
@@ -387,6 +389,10 @@ async function compare(args: Args) {
 
       if (result.failure) {
         console.log(`${scenario.name}: run stopped: ${result.failure}`)
+      }
+
+      for (const line of result.log.filter(item => item.startsWith('wait timed out'))) {
+        console.log(`${scenario.name}: ${line}`)
       }
 
       const expected = index.filter(

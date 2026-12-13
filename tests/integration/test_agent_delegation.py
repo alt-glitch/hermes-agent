@@ -6,6 +6,7 @@ re-entering between turns as `main`'s frame, exactly once), stopping a child, cl
 recovering a unit whose owner process died, and interrupting a parent that joins its children.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+import psutil
 from tests.differential import routed_provider
 from tests.differential.intended import translate
 
@@ -208,6 +210,7 @@ def test_a_unit_whose_owner_died_is_recovered_as_unknown_on_the_next_open(tmp_pa
     with provider(tmp_path, queues) as (home, environ, work, _log):
         proc = subprocess.run([sys.executable, "-c", _CRASH, str(home.path), str(work)], env=environ,
                               capture_output=True, text=True, timeout=120)
+        _end_orphans(home.path)   # the dead owner's subagent was still running `sleep 30`
         session_id = proc.stdout.strip()
         state = sqlite3.connect(home.path / "state.db").execute("SELECT state FROM async_delegations").fetchone()
         with Session.resume(home, session_id, environ=environ) as session:
@@ -295,3 +298,14 @@ def test_joined_children_leave_rows_records_and_transcripts_as_main(tmp_path: Pa
     assert log.startswith("=== Hermes subagent live transcript ===\ndelegation: " + result["delegation_id"])
     assert "| kickoff: ALPHA-GOAL: report the notes | context: ALPHA-CONTEXT\n" in log
     assert log.rstrip().endswith("final    | end status=completed exit_reason=completed")
+
+
+def _end_orphans(home: Path) -> None:
+    """End what a simulated crash left running on *home* (a real crash leaves it too)."""
+    orphans = []
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            if process.environ().get("HERMES_HOME") == str(home):
+                orphans.append(process)
+                process.kill()
+    psutil.wait_procs(orphans, timeout=5)

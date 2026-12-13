@@ -21,6 +21,8 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from hermes.core import ids
+from hermes.gateway.api.client_ids import agent_error
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 
@@ -40,6 +42,11 @@ class Run:
     events: list[dict[str, Any]] = field(default_factory=list)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     turn: Turn | None = None
+
+    @property
+    def session(self) -> ids.SessionId:
+        """A run is its own conversation, named by its id (as `main` names it)."""
+        return ids.stored_session_id(self.id)
     stopping: bool = False
 
     def emit(self, name: str, **data: Any) -> None:
@@ -78,7 +85,7 @@ class Runs:
         run = Run(id="run_" + uuid.uuid4().hex, request="", created=time.time())
         if key:
             self.api.runtime.ledger.settle_request(f"run:{key}", json.dumps({"run_id": run.id}))
-        run.turn = await self.api.start(run.id, text)
+        run.turn = await self.api.start(run.session, text)
         run.request = run.turn.request
         self.runs[run.id] = run
         asyncio.get_running_loop().create_task(self._follow(run), name=f"run-{run.id}")
@@ -93,6 +100,7 @@ class Runs:
                 case ev.TextDelta(text=text):
                     run.emit("message.delta", delta=text)
                 case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                    error = agent_error(error)
                     totals = _usage(usage)
                     run.usage = {"input_tokens": totals["prompt_tokens"], "output_tokens": totals["completion_tokens"],
                                  "total_tokens": totals["total_tokens"]}

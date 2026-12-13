@@ -98,11 +98,13 @@ def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
 def test_topic_flood_wait_and_unparseable_text(world) -> None:
     standin, home, _log = world([{"text": "in the topic"}, {"text": "plain <b>please"}])
     _connected(home)
-    standin.refuse("sendMessage", 429, "Too Many Requests: retry after 1", retry_after=1)
+    standin.refuse("sendMessage", 429, "Too Many Requests: retry after 3", retry_after=3)
     standin.user_says("topic question", chat=-100222, chat_type="supergroup", thread=7, forum=True)
     standin.wait(lambda: len(standin.sent()) >= 2)  # the refused one, then the one sent after the wait
     time.sleep(1.5)
     assert len(standin.messages) == 1
+    sends = [at for (name, _), at in zip(standin.calls, standin.stamps, strict=True) if name == "sendMessage"]
+    assert sends[1] - sends[0] >= 2.9, sends   # Telegram's retry_after (3 s) was waited out (main 7ac9088d5c)
     topic = standin.sent()[-1]
     assert topic["message_thread_id"] == 7 and topic["chat_id"] == "-100222" and topic["text"] == "in the topic"
     standin.refuse("sendMessage", 400, "Bad Request: can't parse entities: unsupported start tag")
@@ -232,3 +234,15 @@ def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(wor
     answer = next(m for m in standin.sent() if m["text"] == "fresh answer")
     assert answer["reply_parameters"]["message_id"] == second
     assert len(_model_calls(log)) == 2
+
+
+def test_a_topic_that_is_gone_is_answered_in_the_chat_itself(world) -> None:
+    """`main` 41d9d08078: Telegram answering "message thread not found" (the topic was closed or deleted) sends the
+    reply once more without the topic, so the user still gets it."""
+    standin, home, _log = world([{"text": "still answered"}])
+    _connected(home)
+    standin.refuse("sendMessage", 400, "Bad Request: message thread not found")
+    standin.user_says("anyone?", chat=-100333, chat_type="supergroup", thread=9, forum=True)
+    standin.wait(lambda: len(standin.messages) >= 1)
+    last = standin.sent()[-1]
+    assert "message_thread_id" not in last and last["text"] == "still answered" and last["chat_id"] == "-100333"

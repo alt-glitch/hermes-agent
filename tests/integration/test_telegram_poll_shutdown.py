@@ -3,10 +3,10 @@
 import asyncio
 
 import pytest
+from telegram.error import TelegramError
 
 from hermes.core.secret import Secret
-from hermes.gateway.platforms.telegram import Bot, TelegramAdapter
-from hermes.gateway.platforms.telegram.bot_api import Refused
+from hermes.gateway.platforms.telegram import TelegramAdapter, build
 
 
 @pytest.mark.parametrize("stop", ["adapter", "cancel"])
@@ -19,8 +19,7 @@ def test_shutdown_closes_the_peer_socket_while_the_poll_is_pending(stop: str) ->
 
         async with await asyncio.start_server(lambda r, w: polls.put_nowait((r, w)), "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
-            bot = Bot(Secret("1:synthetic"), f"http://127.0.0.1:{port}/testing")
-            adapter = TelegramAdapter(bot)
+            adapter = TelegramAdapter(build(Secret("1:synthetic"), f"http://127.0.0.1:{port}/testing", None))
             listener = asyncio.create_task(adapter.listen(unexpected))
             reader, writer = await asyncio.wait_for(polls.get(), 3)
             try:
@@ -54,8 +53,8 @@ def test_poll_uses_the_configured_proxy_and_never_follows_a_redirect(redirect: b
         polls = asyncio.Queue[tuple[asyncio.StreamReader, asyncio.StreamWriter]]()
         async with await asyncio.start_server(lambda r, w: polls.put_nowait((r, w)), "127.0.0.1", 0) as server:
             proxy = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-            bot = Bot(Secret("1:synthetic"), "http://127.0.0.1:1/testing", proxy=proxy)
-            poll = asyncio.create_task(bot.updates({"timeout": 25}, 3))
+            bot = build(Secret("1:synthetic"), "http://127.0.0.1:1/testing", proxy)
+            poll = asyncio.create_task(bot.get_updates(timeout=25, read_timeout=3))
             reader, writer = await asyncio.wait_for(polls.get(), 3)
             try:
                 request = await reader.readuntil(b"\r\n\r\n")
@@ -64,13 +63,13 @@ def test_poll_uses_the_configured_proxy_and_never_follows_a_redirect(redirect: b
                 await reader.readexactly(size)
                 if redirect:
                     writer.write(b"HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\n\r\n")
-                    with pytest.raises(Refused) as refused:
+                    with pytest.raises(TelegramError):
                         await poll
-                    assert refused.value.code == 302
+                    assert polls.empty()   # the redirect was not followed: no second request
                 else:
                     writer.write(b'HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{"ok":true,"result":[{"update_id":42}]}')
                     writer.close()
-                    assert await poll == [{"update_id": 42}]
+                    assert [update.update_id for update in await poll] == [42]
             finally:
                 writer.close()
                 await writer.wait_closed()

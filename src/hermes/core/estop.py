@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import json
 import logging
+import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,8 +62,9 @@ class Estop:
         """None when no sentinel is there; the first one found otherwise (its reason, if readable)."""
         for path in self._candidates():
             try:
-                if not path.exists():
-                    continue
+                os.stat(path)   # not `Path.exists`: it answers False for a file it may not look at
+            except FileNotFoundError, NotADirectoryError:
+                continue
             except OSError:
                 return Paused(None, None)
             return _parse(path)

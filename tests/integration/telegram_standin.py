@@ -5,9 +5,12 @@ the offset are dropped, the rest are returned again until acknowledged), records
 can be told to answer a method's next calls with an error (`refuse`).
 """
 
+import email.parser
+import email.policy
 import json
 import threading
 import time
+import urllib.parse
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -23,9 +26,11 @@ class StandIn:
         self.next_update = 1
         self.next_message = 100
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.stamps: list[float] = []   # when each of `calls` arrived (monotonic)
         self.messages: dict[tuple[str, int], dict[str, Any]] = {}
         self.refusals: dict[str, deque[dict[str, Any]]] = {}
         self.files: dict[str, bytes] = {}   # file_id -> bytes (`getFile` + `/file/bot<token>/<path>`)
+        self.file_paths: dict[str, str] = {}   # file_id -> `file_path` when not a photo's `photos/<id>.png`
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -68,7 +73,41 @@ class StandIn:
                 message["message_thread_id"] = thread
                 message["is_topic_message"] = True
             if reply_to is not None:
-                message["reply_to_message"] = {"message_id": reply_to, "text": "earlier"}
+                message["reply_to_message"] = {"message_id": reply_to, "text": "earlier", "date": int(time.time()),
+                                               "chat": message["chat"]}
+            self.updates.append({"update_id": self.next_update, "message": message})
+            self.next_update += 1
+            self.lock.notify_all()
+            return message_id
+
+    def user_sends(self, kind: str, data: bytes, *, mime: str | None, name: str | None, caption: str = "",
+                   chat: int = 111, user: int = 111, extension: str = "") -> int:
+        """A user's file as Telegram sends one: *kind* is the message field (`voice`, `audio`, `video`,
+        `document`, `sticker`), the object carrying a `file_id` the bot fetches through `getFile`, whose
+        `file_path` ends in *extension*."""
+        with self.lock:
+            message_id = self.next_message
+            self.next_message += 1
+            file_id = f"{kind}-{message_id}"
+            self.files[file_id] = data
+            self.file_paths[file_id] = f"{kind}s/{file_id}{extension}"
+            item: dict[str, Any] = {"file_id": file_id, "file_unique_id": f"u{message_id}", "file_size": len(data)}
+            if mime is not None:
+                item["mime_type"] = mime
+            if name is not None:
+                item["file_name"] = name
+            if kind in ("voice", "audio", "video"):
+                item["duration"] = 3
+            if kind in ("video", "sticker"):
+                item |= {"width": 512, "height": 512}
+            if kind == "sticker":
+                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"}
+            message: dict[str, Any] = {
+                "message_id": message_id, "date": int(time.time()), kind: item,
+                "from": {"id": user, "is_bot": False, "first_name": "Alice"},
+                "chat": {"id": chat, "type": "private", "first_name": "Alice"}}
+            if caption:
+                message["caption"] = caption
             self.updates.append({"update_id": self.next_update, "message": message})
             self.next_update += 1
             self.lock.notify_all()
@@ -107,6 +146,7 @@ class StandIn:
     def _api(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             self.calls.append((method, params))
+            self.stamps.append(time.monotonic())
             self.lock.notify_all()
             queued = self.refusals.get(method)
             if queued:
@@ -119,16 +159,32 @@ class StandIn:
             file_id = str(params.get("file_id"))
             if file_id not in self.files:
                 return {"ok": False, "error_code": 400, "description": "Bad Request: invalid file_id"}
-            return {"ok": True, "result": {"file_id": file_id, "file_size": len(self.files[file_id]),
-                                           "file_path": f"photos/{file_id}.png"}}
-        if method == "sendMessage":
+            return {"ok": True, "result": {"file_id": file_id, "file_unique_id": f"u-{file_id}",
+                                           "file_size": len(self.files[file_id]),
+                                           "file_path": self.file_paths.get(file_id, f"photos/{file_id}.png")}}
+        if method in _SENDS:
             with self.lock:
                 message_id = self.next_message
                 self.next_message += 1
                 self.messages[(str(params["chat_id"]), message_id)] = dict(params)
                 self.lock.notify_all()
-            return {"ok": True, "result": {"message_id": message_id, "chat": {"id": params["chat_id"]},
+            chat = str(params["chat_id"])
+            return {"ok": True, "result": {"message_id": message_id, "date": int(time.time()),
+                                           "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat,
+                                                    "type": "private" if not chat.startswith("-") else "supergroup"},
                                            "text": params.get("text")}}
+        if method == "sendMediaGroup":   # an album: one message per item, as Telegram answers it
+            media = params.get("media")
+            sent = []
+            for item in media if isinstance(media, list) else []:
+                with self.lock:
+                    message_id = self.next_message
+                    self.next_message += 1
+                    self.messages[(str(params["chat_id"]), message_id)] = {"media": item}
+                chat = str(params["chat_id"])
+                sent.append({"message_id": message_id, "date": int(time.time()),
+                             "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat, "type": "private"}})
+            return {"ok": True, "result": sent}
         if method == "editMessageText":
             key = (str(params["chat_id"]), int(params["message_id"]))
             with self.lock:
@@ -164,12 +220,14 @@ class StandIn:
                     self._answer(404, {"ok": False, "error_code": 404, "description": "Not Found"})
                     return
                 length = int(self.headers.get("Content-Length") or 0)
-                params = json.loads(self.rfile.read(length) or b"{}")
+                params = _params(self.headers.get("Content-Type") or "", self.rfile.read(length))
                 self._answer(200, standin._api(self.path[len(prefix):], params))
 
             def do_GET(self) -> None:
-                prefix = f"/file/bot{standin.token}/photos/"
-                file_id = self.path[len(prefix):].removesuffix(".png") if self.path.startswith(prefix) else ""
+                prefix, path = f"/file/bot{standin.token}/photos/", urllib.parse.unquote(self.path)
+                file_id = path[len(prefix):].removesuffix(".png") if path.startswith(prefix) else ""
+                stored = path.removeprefix(f"/file/bot{standin.token}/")
+                file_id = next((f for f, p in standin.file_paths.items() if p == stored), file_id)
                 data = standin.files.get(file_id)
                 if data is None:
                     self.send_response(404)
@@ -183,10 +241,41 @@ class StandIn:
 
             def _answer(self, status: int, body: dict[str, Any]) -> None:
                 data = json.dumps(body).encode()
-                self.send_response(status if body.get("ok", True) else 200)
+                # Telegram answers an error with its code as the HTTP status too (a client may read either).
+                self.send_response(status if body.get("ok", True) else int(body.get("error_code") or 400))
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
 
         return Handler
+
+
+_SENDS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument"})
+_TEXT = frozenset({"text", "caption", "callback_data", "data", "description", "emoji", "chat_id", "file_id"})
+
+
+def _params(content_type: str, body: bytes) -> dict[str, Any]:
+    """A Bot API call's parameters as the client sent them: a JSON body, a form (each value JSON-encoded when it is
+    not text, as Telegram reads it), or a multipart upload (a file part is kept as `(filename, bytes)`)."""
+    if content_type.startswith("application/json"):
+        return json.loads(body or b"{}")
+    if content_type.startswith("multipart/form-data"):
+        message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+            f"Content-Type: {content_type}\r\n\r\n".encode() + body)
+        fields: dict[str, Any] = {}
+        for part in message.iter_parts():
+            name, filename = part.get_param("name", header="content-disposition"), part.get_filename()
+            raw = part.get_payload(decode=True) or b""
+            fields[str(name)] = (filename, raw) if filename else _value(str(name), raw.decode())
+        return fields
+    return {key: _value(key, value) for key, value in urllib.parse.parse_qsl(body.decode(), keep_blank_values=True)}
+
+
+def _value(key: str, text: str) -> Any:
+    if key in _TEXT:
+        return text
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text

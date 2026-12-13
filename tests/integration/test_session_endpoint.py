@@ -7,13 +7,14 @@ import pytest
 from tests.integration.test_agent_session import provider
 
 from hermes.agent import Session, SessionOptions
-from hermes.model import RouteError
 from hermes.store.catalog import Catalog
 from hermes.store.sessions import open_state
 
 
 @pytest.mark.parametrize("change", ["removed", "changed", "legacy"])
-def test_saved_custom_endpoint_requires_reselection_if_its_destination_changes(tmp_path: Path, change: str) -> None:
+def test_saved_custom_chat_follows_its_configured_endpoint(tmp_path: Path, change: str) -> None:
+    """As on main, a resumed custom chat goes where the profile's config.yaml points now: the stored row's
+    address is a record, never a request target, and a moved endpoint does not strand the conversation."""
     with provider(tmp_path, [{"text": "one"}]) as (home, environ, log):
         with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="previous") as session:
             session.run_turn("private history")
@@ -24,20 +25,18 @@ def test_saved_custom_endpoint_requires_reselection_if_its_destination_changes(t
         config.write_text(config.read_text().replace("/v1", "/other/v1") +
                           ("providers:\n  lab:\n    base_url: http://127.0.0.1:1/v1\n" if change == "changed" else ""))
         before = log.read_bytes()
-        with pytest.raises(RouteError), Session.resume(home, "previous", environ=environ):
-            pytest.fail("A different destination received the existing conversation")
-        assert log.read_bytes() == before
-        # Explicitly reselecting a model is a fresh decision. The new URL becomes the next pin.
+        with Session.resume(home, "previous", environ=environ) as resumed:
+            expected = "http://127.0.0.1:1/v1" if change == "changed" else "/other/v1"
+            assert resumed.route.endpoint.url.endswith(expected)
+        assert log.read_bytes() == before   # opening sends nothing
+        # Explicitly reselecting a model is a fresh decision, recorded on the row.
         store = open_state(home.path)
         try:
             Catalog(store).update("previous", model="new-model", provider="custom")
         finally:
             store.close()
         with Session.resume(home, "previous", environ=environ) as selected:
-            assert selected.route.endpoint.url.endswith("/other/v1")
-        config.write_text(config.read_text().replace("/other/v1", "/third/v1"))
-        with pytest.raises(RouteError), Session.resume(home, "previous", environ=environ):
-            pytest.fail("The explicit choice did not bind its new destination")
+            assert selected.route.endpoint.url.endswith("/other/v1") and selected.route.model == "new-model"
 
 
 def test_a_named_choice_replaces_an_automatic_endpoint_and_credentials(tmp_path: Path) -> None:

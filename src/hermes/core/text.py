@@ -121,6 +121,7 @@ _FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
 _TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*){1,}\|?\s*$")
 
 LenFn = Callable[[str], int]
+_BLANK_LINES = re.compile(r"(?:[ \t]*\r?\n)+")
 
 
 class _Fence:
@@ -393,6 +394,13 @@ def _cut(rest: str, state: _State, budget: int, limit: int, len_fn: LenFn) -> tu
             cut = _fence_cut(rest, fence_in, cp)
         else:
             cut = _prose_cut(rest, state.table, fence_in, cp, lambda t: len_fn(t) <= budget)
+        longer = _with_closer(rest, cut, fence_in)
+        if longer != cut:
+            if len_fn(prefix + rest[:longer] + _close_after(rest[:longer], fence_in)) <= budget:
+                cut = longer
+            elif _cuttable(rest, _code_start(rest, fence_in, cut), cut):
+                window = len_fn(rest[: cut - 1])   # the run does not fit: cut before the code line's end instead
+                continue
         body = rest[:cut]
         fence = _fence_after(body, fence_in)
         chunk = prefix + body + (fence.close if fence else "")
@@ -410,6 +418,53 @@ def _cut(rest: str, state: _State, budget: int, limit: int, len_fn: LenFn) -> tu
     # goes out alone; overshooting beats a hang).
     cut = max(1, _units_to_cp(rest, budget - len_fn(prefix), len_fn))
     return prefix + rest[:cut], cut, _State()
+
+
+def _code_start(rest: str, fence_in: _Fence | None, cut: int) -> int:
+    """Where the code of the fence open at *cut* starts in *rest*: 0 when it was carried in, else after its opener."""
+    start, fence, body = 0, fence_in, 0
+    for line in rest[:cut].split("\n"):
+        after = _step(line, fence)
+        if fence is None and after is not None:
+            body = start + len(line) + 1
+        start, fence = start + len(line) + 1, after
+    return body
+
+
+def _cuttable(rest: str, code: int, cut: int) -> bool:
+    """Whether the code between *code* and *cut* can be cut earlier at a line end or a space and still leave code
+    in this chunk (else a cut there would send an empty block)."""
+    inner = max(rest.rfind("\n", code, cut - 1), rest.rfind(" ", code, cut - 1))
+    return inner > code and bool(rest[code:inner].strip())
+
+
+def _close_after(body: str, fence_in: _Fence | None) -> str:
+    fence = _fence_after(body, fence_in)
+    return fence.close if fence else ""
+
+
+def _with_closer(rest: str, cut: int, fence_in: _Fence | None) -> int:
+    """*cut*, moved past what a chunk must not start with when it reopens a fence: blank lines, bare fence runs
+    nested in the fence (code, but read as a fence by most chat clients) and the fence's own closing line (it
+    costs what the close added at the cut would; left for the next chunk, that chunk reopens the fence only to
+    close it, an empty block). It stops before the first line of other code, or after the closing line."""
+    fence = _fence_after(rest[:cut], fence_in)
+    blanks = _BLANK_LINES.match(rest, cut) if fence is not None else None
+    if fence is None or blanks is None:
+        return cut   # no fence open, or the cut is inside a line: the next chunk starts with that line's rest
+    at, bare = blanks.end(), False
+    while at < len(rest):
+        stop = rest.find("\n", at)
+        line = rest[at : stop if stop >= 0 else len(rest)]
+        if _closes(line, fence):
+            return at + len(line)
+        if line.strip() and not _bare_fence(line):
+            return at - 1 if bare else cut
+        bare = bare or bool(line.strip())
+        if stop < 0:
+            break
+        at = stop + 1
+    return len(rest) if bare else cut
 
 
 def _split(text: str, budget: int, limit: int, len_fn: LenFn) -> list[str]:
