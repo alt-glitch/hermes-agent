@@ -87,8 +87,8 @@ def _drain(host: Host, conversation: Conversation, quiet: bool, stream: Stream |
         if event is None:
             continue
         host.settle(event)
-        if isinstance(event, MemoryUnavailable):   # main prints the provider notice before the reply
-            print(event.notice, flush=True)
+        if isinstance(event, MemoryUnavailable) and not quiet:   # main's chat -q prints it before the reply
+            print(event.notice, flush=True)                       # (-Q keeps stdout to the reply alone)
         if stream:
             stream.event(event)
         elif isinstance(event, ToolStarted) and not quiet and (line := view.tool_progress(event.call)):
