@@ -19,7 +19,6 @@ from hermes.store import lineage
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.sessions import SessionFilter, resolve_id
 
-
 AUTOMATED = ("cron", "webhook", "msgraph_webhook")  # the sources of runs nobody typed into (`main`'s list)
 
 
