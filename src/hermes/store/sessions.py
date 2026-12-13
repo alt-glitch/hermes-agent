@@ -356,7 +356,7 @@ class SessionStore:
 
         return self.db.read(query)
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     def row(self, session_id: str) -> tuple[str | None, bool] | None:
@@ -730,7 +730,7 @@ class SessionReader:
         one (archived too: a pin is a keep), newest-started first."""
         return self.db.read(lambda conn: _pinned(conn, admit))
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     # Backups (`hermes.store.session_dump`): rows as stored, every visibility.
@@ -997,11 +997,11 @@ def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool
     return changed > 0
 
 
-def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:
-    """The exact id, else the one session whose id starts with it."""
+def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> SessionId | None:
+    """The exact id, else the one session whose id starts with it (the file is the authority for its ids)."""
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (id_or_prefix,)).fetchone():
-        return id_or_prefix
+        return SessionId(id_or_prefix)
     escaped = id_or_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = conn.execute("SELECT id FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at DESC LIMIT 2",
                         (escaped + "%",)).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+    return SessionId(str(rows[0][0])) if len(rows) == 1 else None

@@ -931,14 +931,13 @@ def _refreshed(setup: _open.Setup, stored: StoredSession, cwd: Path, surface: To
     """*stored* with its prompt rebuilt from today's SOUL.md, skills and context files when an operator asked for
     it after the prompt was pinned (`hermes sessions refresh-prompts`, `main`'s `agent/prompt_refresh.py`): once, the
     tools[] pin and the history kept, the new bytes and the epoch stored so later turns replay them."""
-    db = setup.store.db
-    epoch = db.read(lambda conn: prompt_refresh.requested(conn, stored.id))
-    if not epoch or stored.source == "cron" or db.read(lambda conn: prompt_refresh.applied(conn, stored.id)) >= epoch:
+    db, sid = setup.store.db, ids.session_id(stored.id)
+    epoch = db.read(lambda conn: prompt_refresh.requested(conn, sid))
+    if not epoch or stored.source == "cron" or db.read(lambda conn: prompt_refresh.applied(conn, sid)) >= epoch:
         return stored
     toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
-    rebuilt = _open.prompt(setup, ids.session_id(stored.id), cwd, stored.started_at or time.time(), surface,
-                           toolchain, time.time()).text
-    prompt_refresh.repin(db, stored.id, rebuilt, epoch)
+    rebuilt = _open.prompt(setup, sid, cwd, stored.started_at or time.time(), surface, toolchain, time.time()).text
+    prompt_refresh.repin(db, sid, rebuilt, epoch)
     logger.info("Operator requested a system prompt refresh (epoch %d) for session %s; rebuilt it from current "
              "SOUL.md, skills and context files (one prefix-cache miss).", epoch, stored.id)
     return replace(stored, system_prompt=rebuilt)

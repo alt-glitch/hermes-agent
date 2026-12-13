@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from hermes.core.home import make_dir
+from hermes.core.ids import SessionId
 from hermes.store.records import MessageRecord
 
 # `main`'s divert wire order (`agent/session_persistence.py`, the persisted row).
 _REASONING = ("reasoning", "reasoning_content", "reasoning_details", "codex_reasoning_items", "codex_message_items")
 
 
-def path(sessions: Path, session_id: str) -> Path:
+def path(sessions: Path, session_id: SessionId) -> Path:
     return sessions / f"{session_id}.jsonl"
 
 
@@ -36,7 +37,7 @@ def row(message: MessageRecord) -> dict[str, object]:
     }
 
 
-def divert(sessions: Path, session_id: str, messages: Sequence[MessageRecord]) -> Path | None:
+def divert(sessions: Path, session_id: SessionId, messages: Sequence[MessageRecord]) -> Path | None:
     """Append *messages* to the session's rescue file; its path, or None when there is nothing to write."""
     if not session_id or not messages:
         return None

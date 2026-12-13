@@ -9,6 +9,7 @@ rebuilds it once and records the epoch in `model_config.prompt_refresh_epoch`.
 
 import sqlite3
 
+from hermes.core.ids import SessionId
 from hermes.store.db import Database
 from hermes.store.sessions import text_hash
 
@@ -17,7 +18,7 @@ SESSION_PREFIX = "prompt_refresh.epoch:"
 APPLIED = "prompt_refresh_epoch"
 
 
-def request(db: Database, session_id: str | None = None) -> int:
+def request(db: Database, session_id: SessionId | None = None) -> int:
     """Record a request for every session (or *session_id* alone); the new epoch, one past every epoch so far."""
     key = PROFILE_KEY if session_id is None else SESSION_PREFIX + session_id
 
@@ -32,14 +33,14 @@ def request(db: Database, session_id: str | None = None) -> int:
     return db.write(write)
 
 
-def requested(conn: sqlite3.Connection, session_id: str) -> int:
+def requested(conn: sqlite3.Connection, session_id: SessionId) -> int:
     """The newest epoch that applies to *session_id*; 0 when none was requested."""
     row = conn.execute("SELECT MAX(CAST(value AS INTEGER)) FROM state_meta WHERE key IN (?, ?)",
                        (PROFILE_KEY, SESSION_PREFIX + session_id)).fetchone()
     return int(row[0] or 0) if row else 0
 
 
-def applied(conn: sqlite3.Connection, session_id: str) -> int:
+def applied(conn: sqlite3.Connection, session_id: SessionId) -> int:
     """The epoch the session's stored prompt already satisfies; 0 when it was never refreshed."""
     row = conn.execute("SELECT CASE WHEN json_valid(model_config) THEN json_extract(model_config, ?) END FROM sessions "
                        "WHERE id = ?", (f"$.{APPLIED}", session_id)).fetchone()
@@ -52,20 +53,21 @@ def stored_prompts(db: Database) -> int:
                                              "system_prompt IS NOT NULL").fetchone()[0])
 
 
-def has_prompt(db: Database, session_id: str) -> bool:
+def has_prompt(db: Database, session_id: SessionId) -> bool:
     return bool(db.read(lambda conn: conn.execute(
         "SELECT 1 FROM sessions WHERE id = ? AND (system_prompt_hash IS NOT NULL OR system_prompt IS NOT NULL)",
         (session_id,)).fetchone()))
 
 
-def repin(db: Database, session_id: str, prompt: str, epoch: int) -> None:
-    """Store *prompt* as the session's prompt and record that it satisfies *epoch*, in one transaction."""
+def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int) -> None:
+    """Store *prompt* as the session's prompt and record that it satisfies refresh epoch *epoch_number*, in one
+    transaction."""
     digest = text_hash(prompt)
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, prompt))
         conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, model_config = json_set("
                      "CASE WHEN json_valid(model_config) THEN model_config ELSE '{}' END, ?, ?) WHERE id = ?",
-                     (digest, f"$.{APPLIED}", epoch, session_id))
+                     (digest, f"$.{APPLIED}", epoch_number, session_id))
 
     db.write(write)

@@ -262,27 +262,30 @@ def recover(ctx: Context[SessionsRecover]) -> int:
             print("Recovering canonical session data into a new database…")
             progress = _Progress()
             assert args.output is not None
-            report = recovery.recover(args.source, args.output, work_dir=args.work_dir, chunk_size=args.chunk_size,
+            report = recovery.recover(args.source, args.output, work_dir=args.work_dir, batch_rows=args.chunk_size,
                                       allow_partial=args.allow_partial, progress=progress)
             progress.finish()
     except (recovery.RecoveryError, OSError, sqlite3.DatabaseError) as error:
         print(f"Error: session recovery failed: {error}\nThe supplied source database was not replaced or deleted.")
         return 1
+    document = report.json()
     if report_path is None:
-        print(json.dumps(report, indent=2, sort_keys=True))
+        print(json.dumps(document, indent=2, sort_keys=True))
     else:
         try:
             destination = report_path.expanduser().parent.resolve(strict=True) / report_path.name
             with destination.open("x", encoding="utf-8") as handle:
-                json.dump(report, handle, indent=2, sort_keys=True)
+                json.dump(document, handle, indent=2, sort_keys=True)
                 handle.write("\n")
         except OSError as error:
             print(f"Error: could not write recovery report: {error}")
             return 1
         print(f"Recovery report: {destination}")
-    if args.inspect_only:
-        return 0 if report.get("recoverable") else 1
-    return _verdict(report, args.output, args.allow_partial)
+    match report:
+        case recovery.InspectReport():
+            return 0 if report.recoverable else 1
+        case recovery.RecoverReport():
+            return _verdict(report, args.output, args.allow_partial)
 
 
 class _Progress:
@@ -291,32 +294,30 @@ class _Progress:
     def __init__(self) -> None:
         self.table: str | None = None
 
-    def __call__(self, info: dict[str, object]) -> None:
-        table = str(info.get("table"))
+    def __call__(self, info: recovery.Copying) -> None:
+        table = info.table
         if table != self.table:
             self.finish()
             print(f"  {table}: ", end="", flush=True)
             self.table = table
-        total, copied = info.get("source_rows"), info.get("copied_rows") or 0
-        suffix = f"/{total:,}" if isinstance(total, int) else ""
-        print(f"\r  {table}: {copied:,}{suffix}", end="", flush=True)
+        suffix = f"/{info.source_rows:,}" if info.source_rows is not None else ""
+        print(f"\r  {table}: {info.copied_rows:,}{suffix}", end="", flush=True)
 
     def finish(self) -> None:
         if self.table is not None:
             print()
 
 
-def _verdict(report: dict[str, object], output: Path | None, allow_partial: bool) -> int:
-    if report.get("complete"):
+def _verdict(report: recovery.RecoverReport, output: Path | None, allow_partial: bool) -> int:
+    if report.complete:
         print(f"✓ Recovered database verified at: {output}\n"
               "  The active session database was not changed.\n"
               "  Review the JSON report before installing this database.")
         return 0
-    if allow_partial and report.get("verified"):
-        verification = report.get("verification")
-        counts = verification.get("table_counts", {}) if isinstance(verification, dict) else {}
+    if allow_partial and report.verified:
+        counts = report.verification.table_counts
         print(f"✓ Partial recovery output verified at: {output}")
-        print(f"  Recovered {int(counts.get('sessions') or 0):,} sessions and {int(counts.get('messages') or 0):,} "
+        print(f"  Recovered {counts.get('sessions', 0):,} sessions and {counts.get('messages', 0):,} "
               "messages.\n  The active session database was not changed.\n"
               "  This output is incomplete. Review every skipped range and orphan count in the JSON report before "
               "installing it.")
@@ -326,18 +327,24 @@ def _verdict(report: dict[str, object], output: Path | None, allow_partial: bool
     return 1
 
 
+def _tip(conn: sqlite3.Connection, session: SessionId) -> SessionId:
+    """The session a conversation continues on: its newest member, *session* itself when it has no lineage."""
+    root = lineage.root_of(conn, session)
+    members = lineage.members(conn, root) if root is not None else []
+    return members[-1] if members else session
+
+
 def refresh_prompts(ctx: Context[SessionsRefreshPrompts]) -> int:
     """`main`'s request that continuing sessions rebuild their stored prompt once, on their next turn: an epoch in
     `state_meta`, so it works with the gateway running and across restarts; history and ids are kept."""
     def run(store: SessionStore) -> int:
         session = None
         if target := ctx.args.session:
-            if (session := store.resolve_id(target)) is None:
+            if (found := store.resolve_id(target)) is None:
                 print(f"No session matches {target!r}.")
                 return 1
             # A compacted conversation continues on its tip: a request keyed on the ended root never fires.
-            members = store.db.read(lambda conn: lineage.conversation(conn, SessionId(session or "")))
-            session = members[-1] if members else session
+            session = store.db.read(lambda conn: _tip(conn, found))
             count = 1 if prompt_refresh.has_prompt(store.db, session) else 0
         else:
             count = prompt_refresh.stored_prompts(store.db)
