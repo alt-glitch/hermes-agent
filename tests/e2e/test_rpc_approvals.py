@@ -101,6 +101,25 @@ def test_denied_runs_nothing_and_the_model_hears_it(stdio: Any, tmp_path: Path) 
     assert sent[-1]["messages"][-1]["role"] == "tool"
 
 
+def test_a_client_joining_mid_turn_reads_who_refused_from_the_stored_row(stdio: Any, tmp_path: Path) -> None:
+    """The refused call's row is stored when the call ends, so a client that attaches while the turn still runs
+    (here: the second card is open) learns who refused it from the history, without the live event."""
+    target = _target(tmp_path / "requests.jsonl")
+    peer, _log = _start(stdio, [_rm(target), _rm(target), {"text": "Left it."}], "ap-join")
+    deny = {"kind": "approval", "decision": "deny"}
+    first = peer.until("prompt.opened")["event"]["prompt"]
+    assert peer.call("turn.respond", {"session": "ap-join", "prompt": first["id"], "answer": deny})["accepted"]
+    opened = [i for i, e in enumerate(peer.events) if e["event"]["kind"] == "prompt.opened"]
+    after_first = opened[0] + 1
+    second = peer.until("prompt.opened", since=after_first)["event"]["prompt"]
+    assert second["id"] != first["id"]
+    history = peer.call("sessions.messages", {"session": "ap-join"})["messages"]
+    tool, = [message for message in history if message["role"] == "tool"]
+    assert tool["parts"][0]["ending"]["refused_by"] == "person"
+    assert peer.call("turn.respond", {"session": "ap-join", "prompt": second["id"], "answer": deny})["accepted"]
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+
+
 def test_nobody_answering_expires_the_card_and_runs_nothing(stdio: Any, tmp_path: Path) -> None:
     target = _target(tmp_path / "requests.jsonl")
     peer, _log = _start(stdio, [_rm(target), {"text": "It timed out."}], "ap-late", "approvals:\n  timeout: 1\n")

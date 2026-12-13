@@ -27,7 +27,6 @@ from hermes.tools.exec.completion import (
     process_values,
     stop_process,
 )
-from hermes.tools.exec.environment import reattach
 from hermes.tools.exec.foreground import run_bounded, run_text
 from hermes.tools.exec.policy import (
     BACKENDS,
@@ -38,14 +37,15 @@ from hermes.tools.exec.policy import (
     policy,
     unavailable,
 )
-from hermes.tools.exec.processes import orphaned
 from hermes.tools.exec.results import history as process_history
 
 __all__ = [
     "BACKENDS", "BackendSpec", "Notice", "PolicyError", "TerminalPolicy", "child_environ", "completions", "expecting",
-    "follow_process", "isolated", "next_completion", "orphaned", "policy", "process_history", "process_values",
-    "reattach", "run_bounded", "run_text", "stop_process", "unavailable",
+    "follow_process", "isolated", "next_completion", "policy", "process_history", "process_values", "run_bounded",
+    "run_text", "stop_process", "unavailable",
 ]
 
-# The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backends", "code", "egress", "foreground", "processes_tool", "terminal"]
+# The submodules other packages may import (scripts/lint/boundaries.py checks it). `environment.reattach` and
+# `processes.orphaned` are imported from their modules: they load the backends, which building a tool surface (it
+# imports this package) must not.
+__all__ += ["backends", "code", "egress", "environment", "foreground", "processes", "processes_tool", "terminal"]

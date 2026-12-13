@@ -104,7 +104,8 @@ from hermes.rpc.types import (
 from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
-from hermes.tools.exec import follow_process, orphaned, process_history, process_values, stop_process
+from hermes.tools.exec import follow_process, process_history, process_values, stop_process
+from hermes.tools.exec.processes import orphaned
 
 if TYPE_CHECKING:
     from hermes.core.home import Home

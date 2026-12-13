@@ -81,7 +81,7 @@ from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_to
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
-from hermes.tools.exec import reattach
+from hermes.tools.exec.environment import reattach
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback

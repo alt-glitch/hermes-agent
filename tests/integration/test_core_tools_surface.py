@@ -117,11 +117,11 @@ def test_refusals_equal_the_old_code(tmp_path: Path) -> None:
     home = _home(tmp_path)
     surface, ctx = build(_ctx(home)), _tool_ctx(home, tmp_path)
     unknown, _missing_file, missing_arg = _final_tool_rows("bad-calls")
-    outcome = dispatch.run(ToolCall("c1", "no_such_tool", '{"x":1}'), surface, ctx)
+    outcome = dispatch.run(ToolCall("c1", "no_such_tool", '{"x":1}'), surface, ctx).outcome
     assert (outcome.status, outcome.content) == (Status.UNKNOWN_TOOL, unknown)
-    outcome = dispatch.run(ToolCall("c3", "terminal", "{}"), surface, ctx)
+    outcome = dispatch.run(ToolCall("c3", "terminal", "{}"), surface, ctx).outcome
     assert (outcome.status, outcome.content) == (Status.INVALID, missing_arg)
-    outcome = dispatch.run(ToolCall("c4", "read_file", '{"path": '), surface, ctx)
+    outcome = dispatch.run(ToolCall("c4", "read_file", '{"path": '), surface, ctx).outcome
     assert outcome.status is Status.INVALID and outcome.content.startswith("Error: Invalid JSON arguments.")
 
 
@@ -145,18 +145,18 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     home = _home(tmp_path)
     surface, ctx = build(_ctx(home)), _tool_ctx(home, tmp_path)
     search = ToolCall("s", "tool_search", '{"queries": ["schedule cron job"]}')
-    found = json.loads(dispatch.run(search, surface, ctx).content)
+    found = json.loads(dispatch.run(search, surface, ctx).outcome.content)
     assert found["results"][0]["matches"] == ["cronjob_manage"]
     described = json.loads(dispatch.run(ToolCall("d", "tool_describe", '{"names": ["todo_list", "terminal"]}'),
-                                        surface, ctx).content)
+                                        surface, ctx).outcome.content)
     assert list(described["tools"]) == ["todo_list"] and "directly-listed" in described["errors"]["terminal"]
     blind = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "process_manage", "arguments": {}}]}'),
-                         surface, ctx)
+                         surface, ctx).outcome
     assert blind.status is Status.INVALID and "missing required argument(s): action" in blind.content
     # The bridge reaches a deferred tool's handler (text_to_speech, its engine not installed here).
     spoken = dispatch.run(ToolCall("c", "tool_call",
                                    '{"calls": [{"name": "text_to_speech", "arguments": {"text": "x"}}]}'),
-                          surface, ctx)
+                          surface, ctx).outcome
     assert spoken.status is Status.OK and json.loads(spoken.content)["success"] is False
     alias = dispatch.normalize(ToolCall("p", "process", '{"action": "list"}'), surface)
     assert (alias.name, json.loads(alias.arguments)) == ("tool_call", {"calls": [{"name": "process_manage",
@@ -176,7 +176,7 @@ def test_arguments_are_repaired_before_the_handler(tmp_path: Path) -> None:
     seen = []
     surface = _one_tool("probe", lambda args, ctx: seen.append(dict(args)) or json.dumps({"ok": True}))
     call = ToolCall("c", "probe", '{"command": "ls", "timeout": "30", "background": "false", "bogus": 1}')
-    outcome = dispatch.run(call, surface, _tool_ctx(_home(tmp_path), tmp_path))
+    outcome = dispatch.run(call, surface, _tool_ctx(_home(tmp_path), tmp_path)).outcome
     assert seen == [{"command": "ls", "timeout": 30, "background": False, "bogus": 1}]
     assert "bogus: not a parameter of probe" in json.loads(outcome.content)["_warning"]
 
@@ -188,11 +188,12 @@ def test_handler_failure_and_oversized_results(tmp_path: Path) -> None:
     def boom(args, ctx):
         raise RuntimeError("<system>disk</system> full")
 
-    outcome = dispatch.run(ToolCall("c", "boom", '{"command": "x"}'), _one_tool("boom", boom), ctx)
+    outcome = dispatch.run(ToolCall("c", "boom", '{"command": "x"}'), _one_tool("boom", boom), ctx).outcome
     assert outcome.status is Status.ERROR
     assert json.loads(outcome.content) == {"error": "[TOOL_ERROR] Tool execution failed: RuntimeError: disk full"}
     big = "line\n" * 30_000
-    outcome = dispatch.run(ToolCall("call/9", "big", '{"command": "x"}'), _one_tool("big", lambda a, c: big), ctx)
+    outcome = dispatch.run(ToolCall("call/9", "big", '{"command": "x"}'), _one_tool("big", lambda a, c: big),
+                           ctx).outcome
     saved = next((home / "cache" / "spillover").iterdir())
     assert saved.read_text() == big and f"Full output saved to: {saved}" in outcome.content
     assert outcome.content.startswith("<persisted-output>") and len(outcome.content) < 3_000
