@@ -103,6 +103,7 @@ def main(ctx: Context) -> int:
         argv=tuple(sys.argv[1:]),
         snapshot=_snapshot(args, home),
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
+        maintenance=lambda _say: _migrate_profiles(home),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -165,6 +166,19 @@ def _plan(facts: install.Install, home: Home) -> int:
 def _profiles(root: Path) -> list[str]:
     names = sorted(p.name for p in (root / "profiles").iterdir()) if (root / "profiles").is_dir() else []
     return ["default", *names]
+
+
+def _migrate_profiles(home: Home) -> None:
+    """`main`'s post-update maintenance (`_migrate_relay_exporter_env`): every profile's legacy Relay
+    exporter variables, which Relay stopped reading, turned into its `relay-plugins.toml`; the notice names
+    each migrated profile and says to restart the gateway, which the update then does."""
+    from hermes.cli.commands.migrate.relay import report
+    from hermes.core.home import ProfileId
+    from hermes.services.migrate import relay
+
+    store = home.store
+    report([relay.migrate(path) for path in (store.home(ProfileId.DEFAULT).path,
+                                             *(store.home(p).path for p in store.profiles()))])
 
 
 def _updates(home: Home) -> dict[str, JsonValue]:

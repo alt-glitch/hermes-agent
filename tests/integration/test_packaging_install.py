@@ -173,6 +173,8 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
         return subprocess.run([str(link), "update", "--no-backup", "--yes", *flags], env=env, capture_output=True,
                               text=True, stdin=subprocess.DEVNULL, timeout=1800)
 
+    # A profile still exporting traces through the variables Relay stopped reading: the update migrates it.
+    (home / ".hermes" / ".env").write_text("HERMES_NEMO_RELAY_ATIF_ENABLED=true\n")
     _git(checkout, "checkout", "-q", "-b", "feature")
     (checkout / "FEATURE.txt").write_text("mine\n")
     _git(checkout, "add", "FEATURE.txt")
@@ -184,6 +186,9 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     assert "with 1 commit(s) not merged into origin/main" in switched.stdout
     assert head() == target and head("feature") == mine
     assert subprocess.run([str(link), "--version"], env=env, capture_output=True).returncode == 0
+    assert "NeMo Relay exporter configuration migrated" in switched.stdout
+    assert (home / ".hermes" / "relay-plugins.toml").is_file()
+    assert "# HERMES_NEMO_RELAY_ATIF_ENABLED=true" in (home / ".hermes" / ".env").read_text()
 
     _git(checkout, "checkout", "-q", "feature")
     (home / ".hermes" / "config.yaml").write_text("updates:\n  parked_branch_strategy: update_in_place\n")

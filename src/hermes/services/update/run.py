@@ -2,8 +2,8 @@
 
     lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
     park local edits -> move the checkout ->
-    the new tree's own `pm install` -> its launcher answers -> restore local edits -> restart a
-    running gateway -> receipt
+    the new tree's own `pm install` -> its launcher answers -> restore local edits -> the profiles'
+    post-update migrations -> restart a running gateway -> receipt
 
 The checkout moves only forward and only by fast-forward. pm builds the new environment beside the
 old one and switches the selection whole, and the old generation stays until `pm gc`, so a failed
@@ -39,6 +39,7 @@ class Phase(Enum):
     INSTALL = "install"
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
+    MAINTENANCE = "post_update_maintenance"
     RESTART = "restart"
     ROLLBACK = "rollback"
 
@@ -61,6 +62,9 @@ class Run(NamedTuple):
     argv: tuple[str, ...]
     snapshot: Callable[[Say], str | None] | None = None  # the pre-update backup (None: off); says what it saved
     parked: Policy = Policy()  # a checkout on another branch than `branch` (`hermes.services.update.parked`)
+    #: Once the new code answers and before the gateway restarts: what `main`'s post-update maintenance
+    #: migrates in every profile (the Relay exporter variables). Best effort: it never fails the update.
+    maintenance: Callable[[Say], None] | None = None
 
 
 class Receipt:
@@ -216,6 +220,13 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         return receipt.finish("failure", 1)
     say("✓ Code updated!")
     settled = _unpark(tree, stashed, keep=run.keep_stash, say=say)
+    if run.maintenance is not None:
+        try:
+            run.maintenance(say)
+            receipt.step(Phase.MAINTENANCE, Outcome(True, "profiles migrated"))
+        except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
+            receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
+            say(f"  ⚠ Post-update migration failed: {error}")
     if run.restart_gateway:
         restarted = _restart_gateway(run)
         if restarted is not None:

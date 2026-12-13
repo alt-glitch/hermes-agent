@@ -6,6 +6,7 @@ The checkout's `pm` is a stand-in (another package, outside this one): its `inst
 goes, as a real tree's `pm install` does.
 """
 
+import json
 import subprocess
 import sys
 import time
@@ -545,3 +546,35 @@ def test_a_merge_git_refuses_for_another_reason_is_not_called_a_conflict(
     assert "Merge conflict" not in out
     assert "git could not merge origin/main into 'mine'" in out and "git: " in out
     assert tree.head() == mine and not _git(tree.root, "status", "--porcelain", "--untracked-files=no")
+
+
+def test_post_update_maintenance_runs_once_the_new_code_answers(setup: tuple[Path, Path, Tree]) -> None:
+    """`main`'s post-update maintenance (the Relay exporter migration): after the new code answers, before
+    the gateway restarts, never on a failed update, and a failure in it is said without failing the update."""
+    work, home, tree = setup
+    calls: list[str] = []
+
+    def migrate(say: Callable[[str], None]) -> None:
+        calls.append(tree.short())
+        say("migrated the profiles")
+
+    _commit(work, "fail-install", "broken")
+    lines: list[str] = []
+    assert update(_run(tree, home)._replace(maintenance=migrate), lines.append) == 1
+    assert calls == []
+    target = _commit(work, "ok", "fixed")
+    lines = []
+    assert update(_run(tree, home)._replace(maintenance=migrate), lines.append) == 0, lines
+    assert calls == [tree.short(target)] and "migrated the profiles" in lines
+    assert lines.index("migrated the profiles") > lines.index("✓ Code updated!")
+
+    def broken(_say: Callable[[str], None]) -> None:
+        raise PermissionError("a profile's .env is not writable")
+
+    _commit(work, "ok", "third")
+    lines = []
+    assert update(_run(tree, home)._replace(maintenance=broken), lines.append) == 0, lines
+    assert "  ⚠ Post-update migration failed: a profile's .env is not writable" in lines
+    steps = [step for receipt in (home / "logs" / "update_receipts").glob("update_*.json")
+             for step in json.loads(receipt.read_text())["steps"] if step["name"] == "post_update_maintenance"]
+    assert sorted(step["ok"] for step in steps) == [False, True]
