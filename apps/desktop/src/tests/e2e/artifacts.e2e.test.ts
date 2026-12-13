@@ -708,7 +708,9 @@ test('portal: rich fences show a sanitized SVG, a Mermaid equation and a browsab
         'sanitized inline svg and Mermaid chart',
       )
       expect(await app.eval('document.querySelectorAll(\'[data-slot="svg-fence"] script\').length')).toBe(0)
-      expect(await app.text('[data-slot="svg-fence"] title')).toBe('Blue sun')
+      expect(await app.eval('document.querySelector(\'[data-slot="svg-fence"] title\')?.textContent')).toBe(
+        'Blue sun',
+      )
       expect(
         await app.eval(
           'decodeURIComponent(document.querySelector(".chat-illustration img").src).includes("<math")',
