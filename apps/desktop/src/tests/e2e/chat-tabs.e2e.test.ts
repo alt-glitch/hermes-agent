@@ -67,7 +67,7 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
   const w = await World.create([{ text: 'Delivered in the second tab.' }], { aux: 'Second tab' })
   world = w
   const app = await w.launch()
-  const first = '[role="tab"][aria-label="Unsent draft"]'
+  const first = '[role="tab"][title="Unsent draft"]'
   const attachment = 'document.querySelector(".composer-attachment")?.textContent.includes("draft.txt")'
   await guard(w, app, 'chat-tabs-portal', async () => {
     await app.waitFor(`!!document.querySelector('${box}')`, 'new chat')

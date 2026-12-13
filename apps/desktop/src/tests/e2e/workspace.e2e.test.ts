@@ -1135,7 +1135,7 @@ test(`portal: workspace worktree creates, reopens and converts branches while re
       'worktree reply',
     )
     expect(readFileSync(join(w.dir, 'requests.jsonl'), 'utf8')).toContain('distinct worktree contents')
-    await app.click('[role="tab"][aria-label="Retain this draft"]')
+    await app.click('[role="tab"][title="Retain this draft"]')
     await folderShown(app, root)
     expect(await app.eval("document.querySelector('[data-composer-input]').textContent")).toBe(
       'Retain this draft',

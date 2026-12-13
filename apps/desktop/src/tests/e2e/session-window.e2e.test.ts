@@ -53,7 +53,7 @@ test('portal: modifier clicks preserve the active draft and open a window on the
       `${count}===3 && document.querySelector('.thread-scroll')?.innerText.includes('Primary answer.')`,
       'Ctrl+Enter retains both same-id chats in separate tabs',
     )
-    await app.click('[role="tab"][aria-label="My unsent text"]')
+    await app.click('[role="tab"][title="My unsent text"]')
     const draft = "document.querySelector('[data-composer-input]')?.textContent==='My unsent text'"
     await app.waitFor(draft, 'unsent draft still available')
     const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
