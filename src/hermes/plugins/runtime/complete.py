@@ -64,7 +64,8 @@ class SideTasks:
                 url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
                 parts.append({"type": "image_url", "image_url": {"url": url}})
             content = parts
-        request = ChatRequest(({"role": "system", "content": system}, {"role": "user", "content": content}), (),
+        messages = ({"role": "system", "content": system},) if system else ()
+        request = ChatRequest((*messages, {"role": "user", "content": content}), (),
                               max_tokens=max_tokens, timeout=None if timeout is None else units.seconds(timeout),
                               temperature=temperature, extra_body=extra or None)
         try:

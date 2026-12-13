@@ -69,6 +69,12 @@ description = "Describe a screenshot."
 parameters = { type = "object", properties = {} }
 handler = "pager:look"
 
+[[tool]]
+name = "look_bare"
+description = "Describe a screenshot, no system prompt."
+parameters = { type = "object", properties = {} }
+handler = "pager:look_bare"
+
 [[task]]
 name = "pager_vision"
 label = "Pager vision"
@@ -134,6 +140,10 @@ def look(args, call):
     answer = call.plugin.complete("pager_vision", "You describe screenshots.", "What is on the page?",
                                   images=[("image/png", b"\\x89PNG-bytes")], temperature=0.1, timeout=120)
     return answer.text
+
+
+def look_bare(args, call):
+    return call.plugin.complete("pager_vision", "", "Bare question?", images=[("image/png", b"x")]).text
 
 
 class Pages(PageBackend):
@@ -300,11 +310,12 @@ def test_check_url_refuses_with_the_browser_tools_words(tmp_path: Path) -> None:
 def test_a_side_task_sends_the_picture_and_takes_the_inherited_temperature(
         tmp_path: Path, aux: str, temperature: float) -> None:
     config = f"auxiliary:\n{aux}" if aux else ""
-    with provider(tmp_path, {"": [call("look"), {"text": "done"}]}, config) as (home, environ, work, log):
+    with provider(tmp_path, {"": [call("look"), call("look_bare"), {"text": "done"}]}, config) as (
+            home, environ, work, log):
         install(home.path, tmp_path / "unused.json")
         with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
             session.run_turn("Look.")
-            (answer,) = tool_results(session)
+            answer, _bare = tool_results(session)
         bodies = [entry["body"] for entry in requests(log)]
     side = [b for b in bodies if not b.get("tools") and "You describe screenshots." in json.dumps(b)]
     assert len(side) == 1, answer
@@ -312,6 +323,8 @@ def test_a_side_task_sends_the_picture_and_takes_the_inherited_temperature(
     assert content[0] == {"type": "text", "text": "What is on the page?"}
     assert content[1] == {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORy1ieXRlcw=="}}
     assert side[0]["temperature"] == temperature
+    (bare,) = [b for b in bodies if not b.get("tools") and "Bare question?" in json.dumps(b)]
+    assert [m["role"] for m in bare["messages"]] == ["user"]   # an empty system prompt sends none (main's vision call)
 
 
 @pytest.mark.parametrize(("api", "inherit", "problem"), [

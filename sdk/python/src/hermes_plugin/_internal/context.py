@@ -312,7 +312,8 @@ class Plugin(Protocol):
         """One call to the model of side task *task* (declared in `[[task]]`: `auxiliary.<task>` in config,
         else the main model). Raises NoModel when none is configured, PluginError when the call fails.
 
-        (1.6) *images* are `(mime type, bytes)` pictures sent after *user* (the model must read pictures).
+        (1.6) *images* are `(mime type, bytes)` pictures sent after *user* (the model must read pictures). An empty
+        *system* sends no system message.
         *timeout* and *temperature* are the plugin's defaults: `auxiliary.<task>.timeout` / `.temperature` win, and
         for a task declared with `inherit`, so do the inherited task's (`auxiliary.vision.temperature`)."""
         ...
