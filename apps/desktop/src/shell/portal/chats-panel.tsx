@@ -133,12 +133,12 @@ const ChatList = ({ now }: { readonly now: number }) => {
   return (
     <Announce value={setAnnouncement}>
       <div
-        ref={panel}
         className="portal-sidebar portal-chats-panel flex h-full w-full flex-col bg-sidebar text-sidebar-foreground"
         data-slot="sidebar"
         data-tour="sessions-sidebar"
       >
         <div
+          ref={panel}
           className="portal-sidebar-content scrollbar-fade flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto"
           data-slot="sidebar-content"
         >

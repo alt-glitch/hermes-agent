@@ -1,4 +1,4 @@
-/** Measure the sidebar in its actual layout. Subtract the loose chat lists
+/** Measure the sidebar's scroller (main's portal-sidebar-content) in its actual layout. Subtract the loose chat lists
  * themselves so showing more rows cannot make the next calculation shrink. */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useServices } from '../../app/services'
@@ -20,7 +20,11 @@ import type { useDivisions } from '../../sessions/grouped'
 function measure(panel: HTMLElement, active: string, cards: boolean) {
   const style = getComputedStyle(panel)
   let space = panel.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
-  for (const child of panel.children) {
+  // The scroller lays its children out with a flex gap (main's portal-sidebar-content gap-2).
+  const gap = parseFloat(style.rowGap) || 0
+  const shown = Array.from(panel.children).filter(child => child.getBoundingClientRect().height > 0)
+  space -= gap * Math.max(0, shown.length - 1)
+  for (const child of shown) {
     const css = getComputedStyle(child)
     space -= child.getBoundingClientRect().height + parseFloat(css.marginTop) + parseFloat(css.marginBottom)
   }
