@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.fs import write_json
 from hermes.core.home import Home
+from hermes.core.proc import ProcessId
 from hermes.core.profiles.ownership import marker
 
 if TYPE_CHECKING:
@@ -273,7 +274,7 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
             return GatewayStart(StartOutcome.FAILED, (f"✗ Could not restart the gateway service: {done.stderr.strip()}",
                                          "  Run: hermes gateway restart"))
         return GatewayStart(StartOutcome.RESTARTED, ("✓ Gateway restarted on the new version",))
-    if ours is not None and not interrupt:
+    if ours is not None and not interrupt and hasattr(signal, "SIGUSR1"):   # Windows: no SIGUSR1, stop as before
         if (waited := _when_idle(root, ours.pid, idle_wait, commands.running)) is not None:
             return waited
     elif not ((pid := ours.pid if ours is not None else theirs) is not None
@@ -331,17 +332,20 @@ def legacy_holder(home: Home) -> int | None:
     return found.pid if found is not None and found.by_main else None
 
 
-def request_restart(home: Home, pid: int, *, relaunch: bool) -> None:
+def request_restart(home: Home, pid: int, *, relaunch: bool, wait: float = 0.0) -> None:
     """Written before the SIGUSR1 of a restart when idle: whether the gateway starts its own successor
-    (False: this command does, on its own code, as an update needs; `serve.relaunches` reads it)."""
-    write_json(home.path / RESTART_REQUEST, {"pid": pid, "relaunch": relaunch}, follow_symlinks=False)
+    (False: this command does, on its own code, as an update needs; `serve.relaunches` reads it). The
+    command names itself and how long it waits, so a command that died or gave up leaves the relaunch
+    to the gateway."""
+    write_json(home.path / RESTART_REQUEST, {"pid": pid, "relaunch": relaunch, "waiter": ProcessId.current().to_json(),
+                                             "until": time.time() + wait}, follow_symlinks=False)
 
 
 def _when_idle(root: Home, pid: int, wait: float, running: Callable[[Home], object]) -> GatewayStart | None:
     """Ask the gateway to restart once idle, this command starting its successor (so the new code runs);
     None once it has gone (*running* says no gateway holds *root*). Still busy at the deadline: it starts
     its own successor when it gets there."""
-    request_restart(root, pid, relaunch=False)
+    request_restart(root, pid, relaunch=False, wait=wait)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.kill(pid, signal.SIGUSR1)
     deadline = time.monotonic() + wait
