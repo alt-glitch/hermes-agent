@@ -5,6 +5,7 @@
  */
 
 import { join } from 'node:path'
+import { decode, parseJson, ShapeError, type NewSession } from '@hermes/wire'
 
 export interface Launch {
   readonly home: string
@@ -13,6 +14,11 @@ export interface Launch {
   readonly backend: readonly string[]
   /** A session to open, or `latest` for the newest one (`--continue`). */
   readonly resume: string | null
+  /**
+   * How a new conversation starts (`HERMES_TUI_SESSION`): the launch flags `-m`, `--provider`,
+   * `--reasoning`, `-t`, `-s`, `--yolo`, ... as the launcher hands them over; empty when none.
+   */
+  readonly create: NewSession
   readonly activeSessionFile: string | null
   readonly theme: 'light' | 'dark' | null
   readonly userHome: string
@@ -45,6 +51,7 @@ export interface ResumeReport {
 /** Variables meant for the UI alone; the backend child never sees them. */
 const UI_ONLY = [
   'OSC7577_TOKEN',
+  'HERMES_TUI_SESSION',
   'HERMES_TUI_OWNER_PID',
   'HERMES_TUI_RESUME_ARGV',
   'HERMES_TUI_RESUME_SESSION_ONLY',
@@ -95,6 +102,18 @@ function parseBackend(raw: string | undefined, python: string): string[] {
   return parsed
 }
 
+function parseCreate(raw: string | undefined): NewSession {
+  if (raw === undefined || raw === '') return {}
+  const parsed = parseJson(raw)
+  if (parsed === undefined) throw new LaunchError('HERMES_TUI_SESSION is not JSON')
+  try {
+    return decode('NewSession', parsed)
+  } catch (error) {
+    if (error instanceof ShapeError) throw new LaunchError(`HERMES_TUI_SESSION is not a NewSession: ${error.message}`)
+    throw error
+  }
+}
+
 function parseResume(argv: readonly string[], env: NodeJS.ProcessEnv): string | null {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -120,6 +139,7 @@ export function parseLaunch(
     cwd: env['HERMES_CWD'] ?? cwd,
     backend: parseBackend(env['HERMES_TUI_BACKEND'], env['HERMES_PYTHON'] ?? 'python3'),
     resume: parseResume(argv, env),
+    create: parseCreate(env['HERMES_TUI_SESSION']),
     activeSessionFile: env['HERMES_TUI_ACTIVE_SESSION_FILE'] ?? null,
     theme: theme === 'light' || theme === 'dark' ? theme : null,
     userHome,

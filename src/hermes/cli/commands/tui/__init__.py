@@ -1,17 +1,20 @@
 """Bare `hermes` on a terminal (and `--tui`, `--native`, accepted as the same): the launcher of the
 terminal UI in `apps/tui`.
 
-It settles before the UI starts what only it can say (the flags the UI cannot carry, the session
+It settles before the UI starts what only it can say (the flags it refuses, the session
 `--resume`/`--continue` name, with main's errors), then runs `node <bundle>` with stdio inherited
 and the environment the UI reads (`HERMES_HOME`, `HERMES_PYTHON`, `HERMES_CWD`, `HERMES_TUI_RESUME`,
-`HERMES_TUI_ACTIVE_SESSION_FILE`) plus the installed runtime's `PATH`, so the backend the UI starts
-finds the same python3/node/rg a REPL session does. After the UI exits (0 or 130) it prints the
-resume epilogue for the session the UI last showed. Every millisecond spent here before the spawn
-is added to the time to the UI's first frame, so the plain launch imports no session store, no
-config parser and no subprocess machinery.
+`HERMES_TUI_SESSION`, `HERMES_TUI_ACTIVE_SESSION_FILE`) plus the installed runtime's `PATH`, so the
+backend the UI starts finds the same python3/node/rg a REPL session does. The flags that shape a new
+conversation (`-m`, `--provider`, `--reasoning`, `-t`, `-s`, `--yolo`, ...) reach the UI as one JSON
+value in `HERMES_TUI_SESSION`, the wire's `NewSession`, which the UI sends with the conversation's
+first request. After the UI exits (0 or 130) it prints the resume epilogue for the session the UI
+last showed. Every millisecond spent here before the spawn is added to the time to the UI's first
+frame, so the plain launch imports no session store, no config parser and no subprocess machinery.
 """
 
 import contextlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -30,66 +33,51 @@ if TYPE_CHECKING:
 BUNDLE = Path("dist") / "hermes-tui.js"
 TERMINAL_BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
-# Refused by main before anything starts (exit 2): dropping them would run the session on the
-# profile's own endpoint, credentials or effort.
-_UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
-# Flags main hands to the UI's session that this UI and its backend do not take yet.
-_NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
-                "provider": "--provider", "toolsets": "--toolsets", "skills": "--skills",
-                "tui_native": "--native", "worktree": "--worktree", "checkpoints": "--checkpoints",
-                "pass_session_id": "--pass-session-id", "max_turns": "--max-turns",
-                "accept_hooks": "--accept-hooks", "yolo": "--yolo", "verbose": "--verbose",
-                "quiet": "--quiet", "source": "--source", "ignore_rules": "--ignore-rules",
-                "cpu_profile": "--cpu-profile", "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
+# Refused before anything starts (exit 2, main's refusal): the UI's session cannot take them, and
+# dropping them would run it on the profile's own endpoint or credentials, past the turn or time
+# limit asked for, in the checkout instead of a worktree, or without the profile asked for
+# (contracts/intended/REASONS.md "the terminal UI's launch flags").
+_UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "max_turns": "--max-turns",
+                "run_budget": "--run-budget", "worktree": "--worktree", "cpu_profile": "--cpu-profile"}
+# What these refused flags have in config.yaml instead, for the refusal's second line.
+_CONFIGURED = {"api_key": "model.api_key", "base_url": "model.base_url", "max_turns": "agent.max_turns",
+               "run_budget": "agent.run_budget_seconds"}
+# One query answered and gone: these launches are the one-shot path, never the UI.
+_ONE_SHOT = ("query", "query_file", "image", "oneshot_exit")
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
-_HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY")
+_HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_SESSION", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV",
+             "HERMES_TUI_RESUME_SESSION_ONLY")
 
 
 def wanted(ctx: Context) -> bool:
     """Whether this chat launch is the terminal UI. Bare `hermes` on a terminal is (plans/terminal.md: one
-    terminal UI); `--tui` and `--native` are accepted and mean the same. Classic stays for what the UI
-    does not carry yet: `--format stream-json`, `--cli`, `-q`, `--oneshot`, a launch without a terminal,
-    and the flags in `_NOT_CARRIED`/`_UNFORWARDED`; `--safe-mode`/`--ignore-user-config` without `--tui`."""
+    terminal UI); `--tui` and `--native` are accepted and mean the same. Not the UI: `--format
+    stream-json`, `--cli`, a one-shot query (`-q`, `--query-file`, `--image`, `--oneshot`) and a launch
+    without a terminal."""
     args = ctx.args
-    explicit = bool(getattr(args, "tui", False)) or bool(getattr(args, "tui_native", False))
-    if getattr(args, "output_format", "text") == "stream-json":
+    if getattr(args, "output_format", "text") == "stream-json" or getattr(args, "cli", False):
         return False
-    if not explicit and (getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)):
+    if any(getattr(args, dest, None) for dest in _ONE_SHOT):
         return False
-    if getattr(args, "cli", False):
-        return False
-    if explicit:
+    if getattr(args, "tui", False) or getattr(args, "tui_native", False):
         return True
     try:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             return False
     except (AttributeError, ValueError, OSError):
         return False
-    carried = not any(getattr(args, dest, None) for dest in (*_NOT_CARRIED, *_UNFORWARDED))
-    return carried and ctx.environ.get("HERMES_TERMINAL") != "0"
-
-
-def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
-    from hermes.core.config.layers import effective
-    from hermes.core.config.store import ConfigStore, Unreadable
-
-    try:
-        return ConfigStore(home).load(lookup=environ.get).data
-    except (Unreadable, OSError, ValueError):
-        return effective({}, lookup=environ.get)
+    return ctx.environ.get("HERMES_TERMINAL") != "0"
 
 
 def main(ctx: Context) -> int:
     args = ctx.args
-    refused = [flag for dest, flag in _UNFORWARDED.items() if getattr(args, dest, None)]
+    refused = [dest for dest in _UNFORWARDED if getattr(args, dest, None)]
     if refused:
-        sys.stderr.write(f"Error: Unsupported --tui options: {', '.join(refused)}. No session was started.\n"
-                         f"  Use classic chat for this launch: hermes chat --cli {' '.join(refused)} ...\n"
-                         "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the TUI).\n")
+        configured = " / ".join(_CONFIGURED[dest] for dest in refused if dest in _CONFIGURED)
+        sys.stderr.write(f"Error: Unsupported --tui options: {', '.join(_UNFORWARDED[d] for d in refused)}. "
+                         "No session was started.\n"
+                         + (f"  Set {configured} in config.yaml instead.\n" if configured else ""))
         return 2
-    unbuilt = next((flag for dest, flag in _NOT_CARRIED.items() if getattr(args, dest, None)), None)
-    if unbuilt:
-        raise NotBuilt(f"hermes --tui {unbuilt}")
     if getattr(args, "create_if_missing", False) and isinstance(getattr(args, "continue_last", None), str):
         raise NotBuilt("hermes --tui --continue NAME --create-if-missing")
     tui_dir = ctx.environ.get("HERMES_TUI_DIR")
@@ -103,15 +91,48 @@ def main(ctx: Context) -> int:
     go, session = _session(ctx)
     if not go:
         return 1
-    if _bypass(ctx.environ, args):
-        if session is None and not ctx.environ.get("HERMES_MODEL", "").strip():
-            sys.stderr.write("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no "
-                             "profile default model: pass --model explicitly.\n  Example: hermes --tui --safe-mode "
-                             "--provider openrouter --model anthropic/claude-sonnet-4\n")
-            return 1
-        raise NotBuilt("hermes --tui --safe-mode")
+    create = new_session(args, ctx.environ)
+    if _bypass(ctx.environ, args) and session is None and not (getattr(args, "model", None)
+                                                               or ctx.environ.get("HERMES_MODEL", "").strip()):
+        sys.stderr.write("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no "
+                         "profile default model: pass --model explicitly.\n  Example: hermes --tui --safe-mode "
+                         "--provider openrouter --model anthropic/claude-sonnet-4\n")
+        return 1
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
-    return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
+    return _launch(ctx, session, create, dev=bool(getattr(args, "tui_dev", False)))
+
+
+def new_session(args: Any, environ: Mapping[str, str]) -> dict[str, object]:
+    """The flags that shape a new conversation as the wire's `NewSession` (`hermes.rpc.methods`), only
+    the ones given: `--model`/`--provider` (the wire's `ModelChoice` holds both; an empty one is "not
+    given", as the agent reads it), `--reasoning`, `-t` and `-s` split on commas, the switches, and
+    `--source`. `--safe-mode` and `HERMES_IGNORE_USER_CONFIG=1` fold into `ignore_user_config` (and
+    `--safe-mode` into `ignore_rules`), as every chat launch folds them."""
+    safe = bool(getattr(args, "safe_mode", False))
+    create: dict[str, object] = {}
+    model, provider = getattr(args, "model", None), getattr(args, "provider", None)
+    if model or provider:
+        create["model"] = {"provider": provider or "", "model": model or ""}
+    if reasoning := getattr(args, "reasoning", None):
+        create["reasoning"] = reasoning
+    if (toolsets := _split(getattr(args, "toolsets", None))) is not None:
+        create["toolsets"] = list(toolsets)
+    if skills := [name for value in getattr(args, "skills", None) or () for name in _split(value) or ()]:
+        create["skills"] = skills
+    switches = {"yolo": bool(getattr(args, "yolo", False)), "checkpoints": bool(getattr(args, "checkpoints", False)),
+                "pass_session_id": bool(getattr(args, "pass_session_id", False)),
+                "accept_hooks": bool(getattr(args, "accept_hooks", False)),
+                "ignore_rules": safe or bool(getattr(args, "ignore_rules", False)),
+                "ignore_user_config": safe or bool(getattr(args, "ignore_user_config", False))
+                or environ.get("HERMES_IGNORE_USER_CONFIG") == "1"}
+    create.update((name, True) for name, on in switches.items() if on)
+    if source := getattr(args, "source", None):
+        create["source"] = source
+    return create
+
+
+def _split(value: str | None) -> tuple[str, ...] | None:
+    return None if value is None else tuple(part.strip() for part in value.split(",") if part.strip())
 
 
 def _bypass(environ: Mapping[str, str], args: Any) -> bool:
@@ -169,10 +190,10 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
     return True, found
 
 
-def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
+def _launch(ctx: Context, session: str | None, create: dict[str, object], *, dev: bool) -> int:
     import tempfile
 
-    env = _environment(ctx, session)
+    env = _environment(ctx, session, create)
     command = _command(ctx.environ, env, dev=dev)
     if command is None:
         return 1
@@ -191,7 +212,7 @@ def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
     return code
 
 
-def _environment(ctx: Context, session: str | None) -> dict[str, str]:
+def _environment(ctx: Context, session: str | None, create: dict[str, object]) -> dict[str, str]:
     env = {key: value for key, value in ctx.environ.items() if key not in _HANDOFFS}
     env["HERMES_HOME"] = str(ctx.home.path)
     env = _runtime_env(ctx.home, env)
@@ -202,6 +223,10 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
         env["TERMINAL_CWD"] = cwd
     if session:
         env["HERMES_TUI_RESUME"] = session
+    if create:
+        env["HERMES_TUI_SESSION"] = json.dumps(create)
+    if getattr(ctx.args, "safe_mode", False):
+        env["HERMES_SAFE_MODE"] = "1"  # the backend's MCP servers stay off (`hermes.tools.mcp.config`)
     return env
 
 
@@ -294,8 +319,6 @@ def _ignore(_signum: int, _frame: object) -> None:
 
 def _shown(path: str) -> str | None:
     """The session the UI last showed (`{"session_id": ...}`, written by the UI), or None."""
-    import json
-
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
