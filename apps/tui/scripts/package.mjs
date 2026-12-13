@@ -24,7 +24,14 @@ await Promise.all(
   ),
 )
 
+/** @type {Map<string, string>} */
 const copied = new Map()
+/**
+ * Copy one installed package and, recursively, what it depends on.
+ * @param {string} parent
+ * @param {string} name
+ * @param {boolean} [optional]
+ */
 function include(parent, name, optional = false) {
   if (!/^(@[a-z0-9_-]+\/)?[a-z0-9_][a-z0-9_.-]*$/i.test(name)) {
     throw new Error('Unexpected dependency name ' + name)
@@ -40,13 +47,26 @@ function include(parent, name, optional = false) {
   if (copied.get(name) === source) return
   if (copied.has(name)) throw new Error('Conflicting runtime dependency ' + name)
   copied.set(name, source)
-  const pkg = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
+  /** @type {unknown} */
+  const parsed = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
+  const pkg = record(parsed)
   cpSync(source, join(out, 'node_modules', name), { recursive: true })
-  for (const dep of Object.keys(pkg.dependencies ?? {})) include(source, dep)
-  for (const dep of Object.keys(pkg.peerDependencies ?? {})) {
-    include(source, dep, pkg.peerDependenciesMeta?.[dep]?.optional === true)
+  for (const dep of Object.keys(record(pkg.dependencies))) include(source, dep)
+  const meta = record(pkg.peerDependenciesMeta)
+  for (const dep of Object.keys(record(pkg.peerDependencies))) {
+    include(source, dep, record(meta[dep]).optional === true)
   }
-  for (const dep of Object.keys(pkg.optionalDependencies ?? {})) include(source, dep, true)
+  for (const dep of Object.keys(record(pkg.optionalDependencies))) include(source, dep, true)
+}
+
+/**
+ * A package.json field read as an object: anything else (absent, a string, an array) reads as empty.
+ * @param {unknown} value
+ * @returns {Record<string, unknown>}
+ */
+function record(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value))
 }
 
 include(join(root, 'apps/tui'), '@opentui/core')
