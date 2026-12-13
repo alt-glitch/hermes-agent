@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.store.db import Database
+from hermes.store.db import Database, statements
 from hermes.store.kanban_health import guard
 from hermes.store.migrate import Plan, Step
 
@@ -367,7 +367,6 @@ def _names(conn: sqlite3.Connection, table: str) -> set[str]:
 
 
 def _definitions() -> dict[str, str]:
-    from hermes.store.db import statements
 
     found = {}
     for statement in statements((Path(__file__).parent / "schema" / "kanban.sql").read_text(encoding="utf-8")):

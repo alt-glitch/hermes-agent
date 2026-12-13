@@ -16,6 +16,8 @@ the store and its maintenance load when snapshots are on or a command asks.
 import importlib
 from typing import TYPE_CHECKING
 
+from hermes.agent.checkpoints.store import CheckpointStore
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -51,7 +53,6 @@ if TYPE_CHECKING:
 
 def move_profile(target: Home, previous: Path, *, environ: Mapping[str, str]) -> tuple[int, int]:
     """Move the checkpoint keys of an agent whose home was just renamed."""
-    from hermes.agent.checkpoints.store import CheckpointStore
 
     return CheckpointStore.of(target, environ).move_profile(previous)
 

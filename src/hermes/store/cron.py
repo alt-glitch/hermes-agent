@@ -33,7 +33,7 @@ from typing import NewType
 from hermes.core import clock
 from hermes.core.clock import Instant
 from hermes.core.ids import JobId
-from hermes.store.db import Database
+from hermes.store.db import Database, statements
 from hermes.store.migrate import Plan, Step
 
 
@@ -460,7 +460,6 @@ def _queue_tables_due(conn: sqlite3.Connection) -> bool:
 
 
 def _create_queue_tables(conn: sqlite3.Connection) -> None:
-    from hermes.store.db import statements
 
     present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     for statement in statements((Path(__file__).parent / "schema" / "cron_deliveries.sql").read_text("utf-8")):

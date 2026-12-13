@@ -6,6 +6,7 @@ Every write is one `BEGIN IMMEDIATE` transaction with a bounded, jittered retry;
 that is `StoreBusy`, never an empty answer.
 """
 
+import logging
 import random
 import sqlite3
 import stat
@@ -187,7 +188,6 @@ def upgrade_existing(path: Path, conn: sqlite3.Connection, plan: Plan, backup_di
         raise SchemaMismatch(str(refused)) from refused
     if not report.changed:
         return None
-    import logging
 
     logging.getLogger("hermes.store").warning("%s", report.summary())
     return report

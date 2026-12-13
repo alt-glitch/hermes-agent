@@ -10,6 +10,7 @@ a named profile `run`, `start`, `restart` and `install` therefore attach to it o
 the host (`process.fleet`).
 """
 
+import os
 import sys
 import time
 from collections.abc import Mapping
@@ -45,7 +46,6 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
                   or getattr(args, "external_supervisor", False) or ctx.environ.get("HERMES_S6_SUPERVISED_CHILD")
                   or ctx.environ.get("HERMES_GATEWAY_NO_SUPERVISE", "").lower() in ("1", "true", "yes"))
     if not foreground and s6.managed(ctx.home):
-        import os
 
         result = start(ctx)
         if result:

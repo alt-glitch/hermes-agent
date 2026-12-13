@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
+from hermes.core.ids import SessionId
 from hermes.core.json import NotJson, parse_object
 from hermes.store import retirement
 from hermes.store.db import Database
@@ -177,7 +178,6 @@ class Admissions:
         Resolve the tip here because the turn ahead of the note may have compressed.
         A stopped process leaves either a recoverable queued input or a completed note.
         """
-        from hermes.core.ids import SessionId
         from hermes.store import lineage
         from hermes.store.sessions import insert_message
 

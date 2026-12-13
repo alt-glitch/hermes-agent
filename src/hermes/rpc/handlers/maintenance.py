@@ -4,6 +4,7 @@ import os
 import secrets
 import subprocess
 import sys
+from contextlib import ExitStack
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,6 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def reset_memory(call: Call[Services], params: m.ResetMemory) -> m.Memory:
-    from contextlib import ExitStack
 
     from hermes.rpc.handlers.capabilities import _MEMORY_FILES, _memory
 
