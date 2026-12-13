@@ -44,3 +44,16 @@ bench main_launcher runs='5':
 # Package for this platform (pass e.g. --linux --dir); the renderer must be built first.
 package *args: build
     bun --no-install scripts/package.ts {{ args }}
+
+# The Linux artifacts users install, with the real renderer: release/Hermes-*.AppImage and .deb.
+artifacts: renderer
+    bun --no-install scripts/package.ts --linux AppImage deb
+
+# The packaged tests on the newest AppImage, including a clean machine installing Hermes with pm (network).
+artifacts-e2e:
+    #!/usr/bin/env sh
+    set -eu
+    image=$(ls -t release/*.AppImage | head -n 1)
+    export HERMES_DESKTOP_PACKAGED="$PWD/$image" DESKTOP_CLEAN_INSTALL=1
+    xvfb-run -a bun --no-install test --timeout 1500000 tests/e2e/packaged.test.ts tests/e2e/clean-install.test.ts
+    xvfb-run -a bun --no-install test --timeout 120000 tests/e2e/real-backend.test.ts tests/e2e/workspace.test.ts -t packaged
