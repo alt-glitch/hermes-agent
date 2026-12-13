@@ -39,6 +39,7 @@ from hermes.gateway.cron_host import Scheduler
 from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Heard
@@ -201,7 +202,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
-                      tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ))
+                      tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ),
+                      hooks=await asyncio.to_thread(Hooks.load, home.path))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,

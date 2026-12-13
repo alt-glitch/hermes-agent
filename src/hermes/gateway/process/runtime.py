@@ -25,6 +25,7 @@ from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
 from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound.access import Access, Verdict
 from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
@@ -161,6 +162,7 @@ class Runtime:
     restart: Callable[[ChatRef], None] | None = None
     recovered: asyncio.Event = field(default_factory=asyncio.Event)
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
+    hooks: Hooks = field(default_factory=Hooks)   # the profile's `<home>/hooks` (`gateway.hooks`)
     # `gateway.profile_routes` (set by `process.host`): which served runtime runs a message this one's bot got
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None

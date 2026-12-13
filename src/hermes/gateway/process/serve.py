@@ -251,6 +251,8 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
     host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
                 restart=restart, upgrade=upgrade)
     await host.start()
+    for runtime in host.runtimes():   # each served profile's own hooks hear its own platforms
+        await runtime.hooks.emit("gateway:startup", {"platforms": list(runtime.platforms)})
     listener = await _listen(host)
     _signals(asyncio.get_running_loop(), process)
     platforms = sum(len(runtime.platforms) for runtime in host.runtimes())
