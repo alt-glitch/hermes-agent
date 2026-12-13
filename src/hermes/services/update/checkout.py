@@ -34,7 +34,10 @@ class Tree(NamedTuple):
     def launcher(self) -> Path:
         return self.root / ".hermes" / "bin" / ("hermes.cmd" if os.name == "nt" else "hermes")
 
-    def git(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    def git(
+        self, *args: str, timeout: float = 120, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """git in this checkout, in this process's environment or, given `env`, in that one whole."""
         return subprocess.run(
             ["git", "-c", "core.hooksPath=", *args],
             cwd=self.root,
@@ -43,6 +46,7 @@ class Tree(NamedTuple):
             timeout=timeout,
             stdin=subprocess.DEVNULL,
             check=False,
+            env=None if env is None else dict(env),
         )
 
     def head(self) -> str | None:

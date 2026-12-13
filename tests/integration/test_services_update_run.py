@@ -16,6 +16,9 @@ import pytest
 
 from hermes.core.fs import FileLock
 from hermes.services.update import EXIT_HELD, Run, Tree, check, hand_off, update
+from hermes.services.update.parked import Policy, Strategy
+
+SWITCH = Policy()  # main's defaults: auto-switch on, strategy `switch`
 
 _PM = """
 import pathlib, sys
@@ -70,7 +73,8 @@ def setup(tmp_path: Path) -> tuple[Path, Path, Tree]:
     return work, tmp_path / "home", tree
 
 
-def _run(tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], str | None] | None = None) -> Run:
+def _run(tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], str | None] | None = None,
+         parked: Policy = SWITCH) -> Run:
     run = Run(
         tree=tree,
         home=home,
@@ -86,7 +90,7 @@ def _run(tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], s
         label=lambda: tree.short(),
         argv=("update",),
     )
-    return run._replace(channel=channel, snapshot=snapshot)
+    return run._replace(channel=channel, snapshot=snapshot, parked=parked)
 
 
 def _update(
@@ -94,9 +98,10 @@ def _update(
     home: Path,
     channel: str = "main",
     snapshot: Callable[[Callable[[str], None]], str | None] | None = None,
+    parked: Policy = SWITCH,
 ) -> tuple[int, str]:
     lines: list[str] = []
-    code = update(_run(tree, home, channel, snapshot), lines.append)
+    code = update(_run(tree, home, channel, snapshot, parked), lines.append)
     return code, "\n".join(lines)
 
 
@@ -320,18 +325,24 @@ def test_local_commits_on_the_update_branch_are_kept_behind_a_rescue_ref(setup: 
     assert "resetting to match remote" in out
 
 
+IN_PLACE = Policy(strategy=Strategy.IN_PLACE)
+
+
 def test_local_commits_on_a_branch_of_their_own_are_merged(setup: tuple[Path, Path, Tree]) -> None:
+    """`updates.parked_branch_strategy: update_in_place`: the target is merged into the branch, tagged first."""
     work, home, tree = setup
     _git(tree.root, "checkout", "-q", "-b", "mine", "--track", "origin/main")
     mine = _local_commit(tree, "local.txt")
     target = _commit(work, "ok", "second")
-    code, out = _update(tree, home)
+    code, out = _update(tree, home, parked=IN_PLACE)
     assert code == 0, out
     head = tree.head()
     assert head not in (mine, target)
     parents = _git(tree.root, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
     assert sorted(parents) == sorted([mine, target]), parents
     assert "Checkout is on custom branch 'mine'" in out
+    assert "updating it in place from origin/main (no branch switch; local commits preserved)" in out
+    assert _git(tree.root, "branch", "--show-current") == "mine"
     assert _git(tree.root, "tag", "--list", "pre-update-*")
 
 
@@ -342,6 +353,134 @@ def test_a_merge_conflict_stops_with_nothing_changed(setup: tuple[Path, Path, Tr
     _git(tree.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "local notes")
     mine = _git(tree.root, "rev-parse", "HEAD")
     _commit(work, "ok", "second")
-    code, out = _update(tree, home)
+    code, out = _update(tree, home, parked=IN_PLACE)
     assert code == 1 and "Merge conflict between local commits and upstream" in out, out
     assert tree.head() == mine and not _git(tree.root, "status", "--porcelain", "--untracked-files=no")
+
+
+# A checkout parked on another branch (`main`'s `_apply_parked_branch_guard`; the update target is `main`).
+
+
+def _park_on(tree: Tree, name: str) -> None:
+    _git(tree.root, "checkout", "-q", "-b", name)
+
+
+def _receipt(home: Path) -> str:
+    return max((home / "logs" / "update_receipts").glob("update_*.json")).read_text()
+
+
+def test_a_fully_merged_parked_branch_switches_back_and_updates(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _park_on(tree, "done-feature")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert "parked on 'done-feature' (fully merged) — switching back to main" in out
+    assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
+    assert "[main @ " in out.splitlines()[-1]
+
+
+def test_unmerged_commits_stay_on_their_branch_and_the_checkout_switches(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _park_on(tree, "feature")
+    mine = _local_commit(tree, "feature.txt")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert "parked on 'feature' with 1 commit(s) not merged into origin/main" in out
+    assert "your commit(s) are safe on 'feature'" in out and "git checkout feature" in out
+    assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
+    assert _git(tree.root, "rev-parse", "feature") == mine  # never merged into, never moved
+
+
+def test_switch_branch_overrides_update_in_place_for_one_run(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _park_on(tree, "feature")
+    mine = _local_commit(tree, "feature.txt")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home, parked=IN_PLACE._replace(switch_branch=True))
+    assert code == 0, out
+    assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
+    assert _git(tree.root, "rev-parse", "feature") == mine  # no merge commit written into its history
+    assert "in place" not in out
+
+
+def test_a_patch_equivalent_branch_counts_as_merged(setup: tuple[Path, Path, Tree]) -> None:
+    """A branch whose commits landed upstream rebased or cherry-picked is merged (`git cherry`), so even
+    update_in_place switches back instead of merging a duplicate."""
+    work, home, tree = setup
+    _park_on(tree, "landed")
+    _local_commit(tree, "same.txt")
+    (work / "same.txt").write_text("same.txt\n")
+    _git(work, "add", "same.txt")
+    _git(work, "commit", "-qm", "upstream took it")
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home, parked=IN_PLACE)
+    assert code == 0, out
+    assert "(fully merged) — switching back to main" in out
+    assert tree.head() == target
+
+
+@pytest.mark.parametrize("why", ["dirty", "untracked", "disabled"])
+def test_a_parked_branch_that_is_not_safe_to_switch_is_left_alone(setup: tuple[Path, Path, Tree], why: str) -> None:
+    work, home, tree = setup
+    _park_on(tree, "wip")
+    before = tree.head()
+    if why == "dirty":
+        (tree.root / "tracked.txt").write_text("half done\n")
+    elif why == "untracked":
+        (tree.root / "notes.txt").write_text("mine\n")
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home, parked=Policy(auto_switch=why != "disabled"))
+    assert code == 1, out
+    assert "CODE UPDATE SKIPPED — checkout is parked on 'wip'" in out
+    expected = ("updates.auto_switch_parked_branch is set to false" if why == "disabled"
+                else "the working tree has uncommitted changes")
+    assert expected in out
+    assert "1 commit(s) BEHIND origin/main" in out
+    assert out.splitlines()[-1].startswith("⚠ Update finished — code update SKIPPED [wip @ ")
+    assert _git(tree.root, "branch", "--show-current") == "wip" and tree.head() == before
+    if why == "dirty":
+        assert (tree.root / "tracked.txt").read_text() == "half done\n"
+    assert not _git(tree.root, "stash", "list")
+    assert '"outcome": "skipped"' in _receipt(home)
+
+
+def test_a_detached_head_switches_to_main_and_keeps_its_commits(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _git(tree.root, "checkout", "-q", "--detach")
+    orphan = _local_commit(tree, "detached.txt")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert "Currently on detached HEAD — switching to main for update" in out
+    assert "1 commit(s) made on the detached HEAD are on no branch" in out
+    refs = _git(tree.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/hermes-update-backups/")
+    assert refs.startswith("refs/hermes-update-backups/detached-main-") and refs.endswith(orphan), refs
+    assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
+
+
+def test_a_switch_whose_target_does_not_install_goes_back_to_the_branch(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    main_before = _git(tree.root, "rev-parse", "main")
+    _park_on(tree, "feature")
+    mine = _local_commit(tree, "feature.txt")
+    _commit(work, "fail-install", "broken")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert _git(tree.root, "branch", "--show-current") == "feature" and tree.head() == mine
+    assert _git(tree.root, "rev-parse", "main") == main_before  # the local update branch is where it was
+    assert tree.answers({"PATH": "/usr/bin:/bin"}).ok
+    assert "is back on" in out
+
+
+def test_a_switch_that_creates_the_update_branch_removes_it_on_failure(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _park_on(tree, "feature")
+    _git(tree.root, "branch", "-D", "main")
+    _commit(work, "fail-install", "broken")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert _git(tree.root, "branch", "--show-current") == "feature"
+    assert not _git(tree.root, "branch", "--list", "main")

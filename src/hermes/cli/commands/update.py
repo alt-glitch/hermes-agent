@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING
 
 from hermes.cli import install
 from hermes.core import fs
+from hermes.core.json import JsonValue
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
+from hermes.services.update.parked import Policy
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -70,7 +72,9 @@ def main(ctx: Context) -> int:
         return _plan(facts, home)
     tree = service.Tree(Path(facts.root))
     checkout = facts.checkout or install.Checkout()
-    branch = args.branch or (checkout.branch if checkout.branch and checkout.branch != "HEAD" else "main")
+    # `main`'s target: the named branch, else `main` whatever the checkout is on (a checkout parked on another
+    # branch is the parked-branch policy's to settle, never a reason to update that branch instead).
+    branch = (args.branch or "main").strip() or "main"
     try:
         channel = args.channel or (
             "main"
@@ -98,6 +102,7 @@ def main(ctx: Context) -> int:
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
         snapshot=_snapshot(args, home),
+        parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -162,16 +167,21 @@ def _profiles(root: Path) -> list[str]:
     return ["default", *names]
 
 
-def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
-    """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
-    / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
-    from hermes.core.config.store import ConfigStore
+def _updates(home: Home) -> dict[str, JsonValue]:
+    """The profile's `updates` table; an unreadable config keeps the defaults, as `main` does."""
+    from hermes.core.config.store import ConfigStore, Unreadable
 
     try:
         updates = ConfigStore(home.path).user().get("updates") or {}
-    except Exception:  # an unreadable config keeps the defaults, as main does
-        updates = {}
-    updates = updates if isinstance(updates, dict) else {}
+    except (Unreadable, OSError):
+        return {}
+    return updates if isinstance(updates, dict) else {}
+
+
+def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
+    """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
+    / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
+    updates = _updates(home)
     backup, no_backup = bool(getattr(args, "backup", False)), bool(getattr(args, "no_backup", False))
     mode = mode_of(updates, backup=backup, no_backup=no_backup)
     if mode is Mode.OFF:

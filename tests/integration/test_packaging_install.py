@@ -137,3 +137,65 @@ def test_install_twice_then_survive_a_broken_update(place: Path) -> None:
     assert subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"],
                           capture_output=True, text=True, check=True).stdout == installed
     assert subprocess.run([str(link), "--version"], env=env, capture_output=True).returncode == 0
+
+
+@network
+def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
+    """The installed `hermes update` targets `main` whatever branch the checkout is parked on (`main`'s
+    default and its parked-branch guard): a clean branch with work of its own is left alone and the checkout
+    switches to `main`; `updates.parked_branch_strategy: update_in_place` merges into the branch instead, and
+    `--switch-branch` switches for one run."""
+    source = _snapshot(place / "source")
+    home = place / "home"
+    home.mkdir()
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "SHELL": "/bin/bash", "HERMES_REPO_URL": str(source),
+           "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(place / "uv-cache")),
+           "XDG_CACHE_HOME": str(place / "cache"), "GIT_CONFIG_NOSYSTEM": "1"}
+    checkout = home / ".hermes" / "hermes-agent"
+    link = home / ".local" / "bin" / "hermes"
+    first = _sh("--non-interactive", "--skip-browser", env=env, cwd=place)
+    assert first.returncode == 0, first.stdout + first.stderr
+
+    def head(ref: str = "HEAD") -> str:
+        return subprocess.run(["git", "-C", str(checkout), "rev-parse", ref], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def upstream(note: str) -> str:
+        (source / "UPSTREAM.txt").write_text(note + "\n")
+        _git(source, "add", "UPSTREAM.txt")
+        _git(source, "commit", "-q", "-m", note)
+        return subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def update(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(link), "update", "--no-backup", "--yes", *flags], env=env, capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL, timeout=1800)
+
+    _git(checkout, "checkout", "-q", "-b", "feature")
+    (checkout / "FEATURE.txt").write_text("mine\n")
+    _git(checkout, "add", "FEATURE.txt")
+    _git(checkout, "commit", "-q", "-m", "work of my own")
+    mine = head()
+    target = upstream("second")
+    switched = update()
+    assert switched.returncode == 0, switched.stdout + switched.stderr
+    assert "with 1 commit(s) not merged into origin/main" in switched.stdout
+    assert head() == target and head("feature") == mine
+    assert subprocess.run([str(link), "--version"], env=env, capture_output=True).returncode == 0
+
+    _git(checkout, "checkout", "-q", "feature")
+    (home / ".hermes" / "config.yaml").write_text("updates:\n  parked_branch_strategy: update_in_place\n")
+    target = upstream("third")
+    merged = update()
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    assert "updating it in place from origin/main" in merged.stdout
+    parents = subprocess.run(["git", "-C", str(checkout), "rev-list", "--parents", "-n", "1", "HEAD"],
+                             capture_output=True, text=True, check=True).stdout.split()[1:]
+    assert sorted(parents) == sorted([mine, target])
+
+    target = upstream("fourth")
+    once = update("--switch-branch")
+    assert once.returncode == 0, once.stdout + once.stderr
+    assert subprocess.run(["git", "-C", str(checkout), "branch", "--show-current"], capture_output=True, text=True,
+                          check=True).stdout.strip() == "main"
+    assert head() == target
