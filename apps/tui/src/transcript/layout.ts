@@ -18,7 +18,7 @@ import {
 } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
-import { padEnd, textWidth, truncate } from '../text/width'
+import { padEnd, textWidth, truncate, widthMethod } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
@@ -177,7 +177,7 @@ export class BlockCache {
     parts.forEach((block, i) => {
       if (i > 0) out.push([])
       const open = i === parts.length - 1
-      const key = `${width}\u0000${theme.name}\u0000${block}`
+      const key = `${width}\u0000${widthMethod()}\u0000${theme.name}\u0000${block}`
       let rows = open ? undefined : this.rows.get(key)
       if (rows === undefined) {
         rows = renderMarkdown(sanitize(clip(block, width)), theme, width)

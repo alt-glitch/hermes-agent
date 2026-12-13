@@ -8,7 +8,7 @@ import type { Prompt } from '@hermes/wire'
 import type { Unit } from '../model/composer'
 import type { Finished, SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
-import { padEnd, textWidth, truncate } from '../text/width'
+import { padEnd, textWidth, truncate, widthMethod } from '../text/width'
 import type { Density, LayoutOptions } from '../transcript/layout'
 import type { Viewport } from '../transcript/viewport'
 import { sanitize } from '../text/sanitize'
@@ -358,7 +358,7 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}|${widthMethod()}`
 }
 
 export function screen(input: ScreenInput): Screen {

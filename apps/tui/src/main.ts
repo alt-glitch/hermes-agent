@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { createCliRenderer, type KeyEvent } from '@opentui/core'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
 import { runLines } from './lines/run'
+import { useWidthMethod } from './text/width'
 import { TerminalApp } from './run/app'
 import { DAY, NIGHT } from './views/palette'
 import type { Screen } from './views/screen'
@@ -104,6 +105,8 @@ async function main(): Promise<void> {
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
   unstickInput(process.stdin)
+  // Lay text out as this renderer measures it; the terminal's answer to the capability queries can change it.
+  useWidthMethod(renderer.widthMethod)
   const ui = await mount(renderer, (process.env['NO_COLOR'] ?? '') !== '')
   const surface = ui.surface
   const exit = (code: number): void => {
@@ -189,6 +192,9 @@ async function main(): Promise<void> {
   )
   renderer.keyInput.on('paste', (e: { bytes: Uint8Array }) => app?.paste(new TextDecoder().decode(e.bytes)))
   renderer.on('resize', () => app?.render())
+  renderer.on('capabilities', () => {
+    if (useWidthMethod(renderer.widthMethod)) app?.render()
+  })
   surface.onMouseScroll = e => {
     const d = e.scroll?.direction
     if (d === 'up' || d === 'down') app?.wheel(d)
