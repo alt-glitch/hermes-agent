@@ -7,6 +7,8 @@ the code is `doctor`'s job.
 
 from pathlib import Path
 
+from hermes.plugins.installation.previous import diagnose
+
 Check = tuple[bool, str, str]
 
 
@@ -22,7 +24,9 @@ def check(path: Path) -> list[Check]:
         manifest = load_manifest(path)
     except ManifestError as error:
         if any((path / old).is_file() for old in PREVIOUS_MANIFESTS) and not (path / "plugin.toml").exists():
-            return [(False, "manifest", "plugin.yaml is the previous plugin API; port it to plugin.toml")]
+            return [(False, "manifest", "plugin.yaml is the previous plugin API; port it to plugin.toml"),
+                    *((finding.portable, f"{finding.where} {finding.what}", finding.becomes)
+                      for finding in diagnose(path))]
         return [(False, "manifest", str(p)) for p in error.problems]
     results: list[Check] = [(True, "manifest", f"{manifest.id} {manifest.version}, plugin API {manifest.api}")]
     results.append((API_VERSION.loads(manifest.api), "plugin API",

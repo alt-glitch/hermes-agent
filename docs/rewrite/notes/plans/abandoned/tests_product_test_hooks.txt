@@ -1,0 +1,48 @@
+agent/environment_probe.py:236:def _reset_cache_for_tests
+agent/i18n_layers.py:277:def _reset_registry_for_tests
+agent/monitoring/emitter.py:157:def reset_emitter_for_tests
+agent/outbound_webhooks.py:148:def reset_for_tests
+agent/plugin_llm.py:623:def make_plugin_llm_for_test
+agent/provider_registry.py:159:    def reset_for_tests
+agent/proxy_sources/iron_proxy.py:954:def _reset_for_tests
+agent/relay_runtime.py:360:    def reset_for_tests
+agent/relay_runtime.py:1434:def _reset_for_tests
+agent/secret_sources/registry.py:234:def _reset_registry_for_tests
+agent/shell_hooks.py:357:def reset_for_tests
+agent/subagents/background.py:1402:def _reset_for_tests
+bots/roster_probe.py:503:def _reset_cache_for_tests
+hermes_cli/anon_auth.py:584:def reset_mint_memo_for_tests
+hermes_cli/anon_challenge.py:314:def reset_for_tests
+hermes_cli/dashboard_auth/native_flow.py:161:def _reset_for_tests
+hermes_cli/dashboard_auth/ws_tickets.py:97:def _reset_for_tests
+hermes_cli/free_tier_bootstrap.py:121:def reset_for_tests
+hermes_cli/observability/relay_shared_metrics.py:1699:def _reset_for_tests
+hermes_cli/onboarding_due.py:83:def reset_for_tests
+hermes_cli/plugins.py:960:def _reset_plugin_managers_for_tests
+hermes_cli/webapp_sign_in.py:222:def _reset_for_tests
+hermes_startup_watchdog.py:506:def _reset_for_tests
+plugins/config_backends/remote/__init__.py:29:def _reset_for_tests
+scripts/ci/classify_changes.py:678:def _py_test_only
+speech/synthesis/lifecycle.py:303:def _reset_tts_leases_for_tests
+tools/mcp/auth/coordinator.py:644:def reset_manager_for_tests
+tools/mcp/transport.py:367:def reset_osv_cache_for_tests
+tui_gateway/server_requests.py:434:def reset_for_tests
+agent/credential_pool.py:707:    if os.environ.get("PYTEST_CURRENT_TEST"):
+gateway/run_shutdown.py:2103:        if not os.environ.get("PYTEST_CURRENT_TEST"):
+hermes_cli/_early_recovery.py:1365:    return "PYTEST_CURRENT_TEST" in os.environ and root == Path(__file__).resolve().parent.parent
+hermes_cli/auth_nous.py:486:    if os.environ.get("PYTEST_CURRENT_TEST"):
+hermes_cli/auth_oauth_grants.py:798:    if os.environ.get("PYTEST_CURRENT_TEST"):
+hermes_cli/auth_xai.py:119:    real_home_env = os.environ.get("HOME", "") if os.environ.get("PYTEST_CURRENT_TEST") else ""
+hermes_cli/banner.py:274:    ``PYTEST_CURRENT_TEST`` is only set while a test runs, not during
+hermes_cli/banner.py:277:    return "PYTEST_CURRENT_TEST" in os.environ or "pytest" in sys.modules
+hermes_cli/cli_shutdown.py:74:    if os.environ.get("PYTEST_CURRENT_TEST"):
+hermes_cli/main_install_repair.py:57:    return "PYTEST_CURRENT_TEST" in os.environ and root == Path(project_root_str())
+hermes_cli/managed_scope.py:51:    return "PYTEST_CURRENT_TEST" in os.environ
+persistence/sqlite/_state/guard.py:51:_TEST_ISOLATION_MARKER_ENV = "HERMES_TEST_ISOLATION"
+persistence/sqlite/_state/guard.py:57:        os.environ.get("PYTEST_CURRENT_TEST")
+persistence/sqlite/_state/guard.py:67:#: process has no ``python -m pytest`` ancestor, only ``python .../run_tests_parallel.py``.
+persistence/sqlite/_state/guard.py:69:#: naming the file (``hermes chat -q "fix scripts/run_tests_parallel.py"``) is no test.
+persistence/sqlite/_state/guard.py:70:_TEST_RUNNER_SCRIPT = "run_tests_parallel.py"
+plugins/model-providers/router/__init__.py:240:    if os.environ.get("PYTEST_CURRENT_TEST"):
+tui_gateway/contracts/events.py:13:``HERMES_TEST_ISOLATION``).
+tui_gateway/contracts/registry.py:124:STRICT = bool(os.environ.get("HERMES_TEST_ISOLATION"))

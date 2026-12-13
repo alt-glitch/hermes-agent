@@ -8,15 +8,17 @@ spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 
 import os
 import re
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from hermes.gateway.inbound.routing import live_session
+from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
+from hermes.slash import Surface, bind, groups
 
 if TYPE_CHECKING:
-    from hermes.core.i18n import Strings
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
+    from hermes.slash.reply import Confirm
     from hermes.slash.skills import ChatSkill
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
@@ -25,42 +27,36 @@ _UNDERSCORES = re.compile(r"_{2,}")
 _PAGE = {"telegram": 15}
 
 
-class GatewayHost:
-    def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool) -> None:
-        from hermes.core.i18n import Strings
-        from hermes.slash import Surface
+class GatewayHost(ServerHost):
+    """A chat's conversation as a slash-command host: the server's session capabilities
+    (`rpc.handlers.slash.ServerHost`) over the route's live session, with the chat's page size and busy
+    rule. A chat is busy while its turn runs and until `/stop` has been answered (`chat_commands`)."""
 
-        self.surface = Surface.GATEWAY
-        self.home = runtime.home
-        self.profile_owner = runtime.app.services.profile_owner
-        self.config: Mapping[str, Any] = runtime.tree
-        self.environ: Mapping[str, str] = _environ(runtime)
-        self.strings: Strings = Strings.for_profile(runtime.home.path, runtime.tree, self.environ)
-        self.cwd = runtime.home.path
-        self._runtime = runtime
-        self._session = session
+    def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool,
+                 admin: bool = False) -> None:
+        from hermes.core.i18n import Strings
+
+        environ = _environ(runtime)
+        super().__init__(runtime.app.services, live_session(session), environ, runtime.tree,
+                         Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
+                         runtime.home.path)
         self._running = running
-        self._settings: dict[str, Any] = {"page_size": _PAGE.get(platform, 20),
-                                          "busy_input_mode": runtime.settings.busy_mode}
+        self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
+        self.set_setting("page_size", _PAGE.get(platform, 20))
+        self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
     @property
     def busy(self) -> bool:
         return self._running
 
-    @property
-    def session_id(self) -> str | None:
-        return self._session
 
-    def messages(self) -> Sequence[Mapping[str, Any]]:
-        rows, _more = self._runtime.app.services.catalog.messages(self._session, before=None,
-                                                                  limit=10_000)
-        return [{"role": row.role, "content": row.content, "timestamp": row.timestamp} for row in rows]
+# What `inbound.chat_commands` answers itself, before this table: the chat's own lifecycle and settings.
+CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "busy", "sethome", "status", "platforms",
+                  "restart", "whoami"})
 
-    def setting(self, name: str) -> Any:
-        return self._settings.get(name)
-
-    def set_setting(self, name: str, value: Any) -> None:
-        self._settings[name] = value
+TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
+                                groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
+                                groups.CHAT_PERSONALITY, elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:
@@ -73,13 +69,15 @@ def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, 
     return chat_command(host, platform, "/" + name, args)
 
 
-def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str, *, running: bool) -> tuple[str, str | None]:
-    """The reply to the command and any setup question to send through this same conversation."""
+def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
+        *, running: bool, admin: bool = False) -> tuple[str, str | None, Confirm | None]:
+    """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
+    question), and the question to ask before a destructive command runs."""
     from hermes.slash import Effect, dispatch
 
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
-    host = GatewayHost(runtime, chat.platform, session, running=running)
+    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin)
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",
@@ -87,8 +85,9 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str, *, ru
         "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
-    reply = dispatch(text, host)
-    return mentions(reply.plain().strip("\n"), chat.platform), reply.payload if reply.effect is Effect.SUBMIT else None
+    reply = dispatch(text, host, TABLE)
+    seed = reply.payload if reply.effect is Effect.SUBMIT else None
+    return mentions(reply.plain().strip("\n"), chat.platform), seed, reply.confirm
 
 
 def mentions(text: str, platform: str) -> str:

@@ -58,6 +58,8 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
     for entry in plugins.entries:
         if getattr(args, "enabled", False) and entry.state.value != "enabled":
             continue
+        if (getattr(args, "no_bundled", False) or getattr(args, "user", False)) and entry.origin.value == "bundled":
+            continue
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
@@ -165,7 +167,7 @@ def enable_plugin(home: Home, environ: Mapping[str, str], name: str, *, allow_to
         print(f"Plugin '{name}' is already enabled.")
         return 0
     try:
-        turn_on(home, name)
+        turn_on(home, name, environ)
     except PluginOpError as error:
         print(f"Error: {error}")
         return 1

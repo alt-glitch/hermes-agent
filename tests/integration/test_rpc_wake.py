@@ -43,6 +43,9 @@ class _Packages:
     def ensure(self, name: str) -> None:
         self.installed.append(name)
 
+    def ensure_tool(self, name: str) -> None:
+        self.installed.append(name)
+
     def available(self, name: str) -> bool:
         return name in self.installed
 

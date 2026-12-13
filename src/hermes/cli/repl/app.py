@@ -584,12 +584,12 @@ class Repl:
 
     def _slash(self, line: str) -> None:
         from hermes.cli.repl.slash_host import SlashHost
-        from hermes.cli.slash import HANDLERS
+        from hermes.cli.slash import TABLE
         from hermes.slash import dispatch
 
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
-        reply = dispatch(line, SlashHost(self), HANDLERS, counted=self._count_command)
+        reply = dispatch(line, SlashHost(self), TABLE, counted=self._count_command)
         if reply.lines:  # before the effect: `/retry` says "Retrying" before its message is sent again, as main
             self.view.write(self.view.reply(reply))
         self._apply(reply)
@@ -639,10 +639,10 @@ class Repl:
 
     def _answer_confirm(self, confirm: Confirm, raw: str | None) -> None:
         from hermes.cli.repl.slash_host import SlashHost
-        from hermes.cli.slash import HANDLERS
+        from hermes.cli.slash import TABLE
         from hermes.slash import answer
 
-        reply = answer(confirm, raw, SlashHost(self), HANDLERS)
+        reply = answer(confirm, raw, SlashHost(self), TABLE)
         if reply.lines:
             self.view.write(self.view.reply(reply))
         self._apply(reply)

@@ -1,4 +1,4 @@
-"""LINE through the Messaging API: a signed webhook in, reply tokens and pushes out, standard library.
+"""LINE through the Messaging API: a signed webhook in, reply tokens and pushes out, over httpx.
 
 Configured by `LINE_CHANNEL_ACCESS_TOKEN` and `LINE_CHANNEL_SECRET` (or the block's
 `channel_access_token`/`channel_secret`). Also read, the environment before the block: `LINE_HOST`
@@ -124,6 +124,8 @@ class LineAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        await self.api.aclose()
+        await self.data.aclose()
         server, self._server = self._server, None
         if server is not None:
             server.close()

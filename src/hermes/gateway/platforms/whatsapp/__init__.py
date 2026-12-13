@@ -202,7 +202,8 @@ class WhatsAppAdapter:
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         """A file the bridge already downloaded into the cache dirs (or, from an old bridge, a URL)."""
         if media.ref.startswith(("http://", "https://")):
-            return await Web().download(media.ref, limit)
+            async with Web() as web:
+                return await web.download(media.ref, limit)
         path = Path(media.ref)
         if not self.where.holds(path):
             raise ValueError(f"{media.ref} is outside the media cache")

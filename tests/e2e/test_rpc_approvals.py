@@ -124,3 +124,32 @@ def test_an_interrupt_while_asking_withdraws_the_card_and_runs_nothing(stdio: An
     state = peer.call("session.follow", {"session": "ap-stop", "epoch": "stale"})
     assert state["head"] >= 1 and peer.events[-1]["event"]["state"]["prompts"] == []
     assert target.exists()
+
+
+def test_yolo_from_the_terminal_ui_skips_the_card_for_this_conversation_until_turned_off(stdio: Any,
+                                                                                        tmp_path: Path) -> None:
+    """`/yolo` (main's terminal UI: "yolo on" / "yolo off") bypasses the approval for the conversation:
+    the dangerous command runs without a card; turned off, the next one asks again."""
+    first, second = tmp_path / "work" / "first", tmp_path / "work" / "second"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    peer, _log = stdio([{"text": "Hi."}, _rm(first), {"text": "Removed."}, _rm(second), {"text": "Asked."}])
+    peer.call("hello", {"protocol": 1, "client": "tui"})
+    peer.call("session.follow", {"session": "yolo"})
+    peer.call("turn.send", {"session": "yolo", "request": "y-1", "text": "hello",
+                            "create": {"source": "tui", "cwd": str(tmp_path)}})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+    assert peer.call("commands.run", {"session": "yolo", "request": "y-2", "line": "/yolo"})["output"] == "yolo on"
+    mark = len(peer.events)
+    peer.call("turn.send", {"session": "yolo", "request": "y-3", "text": "delete the first"})
+    assert peer.until("turn.finished", since=mark)["event"]["outcome"] == "answered"
+    assert "prompt.opened" not in [e["event"]["kind"] for e in peer.events[mark:]]
+    assert not first.exists()
+    assert peer.call("commands.run", {"session": "yolo", "request": "y-4", "line": "/yolo"})["output"] == "yolo off"
+    mark = len(peer.events)
+    peer.call("turn.send", {"session": "yolo", "request": "y-5", "text": "delete the second"})
+    prompt = peer.until("prompt.opened", since=mark)["event"]["prompt"]
+    assert peer.call("turn.respond", {"session": "yolo", "prompt": prompt["id"],
+                                      "answer": {"kind": "approval", "decision": "deny"}})["accepted"]
+    assert peer.until("turn.finished", since=mark)["event"]["outcome"] == "answered"
+    assert second.exists()

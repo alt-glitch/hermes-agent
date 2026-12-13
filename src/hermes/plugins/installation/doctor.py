@@ -27,8 +27,9 @@ def main(argv: list[str]) -> int:
         print("ERROR: plugin.toml has problems: " + "; ".join(map(str, error.problems)))
         return 0
     store = ConfigStore(home.path)
-    handle = PluginHandle(home, manifest, root, dict(os.environ), user_config=store.user, dotenv=lambda: {})
-    activation = Activation(handle)
+    environ = dict(os.environ)
+    handle = PluginHandle(home, manifest, root, environ, user_config=store.user, dotenv=lambda: {})
+    activation = Activation(handle, home, environ)
     errors = 0
     try:
         activation.ensure()

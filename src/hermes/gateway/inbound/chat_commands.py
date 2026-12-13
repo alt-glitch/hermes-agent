@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway.config import HomeChannel
-from hermes.gateway.slash_access import policy
+from hermes.gateway.inbound import slash_host
+from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
@@ -46,6 +47,7 @@ class Confirm:
     title: str
     requester: Sender
     chat: ChatRef
+    then: str = ""   # the slash line to run once approved (`/undo now 2`); empty: `/new` with `title`
 
 
 def confirm_buttons(confirm_id: str, labels: Strings) -> tuple[tuple[Button, ...], ...]:
@@ -62,7 +64,10 @@ class Commands:
         # `main` treats the session as idle from that answer on (`_interrupt_and_clear_session`).
         self.stopping: dict[str, TurnId] = {}
 
-    async def handle(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str) -> None:
+    async def handle(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str, *,
+                     hooks: bool = True) -> None:
+        """*hooks*: whether the user's `command:<name>` hooks are asked first (not again for the command
+        one of them rewrote this one to, as `main`)."""
         rt = self.runtime
         prefix = served.adapter.caps.command_prefix
         name, _, rest = text[len(prefix):].partition(" ") if text.startswith(prefix) else text[1:].partition(" ")
@@ -84,6 +89,21 @@ class Commands:
         if turn != self.stopping.get(session):
             self.stopping.pop(session, None)   # that turn is over
         running = turn is not None and session not in self.stopping
+        if hooks and command is not None and not answering and not running and rt.hooks.hooks:
+            # `main` asks them only with no turn running: a slow hook must not hold up /stop for a live agent
+            decision = await rt.hooks.decide(name, {"platform": inbound.chat.platform, "user_id": inbound.sender.id,
+                                                    "command": name, "raw_command": typed, "args": rest,
+                                                    "raw_args": rest})
+            if decision is not None and decision.kind == "rewrite":
+                rewritten = f"{prefix}{decision.command} {decision.args}".strip()
+                await self.handle(served, replace(inbound, text=rewritten), target, request, rewritten, hooks=False)
+                return
+            if decision is not None:
+                said = decision.message if decision.kind == "handled" else (
+                    decision.message or rt.labels("gateway.hooks.command_blocked", command=typed))
+                if said:
+                    await rt.say(session, target, said)
+                return
         if answering and not waiting:
             await self.answer_confirm(served, inbound, target, {"approve": "once", "deny": "cancel"}.get(name, name))
             return
@@ -121,12 +141,12 @@ class Commands:
                 await rt.say(session, target, await asyncio.to_thread(self._status, served, inbound, route, running))
             case "platforms":
                 await rt.say(session, target, self._platforms(rest))
+            case "whoami":
+                await rt.say(session, target, self._whoami(served, inbound))
             case "restart":
                 await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
             case _ if command is None and registry().replacement(typed) is None:
-                from hermes.gateway.inbound import slash_host
-
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
                     await rt.say(session, target, rt.labels("gateway.unknown_command", command=typed))
@@ -138,13 +158,17 @@ class Commands:
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
-                from hermes.gateway.inbound import slash_host
-
-                answer, seed = await asyncio.to_thread(slash_host.run, rt, inbound, session,
-                                                      f"/{typed} {rest}".rstrip(), running=running)
+                answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
+                                                             f"/{typed} {rest}".rstrip(), running=running,
+                                                             admin=self._admin(served, inbound))
+                if asked is not None:
+                    await self._ask(served, inbound, target, route, Confirm(
+                        secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
+                        asked.detail)
+                    return
                 if answer:
                     await rt.say(session, target, answer)
-                if name == "blueprint" and seed:
+                if seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
                     await rt._send(route, inbound, target, [request], seed, "queue")
 
     def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
@@ -160,6 +184,29 @@ class Commands:
             if denied := self._refused(served, inbound, command, ""):
                 return denied
         return skill.problem
+
+    def _whoami(self, served: Platform, inbound: Inbound) -> str:
+        """`main`'s gateway `/whoami`: the platform, DM or group, the sender's id, their tier and, for a
+        user, the commands they may run (the always-allowed floor first)."""
+
+        labels, chat = self.runtime.labels, inbound.chat
+        rule = policy(served.settings.extra, chat.chat_type)
+        dm = chat.chat_type.value in ("dm", "direct", "private", "")
+        user = inbound.sender.id or "?"
+        head = labels("gateway.whoami.header", platform=chat.platform,
+                      scope=labels("gateway.whoami.scope_dm" if dm else "gateway.whoami.scope_group"), user_id=user)
+        if not rule.enabled:
+            return head + labels("gateway.whoami.tier_unrestricted")
+        if rule.is_admin(user):
+            return head + labels("gateway.whoami.tier_admin")
+        runnable = list(dict.fromkeys(["help", "whoami", *sorted(rule.runnable)]))
+        return head + labels("gateway.whoami.tier_user", commands=", ".join(map(shown, runnable)))
+
+    @staticmethod
+    def _admin(served: Platform, inbound: Inbound) -> bool:
+        """The sender is on the chat's admin list, or the chat has none (`slash_access`)."""
+        rule = policy(served.settings.extra, inbound.chat.chat_type)
+        return rule.is_admin(inbound.sender.id) or rule.is_admin(inbound.sender.id_alt)
 
     @staticmethod
     def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:
@@ -182,15 +229,21 @@ class Commands:
     async def _new(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, name: str,
                    title: str, *, running: bool) -> None:
         if not running and self.runtime.settings.confirm_new:
-            confirm = Confirm(secrets.token_hex(4), name, title, inbound.sender, inbound.chat)
-            self.confirms[route.session] = confirm
-            labels = self.runtime.labels
-            buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
-            prompt = labels("gateway.confirm.destructive_prompt", command=name,
-                            detail=labels("gateway.confirm.detail_new"), prefix=served.adapter.caps.command_prefix)
-            await self.runtime.say(route.session, target, prompt, buttons=buttons)
+            await self._ask(served, inbound, target, route,
+                            Confirm(secrets.token_hex(4), name, title, inbound.sender, inbound.chat),
+                            self.runtime.labels("gateway.confirm.detail_new"))
             return
         await self._reset(inbound, target, route, title)
+
+    async def _ask(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, confirm: Confirm,
+                   detail: str) -> None:
+        """`main`'s destructive-command question, with buttons where the platform has them."""
+        self.confirms[route.session] = confirm
+        labels = self.runtime.labels
+        buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
+        prompt = labels("gateway.confirm.destructive_prompt", command=confirm.command, detail=detail,
+                        prefix=served.adapter.caps.command_prefix)
+        await self.runtime.say(route.session, target, prompt, buttons=buttons)
 
     async def answer_confirm(self, served: Platform, inbound: Inbound, target: ReplyTarget, choice: str,
                              confirm_id: str | None = None) -> None:
@@ -202,7 +255,7 @@ class Commands:
             await rt.say(route.session, target, rt.labels("platform.telegram.slash_confirm.already_resolved"))
             return
         rule = policy(served.settings.extra, confirm.chat.chat_type)
-        if denied := rt.settings.approvals.refusal(rule, inbound.sender, confirm.requester, "new", rt.labels):
+        if denied := rt.settings.approvals.refusal(rule, inbound.sender, confirm.requester, confirm.command, rt.labels):
             await rt.say(route.session, target, denied)
             return
         del self.confirms[route.session]
@@ -214,7 +267,13 @@ class Commands:
             saved = await asyncio.to_thread(_save, rt, ("approvals", "destructive_slash_confirm"), False)
             suffix = rt.labels("gateway.confirm.destructive_optout" if saved else
                                "gateway.confirm.destructive_optout_save_failed")
-        await self._reset(inbound, target, route, confirm.title, suffix=suffix)
+        if not confirm.then:
+            await self._reset(inbound, target, route, confirm.title, suffix=suffix)
+            return
+        running = rt.app.services.live.running(route.live_session) is not None
+        answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
+                                                        running=running)
+        await rt.say(route.session, target, answer + suffix)
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:
@@ -230,6 +289,9 @@ class Commands:
         if tip:
             body += labels("gateway.reset.tip", tip=tip)
         await rt.say(route.session, target, body + suffix)
+        ended = {"platform": inbound.chat.platform, "user_id": inbound.sender.id, "session_key": route.key}
+        await rt.hooks.emit("session:end", dict(ended))
+        await rt.hooks.emit("session:reset", dict(ended))
         # the old conversation's answer may still be on the wire: the new one's writes come after it
         rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 

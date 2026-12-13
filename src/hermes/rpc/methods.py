@@ -2055,14 +2055,56 @@ class RunCommand:
     line: str
     """The whole line as typed, starting with "/"."""
     session: SessionId | None = None
+    answer: str | None = None
+    """The key of the choice the user made when `line` answered with `CommandResult.confirm`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandSpan:
+    text: str
+    tone: Literal["plain", "dim", "bold", "accent", "error", "warn", "ok"] = "plain"
+    """How the client draws it: the skin's accent, a dimmed hint, an error..."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandChoice:
+    key: str
+    """What `commands.run` is given back as `answer`: "once", "always", "cancel"."""
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandConfirm:
+    """A destructive command waiting for a yes (`approvals.destructive_slash_confirm`): ask, then run
+    `commands.run` again with the same `line` and `answer` set to the chosen key."""
+
+    kind: Literal["confirm"] = "confirm"
+    command: str
+    title: str
+    detail: str
+    choices: tuple[CommandChoice, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandEffect:
+    """What only the client can do after a command. `value`: the text for `draft`, the setting's
+    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes."""
+
+    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]
+    value: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandResult:
     output: str
-    """Text to show the user (markdown)."""
+    """Text to show the user (markdown): `lines` flattened, for a client that draws no tones."""
     session: SessionId | None = None
     """A session the command created or switched to (/new, /branch, /resume); open it."""
+    lines: tuple[tuple[CommandSpan, ...], ...] = ()
+    """The reply's lines, each a run of spans with their tone."""
+    effect: CommandEffect | CommandConfirm | None = None
+    """What the client does after drawing `lines`: apply an effect, or ask the question first."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

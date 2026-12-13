@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
+from pm import InstallError
 
 if TYPE_CHECKING:
     from hermes.core.background import Process
@@ -47,19 +48,20 @@ class Provisioner(Protocol):
         ...
 
     def ensure(self, name: str) -> None:
-        """Install the extra now if it is missing; raises with the reason when it cannot."""
+        """Install the extra now if it is missing; raises `pm.InstallError` with the reason when it cannot."""
         ...
 
-
-class ProvisioningUnavailable(Exception):
-    """Installing packages needs `pm`, which this build does not have yet."""
+    def ensure_tool(self, name: str) -> None:
+        """Install pm's program *name* (`ffmpeg`, `node`, ...) if it is missing; raises `pm.InstallError`."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
 class NoProvisioner:
-    """The answers while `pm` is not wired in: no extra is installed, every extra counts as
-    installable on this machine (no platform gate is known, which is `pm`'s own reading of a
-    missing gate), and installing fails with a plain message."""
+    """The answers for a copy of Hermes with no project file to read its extras from (and for tests that
+    want no optional package): no extra is installed, every extra counts as installable on this machine
+    (no platform gate is known, which is `pm`'s own reading of a missing gate), and installing fails with
+    a plain message."""
 
     def available(self, name: str) -> bool:
         return False
@@ -68,7 +70,11 @@ class NoProvisioner:
         return True
 
     def ensure(self, name: str) -> None:
-        raise ProvisioningUnavailable(f"cannot install {name}: package provisioning is not in this build yet")
+        raise InstallError(name, "this copy of Hermes has no project file to install optional packages from",
+                           "reinstall Hermes with its installer")
+
+    def ensure_tool(self, name: str) -> None:
+        raise InstallError(name, "this copy of Hermes cannot install programs", f"install {name} yourself")
 
 
 class ToolHooks(Protocol):

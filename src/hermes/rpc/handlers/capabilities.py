@@ -422,10 +422,7 @@ def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry
     return {key: entry for key, entry in command_entries(settings, catalog, "cli").items() if key not in bundles}
 
 
-# Slash commands: the shared registry (`hermes.slash`), bound in `slash`. Three run here because
-# they change what this server publishes: /title and /branch (sessions.changed), /model.
-
-_OWN = frozenset({"title", "branch", "model"})
+# Slash commands: the shared registry (`hermes.slash`), bound in `slash`; `slash.OWN` run here.
 
 
 def _command_folder(call: Call[Services], params: m.CommandScope | m.RunCommand) -> Path | None:
@@ -456,7 +453,7 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
     command = registry().resolve(word)
     if command is not None and command.name in _slash.CLIENT:
         raise Fail("invalid_params", f"/{command.name} is drawn by the client, not run on the server", path="$.line")
-    if command is not None and command.name in _OWN:
+    if command is not None and command.name in _slash.OWN:
         match command.name:
             case "title":
                 return _title(call, params.session, rest)

@@ -1,4 +1,8 @@
-# Plugin API 1 reference (1.3)
+# Plugin API 1 reference (1.4)
+
+API 1.4 adds `plugin.home`, the profile's directory, for a plugin whose job is the profile itself (the bundled
+disk-cleanup finds and removes what sessions left there). Declare `api = "1.4"` to use it. Hermes' own files
+in the profile are not the plugin's to write.
 
 API 1.3 adds a notification after a skill review writes both reports. Declare `api = "1.3"`
 and register a `[[hook]]` with `event = "curator.end"` to receive it. This is the typed
@@ -81,7 +85,7 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None`, `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None`, `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)` |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |

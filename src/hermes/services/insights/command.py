@@ -1,4 +1,4 @@
-"""`hermes insights [--days N] [--source S]` and the terminal's `/insights [N | --days N] [--source S]`."""
+"""`hermes insights [--days N] [--source S]`, and the parts `/insights` shares (`generate`, `parse_args`)."""
 
 import re
 import sqlite3
@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
-    from hermes.slash import Call, Reply
 
 
 class Invocation(Protocol):
@@ -94,14 +93,3 @@ def parse_args(text: str) -> tuple[int, str | None] | str:
             days = int(word) if word.isdecimal() else days
             i += 1
     return days, source
-
-
-def slash_insights(call: Call) -> Reply:
-    """`/insights` in the terminal: the same page `hermes insights` prints."""
-    from hermes.slash import Reply
-
-    t = call.host.strings
-    parsed = parse_args(call.args)
-    if isinstance(parsed, str):
-        return Reply.say(f"  {t('gateway.insights.invalid_days', value=parsed)}")
-    return Reply.say(*_terminal_text(call.host.home.path, *parsed, t).split("\n"))

@@ -281,7 +281,7 @@ class Host:
             if ownership.marker(home):
                 lease.release()
                 return
-        environ = profile_environ(home, self.environ)
+        environ = profile_environ(home, self.environ, served=not launch)
         if not launch and self.upgrade is not None:   # the launch profile's was upgraded by the command line
             await asyncio.to_thread(self.upgrade, home, environ)
         tree, user = load_config(home, environ, quiet=not launch)

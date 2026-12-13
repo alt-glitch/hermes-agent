@@ -129,7 +129,8 @@ def main() -> int:
         log = (args.homes / f"shard-{index}.log").open("w")
         env_home = args.homes / f"home-{index}"
         command = ["env", f"BENCH_HOME={env_home}", *main_env, args.wrapper, str(ROOT / ".venv/bin/python"),
-                   "-m", "pytest", "-rfEs", "-p", "no:randomly",
+                   # A file that fails to import is an error, and the shard's other files still run.
+                   "-m", "pytest", "-rfEs", "-p", "no:randomly", "--continue-on-collection-errors",
                    f"--junitxml={args.homes / f'shard-{index}.xml'}", *[str(f.relative_to(ROOT)) for f in shard]]
         running.append((index, log, subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)))
     totals: dict[str, int] = {}

@@ -84,6 +84,7 @@ def _certificates(folder: str) -> tuple[str, ssl.SSLContext]:
 class StandIn:
     def __init__(self) -> None:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.scope = "https://api.botframework.com/.default"   # the one Azure AD grants (Entra tests set Foundry's)
         self.lock = threading.Lock()
         self.activities: list[tuple[str, dict[str, Any]]] = []   # (conversation id, activity)
         self.posts: list[str] = []
@@ -183,7 +184,7 @@ class StandIn:
                         self.answer(401, {"error": "invalid_client", "error_description":
                                           "AADSTS7000215: Invalid client secret provided. Ensure the secret being "
                                           "sent in the request is the client secret value.\r\nTrace ID: 1"})
-                    elif form.get("scope") != "https://api.botframework.com/.default":
+                    elif form.get("scope") != standin.scope:
                         self.answer(400, {"error": "invalid_scope"})
                     else:
                         self.answer(200, {"token_type": "Bearer", "expires_in": 3599, "access_token": standin.token})

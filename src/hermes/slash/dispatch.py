@@ -1,58 +1,19 @@
-"""From a typed `/line` to its reply: the registry names the command, the handler table runs it.
+"""From a typed `/line` to its reply: the registry names the command, the surface's table runs it.
 
 Order for a name the registry does not have: a retired name answers what replaced it and runs
 nothing. Quick commands, skill bundles and skill commands have priority over a unique prefix
 of a command's name expands to it (an exact name wins, then the shortest, as completion does);
-otherwise the unknown-command lines. Handlers are imported only when chosen.
+otherwise the unknown-command lines. A registered command runs its handler in the surface's
+`Table`, or answers why this surface does not run it (`table.Refused`); one the surface does not
+offer says where it runs instead.
 """
 
 import difflib
-import importlib
 from collections.abc import Callable, Mapping
 
 from hermes.slash.registry import SlashCommand, Surface, normalize, registry
 from hermes.slash.reply import Call, Confirm, Effect, Host, Reply, Span, Tone
-
-# command name -> ("module:function", host members it needs beyond the base `Host`). A command
-# not listed, or whose needs the host lacks, is not in this build on that surface.
-type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
-
-# The handlers every surface shares. A surface passes its own table to `dispatch` to add the commands
-# only it can answer (the terminal's `/skin`, the gateway's `/sethome`); a handler is imported only
-# when its command runs, and must live in a package the surface may import.
-HANDLERS: Handlers = {
-    "help": ("hermes.slash.info:help_", ("environ",)),
-    "skills": ("hermes.slash.write_approval:review", ("profile_owner",)),
-    "memory": ("hermes.slash.write_approval:review", ("profile_owner",)),
-    "bundles": ("hermes.slash.skills:list_bundles", ("environ",)),
-    "blueprint": ("hermes.slash.automations:blueprint", ("environ",)),
-    "suggestions": ("hermes.slash.automations:review", ("environ",)),
-    "profile": ("hermes.slash.info:profile", ("environ",)),
-    "quit": ("hermes.slash.session:quit_", ()),
-    "new": ("hermes.slash.session:new", ()),
-    "clear": ("hermes.slash.session:clear", ()),
-    "redraw": ("hermes.slash.session:redraw", ()),
-    "history": ("hermes.slash.session:history", ()),
-    "title": ("hermes.slash.session:title", ()),
-    "retry": ("hermes.slash.session:retry", ("rewind", "retry_target")),
-    "undo": ("hermes.slash.session:undo", ("rewind",)),
-    "resume": ("hermes.slash.session:resume", ()),
-    "stop": ("hermes.slash.session:stop", ()),
-    "queue": ("hermes.slash.queue:queue", ("queued",)),
-    "steer": ("hermes.slash.queue:steer", ()),
-    "autoprune": ("hermes.slash.session:autoprune", ("environ",)),
-    "busy": ("hermes.slash.settings:busy", ()),
-    "status": ("hermes.slash.reports:status", ("facts", "environ")),
-    "config": ("hermes.slash.reports:config", ("facts", "environ")),
-    "toolsets": ("hermes.slash.reports:toolsets", ("selected_toolsets",)),
-    "platforms": ("hermes.slash.reports:platforms", ("platform_homes", "environ")),
-    "usage": ("hermes.slash.reports:usage", ("facts",)),
-    "context": ("hermes.slash.reports:context", ("context_breakdown",)),
-    "verbose": ("hermes.slash.settings:verbose", ()),
-    "statusbar": ("hermes.slash.settings:statusbar", ()),
-    "timestamps": ("hermes.slash.settings:timestamps", ()),
-    "reasoning": ("hermes.slash.settings:reasoning", ()),
-}
+from hermes.slash.table import Table
 
 
 def split(line: str) -> tuple[str, str]:
@@ -66,43 +27,48 @@ def not_built(name: str) -> Reply:
     return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
 
 
-def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS, *,
-             counted: Callable[[str], None] | None = None) -> Reply:
+def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[[str], None] | None = None) -> Reply:
     """*counted* hears what `hermes.slash_command.count` calls the typed command, once (`main`'s
     `slash_command_metric_name`): a registered command's canonical name (an alias counts as its
     command), `plugin` or `skill`, else `unknown` (a retired name, a prefix, a typo)."""
     word, args = split(line)
-    table = registry()
-    command = table.resolve(word)
+    found = registry()
+    command = found.resolve(word)
     count = counted or _uncounted
     if command is not None:
         count(command.name)
     else:
-        if (replacement := table.replacement(word)) is not None:
+        if (replacement := found.replacement(word)) is not None:
             count("unknown")
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
         if (answered := _plugin_command(word, args, host)) is not None:
             count("plugin")
             return answered
-        found = _unregistered(word, args, host)
-        count("skill" if isinstance(found, Reply) and found.effect is Effect.SKILL else "unknown")
-        if isinstance(found, Reply):
-            return found
-        command = found
-    review = host.surface is Surface.GATEWAY and (command.extra or {}).get("gateway_gate") == "skills.write_approval"
-    if not command.runs_on(host.surface) and not review:
-        return Reply.say(host.strings("cli.command.messaging_only", command=f"/{word.lower()}"), tone=Tone.ACCENT)
-    target, needs = handlers.get(command.name, ("", ()))
-    if not target or not all(hasattr(host, need) for need in needs):
-        return not_built(command.name)
-    return _load(target)(Call(command, word, args, host))
+        unregistered = _unregistered(word, args, host)
+        count("skill" if isinstance(unregistered, Reply) and unregistered.effect is Effect.SKILL else "unknown")
+        if isinstance(unregistered, Reply):
+            return unregistered
+        command = unregistered
+    if (handler := table.handlers.get(command.name)) is not None:
+        return handler(Call(command, word, args, host))
+    if (refusal := table.refused.get(command.name)) is not None:
+        return Reply.say(refusal.words(host.strings, f"/{command.name}"), tone=Tone.DIM)
+    return elsewhere(word, host)
 
 
 def _uncounted(_name: str) -> None:
     return None
 
 
-def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = HANDLERS) -> Reply:
+def elsewhere(word: str, host: Host) -> Reply:
+    """A registered command this surface does not offer: a chat does not know a terminal command
+    (main's gateway answers it as unknown); the terminal says a messaging command runs in chats."""
+    if host.surface is Surface.GATEWAY:
+        return Reply.say(host.strings("gateway.unknown_command", command=word.lower()))
+    return Reply.say(host.strings("cli.command.messaging_only", command=f"/{word.lower()}"), tone=Tone.ACCENT)
+
+
+def answer[H: Host](confirm: Confirm, raw: str | None, host: H, table: Table[H]) -> Reply:
     """What a confirmation's answer does: a cancel or an answer nobody chose runs nothing; "always"
     saves `approvals.<setting>: false` first; "once" and "always" then run `confirm.then`."""
     t, command = host.strings, confirm.command
@@ -122,7 +88,7 @@ def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = H
                                                                          setting=confirm.setting))
         else:
             before = Reply.say(t("cli.modal.persist_failed_proceeding"))
-    return before.then(dispatch(confirm.then, host, handlers))
+    return before.then(dispatch(confirm.then, host, table))
 
 
 def confirm_choice(confirm: Confirm, raw: str) -> str | None:
@@ -162,16 +128,13 @@ def _unregistered(word: str, args: str, host: Host) -> SlashCommand | Reply:
     quick = host.config.get("quick_commands")
     if isinstance(quick, Mapping) and (word in quick or word.lower() in quick):
         return not_built(word)  # a quick command from config.yaml (exec or alias)
-    extra: set[str] = set()
-    if hasattr(host, "environ"):
-        from hermes.slash import skills as _skills
+    from hermes.slash import skills as _skills
 
-        bundles = _skills.bundle_commands(host.home.path, host.environ)
-        skills = _skills.skill_commands(host)
-        if typed in bundles or typed in skills:
-            return Reply(effect=Effect.SKILL, payload=f"{typed} {args}".rstrip())
-        extra = set(bundles) | set(skills)
-    return _expand(typed, args, host, extra)
+    bundles = _skills.bundle_commands(host.home.path, host.environ)
+    skills = _skills.skill_commands(host)
+    if typed in bundles or typed in skills:
+        return Reply(effect=Effect.SKILL, payload=f"{typed} {args}".rstrip())
+    return _expand(typed, args, host, set(bundles) | set(skills))
 
 
 def _expand(typed: str, args: str, host: Host, extra: set[str]) -> SlashCommand | Reply:
@@ -198,8 +161,3 @@ def _expand(typed: str, args: str, host: Host, extra: set[str]) -> SlashCommand 
     hint = " " + t("cli.command.did_you_mean_one", suggestion=close[0]) if close else ""
     return Reply(((Span(t("cli.command.unknown_nothing_sent", command=typed, hint=hint), Tone.ERROR),),
                   (Span(t("cli.command.type_help"), Tone.DIM),)))
-
-
-def _load(target: str) -> Callable[[Call], Reply]:
-    module, _, function = target.partition(":")
-    return getattr(importlib.import_module(module), function)
