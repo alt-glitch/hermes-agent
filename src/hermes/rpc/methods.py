@@ -2026,6 +2026,7 @@ class CommandConfirm:
     """A destructive command waiting for a yes (`approvals.destructive_slash_confirm`): ask, then run
     `commands.run` again with the same `line` and `answer` set to the chosen key."""
 
+    kind: Literal["confirm"] = "confirm"
     command: str
     title: str
     detail: str
@@ -2049,8 +2050,8 @@ class CommandResult:
     """A session the command created or switched to (/new, /branch, /resume); open it."""
     lines: tuple[tuple[CommandSpan, ...], ...] = ()
     """The reply's lines, each a run of spans with their tone."""
-    effect: CommandEffect | None = None
-    confirm: CommandConfirm | None = None
+    effect: CommandEffect | CommandConfirm | None = None
+    """What the client does after drawing `lines`: apply an effect, or ask the question first."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

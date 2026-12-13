@@ -348,10 +348,9 @@ def context(call: Call[Breakdowns]) -> Reply:
     """Show window occupancy, local estimates and the files that contributed to this prompt."""
     t = call.host.strings
     expanded = call.args.strip().lower() in ("all", "full", "details")
-    try:
-        found = call.host.context_breakdown(expanded=expanded)
-    except Exception as error:  # a report: a failure is said, never raised into the chat
-        return Reply.say(f"  {t('cli.context.compute_failed', error=str(error))}")
+    found = _priced(call, expanded)
+    if isinstance(found, Exception):
+        return Reply.say(f"  {t('cli.context.compute_failed', error=str(found))}")
     if found is None:
         return Reply.say(f"  {t('cli.shared.no_active_agent')}")
     body = [*_grid(found), "", *_breakdown(found, t, expanded)]
@@ -377,14 +376,22 @@ def context_app(call: Call[Breakdowns]) -> Reply:
     roles = Counter(str(row.get("role") or "unknown") for row in rows)
     lines = [f"Conversation: {len(rows)} messages",
              "  " + ", ".join(f"{role}: {roles.get(role, 0)}" for role in ("user", "assistant", "tool", "system"))]
-    try:
-        found = call.host.context_breakdown(expanded=expanded)
-    except Exception as error:  # a report: a failure is said, never raised into the chat
-        return Reply.say(*lines, t("cli.context.compute_failed", error=str(error)))
+    found = _priced(call, expanded)
+    if isinstance(found, Exception):
+        return Reply.say(*lines, t("cli.context.compute_failed", error=str(found)))
     if found is not None and found.model:
         lines.append(f"Model: {found.model}")
     lines.append("Provider: auto")
     return Reply.say(*lines, *(("", *_breakdown(found, t, expanded)) if found is not None else ()))
+
+
+def _priced(call: Call[Breakdowns], expanded: bool) -> ContextBreakdown | Exception | None:
+    """The host's breakdown, or the error that stopped it: `/context` is a report, so a failure is
+    said in the chat, never raised into it."""
+    try:
+        return call.host.context_breakdown(expanded=expanded)
+    except Exception as error:
+        return error
 
 
 def _breakdown(found: ContextBreakdown, t: Strings, expanded: bool) -> list[str]:

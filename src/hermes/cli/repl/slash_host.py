@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.repl.paste import expand
 from hermes.core.config.views import AgentSection
-from hermes.slash.registry import Surface
 from hermes.slash import live
+from hermes.slash.registry import Surface
 from hermes.slash.reply import RetryTarget
 from hermes.slash.reports import Facts
 

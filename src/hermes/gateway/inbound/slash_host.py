@@ -16,7 +16,6 @@ from hermes.rpc.types import SessionId
 from hermes.slash import Surface, bind, groups
 
 if TYPE_CHECKING:
-    from hermes.core.i18n import Strings
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
     from hermes.slash.reply import Confirm
@@ -83,8 +82,8 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
     reply = dispatch(text, host, TABLE)
-    return (mentions(reply.plain().strip("\n"), chat.platform), reply.payload if reply.effect is Effect.SUBMIT else None,
-            reply.confirm)
+    seed = reply.payload if reply.effect is Effect.SUBMIT else None
+    return mentions(reply.plain().strip("\n"), chat.platform), seed, reply.confirm
 
 
 def mentions(text: str, platform: str) -> str:

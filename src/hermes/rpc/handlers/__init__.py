@@ -77,5 +77,6 @@ __all__ += [
     "records",
     "sessions",
     "settings",
+    "slash",
     "turns",
 ]

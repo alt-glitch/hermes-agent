@@ -18,11 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from main_home import TelegramStandIn, ensure_sites, main_python
 from main_home import Gateway as MainGateway
+from main_home import TelegramStandIn, ensure_sites, main_python
 from main_tree import requires_main
 from telegram_parse import Rejected, render
-
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 

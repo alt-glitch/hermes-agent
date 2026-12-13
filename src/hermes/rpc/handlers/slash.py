@@ -16,14 +16,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.agent import context_usage
-from hermes.core import ids
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
 from hermes.model import context_window
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import turns
-from hermes.rpc.types import Command, MessageId, SessionId
+from hermes.rpc.handlers.records import message_ref
+from hermes.rpc.types import Command, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
 from hermes.slash.reports import Facts
 from hermes.store import lineage
@@ -155,7 +155,7 @@ class ServerHost:
         if not typed:
             return None
         taken = min(turns, len(typed))
-        rewound = rewind_through(self._services, key, MessageId(typed[-taken]))
+        rewound = rewind_through(self._services, key, message_ref(typed[-taken]))
         return taken, rewound.text, len(rewound.removed)
 
     def platform_homes(self) -> dict[str, str | None]:
@@ -178,7 +178,7 @@ class ServerHost:
 def _compressions(services: Services, key: SessionId) -> int:
     """How many times the conversation was compacted: its lineage's segments ended by compaction."""
     def count(conn: sqlite3.Connection) -> int:
-        owners = lineage.conversation(conn, ids.SessionId(key))
+        owners = lineage.conversation(conn, stored_session_id(key))
         if not owners:
             return 0
         marks = ",".join("?" * len(owners))
@@ -197,7 +197,8 @@ class RpcHost(ServerHost):
 
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
-                             groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND, elsewhere=CLIENT | OWN)
+                             groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
+                             elsewhere=CLIENT | OWN)
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
@@ -232,10 +233,10 @@ def _typed(reply: Reply, session: SessionId | None = None, output: str | None = 
     return m.CommandResult(
         output=text, session=session,
         lines=tuple(tuple(m.CommandSpan(text=span.text, tone=span.tone.value) for span in line) for line in lines),
-        effect=m.CommandEffect(kind=kind, value=reply.payload) if kind else None,
-        confirm=m.CommandConfirm(command=confirm.command, title=confirm.title, detail=confirm.detail,
-                                 choices=tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail)
-                                               for c in confirm.choices)) if confirm else None)
+        effect=m.CommandConfirm(command=confirm.command, title=confirm.title, detail=confirm.detail,
+                                choices=tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail)
+                                              for c in confirm.choices)) if confirm
+        else m.CommandEffect(kind=kind, value=reply.payload) if kind else None)
 
 
 def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.CommandResult:

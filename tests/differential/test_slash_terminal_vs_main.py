@@ -26,7 +26,6 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main, venv
-
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -60,7 +59,8 @@ class Server:
     def send(self, method: str, params: dict[str, Any]) -> int:
         assert self.proc.stdin is not None
         self.sent += 1
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.sent, "method": method, "params": params}) + "\n")
+        frame = {"jsonrpc": "2.0", "id": self.sent, "method": method, "params": params}
+        self.proc.stdin.write(json.dumps(frame) + "\n")
         self.proc.stdin.flush()
         return self.sent
 
@@ -112,7 +112,8 @@ class Side:
             self.server.wait("message.complete")
         else:
             create = {"create": {}} if self.count == 1 else {}
-            self.server.send("turn.send", {"session": self.session, "request": f"t{self.count}", "text": text, **create})
+            request = {"session": self.session, "request": f"t{self.count}", "text": text, **create}
+            self.server.send("turn.send", request)
             self.server.wait("turn.finished")
 
     def command(self, line: str) -> dict[str, Any]:
