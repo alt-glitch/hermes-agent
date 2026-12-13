@@ -105,6 +105,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const stale = !!readError || behind(log)
   const delivery = useGroupRecovery(room, log, pending || stale)
   const { draft, change } = delivery
+  const picker = useRef<HTMLInputElement>(null)
+  const sendable = !!draft.trim() || delivery.files.length > 0
   const act = async (group: Group, kind: 'post' | 'retry' | 'rename' | 'stop' | ResolveGroupPause) => {
     if (pending || (stale && kind !== 'stop')) return
     setPending(true)
@@ -414,9 +416,56 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 className="group-compose"
                 onSubmit={e => {
                   e.preventDefault()
-                  if (!pending && !stale && !delivery.pending && draft.trim()) void act(group, 'post')
+                  if (!pending && !stale && !delivery.pending && !delivery.uploading && sendable)
+                    void act(group, 'post')
                 }}
               >
+                {delivery.files.length > 0 && (
+                  <ul className="group-files" aria-label={t.t('plugins.hermesBots.canonical.attachFiles')}>
+                    {delivery.files.map(file => (
+                      <li key={file.attachment_id}>
+                        <bdi>{file.name}</bdi>
+                        <button
+                          type="button"
+                          aria-label={t.t('plugins.hermesBots.group.removeAttachment') + ' ' + file.name}
+                          disabled={pending}
+                          onClick={() => delivery.detach(file)}
+                        >
+                          <Codicon name="close" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  className="group-file-input"
+                  onChange={e => {
+                    const chosen = [...(e.currentTarget.files ?? [])]
+                    e.currentTarget.value = ''
+                    void (async () => {
+                      const client = await backends.client()
+                      // One at a time, so the files keep the order they were picked in.
+                      await chosen.reduce<Promise<void>>(
+                        (previous, file) => previous.then(() => delivery.attach(client, file)),
+                        Promise.resolve(),
+                      )
+                    })()
+                  }}
+                />
+                <button
+                  type="button"
+                  className="group-attach"
+                  aria-label={t.t('plugins.hermesBots.canonical.attachFiles')}
+                  title={t.t('plugins.hermesBots.group.attachHint')}
+                  disabled={pending || stale || delivery.pending || delivery.files.length >= 8}
+                  onClick={() => picker.current?.click()}
+                >
+                  <Codicon name="attach" />
+                </button>
                 <textarea
                   ref={editor}
                   rows={2}
@@ -435,7 +484,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 <button
                   className="group-primary"
                   type="submit"
-                  disabled={pending || stale || delivery.pending || !draft.trim()}
+                  disabled={pending || stale || delivery.pending || delivery.uploading || !sendable}
                   aria-label="Send group message"
                 >
                   <Codicon name="send" />

@@ -662,3 +662,39 @@ test('portal: a member asks for approval in a group and runs once after Allow on
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
   })
 }, 180_000)
+
+test('portal: a file attached in a group reaches the addressed member and downloads from history', async () => {
+  const w = await World.create([{ text: 'Read your notes.' }], { aux: 'Files' })
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-file', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Garden')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("!!document.querySelector('.group-file-input')", 'the composer')
+    await app.eval(`(() => {
+      const picker = document.querySelector('.group-file-input')
+      const files = new DataTransfer()
+      files.items.add(new File(['water the beds'], 'notes.txt', { type: 'text/plain' }))
+      picker.files = files.files
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await app.waitFor(
+      "document.querySelector('.group-files')?.innerText.includes('notes.txt')",
+      'the file chip',
+    )
+    await fill(app, '.group-compose textarea', '@work see attached')
+    await click(app, '.group-compose button[type=submit]')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Read your notes.') && !document.querySelector('.group-files')",
+      'the member answer',
+      60_000,
+    )
+    expect(await app.text('.group-history .group-file')).toContain('notes.txt')
+    const call = w.requests().find(r => r.body['tools'])
+    expect(JSON.stringify(call?.body['messages'])).toContain('water the beds')
+  })
+}, 180_000)
