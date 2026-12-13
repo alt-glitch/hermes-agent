@@ -65,8 +65,8 @@ def test_setup_reports_and_changes_nothing(tmp_path: Path) -> None:
     root = home(tmp_path)
     none = hermes(tmp_path, "setup")
     assert (none.returncode, none.stdout) == (0, "\n  No memory provider plugins detected.\n  Install one from the "
-                                              "plugin catalog (e.g. `hermes plugins install byterover`; `hermes plugins "
-                                              "browse` lists them) and try again.\n\n")
+                                              "plugin catalog (e.g. `hermes plugins install byterover`; "
+                                              "`hermes plugins browse` lists them) and try again.\n\n")
     missing = hermes(tmp_path, "setup", "no-such-provider")
     assert missing.stdout == ("\n  Memory provider 'no-such-provider' not found.\n"
                               "  Run 'hermes memory setup' to see available providers.\n\n")
