@@ -39,25 +39,30 @@ def _rows(home: Path) -> list[tuple[str, str, str | None]]:
 def test_lost_turns_are_acknowledged_not_replayed(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    server = fake_provider.serve([{"text": "Hello."}], tmp_path / "requests.jsonl", "Fake title")
+    server = fake_provider.serve([{"text": "Hello."}, {"text": "Still here."}], tmp_path / "requests.jsonl",
+                                 "Fake title")
     try:
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home)}
         with Session.open(Home.at(home), environ=environ, cwd=tmp_path) as session:
             session.run_turn("hi")
             sid = session.id
+        db = open_state(home)
+        try:
+            ledger = Admissions(db)
+            lost = [ledger.begin(sid, f"req-{n}", Intent.QUEUE, {"text": f"lost {n}"}, epoch=1, generation=1)[0]
+                    for n in range(2)]
+            assert ledger.abandon_started(epoch=2) == 2   # a later process found them started by a dead one
+        finally:
+            db.close()
+        # Here a lost turn does not block its session (main's `chat --resume -q` exits 3 until it is discarded).
+        resumed = _hermes(home, "chat", "-Q", "--resume", sid, "-q", "are you there?")
+        assert resumed.returncode == 0 and "Still here." in resumed.stdout, resumed.stderr
     finally:
         server.shutdown()
         server.server_close()
-    db = open_state(home)
-    try:
-        ledger = Admissions(db)
-        lost = [ledger.begin(sid, f"req-{n}", Intent.QUEUE, {"text": f"lost {n}"}, epoch=1, generation=1)[0]
-                for n in range(2)]
-        assert ledger.abandon_started(epoch=2) == 2   # a later process found them started by a dead one
-    finally:
-        db.close()
     with closing(sqlite3.connect(home / "state.db")) as conn:
         messages = conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
         conn.execute("UPDATE sessions SET title = 'greeting' WHERE id = ?", (sid,))
