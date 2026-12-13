@@ -9,6 +9,7 @@ from hermes.slash import (
     automations,
     compress,
     diff,
+    estop,
     goal_command,
     info,
     insights,
@@ -74,6 +75,8 @@ CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.le
 CHAT_INFO = Group[Host]({"version": info.version_chat})
 CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
 APP_DIFF = Group[diff.Diffs]({"diff": diff.diff_app})
+PAUSE = Group[Host]({"pause": estop.pause})
+CHAT_PAUSE = Group[Host]({"pause": estop.pause_chat})
 CHAT_DIFF = Group[diff.Diffs]({"diff": diff.diff_chat})
 CHAT_REPORTS = Group[reports.Readings]({"usage": reports.usage_chat, "context": reports.context_chat})
 CHAT_SETTINGS = Group[settings.ChatHost]({"approvals": settings.approvals_chat})

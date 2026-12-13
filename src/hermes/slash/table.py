@@ -46,7 +46,7 @@ class Refused:
 # A surface refuses each one it offers and does not bind with these words; the list only shrinks.
 NOT_BUILT = Refused(None, "{command} is not in this build of Hermes yet.")
 UNBUILT: frozenset[str] = frozenset({
-    "save", "prompt", "rewind", "handoff", "branch", "worktree", "compress", "rollback", "backup", "discard", "pause",
+    "save", "prompt", "rewind", "handoff", "branch", "worktree", "compress", "rollback", "backup", "discard",
     "btw", "agents", "journey", "goal", "refine", "review", "loop", "plan", "moa", "model", "personality",
     "footer", "mute", "topic", "yolo", "fast", "voice", "wake", "mcp", "pet", "learn", "init", "cron", "curator",
     "kanban", "reload", "browser", "plugins", "palette", "login", "billing", "copy", "paste", "image", "update",

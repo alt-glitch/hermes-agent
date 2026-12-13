@@ -363,3 +363,31 @@ def _rollback_masked(text: str) -> str:
 @pytest.mark.xfail(reason="WAITING (gateway): chat conversations run in the profile home", strict=True)
 def test_rollback_restores_as_main_does(rollback: dict[bool, list[str]]) -> None:
     assert rollback[False] == rollback[True]
+
+
+@pytest.fixture(scope="module")
+def paused(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[list[str]]]:
+    root = tmp_path_factory.mktemp("slash-gateway-pause")
+    steps = ("/pause", "/pause", "/pause maintenance", "hello", "/pause off", "/pause off", "and again")
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main)
+            shown[main] = [chat.say(text) for text in steps]
+    return shown
+
+
+def test_pause_answers_as_mains_gateway(paused: dict[bool, list[list[str]]]) -> None:
+    """`/pause` in a chat engages the emergency stop, again says it already is, with a reason replaces it;
+    `/pause off` lifts it and again says it was not on; then a message is answered."""
+    assert paused[True][0][0].startswith("⏸️ Paused. New cron/kanban/gateway work is on hold")
+    assert paused[True][6] == ["Hello there, friend."]
+    slash = [0, 1, 2, 4, 5]
+    assert [paused[False][n] for n in slash] == [paused[True][n] for n in slash]
+
+
+@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~16:30'): the gateway never reads the "
+                          "emergency stop", strict=True)
+def test_a_message_while_paused_is_held_as_in_main(paused: dict[bool, list[list[str]]]) -> None:
+    assert paused[True][3][0].startswith("⏸️ Hermes is paused (maintenance).")
+    assert paused[False] == paused[True]

@@ -141,3 +141,6 @@
 "/diff@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_diff_answers_as_mains_terminal_ui", "tests/integration/test_slash_diff.py"]
 "/diff@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_diff_answers_as_mains_terminal_ui", "tests/integration/test_slash_diff.py"]
 "/diff@gateway" = ["tests/differential/test_slash_chat_diff_vs_main.py", "tests/integration/test_slash_diff.py"]
+"/pause@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_pause_answers_as_mains_terminal_ui"]
+"/pause@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_pause_answers_as_mains_terminal_ui"]
+"/pause@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_pause_answers_as_mains_gateway"]

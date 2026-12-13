@@ -534,3 +534,13 @@ def test_diff_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> None:
     assert answers[True][-1] == "  No active agent session."
     assert answers[False][-1].startswith("  Checkpoints are not enabled, so there's no session baseline.\n"), \
         INTENDED["/diff session"]
+
+
+def test_pause_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/pause` engages the emergency stop, again says it already is, with a reason replaces it; `/pause off`
+    lifts it, and again says it was not on (main's `agent.estop.pause_command`, printed by its slash worker)."""
+    found = run(sides, ("hello",), ("/pause", "/pause", "/pause maintenance", "/pause", "/pause off", "/pause off"))
+    assert found[0][1][0].startswith("  ⏸️ Paused. New cron/kanban/gateway work is on hold")
+    assert found[3][1][0] == "  ⏸️ Hermes is already paused (reason: maintenance). Use `/pause off` to resume."
+    for line, theirs, ours in found:
+        assert ours == theirs, line
