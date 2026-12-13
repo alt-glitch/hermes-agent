@@ -28,6 +28,9 @@ _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _COMMAND = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 _RPC = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
+# An HTTP route under the plugin's prefix: literal segments and `{name}` segments, as "/devices/{device_id}".
+_HTTP_PATH = re.compile(r"(/([A-Za-z0-9._~-]+|\{[A-Za-z_][A-Za-z0-9_]*\}))+/?|/")
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 _ENV = re.compile(r"[A-Z][A-Z0-9_]{0,127}")
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -237,6 +240,22 @@ class Rpc:
 
 
 @dataclass(frozen=True, slots=True)
+class Http:
+    """(API 1.5) An HTTP route on the gateway's listener at `/api/plugins/<id><path>`, where the dashboard
+    served a plugin's REST routes in `main`. `{name}` in *path* matches one segment and reaches the handler
+    in `HttpRequest.params`; `handler(request) -> HttpResponse | JSON value`."""
+
+    method: str
+    path: str
+    handler: Ref
+
+    @property
+    def route(self) -> str:
+        """What two rows may not share: the method and the path with its segment names left out."""
+        return f"{self.method} {re.sub(r'\{[^}]*\}', '{}', self.path.rstrip('/') or '/')}"
+
+
+@dataclass(frozen=True, slots=True)
 class SessionEnv:
     """Variables set in every command the agent runs: `handler(session_id, plugin) -> {name: value | None}`
     for the names in `names` (None unsets)."""
@@ -339,6 +358,7 @@ class Manifest:
     backends: tuple[Backend, ...] = ()
     mcp: tuple[McpServer, ...] = ()
     rpc: tuple[Rpc, ...] = ()
+    http: tuple[Http, ...] = ()  # API 1.5
     events: tuple[str, ...] = ()
     env: tuple[SessionEnv, ...] = ()
     tasks: tuple[Task, ...] = ()
@@ -355,7 +375,7 @@ class Manifest:
         for kind, items in (("tool", self.tools), ("hook", self.hooks), ("prompt", self.prompts),
                             ("command", self.commands), ("cli", self.cli), ("platform", self.platforms),
                             ("provider", self.providers), ("backend", self.backends), ("rpc", self.rpc),
-                            ("env", self.env)):
+                            ("http", self.http), ("env", self.env)):
             for i, item in enumerate(items):
                 for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh",
                              "prepare_messages"):
@@ -370,7 +390,7 @@ class Manifest:
                   "commands": len(self.commands), "cli commands": len(self.cli), "platforms": len(self.platforms),
                   "model providers": len(self.providers), "backends": len(self.backends),
                   "mcp servers": len(self.mcp), "session env": len(self.env),
-                  "rpc methods": len(self.rpc), "pages": len(self.pages), "tasks": len(self.tasks),
+                  "rpc methods": len(self.rpc), "http routes": len(self.http), "pages": len(self.pages), "tasks": len(self.tasks),
                   "blueprints": len(self.blueprints), "skills": 1 if self.skills else 0}
         return {kind: n for kind, n in counts.items() if n}
 
@@ -553,7 +573,7 @@ class _Reader:
             commands=self.each(top, "command", self.command), cli=self.each(top, "cli", self.cli),
             platforms=self.each(top, "platform", self.platform), providers=self.each(top, "provider", self.provider),
             backends=self.each(top, "backend", self.backend), mcp=self.each(top, "mcp", self.mcp),
-            rpc=self.each(top, "rpc", self.rpc),
+            rpc=self.each(top, "rpc", self.rpc), http=self.each(top, "http", self.http),
             events=top.texts("events", pattern=_RPC, rule="dotted lowercase names such as 'charts.authored'"),
             env=self.each(top, "env", self.env), tasks=self.each(top, "task", self.task),
             pages=self.each(top, "page", self.page), blueprints=self.each(top, "blueprint", self.blueprint))
@@ -567,6 +587,8 @@ class _Reader:
             for index, hook in enumerate(fields["hooks"]):
                 if hook.event == "curator.end":
                     self.problem(f"hook[{index}].event", 'requires api = "1.3" or later')
+        if api is not None and api < ApiVersion(1, 5) and fields["http"]:
+            self.problem("http", 'requires api = "1.5" or later')
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
@@ -766,6 +788,16 @@ class _Reader:
         handler = t.handler("handler")
         return Rpc(method, handler) if method and handler else None
 
+    def http(self, t: _Table) -> Http | None:
+        method = t.text("method", required=True).upper()
+        if method and method not in HTTP_METHODS:
+            self.problem(f"{t.where}.method", f"must be one of {', '.join(HTTP_METHODS)}")
+            method = ""
+        path = t.text("path", required=True, pattern=_HTTP_PATH,
+                      rule="a path such as '/devices/{device_id}/pending' ({name} matches one segment)")
+        handler = t.handler("handler")
+        return Http(method, path, handler) if method and path and handler else None
+
     def env(self, t: _Table) -> SessionEnv | None:
         names = t.texts("names", pattern=_ENV, rule="an UPPER_CASE variable name")
         handler = t.handler("handler")
@@ -817,8 +849,8 @@ class _Reader:
 
     def duplicates(self, fields: Mapping[str, Any]) -> None:
         for kind, key in (("tools", "name"), ("commands", "name"), ("cli", "name"), ("platforms", "name"),
-                          ("mcp", "name"), ("providers", "id"), ("rpc", "method"), ("prompts", "id"),
-                          ("tasks", "name"), ("blueprints", "key")):
+                          ("mcp", "name"), ("providers", "id"), ("rpc", "method"), ("http", "route"),
+                          ("prompts", "id"), ("tasks", "name"), ("blueprints", "key")):
             seen: set[str] = set()
             for item in fields[kind]:
                 names = [getattr(item, key), *getattr(item, "aliases", ())]

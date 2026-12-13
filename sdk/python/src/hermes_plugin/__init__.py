@@ -2,8 +2,8 @@
 
 - `plugin.toml` and its parse: `Manifest` and one class per contribution kind (`Tool`, `Hook`,
   `PromptSection`, `Command`, `CliCommand`, `Platform`, `ModelProvider`, `Backend`, `McpServer`, `Rpc`,
-  `Blueprint`, `BlueprintSlot`, `SessionEnv`, `Task`, `Page`, `Setting`, `Secret`), `load_manifest`,
-  `parse_manifest`, `ManifestError`.
+  `Http`, `Blueprint`, `BlueprintSlot`, `SessionEnv`, `Task`, `Page`, `Setting`, `Secret`),
+  `load_manifest`, `parse_manifest`, `ManifestError`.
 - `API_VERSION`, `ApiVersion`: the API's own version and the rule for which plugins a host loads.
 - What handlers are handed: `Plugin` (the plugin's handle in one profile), `ToolCall`, `CommandCall`,
   `RpcCall`, `CliContext`, `PromptFacts`, `SessionFacts`, `Sessions`, `Completion`; what they raise:
@@ -11,6 +11,8 @@
 - `hermes_plugin.hooks`: the events a hook can run at, and its answers (`Block`, `Rewrite`).
 - `hermes_plugin.memory`: the conversation hooks and registration adapter for a memory backend.
 - `hermes_plugin.platform`: the chat-platform adapter contract the gateway serves.
+- `hermes_plugin.http` (1.5): a plugin's HTTP routes on the gateway's listener (`HttpRequest`,
+  `HttpResponse`, `HttpError`).
 - `hermes_plugin.provider` (1.1): a model provider's own transport and sign-in (`ProviderCall`, `ProviderError`,
   `Credential`, `SignIn`).
 - `hermes_plugin.testing`: a `Plugin` and calls for a plugin's own tests, without Hermes.
@@ -26,7 +28,7 @@ _WHERE = {
     "Backend": "_internal.manifest", "CliCommand": "_internal.manifest", "Command": "_internal.manifest", "Hook": "_internal.manifest",
     "MANIFEST_NAME": "_internal.manifest", "Manifest": "_internal.manifest", "ManifestError": "_internal.manifest",
     "McpServer": "_internal.manifest", "ModelProvider": "_internal.manifest", "Page": "_internal.manifest", "Platform": "_internal.manifest",
-    "Problem": "_internal.manifest", "PromptSection": "_internal.manifest", "Ref": "_internal.manifest", "Rpc": "_internal.manifest",
+    "Problem": "_internal.manifest", "PromptSection": "_internal.manifest", "Ref": "_internal.manifest", "Rpc": "_internal.manifest", "Http": "_internal.manifest",
     "Secret": "_internal.manifest", "SessionEnv": "_internal.manifest", "Setting": "_internal.manifest", "Task": "_internal.manifest",
     "Tool": "_internal.manifest", "Blueprint": "_internal.manifest", "BlueprintSlot": "_internal.manifest",
     "CliContext": "_internal.context", "CommandCall": "_internal.context", "Completion": "_internal.context", "NoModel": "_internal.context",
@@ -49,6 +51,7 @@ __all__ = [
     "CommandCall",
     "Completion",
     "Hook",
+    "Http",
     "Manifest",
     "ManifestError",
     "McpServer",
@@ -116,6 +119,7 @@ if TYPE_CHECKING:
         CliCommand,
         Command,
         Hook,
+        Http,
         Manifest,
         ManifestError,
         McpServer,
@@ -136,4 +140,4 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import parse as parse_manifest
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["hooks", "ids", "memory", "platform", "provider", "testing"]
+__all__ += ["hooks", "http", "ids", "memory", "platform", "provider", "testing"]
