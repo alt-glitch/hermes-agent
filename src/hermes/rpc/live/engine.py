@@ -29,6 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes import plugins
 from hermes.agent import (
     Approval,
     ApprovalReply,
@@ -66,10 +67,12 @@ from hermes.agent import (
 )
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
+from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.runtimes import left_out_notice
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
@@ -369,9 +372,7 @@ class AgentEngine:
         if opened is not None:
             opened.session.finish(reason)
             return
-        from hermes.plugins import notify_session_end
-
-        notify_session_end(self.home, self.environ, key, reason)
+        plugins.notify_session_end(self.home, self.environ, key, reason)
 
     def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
@@ -498,11 +499,7 @@ def surface_of(source: str) -> str:
 def _previous_api_notice(home: Home, host: Host) -> None:
     """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load,
     and that the turn runtime config.yaml asks for is not in this version (`model.runtimes`)."""
-    from hermes.core.config.store import ConfigStore
-    from hermes.model.runtimes import left_out_notice
-    from hermes.plugins import previous_api_notice
-
-    for note in (previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
+    for note in (plugins.previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
         if note:
             host.notice("warning", note)
 
