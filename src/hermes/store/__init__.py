@@ -63,6 +63,7 @@ __all__ += [
     "queries",
     "records",
     "retention",
+    "room_files",
     "room_sessions",
     "rooms",
     "routes",
