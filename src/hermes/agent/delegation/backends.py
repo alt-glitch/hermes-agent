@@ -28,6 +28,7 @@ from hermes_plugin.delegation import (
 
 from hermes.agent.delegation.child import section
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
+from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home, InvalidProfileName, ProfileId
 from hermes.core.json import JsonObject, JsonValue
 from hermes.model import parse_reasoning
@@ -162,6 +163,9 @@ def route_tasks(family: Family, backend: str, tasks: Sequence[Task], plugins: Pl
         return [TaskRoute(DEFAULT, routed, error=_undeclared(DEFAULT, task.index, extra, config_for(whole, DEFAULT),
                                                              plugins) if (extra := _extra(task, {})) else "")
                 for task in tasks], None
+    # A plugin backend reads its settings as config.yaml has them now (main's live `_load_config()`): a command
+    # that changed them and rebuilt this session's tools (`--now`) must route on what the schema was rebuilt from.
+    whole = section(ConfigStore(family.home.path).load(lookup=family.environ.get, keep_good=True))
     config = config_for(whole, backend)
     params = declared(strategy, config)
     cache: dict[str, TaskRoute] = {}
@@ -207,6 +211,10 @@ def _route_one(strategy: Strategy, params: Mapping[str, Mapping[str, JsonValue]]
     if route.request_overrides and not route.profile:
         raise RouteRefused(f"Task {task.index}: request overrides on a delegation route are not available in this "
                            "version of Hermes. Pick another option.")
+    if route.api_mode and not route.profile:
+        raise RouteRefused(f"Task {task.index}: api_mode on a delegation route is not available in this version of "
+                           "Hermes (the endpoint's wire is chosen from its provider). Remove it or pick another "
+                           "option.")
     return route
 
 
