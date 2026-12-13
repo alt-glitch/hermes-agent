@@ -1,0 +1,3 @@
+# The rewrite's working notes
+
+The orchestrator's and workers' working notes for the first-principles rewrite, copied here for inspection: `notes/SPEC-v1.md` (the work list and the operator's decisions), `notes/plans/` (each worker's checklist and memory), `notes/briefs/` (the standing briefs), `notes/QUEUE.md` (the running log), `notes/RESUME-power-1213.md` (the resume plan), and `audit-1213/` (the read-only audit of 2026-12-13). Private names (the operator's machines, homes, profiles, tailnet, emails) are replaced by placeholders. These are working notes, not product documentation; they go stale and are refreshed from the orchestrator's copy.

@@ -15,7 +15,7 @@ const sessions = [
   ['Session list is slow with thousands of sessions', 'now · 13 msgs · hermes-agent'],
   ['Redact connector output before it reaches the log', 'yesterday · 212 msgs · hermes-portal'],
   ['Audit deleted optional skills', 'yesterday · 96 msgs · hermes-portal'],
-  ['Check storage space on the build VM', '2d ago · 41 msgs · daimon'],
+  ['Check storage space on the build VM', '2d ago · 41 msgs · build-vm'],
   ['Gmail connector 403 forbidden', '3d ago · 388 msgs · hermes-portal'],
   ['Review open PRs and summarize', 'Dec 3 · 57 msgs · hermes'],
   ['日本語のドキュメントを翻訳 🚀', 'Dec 1 · 23 msgs · docs'],
