@@ -177,18 +177,16 @@ class Runs:
         400 `invalid_params` (an unoffered choice too); another generation 409 `stale_generation`; a question
         not open on this run 409 `approval_not_pending`. Answered: 200 `{"run_id", "status": "resolved",
         "prompt_id"}`."""
-        from hermes.gateway.api.openai import _error, _json
-
         run = self.runs.get(run_id)
         if run is None:
             return _missing(run_id)
         try:
             body = json.loads(request.body or b"{}")
         except (ValueError, UnicodeDecodeError):
-            return _json(400, _error("Invalid JSON", "invalid_request_error", None))
+            return _fail(400, "Invalid JSON", None)
 
         def refused(status: int, reason: str) -> Response:
-            return _json(status, _error(reason, "invalid_request_error", reason))
+            return _fail(status, reason, reason)
 
         if not isinstance(body, dict) or set(body) != {"request_id", "execution_generation", "choice"}:
             return refused(400, "invalid_params")
@@ -204,7 +202,7 @@ class Runs:
         if run.turn is None or not await asyncio.to_thread(live.respond, run.turn.session, PromptId(prompt),
                                                            ApprovalAnswer(decision=choice)):
             return refused(409, "approval_not_pending")
-        return _json(200, {"run_id": run.id, "status": "resolved", "prompt_id": prompt})
+        return _reply(200, {"run_id": run.id, "status": "resolved", "prompt_id": prompt})
 
     def events(self, run_id: str) -> Response | Stream:
         run = self.runs.get(run_id)
@@ -283,14 +281,21 @@ def _control(prompt: ApprovalPrompt) -> dict[str, Any]:
             "choices": [choice for choice in ("once", "deny", "session", "always") if choice in prompt.choices]}
 
 
-def _refused(run_id: str) -> Response:
-    from hermes.gateway.api.openai import _error, _json
+def _reply(status: int, value: Any) -> Response:
+    """The API server's JSON answer (its headers): `openai` imports this module, so its helpers load late."""
+    from hermes.gateway.api.openai import _json
 
-    return _json(409, _error(f"Run is not currently accepting steer input: {run_id}", "invalid_request_error",
-                             "run_not_accepting_steer"))
+    return _json(status, value)
+
+
+def _fail(status: int, message: str, code: str | None) -> Response:
+    return _reply(status, {"error": {"message": message, "type": "invalid_request_error", "param": None,
+                                     "code": code}})
+
+
+def _refused(run_id: str) -> Response:
+    return _fail(409, f"Run is not currently accepting steer input: {run_id}", "run_not_accepting_steer")
 
 
 def _missing(run_id: str) -> Response:
-    from hermes.gateway.api.openai import _error, _json
-
-    return _json(404, _error(f"Run not found: {run_id}", "invalid_request_error", "run_not_found"))
+    return _fail(404, f"Run not found: {run_id}", "run_not_found")
