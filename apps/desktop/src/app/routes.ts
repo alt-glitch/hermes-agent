@@ -46,7 +46,7 @@ const PLACEMENT: Readonly<Record<Page, Placement>> = {
   capabilities: 'frame',
   messaging: 'frame',
   webhooks: 'overlay',
-  artifacts: 'overlay',
+  artifacts: 'frame',
   cron: 'overlay',
   inbox: 'frame',
   groups: 'chat',

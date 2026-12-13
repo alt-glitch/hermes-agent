@@ -11,6 +11,8 @@
 @import './tokens/bridge.css';
 @import './tokens/sidebar.css';
 @import './kit.css';
+@import './page/portal-floating.css';
+@import './page/portal-controls.css';
 @import './page/portal-typography.css';
 @import './page/portal-pages.css';
 @import './page/portal-page-header.css';
