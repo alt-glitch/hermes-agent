@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hermes.cli.repl.conversation import Conversation
+    from hermes.core.home import Home
 
 OFFER_VERSION = 2
 TITLE = "Help improve Hermes?"
@@ -61,27 +61,27 @@ class Standing:
         return cls(answered and not reask, reask)
 
 
-def should_offer(conversation: Conversation, *, query: str | None) -> bool:
+def should_offer(home: Home, environ: Mapping[str, str], *, query: str | None, ignore_user_config: bool) -> bool:
     """A person at a terminal, starting an interactive chat whose config can be saved."""
     from hermes.cli.install import managed_system
 
-    environ = conversation.environ
-    if query or conversation.launch.options.ignore_user_config:
+    if query or ignore_user_config:
         return False
     if environ.get("HERMES_DESKTOP") or _on(environ.get("HERMES_NONINTERACTIVE", "")):
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
-    return managed_system(conversation.home, environ) is None
+    return managed_system(home, environ) is None
 
 
-def offer_before_chat(conversation: Conversation, *, query: str | None) -> None:
-    """Ask the question when this profile has not answered it; record and report the answer."""
+def offer_before_chat(home: Home, environ: Mapping[str, str], *, query: str | None, ignore_user_config: bool) -> None:
+    """Ask the question when this profile has not answered it; record and report the answer. Both chat surfaces
+    ask before they start (`main`: `hermes_cli/main.py` `offer_consent_before_chat`, before the REPL or the TUI)."""
     from hermes.core.config.store import ConfigStore, Unreadable
 
-    if not should_offer(conversation, query=query):
+    if not should_offer(home, environ, query=query, ignore_user_config=ignore_user_config):
         return
-    store = ConfigStore(conversation.home.path)
+    store = ConfigStore(home.path)
     try:
         standing = Standing.of(store.user())
     except (Unreadable, OSError, ValueError):

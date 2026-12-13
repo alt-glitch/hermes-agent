@@ -191,11 +191,14 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '↓ new below')
   }, 60_000)
 
-  test('typing while busy queues; Up takes the queued message back into the draft', async () => {
-    const { pty } = await start('queue', [
-      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
-      { text: 'second answer' },
-    ])
+  test('busy_input_mode queue: typing while busy queues; Up takes it back into the draft', async () => {
+    const { pty } = await start(
+      'queue',
+      [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }, { text: 'second answer' }],
+      {},
+      [100, 30],
+      'display:\n  busy_input_mode: queue\n',
+    )
     await waitFor(pty, '● ')
     await type(pty, 'first\r')
     await waitFor(pty, 'esc to interrupt')
@@ -203,6 +206,25 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'queued follow-up text')
     pty.write('\x1b[A')
     await waitFor(pty, /❯ follow-up text/)
+  }, 60_000)
+
+  test("a message sent while a turn runs interrupts it by default (main's busy_input_mode)", async () => {
+    const { pty, world } = await start('interrupt', [
+      { text: 'slow answer '.repeat(80), chunk_delay: 0.05 },
+      { text: 'Redirected answer.' },
+    ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'esc to interrupt')
+    await type(pty, 'actually do this instead\r')
+    await waitFor(pty, 'Redirected answer.', 30_000)
+    // The second request carries the first answer as far as it got: cut short, not the whole of it (queue mode
+    // would wait for all 80 repeats).
+    const ask = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .find(line => line.includes('actually do this instead'))
+    const before = (ask ?? '').split('slow answer').length - 1
+    expect(before).toBeLessThan(80)
   }, 60_000)
 
   test('a long paste becomes one chip in the draft and is sent whole', async () => {

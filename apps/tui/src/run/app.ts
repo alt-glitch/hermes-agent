@@ -70,7 +70,7 @@ export class TerminalApp {
     const id = this.session.id
     const existing = this.drafts.get(id)
     if (existing) return existing
-    const inputs = new ChatInputs(id, this.journal, this.backend.client)
+    const inputs = new ChatInputs(id, this.journal, this.backend.client, () => this.settings.busyMode)
     this.drafts.set(id, inputs)
     return inputs
   }

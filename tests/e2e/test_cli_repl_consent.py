@@ -1,4 +1,5 @@
-"""The first-run shared-metrics question, through the real `hermes` in a pseudo-terminal: asked on
+"""The first-run shared-metrics question, through the real `hermes` in a pseudo-terminal (bare `hermes`, the
+terminal UI; `--cli` the classic prompt while it ships): asked on
 a profile that never answered, the answer recorded in config.yaml as main records it, Escape left
 unanswered (asked again), an answered profile never asked, an old unseen "No thanks" asked once more."""
 
@@ -11,6 +12,7 @@ from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.text import strip_ansi
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -18,7 +20,7 @@ NEW = Path(sys.executable).parent / "hermes"
 PROMPT = chr(0x276F)  # the composer glyph
 
 
-def launch(root: Path, telemetry: str | None, keys: tuple[str, ...]) -> tuple[str, dict]:
+def launch(root: Path, telemetry: str | None, keys: tuple[str, ...], argv: tuple[str, ...] = ()) -> tuple[str, dict]:
     """Start the chat on a home holding *telemetry* (config text; None keeps the file as the last
     run left it, with the fake model's new port), press *keys* once the question shows (none:
     expect no question), leave with Ctrl+D; the screen and the config written."""
@@ -37,14 +39,15 @@ def launch(root: Path, telemetry: str | None, keys: tuple[str, ...]) -> tuple[st
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=work, columns=100, lines=30) as term:
+        with Terminal.spawn([str(NEW), *argv], env=env, cwd=work, columns=100, lines=30) as term:
             if keys:
                 term.wait_text("No thanks", timeout=60)
                 term.wait_idle(300)
                 term.press(*keys, gap=0.15)
             term.wait_text(PROMPT, timeout=60, screen_only=True)
             term.wait_idle(500)
-            screen = term.transcript()
+            # The terminal UI takes the whole screen once it starts: what was printed before it is in the output.
+            screen = term.transcript() + strip_ansi(bytes(term.raw).decode("utf-8", "replace"))
             term.press("ctrl-d")
             term.wait_exit(30)
     finally:
@@ -57,27 +60,33 @@ def metrics(config: dict) -> dict | None:
     return (config.get("telemetry") or {}).get("shared_metrics")
 
 
-def test_sharing_is_recorded_with_the_offer_version(tmp_path: Path) -> None:
-    screen, config = launch(tmp_path, "", ("up", "enter"))
+SURFACES = pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
+
+
+@SURFACES
+def test_sharing_is_recorded_with_the_offer_version(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    screen, config = launch(tmp_path, "", ("up", "enter"), argv)
     assert "Help improve Hermes?" in screen and " → (○) Share with Nous" in screen
     assert "✓ Shared metrics sent to Nous once a day. Change it any time with `hermes setup telemetry`." in screen
     assert metrics(config) == {"enabled": True, "send": True, "offer_version": 2}
-    again, _ = launch(tmp_path, None, ())    # answered: the next chat starts without the question
+    again, _ = launch(tmp_path, None, (), argv)    # answered: the next chat starts without the question
     assert "Help improve Hermes?" not in again
 
 
-def test_escape_leaves_it_unanswered_and_it_is_asked_again(tmp_path: Path) -> None:
-    screen, config = launch(tmp_path, "", ("esc",))
+@SURFACES
+def test_escape_leaves_it_unanswered_and_it_is_asked_again(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    screen, config = launch(tmp_path, "", ("esc",), argv)
     assert "Not answered; Hermes will ask again." in screen
     assert metrics(config) is None
-    screen, config = launch(tmp_path, None, ("enter",))   # asked again; No thanks is the default
+    screen, config = launch(tmp_path, None, ("enter",), argv)   # asked again; No thanks is the default
     assert "✓ Shared metrics off." in screen
     assert metrics(config) == {"enabled": False, "send": False, "offer_version": 2}
 
 
-def test_an_old_no_thanks_is_asked_once_more_and_escape_keeps_it(tmp_path: Path) -> None:
+@SURFACES
+def test_an_old_no_thanks_is_asked_once_more_and_escape_keeps_it(tmp_path: Path, argv: tuple[str, ...]) -> None:
     old = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n"
-    screen, config = launch(tmp_path, old, ("esc",))
+    screen, config = launch(tmp_path, old, ("esc",), argv)
     assert "Asking once more: an earlier version could save \"No thanks\" before you saw this question." in screen
     assert "Kept \"No thanks\"." in screen
     assert metrics(config) == {"enabled": False, "send": False, "offer_version": 2}

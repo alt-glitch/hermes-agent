@@ -1,6 +1,6 @@
 /** The config this terminal follows (`config.get`), read at start and again on `config.changed`. */
 
-import type { WireClient } from '@hermes/wire'
+import type { BusyMode, WireClient } from '@hermes/wire'
 import { Strings } from '../strings'
 import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
@@ -14,15 +14,24 @@ export interface Settings {
   readonly theme: 'auto' | 'light' | 'dark'
   /** `voice.record_key`: what starts and ends a take in voice mode. */
   readonly recordKey: RecordKey
+  /** `display.busy_input_mode`: a message sent while a turn runs interrupts it (main's default), waits in the
+   * queue, or steers the running turn. */
+  readonly busyMode: BusyMode
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   confirmDestructive: true,
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
+  busyMode: 'interrupt',
 }
 
-const KEYS = ['approvals.destructive_slash_confirm', 'display.tui_theme', 'voice.record_key']
+const KEYS = [
+  'approvals.destructive_slash_confirm',
+  'display.tui_theme',
+  'voice.record_key',
+  'display.busy_input_mode',
+]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
   const read = await client.call('config.get', { keys: KEYS }).catch(() => null)
@@ -32,7 +41,13 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
+    busyMode: busyMode(read.values['display.busy_input_mode']),
   }
+}
+
+function busyMode(raw: unknown): BusyMode {
+  const word = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return word === 'queue' || word === 'steer' ? word : 'interrupt'
 }
 
 /**

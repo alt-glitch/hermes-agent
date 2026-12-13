@@ -4,6 +4,7 @@ import {
   parseId,
   RpcError,
   type Attachment,
+  type BusyMode,
   type NewSession,
   type QueuedInput,
   type RequestId,
@@ -38,6 +39,8 @@ export class ChatInputs {
     readonly session: SessionId,
     private readonly journal: Journal,
     private readonly client: WireClient,
+    /** `display.busy_input_mode`: what a message sent while a turn runs does (main's default: interrupt). */
+    private readonly busyMode: () => BusyMode = () => 'interrupt',
   ) {}
 
   owner(chat: SessionState, stored: boolean, current: () => boolean): ModelOwner {
@@ -235,7 +238,7 @@ export class ChatInputs {
             session: this.session,
             request: item.request,
             text: item.prepared ?? item.text,
-            mode: 'queue',
+            mode: this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
           })
