@@ -34,6 +34,7 @@ def table() -> Handlers[Services]:
         projects,
         sessions,
         settings,
+        starmap,
         turns,
         workspace,
     )
@@ -58,6 +59,7 @@ def table() -> Handlers[Services]:
     messaging.register(handlers)
     pets.register(handlers)
     plugins.register(handlers)
+    starmap.register(handlers)
     processes.register(handlers)
     return handlers
 
