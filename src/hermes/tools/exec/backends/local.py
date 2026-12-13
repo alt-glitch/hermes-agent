@@ -8,6 +8,8 @@ from hermes.tools.exec import spawn
 from hermes.tools.exec.backends.contract import Capabilities
 
 if TYPE_CHECKING:
+    from hermes_plugin.terminal import Wrap
+
     from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
@@ -52,22 +54,29 @@ class Local:
     caps = CAPS
 
     def __init__(self, *, bash: str, env: Mapping[str, str], skill_env: Mapping[str, str],
-                 scratch: str, home: str) -> None:
+                 scratch: str, home: str, wrap: Wrap | None = None) -> None:
         self._skill_env = skill_env
         self._bash, self._env, self.scratch, self.home = bash, dict(env), scratch, home
+        self._wrap = wrap   # a plugin backend's box around each command line (`TerminalSetup.host_shell`)
+
+    def _argv(self, script: str, cwd: str) -> list[str]:
+        argv = [self._bash, "-c", script]
+        return argv if self._wrap is None else self._wrap(argv, cwd)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/",
-                          env={**self._env, **self._skill_env}, timeout=timeout, stop=stop, stdin=stdin)
+        here = cwd if os.path.isdir(cwd) else "/"
+        return spawn.run(self._argv(script, here), cwd=here, env={**self._env, **self._skill_env}, timeout=timeout,
+                         stop=stop, stdin=stdin)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:
         env = {**self._env, **self._skill_env, "PYTHONUNBUFFERED": "1"}
         if pty:
             env.setdefault("GIT_PAGER", "cat")
             env.setdefault("PAGER", "cat")
-        return LocalJob(spawn.spawn([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=env,
-                                     stdin=spawn.Stdin.PTY if pty else spawn.Stdin.NULL))
+        here = cwd if os.path.isdir(cwd) else "/"
+        return LocalJob(spawn.spawn(self._argv(script, here), cwd=here, env=env,
+                                    stdin=spawn.Stdin.PTY if pty else spawn.Stdin.NULL))
 
     def close(self) -> None:
         pass

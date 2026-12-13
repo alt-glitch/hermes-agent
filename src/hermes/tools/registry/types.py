@@ -15,6 +15,8 @@ from hermes.model import Cancel
 from pm import InstallError
 
 if TYPE_CHECKING:
+    from hermes_plugin.terminal import Backend, TerminalSetup
+
     from hermes.core.background import Process
     from hermes.core.config.store import Config
     from hermes.core.delegation import Delegation
@@ -100,6 +102,35 @@ class DelegationSchema:
     description: str = ""
 
 
+class PluginTerminal(Protocol):
+    """An enabled plugin's terminal backend (`[[backend]] family = "terminal"`), as `hermes.plugins` binds it: every
+    call into the plugin goes through its call boundary there."""
+
+    name: str
+    label: str
+
+    def unavailable(self) -> str | None:
+        """Why it cannot run here, or None (the plugin's `check`, bounded)."""
+        ...
+
+    def create(self, setup: TerminalSetup) -> Backend:
+        """One backend for a conversation (raises `BackendError` with the reason it cannot be made)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PluginTerminals:
+    """The terminal backends enabled plugins provide, beside the built-in table (`hermes.tools.exec.policy.BACKENDS`);
+    `refused` names, for a backend an installed plugin declares but cannot serve now (disabled, not enabled, the
+    previous plugin API), the sentence that says so and what to do."""
+
+    rows: tuple[PluginTerminal, ...] = ()
+    refused: Mapping[str, str] = field(default_factory=dict)
+
+    def get(self, name: str) -> PluginTerminal | None:
+        return next((row for row in self.rows if row.name == name), None)
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
@@ -121,6 +152,7 @@ class SurfaceContext:
     plugin_providers: frozenset[str] = frozenset()
     active_session: bool = True  # offline diagnostics can simulate a platform without joining a session
     delegation: DelegationSchema = DelegationSchema()
+    terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +415,7 @@ class ToolContext:
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
     delegated: bool = False            # a child keeps its interpreter between cells until its task ends
+    terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""

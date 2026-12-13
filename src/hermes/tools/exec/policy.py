@@ -17,6 +17,7 @@ from hermes.tools.exec.grants import permitted
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
+    from hermes.tools.registry.types import PluginTerminals
 
 SANDBOX_IMAGE = "nousresearch/hermes-sandbox:desktop"
 VERCEL_IMAGE = "vercel/sandbox/universal:latest"
@@ -301,14 +302,22 @@ BACKENDS: Mapping[str, BackendSpec] = {s.name: s for s in (
 )}
 
 
-def unknown_backend(name: str) -> str:
-    return f"Unknown TERMINAL_ENV '{name}'. Use one of: {', '.join(BACKENDS)}"
+def unknown_backend(name: str, terminals: PluginTerminals | None = None) -> str:
+    """Why *name* is no backend: an installed plugin's that cannot serve now says so; any other name lists them."""
+    if terminals is not None and (refused := terminals.refused.get(name)):
+        return refused
+    names = (*BACKENDS, *(row.name for row in terminals.rows)) if terminals is not None else tuple(BACKENDS)
+    return f"Unknown TERMINAL_ENV '{name}'. Use one of: {', '.join(names)}"
 
 
-def unavailable(p: TerminalPolicy, environ: Mapping[str, str], packages: Packages, which: Which) -> str | None:
-    """Why the configured backend cannot run here, or None."""
+def unavailable(p: TerminalPolicy, environ: Mapping[str, str], packages: Packages, which: Which,
+                terminals: PluginTerminals | None = None) -> str | None:
+    """Why the configured backend cannot run here, or None. A plugin's backend answers through its own check."""
     spec = BACKENDS.get(p.backend)
-    return unknown_backend(p.backend) if spec is None else spec.check(p, environ, packages, which)
+    if spec is not None:
+        return spec.check(p, environ, packages, which)
+    row = terminals.get(p.backend) if terminals is not None else None
+    return row.unavailable() if row is not None else unknown_backend(p.backend, terminals)
 
 
 def isolated(config: Config, environ: Mapping[str, str], *, backend: str | None = None) -> bool:

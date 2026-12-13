@@ -64,6 +64,7 @@ from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
     ConversationState,
     DelegationSchema,
+    PluginTerminals,
     Provisioner,
     SurfaceContext,
     ToolContext,
@@ -444,7 +445,7 @@ def surface(setup: Setup) -> ToolSurface:
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages, mcp=setup.mcp, plugin_specs=_plugin_specs(setup),
-        plugin_providers=_plugin_providers(setup), delegation=_delegation(setup)))
+        plugin_providers=_plugin_providers(setup), delegation=_delegation(setup), terminals=_terminals(setup)))
     if options.curator:
         return options.curator.restrict(built)
     if child is None:
@@ -460,6 +461,15 @@ def _delegation(setup: Setup) -> DelegationSchema:
     if setup.options.curator is not None or setup.options.ignore_user_config:
         return DelegationSchema()
     return delegation_backends.schema_extension(delegation_section(setup.config), setup.plugins)
+
+
+def _terminals(setup: Setup) -> PluginTerminals:
+    """The enabled plugins' terminal backends (`terminal.backend`), for the terminal tool and its availability."""
+    if setup.plugins is None:
+        return PluginTerminals()
+    from hermes.plugins.bindings.terminal import plugin_terminals
+
+    return plugin_terminals(setup.plugins)
 
 
 def _plugin_providers(setup: Setup) -> frozenset[str]:
@@ -487,9 +497,17 @@ def _plugin_sections(setup: Setup, session_id: SessionId, cwd: Path) -> tuple[tu
     from hermes.plugins import prompt_sections
 
     options = setup.options
+    from hermes.tools.exec.policy import PolicyError, policy
+
+    try:
+        backend = policy(setup.config, setup.environ).backend
+    except PolicyError:
+        backend = ""
+    home_mode = str(setup.config.get("terminal.home_mode") or setup.environ.get("TERMINAL_HOME_MODE") or "auto")
     return prompt_sections(setup.plugins, PromptFacts(session_id=session_id, platform=options.platform,
                                                       source=options.source, client=options.source, cwd=str(cwd),
-                                                      model=setup.route.model))
+                                                      model=setup.route.model, terminal_backend=backend,
+                                                      terminal_home_mode=home_mode.strip().lower()))
 
 
 def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: float | None = None) -> Pinned:
@@ -562,7 +580,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
                        surface=options.child.surface_platform if options.child else options.platform,
-                       plugin_skills=skill_dirs(setup.plugins),
+                       plugin_skills=skill_dirs(setup.plugins), terminals=_terminals(setup),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        shell_hooks=None if options.curator else shell_hooks.activate(

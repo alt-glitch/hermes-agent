@@ -69,7 +69,10 @@ class SessionFacts:
 class PromptFacts:
     """What a prompt-section handler may look at: the new session, where it runs and who created it.
     `client` names the program that created the session (`cli`, `tui`, `desktop`, a plugin's frontend);
-    `source` is how it started (`cli`, `oneshot`, `gateway`, `subagent`, `cron`, ...)."""
+    `source` is how it started (`cli`, `oneshot`, `gateway`, `subagent`, `cron`, ...). (1.6) `terminal_backend` is
+    where its commands run (`terminal.backend`: `local`, `docker`, a plugin's backend) and `terminal_home_mode`
+    `terminal.home_mode` as set (`auto` when unset): a terminal backend's note to the model is written only while it is
+    the one selected."""
 
     session_id: str
     platform: str
@@ -77,6 +80,8 @@ class PromptFacts:
     client: str = ""
     cwd: str = ""
     model: str = ""
+    terminal_backend: str = "local"
+    terminal_home_mode: str = "auto"
 
 
 class Sessions(Protocol):

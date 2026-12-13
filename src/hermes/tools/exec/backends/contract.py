@@ -9,86 +9,22 @@ import shlex
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any
 
-from hermes.tools.exec.spawn import Finished
+from hermes_plugin.terminal import Backend, BackendDegraded, BackendError, Capabilities, Finished, Job
+
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
-
-class BackendError(Exception):
-    """The environment cannot be created or reached; the message is shown to the model."""
-
-
-_RETRY_HINT = ("This is an infrastructure failure, not a command failure. Verify the backend is reachable (network, "
-               "service running, credentials), then retry the same command — recovery is automatic once the backend "
-               "is back.")
-
-
-class BackendDegraded(BackendError):
-    """The backend's host or daemon does not answer (docker daemon down, ssh host unreachable)."""
-
-    def __init__(self, reason: str, retry_hint: str = _RETRY_HINT) -> None:
-        super().__init__(reason)
-        self.reason, self.retry_hint = reason, retry_hint
+# The backend contract is the plugin API's (`hermes_plugin.terminal`): a plugin's terminal backend and a built-in one
+# are the same kind of object.
+__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileJob", "Finished", "Job",
+           "blocking", "sdk", "with_input"]
 
 
 class BackendMissing(BackendError):
     """A package the backend needs is not installed and cannot be installed now."""
-
-
-@dataclass(frozen=True, slots=True)
-class Capabilities:
-    isolated: bool              # cannot read or write the host's files or signal its processes
-    host_files: bool            # paths mean the same as on the host (the file tools see what commands see)
-    pty: bool                   # background processes may run on a pseudo-terminal
-    stdin: bool                 # a background process can be written to
-
-
-class Job(Protocol):
-    """A background process. `read` and `poll` never block."""
-
-    pid: int | None
-    stdin: str | None           # "pty", "pipe" or None (no input channel)
-    interval: float             # how often the monitor reads it when it has no descriptor
-
-    def fileno(self) -> int | None: ...
-
-    def read(self) -> bytes | None:
-        """Output that arrived since the last read (b"" when none); None once it is all read."""
-        ...
-
-    def poll(self) -> int | None: ...
-
-    def kill(self, grace: float) -> bool:
-        """End the process tree; True when it is proven gone."""
-        ...
-
-    def write(self, data: bytes) -> int: ...
-
-    def close_stdin(self) -> None: ...
-
-    def release(self) -> None: ...
-
-
-class Backend(Protocol):
-    name: str
-    caps: Capabilities
-    scratch: str                # a writable directory inside the environment (snapshots, job files)
-    home: str                   # where `~` and a relative default cwd point inside the environment
-
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> Finished:
-        """Run a bash script to its end or the deadline; stdout and stderr merged."""
-        ...
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
-
-    def close(self) -> None:
-        """Tear down what this backend started (a kept container is left running)."""
-        ...
 
 
 _POLL_TIMEOUT = 30.0
