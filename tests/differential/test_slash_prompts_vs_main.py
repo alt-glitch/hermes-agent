@@ -87,4 +87,4 @@ def test_the_init_prompt_is_mains_word_for_word(tmp_path: Path) -> None:
     draw()
     theirs = run_baseline(INIT, cases)
     for case, prompt in zip(cases, theirs, strict=True):
-        assert init_text(Path(case["folder"]), case["notes"], os.environ.get("HOME", "")) == prompt, case
+        assert init_text(Path(case["folder"]), case["notes"], Path(os.environ["HOME"])) == prompt, case

@@ -46,7 +46,7 @@ def collect(folder: Path, environ: Mapping[str, str], mode: str = "working",
         raise DiffError("Not a git repository.")
     try:
         git = Git(folder, env).at(folder)
-        if _run(git, "rev-parse", "--is-inside-work-tree", timeout=5)[0] != 0:
+        if _run(git, "rev-parse", "--is-inside-work-tree")[0] != 0:
             raise DiffError("Not a git repository.")
     except FileNotFoundError:
         raise DiffError("git is not installed or not on PATH.") from None
@@ -55,7 +55,7 @@ def collect(folder: Path, environ: Mapping[str, str], mode: str = "working",
     base = ("diff", "--no-ext-diff", "--no-textconv", *MODES[mode])
     spec = ("--", *paths) if paths else ()
     stat = _out(git, *base, "--stat", *spec)
-    body = _out(git, *base, *spec, timeout=_TIMEOUT * 2)
+    body = _out(git, *base, *spec, slow=True)
     untracked: tuple[str, ...] = ()
     if mode in ("working", "all") and not paths:
         code, out = _run(git, "ls-files", "--others", "--exclude-standard", "-z")
@@ -68,10 +68,12 @@ def collect(folder: Path, environ: Mapping[str, str], mode: str = "working",
     return WorkingDiff(stat, diff, untracked)
 
 
-def _run(git: Git, *args: str, timeout: float = _TIMEOUT) -> tuple[int, str]:
+def _run(git: Git, *args: str, slow: bool = False) -> tuple[int, str]:
+    """git's exit code and output; a diff body (*slow*) gets twice the time."""
     try:
         done = subprocess.run(git.command("-c", "core.quotePath=false", *args), cwd=git.path, env=git.env,
-                              capture_output=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+                              capture_output=True, timeout=_TIMEOUT * (2 if slow else 1), check=False,
+                              stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise DiffError("git diff timed out.") from None
     except OSError as error:
@@ -81,6 +83,6 @@ def _run(git: Git, *args: str, timeout: float = _TIMEOUT) -> tuple[int, str]:
     return done.returncode, os.fsdecode(done.stdout)
 
 
-def _out(git: Git, *args: str, timeout: float = _TIMEOUT, ok: tuple[int, ...] = (0,)) -> str:
-    code, out = _run(git, *args, timeout=timeout)
+def _out(git: Git, *args: str, slow: bool = False, ok: tuple[int, ...] = (0,)) -> str:
+    code, out = _run(git, *args, slow=slow)
     return out.strip() if code in ok else ""

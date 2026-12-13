@@ -143,7 +143,7 @@ def test_init_asks_for_the_conversations_folder(tmp_path: Path, folder: Path) ->
             host = ServerHost(app.services, SessionId("chat"), dict(os.environ), config, STRINGS, surface, home)
             reply = dispatch("/init keep it short", host, table)   # type: ignore[arg-type]
             assert reply.effect is Effect.SUBMIT
-            assert reply.payload == init_text(folder, "keep it short", os.environ.get("HOME", ""))
+            assert reply.payload == init_text(folder, "keep it short", Path(os.environ["HOME"]))
             assert f"generate an AGENTS.md project-instructions file for the project at: {folder}\n" in reply.payload
             assert reply.plain() == ("" if surface is Surface.CLI else STRINGS("gateway.init.ack_generate"))
         (folder / "AGENTS.md").write_text("# Mine\n")

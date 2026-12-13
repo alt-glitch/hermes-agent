@@ -72,7 +72,7 @@ _ENV_FILES = frozenset({".env", ".env.local", ".env.development", ".env.producti
                         ".envrc"})
 
 
-def init_text(folder: Path, notes: str, user_home: str) -> str:
+def init_text(folder: Path, notes: str, user_home: Path | None) -> str:
     """`main`'s `/init` prompt (`hermes_cli/init_command.py`) for *folder*: generate an AGENTS.md, or update the
     one there (its text follows, merged with care), with the user's *notes* last. An AGENTS.md linked outside the
     project (the git root, or *folder* when that root is the user's home or above) or to an env file is not read,
@@ -87,13 +87,13 @@ def init_text(folder: Path, notes: str, user_home: str) -> str:
     return text + (texts["init_notes"].replace("{notes}", notes.strip()) if notes.strip() else "")
 
 
-def _agents_md(folder: Path, user_home: str) -> str | None:
+def _agents_md(folder: Path, user_home: Path | None) -> str | None:
     path = folder / "AGENTS.md"
     if not path.is_file():
         return None
     root = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), folder)
     try:
-        if not user_home or Path(user_home).resolve().is_relative_to(root):
+        if user_home is None or user_home.resolve().is_relative_to(root):
             root = folder
         target = path.resolve()
     except (OSError, RuntimeError):
@@ -108,7 +108,8 @@ def _agents_md(folder: Path, user_home: str) -> str | None:
 
 
 def _init(call: Call[Workdirs]) -> str:
-    return init_text(call.host.workdir(), call.args, call.host.environ.get("HOME", ""))
+    home = call.host.environ.get("HOME")
+    return init_text(call.host.workdir(), call.args, Path(home) if home else None)
 
 
 def init_app(call: Call[Workdirs]) -> Reply:
