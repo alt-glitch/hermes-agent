@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -SkipBrowser
 #
 # Clones Hermes into $HermesHome\hermes-agent (git from PATH, else the pinned Git for Windows),
-# finds or downloads a Python >= 3.12 to run pm, lets pm install the pinned tools and the Python
+# finds or downloads a Python >= 3.14 to run pm, lets pm install the pinned tools and the Python
 # environment, and puts <checkout>\.hermes\bin on the user PATH. Re-running converges: a clean
 # checkout moves forward, and when pm fails after the move the checkout is put back, so the
 # install that worked keeps working. `hermes` lands on PATH only once it runs.
@@ -192,7 +192,7 @@ function Get-Git {
 }
 
 function Test-Python([string]$Exe) {
-    Test-Runs $Exe @('-c', 'import sys; sys.exit(sys.version_info < (3, 12))')
+    Test-Runs $Exe @('-c', 'import sys; sys.exit(sys.version_info < (3, 14))')
 }
 
 # A Python that can run pm for $Checkout: one on PATH (not the Microsoft Store alias), else pm's
@@ -200,7 +200,7 @@ function Test-Python([string]$Exe) {
 function Get-BootstrapPython([string]$Checkout) {
     if ($env:HERMES_INSTALL_SYSTEM_PYTHON -ne '0') {
         $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        foreach ($minor in @('3.14', '3.13', '3.12')) {
+        foreach ($minor in @('3.14')) {
             if ($launcher) {
                 $exe = & $launcher.Source "-$minor" -c 'import sys; print(sys.executable)' 2>$null
                 if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Python $exe)) { return "$exe".Trim() }
