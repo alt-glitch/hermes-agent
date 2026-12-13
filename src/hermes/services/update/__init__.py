@@ -26,4 +26,4 @@ from hermes.services.update.update_check import check
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backups", "parked"]
+__all__ += ["backups", "checkout", "parked"]
