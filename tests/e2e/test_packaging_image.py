@@ -121,8 +121,8 @@ def test_uninstall_says_where_the_data_really_lives(volume: Path, flags: list[st
     (volume / "config.yaml").write_text("model:\n  default: some/model\n")
     done = _run("uninstall", *flags, volume=volume, env=_ids())
     assert done.returncode == 1, done.stdout + done.stderr
-    assert "is in /opt/data, the volume or host folder this" in done.stdout, done.stdout
-    assert "docker volume rm <volume>" in done.stdout
+    assert "is in /opt/data, the volume this container" in done.stdout, done.stdout
+    assert "docker rm -v <container>" in done.stdout and "docker volume rm <volume>" in done.stdout
     assert "hermes uninstall --data" not in done.stdout + done.stderr
     assert (volume / "config.yaml").read_text() == "model:\n  default: some/model\n"
 

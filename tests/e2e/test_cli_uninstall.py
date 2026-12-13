@@ -343,14 +343,29 @@ def test_a_desktop_app_stamp_names_the_app_as_the_steward(account: Account) -> N
 
 @pytest.mark.parametrize("flags", [["--yes"], ["--data", "--yes"]])
 def test_a_docker_image_points_at_the_volume_for_its_data(account: Account, flags: list[str]) -> None:
-    """In the image the home is the mounted volume, which no command inside the container can remove: both the
-    code refusal and `--data` say where the data lives on the host and change nothing."""
+    """In the image the home is the mounted volume and also the account's home (HOME=/opt/data), which no
+    command inside the container removes: both the code refusal and `--data` say where the data lives and
+    how the host removes it, and change nothing."""
     who = account
     shutil.rmtree(who.code / ".git")
     (who.code / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
-    done = who.run(*flags)
+    done = subprocess.run(who.argv(*flags), env={**who.env(), "HOME": str(who.root)}, cwd=who.home,
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=False)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert f"is in {who.root}, the volume or host folder this" in done.stdout, done.stdout
-    assert "docker volume rm <volume>" in done.stdout
+    assert f"is in {who.root}, the volume this container" in done.stdout, done.stdout
+    assert "docker rm -v <container>" in done.stdout and "docker volume rm <volume>" in done.stdout
     assert "hermes uninstall --data" not in done.stdout
     assert who.code.exists() and (who.root / "config.yaml").is_file() and (who.root / "state.db").is_file()
+
+
+def test_a_profiles_data_is_removed_inside_the_image_as_anywhere(account: Account) -> None:
+    """A profile's home under the volume is not the volume: `--data` removes it as it does outside."""
+    who = account
+    shutil.rmtree(who.code / ".git")
+    (who.code / "install-stamp.json").write_text('{"distribution": "docker", "payload": "bundled"}\n')
+    env = {**who.env(), "HOME": str(who.root), "HERMES_HOME": str(who.profile)}
+    done = subprocess.run(who.argv("--data", "--yes"), env=env, cwd=who.home, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=120, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (who.profile / "config.yaml").exists()
+    assert (who.root / "config.yaml").is_file() and who.code.exists()
