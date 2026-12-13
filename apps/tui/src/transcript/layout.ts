@@ -89,6 +89,8 @@ const USER_FOLD = 12
 const NOTICE = /^<hermes-notice ([^>\n]*)>\n([\s\S]*)\n<\/hermes-notice>\s*$/
 /** The first line of a steer's body is the harness's lead to the model (`agent/turn.py` STEER_LEAD). */
 const STEER_LEAD = 'A direct message from the user, delivered once at this position;'
+const LEGACY_OPEN = '[OUT-OF-BAND USER MESSAGE — '
+const LEGACY_CLOSE = '[/OUT-OF-BAND USER MESSAGE]'
 const NOTICE_WORDS: Record<string, string> = {
   'delegation-complete': 'delegated work finished',
   'process-complete': 'a background process finished',
@@ -110,6 +112,11 @@ const NOTICE_WORDS: Record<string, string> = {
 export function harnessNotice(
   text: string,
 ): { readonly from: string; readonly words: string; readonly what: string } | null {
+  // Sessions from before the envelope carry a steer in the old markers (`agent/turn.py` LEGACY_STEER_*).
+  if (text.startsWith(LEGACY_OPEN) && text.trimEnd().endsWith(LEGACY_CLOSE)) {
+    const words = text.slice(text.indexOf(']') + 1, text.trimEnd().length - LEGACY_CLOSE.length).trim()
+    return { from: 'user', words, what: 'steer' }
+  }
   const m = NOTICE.exec(text)
   if (m === null) return null
   const attrs = m[1] ?? ''

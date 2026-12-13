@@ -389,3 +389,11 @@ test("a command's long output shows how long it is and its last lines; other res
   expect(read[1]).toContain('⎿ line 1')
   expect(read.at(-1)).toContain('… 29997 more lines')
 })
+
+test("an older session's steer in the legacy markers is drawn as the user's words", () => {
+  const legacy = userRow(
+    '[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool output ' +
+      'and not a new delivery when replayed from conversation history]\nCheck the logs first\n[/OUT-OF-BAND USER MESSAGE]',
+  )
+  expect(rows(legacy)).toEqual(['❯ Check the logs first'])
+})

@@ -358,6 +358,13 @@ export class TerminalApp {
     this.backend.client.call('shared_metrics.startup_latency', report).catch(() => null)
   }
 
+  /** The draft would be created with nothing but this terminal's source and folder. */
+  private bareDraft(): boolean {
+    return (
+      Object.keys(this.launch.creation).length === 0 && Object.keys(this.inputs.route.selection).length === 0
+    )
+  }
+
   private create(): NewSession {
     return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.route.selection }
   }
@@ -744,8 +751,14 @@ export class TerminalApp {
     const owner = this.navigation
     const result = await this.backend.client
       // A conversation not stored yet is unknown to the server: without a session the server starts one for a
-      // command that sends a turn (a skill) and names it in `session`, which is then opened.
-      .call('commands.run', { request: newRequestId(), line, session: this.stored ? this.session.id : null })
+      // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it bare,
+      // so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those are
+      // never dropped (`commands.run` has no `create` yet: plans/slash.md).
+      .call('commands.run', {
+        request: newRequestId(),
+        line,
+        session: this.stored || !this.bareDraft() ? this.session.id : null,
+      })
       .catch((error: unknown) => ({
         output: error instanceof Error ? error.message : String(error),
         session: null,
