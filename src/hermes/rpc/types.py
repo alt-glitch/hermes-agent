@@ -173,6 +173,10 @@ class ToolResultPart:
     end: ToolEnd | None = None
     """The live tool.finished outcome. Older rows may have no recorded outcome."""
     edits: tuple[FileEdit, ...] = ()
+    refused_by: RefusedBy | None = None
+    """Why a refused call did not run, as `tool.finished` said it (None for other ends and older rows)."""
+    duration_s: float | None = None
+    """How long the call ran (approval included); None for older rows and calls that never ran."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -302,8 +306,12 @@ type Answer = ApprovalAnswer | ClarifyAnswer | SecretAnswer
 type ToolStatus = Literal["running", "done", "error"]
 type ToolEnd = Literal["succeeded", "failed", "refused", "not_run", "interrupted"]
 """How a tool call ended (the tools' `Status`, as the wire says it): it ran and returned; it ran and failed; it was
-refused before running (bad arguments, no such tool); it never started (the turn was stopped first); it was running
-when the turn was stopped, and its result is lost."""
+refused before running (bad arguments, no such tool, denied); it never started (the turn was stopped first); it was
+running when the turn was stopped, and its result is lost."""
+type RefusedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook", "arguments", "unknown_tool"]
+"""Why a `refused` call did not run: who denied it (the tools' `DeniedBy`: the person asked, nobody answered in time,
+the question was withdrawn, a policy or rule, a command never allowed, a plugin or shell hook), or the call itself
+(its arguments were invalid; no such tool)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -318,6 +326,8 @@ class LiveTool:
     """The latest progress line the tool reported."""
     end: ToolEnd | None = None
     """How it ended, once it has (`status` says done or error; this says which kind)."""
+    refused_by: RefusedBy | None = None
+    """Why a refused call did not run (None for every other end)."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
     started_at: float

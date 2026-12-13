@@ -31,6 +31,7 @@ from hermes.rpc.types import (
     Prompt,
     PromptId,
     QueuedInput,
+    RefusedBy,
     RequestId,
     Session,
     SessionId,
@@ -128,6 +129,8 @@ class ToolFinished:
     """How it ended (`is_error` is true for every end but `succeeded`)."""
     duration_s: float | None = None
     """How long it ran (server clock), on every end; None when the server did not see it start."""
+    refused_by: RefusedBy | None = None
+    """Why a `refused` call did not run (None for every other end)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -10,6 +10,7 @@ write is `Undecodable`, and the row falls back to its text.
 
 import hashlib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import assert_never
 
@@ -42,7 +43,7 @@ from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.edits import FileEdit
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 KEY = "hermes_parts"
@@ -171,13 +172,18 @@ def _stub(stub: Stub) -> JsonObject:
 
 
 def tool_parts(state: Status | None, stub: Stub | None, content: str,
-               changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
+               changes: tuple[FileEdit, ...] = (), denied_by: DeniedBy | None = None,
+               duration_s: float | None = None) -> JsonObject | None:
     """The outcome belongs to the call, even when compaction shortens the result."""
     if state is None and stub is None and not changes:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
     if state is not None:
         part["status"] = state.value
+    if denied_by is not None:
+        part["denied_by"] = denied_by
+    if duration_s is not None:
+        part["duration_s"] = duration_s
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
@@ -209,23 +215,45 @@ def decode_summary(metadata: Mapping[str, object], content: str | None) -> Summa
     return decoded
 
 
-def decode_tool(metadata: Mapping[str, object] | None, content: str) -> tuple[Status | None, Stub | None]:
+@dataclass(frozen=True, slots=True)
+class ToolEnding:
+    """How a stored call ended, as its row recorded it (all None for a row recorded without it)."""
+
+    status: Status | None = None
+    stub: Stub | None = None
+    denied_by: DeniedBy | None = None
+    duration_s: float | None = None
+
+
+def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolEnding:
     """Read an outcome only for the result whose text was stored with it."""
     if not metadata:
-        return None, None
+        return ToolEnding()
     try:
         part = _kept_part(metadata, content)
         if part is None:
-            return None, None
+            return ToolEnding()
         status = Status(_str(part, "status")) if "status" in part else None
+        denied_by = _denied_by(part.get("denied_by"))
+        took = part.get("duration_s")
+        duration = float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0 else None
         match part.get("t"):
             case "output":
-                return status, None
+                return ToolEnding(status, None, denied_by, duration)
             case "stub":
-                return status, _decode_stub(part, content)
+                return ToolEnding(status, _decode_stub(part, content), denied_by, duration)
     except ValueError:  # unreadable metadata or a status from a different version
-        return None, None
-    return None, None
+        return ToolEnding()
+    return ToolEnding()
+
+
+_DENIED_BY: dict[object, DeniedBy] = {
+    "person": "person", "expired": "expired", "withdrawn": "withdrawn", "policy": "policy",
+    "hard_block": "hard_block", "hook": "hook"}
+
+
+def _denied_by(value: object) -> DeniedBy | None:
+    return _DENIED_BY.get(value) if isinstance(value, str) else None
 
 
 def file_edits(name: str, content: str, metadata: Mapping[str, object] | None,

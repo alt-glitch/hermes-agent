@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from hermes.core.delegation import Child, ChildQueued, ChildRunning, Delegation, finished
+from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildTokens, Delegation, finished, stop_by
 from hermes.core.ids import SessionId, stored_session_id, tool_call_id
 from hermes.core.json import JsonObject, as_array, as_float, as_int, as_object, as_str, parse_json, parse_object
 from hermes.core.proc import ProcessId, Verdict, verdict
@@ -53,7 +53,7 @@ def _run(tree: Delegation, index: int, outcome: object) -> dict[str, object]:
         raise ValueError("cannot archive a running child")
     return {"id": tree.id, "mode": tree.mode, "started_at": tree.started_at, "call": tree.call,
             "index": index, "goal": child.goal, "model": child.model, "status": outcome,
-            **asdict(child.state)}
+            "tokens": asdict(child.tokens), **asdict(child.state)}
 
 
 def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) -> Delegation | None:
@@ -74,11 +74,19 @@ def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) 
         return None
     if duration is None or duration < 0 or not math.isfinite(duration):
         return None
-    end = finished(run.get("status"), run.get("summary"), run.get("error"), at, duration)
+    end = finished(run.get("status"), run.get("summary"), run.get("error"), at, duration, stop_by(run.get("by")))
     if end.kind != run.get("kind"):
         return None
-    child = Child(index=index, goal=goal, model=as_str(run.get("model")), subagent=subagent, session=session, state=end)
+    child = Child(index=index, goal=goal, model=as_str(run.get("model")), subagent=subagent, session=session, state=end,
+                  tokens=_tokens(run.get("tokens")))
     return Delegation(id=call, parent=parent, mode=mode, started_at=started, children=(child,), call=made_by)
+
+
+def _tokens(raw: object) -> ChildTokens:
+    """A run's recorded tokens; nothing for a record kept before they were (or a damaged one)."""
+    counts = as_object(raw) or {}
+    values = {name: as_int(counts.get(name)) for name in ("input", "output", "cache_read", "reasoning", "calls")}
+    return ChildTokens(**{name: value for name, value in values.items() if value is not None and value >= 0})
 
 
 def _dispatch_link(task: JsonObject, session: str) -> tuple[str, int, str] | None:

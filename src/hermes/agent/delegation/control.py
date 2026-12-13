@@ -36,13 +36,13 @@ def handle(owner: Delegations, action: str, args: Mapping[str, Any]) -> str:
     if child is None:
         return _error(text("control", "not_found").format(sid=sid))
     if action == "stop":
-        if child.apply(StopChild()):
+        if child.apply(StopChild(), by="parent"):
             return _done(action, sid, "interrupt_requested", text("control", "stop_note"))
         return _error(text("control", "stop_failed").format(sid=sid))
     message = str(args.get("message") or "").strip()
     if not message:
         return _error(text("control", "steer_empty"))
-    if child.apply(SteerChild(message=message)):
+    if child.apply(SteerChild(message=message), by="parent"):
         return _done(action, sid, "queued", text("control", "steer_note"))
     return _error(text("control", "steer_failed").format(sid=sid))
 

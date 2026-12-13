@@ -22,7 +22,7 @@ from hermes.agent.context_usage import ContextOccupancy
 from hermes.agent.conversation.parts import Message
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import AssistantTurn, Classified, ReasoningDelta, Route, TextDelta, ToolCall, Usage
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 
 class EndReason(enum.StrEnum):
@@ -71,6 +71,7 @@ class ToolFinished:
     content: str                       # what the model is told
     produced: int | None = None        # characters the tool produced before the result cap (None: not run)
     capped: bool = False               # the cap replaced the result with a summary and a saved file
+    denied_by: DeniedBy | None = None  # who refused a DENIED call
 
 
 @dataclass(frozen=True, slots=True)

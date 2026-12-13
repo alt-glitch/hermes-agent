@@ -76,7 +76,7 @@ from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
-from hermes.rpc.handlers.records import tool_end, transcript_message
+from hermes.rpc.handlers.records import refused_by, tool_end, transcript_message
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
@@ -574,10 +574,11 @@ class _Relay:
                                                                                                     call.arguments))
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
-            case ToolFinished(call, status, _content):
+            case ToolFinished(call, status, _content, denied_by=denied_by):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result)
+                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result,
+                                            refused_by(status, denied_by))
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)

@@ -628,6 +628,9 @@ def test_control_names_the_live_child_in_the_owning_chat(stdio: Any, action: str
         assert peer.call("delegations.control", target)["accepted"]
     peer.pump(lambda: latest()["children"][0]["state"]["kind"] not in ("queued", "running"))
     assert latest()["children"][0]["state"]["kind"] == ("interrupted" if action == "stop" else "succeeded")
+    if action == "stop":
+        assert latest()["children"][0]["state"]["by"] == "user"   # a person stopped it, not its parent (R3)
+    assert latest()["children"][0]["tokens"]["calls"] >= 1   # what its model calls used (R4)
     assert peer.call("delegations.control", target)["accepted"]  # the receipt survives child completion
     assert not peer.call("delegations.control", {**target, "request": "child-2"})["accepted"]
     if action == "steer":
@@ -646,6 +649,7 @@ def test_a_refused_tool_stays_refused_in_history_on_a_fresh_server(stdio: Any) -
     events = [frame["event"] for frame in peer.events]
     finished = [event for event in events if event["kind"] == "tool.finished"]
     assert [event["end"] for event in finished] == ["refused", "succeeded"]
+    assert [event["refused_by"] for event in finished] == ["unknown_tool", None]
     stored = [event["message"] for event in events if event["kind"] == "message.committed"
               and event["message"]["role"] == "tool"]
     fresh, _ = stdio([])
@@ -896,6 +900,8 @@ def test_a_grandchild_is_stopped_from_the_watched_conversation(world: Any, stdio
               "action": {"kind": "stop"}, "request": "stop-beta"}
     assert peer.call("delegations.control", target)["accepted"]
     peer.pump(lambda: (now := beta()) is not None and now[1]["state"]["kind"] == "interrupted", timeout=60)
+    stopped = beta()
+    assert stopped is not None and stopped[1]["state"]["by"] == "user"   # a person, from two levels up
     assert peer.call("delegations.control", target)["accepted"]  # the receipt is kept at the watched level
     assert not peer.call("delegations.control", {**target, "request": "stop-again"})["accepted"]
 

@@ -847,6 +847,8 @@ class Session:
         """Interrupts the running turn and every background delegation (each still records its
         interrupted result), then closes the store. A conversation no surface ended reports its
         shared metrics here."""
+        if self._built is not None:
+            self._built.closing_now()
         self.interrupt("the session was closed")
         self._meter.end()
         self._review.cancel("session ended")

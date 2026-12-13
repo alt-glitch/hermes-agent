@@ -29,7 +29,7 @@ from hermes.agent.images import load
 from hermes.agent.metering import Attribution
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config
-from hermes.core.delegation import ChildAction, StopChild
+from hermes.core.delegation import ChildAction, StopBy, StopChild
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel, Catalog, Route
@@ -194,12 +194,23 @@ class Child:
     native_images: bool = False        # the task's images go as pictures (the child's route sees them)
     clock: Clock = field(default_factory=Monotonic)
     cancel: Cancel = field(default_factory=Cancel)  # Includes startup and the gap before a schema retry.
+    stopped_by: StopBy | None = None   # who stopped it, set by the stop that took effect
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
+    _stopping: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def apply(self, action: ChildAction) -> bool:
+    def apply(self, action: ChildAction, by: StopBy) -> bool:
+        """Stop or steer it; *by* is who asks (a person through a surface, or the parent agent)."""
         if isinstance(action, StopChild):
-            return self.cancel.set("stopped by the parent")
+            return self.stop(by, "stopped by the parent")
         return not self.cancel.is_set and self.steer(action.message)
+
+    def stop(self, by: StopBy, reason: str) -> bool:
+        """Stop it (once: a later stop changes nothing, and who stopped it stays the first)."""
+        with self._stopping:
+            if self.cancel.is_set:
+                return False
+            self.stopped_by = by
+        return self.cancel.set(reason)
 
     def steer(self, text_: str) -> bool:
         """Queue *text_* for the child's next boundary (the parent's steer, the budget warning)."""

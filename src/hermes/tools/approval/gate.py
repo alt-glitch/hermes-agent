@@ -22,7 +22,7 @@ from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
 from hermes.tools.approval.policy import Mode, Policy
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome
-from hermes.tools.registry.types import ApprovalState, ToolContext
+from hermes.tools.registry.types import ApprovalState, DeniedBy, ToolContext
 
 logger = logging.getLogger(__name__)
 Verdict = Allow | Block
@@ -213,23 +213,23 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
                                  timeout=float(policy.timeout)))
     breaker = _breaker(state, policy)
 
-    def refuse(template: str, outcome: str, **fmt: str) -> None:
+    def refuse(template: str, outcome: str, by: DeniedBy, **fmt: str) -> None:
         message = template.format(description=ask.description, breaker=breaker, **fmt)
-        run.fire(Event.REFUSED, Block(message, outcome))
+        run.fire(Event.REFUSED, Block(message, outcome, by=by))
 
     if isinstance(reply, NoReply):
         if reply.outcome is Outcome.TIMED_OUT:
-            refuse(gate.timeout, "timeout")
+            refuse(gate.timeout, "timeout", "expired")
         else:
             cause = reply.notice or reply.outcome.value
-            refuse(gate.refused, "cancelled", reason=text.CANCELLED_REASON.format(cause=cause))
+            refuse(gate.refused, "cancelled", "withdrawn", reason=text.CANCELLED_REASON.format(cause=cause))
         return
     decision = reply.decision if isinstance(reply, ApprovalReply) else ""
     if decision == "deny":
-        refuse(gate.denied, "denied")
+        refuse(gate.denied, "denied", "person")
         return
     if decision not in ("once", "session", "always"):
-        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer"))
+        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer", by="person"))
         return
     if not one_shot and decision in ("session", "always"):
         state.session_keys.update(ask.keys)

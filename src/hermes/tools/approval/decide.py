@@ -19,6 +19,7 @@ from typing import Literal, NamedTuple
 from hermes.tools.approval import detect
 from hermes.tools.approval import texts as text
 from hermes.tools.approval.policy import Mode, Policy
+from hermes.tools.registry.types import DeniedBy
 
 
 class Kind(enum.Enum):
@@ -45,6 +46,7 @@ class Block:
     message: str
     outcome: str | None = None         # denied | timeout | cancelled | blocked: adds a summary for the user
     hardline: bool = False
+    by: DeniedBy = "policy"            # who refused: a rule unless a person, the clock or a hard line did
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +110,7 @@ def assess(command: str, policy: Policy, session_keys: frozenset[str], *, isolat
 
 def _floor(command: str, scan: detect.Scan, policy: Policy) -> Assessment | None:
     if (hit := scan.hardline) is not None:
-        return Assessment(Block(_hardline_message(hit.key), hardline=True), "hardline", hit.key)
+        return Assessment(Block(_hardline_message(hit.key), hardline=True, by="hard_block"), "hardline", hit.key)
     if not policy.sudo_password and detect.sudo_reads_stdin(command, context=policy.context):
         rule = "sudo password piped via stdin (sudo -S) without SUDO_PASSWORD configured"
         return Assessment(Block(text.SUDO_STDIN.format(description=rule)), "sudo", rule)

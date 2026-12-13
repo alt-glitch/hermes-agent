@@ -271,13 +271,13 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
         rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
         if blocked:
             return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
-                               Status.DENIED)
+                               Status.DENIED, denied_by="hook")
         args = dict(rewritten) if rewritten is not None else args
     scripts = ctx.shell_hooks
     if scripts is not None:
         args = dict(args)
         if denied := scripts.before(ctx, spec.name, call_id, args):
-            return ToolOutcome(tool_error(denied.message), Status.DENIED)
+            return ToolOutcome(tool_error(denied.message), Status.DENIED, denied_by=denied.by)
         refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
         if refusal is not None:
             return ToolOutcome(refusal, Status.INVALID)
@@ -299,7 +299,7 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
             with agent_action(ctx, spec.name) as target:
                 outcome = _handler_result(spec, args, target)
         except DisplayError as error:
-            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED)
+            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
     else:
         outcome = _handler_result(spec, args, ctx)
     if scripts is not None:
@@ -309,7 +309,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if ctx.hooks is not None:
         replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
                                    outcome.status.value, int((time.monotonic() - started) * 1000))
-        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status,   # text replaces all
+                                                               denied_by=outcome.denied_by)
     if outcome.parts:  # as `main`: only a text result is flagged
         return outcome
     return replace(outcome, content=_flag_unknown(outcome.content, spec.name, unknown, valid))
@@ -331,9 +332,9 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
     extra = {"user_summary": summary} if summary else {}
     if request.kind is approval.Kind.CODE:
         body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
-        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED, denied_by=verdict.by)
     body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
-    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED, denied_by=verdict.by)
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
@@ -401,7 +402,9 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
         return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                            Status.ERROR)
+    began = time.monotonic()
     outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
+    outcome = replace(outcome, duration_s=round(time.monotonic() - began, 3))
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \

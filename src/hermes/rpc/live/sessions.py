@@ -51,6 +51,7 @@ from hermes.rpc.types import (
     Prompt,
     PromptId,
     QueuedInput,
+    RefusedBy,
     RequestId,
     Session,
     SessionId,
@@ -137,7 +138,8 @@ class Host(Protocol):
     def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
                      labels: tuple[ToolLabel, ...] = ()) -> None: ...
     def tool_progress(self, call: ToolCallId, text: str) -> None: ...
-    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId) -> None: ...
+    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId,
+                      refused_by: RefusedBy | None = None) -> None: ...
     def committed(self, message: Message) -> None: ...
     def phase(self, phase: TurnPhase) -> None: ...
     def usage(self, usage: Usage) -> None: ...
@@ -873,10 +875,12 @@ class TurnHost:
         if not self.claim.job.cancel.is_set:
             self._emit(ev.ToolProgress(call=call, text=text))
 
-    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId) -> None:
+    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId,
+                      refused_by: RefusedBy | None = None) -> None:
         began = self._tool_clock.pop(call, None)
         took = None if began is None else round(time.monotonic() - began, 3)
-        self._emit(ev.ToolFinished(call=call, is_error=end != "succeeded", result=result, end=end, duration_s=took))
+        self._emit(ev.ToolFinished(call=call, is_error=end != "succeeded", result=result, end=end, duration_s=took,
+                                   refused_by=refused_by))
 
     def committed(self, message: Message) -> None:
         self._emit(ev.MessageCommitted(message=message, turn=self.claim.turn))

@@ -27,7 +27,7 @@ from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
 from hermes.core import metrics as m
-from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning
+from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopBy
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -93,6 +93,7 @@ class Delegations:
         # Each call's children still to report, and the statuses of those that did: one
         # `hermes.delegation.run.count` when the last unit of a call is combined (under the lock).
         self._calls: dict[str, tuple[int, list[str]]] = {}
+        self.closing = False               # the conversation is closing: what stops a child now is the close
 
     # --- the tool call ------------------------------------------------------------------------
 
@@ -205,14 +206,16 @@ class Delegations:
     # --- running children ---------------------------------------------------------------------
 
     def control(self, delegation: str, subagent: str, action: ChildAction, request: str) -> bool:
-        """A reply can be lost even after a child exits. Remember its receipt in
-        the parent, without retaining steering text or holding the registry lock over cancellation."""
+        """A person's stop or steer through a surface (`delegations.control`). A reply can be lost even after a child
+        exits. Remember its receipt in the parent, without retaining steering text or holding the registry lock over
+        cancellation."""
         target = (delegation, subagent, action.kind)
         with self._control:
             if request in self._accepted:
                 return self._accepted[request] == target
             child = self.active_child(subagent, delegation)
-            done = child.apply(action) if child is not None else self._below(delegation, subagent, action, request)
+            done = child.apply(action, by="user") if child is not None \
+                else self._below(delegation, subagent, action, request)
             if done:
                 self._accepted[request] = target
             return done
@@ -248,8 +251,9 @@ class Delegations:
             self.live.update((c.subagent_id, (unit.tree, c)) for c in children)
 
         def stop_all() -> None:
+            by: StopBy = "session_close" if self.closing else "parent"
             for child in children:
-                child.cancel.set("Parent agent interrupted")
+                child.stop(by, "Parent agent interrupted")
 
         try:
             with cancel.on_cancel(stop_all):
@@ -283,7 +287,7 @@ class Delegations:
                 child.session.close()
             results.append(future.result() if future.done() and not future.cancelled() else entries.fabricated(
                 child.task.index, "interrupted", text("errors", "parent_interrupted")))
-            tree.finished(child.task.index, results[-1])
+            tree.finished(child.task.index, results[-1], child.stopped_by)
         pool.shutdown(wait=not pending)
         return results
 
@@ -434,8 +438,13 @@ class Delegations:
                 recovered.append(row.delegation_id)
         return recovered
 
+    def closing_now(self) -> None:
+        """The conversation is closing: a child stopped from now on was stopped by the close (`session_close`)."""
+        self.closing = True
+
     def close(self) -> None:
         """Stop every background unit; each still records its (interrupted) result before this returns."""
+        self.closing_now()
         with self.lock:
             workers = self.units.copy()
         for unit in workers.values():
@@ -452,7 +461,7 @@ def _entry_of(child: Child, hooks: Fired | None, tree: Tree) -> dict[str, Any]:
         entry = child.run(tree.observe(child.task.index))
     except Exception as failure:  # a child that raised still answers its task
         entry = entries.fabricated(child.task.index, "error", str(failure))
-    tree.finished(child.task.index, entry)
+    tree.finished(child.task.index, entry, child.stopped_by)
     if hooks is not None:
         status = entry.get("status")
         hooks.subagent_ended(child.subagent_id, status if status in ("completed", "interrupted") else "failed",

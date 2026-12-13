@@ -150,6 +150,13 @@ class Status(enum.Enum):
     OUTCOME_UNKNOWN = "outcome_unknown"  # started, result lost (stop while running): synthetic
 
 
+type DeniedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook"]
+"""Who refused a `DENIED` call: the person asked (`person`), nobody answered in time (`expired`), the question was
+withdrawn (the turn was interrupted, or no surface could take it: `withdrawn`), the approval policy or a rule
+(`policy`: approvals off for this surface, a deny rule, an unattended scope), a command that is never allowed
+(`hard_block`), or a plugin or shell hook (`hook`)."""
+
+
 @dataclass(frozen=True, slots=True)
 class TextPart:
     """Text inside a tool result that carries pictures."""
@@ -186,6 +193,8 @@ class ToolOutcome:
     @property
     def pictures(self) -> bool:
         return any(isinstance(part, ImagePart) for part in self.parts)
+    denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
+    duration_s: float | None = None  # how long the registry ran the call (approval included); None: never ran
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
     produced: int | None = None  # characters the handler returned (text parts summed), before the result cap

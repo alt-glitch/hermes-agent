@@ -641,7 +641,7 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
     metadata = meta.metadata if meta else None
     tool = meta.message if meta and isinstance(meta.message, ToolResult) else None
     if tool is not None and isinstance(stored, str):
-        metadata = codec.tool_parts(tool.state, stub_of(tool), stored, tool.edits)
+        metadata = codec.tool_parts(tool.state, stub_of(tool), stored, tool.edits, tool.denied_by, tool.duration_s)
     return MessageRecord(
         role=row["role"], content=stored, timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),

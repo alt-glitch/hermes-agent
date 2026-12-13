@@ -17,7 +17,7 @@ from hermes.agent.notices import Kind, Notice
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject
 from hermes.model import Finish
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 
 class Surface(enum.Enum):
@@ -412,6 +412,8 @@ class ToolResult:
     body: Output | Stub
     state: Status | None = None  # Older rows may have no recorded outcome.
     edits: tuple[FileEdit, ...] = ()
+    denied_by: DeniedBy | None = None  # who refused it, for a DENIED call
+    duration_s: float | None = None  # how long the call ran; None for an older row or a synthetic answer
 
     @property
     def content(self) -> str | tuple[JsonObject, ...]:

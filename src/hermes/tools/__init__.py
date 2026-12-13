@@ -38,6 +38,7 @@ from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import (
     ConversationState,
+    DeniedBy,
     ImagePart,
     Mutation,
     Mutations,
@@ -74,6 +75,7 @@ __all__ = [
     "Reply",
     "Secret",
     "SecretReply",
+    "DeniedBy",
     "Status",
     "SurfaceContext",
     "TextPart",
