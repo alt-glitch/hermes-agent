@@ -111,7 +111,8 @@ def _main(tmp_path: Path, relay: Relay, session_id: str, platform: str, reply: s
     return [opened(sent) for sent in relay.received[before:]]
 
 
-def _ours(tmp_path: Path, relay: Relay, session_id: str, source: str, reply: str) -> list[dict[str, Any]]:
+def _ours(tmp_path: Path, relay: Relay, session_id: str, source: str, reply: str, *,
+          expect: bool) -> list[dict[str, Any]]:
     home = tmp_path / f"ours-{source}"
     _paired(home, relay)
     model = fake_provider.serve([{"text": reply}], tmp_path / f"model-{source}.jsonl")
@@ -136,6 +137,8 @@ def _ours(tmp_path: Path, relay: Relay, session_id: str, source: str, reply: str
         peer.call("turn.send", {"session": session_id, "request": "r1", "text": "How is the disk?",
                                 "create": {"source": source}})
         assert peer.until("turn.finished", timeout=120)["event"]["outcome"] == "answered"
+        if expect:
+            assert relay.arrived.wait(60), "no notification reached the relay"
     finally:
         stdin.close()
         proc.wait(timeout=60)  # the plugin's hooks and its delivery thread finish before the server exits
@@ -146,7 +149,7 @@ def _ours(tmp_path: Path, relay: Relay, session_id: str, source: str, reply: str
 
 def test_a_desktop_turns_reply_notifies_as_with_main(tmp_path: Path, relay: Relay) -> None:
     theirs = _main(tmp_path, relay, "chat-1", "desktop", REPLY)
-    ours = _ours(tmp_path, relay, "chat-1", "desktop", REPLY)
+    ours = _ours(tmp_path, relay, "chat-1", "desktop", REPLY, expect=True)
     assert len(theirs) == 1 and ours == theirs
     assert theirs[0]["private"]["body"] == "Done. The disk is at 61% — see the report."
     assert theirs[0]["bearer"] == f"Bearer {INSTALL_KEY}"
@@ -157,4 +160,4 @@ def test_a_desktop_turns_reply_notifies_as_with_main(tmp_path: Path, relay: Rela
 def test_what_does_not_notify(tmp_path: Path, relay: Relay, platform: str, reply: str) -> None:
     assert _main(tmp_path, relay, "chat-2", platform, reply) == []
     if platform == "desktop":
-        assert _ours(tmp_path, relay, "chat-2", platform, reply) == []
+        assert _ours(tmp_path, relay, "chat-2", platform, reply, expect=False) == []

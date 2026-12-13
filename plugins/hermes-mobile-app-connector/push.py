@@ -102,8 +102,13 @@ class Deliveries:
                     pass
             self._queue.put_nowait((relay_url, install_key, profile.path, payload))
 
-    def join(self) -> None:
-        self._queue.join()
+    def flush(self, timeout: float) -> None:
+        """Wait up to *timeout* seconds for the queued notifications to go out (a process that ends right after a
+        turn, a one-shot or the server stopping, would otherwise drop its last one with the daemon thread)."""
+        done = threading.Event()
+        waiter = threading.Thread(target=lambda: (self._queue.join(), done.set()), daemon=True)
+        waiter.start()
+        done.wait(timeout)
 
     def _drain(self) -> None:
         while True:
@@ -158,6 +163,10 @@ def failure(status: int, response: str) -> str:
 
 
 DELIVERIES = Deliveries()
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.on_close(lambda: DELIVERIES.flush(5.0))
 
 
 # --- what notifies -----------------------------------------------------------------------------------

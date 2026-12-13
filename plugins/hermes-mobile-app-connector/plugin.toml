@@ -13,6 +13,7 @@ version = "2.0.3"
 api = "1.6"
 author = "Hermes Agent"
 license = "MIT"
+setup = "push:setup"
 homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/hermes-mobile-app-connector"
 description = "Paired mobile device capabilities (Calendar, Reminders, Health, Contacts, location, alarms and timers) and push pairing for the Hermes Agent mobile apps."
 secrets = [
