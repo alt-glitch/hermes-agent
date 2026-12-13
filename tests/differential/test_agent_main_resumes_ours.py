@@ -13,6 +13,7 @@ A row that names `main`'s gateway route (`chat_id` `local-...`, `session_key`, `
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -139,30 +140,38 @@ def test_main_continues_a_conversation_this_build_stored(tmp_path: Path, writer:
     assert [(m["role"], m["content"]) for m in ours["history"]] == [*ours["stored"], ("user", AGAIN)]
 
 
-def test_original_custom_chat_can_resume_only_on_its_own_address(tmp_path: Path) -> None:
+def test_a_custom_chat_resumes_after_its_endpoint_moved_as_main_does(tmp_path: Path) -> None:
+    """main's chat with a custom endpoint, the endpoint then moved in config.yaml: main resumes it, and so does
+    this build, with the same history (both from copies of the same home). The destination differs: main
+    resumes on the launch policy it froze with the chat (its first address and that address's credential);
+    this build keeps no frozen credential, so it never sends the current key to an address read from history
+    and resumes on the configured endpoint."""
     log = tmp_path / "original.jsonl"
-    redirected = tmp_path / "other.jsonl"
     server = fake_provider.serve([{"text": "Initial."}, {"text": "Resumed."}], log)
-    other = fake_provider.serve([], redirected)
+    moved = fake_provider.serve([{"text": "Resumed."}], tmp_path / "moved.jsonl")
     try:
         home, work = prepare(tmp_path, server.server_port)
         first = hermes(True, home, work, "-z", "One")
         assert (first.returncode, first.stdout) == (0, "Initial.\n"), first.stderr
+        stop_daemons(tmp_path)
         sid, rows = stored(home)
-        cfg = home / "config.yaml"
-        original = cfg.read_text()
-        cfg.write_text(original.replace(str(server.server_port), str(other.server_port)))
-        refused = hermes(False, home, work, "chat", "-Q", "-q", "Two", "--resume", sid)
-        assert refused.returncode == 1, refused
-        assert "endpoint changed" in refused.stderr
-        assert not redirected.exists()
-        assert stored(home) == (sid, rows)
-        cfg.write_text(original)
-        resumed = hermes(False, home, work, "chat", "-Q", "-q", "Three", "--resume", sid)
-        assert (resumed.returncode, resumed.stdout) == (0, "Resumed.\n"), resumed.stderr
-        assert [m["content"] for m in history(log) if m["role"] == "user"] == ["One", "Three"]
+        original = (home / "config.yaml").read_text()
+        homes = {side: tmp_path / f"home-{side}" for side in ("main", "ours")}
+        for copy in homes.values():
+            shutil.copytree(home, copy, symlinks=True)
+            (copy / "config.yaml").write_text(original.replace(str(server.server_port), str(moved.server_port)))
+        theirs = hermes(True, homes["main"], work, "chat", "-Q", "-q", "Two", "--resume", sid)
+        assert (theirs.returncode, theirs.stdout) == (0, "Resumed.\n"), theirs.stderr
+        main_sent = [m["content"] for m in history(log) if m["role"] == "user"]
+        ours = hermes(False, homes["ours"], work, "chat", "-Q", "-q", "Two", "--resume", sid)
+        assert (ours.returncode, ours.stdout) == (theirs.returncode, theirs.stdout), ours.stderr
+        ours_sent = [m["content"] for m in history(tmp_path / "moved.jsonl") if m["role"] == "user"]
+        assert ours_sent == main_sent == ["One", "Two"]
+        turns = [line for line in log.read_text().splitlines() if line and json.loads(line)["body"].get("tools")]
+        assert len(turns) == 2   # main's two turns; this build sent nothing to the old address
+        assert stored(homes["ours"])[1][:len(rows)] == rows
     finally:
-        for peer in (other, server):
+        for peer in (moved, server):
             peer.shutdown()
             peer.server_close()
         stop_daemons(tmp_path)
