@@ -92,3 +92,23 @@ def _call(host: Any, args: str) -> Any:
     command = registry().resolve("kanban")
     assert command is not None
     return Call(command, "kanban", args, host)
+
+
+@pytest.mark.parametrize("line", ["/kanban -p other list", "/kanban --profile other list",
+                                  "/kanban --profile=other list", "/curator -p other status",
+                                  "/curator status --profile other"])
+def test_a_slash_command_never_runs_for_another_profile(server: Any, line: str) -> None:
+    """`hermes` takes `-p`/`--profile` anywhere in its argv; a slash command's words never choose the profile."""
+    _app, home = server
+    other = home / "profiles" / "other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text("model:\n  default: fake-model\n")
+    answer = dispatch(line, _host(server), TABLE).plain()
+    assert "unrecognized arguments" in answer and "runs for this profile" in answer
+
+
+@pytest.mark.parametrize("line", ["/kanban watch", "/kanban tail t_00000001", "/kanban --board default watch"])
+def test_a_following_board_verb_is_refused_instead_of_never_answering(server: Any, line: str) -> None:
+    answer = dispatch(line, _host(server), TABLE).plain()
+    assert "follows the board until it is stopped" in answer and "hermes kanban " in answer
+    assert "follows the board" not in dispatch("/kanban comment t_1 watch", _host(server), TABLE).plain()
