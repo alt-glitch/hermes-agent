@@ -152,7 +152,7 @@ exec /bin/bash --noprofile --norc -i
     expect(count()).toBe(2)
     if (!app.process) throw new Error('Missing Electron process')
     const exited = once(app.process, 'exit')
-    await app.eval("window.hermes.send('app.quit')")
+    app.requestQuit()
     expect((await exited)[0]).toBe(0)
   })
   const again = await w.launch({ env })
