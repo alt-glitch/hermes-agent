@@ -39,7 +39,8 @@ export interface LayoutOptions {
   readonly focus?: boolean
 }
 
-export type ToolState = 'running' | 'done' | 'error'
+/** `queued`: the model asked for it, an earlier call of the same step is still running. */
+export type ToolState = 'queued' | 'running' | 'done' | 'error'
 
 /** What the layout needs about a tool call that is not in the message itself (live state). */
 export interface ToolLive {
@@ -291,6 +292,7 @@ function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, 
     return { mark: '⊘', style: { fg: t.warn }, words: 'expired: nobody answered', failed: false }
   if (live?.asking === true)
     return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
+  if (live?.state === 'queued') return { mark: '◌', style: { fg: t.muted }, words: 'queued', failed: false }
   const end = live?.end ?? result?.end ?? null
   const running = live === undefined ? result === undefined && end === null : live.state === 'running'
   if (running && live !== undefined) {
@@ -537,6 +539,8 @@ function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptio
   const placed = new Set<string>()
   let running = 0
   let hidden = 0
+  let queued = 0
+  let waiting = 0
   for (const c of calls) {
     const group = folding.get(c.name)
     if (group?.includes(c)) {
@@ -558,12 +562,18 @@ function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptio
       )
       continue
     }
-    if (input.tool(c.call)?.state === 'running' && ++running > RUNNING_SHOWN) {
+    const state = input.tool(c.call)?.state
+    if (state === 'running' && ++running > RUNNING_SHOWN) {
       hidden++
+      continue
+    }
+    if (state === 'queued' && ++queued > RUNNING_SHOWN) {
+      waiting++
       continue
     }
     out.push(...toolRows(c, input, o))
   }
   if (hidden > 0) out.push([gutter('  '), { text: `◐ +${hidden} more running`, style: { fg: t.accent } }])
+  if (waiting > 0) out.push([gutter('  '), { text: `◌ +${waiting} more queued`, style: { fg: t.muted } }])
   return out
 }
