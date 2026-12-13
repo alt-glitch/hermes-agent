@@ -691,8 +691,6 @@ export class FakeBackend {
         return { plugins: [] }
       case 'vault.list':
         return { items: [] }
-      case 'billing.state':
-        return { status: 'signed_out' }
       case 'curator.status':
         return { enabled: true, paused: false, last_run_at: null, summary: null }
       case 'memory.get':
