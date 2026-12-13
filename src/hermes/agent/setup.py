@@ -56,7 +56,7 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
-from hermes.plugins import bind_memory, mcp_servers, profile_skill_dirs, skill_dirs
+from hermes.plugins import bind_memory, left_out, mcp_servers, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
@@ -204,9 +204,11 @@ def _memory(home: Home, options: SessionOptions, config: Config,
     # creates a separate child-scoped instance for required checkpoints.
     provider = None if fork else options.memory
     name = config.view(MemorySection).provider
-    if not options.ignore_user_config and provider is None and plugins and not is_core_memory_provider(name):
+    gone = left_out(name)  # a provider this version leaves out: built-in memory, and the user is told
+    if (not options.ignore_user_config and provider is None and (plugins or gone)
+            and not is_core_memory_provider(name)):
         settings = config.get(("memory", name))
-        binding = bind_memory(plugins, name, settings if isinstance(settings, dict) else {})
+        binding = bind_memory(plugins, name, settings if isinstance(settings, dict) else {}) if plugins else None
         if binding is not None and binding.available():
             memory = Memory(binding.provider, "", options.platform, binding=binding,
                             fork_of=child.parent_id if child else "" if fork else None)
@@ -216,7 +218,7 @@ def _memory(home: Home, options: SessionOptions, config: Config,
                 binding.close()
             if fork:
                 return None, "", options
-            options = replace(options, memory=Inactive(name))
+            options = replace(options, memory=Inactive(name, gone or ""))
             _, notice = joining(options.memory, home)
             memory = None
     else:

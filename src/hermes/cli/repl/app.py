@@ -163,9 +163,11 @@ class Repl:
         from hermes.model.runtimes import left_out_notice
         from hermes.plugins import previous_api_notice
 
-        for note in (previous_api_notice(self.conversation.home), left_out_notice(self.conversation.config)):
-            if note:
-                self.view.write(self.view.prompt_line(note))
+        notes = previous_api_notice(self.conversation.home).splitlines()
+        if runtime_note := left_out_notice(self.conversation.config):
+            notes.append(runtime_note)
+        for note in notes:
+            self.view.write(self.view.prompt_line(note))
         self.view.write(self.view.welcome(random_tip(self.strings)))
         self.app = self._build()
         if self.launch.query:

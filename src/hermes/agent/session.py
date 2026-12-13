@@ -197,6 +197,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._finished = False  # plugin `session.end` told, once per Session object
         self._users_before = sum(1 for row in transcript.messages if row.get("role") == "user")   # `main`'s count
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
@@ -685,7 +686,25 @@ class Session:
         the first reason wins, and resuming clears it. False when it had ended already or was never
         stored (no message yet). The surface closing it reports the conversation's shared metrics."""
         self._meter.end()
+        self.finish("reset" if reason == "new_session" else "closed")
         return self._setup.store.end(self.id, reason, Instant.now().epoch_seconds)
+
+    @property
+    def started(self) -> bool:
+        """Whether the conversation has a user message (stored before this Session opened it, or a turn since)."""
+        return bool(self._users_before or self._turns)
+
+    def finish(self, reason: str) -> None:
+        """Tell plugins the conversation ended (`session.end`: `closed`, `reset`, `deleted`, `expired`), once.
+        Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and
+        reopens Sessions from memory while their conversations go on (`main`'s `on_session_finalize`)."""
+        plugins = self._setup.plugins
+        if self._finished or plugins is None or not plugins.any_hooks:
+            return
+        self._finished = True
+        from hermes_plugin.hooks import SessionEnd
+
+        plugins.hooks().fire("session.end", SessionEnd(self.id, reason))
 
     def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
         """`/rollback`'s list: the snapshots of this conversation's directory, newest first; every
@@ -845,10 +864,6 @@ class Session:
         if self._setup.mcp is not None:
             self._setup.mcp.close()
         self._tools.state.close()   # what tools started to outlive a call (background processes, sandboxes)
-        if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
-            from hermes_plugin.hooks import SessionEnd
-
-            self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close(self.transcript.written())
         with self._lock:
