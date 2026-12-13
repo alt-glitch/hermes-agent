@@ -51,14 +51,15 @@ def test_plan_only_reads_and_a_stale_global_save_cannot_overwrite_an_edit(tmp_pa
     config = _seed(tmp_path)
     with closing(Client(tmp_path)) as client:
         plan = client.ok("models.plan", {"args": "next --reasoning low --global"})
-        assert plan["choice"] == {"provider": "custom", "model": "next"}
-        assert plan["persist"] and plan["reasoning"] == "low"
+        assert plan["step"] == {"kind": "apply", "choice": {"provider": "custom", "model": "next"}, "reasoning": "low"}
+        assert plan["persist"]
+        assert client.ok("models.plan", {"args": "--provider custom"})["step"] == {"kind": "pick", "provider": "custom"}
         assert client.ok("sessions.get", ROOT)["model"] == "local-model"
         assert (tmp_path / "config.yaml").read_bytes() == config
         path = tmp_path / "config.yaml"
         changed = config.replace(b"local-model", b"later")
         path.write_bytes(changed)
-        assert client.fails("models.set_default", {"choice": plan["choice"], "revision": plan["revision"],
+        assert client.fails("models.set_default", {"choice": plan["step"]["choice"], "revision": plan["revision"],
                                                    "reasoning": "low"}) == "conflict"
         assert path.read_bytes() == changed
 
