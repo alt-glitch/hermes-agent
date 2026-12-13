@@ -68,4 +68,4 @@ def __getattr__(name: str) -> Any:
     return getattr(importlib.import_module(module), name)
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["cli"]
+__all__ += ["api", "cli"]

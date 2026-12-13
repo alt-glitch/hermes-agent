@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.core.home import Home
     from hermes.model import Cancel
+    from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
@@ -61,6 +62,8 @@ class Services:
     pet_studio: Studio | None = None
     screen: Display | None = None
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
+    local_models: LocalModels | None = None
+    local_models_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -124,6 +127,9 @@ class App:
         self.dispatcher.shutdown()
         if self.services.pet_studio:
             self.services.pet_studio.close()
+        with self.services.local_models_lock:
+            if self.services.local_models is not None:
+                self.services.local_models.close()
         with self.services.screen_lock:
             if self.services.screen:
                 self.services.screen.close()
