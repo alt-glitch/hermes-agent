@@ -275,6 +275,79 @@ test('portal: count collapsed project chats and page an older project independen
   })
 }, 120_000)
 
+test('portal: a project with the largest stored history mounts only the chats near the sidebar viewport', async () => {
+  // The operator's largest profile holds 1,955 chats. Past 60 rows only the rows near the viewport mount
+  // (main's windowed-rows.tsx, 7db187d634); crossing that line keeps the sidebar where it was
+  // (1e78fb8e4c) and the end of the list stays still (21d41abf87).
+  const w = await World.create([])
+  world = w
+  w.seed('Seed chat')
+  const first = await w.launch()
+  const heading = projectHeading('Archive')
+  await guard(w, first, 'window-setup', async () => {
+    await openMenu(first, `document.querySelector('.portal-agent-menu-trigger')`, 'the agent')
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+    await first.type('Archive')
+    await first.press('Enter')
+    await first.waitFor(`${heading}?.ariaExpanded==='true'`, 'expanded project')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run('ATTACH DATABASE ? AS linked', [join(w.home, 'projects.db')])
+    const insert = db.prepare(`INSERT INTO sessions(id, title, source, started_at, project_id)
+      VALUES (?, ?, 'desktop', ?, (SELECT id FROM linked.projects LIMIT 1))`)
+    const now = Math.floor(Date.now() / 1000)
+    db.transaction(() => {
+      for (let i = 1; i <= 1955; i++) insert.run('chat-' + i, 'Entry ' + String(i), now - i)
+    })()
+  } finally {
+    db.close()
+  }
+  const app = await w.launch()
+  const loaded = 4 * 25
+  const mounted = "document.querySelectorAll('.portal-project-chats .portal-session-open').length"
+  const scroller = "document.querySelector('[data-slot=sidebar-content]')"
+  const more = '.portal-project-chats .session-search-more'
+  await guard(w, app, 'window-rows', async () => {
+    await app.waitFor(`${mounted}===25`, 'first project page')
+    expect(await app.eval("!!document.querySelector('[data-slot=windowed-rows]')")).toBe(false)
+    await app.click(more)
+    await app.waitFor(
+      `${mounted}===50 && !document.querySelector('${more}').disabled`,
+      'second page, every row',
+    )
+    // Scroll the sidebar down to the Load older control, then cross the threshold from there.
+    await app.eval(`document.querySelector('${more}').scrollIntoView({block:'end'})`)
+    const before = (await app.eval(`${scroller}.scrollTop`)) as number
+    expect(before).toBeGreaterThan(0)
+    await app.click(more)
+    await app.waitFor("!!document.querySelector('[data-slot=windowed-rows]')", 'windowed past 60 rows')
+    expect(Math.abs(((await app.eval(`${scroller}.scrollTop`)) as number) - before)).toBeLessThan(2)
+    await app.waitFor(`!document.querySelector('${more}').disabled`, 'third page')
+    await app.click(more)
+    await app.waitFor(
+      `document.querySelector('[data-slot=windowed-rows]').querySelectorAll('[data-index]').length < ${loaded}`,
+      'only the rows near the viewport mount',
+    )
+    expect(await app.eval(mounted)).toBeLessThan(60)
+    // To the end: the last loaded chat mounts and the scroll position holds still frame after frame.
+    await app.eval(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
+    await app.waitFor(
+      `[...document.querySelectorAll('.portal-project-chats .portal-session-open')].some(row=>row.innerText.includes('Entry ${loaded}'))`,
+      'the last loaded chat at the end',
+    )
+    const settled = (await app.eval(
+      `new Promise(done => { const at = []; const step = n => { at.push(${scroller}.scrollTop); n ? requestAnimationFrame(() => step(n - 1)) : done(at) }; step(30) })`,
+    )) as number[]
+    expect(new Set(settled.slice(5)).size).toBe(1)
+  })
+}, 180_000)
+
 test('portal: reorder projects by dragging, menu and keyboard across restart', async () => {
   const w = await World.create([])
   world = w

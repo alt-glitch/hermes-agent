@@ -35,6 +35,7 @@ import { agentName } from '../../profiles/label'
 import { AgentOrb } from '../../ui/agent-orb'
 
 import { BranchRows } from './chat-row'
+import { ChatRows } from './windowed-rows'
 
 /** main's NEW_SESSION_DRAFT_ID (provisional-chats.ts). */
 const NEW_SESSION_DRAFT_KEY = '__hermes-new-session-draft__'
@@ -128,6 +129,15 @@ export const AgentGroup = ({
   // are Classic's sessions-section, whose saved grouping a migrated user may still carry).
   const grouped = entries.filter(entry => entry.kind === 'row')
   const fold = useChatWindow(profile, grouped, now, limit)
+  const loose = fold.entries.filter(entry => entry.kind === 'row')
+  const found = searching
+    ? [
+        ...branchGroups(
+          rows,
+          status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
+        ).values(),
+      ]
+    : []
   const name = agentName(profile, agent.display_name)
   const summary = useLiveSummary(
     profile,
@@ -255,24 +265,25 @@ export const AgentGroup = ({
             ))}
             {!names.some(project => project.id === pending) && draft}
             {searching ? (
-              [
-                ...branchGroups(
-                  rows,
-                  status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
-                ).values(),
-              ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
+              <ChatRows
+                items={found}
+                keyOf={group => group.item.session.id}
+                row={group => <BranchRows key={group.item.session.id} group={group} now={now} searching />}
+              />
             ) : (
               <div data-loose-chats={profile} data-groups={fold.count} data-more={more}>
-                {fold.entries.map(entry =>
-                  entry.kind === 'row' ? (
+                <ChatRows
+                  items={loose}
+                  keyOf={entry => entry.item.session.id}
+                  row={entry => (
                     <BranchRows
                       key={entry.item.session.id}
                       group={entry}
                       now={now}
                       reorder={order(entry.item, fold.shown)}
                     />
-                  ) : null,
-                )}
+                  )}
+                />
                 <div className="portal-session-more-row" data-expanded={fold.extra > 0}>
                   {fold.more ? (
                     <button
