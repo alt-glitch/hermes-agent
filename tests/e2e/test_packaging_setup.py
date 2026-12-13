@@ -162,6 +162,9 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
 
     yield launch
     for name in names:
+        # The window runs as root in the container: what it wrote under /work goes back to this user.
+        subprocess.run(["docker", "exec", name, "chown", "-R", f"{os.getuid()}:{os.getgid()}", "/work"],
+                       capture_output=True, timeout=60, check=False)
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60, check=False)
 
 
