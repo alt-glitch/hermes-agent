@@ -582,3 +582,52 @@ def test_history_with_a_tool_call_reads_as_mains_terminal_ui(sides: Any) -> None
     (_, theirs, ours), = found
     assert theirs[0].splitlines()[2:] == ["[You #1] write a note", "[Tool #2] notes.txt", "[Hermes #3] Wrote it."]
     assert ours == theirs
+
+
+
+SUBCOMMAND_LINES = ("/curator", "/curator status", "/curator pin no-such-skill", "/curator bogus", "/kanban",
+                    "/kanban help", "/kanban list", '/kanban create "Walk the coast"', "/kanban ls", "/kanban stats",
+                    "/kanban show", "/kanban bogus")
+USAGE_WORDS = ("main's /curator and /kanban parse with a bare argparse parser (`cli_main`, `run_slash`), so a usage "
+               "error reads in argparse's words with the parser named /kanban; the rewrite runs `hermes curator` and "
+               "`hermes kanban` themselves, so it reads in their words, which main's own CLI prints for the same "
+               "mistake (`hermes curator bogus`), under main's `⚠ /kanban usage error` heading.")
+INTENDED |= dict.fromkeys(("/curator bogus", "/kanban show", "/kanban bogus"), USAGE_WORDS)
+CLI_CURATOR = ("`hermes curator status` and `pin` print the rewrite's own words, not main's (`curator: ENABLED`, runs, "
+               "intervals, managed-skill counts; main records a pin for a skill it does not know): a gap in the CLI's "
+               "curator (src/hermes/cli/commands/curator.py), which /curator runs; reported in plans/slash.md.")
+WAITING |= dict.fromkeys(("/curator", "/curator status", "/curator pin no-such-skill"), CLI_CURATOR)
+
+
+def _board(text: str) -> str:
+    """Card ids are random and the oldest card's age is the clock's."""
+    return re.sub(r"(Oldest ready task age: )\d+s", r"\1Ns", re.sub(r"\bt_[0-9a-f]+\b", "t_$ID", text))
+
+
+@pytest.fixture(scope="module")
+def subcommands(sides: Any) -> dict[str, tuple[Answer, Answer]]:
+    found = run(sides, ("hello",), SUBCOMMAND_LINES, ours={"HERMES_BUNDLED_SKILLS": "/nonexistent/bundled-skills"})
+    return {line: ((_board(theirs[0]), *theirs[1:]), (_board(ours[0]), *ours[1:])) for line, theirs, ours in found}
+
+
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line not in INTENDED and line not in WAITING])
+def test_curator_and_kanban_answer_as_mains_terminal_ui(subcommands: Any, line: str) -> None:
+    """`/kanban` is `hermes kanban` (main ran its handler set in-process): the board's curated help, a created card
+    listed, the counts; nothing on the profile's real board (each side's board is in its own generated home)."""
+    theirs, ours = subcommands[line]
+    assert _unwrapped(ours[0]) == _unwrapped(theirs[0]) and ours[1:] == theirs[1:]
+
+
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line in INTENDED])
+def test_curator_and_kanban_usage_errors_are_marked_as_in_main(subcommands: Any, line: str) -> None:
+    (theirs, *_), (ours, *_) = subcommands[line]
+    heading = "⚠ /kanban usage error\n" if line.startswith("/kanban") else ""
+    assert theirs.startswith(heading) and ours.startswith(heading)
+    assert "is not a `hermes" in ours or "the following arguments are required: task_id" in ours
+
+
+@pytest.mark.xfail(reason=CLI_CURATOR, strict=True)
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line in WAITING])
+def test_curator_reads_as_mains(subcommands: Any, line: str) -> None:
+    theirs, ours = subcommands[line]
+    assert ours == theirs

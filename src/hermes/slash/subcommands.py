@@ -1,0 +1,124 @@
+"""Slash commands that are a `hermes` subcommand's own: `/curator` and `/kanban`.
+
+`main` ran the subcommand's handler set in-process and answered with what it printed (its CLI
+`_handle_curator_command`/`_handle_kanban_command`, its gateway's, and its terminal UI through a private CLI).
+Here the host runs `hermes <subcommand> ...` for its profile as the desktop's maintenance verbs do
+(`rpc.handlers.maintenance.perform`: no input, so a question reads as declined, as in `main`'s gateway),
+so the command table, the parser and every printed line stay the CLI's own.
+"""
+
+import re
+import shlex
+from typing import Protocol
+
+from hermes.slash.reply import Call, Host, Reply
+
+USAGE_ERROR = 2   # argparse's exit status for a usage error
+
+
+class RunsHermes(Host, Protocol):
+    def hermes(self, *argv: str) -> tuple[int, str]:
+        """Run `hermes <argv>` for this host's profile: (its exit status, what it printed)."""
+        ...
+
+
+class ChatKanban(RunsHermes, Protocol):
+    """A chat that a card created from it can report back to."""
+
+    def subscribe(self, task: str, board: str | None) -> bool:
+        """Subscribe this chat to *task*'s notifications (notify and wake), as `main`'s gateway does after a
+        create; False when the profile turned that off or the chat cannot be reached again."""
+        ...
+
+
+def curator(call: Call[RunsHermes]) -> Reply:
+    """`/curator [subcommand]`: `hermes curator`, status by default (`main`: `cli_main(tokens or ["status"])`)."""
+    try:
+        tokens = shlex.split(call.args) or ["status"]
+    except ValueError as error:
+        return Reply.say(call.host.strings("cli.commands.curator.failed", error=error))
+    return Reply.say(call.host.hermes("curator", *tokens)[1].rstrip())
+
+
+# `main`'s curated block for a bare `/kanban` (hermes_cli/kanban.py `_SLASH_KANBAN_HELP`) instead of argparse's tree.
+KANBAN_HELP = """\
+**/kanban** — manage the shared task board.
+
+Common subcommands:
+  `list` (alias `ls`)   List tasks on the current board
+  `show <id>`           Task details + comments + events
+  `stats`               Per-status / per-assignee counts
+  `create <title>…`     Create a task (auto-subscribes you to events)
+  `comment <id> <msg>`  Append a comment
+  `attach <id> <path>`  Attach a local file; `attachments <id>` to list
+  `complete <id>…`      Mark task(s) done
+  `request-review <id>` Enter first-class review; `request-changes <id> <reason>` returns an active review to its \
+implementer
+  `block <id> [reason]` Mark blocked; `schedule <id> [reason]` parks time-delay work (with --until, the dispatcher \
+wakes it at the deadline); `unblock <id>` to revive
+  `assign <id> <profile>`  Reassign
+  `boards list`         Show all boards
+  `assignees`           Known profiles + counts
+  `context <id>`        Full worker-context dump
+  `runs <id>`           Attempt history
+  `log <id>`            Worker log
+
+Run `/kanban <subcommand> -h` for arguments. Read-only commands are safe while an agent is running."""
+_CREATED = re.compile(r"Created\s+(t_[0-9a-f]+)\b")
+
+
+def _tokens(args: str) -> list[str]:
+    """`main`'s split: POSIX words, a fully wrapping pair of quotes taken off a word."""
+    return [word[1:-1] if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"" else word
+            for word in shlex.split(args)]
+
+
+def _kanban(host: RunsHermes, tokens: list[str]) -> str:
+    """`main`'s `run_slash`: the curated help for a bare or help request, a usage error marked as one (in
+    `hermes kanban`'s own words, which `main`'s CLI prints too), else everything it printed (or "(no output)")."""
+    if not tokens or tokens[0] in {"help", "--help", "-h", "?"}:
+        return KANBAN_HELP
+    status, text = host.hermes("kanban", *tokens)
+    text = text.rstrip()
+    if status == USAGE_ERROR:
+        return f"⚠ /kanban usage error\n{text}" if text else "⚠ /kanban usage error"
+    return text or "(no output)"
+
+
+def kanban(call: Call[RunsHermes]) -> Reply:
+    """`/kanban [subcommand]` in a terminal: the board's own command, as `main`'s CLI runs it."""
+    try:
+        tokens = _tokens(call.args)
+    except ValueError as error:
+        return Reply.say(call.host.strings("cli.commands.kanban.failed", error=error))
+    return Reply.say(_kanban(call.host, tokens))
+
+
+CHAT_LIMIT = 3800   # `main`'s gateway: messages have practical length caps
+
+
+def kanban_chat(call: Call[ChatKanban]) -> Reply:
+    """`/kanban` in a chat (`main`'s gateway `_handle_kanban_command`): a card created here subscribes this chat to
+    its events, and a long listing is cut at `CHAT_LIMIT` characters."""
+    t = call.host.strings
+    try:
+        tokens = _tokens(call.args)
+    except ValueError as error:
+        return Reply.say(t("gateway.kanban.error_prefix", error=error))
+    board, words = None, iter(tokens)
+    action = None
+    for word in words:   # leading --board/--board=<b> options, then the action verb
+        if word == "--board":
+            board = next(words, board)
+        elif word.startswith("--board="):
+            board = word.split("=", 1)[1]
+        else:
+            action = word
+            break
+    output = _kanban(call.host, tokens)
+    created = _CREATED.search(output) if action == "create" else None
+    if created and call.host.subscribe(created.group(1), board):
+        output = output.rstrip() + "\n" + t("gateway.kanban.subscribed_suffix", task_id=created.group(1))
+    if len(output) > CHAT_LIMIT:
+        output = output[:CHAT_LIMIT] + "\n" + t("gateway.kanban.truncated_suffix")
+    return Reply.say(output or t("gateway.kanban.no_output"))

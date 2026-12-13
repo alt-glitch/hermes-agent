@@ -11,6 +11,7 @@ is sent as a turn under the command's own request id (so a retried command sends
 
 import hashlib
 import sqlite3
+import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -29,10 +30,11 @@ from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
+from hermes.core.units import seconds
 from hermes.model import ModelError, RouteError, context_window
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import turns
+from hermes.rpc.handlers import maintenance, turns
 from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
 PROFILE_FOLDER = ("Not restored: this conversation works in {cwd}, which holds the Hermes profile, and a restore "
                   "there could overwrite the running server's own files. Nothing was changed.")
+SUBCOMMAND_TIMEOUT = seconds(1800)   # `/curator run` waits for its review pass, as `main`'s did (it had no limit)
 # Commands `capabilities.commands_run` answers before the table, because they change what this server
 # publishes: /title and /branch (sessions.changed), /model.
 OWN = frozenset({"title", "branch", "model"})
@@ -361,6 +364,17 @@ class ServerHost:
         return build(SurfaceContext(platform="cli", model=str(model.default or ""), provider=str(model.provider or ""),
                                     oneshot=False, config=Config(dict(self.config)), environ=self.environ))
 
+    def hermes(self, *argv: str) -> tuple[int, str]:
+        """`hermes <argv>` for this profile, as the desktop's maintenance verbs run it (`/curator`, `/kanban`):
+        no input, so a question it asks reads as declined, as in `main`'s gateway. The conversation's
+        `HERMES_SESSION_*` values go with it (a chat's own platform and chat for `kanban notify-subscribe`)."""
+        session = {key: value for key, value in self.environ.items() if key.startswith("HERMES_SESSION_")}
+        try:
+            done = maintenance.perform(self.home, *argv, timeout=SUBCOMMAND_TIMEOUT, session=session)
+        except subprocess.TimeoutExpired:
+            return 124, f"hermes {argv[0]} did not finish within {SUBCOMMAND_TIMEOUT:.0f} seconds; it was stopped."
+        return done.returncode, done.stdout
+
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
         if messaging is None:
@@ -412,7 +426,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.RE
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
-                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS,
+                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
                              elsewhere=CLIENT | OWN)
 
 

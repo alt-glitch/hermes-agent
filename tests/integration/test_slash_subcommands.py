@@ -1,0 +1,94 @@
+"""`/curator` and `/kanban` over a host that runs `hermes <subcommand>` for real (`ServerHost.hermes`, the desktop's
+maintenance route) on a generated home: what `main`'s `run_slash` and its gateway add around the board's own command
+(the curated help, a quoted title, the usage-error heading, the chat's length cap, a created card's subscription)."""
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hermes.core.config import yaml
+from hermes.core.home import Home
+from hermes.core.i18n import Strings
+from hermes.rpc import assembly
+from hermes.rpc.handlers.slash import TABLE, ServerHost
+from hermes.slash import Surface, dispatch, subcommands
+
+STRINGS = Strings.for_profile(Path("/nonexistent"), {}, {})
+
+
+class Chat(ServerHost):
+    """A chat host whose subscriptions are recorded (the gateway's own is exercised by the gateway differential)."""
+
+    subscribed: list[tuple[str, str | None]]
+    allowed = True
+
+    def subscribe(self, task: str, board: str | None) -> bool:
+        self.subscribed.append((task, board))
+        return self.allowed
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Any:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                      "  base_url: http://127.0.0.1:9/v1\n")
+    app = assembly.start(Home.at(home))
+    yield app, home
+    app.close()
+
+
+def _host(server: Any, kind: type[ServerHost] = ServerHost) -> Any:
+    app, home = server
+    config: Any = yaml.parse((home / "config.yaml").read_text())
+    environ = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    return kind(app.services, None, environ, config, STRINGS, Surface.CLI, home)
+
+
+def test_kanban_runs_the_boards_own_command_in_the_profile(server: Any) -> None:
+    host = _host(server)
+    assert dispatch("/kanban", host, TABLE).plain().strip() == subcommands.KANBAN_HELP
+    assert dispatch("/kanban ?", host, TABLE).plain().strip() == subcommands.KANBAN_HELP
+    created = dispatch("/kanban create 'Walk the coast'", host, TABLE).plain()
+    card = re.search(r"Created (t_[0-9a-f]+)", created)
+    assert card is not None
+    assert "Walk the coast" in dispatch(f"/kanban show {card.group(1)}", host, TABLE).plain()
+    assert (server[1] / "kanban.db").is_file()
+    usage = dispatch("/kanban show", host, TABLE).plain()
+    assert usage.startswith("⚠ /kanban usage error\n") and "task_id" in usage
+    assert dispatch('/kanban create "unclosed', host, TABLE).plain().startswith("(._.) kanban error:")
+
+
+def test_curator_defaults_to_its_status(server: Any) -> None:
+    host = _host(server)
+    status = dispatch("/curator", host, TABLE).plain()
+    assert status == dispatch("/curator status", host, TABLE).plain() and status.startswith("curator:")
+
+
+def test_a_chat_subscribes_to_the_card_it_creates_and_is_cut_to_a_message(server: Any) -> None:
+    host = _host(server, Chat)
+    host.subscribed = []
+    answer = subcommands.kanban_chat(_call(host, "create --triage 'Walk the coast'"))
+    task = re.search(r"Created (t_[0-9a-f]+)", answer.plain())
+    assert task is not None and host.subscribed == [(task.group(1), None)]
+    assert answer.plain().rstrip().endswith(STRINGS("gateway.kanban.subscribed_suffix", task_id=task.group(1)))
+    host.allowed = False
+    quiet = subcommands.kanban_chat(_call(host, "--board default create 'Second'"))
+    assert host.subscribed[-1][1] == "default" and "subscribed" not in quiet.plain()
+    for n in range(40):
+        subcommands.kanban_chat(_call(host, f"create 'card {n} {'x' * 120}'"))
+    listing = subcommands.kanban_chat(_call(host, "list")).plain()
+    assert len(listing) <= subcommands.CHAT_LIMIT + 1 + len(STRINGS("gateway.kanban.truncated_suffix")) + 1
+    assert listing.rstrip().endswith(STRINGS("gateway.kanban.truncated_suffix"))
+
+
+def _call(host: Any, args: str) -> Any:
+    from hermes.slash import registry
+    from hermes.slash.reply import Call
+
+    command = registry().resolve("kanban")
+    assert command is not None
+    return Call(command, "kanban", args, host)

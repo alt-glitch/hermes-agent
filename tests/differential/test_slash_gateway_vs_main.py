@@ -425,3 +425,50 @@ def test_init_in_a_chat_never_targets_the_profile_folder(initialised: Any) -> No
                           "folder", strict=True)
 def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
     assert initialised[False][0][0] == initialised[True][0][0]
+
+
+@pytest.fixture(scope="module")
+def boards(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, tuple[list[list[str]], list[str]]]:
+    """Each side's chat runs /kanban and /curator on its own generated home (each board lives there)."""
+    root = tmp_path_factory.mktemp("slash-gateway-kanban")
+    steps = ("/kanban", '/kanban create "Walk the coast"', "/kanban list", "/kanban show", "/curator")
+    shown: dict[bool, tuple[list[list[str]], list[str]]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main)
+            said = [chat.say(text) for text in steps]
+            listed = chat.say("/kanban notify-list")
+            shown[main] = said, listed
+            assert (chat.home / "kanban.db").is_file()
+    return shown
+
+
+def _card(text: str) -> str:
+    return re.sub(r"\bt_[0-9a-f]+\b", "t_$ID", text)
+
+
+def test_kanban_in_a_chat_answers_as_mains_gateway(boards: Any) -> None:
+    """The curated help; a card created from the chat subscribes the chat to it (main's suffix) and is listed."""
+    (theirs, _), (ours, _) = boards[True], boards[False]
+    assert theirs[1][0].endswith("(subscribed — you'll be notified when " + theirs[1][0].split()[1] +
+                                 " completes or blocks)")
+    for n in (0, 1, 2):
+        assert [_card(text) for text in ours[n]] == [_card(text) for text in theirs[n]], n
+
+
+def test_a_card_created_from_a_chat_notifies_and_wakes_it_as_in_main(boards: Any) -> None:
+    (_, theirs), (_, ours) = boards[True], boards[False]
+    assert "telegram:111" in theirs[0] and "mode=notify+wake" in theirs[0]
+    assert [_card(text) for text in ours] == [_card(text) for text in theirs]
+
+
+def test_kanban_usage_errors_in_a_chat_are_marked_as_in_main(boards: Any) -> None:
+    """INTENDED (tests/differential/test_slash_terminal_vs_main.py USAGE_WORDS): the words are `hermes kanban`'s."""
+    (theirs, _), (ours, _) = boards[True], boards[False]
+    assert theirs[3][0].startswith("⚠ /kanban usage error\n") and ours[3][0].startswith("⚠ /kanban usage error\n")
+
+
+@pytest.mark.xfail(reason="WAITING: `hermes curator status` prints the rewrite's words, not main's "
+                          "(tests/differential/test_slash_terminal_vs_main.py CLI_CURATOR)", strict=True)
+def test_curator_in_a_chat_reads_as_mains_gateway(boards: Any) -> None:
+    assert boards[False][0][4] == boards[True][0][4]

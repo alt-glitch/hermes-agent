@@ -19,6 +19,7 @@ from hermes.slash import (
     session,
     settings,
     skills,
+    subcommands,
     workflows,
     write_approval,
 )
@@ -95,3 +96,7 @@ APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})
+# `hermes curator` and `hermes kanban` as slash commands (`main` ran their handlers in-process); a chat's /kanban
+# subscribes it to the cards it creates and is cut to a message's length.
+SUBCOMMANDS = Group[subcommands.RunsHermes]({"curator": subcommands.curator, "kanban": subcommands.kanban})
+CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator, "kanban": subcommands.kanban_chat})

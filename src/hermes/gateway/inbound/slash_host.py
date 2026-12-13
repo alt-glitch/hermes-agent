@@ -6,6 +6,7 @@ The reply is plain text with markdown, as `main` sends it; on Telegram every `/c
 spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 """
 
+import json
 import os
 import re
 from typing import TYPE_CHECKING
@@ -34,7 +35,7 @@ class GatewayHost(ServerHost):
     rule. A chat is busy while its turn runs and until `/stop` has been answered (`chat_commands`)."""
 
     def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool,
-                 admin: bool = False) -> None:
+                 admin: bool = False, inbound: Inbound | None = None) -> None:
         from hermes.core.i18n import Strings
 
         environ = _environ(runtime)
@@ -43,12 +44,38 @@ class GatewayHost(ServerHost):
                          runtime.home.path)
         self._running = running
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
+        self.inbound = inbound
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
     @property
     def busy(self) -> bool:
         return self._running
+
+    def subscribe(self, task: str, board: str | None) -> bool:
+        """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
+        unless `kanban.auto_subscribe_on_create` is off; a subscription it already has keeps its delivery mode."""
+        kanban = self.config.get("kanban")
+        if isinstance(kanban, dict) and kanban.get("auto_subscribe_on_create", True) is False:
+            return False
+        if self.inbound is None:
+            return False
+        chat, sender = self.inbound.chat, self.inbound.sender
+        on_board = ("--board", board) if board else ()
+        status, listed = self.hermes("kanban", *on_board, "notify-list", task, "--json")
+        try:
+            rows = json.loads(listed) if status == 0 else []
+        except ValueError:
+            rows = []
+        if any(row.get("platform") == chat.platform and row.get("chat_id") == chat.chat_id
+               and (row.get("thread_id") or "") == (chat.thread_id or "") for row in rows):
+            return True
+        kind = chat.chat_type.value if chat.chat_type.value in {"dm", "group", "channel", "thread"} else "group"
+        options = [("--thread-id", chat.thread_id), ("--user-id", sender.id if sender else None),
+                   ("--parent-chat-id", chat.parent_id)]
+        return self.hermes("kanban", *on_board, "notify-subscribe", task, "--platform", chat.platform,
+                           "--chat-id", chat.chat_id, "--chat-type", kind, "--delivery-mode", "notify+wake",
+                           *(word for flag, value in options if value for word in (flag, value)))[0] == 0
 
 
 # What `inbound.chat_commands` answers itself, before this table: the chat's own lifecycle and settings.
@@ -59,6 +86,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, gro
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_DIFF, groups.CHAT_PAUSE, groups.CHAT_INIT,
+                                groups.CHAT_SUBCOMMANDS,
                                 elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not
                                 # start (asked in plans/gateway-v1.md); built for the terminal UI.
@@ -83,7 +111,7 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
 
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
-    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin)
+    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",
