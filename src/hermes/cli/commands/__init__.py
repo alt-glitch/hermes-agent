@@ -28,6 +28,7 @@ __all__ = [
     "profile",
     "security",
     "sessions",
+    "setup",
     "skills",
     "skin",
     "slack",

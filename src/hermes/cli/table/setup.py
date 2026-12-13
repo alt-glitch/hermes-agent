@@ -4,7 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('setup',),
-      handler='hermes.services.setup:setup',
+      handler='hermes.cli.commands.setup:main',
       help='Interactive setup wizard',
       description='Configure Hermes Agent with an interactive wizard. Run a specific section: hermes setup model|tts|terminal|gateway|tools|telemetry|agent',
       arguments=(
