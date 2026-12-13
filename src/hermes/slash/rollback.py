@@ -4,7 +4,7 @@ directory: list them, restore one. A chat restores the files only (`main`'s gate
 
 from typing import TYPE_CHECKING, Protocol
 
-from hermes.agent.checkpoints import CheckpointError, CheckpointsOff, render_list
+from hermes.agent.checkpoints import CheckpointError, CheckpointsOff, render_list, resolve_ref
 from hermes.slash.reply import Call, Host, Reply
 
 if TYPE_CHECKING:
@@ -44,15 +44,15 @@ def rollback_chat(call: Call[Rollbacks]) -> Reply:
         return Reply.say(render_list(listed, directory))
     if not listed:
         return Reply.say(t("gateway.rollback.none_found", cwd=directory))
+    try:   # the number is checked before anything else, as `main` resolves it before restoring
+        resolve_ref(listed, target)
+    except (CheckpointError, ValueError):   # ValueError: a digit `int` refuses (`²`)
+        return Reply.say(t("gateway.rollback.invalid_number", max=len(listed)))
     try:
         done = call.host.roll_back(target, everything=everything)
     except CheckpointsOff:
         return Reply.say(t("gateway.rollback.not_enabled"))
-    except CheckpointError as error:
-        if str(error).startswith("Invalid checkpoint number"):
-            return Reply.say(t("gateway.rollback.invalid_number", max=len(listed)))
-        return Reply.say(t("gateway.rollback.restore_failed", error=str(error)))
-    except ValueError as error:
+    except (CheckpointError, ValueError) as error:
         return Reply.say(t("gateway.rollback.restore_failed", error=str(error)))
     restored = done.restored
     lines = [t("gateway.rollback.restored", hash=restored.restored_to, reason=restored.reason)]

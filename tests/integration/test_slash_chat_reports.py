@@ -122,6 +122,8 @@ def test_rollback_all_never_overwrites_the_profile_folder(tmp_path: Path) -> Non
         config = tmp_path / "config.yaml"
         config.write_text(config.read_text() + "# changed after the snapshot\n")
         before = config.read_text()
+        for line in ("/rollback 9", "/rollback ²", "/rollback 0"):   # refused before the folder is looked at
+            assert _run(app, tmp_path, "chat", line) == STRINGS("gateway.rollback.invalid_number", max=1), line
         for line in ("/rollback 1 --all", "/rollback 1 --force", "/rollback 1"):
             answer = _run(app, tmp_path, "chat", line)
             assert answer == STRINGS("gateway.rollback.restore_failed", error=PROFILE_FOLDER.format(cwd=cwd)), line
