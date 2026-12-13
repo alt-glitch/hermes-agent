@@ -70,6 +70,7 @@ from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.plugins import notify_session_end
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
@@ -368,8 +369,6 @@ class AgentEngine:
         if opened is not None:
             opened.session.finish(reason)
             return
-        from hermes.plugins import notify_session_end
-
         notify_session_end(self.home, self.environ, key, reason)
 
     def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
