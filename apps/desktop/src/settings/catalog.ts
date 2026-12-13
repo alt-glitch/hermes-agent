@@ -137,6 +137,7 @@ const TABS: readonly TabDef[] = [
       sub('accounts', 'settings.nav.providerAccounts'),
       sub('keys', 'settings.nav.providerApiKeys'),
       sub('custom-endpoints', 'settings.nav.providerCustomEndpoints'),
+      sub('local', 'settings.nav.providerLocalModels'),
     ],
   },
   {

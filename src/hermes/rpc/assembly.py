@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.core.home import Home
     from hermes.model import Cancel
+    from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
@@ -61,6 +62,8 @@ class Services:
     pet_studio: Studio | None = None
     screen: Display | None = None
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
+    local_models: LocalModels | None = None
+    local_models_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -124,6 +127,9 @@ class App:
         self.dispatcher.shutdown()
         if self.services.pet_studio:
             self.services.pet_studio.close()
+        with self.services.local_models_lock:
+            if self.services.local_models is not None:
+                self.services.local_models.close()
         with self.services.screen_lock:
             if self.services.screen:
                 self.services.screen.close()
@@ -140,7 +146,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them."""
     from hermes.agent import checkpoints
-    from hermes.rpc.handlers import table
+    from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
@@ -184,6 +190,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     live.orphans()
     if recover:
         live.recover()
+    local_models.autostart(services)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
                             services.streams, before=lambda method: modules.before(method.name))
     return App(services, dispatcher)

@@ -26,6 +26,7 @@ def table() -> Handlers[Services]:
         groups,
         kanban,
         links,
+        local_models,
         messaging,
         pets,
         plugins,
@@ -58,6 +59,7 @@ def table() -> Handlers[Services]:
     messaging.register(handlers)
     pets.register(handlers)
     plugins.register(handlers)
+    local_models.register(handlers)
     processes.register(handlers)
     return handlers
 

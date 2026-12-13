@@ -22,6 +22,7 @@ import { PortalTabs } from '../portal/portal-tabs'
 import providerKeys from '../provider-keys.json' with { type: 'json' }
 import { useOpenSettings, AppliesTo, useScopedConfig } from '../scope'
 import { CustomEndpoints } from './custom-endpoints'
+import { LocalModelsPage } from '../local-models/page'
 import { KeyRow, useSecrets, type SaveSecret } from './keys'
 import type { PageViewProps } from './views'
 
@@ -509,6 +510,8 @@ export const ProvidersPage = ({ page }: PageViewProps) => {
       <ApiKeys key={scope} onEndpoints={go('custom-endpoints')} />
     ) : current === 'custom-endpoints' ? (
       <CustomEndpoints key={scope} />
+    ) : current === 'local' ? (
+      <LocalModelsPage key={scope} profile={scope} />
     ) : (
       <Accounts key={scope} onEndpoints={go('custom-endpoints')} onKeys={go('keys')} />
     )

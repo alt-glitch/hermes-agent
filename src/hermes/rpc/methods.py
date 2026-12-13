@@ -25,6 +25,7 @@ from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
 from hermes.rpc import kanban_types as kt
+from hermes.rpc import local_model_types as lm
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
@@ -2267,6 +2268,43 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      (ev.PluginEvent,))
 
 
+# Local models: the managed llama.cpp runtime (machine-wide), the default model (this profile).
+
+LOCAL_MODELS_STATUS = Method("local_models.status", Empty, lm.LocalModelsStatus,
+                             "The runtime, the server, the downloaded models and the profile's local default.")
+LOCAL_MODELS_HARDWARE = Method("local_models.hardware", Empty, lm.LocalHardware, "GPU and system memory right now.")
+LOCAL_MODELS_CATALOG = Method("local_models.catalog", Empty, lm.LocalCatalog,
+                              "The curated models, each priced for this machine.")
+LOCAL_MODELS_JOBS = Method("local_models.jobs", Empty, lm.LocalJobs, "Running, paused and recent local-model jobs.")
+LOCAL_MODELS_JOB = Method("local_models.job", lm.LocalJobRef, lm.LocalJob, "One local-model job.")
+LOCAL_MODELS_INSTALL_RUNTIME = Method("local_models.install_runtime", lm.LocalInstallRuntime, lm.LocalRuntimeStarted,
+                                      "Install or update the pinned llama.cpp engine (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD = Method("local_models.download", lm.LocalModelRef, lm.LocalDownloadStarted,
+                               "Download this machine's build of a catalog model (a job).", Lane.WRITE)
+LOCAL_MODELS_DOWNLOAD_BROWSED = Method("local_models.download_browsed", lm.LocalDownloadBrowsed,
+                                       lm.LocalDownloadStarted, "Download a GGUF found on Hugging Face (a job).",
+                                       Lane.WRITE)
+LOCAL_MODELS_PAUSE = Method("local_models.pause", lm.LocalJobRef, lm.LocalPaused, "Pause a job's download.",
+                            Lane.WRITE)
+LOCAL_MODELS_RESUME = Method("local_models.resume", lm.LocalJobRef, lm.LocalResumed, "Resume a paused job.", Lane.WRITE)
+LOCAL_MODELS_DELETE = Method("local_models.delete", lm.LocalModelRef, Ok, "Delete a model's files from this machine.",
+                             Lane.WRITE)
+LOCAL_MODELS_QUICKSTART = Method("local_models.quickstart", lm.LocalQuickstart, lm.LocalQuickstartStarted,
+                                 "Engine, model, server and default in one job.", Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_SERVER = Method("local_models.server", lm.LocalServerAction, Ok, "Turn the local server on or off.",
+                             Lane.WRITE, (ev.ConfigChanged,))
+LOCAL_MODELS_EJECT = Method("local_models.eject", lm.LocalModelRef, Ok, "Free a loaded model's memory now.", Lane.WRITE)
+LOCAL_MODELS_ACTIVATE = Method("local_models.activate", lm.LocalModelRef, lm.LocalJobStarted,
+                               "Make a downloaded model the default for new chats (a job).", Lane.WRITE,
+                               (ev.ConfigChanged,))
+LOCAL_MODELS_SEARCH = Method("local_models.search", lm.LocalSearch, lm.LocalHubHits,
+                             "Search Hugging Face for GGUF models.")
+LOCAL_MODELS_SEARCH_FILES = Method("local_models.search_files", lm.LocalRepoRef, lm.LocalRepoFiles,
+                                   "The builds a Hugging Face repository offers, with a fit for this machine.")
+LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.LocalSideloaded,
+                               "Add a GGUF already on this machine.", Lane.WRITE)
+
+
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
@@ -2319,4 +2357,8 @@ METHODS: tuple[Method, ...] = (
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
+    LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,
+    LOCAL_MODELS_INSTALL_RUNTIME, LOCAL_MODELS_DOWNLOAD, LOCAL_MODELS_DOWNLOAD_BROWSED, LOCAL_MODELS_PAUSE,
+    LOCAL_MODELS_RESUME, LOCAL_MODELS_DELETE, LOCAL_MODELS_QUICKSTART, LOCAL_MODELS_SERVER, LOCAL_MODELS_EJECT,
+    LOCAL_MODELS_ACTIVATE, LOCAL_MODELS_SEARCH, LOCAL_MODELS_SEARCH_FILES, LOCAL_MODELS_SIDELOAD,
 )
