@@ -1,4 +1,4 @@
-"""`hermes sessions discard` acknowledges a session's lost turns; `hermes sessions adopt` says there is nothing to adopt.
+"""`hermes sessions discard` acknowledges a session's lost turns; `hermes sessions adopt` says nothing needs adopting.
 
 A turn whose process died leaves its input `unknown` in the admissions ledger. `discard` (main's words and exit codes,
 `hermes_cli/sessions_discard.py`) finds the session by id or title, refuses without `--yes` on a non-interactive
