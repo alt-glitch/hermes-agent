@@ -45,6 +45,8 @@ export interface Picker {
   readonly style: 'popup' | 'panel'
   /** A line said instead of the filter (a confirm card's detail). */
   readonly prompt?: string
+  /** The keys it takes, in its bottom border (`↑↓ choose · enter confirm · y/n · esc cancel`). */
+  readonly keys?: string
 }
 
 export interface ScreenInput {
@@ -321,7 +323,16 @@ function pickerRows(
       sp('│', b),
     ])
   }
-  rows.push([sp('╰' + '─'.repeat(w - 2) + '╯', b)])
+  const keys = p.keys === undefined ? '' : truncate(p.keys, w - 6)
+  rows.push(
+    keys === ''
+      ? [sp('╰' + '─'.repeat(w - 2) + '╯', b)]
+      : [
+          sp('╰─ ', b),
+          sp(keys, { fg: t.muted }),
+          sp(' ' + '─'.repeat(Math.max(0, w - textWidth(keys) - 5)) + '╯', b),
+        ],
+  )
   return panel
     ? { rows, x: 0, y: 0 }
     : { rows, x: Math.floor((cols - w) / 2), y: Math.max(1, Math.floor((height - rows.length) / 3)) }

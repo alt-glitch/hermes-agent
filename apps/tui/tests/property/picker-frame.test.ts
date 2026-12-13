@@ -20,13 +20,15 @@ test('the right border of a popup or panel is one straight column', () => {
         maxLength: 12,
       }),
       fc.boolean(),
-      (cols, style, items, lit) => {
+      fc.constantFrom(undefined, '↑↓ choose · enter confirm · y/n · esc cancel'),
+      (cols, style, items, lit, keys) => {
         const picker = {
           title: 'Pick one',
           items: items.map(i => (lit && i.label.length > 2 ? { ...i, lit: [{ start: 0, end: 2 }] } : i)),
           index: 0,
           filter: 'ab',
           style,
+          ...(keys === undefined ? {} : { keys }),
         }
         const s = render(empty, {
           cols,
@@ -39,6 +41,8 @@ test('the right border of a popup or panel is one straight column', () => {
           .filter(r => /[│╮╯]\s*$/.test(r) && /[│╭╰]/.test(r))
         const rights = new Set(framed.map(r => textWidth(r.trimEnd())))
         expect(rights.size).toBe(1)
+        // A card that takes keys says which, in its bottom border (designer round 2: the /new confirm had none).
+        if (keys !== undefined && cols >= 60) expect(framed.at(-1)).toContain('enter confirm')
       },
     ),
     { numRuns: 200 },

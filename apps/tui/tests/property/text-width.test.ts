@@ -38,15 +38,18 @@ afterAll(() => {
   useWidthMethod('unicode')
 })
 
-test.each(['unicode', 'wcwidth'] as const)('a line measures as the renderer draws it (%s)', (m: WidthMethod) => {
-  useWidthMethod(m)
-  fc.assert(
-    fc.property(line, fc.nat(60), (text, cells) => {
-      expect(textWidth(text)).toBe(measureEditText(text, { widthMethod: m }))
-      expect(measureEditText(truncate(text, cells), { widthMethod: m })).toBeLessThanOrEqual(cells)
-    }),
-  )
-})
+test.each(['unicode', 'wcwidth'] as const)(
+  'a line measures as the renderer draws it (%s)',
+  (m: WidthMethod) => {
+    useWidthMethod(m)
+    fc.assert(
+      fc.property(line, fc.nat(60), (text, cells) => {
+        expect(textWidth(text)).toBe(measureEditText(text, { widthMethod: m }))
+        expect(measureEditText(truncate(text, cells), { widthMethod: m })).toBeLessThanOrEqual(cells)
+      }),
+    )
+  },
+)
 
 test('a ZWJ emoji is one 2-cell cluster where the terminal joins clusters, its code points where it does not', () => {
   useWidthMethod('unicode')
