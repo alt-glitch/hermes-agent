@@ -29,11 +29,9 @@ import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
 import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply, recordActive } from './answers'
-import { Switcher } from './switcher'
 import { Menu } from './menu'
-import { WorkPanel } from './work'
 import { clientCommand, palette, type ClientHost } from './commands'
-import { Find } from './find'
+import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
 import { hasInterpolation, interpolate, shellText, spliced } from './shell'
 import { helpRows } from '../views/help'
@@ -43,11 +41,6 @@ import { heard, pressed, Voice } from './voice'
 import { DEFAULT_SETTINGS, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { trace } from './trace'
-
-type Overlay =
-  | { readonly kind: 'work'; readonly panel: WorkPanel }
-  | { readonly kind: 'sessions'; readonly switcher: Switcher }
-  | { readonly kind: 'menu'; readonly menu: Menu | Find | Confirm }
 
 const PAGE = 200
 
@@ -82,7 +75,20 @@ export class TerminalApp {
   /** `/new TITLE`: the name the next new conversation is stored with. */
   private title: string | null = null
   private readonly history: History
-  private overlay: Overlay | null = null
+  private readonly overlays = new Overlays({
+    session: () => this.session,
+    client: () => this.backend.client,
+    inputs: () => this.inputs,
+    stored: () => this.stored,
+    stopped: () => this.stopped,
+    cols: () => this.size().cols,
+    theme: () => this.look.theme,
+    open: id => this.open(id),
+    work: action => this.updateWork(action),
+    jump: (session, message) => this.jump(session, message),
+    note: (level, text) => this.note(level, text),
+    render: () => this.render(),
+  })
   private commands: readonly Command[] = []
   private connection: Connection = { s: 'starting' }
   private readonly stream = new SessionStream(() => this.render())
@@ -143,10 +149,10 @@ export class TerminalApp {
   /** What the terminal's own commands (`./commands`) may do. */
   private readonly host: ClientHost = {
     quit: code => this.quit(code),
-    openWork: tab => this.openWork(tab),
-    openSessions: () => this.openSessions(),
+    openWork: tab => this.overlays.work(tab),
+    openSessions: () => this.overlays.sessions(),
     resume: target => this.updateWork(this.open(resolveResume(this.backend.client, target))),
-    openModels: args => this.updateWork(this.openModels(args)),
+    openModels: args => this.updateWork(this.overlays.models(args)),
     fresh: async title => {
       this.activate(newLocalSessionId(), false)
       this.title = title || null
@@ -155,7 +161,7 @@ export class TerminalApp {
     busy: () => this.session.turn.kind === 'running',
     confirmsDestructive: () => this.settings.confirmDestructive && !this.launch.noConfirm,
     confirm: ask => {
-      this.overlay = { kind: 'menu', menu: new Confirm(ask, () => void this.updateWork(ask.onYes())) }
+      this.overlays.menu(new Confirm(ask, () => void this.updateWork(ask.onYes())))
     },
     strings: () => this.strings,
     setting: async key => {
@@ -185,7 +191,7 @@ export class TerminalApp {
       return this.look.density === 'compact'
     },
     forward: line => this.serverCommand(line),
-    find: text => this.find(text),
+    find: text => this.overlays.find(text),
     note: (level, text) => this.note(level, text),
     userHome: () => this.launch.userHome,
     sessionId: () => this.session.id,
@@ -204,7 +210,7 @@ export class TerminalApp {
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.session.turn.kind === 'running' || this.overlay?.kind === 'work') this.render()
+      if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') this.render()
     }, 250)
     this.render()
     trace('first-frame')
@@ -289,7 +295,7 @@ export class TerminalApp {
     this.stream.clear()
     this.secret.focus(null)
     this.history.reset()
-    this.overlay = null
+    this.overlays.current = null
     this.noticesFrom = 0
     this.session = new SessionState(id)
     this.viewport = this.makeViewport()
@@ -380,7 +386,7 @@ export class TerminalApp {
 
   /** A wheel notch scrolls three rows (towards older for `up`). */
   wheel(direction: 'up' | 'down'): void {
-    if (this.overlay !== null) return
+    if (this.overlays.current !== null) return
     const { cols, rows } = this.size()
     const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
     this.viewport.scroll(direction === 'up' ? 3 : -3, rows, opts, optionsKey(this.look))
@@ -392,11 +398,11 @@ export class TerminalApp {
       this.secret.insert(text)
       return this.render()
     }
-    if (this.overlay?.kind === 'work' && this.overlay.panel.editor) {
-      this.overlay.panel.editor.paste(text)
+    if (this.overlays.current?.kind === 'work' && this.overlays.current.panel.editor) {
+      this.overlays.current.panel.editor.paste(text)
       return this.render()
     }
-    if (this.overlay !== null) return
+    if (this.overlays.current !== null) return
     const path = imagePath(text)
     if (path !== null) {
       void this.attach(path)
@@ -417,7 +423,7 @@ export class TerminalApp {
       this.secret.key(k, this.session.id, this.backend.client)
       return this.render()
     }
-    if (this.overlay !== null) return this.overlayKey(k)
+    if (this.overlays.current !== null) return this.overlays.key(k)
     if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
     if (k.alt && k.name === 'g' && !k.ctrl) {
       void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
@@ -442,22 +448,19 @@ export class TerminalApp {
           if (this.draft.empty) return this.quit(0)
           break
         case 'b':
-          return this.openWork('processes')
+          return this.overlays.work('processes')
         case 'x':
-          void this.openSessions()
+          void this.overlays.sessions()
           return
         case 'z':
           return this.chrome.suspend()
         case 'r':
-          this.overlay = {
-            kind: 'menu',
-            menu: Menu.history(this.history, this.draft.text(), text => this.draft.set(text)),
-          }
-          break
+          this.overlays.menu(Menu.history(this.history, this.draft.text(), text => this.draft.set(text)))
+          return
         case 'o':
           return this.cycleDetails()
         case 'f':
-          return this.find('')
+          return this.overlays.find('')
         case 'g':
           void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
           return
@@ -646,48 +649,6 @@ export class TerminalApp {
 
   // ---- overlays ------------------------------------------------------------------------------
 
-  private openWork(tab: WorkPanel['tab']): void {
-    this.overlay = { kind: 'work', panel: new WorkPanel(tab) }
-    this.render()
-  }
-
-  private workKey(panel: WorkPanel, k: Key): void {
-    const { activity, work } = this.session
-    const action = panel.key(activity, k)
-    if (action?.kind === 'close' || action?.kind === 'open') this.overlay = null
-    if (action?.kind === 'open') void this.updateWork(this.open(action.session))
-    if (action?.kind === 'stop') void this.updateWork(work.stop(this.backend.client, action.process))
-    if (action?.kind === 'control') void this.updateWork(panel.send(work, this.backend.client, action))
-    this.render()
-  }
-
-  private async openSessions(): Promise<void> {
-    const owner = this.session
-    const sw = await Switcher.open({
-      client: this.backend.client,
-      current: () => ({ id: this.session.id, running: this.session.turn.kind === 'running' }),
-      cols: () => this.size().cols,
-      theme: () => this.look.theme,
-      note: (level, text) => this.note(level, text),
-      render: () => this.render(),
-      open: async id => {
-        if (this.overlay?.kind === 'sessions') this.overlay = null
-        await this.open(id)
-      },
-    })
-    if (!sw || this.stopped || owner !== this.session || this.overlay) return
-    this.overlay = { kind: 'sessions', switcher: sw }
-    this.render()
-  }
-
-  private find(text: string): void {
-    const session = this.session
-    const jump = (m: MessageId) => void this.updateWork(this.jump(session, m))
-    const menu = new Find(text, this.backend.client, session.id, jump, () => this.render())
-    this.overlay = { kind: 'menu', menu }
-    this.render()
-  }
-
   /** The transcript opened at *message*, older pages loaded until it is there. */
   private async jump(session: SessionState, message: MessageId): Promise<void> {
     if (session !== this.session) return
@@ -700,30 +661,12 @@ export class TerminalApp {
     this.viewport.anchor = { kind: 'at', id: message, row: 0 }
     this.render()
   }
-
-  private async openModels(args: string): Promise<void> {
-    const [session, stored] = [this.session, this.stored]
-    const current = () => !this.stopped && session === this.session && this.stored === stored
-    const owner = this.inputs.owner(session, stored, current)
-    const menu = await Menu.modelCommand(owner, this.inputs.route, args, p => void this.updateWork(p))
-    if (menu && owner.current() && !this.overlay) this.overlay = { kind: 'menu', menu }
-  }
-
-  private overlayKey(k: Key): void {
-    const o = this.overlay
-    if (o === null) return
-    if (o.kind === 'work') return this.workKey(o.panel, k)
-    const menu = o.kind === 'sessions' ? o.switcher : o.menu
-    if (!menu.key(k) && this.overlay === o) this.overlay = null
-    this.render()
-  }
-
   // ---- drawing -------------------------------------------------------------------------------
 
   render(): void {
     if (this.stopped) return
     const { cols, rows } = this.size()
-    const o = this.secret.active ? null : this.overlay
+    const o = this.secret.active ? null : this.overlays.current
     const picker = o?.kind === 'menu' ? o.menu : null
     const panel =
       o?.kind === 'sessions'
