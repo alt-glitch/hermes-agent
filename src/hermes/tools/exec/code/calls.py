@@ -6,6 +6,7 @@ the result carries one) is reported in the execute_code result."""
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -79,6 +80,10 @@ class Calls:
         if (error := _error_of(result)) and len(self.errors) < 5:
             self.errors.append({"tool": tool, "error": error})
         return result
+
+    def submit(self, tool: str, args: object, reply: Callable[[str], None]) -> None:
+        """The kernel's interface: answered inline, one call at a time, as main's execute_code does."""
+        reply(self(tool, args))
 
     def _run(self, tool: str, args: object) -> str:
         try:

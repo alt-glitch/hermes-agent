@@ -2,9 +2,10 @@
 tool set), started through the exec spawn primitive, one cell per execute_code call.
 
 The host side runs in the calling thread: it sends the cell, then reads the child's stdout and
-stderr through one selector, answers each tool call frame as it arrives (through `dispatch`), and
-returns when the cell's `done` frame lands, the child exits, the deadline passes or the turn is
-cancelled. A timeout or cancel kills the whole tree: a cell cannot be stopped in place safely."""
+stderr through one selector, hands each tool call frame to `dispatch` as it arrives (which answers
+it inline, or later from a worker thread in code mode), and returns when the cell's `done` frame
+lands, the child exits, the deadline passes or the turn is cancelled, whatever calls are running.
+A timeout or cancel kills the whole tree: a cell cannot be stopped in place safely."""
 
 import contextlib
 import json
@@ -13,11 +14,12 @@ import secrets
 import selectors
 import shutil
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.core.units import Seconds, seconds
@@ -28,6 +30,12 @@ _STDERR_CAP = 10_000
 _RAW_CAP = 5_000_000
 
 
+class Dispatch(Protocol):
+    """Answers a cell's tool call through *reply*: inline (main's execute_code) or later from another thread."""
+
+    def submit(self, tool: str, args: object, reply: Callable[[str], None]) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Spec:
     """What one kernel is for: a different value needs a different child."""
@@ -36,6 +44,7 @@ class Spec:
     cwd: str                           # "" = the kernel's own staging directory (strict mode)
     mode: str
     tools: frozenset[str]
+    functions: str | None = None       # code mode: the generated tool functions (`runner.program_module`)
 
 
 @dataclass(slots=True)
@@ -53,7 +62,9 @@ class Kernel:
         self.spec = spec
         self.staging = tempfile.mkdtemp(prefix="hermes_kernel_", dir=scratch)
         self.sentinel = ("@@HERMES-KERNEL-" + secrets.token_urlsafe(16) + "@@").encode()
-        Path(self.staging, "hermes_tools.py").write_text(runner.tools_module(spec.tools, "kernel"), encoding="utf-8")
+        library = runner.tools_module(spec.tools, "kernel") if spec.functions is None else \
+            runner.program_module(spec.functions, "kernel")
+        Path(self.staging, "hermes_tools.py").write_text(library, encoding="utf-8")
         Path(self.staging, "hermes_kernel.py").write_text(runner.KERNEL, encoding="utf-8")
         env = {**environ, "HERMES_KERNEL_SENTINEL": self.sentinel.decode(),
                "PYTHONPATH": os.pathsep.join(p for p in (self.staging, environ.get("PYTHONPATH", "")) if p)}
@@ -61,6 +72,7 @@ class Kernel:
                                   cwd=spec.cwd or self.staging, env=env, stdin=spawn.Stdin.PIPE, merge=False)
         self.count = 0
         self._out = bytearray()        # unparsed stdout: raw output and frames
+        self._writing = threading.Lock()  # replies may come from the calls' worker threads
 
     @property
     def alive(self) -> bool:
@@ -74,11 +86,12 @@ class Kernel:
     def _send(self, message: Mapping[str, object]) -> None:
         data = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass")
         sent = 0
-        while sent < len(data):
-            try:
-                sent += self.child.write(data[sent:])
-            except BlockingIOError:
-                time.sleep(0.005)
+        with self._writing:
+            while sent < len(data):
+                try:
+                    sent += self.child.write(data[sent:])
+                except BlockingIOError:
+                    time.sleep(0.005)
 
     def drain(self) -> None:
         """Discard what arrived between cells; a late tool call there gets a refusal."""
@@ -130,14 +143,13 @@ class Kernel:
             del self._out[:end]
 
     def run(self, code: str, *, timeout: Seconds, cancelled: Callable[[], bool],
-            dispatch: Callable[[str, object], str], skill_env: Mapping[str, str]) -> Settled:
+            dispatch: Dispatch, skill_env: Mapping[str, str]) -> Settled:
         self.drain()
         self.count += 1
         self._send({"t": "cell", "n": self.count, "code": code, "skill_env": skill_env})
         return self._await(seconds(time.monotonic() + timeout) if timeout else None, cancelled, dispatch)
 
-    def _await(self, deadline: Seconds | None, cancelled: Callable[[], bool],
-               dispatch: Callable[[str, object], str]) -> Settled:
+    def _await(self, deadline: Seconds | None, cancelled: Callable[[], bool], dispatch: Dispatch) -> Settled:
         raw: list[bytes] = []
         stderr = bytearray()
         sel = selectors.DefaultSelector()
@@ -162,7 +174,8 @@ class Kernel:
                         stderr += chunk[:_STDERR_CAP - len(stderr)]
                 for frame in self._frames(raw):
                     if frame.get("t") == "call":
-                        self._reply(frame, dispatch(str(frame.get("tool", "")), frame.get("args", {})))
+                        dispatch.submit(str(frame.get("tool", "")), frame.get("args", {}),
+                                        lambda result, frame=frame: self._reply(frame, result))
                     elif frame.get("status") == "protocol-error":
                         return Settled("error", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
                     else:
