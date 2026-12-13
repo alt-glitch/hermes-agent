@@ -43,6 +43,7 @@ class Snapshot:
     activity: str = ""                 # what the spinner says
     classic: bool = False
     prompting: bool = False            # a question or confirmation owns the composer: no key hints
+    cache_hit: float | None = None     # percent of prompt tokens served from the provider's cache
 
 
 def compact_duration(seconds: float) -> str:
@@ -122,6 +123,12 @@ def _gauge_style(percent: int | None) -> str:
     return "class:status-bar-warn" if percent >= 50 else "class:status-bar-good"
 
 
+def _cache_style(percent: float) -> str:
+    """Higher is better, the opposite of the context gauge."""
+    return "class:status-bar-good" if percent >= 70 else "class:status-bar-warn" if percent >= 40 else \
+        "class:status-bar-bad"
+
+
 def segments(snap: Snapshot, t: Strings) -> list[Fragments]:
     """The status line's fields for the width tier (<52, <76, wide), in their fixed order."""
     segs: list[Fragments] = [[(_SB, " ☤ "), (_STRONG, short_model(snap.model))]]
@@ -145,6 +152,8 @@ def segments(snap: Snapshot, t: Strings) -> list[Fragments]:
             segs.append([(_DIM, "↑ " + t("cli.status_bar.velocity_label", value=f"{snap.velocity:.0f}"))])
     else:
         segs.append([(_gauge_style(percent), label)])
+    if snap.cache_hit is not None:   # `main` puts the cache's share after the gauge, before the timings
+        segs.insert(3 if wide else 2, [(_cache_style(snap.cache_hit), f"◎ {snap.cache_hit:.{1 if wide else 0}f}%")])
     segs.append([(_DIM, duration)])
     if wide:
         segs.append([(_DIM, prompt_clock(snap.prompt_seconds, snap.busy, t))])

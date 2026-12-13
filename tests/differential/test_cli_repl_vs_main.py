@@ -56,7 +56,7 @@ REPO = Path(__file__).resolve().parents[2]
 NEW = Path(sys.executable).parent / "hermes"
 COLUMNS, LINES = 100, 30
 ANSWERED = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
-BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder")
+BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder", "titles", "estimate")
 KEY_GAP = 0.15  # slower than main's paste-burst window (50 ms), so a key counts as typed, not pasted
 
 
@@ -115,6 +115,7 @@ SCENARIOS: dict[str, Scenario] = {
     "slow-reply": Scenario((*TURN, ("snap", "reply")), script=({"text": "Hello there, friend.", "delay": 2.2},),
                            normalize=(*BASE, "require-footer")),
     "text-turn-classic": Scenario((*TURN, ("snap", "reply")), config="display:\n  cli_layout: classic\n"),
+    "cache-hit": Scenario((*TURN, ("snap", "reply")), script=({"text": "Hello there, friend.", "cached": 8},)),
     "markdown-reply": Scenario(
         (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("settle", None),
          ("snap", "reply")),
