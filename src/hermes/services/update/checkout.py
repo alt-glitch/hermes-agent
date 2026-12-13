@@ -25,6 +25,10 @@ class Outcome(NamedTuple):
     detail: str
 
 
+#: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
+_NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
+
+
 class Tree(NamedTuple):
     """A source checkout: the directory holding `pyproject.toml`, `src/` and `.git`."""
 
@@ -37,9 +41,11 @@ class Tree(NamedTuple):
     def git(
         self, *args: str, timeout: float = 120, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """git in this checkout, in this process's environment or, given `env`, in that one whole."""
+        """git in this checkout, in this process's environment or, given `env`, in that one whole. It never
+        forks a detached gc or maintenance child (`main` ea665a911d): one would keep writing into `.git`
+        after the update ends, under the next update or an uninstall removing the checkout."""
         return subprocess.run(
-            ["git", "-c", "core.hooksPath=", *args],
+            ["git", "-c", "core.hooksPath=", *_NO_DETACH, *args],
             cwd=self.root,
             capture_output=True,
             text=True,

@@ -353,7 +353,10 @@ stable_release() {
     [ -n "$tag" ] || printf -- '-'
 }
 
-git_in() { git -C "$INSTALL_DIR" "$@"; }
+# git that never forks a detached gc or maintenance child (main ea665a911d): one would keep writing into
+# .git after the installer ends, under an update or an uninstall that removes the checkout.
+git_held() { git -c gc.autoDetach=false -c maintenance.auto=false "$@"; }
+git_in() { git_held -C "$INSTALL_DIR" "$@"; }
 
 stage_repository() {
     if [ -e "$INSTALL_DIR/.git" ] && ! GIT_CEILING_DIRECTORIES=$(dirname "$INSTALL_DIR") \
@@ -381,26 +384,26 @@ clone_checkout() {
     tree="$staged/tree"
     for attempt in 1 2 3; do
         say "Cloning $REPO_URL ($BRANCH)"
-        git clone -q --filter=blob:none --no-checkout --branch "$BRANCH" "$REPO_URL" "$tree" 2>&1 && break
+        git_held clone -q --filter=blob:none --no-checkout --branch "$BRANCH" "$REPO_URL" "$tree" 2>&1 && break
         rm -rf "$tree"
         [ "$attempt" = 3 ] && { rm -rf "$staged"; fail "git clone of $REPO_URL failed"; }
         sleep $((attempt * 5))
     done
     ref="origin/$BRANCH"
     if [ -n "$COMMIT" ]; then
-        git -C "$tree" merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" 2>/dev/null \
+        git_held -C "$tree" merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" 2>/dev/null \
             || { rm -rf "$staged"; fail "commit $COMMIT is not on branch $BRANCH"; }
         ref=$COMMIT
     elif [ -n "$release" ]; then
-        git -C "$tree" fetch -q origin "+refs/tags/$release:refs/tags/$release" \
+        git_held -C "$tree" fetch -q origin "+refs/tags/$release:refs/tags/$release" \
             || { rm -rf "$staged"; fail "could not fetch $release"; }
         ref=$release
         say "Installing the latest stable release ($release); --channel main follows every commit"
     fi
     if [ "$ref" = "origin/$BRANCH" ]; then
-        git -C "$tree" reset -q --hard HEAD
+        git_held -C "$tree" reset -q --hard HEAD
     else
-        git -C "$tree" checkout -q --detach "$ref"
+        git_held -C "$tree" checkout -q --detach "$ref"
     fi || { rm -rf "$staged"; fail "could not check out $ref"; }
     mv "$tree" "$INSTALL_DIR" || { rm -rf "$staged"; fail "cannot move the clone to $INSTALL_DIR"; }
     rmdir "$staged"

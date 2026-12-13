@@ -215,6 +215,22 @@ def test_completion_of_another_branch_says_how_to_keep_following_it(repo: Path, 
     assert (hint in result.stdout) is (branch != "main"), result.stdout
 
 
+def test_the_installers_git_never_forks_a_detached_gc_or_maintenance(repo: Path) -> None:
+    """`main` ea665a911d: a detached `gc --auto` left by the installer's fetch keeps writing into `.git` after
+    it ends, under the update or uninstall that comes next. Every git that touches the checkout says so."""
+    log = repo.parent / "git-calls"
+    real = subprocess.run(["sh", "-c", "command -v git"], capture_output=True, text=True, check=True).stdout.strip()
+    shim = repo.parent / "bin" / "git"
+    shim.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {log}\nexec {real} "$@"\n')
+    shim.chmod(0o755)
+    for directory in (repo, repo.parent / "fresh"):  # an existing checkout moved forward, and a new clone
+        assert _stage(directory, "repository").returncode == 0
+    calls = [line for line in log.read_text().splitlines() if " clone " in f" {line} " or "-C " in line]
+    assert any(" clone " in f" {line} " for line in calls) and len(calls) > 3
+    for line in calls:
+        assert line.startswith("-c gc.autoDetach=false -c maintenance.auto=false "), line
+
+
 def test_completion_rejects_a_directory_in_place_of_its_marker(repo: Path) -> None:
     marker = repo / ".hermes-bootstrap-complete"
     marker.mkdir()

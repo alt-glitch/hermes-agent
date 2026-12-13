@@ -606,3 +606,12 @@ def test_every_running_gateway_under_the_root_is_restarted_once(setup: tuple[Pat
         for process in (default, own):
             process.kill()
             process.wait()
+
+
+def test_git_never_forks_a_detached_gc_or_maintenance(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` ea665a911d: a detached `gc --auto` the update's fetch started kept writing into `.git` while
+    `hermes uninstall` removed the checkout ("Directory not empty"). git reports the configuration each call
+    of the updater's runner starts with."""
+    _work, _home, tree = setup
+    for key in ("gc.autoDetach", "maintenance.auto"):
+        assert tree.git("config", "--get", key).stdout.strip() == "false", key
