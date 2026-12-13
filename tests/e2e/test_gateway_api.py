@@ -74,15 +74,7 @@ def api(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
         client = Client(port)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                if client.call("GET", "/health", auth=False)[0] == 200:
-                    break
-            except OSError:
-                pass
-            assert time.monotonic() < deadline and procs[-1].poll() is None, "the API never answered"
-            time.sleep(0.05)
+        _until(lambda: _answers(client), procs[-1], "the API never answered")
         return client, log
 
     yield start
@@ -92,6 +84,20 @@ def api(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
     for server in servers:
         server.shutdown()
         server.server_close()
+
+
+def _answers(client: Client) -> bool:
+    try:
+        return client.call("GET", "/health", auth=False)[0] == 200
+    except OSError:
+        return False
+
+
+def _until(check: Callable[[], bool], proc: subprocess.Popen[bytes], what: str, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline and proc.poll() is None, what
+        time.sleep(0.05)
 
 
 def model_calls(log: Path) -> list[dict[str, Any]]:
@@ -280,3 +286,27 @@ def test_an_agent_error_is_masked_before_it_leaves_the_api(api) -> None:
         "stream": True, "messages": [{"role": "user", "content": "hi again"}]})
     seen += body.decode()
     assert "error" in seen and secret not in seen, seen
+
+
+def test_a_placeholder_key_keeps_the_api_closed(tmp_path: Path) -> None:
+    """`main` 683059feb5 (security): an `API_SERVER_KEY` that is a placeholder or too short does not open the API;
+    the log says why. Here the gateway starts without it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    (home / ".env").write_text(f"API_SERVER_KEY=changeme\nAPI_SERVER_PORT={port}\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
+    env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+    proc = subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    try:
+        log = home / "logs" / "gateway.log"
+        _until(lambda: log.exists() and "Press Ctrl+C to stop" in log.read_text(), proc, "the gateway did not start")
+        assert "Refusing to start: API_SERVER_KEY is a placeholder" in log.read_text()
+        with pytest.raises(OSError):
+            Client(port).call("GET", "/health", auth=False)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)

@@ -26,6 +26,7 @@ class StandIn:
         self.next_update = 1
         self.next_message = 100
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.stamps: list[float] = []   # when each of `calls` arrived (monotonic)
         self.messages: dict[tuple[str, int], dict[str, Any]] = {}
         self.refusals: dict[str, deque[dict[str, Any]]] = {}
         self.files: dict[str, bytes] = {}   # file_id -> bytes (`getFile` + `/file/bot<token>/<path>`)
@@ -145,6 +146,7 @@ class StandIn:
     def _api(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             self.calls.append((method, params))
+            self.stamps.append(time.monotonic())
             self.lock.notify_all()
             queued = self.refusals.get(method)
             if queued:
