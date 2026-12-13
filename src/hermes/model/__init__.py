@@ -23,6 +23,8 @@
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
 - `vision` + `vision.toml`: `supports_vision`, whether a model takes images (config, then the catalog);
   `tool_result_images`, whether a route takes them inside a tool result.
+- `runtimes`: who runs a turn (`TurnRuntime`); `left_out_notice` for `main`'s Codex app-server runtime, which
+  this version does not have.
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
@@ -370,6 +372,7 @@ __all__ += [
     "recovery",
     "repetition",
     "routing",
+    "runtimes",
     "types",
     "views",
     "vision",

@@ -160,10 +160,12 @@ class Repl:
         retention.offer_before_chat(self.conversation, query=self.launch.query, jobs=jobs)
         if session is not None:
             self._show_resumed(session)
+        from hermes.model.runtimes import left_out_notice
         from hermes.plugins import previous_api_notice
 
-        if note := previous_api_notice(self.conversation.home):
-            self.view.write(self.view.prompt_line(note))
+        for note in (previous_api_notice(self.conversation.home), left_out_notice(self.conversation.config)):
+            if note:
+                self.view.write(self.view.prompt_line(note))
         self.view.write(self.view.welcome(random_tip(self.strings)))
         self.app = self._build()
         if self.launch.query:

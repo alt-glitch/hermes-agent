@@ -64,6 +64,9 @@ class PlatformSettings:
     secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
     listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
     jobs: JobTrigger | None = None     # run 4: runs this profile's cron jobs now (a webhook's `cron_job` route)
+    # Why inbound is acknowledged and dropped instead of reaching the agent ("": it reaches it): a consumer
+    # `main` had that this version does not (the Teams meeting pipeline for Graph notifications).
+    drop_inbound: str = ""
     # False when `token` is only the platform's first variable and that is no credential (SimpleX's URL,
     # email's address): it still keys the token lock, but is not masked as a secret in what is reported.
     token_is_credential: bool = True
