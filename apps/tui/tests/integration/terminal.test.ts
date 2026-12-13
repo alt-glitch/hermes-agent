@@ -680,6 +680,27 @@ test('/mouse turns mouse tracking off and on (main: a terminal keeps its own sel
   await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
 }, 60_000)
 
+test('/mouse off is kept for the next launch (main saves display.mouse_tracking)', async () => {
+  const first = await start('mouse-kept', [])
+  await waitFor(first.pty, '● ')
+  await type(first.pty, '/mouse off\r')
+  await waitFor(first.pty, 'mouse tracking off')
+  const config = join(first.world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/mouse_tracking: '?off'?/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
+  await first.pty.stop()
+  const again = new Pty({ ...launchFor('new', first.world, [], [100, 30], {}), argv: NEW })
+  ptys.push(again)
+  await waitFor(again, '● ')
+  // Tracking goes off once the profile is read (just after the first frame).
+  for (const deadline = Date.now() + 10_000; (await again.mouseTracking()) !== 'none';) {
+    if (Date.now() > deadline) throw new Error('mouse tracking stayed on after a launch with it off')
+    await Bun.sleep(50)
+  }
+}, 60_000)
+
 test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
   const { pty, world } = await start('indicator', [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }])
   await waitFor(pty, '● ')

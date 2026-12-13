@@ -24,6 +24,8 @@ export interface Settings {
   readonly reasoning: Reasoning
   /** `display.reasoning_full`: a settled reply's reasoning in full, not its first lines. */
   readonly reasoningFull: boolean
+  /** `display.mouse_tracking` (main's `/mouse`; legacy `tui_mouse` when it is absent): off, or on (any mode). */
+  readonly mouse: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   indicator: 'kaomoji',
   reasoning: 'expanded',
   reasoningFull: false,
+  mouse: true,
 }
 
 const KEYS = [
@@ -45,6 +48,8 @@ const KEYS = [
   'display.show_reasoning',
   'display.reasoning_full',
   'display.sections',
+  'display.mouse_tracking',
+  'display.tui_mouse',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -60,7 +65,14 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       INDICATOR_STYLES.find(style => style === read.values['display.tui_status_indicator']) ?? 'kaomoji',
     reasoning: reasoning(read.values['display.sections'], read.values['display.show_reasoning']),
     reasoningFull: read.values['display.reasoning_full'] === true,
+    mouse: mouseOn(read.values['display.mouse_tracking'] ?? read.values['display.tui_mouse']),
   }
+}
+
+/** main's tui_gateway `_display_mouse_tracking`: a bool (false: off) or a mode (`off`, else on); default on. */
+function mouseOn(raw: Json | undefined): boolean {
+  if (typeof raw === 'boolean') return raw
+  return typeof raw !== 'string' || raw.trim().toLowerCase() !== 'off'
 }
 
 /** main Ink's thinking section: its own `display.sections.thinking` first, then `show_reasoning` (default on). */

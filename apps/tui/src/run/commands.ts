@@ -249,12 +249,18 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
             ? !host.mouse()
             : null
       if (on === null) return host.note('info', s.t('slashCmd.core.mouse.usage'))
+      const now = host.mouse(on)
       host.note(
         'info',
         s.t(
           'slashCmd.core.mouse.tracking',
-          host.mouse(on) ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
+          now ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
         ),
+      )
+      // Kept for the next launch, as main's `/mouse` does (saveDisplayPref -> display.mouse_tracking).
+      void host.save(
+        'display.mouse_tracking',
+        now ? (['wheel', 'buttons'].includes(mode) ? mode : 'all') : 'off',
       )
     },
     '[on|off|toggle]',
