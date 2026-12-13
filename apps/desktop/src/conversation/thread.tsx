@@ -8,12 +8,15 @@
 import type { MessageId, Prompt } from '@hermes/wire'
 import {
   createContext,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type ReactNode,
 } from 'react'
 import { stopTurn } from './stop'
@@ -45,6 +48,8 @@ import { project, workDuration, type Block, type Item, type PromptBlock, type Re
 import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
 import { ReviewNote, reviewOf } from './review-note'
+import { Disclosures, useDisclosure } from './disclosure'
+import { turnsOf, useThreadWindow, type Turn } from './thread-window'
 import './thread.css'
 import { useAgentName } from '../profiles/agent-name'
 import { AgentOrb } from '../ui/agent-orb'
@@ -131,7 +136,7 @@ const ReasoningLine = ({
   const enabled = useConfigValue('display.show_reasoning', profile).value
   const collapsed = useStore(prefs, values => values[REASONING_KEY] !== 'false')
   const simple = useStore(look, value => value.simple)
-  const [manual, setOpen] = useState<boolean | null>(null)
+  const [manual, setOpen] = useDisclosure(`${item.key}/open`)
   const open = manual ?? (!simple && !collapsed)
   if (enabled === false || enabled === 'false') return null
   const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
@@ -164,9 +169,11 @@ const ToolLine = ({
   const running = tool.status === 'running'
   const started = timings.started.get(tool.call) ?? null
   const title = toolLineTitle(t, tool)
-  const [open, setOpen] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-  if (dismissed) return null
+  // Old tool output stays at its end state (the title and how long it took) until the reader opens it.
+  const [opened, setOpen] = useDisclosure(`${tool.key}/open`)
+  const [dismissed, setDismissed] = useDisclosure(`${tool.key}/dismissed`)
+  const open = opened ?? false
+  if (dismissed === true) return null
   if (running)
     return (
       <div className="work-line work-tool" data-message-id={item.message} data-status="running">
@@ -319,11 +326,13 @@ const ResponseView = ({
   readonly target: MessageId | null
 }) => {
   const { t } = useServices()
-  const [open, setOpen] = useState(false)
+  const [opened, setOpen] = useDisclosure(`${block.key}/fold`)
+  const open = opened ?? false
   const fold = block.fold
   useLayoutEffect(() => {
-    if (target && fold?.work.some(item => item.kind !== 'reasoning' && item.message === target)) setOpen(true)
-  }, [fold, target])
+    if (!open && target && fold?.work.some(item => item.kind !== 'reasoning' && item.message === target))
+      setOpen(true)
+  }, [fold, target, open, setOpen])
   const hasText = block.items.some(item => item.kind === 'text')
   return (
     <div className="response" data-live={block.live}>
@@ -368,15 +377,20 @@ const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
 const usePinState = (density: ThreadDensity): PinState | null => {
   const { kv } = useServices()
   const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
-  return density === 'compact' || !pinned
-    ? {
-        pinned,
-        toggle: () => {
-          kv.set(PROMPT_PIN_KEY, String(!pinned))
-          setPinned(!pinned)
-        },
-      }
-    : null
+  const offered = density === 'compact' || !pinned
+  return useMemo(
+    () =>
+      offered
+        ? {
+            pinned,
+            toggle: () => {
+              kv.set(PROMPT_PIN_KEY, String(!pinned))
+              setPinned(!pinned)
+            },
+          }
+        : null,
+    [offered, pinned, kv],
+  )
 }
 
 const BlockView = ({
@@ -424,6 +438,26 @@ const BlockView = ({
       return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
   }
 }
+
+/** One turn of the windowed thread; drawn again only when its blocks or the thread's state change, not on scroll. */
+const TurnView = memo(
+  ({
+    turn,
+    target,
+    timings,
+    onStop,
+    pin,
+  }: {
+    readonly turn: Turn
+    readonly target: MessageId | null
+    readonly timings: Timings
+    readonly onStop: () => void
+    readonly pin: PinState | null
+  }) =>
+    turn.blocks.map(block => (
+      <BlockView block={block} key={block.key} onStop={onStop} pin={pin} target={target} timings={timings} />
+    )),
+)
 
 /**
  * A slash command's output, as main draws its slash-status row: the command in mono, centred with
@@ -548,16 +582,26 @@ export const Thread = ({
   const questions = useStore(live.transcript, openPrompts)
   const timed = useStore(live.transcript, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
+  const turns = useMemo(() => turnsOf(blocks), [blocks])
   const timings = useTimings(live, rows)
-  const stop = (): void => stopTurn(live, services.toasts, services.t)
-  // The one writer of the scroll position (main's library and settings): follow the end while the reader
-  // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
+  const { toasts } = services
+  const stop = useCallback((): void => stopTurn(live, toasts, t), [live, toasts, t])
+  // Follows the end while the reader is there, lets go when they scroll up, takes hold again at the
+  // bottom; snap, never spring (main's library and settings). The windowed list only keeps the
+  // reader's place when an older page lands above and when a turn above the viewport is measured.
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
-  const history = useHistoryNavigation(live, scroll)
+  const windowed = useThreadWindow(turns, scroll)
+  const { list, listRef, keep } = windowed
+  const history = useHistoryNavigation(live, scroll, windowed.nav)
+  const disclosures = useMemo(() => new Map<string, boolean>(), [live])
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
-  const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
+  const promptBlocks = useMemo(() => blocks.filter((b): b is PromptBlock => b.kind === 'prompt'), [blocks])
+  const shown = list.getVirtualItems()
+  const margin = list.options.scrollMargin
+  const before = Math.max(0, (shown[0]?.start ?? margin) - margin)
+  const after = Math.max(0, list.getTotalSize() - ((shown.at(-1)?.end ?? margin) - margin))
   const asked = useMemo(
     () => new Set(questions.flatMap(q => (q.call === null ? [] : [q.call as string]))),
     [questions],
@@ -578,16 +622,58 @@ export const Thread = ({
               <ThreadSession value={live}>
                 <ThreadGallery live={live}>
                   <AskedCalls value={asked}>
-                    {blocks.map(block => (
-                      <BlockView
-                        block={block}
-                        key={block.key}
-                        onStop={stop}
-                        pin={pin}
-                        timings={timings}
-                        target={history.target}
-                      />
-                    ))}
+                    <Disclosures value={disclosures}>
+                      <div
+                        className="thread-turns"
+                        onBlur={(event: FocusEvent) => {
+                          if (
+                            !(
+                              event.relatedTarget instanceof Node &&
+                              event.currentTarget.contains(event.relatedTarget)
+                            )
+                          )
+                            keep(null)
+                        }}
+                        onFocus={(event: FocusEvent) => {
+                          const turn =
+                            event.target instanceof Element
+                              ? event.target.closest<HTMLElement>('.thread-turn')
+                              : null
+                          const key = turn?.dataset['turn']
+                          if (key !== undefined) keep(key)
+                        }}
+                        ref={listRef}
+                        style={{ paddingTop: before, paddingBottom: after }}
+                      >
+                        {shown.map((item, at) => {
+                          const turn = turns[item.index]
+                          // A turn kept mounted away from the window (it holds focus) sits at its own
+                          // place: the turns it skips are a margin, as the paddings stand for the rest.
+                          const previous = shown[at - 1]
+                          const skipped = previous === undefined ? 0 : item.start - previous.end
+                          return (
+                            turn && (
+                              <div
+                                data-turn={turn.key}
+                                style={skipped > 0 ? { marginTop: skipped } : undefined}
+                                className="thread-turn"
+                                data-index={item.index}
+                                key={item.key}
+                                ref={list.measureElement}
+                              >
+                                <TurnView
+                                  onStop={stop}
+                                  pin={pin}
+                                  target={history.target}
+                                  timings={timings}
+                                  turn={turn}
+                                />
+                              </div>
+                            )
+                          )
+                        })}
+                      </div>
+                    </Disclosures>
                   </AskedCalls>
                 </ThreadGallery>
               </ThreadSession>
@@ -609,7 +695,7 @@ export const Thread = ({
         </div>
       </div>
       {density === 'full' && !hidden && (promptBlocks.length > 0 || history.showEarlier !== null) && (
-        <Timeline scroll={scroll} prompts={promptBlocks} history={history} />
+        <Timeline scroll={scroll} prompts={promptBlocks} history={history} thread={windowed.nav} />
       )}
       <JumpToBottom scroll={scroll} history={history} />
     </div>
