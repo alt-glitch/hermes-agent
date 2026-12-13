@@ -306,7 +306,7 @@ class Session:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
             if adopt is None:
-                fresh = _open.surface(setup)
+                fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
             else:
                 pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
