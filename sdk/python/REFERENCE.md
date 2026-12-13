@@ -9,7 +9,13 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   a backend that is missing or cannot run fails closed. `Route` fields mean what the `delegation.*` keys mean;
   `profile` runs the child as that Hermes profile.
 - **`[[backend]]` keys** checked per family: `summary`, `check` (`check(plugin) -> str | None`, 2 s), `doctor`,
-  `setup`, `route_keys`. Terminal and browser-page families follow in this version.
+  `setup`, `route_keys`. The browser-page family follows in this version.
+- **Terminal backends** (`[[backend]] family = "terminal"`, `hermes_plugin.terminal`): `terminal.backend` picks one;
+  `factory(setup: TerminalSetup, plugin) -> Backend`, one per conversation, closed with it. `setup.host_shell(wrap)`
+  is Hermes' local shell with each command line passed through `wrap(argv, cwd)` (a sandbox is the argv prefix);
+  `check` hides the terminal when the backend cannot run, `doctor` gives `hermes doctor` its `DoctorRow`s, `setup`
+  lines follow the pick in `hermes setup`. **`PromptFacts.terminal_backend`**, **`terminal_home_mode`** for the
+  backend's note to the model.
 - **`plugin.backends`**: `list(family)`, `selected(family)`, `select(family, name, *, session_id, apply_now)`,
   `section(family)`, `config(name)` and `update_config(name, change)` for the plugin's own backends' blocks
   (comment-preserving; refused on a managed install).
@@ -92,7 +98,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
 | `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on) | `factory(setup: PlatformSetup) -> Adapter` |
 | `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
-| `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`; 1.6: `delegation`, `terminal`, `browser_page`), `name`, `label`, `factory`; (1.6) `summary`, `check`, `doctor`, `setup`, `prompt`, `route_keys` as the family reads them | `factory(plugin) -> object`; `check(plugin) -> str or None` |
+| `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`; 1.6: `delegation`, `terminal`, `browser_page`), `name`, `label`, `factory`; (1.6) `summary`, `check`, `doctor`, `setup`, `route_keys` as the family reads them | `factory(plugin) -> object` (terminal: `factory(setup, plugin) -> Backend`); `check(plugin) -> str or None`; `doctor(plugin) -> list[DoctorRow]` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
 | `[[env]]` | `names` (variables), `handler` | `handler(session_id, plugin) -> {name: str or None}` |
