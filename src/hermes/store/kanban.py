@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.units import Millis
-from hermes.store.db import Database, statements
+from hermes.store.db import Database, inspect_database, statements
 from hermes.store.kanban_health import guard
-from hermes.store.migrate import Plan, Step
+from hermes.store.migrate import Plan, Step, upgrade_private
 
 BUSY_MS = Millis(120_000)  # `main`'s board timeout: dispatchers on several profiles share one file
 
@@ -177,6 +177,15 @@ class TaskAttachment:
 
 
 @dataclass(frozen=True, slots=True)
+class Completion:
+    """A completed run as another task's worker context names it."""
+    task_id: str
+    title: str
+    summary: str | None
+    ended_at: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class TaskComment:
     id: int
     task_id: str
@@ -313,6 +322,13 @@ class KanbanStore:
                         _text(r["outcome"]), _text(r["summary"]), _json(r["metadata"]), _text(r["error"]))
                 for r in self._history("task_runs", task_id)]
 
+    def recent_completions(self, profile: str, other_than: str, limit: int = 5) -> list[Completion]:
+        """*profile*'s newest completed runs on tasks other than *other_than* (`main`'s role history)."""
+        return [Completion(_text(r[0]), _text(r[1]), _text(r[2]), _epoch(r[3])) for r in self._rows(
+            "SELECT t.id, t.title, r.summary, r.ended_at FROM task_runs r JOIN tasks t ON r.task_id = t.id "
+            "WHERE r.profile = ? AND r.task_id != ? AND r.outcome = 'completed' ORDER BY r.ended_at DESC LIMIT ?",
+            (profile, other_than, limit))]
+
     def ended_workers(self, before: int) -> list[EndedWorker]:
         return [EndedWorker(*row) for row in self._rows(
             "SELECT id, task_id, worker_pid, worker_started_at, claim_lock FROM task_runs "
@@ -330,6 +346,36 @@ def open_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStor
     guard(path)
     return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
                                      backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
+
+
+def snapshot_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
+    """The board at *path* for a command that only looks: a private copy in memory, brought up to
+    date when an older `main` wrote it, and an empty board when there is none. The command may
+    change the copy (`kanban list` settles it as `main`'s does) but nothing reaches the home: no
+    upgrade, backup, journal or new board is written there. A damaged board is quarantined as every
+    open does (`guard`): that copy protects the user's tasks."""
+    conn = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        if path.exists():
+            try:
+                with inspect_database(path) as source:
+                    source.backup(conn)
+                damaged = conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+            except sqlite3.DatabaseError as error:
+                if isinstance(error, sqlite3.OperationalError):
+                    raise  # busy or unreadable is not damage
+                damaged = True
+            if damaged:
+                guard(path)
+            upgrade_private(path, conn, plan(zone))
+        else:
+            for statement in statements((Path(__file__).parent / "schema" / "kanban.sql").read_text("utf-8")):
+                conn.execute(statement)
+    except BaseException:
+        conn.close()
+        raise
+    return KanbanStore(Database(path, conn))
 
 
 # --- the upgrade of a board an older `main` wrote -------------------------------------------------

@@ -166,6 +166,21 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
         return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
     label = "upgrade" if start is None else f"upgrade-from-{start}"
     copy = backup(path, conn, backup_dir, label) if backup_dir is not None else None
+    applied = _apply(conn, plan, start, copy)
+    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM
+    return UpgradeReport(path, applied, copy or skipped, start, plan.version(conn))
+
+
+def upgrade_private(path: Path, conn: sqlite3.Connection, plan: Plan) -> None:
+    """Run the plan's missing steps on *conn*, a private copy of the file at *path* that only the
+    caller sees (a command that only looks reads an older file this way): no lock, no backup, and
+    the file at *path* is never opened."""
+    start = _check_version(path, conn, plan)
+    if due(conn, plan.steps):
+        _apply(conn, plan, start, None)
+
+
+def _apply(conn: sqlite3.Connection, plan: Plan, start: int | None, copy: Path | None) -> tuple[str, ...]:
     applied: list[str] = []
     # Rows are carried over as the file holds them: an orphan row an older Hermes left must not
     # make a table rebuild fail (foreign keys cannot be switched inside a transaction).
@@ -180,8 +195,7 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
                     break
     finally:
         conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
-    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM
-    return UpgradeReport(path, tuple(applied), copy or skipped, start, plan.version(conn))
+    return tuple(applied)
 
 
 def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:
