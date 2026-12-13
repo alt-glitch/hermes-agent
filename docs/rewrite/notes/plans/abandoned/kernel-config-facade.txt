@@ -1,0 +1,67 @@
+== agent.redact: 24 names, 110 files
+  redact_sensitive_text:83, redact_approval_display:7, mask_secret:6, RedactingFormatter:4, redact_terminal_output:4, redact_for_egress:4, REDACTION_UNAVAILABLE:3, REDACT_WALK_DEPTH_MARKER:2, REDACT_WALK_MAX_DEPTH:2, redact_derived_text:2, register_vault_redaction_value:2, sanitize_command_for_display:2, is_secret_field_name:2, resolve_profile_policy:1, _PREFIX_SUBSTRINGS:1, register_redaction_patterns:1, _SENSITIVE_QUERY_PARAMS:1, _canonical_url_param_name:1, redact_code_output:1, redact_registered_vault_values:1, _is_secret_file_arg:1, _key_has_secret_keyword:1, _LOG_UNSAFE_CHARS:1, <module>:1
+== agent.redact_browser_input: 1 names, 1 files
+  mask_typed_browser_text:1
+== agent.redact_control_split: 1 names, 1 files
+  _strip_shadow:1
+== agent.redact_headers: 2 names, 4 files
+  SECRET_HEADER_NAME_LIST:3, _SECRET_HEADER_NAMES:1
+== agent.redact_phone_policy: 2 names, 5 files
+  redact_for_chat_egress:3, redact_assistant_reply:2
+== agent.redact_secret_sources: 3 names, 3 files
+  redact_secret_source_values:2, MIN_KNOWN_SECRET_CHARS:1, publish_secret_source_values:1
+== agent.redact_structured: 1 names, 4 files
+  redact_structured:4
+== agent.redaction.cdp_path: 1 names, 3 files
+  redact_cdp_url:3
+== agent.redaction.exact_stream: 2 names, 3 files
+  ExactValueStreamScrubber:2, redact_exact_values:1
+== agent.redaction.url: 1 names, 2 files
+  url_carries_secret:2
+== hermes_cli.cli_config_load: 10 names, 4 files
+  _load_prefill_messages:3, _resolve_prefill_messages_file:3, _parse_service_tier_config:2, _AUXILIARY_TASK_ENV:1, _CWD_PLACEHOLDERS:1, _TERMINAL_ENV_MAPPINGS:1, _init_logging_and_display_from_config:1, _mirror_config_to_env:1, _parse_reasoning_config:1, load_cli_config:1
+== hermes_cli.config: 122 names, 518 files
+  load_config:223, load_config_readonly:122, cfg_get:60, save_config:46, get_env_value:46, save_env_value:38, get_hermes_home:36, read_user_config_raw:30, get_compatible_custom_providers:29, read_raw_config:28, get_config_path:27, is_managed:25, DEFAULT_CONFIG:21, get_env_path:16, <module>:13, atomic_config_replace:13, require_readable_config_before_write:12, remove_env_value:11, atomic_config_write:11, detect_install_method:10, get_project_root:10, _expand_env_vars:10, load_env:10, read_raw_config_readonly:8, get_custom_provider_context_length:8, resolve_turn_limit:8, _deep_merge:7, recommended_update_command:7, clear_model_endpoint_credentials:7, recommended_update_command_for_method:6, migrate_config:6, _secure_dir:6, managed_error:6, get_process_hermes_home:6, is_provider_enabled:6, get_env_value_prefer_dotenv:6, InvalidUserConfigError:5, format_managed_message:5, require_env_writable:5, normalize_extra_headers:5, OPTIONAL_ENV_VARS:5, get_custom_provider_extra_headers:5, apply_terminal_config_to_env:5, check_config_version:5, require_parseable_user_config:4, set_config_value:4, validate_config_structure:4, reload_env:3, _is_ssh_remote_tilde_cwd:3, config_exists:3, _env_ref_var_name:3, save_env_value_secure:3, _secure_file:3, write_platform_config_field:3, redact_key:3, _env_write_lock:3, coerce_provider_id:3, _write_user_config:3, require_writable_config:3, TERMINAL_CONFIG_ENV_MAP:3, platform_manifest_stamp:3, _ENV_REF_RE:3, apply_custom_provider_tls_to_client_kwargs:3, resolve_ephemeral_system_prompt_from_config:2, _platform_plugin_manifests:2, stringify_provider_map:2, _set_nested:2, find_provider_entry:2, _CONFIG_LOCK:2, config_command:2, ensure_hermes_home:2, split_model_config_default:2, get_missing_env_vars:2, get_missing_config_fields:2, is_nix_install_method:2, _ensure_dict:2, format_docker_update_message:2, get_custom_provider_tls_settings:2, apply_custom_provider_extra_headers_to_client_kwargs:2, get_custom_provider_model_capability:2, env_write_refusal:2, print_config_warnings:1, warn_deprecated_cwd_env_vars:1, redact_config_value:1, _SECRET_CONFIG_KEYS:1, TURN_LIMIT_UNLIMITED:1, _greedy_literal_match:1, _split_key_path:1, get_managed_update_command:1, _manifest_env_info:1, get_container_exec_info:1, _platform_manifest_paths:1, terminal_config_owned_env_vars:1, save_anthropic_api_key:1, _canonicalize_config:1, _merge_managed_overlay:1, newer_stamp_message:1, seed_config_file:1, save_anthropic_oauth_token:1, use_anthropic_claude_code_credentials:1, _normalize_root_model_keys:1, _env_line_defines_key:1, _quote_env_value:1, _read_env_lines:1, _write_env_lines:1, get_managed_system:1, _IS_WINDOWS:1, get_custom_provider_session_affinity_header:1, _entries_for_route:1, get_custom_provider_api_mode:1, CORE_DECLARED_ENV_NAMES:1, PLATFORM_SECRET_ENV_SUFFIXES:1, platform_manifest_secret_envs:1, platform_manifest_secret_scan:1, FailedConfigRead:1, _terminal_env_value:1, _managed_source:1, custom_endpoint_key_env:1, _platform_manifest_env_entries:1, validate_env_var_name_for_write:1, _known_top_level_keys:1, _check_non_ascii_credential:1
+== hermes_cli.config_backend: 35 names, 122 files
+  ConfigBackendUnavailable:35, config_exists:29, supports_file_tooling:12, user_config_ignored:11, read_config_doc:10, get_config_backend:9, CONFIG_MUTATION_LOCK:9, ConfigIgnoredError:8, config_cache_version_or_none:8, write_config_key:6, require_file_tooling:6, config_version_or_none:6, config_cache_version:6, drop_other_access:6, read_config_doc_readonly:5, ConfigWriteError:5, refusing_locked_omissions:5, <module>:3, ConfigLockedError:3, Changes:3, ConfigValueError:3, version_token:2, BACKEND_ENV:2, deployment_env_names:2, _FILE_BACKEND:1, local_file_layer:1, write_config_keys:1, write_changes:1, config_version:1, config_write_generation:1, refuse_ignored_write:1, CONFIG_FILENAME:1, UserLayer:1, pinned_keys:1, refused_locked_omission_prefixes:1
+== hermes_cli.config_backups: 3 names, 4 files
+  backup_config:3, list_config_backups:1, load_newest_good_backup:1
+== hermes_cli.config_defaults: 4 names, 18 files
+  DEFAULT_CONFIG:13, DEFAULT_SANDBOX_IMAGE:3, DEFAULT_VERCEL_IMAGE:3, OPTIONAL_ENV_VARS:1
+== hermes_cli.config_effective: 4 names, 40 files
+  load_user_config_effective:37, load_user_config_raw_last_good:1, load_root_config:1, RootConfigUnavailable:1
+== hermes_cli.config_env_routing: 3 names, 3 files
+  is_registered_env_name:1, note_loaded_plugin_env:1, is_env_setting_key:1
+== hermes_cli.config_migrations: 4 names, 6 files
+  migration_due:5, SUPPORT_FLOOR_VERSION:3, support_floor_message:2, run_migrations:1
+== hermes_cli.config_migrations_browser: 1 names, 1 files
+  agent_browser_env_pending:1
+== hermes_cli.config_model_section: 1 names, 1 files
+  _normalize_root_model_keys:1
+== hermes_cli.config_provider_env: 1 names, 1 files
+  core_declared_env_names:1
+== hermes_cli.config_providers: 10 names, 10 files
+  _canonical_api_mode:3, _normalize_custom_provider_entry:3, ENDPOINT_ADDRESS_FIELDS:2, find_provider_entry:2, is_provider_enabled:1, _entries_for_route:1, get_custom_provider_extra_headers:1, get_compatible_custom_providers:1, _CAMEL_ALIASES:1, _custom_provider_entry_to_provider_config:1
+== hermes_cli.config_read_errors: 4 names, 7 files
+  FailedConfigRead:5, _refuse_empty_read_overwrite:1, _refuse_overwrite:1, get_active_config_parse_failure:1
+== hermes_cli.config_route_guard: 2 names, 4 files
+  clear_aux_credentials_on_route_change:3, drop_carried_route_state:1
+== hermes_cli.config_secret_refs: 13 names, 4 files
+  endpoint_api_key_env:3, known_endpoint_key_env:2, shared_endpoint_key_envs:2, store_secret:2, repoint_endpoint_key_env:2, aux_api_key_env:2, secret_ref_for:2, is_env_reference:1, refs_supported:1, secret_key_env_for:1, dashboard_endpoint_key_env:1, env_reference_owners:1, env_still_referenced:1
+== hermes_cli.config_turn_limit: 1 names, 1 files
+  turn_limit_label:1
+== hermes_cli.config_version_stamp: 4 names, 5 files
+  stamp_new_config:3, read_config_version_stamp:2, stamp_missing_config:2, check_config_version:1
+== hermes_cli.config_worker_save: 1 names, 1 files
+  merge_partial_save:1
+== hermes_cli.dotenv_parser: 8 names, 3 files
+  outside_env_reads:1, parse_dotenv_file:1, resolve_dotenv_assignments:1, decode_dotenv_bytes:1, dotenv_assigned:1, dotenv_has_quoted_name:1, dotenv_multiline:1, parse_dotenv_bindings_text:1
+== hermes_cli.env_loader: 29 names, 54 files
+  load_hermes_dotenv:15, hydrate_profile_secret_sources:13, resolve_home_dotenv:9, format_secret_source_suffix:5, get_secret_source_values:4, reset_secret_source_cache:3, source_supplied_names:3, bridge_config_scalars:2, launch_dotenv_keys:2, _PROFILE_MANAGED_ENV_KEYS:2, load_launch_home_dotenv:1, environ_before_dotenv_all:1, selected_config_backend_name:1, _load_dotenv_with_fallback:1, adopt_env_provenance:1, _SPAWN_CREDENTIAL_KEYS:1, env_provenance:1, dotenv_published_values:1, _env_keys_defined_in_dotenv:1, _DOTENV_LOCK:1, _dotenv_lookup_env:1, resolve_project_dotenv:1, environ_before_dotenv:1, get_secret_source:1, managed_dotenv_keys:1, has_nonblank_dotenv_value:1, resolve_home_dotenv_layers:1, secret_source_names:1, <module>:1
+== hermes_cli.profile_env: 6 names, 24 files
+  load_env_file:14, is_process_home:6, is_global_env:4, invalidate_env_file_cache:3, <module>:3, env_file_generation:1
+== hermes_yaml: 5 names, 63 files
+  <module>:53, YAMLError:7, safe_load:3, roundtrip_yaml:2, ROUNDTRIP_YAML_WIDTH:1
+== utils.text: 5 names, 21 files
+  strip_ansi:14, strip_unicode_tags:5, sanitize_display_text:3, strip_tool_metadata_text:3, strip_unicode_tags_deep:1
+total names 314

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import liveness, tls
+from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
@@ -85,8 +86,11 @@ class Process:
     requester: dict[str, Any] | None = None    # the chat that asked for `/restart`
 
 
-def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
-    """The profile's `.env` over the process environment: what adapters and the agent read."""
+def profile_environ(home: Home, environ: Mapping[str, str], *, served: bool = False) -> dict[str, str]:
+    """The profile's `.env` over the process environment: what adapters and the agent read. *served*: a profile
+    other than the launch one keeps none of the process's cloud identities (`AMBIENT_IDENTITY`) but those its own
+    `.env` sets, and is marked so its model calls refuse an ambient credential chain (main's
+    `_AMBIENT_CHAIN_REFUSAL`, 7f64cce96d): the launch identity is never sent to another profile's endpoint."""
     from hermes.core.config.env import EnvFile
 
     if ownership.marker(home):
@@ -95,7 +99,10 @@ def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except OSError:
         dotenv = {}
-    return {**environ, **dotenv}
+    if not served:
+        return {**environ, **dotenv}
+    shared = {name: value for name, value in environ.items() if name not in AMBIENT_IDENTITY}
+    return {**shared, **dotenv, SERVED_PROFILE.name: home.profile.name}
 
 
 def load_config(home: Home, environ: Mapping[str, str], *, quiet: bool = False

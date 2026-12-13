@@ -194,7 +194,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
-                                  recover=False)
+                                  recover=False, environ=environ)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,

@@ -235,7 +235,7 @@ The 15 bounded models matched their expected verdicts with
   The helper stages the history database and display preferences, pins and
   renames one conversation, redirects its provider and working directory,
   and gives each shell a fresh copy with only loopback networking. All six
-  runs across mac, zephyr and daimon reopened history, requested permission
+  runs across the three copied homes reopened history, requested permission
   before removing a scratch directory, sent text and byte-identical PNG
   data to a scripted provider, and reopened the same chat after killing
   Electron and its backend. The mac sample has only scheduled sessions.
