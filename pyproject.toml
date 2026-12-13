@@ -37,6 +37,9 @@ dependencies = [
   # Server-sent events off an httpx stream (in main's lock at this pin, under fal-client and mcp).
   "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
+  # tsconfig.json is JSONC (comments, trailing commas): the LSP tier reads it to pick tsrs or
+  # typescript-language-server for a project (hermes.tools.lsp.compat).
+  "json5==0.17.3",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
   # Catalog platform plugins (weixin, qqbot, glasses...) draw their pairing QR codes with it and count on the
@@ -49,6 +52,9 @@ dependencies = [
   "concurrent-log-handler==0.9.30; sys_platform == 'win32'",
   # .env files are read by python-dotenv's parser, the grammar's owner (main's pin, every install).
   "python-dotenv==1.2.4",
+  # The post-write diagnostics tier (on by default, as main's `lsp.enabled`) talks to language servers through
+  # pygls's client and lsprotocol's types (hermes.tools.lsp.client); main hand-wrote the JSON-RPC framing.
+  "pygls==3.0.0",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "rich==14.3.4",  # vault tables and status panels as on main
