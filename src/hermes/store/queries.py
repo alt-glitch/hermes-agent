@@ -994,3 +994,44 @@ def _snippet(window: str, needles: Sequence[str], *, prefix: bool) -> tuple[str,
     inside = tuple(Span(f.start + shift, f.end + shift) for f in found
                    if f.start >= begin and f.end <= begin + SNIPPET_CHARS)
     return lead + cut + tail, inside
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """A message of one conversation that the text matched (`find`)."""
+
+    message: MessageUid
+    role: str
+    at: EpochSeconds
+    snippet: str
+    ranges: tuple[Span, ...]
+
+
+def find(conn: sqlite3.Connection, session: SessionId, text: str, roles: Sequence[str],
+         limit: int) -> tuple[tuple[Found, ...], bool]:
+    """The messages of *session*'s conversation (every compression segment) that *text* matches, newest first, and
+    whether more matched: a search inside one chat. Whole words first (the last a prefix), then, when none matched
+    and the text has three characters or more, the trigram index as a substring, as `query` searches."""
+    if not 1 <= limit <= MAX_LIMIT:
+        raise ValueError(f"limit must be 1..{MAX_LIMIT}, got {limit}")
+    text = _clean(text)
+    members = lineage.conversation(conn, session)
+    if not text or not members or not roles:
+        return (), False
+    marks = ", ".join("?" * len(roles))
+    for table in ("messages_fts", "messages_fts_trigram") if len(text) >= 3 else ("messages_fts",):
+        rows = conn.execute(
+            f"SELECT m.id, m.message_uid FROM {table} f JOIN messages m ON m.id = f.rowid WHERE {table} MATCH ?"
+            f" AND m.session_id IN (SELECT value FROM json_each(?)) AND {DISCOVERABLE_MESSAGE}"
+            f" AND m.role IN ({marks}) AND m.message_uid IS NOT NULL ORDER BY m.id DESC LIMIT ?",
+            (_match_text(text, table), json.dumps(members), *roles, limit + 1)).fetchall()
+        if rows:
+            break
+    else:
+        return (), False
+    words, found = _needles(text, table), []
+    for message, uid in rows[:limit]:
+        window = conn.execute(_WINDOW_SQL, (words[0].lower() if words else "", message)).fetchone()
+        snippet, ranges = _snippet(str(window[2] or ""), words, prefix=table == "messages_fts")
+        found.append(Found(MessageUid(str(uid)), str(window[0]), EpochSeconds(float(window[1])), snippet, ranges))
+    return tuple(found), len(rows) > limit

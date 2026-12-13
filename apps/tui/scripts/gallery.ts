@@ -220,6 +220,7 @@ const TOP: Delegation = {
   parent: sid('local-parent'),
   started_at: NOW - 102,
   mode: 'sync',
+  call: null,
   children: [
     {
       index: 0,
@@ -275,6 +276,7 @@ const SUB: Delegation = {
   parent: sid('s-b'),
   started_at: NOW - 102,
   mode: 'sync',
+  call: null,
   children: [
     {
       index: 0,
@@ -304,6 +306,7 @@ const SUBSUB: Delegation = {
   parent: sid('s-b1'),
   started_at: NOW - 102,
   mode: 'background',
+  call: null,
   children: [
     {
       index: 0,
@@ -315,7 +318,7 @@ const SUBSUB: Delegation = {
     },
   ],
 }
-const subOf = (s: string): Delegation | undefined => (s === 's-b' ? SUB : s === 's-b1' ? SUBSUB : undefined)
+const subOf = (s: string): Delegation[] => (s === 's-b' ? [SUB] : s === 's-b1' ? [SUBSUB] : [])
 
 function delegationScreens(look: Look, suffix: string): void {
   const t = look.theme

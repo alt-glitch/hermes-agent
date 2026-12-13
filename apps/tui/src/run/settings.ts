@@ -1,0 +1,101 @@
+/** The config this terminal follows (`config.get`), read at start and again on `config.changed`. */
+
+import type { BusyMode, WireClient } from '@hermes/wire'
+import { Strings } from '../strings'
+import type { Theme } from '../view/theme'
+import { skinnedWith } from '../view/skin'
+import { DAY, NIGHT } from '../views/palette'
+import { DEFAULT_RECORD_KEY, recordKey, type RecordKey } from './voice'
+
+export interface Settings {
+  /** `approvals.destructive_slash_confirm`: `/new` and `/clear` ask first (main's default: on). */
+  readonly confirmDestructive: boolean
+  /** `display.tui_theme`: light or dark, or `auto` (the terminal's background, as the launcher read it). */
+  readonly theme: 'auto' | 'light' | 'dark'
+  /** `voice.record_key`: what starts and ends a take in voice mode. */
+  readonly recordKey: RecordKey
+  /** `display.busy_input_mode`: a message sent while a turn runs interrupts it (main's default), waits in the
+   * queue, or steers the running turn. */
+  readonly busyMode: BusyMode
+  /** `display.tui_status_indicator`: the busy indicator (main's default: kaomoji). */
+  readonly indicator: IndicatorStyle
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  confirmDestructive: true,
+  theme: 'auto',
+  recordKey: DEFAULT_RECORD_KEY,
+  busyMode: 'interrupt',
+  indicator: 'kaomoji',
+}
+
+const KEYS = [
+  'approvals.destructive_slash_confirm',
+  'display.tui_theme',
+  'voice.record_key',
+  'display.busy_input_mode',
+  'display.tui_status_indicator',
+]
+
+export async function readSettings(client: WireClient): Promise<Settings> {
+  const read = await client.call('config.get', { keys: KEYS }).catch(() => null)
+  if (read === null) return DEFAULT_SETTINGS
+  const theme = read.values['display.tui_theme']
+  return {
+    confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
+    theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
+    recordKey: recordKey(read.values['voice.record_key']),
+    busyMode: busyMode(read.values['display.busy_input_mode']),
+    indicator:
+      INDICATOR_STYLES.find(style => style === read.values['display.tui_status_indicator']) ?? 'kaomoji',
+  }
+}
+
+function busyMode(raw: unknown): BusyMode {
+  const word = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return word === 'queue' || word === 'steer' ? word : 'interrupt'
+}
+
+/**
+ * What the profile says about this terminal: its words (`main`'s TUI pack; null when none came, English stays),
+ * its settings and its look (the skin over the light or dark palette, `auto` following the terminal's background).
+ */
+export async function readProfile(
+  client: WireClient,
+  background: 'light' | 'dark' | null,
+): Promise<{ strings: Strings | null; settings: Settings; theme: Theme }> {
+  const [pack, settings, skin] = await Promise.all([
+    client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
+    readSettings(client),
+    client.call('skin.get').catch(() => null),
+  ])
+  const light = settings.theme === 'light' || (settings.theme === 'auto' && background === 'light')
+  const base = light ? DAY : NIGHT
+  return {
+    strings: pack === null ? null : new Strings(new Map(Object.entries(pack.messages))),
+    settings,
+    theme: skin === null ? base : skinnedWith(base, skin.name, skin),
+  }
+}
+
+export const INDICATOR_STYLES = ['ascii', 'emoji', 'kaomoji', 'unicode'] as const
+export type IndicatorStyle = (typeof INDICATOR_STYLES)[number]
+
+/** main's busy indicator frames (ui-tui components/appChrome.tsx): kaomoji faces from the catalog every 2.5 s,
+ * emoji every 600 ms, an ASCII bar and a braille spinner every 100 ms. */
+export function indicatorFrames(style: IndicatorStyle, faces: readonly string[]) {
+  switch (style) {
+    case 'kaomoji':
+      return { frames: faces, tickMs: 2500 }
+    case 'emoji':
+      return { frames: ['☤ ', '🌀', '🤔', '✨', '🍵', '🔮'], tickMs: 600 }
+    case 'ascii':
+      return { frames: ['|', '/', '-', '\\'], tickMs: 100 }
+    case 'unicode':
+      return { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], tickMs: 100 }
+    default: {
+      const _exhaustive: never = style
+      return _exhaustive
+    }
+  }
+}

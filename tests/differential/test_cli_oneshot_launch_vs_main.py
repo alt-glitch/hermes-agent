@@ -1,0 +1,117 @@
+"""`hermes -z` with the launch options around it, differential: `--continue`, `-c` and `--resume latest`
+continue the latest stored conversation for one turn, and the options a one-shot
+turn cannot take are refused with main's words, through `main` and through this tree, each in its own
+home with the scripted provider. Compared: exit code, stdout, stderr, and the user messages each request
+carried (a continued turn sends the earlier exchange).
+
+Not covered: `--in` (it only changes the directory first), the resume policy check of repeated creation
+flags (main compares them with the session's frozen launch request, which this tree does not keep).
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from main_tree import environment, hermes, launcher, requires_main
+from test_cli_repl_vs_main import stop_daemons
+from tests.e2e import fake_provider
+
+pytestmark = [requires_main, pytest.mark.platforms("linux")]
+
+NEW = Path(sys.executable).parent / "hermes"
+
+
+class Home:
+    """One side's home, working directory and scripted provider, kept across several runs."""
+
+    def __init__(self, root: Path, main: bool, steps: list[dict]) -> None:
+        self.main, self.root = main, root
+        self.home, self.work, self.log = root / "home", root / "work", root / "requests.jsonl"
+        self.home.mkdir(parents=True)
+        self.work.mkdir()
+        self.server = fake_provider.serve(steps, self.log, "Fake title")
+        port = self.server.server_address[1]
+        (self.home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
+        (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+
+    def run(self, *argv: str) -> tuple[int, str, str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+        if self.main:
+            env.update(environment())
+        env.update(HERMES_HOME=str(self.home), BENCH_HOME=str(self.home), BENCH_CWD=str(self.work), TZ="UTC",
+                   NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
+        command = [str(launcher()), str(hermes())] if self.main else [str(NEW)]
+        done = subprocess.run([*command, *argv], env=env, cwd=self.work, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=300, check=False)
+        return done.returncode, done.stdout, done.stderr
+
+    def user_messages(self) -> list[list[str]]:
+        bodies = [json.loads(line)["body"] for line in self.log.read_text().splitlines() if line] \
+            if self.log.exists() else []
+        return [[m["content"] for m in body["messages"] if m["role"] == "user" and isinstance(m["content"], str)]
+                for body in bodies if "messages" in body and body.get("tools")]
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        stop_daemons(self.root)
+
+
+def both(tmp_path: Path, steps: list[dict], script: list[tuple[str, ...]]) -> tuple[list, list]:
+    results = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, steps)
+        try:
+            runs = [side.run(*argv) for argv in script]
+        finally:
+            side.close()
+        results.append(([(code, out) for code, out, _err in runs], side.user_messages()))
+    return results[0], results[1]
+
+
+SCRIPT = [{"text": "First answer."}, {"text": "Second answer."}, {"text": "Third answer."}]
+
+
+@pytest.mark.parametrize("again", [("--continue",), ("--resume", "latest"), ("-c",)])
+def test_a_one_shot_turn_continues_the_latest_chat(tmp_path: Path, again: tuple[str, ...]) -> None:
+    main, new = both(tmp_path, SCRIPT, [("-z", "first question"), ("-z", "second question", *again)])
+    assert new == main
+    assert new[1][-1] == ["first question", "second question"]
+
+
+@pytest.mark.parametrize("argv", [
+    ("-z", "hi", "--continue"),
+    ("-z", "hi", "-c", "no such chat"),
+    ("-z", "hi", "--resume", "no-such-id"),
+])
+def test_a_one_shot_turn_with_nothing_to_continue_says_so_like_main(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            sides.append(side.run(*argv))
+        finally:
+            side.close()
+    assert sides[1] == sides[0]
+
+
+@pytest.mark.parametrize("argv", [
+    ("-z", "hi", "--worktree"),
+    ("-z", "hi", "--image", "/nonexistent.png"),
+    ("-z", "hi", "--no-restore-cwd"),
+    ("-z", "hi", "-w", "--image", "/nonexistent.png"),
+])
+def test_options_a_one_shot_turn_cannot_take_are_refused_like_main(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            sides.append(side.run(*argv))
+        finally:
+            side.close()
+    assert sides[1] == sides[0]
+    assert sides[1][0] == 2
