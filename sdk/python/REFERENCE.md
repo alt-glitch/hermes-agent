@@ -1,4 +1,8 @@
-# Plugin API 1 reference (1.5)
+# Plugin API 1 reference (1.6)
+
+API 1.6 adds `plugin.profiles` (every live profile of the install, `default` first) and
+`plugin.sessions.silent_runs(limit=)` (the scheduled and webhook runs whose final reply was a silence marker, by
+Hermes' own rule), for the mobile connector. Declare `api = "1.6"` to use them.
 
 API 1.5 adds HTTP routes on the gateway's listener: `[[http]]` rows served at `/api/plugins/<id><path>`, where
 `main`'s dashboard served a plugin's REST routes (the mobile apps call them there). Hermes checks the caller's
@@ -95,13 +99,13 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `profiles` (1.6), `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout) -> Completion`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)` |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
 | `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts |
 | `PromptFacts` | `session_id`, `platform`, `source`, `client`, `cwd`, `model` |
-| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder |
+| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder, (1.6) `silent_runs(*, limit=1000) -> ids or None` |
 | `SessionFacts` | `id`, `source`, `title`, `cwd`, `parent`, `delegated`, `client`, `started_at` |
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |

@@ -42,6 +42,7 @@ class FakeSessions:
 
     facts: dict[str, SessionFacts] = field(default_factory=dict)
     lineages: list[tuple[str, ...]] = field(default_factory=list)
+    silent: tuple[str, ...] = ()
 
     def get(self, session_id: str) -> SessionFacts | None:
         return self.facts.get(session_id)
@@ -56,6 +57,9 @@ class FakeSessions:
     def resolve(self, name_or_id: str) -> str | None:
         found = next((f.id for f in self.facts.values() if name_or_id in (f.id, f.title)), None)
         return self.lineage(found)[-1] if found else None
+
+    def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
+        return self.silent[:limit]
 
     def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
                resumable: bool = False) -> str | None:
@@ -76,6 +80,7 @@ class FakePlugin:
     home: Path = Path(".")
     version: str = "0"
     profile: str = "default"
+    profiles: tuple[str, ...] = ("default",)
     settings: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
     events: Sequence[str] = ()

@@ -20,6 +20,9 @@ from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.sessions import SessionFilter, resolve_id
 
 
+AUTOMATED = ("cron", "webhook", "msgraph_webhook")  # the sources of runs nobody typed into (`main`'s list)
+
+
 class StoredSessions:
     def __init__(self, home_path: Path) -> None:
         self.db = home_path / "state.db"
@@ -86,6 +89,27 @@ class StoredSessions:
                 return tip["id"] if tip else found
         except sqlite3.Error:
             return None
+
+    def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
+        """The newest automated runs whose last conversation row is a reply Hermes did not deliver because it
+        was a silence marker (`hermes.tools.scheduling.replies.silent`, the rule the cron and webhook lanes use)."""
+        from hermes.tools.scheduling.replies import silent
+
+        if not self.db.is_file():
+            return ()
+        found = []
+        try:
+            with self._conn() as conn:
+                runs = conn.execute(f"SELECT id FROM sessions WHERE source IN ({','.join('?' * len(AUTOMATED))}) "
+                                    "ORDER BY started_at DESC, id DESC LIMIT ?", (*AUTOMATED, max(0, limit)))
+                for (run,) in runs.fetchall():
+                    last = conn.execute("SELECT role, content FROM messages WHERE session_id = ? AND role IN "
+                                        "('user', 'assistant', 'tool') ORDER BY id DESC LIMIT 1", (run,)).fetchone()
+                    if last is not None and last["role"] == "assistant" and silent(str(last["content"] or "")):
+                        found.append(run)
+        except sqlite3.Error:
+            return None
+        return tuple(found)
 
     def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
                resumable: bool = False) -> str | None:

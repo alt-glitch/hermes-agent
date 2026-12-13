@@ -107,6 +107,14 @@ class PluginHandle:
     def home(self) -> Path:
         return self._home.path
 
+    @property
+    def profiles(self) -> tuple[str, ...]:
+        try:
+            named = self._home.store.profiles()
+        except OSError:
+            named = []
+        return ("default", *(str(name) for name in named))
+
     @cached_property
     def log(self) -> logging.Logger:
         return logging.getLogger(f"hermes.plugins.{self.id}")
