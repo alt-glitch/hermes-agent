@@ -77,6 +77,13 @@ const partitionVisibleTabs = (
   }
 }
 
+/** The underline's place, as the custom properties portal-page-header.css reads. */
+const indicatorStyle = (shown: { left: number; width: number }): CSSProperties =>
+  Object.fromEntries([
+    ['--tab-indicator-left', `${shown.left}px`],
+    ['--tab-indicator-width', `${shown.width}px`],
+  ])
+
 export const PageTabs = ({
   label,
   onChange,
@@ -162,12 +169,6 @@ export const PageTabs = ({
     if (visible.some(tab => tab.id === nextTab.id)) focusNext()
     else requestAnimationFrame(focusNext)
   }
-
-  const indicatorStyle = (shown: { left: number; width: number }): CSSProperties =>
-    Object.fromEntries([
-      ['--tab-indicator-left', `${shown.left}px`],
-      ['--tab-indicator-width', `${shown.width}px`],
-    ])
 
   return (
     <div className="portal-page-tabs" data-tour="page-tabs" data-variant={variant} ref={containerRef}>
