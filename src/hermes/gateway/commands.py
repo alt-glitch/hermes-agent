@@ -37,6 +37,10 @@ class Invocation(Protocol):
 
 def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
+    from hermes.gateway.process.startup_watchdog import StartupWatchdog
+
+    # Armed before the gateway is imported: a deadlock while importing or claiming is in scope.
+    startup = StartupWatchdog.arm(ctx.home.path, ctx.environ)
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
     from hermes.gateway.service import s6
@@ -55,7 +59,7 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
                       quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
                       upgrade=upgrade)
-    return serve(ctx.home, ctx.environ, options)
+    return serve(ctx.home, ctx.environ, options, startup=startup)
 
 
 def running(home: Home) -> ProcessId | None:

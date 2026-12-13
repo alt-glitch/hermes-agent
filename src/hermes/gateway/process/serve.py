@@ -34,6 +34,7 @@ from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
+from hermes.gateway.process.startup_watchdog import StartupWatchdog
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -231,8 +232,10 @@ def notify(environ: Mapping[str, str], message: str) -> None:
 
 
 async def serve(process: Process, environ: Mapping[str, str], port: int, *, multiplex: bool,
-                reason: str | None, upgrade: Upgrade | None = None) -> None:
+                reason: str | None, upgrade: Upgrade | None = None, startup: StartupWatchdog | None = None) -> None:
     """Run until stopped; `process.code` says how it ended."""
+    if startup is not None:
+        startup.disarm()   # the event loop runs: start-up is past what the watchdog guards
     from hermes.gateway.process.host import Host
 
     def publish(host: Host) -> None:
@@ -376,8 +379,9 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
     return asyncio.create_task(beat(), name="watchdog")
 
 
-def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
-    """The whole process: claim, serve, exit code."""
+def run(home: Home, environ: Mapping[str, str], options: Options, *, startup: StartupWatchdog | None = None) -> int:
+    """The whole process: claim, serve, exit code. *startup* (the start-up watchdog) is disarmed once the event
+    loop runs."""
     from hermes.gateway.process import fleet
     from hermes.gateway.process import host as _host
 
@@ -404,7 +408,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
             if fleet.parked(home):
                 sys.stderr.write(f"Profile {home.profile.name!r} is parked. Start it before attaching.\n")
                 return EXIT_CONFIG
-            return run(fleet.root_home(home), environ, options)
+            return run(fleet.root_home(home), environ, options, startup=startup)
         else:
             host = fleet.serving(home)
             if host is not None and home.profile.name in host.served:
@@ -441,7 +445,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         starts.write(f"{time.time()}\n")
     try:
         asyncio.run(serve(process, environ, port, multiplex=reason is None, reason=reason,
-                          upgrade=options.upgrade))
+                          upgrade=options.upgrade, startup=startup))
     except Exception:
         log.exception("the gateway failed")
         process.code = EXIT_FAILED

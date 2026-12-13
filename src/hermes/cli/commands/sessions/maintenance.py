@@ -535,7 +535,7 @@ def retitle_skills(ctx: Context[SessionsRetitleSkills]) -> int:
             try:
                 store.rename(row.session_id, new)
             except TitleRefused:   # taken: numbered as the live auto-titler numbers (base #2, #3, ...)
-                numbered = store.db.read(lambda conn: next_title_in_lineage(conn, new))
+                numbered = store.db.read(lambda conn, taken=new: next_title_in_lineage(conn, taken))
                 try:
                     store.rename(row.session_id, numbered)
                     print(f"    (renamed to {numbered!r} — title was taken)")
@@ -583,8 +583,8 @@ def repair_routing(ctx: Context[SessionsRepairRouting]) -> int:
         repaired = 0
         for orphan in adoptable:
             assert orphan.donor_id is not None
-            donor = orphan.donor_id
-            if store.db.write(lambda conn: routing_repair.adopt(conn, orphan.orphan_id, donor, owner)):
+            if store.db.write(lambda conn, o=orphan.orphan_id, d=orphan.donor_id:
+                              routing_repair.adopt(conn, o, d, owner)):
                 repaired += 1
                 print(f"✓ {orphan.orphan_id} now owns {orphan.session_key}")
             else:
