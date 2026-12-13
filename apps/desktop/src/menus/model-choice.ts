@@ -138,15 +138,9 @@ const readCollapsed = (kv: KeyValue): readonly string[] => {
   return isJsonArray(data) ? data.filter((id): id is string => typeof id === 'string') : []
 }
 
-export const toggleCollapsedProvider = (kv: KeyValue, id: string): void => {
-  const current = readCollapsed(kv)
-  kv.set(
-    COLLAPSED_KEY,
-    JSON.stringify(current.includes(id) ? current.filter(s => s !== id) : [...current, id]),
-  )
-}
-
-export const useCollapsedProviders = (kv: KeyValue): readonly string[] => {
+/** The folded providers and a toggle. The kv reports only other windows' writes, so the toggle
+ * also moves this window's copy; a heading click folds its group at once. */
+export const useCollapsedProviders = (kv: KeyValue): readonly [readonly string[], (id: string) => void] => {
   const [value, setValue] = useState(() => readCollapsed(kv))
   useEffect(
     () =>
@@ -155,7 +149,13 @@ export const useCollapsedProviders = (kv: KeyValue): readonly string[] => {
       }),
     [kv],
   )
-  return value
+  const toggle = (id: string): void => {
+    const current = readCollapsed(kv)
+    const next = current.includes(id) ? current.filter(s => s !== id) : [...current, id]
+    kv.set(COLLAPSED_KEY, JSON.stringify(next))
+    setValue(next)
+  }
+  return [value, toggle]
 }
 
 const matches = (row: ModelRow, providerName: string, needle: string): boolean =>

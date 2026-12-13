@@ -22,7 +22,6 @@ import {
   readFavorites,
   readRecent,
   rememberModel,
-  toggleCollapsedProvider,
   toggleFavorite,
   useCollapsedProviders,
   type ModelRow,
@@ -200,7 +199,7 @@ const ModelList = ({
   const [recent, setRecent] = useState(() => readRecent(kv))
   useEffect(() => followPicker(kv, setFavorites, setRecent), [kv])
   const [filter, setFilter] = useState<FilterState>(NO_FILTER)
-  const folded = useCollapsedProviders(kv)
+  const [folded, toggleCollapsed] = useCollapsedProviders(kv)
   const providers = catalog?.providers.filter(p => p.configured) ?? []
   const filters = {
     provider: filter.providerId,
@@ -236,7 +235,7 @@ const ModelList = ({
                 onPointerLeave={leaveRow}
                 onSelect={event => {
                   event.preventDefault()
-                  if (section.id !== null) toggleCollapsedProvider(kv, section.id)
+                  if (section.id !== null) toggleCollapsed(section.id)
                 }}
                 textValue=""
               >
