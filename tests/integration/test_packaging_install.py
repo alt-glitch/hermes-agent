@@ -144,7 +144,8 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     """The installed `hermes update` targets `main` whatever branch the checkout is parked on (`main`'s
     default and its parked-branch guard): a clean branch with work of its own is left alone and the checkout
     switches to `main`; `updates.parked_branch_strategy: update_in_place` merges into the branch instead, and
-    `--switch-branch` switches for one run."""
+    `--switch-branch` switches for one run. Then the installed `hermes uninstall --yes` removes the code and
+    keeps the data."""
     source = _snapshot(place / "source")
     home = place / "home"
     home.mkdir()
@@ -208,3 +209,17 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     assert subprocess.run(["git", "-C", str(checkout), "branch", "--show-current"], capture_output=True, text=True,
                           check=True).stdout.strip() == "main"
     assert head() == target
+
+    # The installed `hermes uninstall` removes the checkout it runs from, through its own launcher.
+    def uninstall(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(link), "uninstall", *flags], env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=600)
+
+    plan = uninstall("--dry-run")
+    assert plan.returncode == 0 and f"Code checkout: {checkout}" in plan.stdout, plan.stdout + plan.stderr
+    gone = uninstall("--yes")
+    assert gone.returncode == 0, gone.stdout + gone.stderr
+    assert "Traceback" not in gone.stdout + gone.stderr
+    assert not checkout.exists() and not link.is_symlink()
+    assert (home / ".hermes" / "config.yaml").is_file() and (home / ".hermes" / "relay-plugins.toml").is_file()
+    assert "Your configuration and data have been preserved:" in gone.stdout

@@ -12,6 +12,7 @@ home, the dependency environments and the tool store (a reinstall at the same pa
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -50,8 +51,9 @@ class Install(NamedTuple):
         return self.code / ".hermes" / "bin" / ("hermes.cmd" if self.platform == "win32" else "hermes")
 
 
-def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profile] = ()) -> None:
-    """Every step, each one saying what it removed; a step that fails says so and the next runs."""
+def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profile] = ()) -> bool:
+    """Every step, each one saying what it removed; a step that fails says so and the next runs. False when
+    the home a full uninstall promised to remove survives (`main` 3b62a68d95: never reported as complete)."""
     say("→ Checking for running gateway...")
     if not stop_gateways(install, None, say) | any([stop_gateways(install, p.name, say) for p in profiles]):
         say("→ No gateway service or processes found")
@@ -77,7 +79,7 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
           "Removed {}", "No legacy runtime trees to remove")
     if not full:
         say(f"→ Keeping configuration and data in {install.home}")
-        return
+        return True
     for profile in profiles:
         say(f"→ Uninstalling profile '{profile.name}'...")
         if profile.alias is not None:
@@ -87,7 +89,11 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
             except OSError as error:
                 say(f"⚠   Could not remove alias {profile.alias}: {error}")
         _rmtree(profile.path, say, indent="  ")
-    remove_home(install, say, keep_profiles=not profiles)
+    if remove_home(install, say, keep_profiles=not profiles):
+        return True
+    # The checkout and the command are gone already: an orphaned home must not be called a success.
+    say(f"⚠ Uninstall did not finish: Hermes data is still present in {install.home}")
+    return False
 
 
 def _step(say: Say, label: str, remove: Callable[[], Sequence[object]], done: str, none: str) -> None:
@@ -263,31 +269,39 @@ def remove_legacy_runtimes(home: Path) -> list[Path]:
     return removed
 
 
-def remove_home(install: Install, say: Say, *, keep_profiles: bool) -> None:
-    """The home, whole, or (other profiles kept) everything in it but `profiles/`."""
+def remove_home(install: Install, say: Say, *, keep_profiles: bool) -> bool:
+    """The home, whole, or (other profiles kept) everything in it but `profiles/`; whether all of it went."""
     home = install.home
     if not keep_profiles or not (home / "profiles").is_dir() or home != install.root:
         say(f"→ Removing configuration and data: {home}")
-        _rmtree(home, say)
-        return
+        return _rmtree(home, say)
     say(f"→ Removing configuration and data in {home} (named profiles kept in {home / 'profiles'})")
-    complete = True
-    for child in sorted(home.iterdir()):
-        if child.name == "profiles":
-            continue
-        complete &= _rmtree(child, say, quiet=True)
-    if complete:
-        say(f"✓ Removed {home} (except profiles/)")
+    try:
+        children = sorted(home.iterdir())
+    except OSError as error:
+        say(f"⚠ Could not read {home}: {error}")
+        return False
+    complete = all([_rmtree(child, say, quiet=True) for child in children if child.name != "profiles"])
+    say(f"✓ Removed {home} (except profiles/)" if complete
+        else f"⚠ Default-profile data was only partially removed from {home}")
+    return complete
 
 
 def _rmtree(path: Path, say: Say, *, indent: str = "", quiet: bool = False) -> bool:
+    """Remove a tree, or one entry of any other kind (a link as itself, a stale socket or FIFO: `main`
+    0d6e611456); whether it is gone."""
     try:
-        if path.is_symlink() or path.is_file():
-            path.unlink()
-        elif path.is_dir():
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        say(f"⚠ {indent}Could not remove {path}: {error}")
+        return False
+    try:
+        if stat.S_ISDIR(mode):
             shutil.rmtree(path)
         else:
-            return True
+            path.unlink()
     except OSError as error:
         say(f"⚠ {indent}Could not remove {path}: {error}")
         return False

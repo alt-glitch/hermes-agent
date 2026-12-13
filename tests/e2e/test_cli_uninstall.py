@@ -12,6 +12,7 @@ copy as the code to remove.
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -210,17 +211,24 @@ def test_data_refuses_while_the_homes_gateway_runs(account: Account) -> None:
     assert (who.root / ".env").exists()
 
 
-@pytest.mark.parametrize("make", ["project", "account"])
+@pytest.mark.parametrize("make", ["project", "sqlite", "account"])
 def test_a_home_that_is_not_a_hermes_home_is_refused_with_nothing_removed(
     account: Account, tmp_path: Path, make: str
 ) -> None:
+    """`main` e0137a0276 (a project's config.yaml), 08609b4b6e (another app's state.db), 2a598648b2 (the account)."""
     who = account
     if make == "project":
         stranger = tmp_path / "project"
         stranger.mkdir()
         (stranger / "config.yaml").write_text("name: my-project\nbuild: make\n")
-    else:
-        stranger = who.home  # HERMES_HOME pointed at the account's home folder
+    elif make == "sqlite":
+        stranger = tmp_path / "app"
+        stranger.mkdir()
+        with sqlite3.connect(stranger / "state.db") as db:
+            db.execute("CREATE TABLE settings (key, value)")
+    else:  # HERMES_HOME pointed at the account's home folder, which even holds a Hermes-looking config.yaml
+        stranger = who.home
+        (stranger / "config.yaml").write_text("_config_version: 30\n")
     env = {**who.env(), "HERMES_HOME": str(stranger)}
     for flags in (["--yes"], ["--full", "--yes"], ["--data", "--yes"]):
         done = subprocess.run(who.argv(*flags), env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
@@ -228,8 +236,8 @@ def test_a_home_that_is_not_a_hermes_home_is_refused_with_nothing_removed(
         assert done.returncode == 1, done.stdout + done.stderr
         assert "refusing to remove" in done.stdout
     assert who.code.exists() and (who.root / ".env").exists()
-    if make == "project":
-        assert (stranger / "config.yaml").exists()
+    if make != "account":
+        assert any(stranger.iterdir())
 
 
 def test_gui_removes_the_desktop_app_only(account: Account) -> None:
@@ -274,3 +282,29 @@ def test_migrate_from_source_is_not_in_this_version_and_changes_nothing(account:
     assert done.returncode == 1
     assert "is not available in this version" in done.stdout and "Nothing was changed." in done.stdout
     assert account.code.exists() and account.link.is_symlink()
+
+
+def test_full_removes_a_stale_socket_left_in_the_home(account: Account) -> None:
+    """`main` 0d6e611456: a gateway's stale control socket is neither a file nor a folder."""
+    who = account
+    with socket.socket(socket.AF_UNIX) as stale:
+        stale.bind(str(who.root / "gateway.sock"))
+    done = who.run("--full", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sorted(p.name for p in who.root.iterdir()) == ["profiles"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes from a read-only folder")
+def test_a_home_that_survives_a_full_uninstall_is_never_called_complete(account: Account) -> None:
+    """`main` 3b62a68d95, 1bc2560232: the code is gone by the last step, so a home left behind must be said."""
+    who = account
+    locked = who.root / "sessions"
+    locked.chmod(0o555)
+    try:
+        done = who.run("--full", "--yes")
+    finally:
+        locked.chmod(0o755)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"Uninstall did not finish: Hermes data is still present in {who.root}" in done.stdout
+    assert "Uninstall Complete!" not in done.stdout
+    assert not who.code.exists()
