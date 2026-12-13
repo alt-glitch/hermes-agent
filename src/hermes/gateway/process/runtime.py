@@ -192,6 +192,9 @@ class Runtime:
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
     lend: Callable[[str], Platform | None] | None = None
     peer_runtime: Callable[[str], Runtime | None] | None = None
+    # A restart found the gateway idle (`process.serve`): a message from now on stays in the ledger and
+    # the next process sends it (`replay`), so no turn starts only to be stopped by the restart.
+    closing: bool = False
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -376,6 +379,14 @@ class Runtime:
         self.chains[key] = task
         task.add_done_callback(lambda done: self.chains.pop(key, None) if self.chains.get(key) is done else None)
 
+    def work(self) -> list[str]:
+        """What a restart when idle waits for here, by kind and id only (`main` names no user content):
+        each conversation with a turn running or input queued, and messages still being handled."""
+        units = [f"turn(session={key})" for key in self.app.services.live.working()]
+        if self.chains or self.bursts.held:
+            units.append(f"inbound(chats={len(self.chains)})")
+        return units
+
     async def drain(self, timeout: float) -> None:
         """Let admitted messages finish their handling (a stop); what is left is in the ledger."""
         pending = list(self.chains.values())
@@ -547,6 +558,8 @@ class Runtime:
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
+            if self.closing:   # restarting: the next process sends it from the ledger
+                return None
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
                         create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
