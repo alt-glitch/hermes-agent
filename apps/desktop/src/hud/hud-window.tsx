@@ -158,7 +158,7 @@ const Stage = ({
       <OpenChat
         composer={composer}
         density="compact"
-        header={t.shell === 'portal' ? <AgentChip profile={profile} /> : undefined}
+        header={<AgentChip profile={profile} />}
         key={route.session}
         route={route}
       />
@@ -227,28 +227,9 @@ export const HudWindow = (): ReactNode => {
   return (
     <>
       <HudFrame role={role} />
-      {t.shell === 'classic' ? (
-        <>
-          <section
-            aria-label={t.t('notifications.region')}
-            className="classic-toasts hud-toasts"
-            data-where="top"
-          >
-            <ToastStack where="top" />
-          </section>
-          <section
-            aria-label={t.t('notifications.region')}
-            className="classic-toasts hud-toasts"
-            data-where="corner"
-          >
-            <ToastStack where="corner" />
-          </section>
-        </>
-      ) : (
-        <section aria-label={t.t('notifications.region')} className="portal-toasts hud-toasts">
-          <ToastStack where={null} />
-        </section>
-      )}
+      <section aria-label={t.t('notifications.region')} className="portal-toasts hud-toasts">
+        <ToastStack where={null} />
+      </section>
     </>
   )
 }

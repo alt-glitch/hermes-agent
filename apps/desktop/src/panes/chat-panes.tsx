@@ -6,6 +6,7 @@ import { ChatPane } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { hasPageView, PageHost } from '../app/pages'
 import { placementOf } from '../app/routes'
+import { NEW_SESSION_TITLE } from '../sessions/tab-title'
 import { NewChat, OpenChat, type ComposerSlot } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
@@ -17,10 +18,6 @@ import { leaves, type Split } from './split'
 import './chat-panes.css'
 
 const TAB_DRAG = 'application/x-hermes-chat-tab'
-
-/** A fresh draft's pane title, which names its tab to assistive tech (main `lib/chat-runtime.ts`, in
- * English in every language); the tab itself shows the localized untitled placeholder. */
-const NEW_SESSION_TITLE = 'New session'
 
 const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) => {
   const { t, workspace } = useServices()

@@ -5,7 +5,7 @@
  */
 
 import * as Pixel from 'pixelarticons/react'
-import { createContext, useContext, type SVGProps } from 'react'
+import { type SVGProps } from 'react'
 
 import mapping from './pixel-icons.json'
 import './pixel-icon.css'
@@ -16,11 +16,6 @@ const GLYPHS: Readonly<Record<string, Glyph | undefined>> = Pixel
 const MIRRORED: ReadonlySet<string> = new Set(mapping.mirrored)
 const CODICON: Readonly<Record<string, string | undefined>> = mapping.codicon
 const TABLER: Readonly<Record<string, string | undefined>> = mapping.tabler
-
-/** The shell the window draws: the root provides it from the window's look. */
-export const IconShell = createContext<'portal' | 'classic'>('classic')
-
-export const useIconShell = (): 'portal' | 'classic' => useContext(IconShell)
 
 const componentName = (name: string): string =>
   name

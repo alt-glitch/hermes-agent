@@ -10,7 +10,7 @@ import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { openChat } from '../menus/session-actions'
 import { OverlayFrame } from '../overlay/frame'
-import { EmptyState, PanelAction, PanelEmpty, SearchField } from '../overlay/panel'
+import { EmptyState, PanelAction, SearchField } from '../overlay/panel'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { SegmentedControl } from '../ui/segmented-control'
@@ -31,8 +31,7 @@ export const SessionImportPage = () => {
 }
 
 const Browser = ({ profile }: { readonly profile: string }) => {
-  const { t, look, backends, chat, navigate } = useServices()
-  const portal = useStore(look, value => value.shell === 'portal')
+  const { t, backends, chat, navigate } = useServices()
   const [source, setSource] = useState<ForeignSource | null>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -177,19 +176,12 @@ const Browser = ({ profile }: { readonly profile: string }) => {
           </aside>
           <main className="session-import-preview">
             {!current ? (
-              portal ? (
-                <div className="panel-empty">
-                  <EmptyState
-                    description={t.t('sessionImport.chooseHelp')}
-                    title={t.t('sessionImport.choose')}
-                  />
-                </div>
-              ) : (
-                <PanelEmpty
+              <div className="panel-empty">
+                <EmptyState
                   description={t.t('sessionImport.chooseHelp')}
                   title={t.t('sessionImport.choose')}
                 />
-              )
+              </div>
             ) : (
               <>
                 <header>

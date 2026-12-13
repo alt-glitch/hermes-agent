@@ -3,10 +3,10 @@
 import type { CSSProperties } from 'react'
 
 import { cn } from './cn'
-import { PixelIcon, pixelForCodicon, useIconShell } from './pixel-icon'
+import { PixelIcon, pixelForCodicon } from './pixel-icon'
 
 /**
- * A codicon font glyph, or under the portal shell its Pixelarticons twin (same classes, 1em box).
+ * A codicon glyph as its Pixelarticons twin where main maps one (same classes, 1em box), else the font glyph.
  * `size` is the glyph's font size (a CSS length), which the pixel twin's 1em box follows.
  */
 export const Codicon = ({
@@ -18,10 +18,9 @@ export const Codicon = ({
   readonly className?: string | undefined
   readonly size?: string
 }) => {
-  const shell = useIconShell()
   const classes = cn('codicon', `codicon-${name}`, className)
   const style: CSSProperties | undefined = size === undefined ? undefined : { fontSize: size }
-  const pixel = shell === 'portal' ? pixelForCodicon(name) : null
+  const pixel = pixelForCodicon(name)
   if (pixel !== null) {
     return <PixelIcon className={classes} height="1em" name={pixel} style={style} width="1em" />
   }

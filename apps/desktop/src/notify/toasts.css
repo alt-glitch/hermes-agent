@@ -1,5 +1,4 @@
-.portal-toasts,
-.classic-toasts {
+.portal-toasts {
   pointer-events: none;
   position: fixed;
   z-index: 60;
@@ -7,21 +6,11 @@
   gap: 8px;
   padding: 4px;
 }
-
-.portal-toasts,
-.classic-toasts[data-where='corner'] {
+.portal-toasts {
   right: 16px;
   bottom: 16px;
   width: min(24rem, calc(100% - 2rem));
   flex-direction: column-reverse;
-}
-
-.classic-toasts[data-where='top'] {
-  top: calc(var(--titlebar-band-height, 2.25rem) + 0.75rem);
-  left: 50%;
-  width: min(28rem, calc(100% - 2rem));
-  flex-direction: column;
-  transform: translateX(-50%);
 }
 
 .toast-surface,

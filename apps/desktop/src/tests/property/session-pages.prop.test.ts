@@ -213,7 +213,7 @@ test('same-id rows stay separate across profiles and a fresh active copy wins ag
   const stale = { profile: 'work', session: { ...chat(1), archived: true } }
   const rows = historyRows('local', [older, active, stale], { ...DEFAULT_VIEW, archived: true })
   expect(rows).toEqual([active, older])
-  const t = createTranslator('en', [], 'classic')
+  const t = createTranslator('en', [])
   const moving = new Set([rowKey('local', older)])
   const grouped = divisions(
     rows,

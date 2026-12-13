@@ -351,7 +351,7 @@ export const EffortMenu = ({ picker, label, className, children }: MenuProps) =>
         {children}
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="effort-menu menu-panel" side="top" sideOffset={8}>
-        {t.shell === 'portal' && current !== null && (
+        {current !== null && (
           <>
             <div className="effort-menu-title">
               {t.t('features.modelPicker.effortForModel', { model: modelParts(current.model).name })}

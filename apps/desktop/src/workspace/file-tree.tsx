@@ -356,7 +356,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
               disableEdit
               disableDrag
               disableDrop
-              rowHeight={t.shell === 'portal' ? 28 : 22}
+              rowHeight={28}
               width="100%"
               height={height}
               indent={10}

@@ -1,5 +1,4 @@
-.portal-stage-body:has(> .msg-page),
-.classic-stage:has(> .msg-page) {
+.portal-stage-body:has(> .msg-page) {
   min-height: 0;
   padding: 0;
   place-items: stretch;
