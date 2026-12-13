@@ -55,7 +55,8 @@ class Sub(NamedTuple):
 
 class Args:
     """A command path's arguments as one typed value. Each field is `name: Annotated[T, A(...)]` (the
-    subcommand slot: `Annotated[str | None, S(dest="name")]`), in the order argparse adds them: the class
+    subcommand slot: `Annotated[str | None, S(dest="name")]`; flags sharing a dest: `Annotated[T, A(...), A(...)]`),
+    in the order argparse adds them: the class
     is the declaration, so help, parsing and the handler's type all come from it (uv's clap structs).
     A field's name is argparse's `dest` for its argument. The handler gets `Context[ThisClass]` and reads
     attributes; `parse` builds the value once from argparse's answer.
@@ -67,7 +68,7 @@ class Args:
     def declarations(cls) -> tuple[Arg | Sub, ...]:
         found = _DECLARED.get(cls)
         if found is None:
-            found = tuple(_declaration(cls, name, kind) for name, kind in _fields(cls).items())
+            found = tuple(d for name, kind in _fields(cls).items() for d in _declarations(cls, name, kind))
             _DECLARED[cls] = found
         return found
 
@@ -84,8 +85,8 @@ class Args:
         """The value argparse gives when no argument is typed (another path that runs this one's handler
         without its arguments, as bare `hermes sessions` runs the list)."""
         value = cls.__new__(cls)
-        for name, declared in zip(_fields(cls), cls.declarations(), strict=True):
-            options = declared.options
+        for name, kind in _fields(cls).items():
+            options = _declarations(cls, name, kind)[0].options
             action = options.get("action")
             default = options.get("default", action == "store_false" if action in ("store_true", "store_false")
                                   else None)
@@ -105,13 +106,15 @@ def _fields(cls: type[Args]) -> dict[str, object]:
     return get_annotations(cls)
 
 
-def _declaration(cls: type[Args], name: str, kind: object) -> Arg | Sub:
+def _declarations(cls: type[Args], name: str, kind: object) -> tuple[Arg | Sub, ...]:
+    """The field's arguments: one, or several that store into it (`--restart` and `--no-restart`), in order."""
     metadata = getattr(kind, "__metadata__", ())
-    found = next((m for m in metadata if isinstance(m, (Arg, Sub))), None)
-    if found is None:
+    found = tuple(m for m in metadata if isinstance(m, (Arg, Sub)))
+    if not found:
         raise TypeError(f"{cls.__name__}.{name}: not Annotated[T, A(...)] or Annotated[T, S(...)]")
-    if dest_of(found) != name:
-        raise TypeError(f"{cls.__name__}.{name}: argparse names this argument {dest_of(found)!r}")
+    for declared in found:
+        if dest_of(declared) != name:
+            raise TypeError(f"{cls.__name__}.{name}: argparse names this argument {dest_of(declared)!r}")
     return found
 
 

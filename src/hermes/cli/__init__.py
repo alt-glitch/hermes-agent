@@ -21,6 +21,7 @@ __all__ = [
     "context",
     "entry",
     "install",
+    "paint",
     "parser",
     "repl",
     "slash",

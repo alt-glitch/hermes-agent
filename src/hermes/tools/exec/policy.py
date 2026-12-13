@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.core.config.views import ProxySection
 from hermes.core.scalars import FALSE_WORDS, TRUE_WORDS
 from hermes.tools.exec.grants import permitted
 
@@ -64,6 +65,9 @@ class TerminalPolicy:
     ssh_port: int = 22
     ssh_key: str = ""
     persistent_shell: bool = True
+    # From `proxy.*`, not `terminal.*`: the egress firewall the Docker backend routes a sandbox through.
+    egress_enabled: bool = False
+    egress_enforce: bool = True
 
     @property
     def image(self) -> str:
@@ -80,6 +84,7 @@ class TerminalPolicy:
 _ENV_ONLY = {"max_foreground_timeout": "TERMINAL_MAX_FOREGROUND_TIMEOUT",
              "local_persistent": "TERMINAL_LOCAL_PERSISTENT"}
 _ENV_NAME = {"backend": "TERMINAL_ENV"}
+_FROM_PROXY = frozenset({"egress_enabled", "egress_enforce"})
 _LABELS = {int: "integer", float: "number", tuple: "valid JSON", dict: "valid JSON"}
 
 
@@ -118,6 +123,8 @@ def policy(config: Config, environ: Mapping[str, str]) -> TerminalPolicy:
     merged = merged if isinstance(merged, dict) else {}
     values: dict[str, Any] = {}
     for f in fields(TerminalPolicy):
+        if f.name in _FROM_PROXY:
+            continue
         default, env = f.default, _env_name(f.name)
         if f.name not in _ENV_ONLY and written.get(f.name) not in (None, ""):
             values[f.name] = _coerce(written[f.name], default, env, from_env=False)
@@ -136,6 +143,8 @@ def policy(config: Config, environ: Mapping[str, str]) -> TerminalPolicy:
     values["backend"] = str(values.get("backend") or "local").strip().lower()
     values["modal_mode"] = values.get("modal_mode", "auto") if values.get("modal_mode") in MODAL_MODES else "auto"
     values["cwd"] = "" if str(values.get("cwd", "")).strip() in _CWD_PLACEHOLDERS else values["cwd"]
+    proxy = config.view(ProxySection)
+    values["egress_enabled"], values["egress_enforce"] = proxy.enabled, proxy.enforce_on_docker
     return TerminalPolicy(**values)
 
 

@@ -13,18 +13,23 @@ from hermes.plugins.installation.commands import (
     check_updates,
     doctor,
     install,
+    install_plugin,
     update,
+    update_plugins,
     validate,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from hermes.cli.context import Context
+    from hermes.core.home import Home
     from hermes.plugins.runtime.host import Plugins
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
-    "idle_tasks", "install", "interactive", "list_", "pack", "remove", "search", "show", "trust_update_url",
-    "update", "validate",
+    "enable_plugin", "idle_tasks", "install", "install_plugin", "interactive", "list_", "pack", "remove", "search",
+    "show", "trust_update_url", "update", "update_plugins", "validate",
 ]
 
 GATEWAY_HINT = ("No running gateway answered. If one is running, restart it for this to take effect:\n"
@@ -37,11 +42,15 @@ def unknown(name: str) -> str:
 
 
 def _open(ctx: Context) -> Plugins:
+    return _plugins(ctx.home, ctx.environ)
+
+
+def _plugins(home: Home, environ: Mapping[str, str]) -> Plugins:
     from pathlib import Path
 
     from hermes.plugins.runtime.host import Plugins
 
-    return Plugins.open(ctx.home, ctx.environ, cwd=Path.cwd())
+    return Plugins.open(home, environ, cwd=Path.cwd())
 
 
 def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
@@ -137,21 +146,26 @@ def _show_catalog(entry: Any) -> int:
 
 
 def enable(ctx: Context) -> int:
+    return enable_plugin(ctx.home, ctx.environ, ctx.args.name,
+                         allow_tool_override=getattr(ctx.args, "allow_tool_override", False))
+
+
+def enable_plugin(home: Home, environ: Mapping[str, str], name: str, *, allow_tool_override: bool = False) -> int:
+    """`hermes plugins enable NAME`: prints its own report and returns the exit code."""
     from hermes.plugins.installation.ops import PluginOpError
     from hermes.plugins.installation.ops import enable as turn_on
 
-    name = ctx.args.name
-    entry = _open(ctx).entry(name)
+    entry = _plugins(home, environ).entry(name)
     if entry is None:
         print(unknown(name))
         return 1
-    if getattr(ctx.args, "allow_tool_override", False):
+    if allow_tool_override:
         print("Note: plugin API 1 has no tool overrides; a plugin's tools never replace built-in ones.")
     if entry.state.value == "enabled":
         print(f"Plugin '{name}' is already enabled.")
         return 0
     try:
-        turn_on(ctx.home, name)
+        turn_on(home, name)
     except PluginOpError as error:
         print(f"Error: {error}")
         return 1

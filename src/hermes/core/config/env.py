@@ -235,6 +235,22 @@ class EnvFile:
         self._replace(text)
         return True
 
+    def comment_out(self, names: frozenset[str], note: str) -> int:
+        """Turn every line that assigns one of *names* into a comment, `# {note}: <the line>` (the value stays
+        readable, nothing is deleted); the number of assignments commented."""
+        wanted = {self._key(n) for n in names}
+        matches = [a for a in self._assignments if self._key(a.name) in wanted]
+        text = self.text
+        for a in reversed(matches):
+            line = text.rfind("\n", 0, a.start) + 1
+            body = text[line:a.end]
+            ending = body[len(body.rstrip("\r\n")):]
+            commented = "".join(f"# {note}: {part.rstrip()}\n" for part in body.rstrip("\r\n").splitlines())
+            text = text[:line] + commented.removesuffix("\n") + (ending or "") + text[a.end:]
+        if matches:
+            self._replace(text)
+        return len(matches)
+
     def render(self) -> bytes:
         return self.text.encode("utf-8")
 
