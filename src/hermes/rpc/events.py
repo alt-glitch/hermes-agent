@@ -18,7 +18,7 @@ applying one twice, or after the stored message, changes nothing.
 from dataclasses import dataclass, field
 from typing import Literal
 
-from hermes.core.background import Process
+from hermes.core.background import OutputChunk, Process
 from hermes.core.delegation import Delegation
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -225,6 +225,18 @@ class ProcessChanged:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProcessOutput:
+    """What a running background process of this session printed, redacted, at most twice a second per process and
+    in whole lines; the last one at its end has `done`. Place it by `offset` (characters printed): one that starts
+    past what a client holds means it missed some (it then reads `processes.follow` from its own offset); one that
+    starts before is a repeat. Sent from the moment a client follows the session: earlier output is
+    `processes.follow`'s to read."""
+
+    kind: Literal["process.output"] = "process.output"
+    chunk: OutputChunk
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DelegationChanged:
     """A delegation this session made (`delegate_task`) changed: a child started, began a tool, or ended (exactly
     once: `succeeded`, `failed`, `interrupted` or `timed_out`). The whole tree each time; a child that delegates
@@ -276,7 +288,7 @@ type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged | DelegationChanged
+    | ProcessChanged | ProcessOutput | DelegationChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

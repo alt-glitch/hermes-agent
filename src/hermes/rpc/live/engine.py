@@ -65,7 +65,7 @@ from hermes.agent import (
     titles,
 )
 from hermes.core import ids
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
@@ -102,7 +102,7 @@ from hermes.rpc.types import (
 from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
-from hermes.tools.exec import orphaned, process_history, process_values, stop_process
+from hermes.tools.exec import follow_process, orphaned, process_history, process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -140,9 +140,10 @@ class AgentEngine:
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     metrics: Recorder = DISCARD
     """Where the conversations' shared metrics go (the profile's recorder)."""
-    background: Callable[[SessionId, Process | Delegation], None] | None = None
+    background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
-    `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
+    `process.changed`), what a process printed (`process.output`) or a delegation (a child started, began a tool,
+    ended: `delegation.changed`)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -281,6 +282,11 @@ class AgentEngine:
         opened = self._opened(params.session)
         return opened is not None and opened.session.control_child(
             params.delegation, params.subagent, params.action, params.request)
+
+    def follow_process(self, key: SessionId, process: ProcId, after: int) -> OutputChunk | None:
+        """What a process of an open conversation printed from *after*; None when this server runs no such process."""
+        opened = self._opened(key)
+        return None if opened is None else follow_process(opened.session.tool_state, process, after)
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
@@ -456,6 +462,7 @@ class AgentEngine:
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
         if (background := self.background) is not None:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
+            opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)
             opened.session.tool_state.observe_delegation = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened

@@ -22,6 +22,7 @@ from hermes.tools.exec.completion import (
     Notice,
     completions,
     expecting,
+    follow_process,
     next_completion,
     process_values,
     stop_process,
@@ -42,8 +43,8 @@ from hermes.tools.exec.results import history as process_history
 
 __all__ = [
     "BACKENDS", "BackendSpec", "Notice", "PolicyError", "TerminalPolicy", "child_environ", "completions", "expecting",
-    "isolated", "next_completion", "orphaned", "policy", "process_history", "process_values", "reattach",
-    "run_bounded", "run_text", "stop_process", "unavailable",
+    "follow_process", "isolated", "next_completion", "orphaned", "policy", "process_history", "process_values",
+    "reattach", "run_bounded", "run_text", "stop_process", "unavailable",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

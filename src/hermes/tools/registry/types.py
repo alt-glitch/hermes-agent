@@ -15,7 +15,7 @@ from hermes.model import Cancel
 from pm import InstallError
 
 if TYPE_CHECKING:
-    from hermes.core.background import Process
+    from hermes.core.background import OutputChunk, Process
     from hermes.core.config.store import Config
     from hermes.core.delegation import Delegation
     from hermes.core.edits import FileEdit
@@ -238,6 +238,9 @@ class ConversationState:
     observe_process: Callable[[Process], None] | None = None
     """Told each background process's value when it starts, when it ends and at each watch match: the host that
     shows the conversation (the rpc server) sets it; None: nobody is watching."""
+    observe_output: Callable[[OutputChunk], None] | None = None
+    """Told what a running background process printed, at most twice a second per process, in whole lines, redacted
+    (`OutputChunk`); the last one at its end has `done`. None: nobody follows output."""
     delegations: dict[str, Delegation] = field(default_factory=dict)
     """The newest value of each delegation this conversation made (`hermes.agent.delegation.tree`)."""
     observe_delegation: Callable[[Delegation], None] | None = None

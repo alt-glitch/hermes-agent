@@ -165,6 +165,25 @@ class Process:
         return not isinstance(self.state, Running)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OutputChunk:
+    """What a process printed from *offset* to *next*, redacted: a surface following it live appends it. Offsets count
+    the characters it printed (`Output.seen`), not the redacted text's, so a chunk is placed by offset and a repeat
+    changes nothing. A chunk ends at a line end (a long or idle unfinished line is sent as it is), so a secret on one
+    line is redacted whole."""
+
+    process: ProcId
+    offset: int
+    """Where *text* starts. Above what was asked when older output was dropped first (`gap`)."""
+    next: int
+    """Where the next chunk starts."""
+    text: str
+    gap: bool
+    """Output before *offset* that was asked for had already been dropped (the newest `KEEP_CHARS` are held)."""
+    done: bool
+    """The process has finished and *next* is the end of its output: nothing follows."""
+
+
 # `main`'s words for a finished state, where the model and `processes.json`'s readers see them (the tool's JSON
 # fields `exit_code`, `completion_reason`, `termination_source`). Rendered here, read nowhere.
 

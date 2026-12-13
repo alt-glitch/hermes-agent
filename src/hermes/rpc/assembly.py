@@ -15,7 +15,7 @@ from importlib import metadata
 from typing import TYPE_CHECKING
 
 from hermes.agent.census import recorder
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
@@ -166,10 +166,12 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def background(key: SessionId, value: Process | Delegation) -> None:
+    def background(key: SessionId, value: Process | OutputChunk | Delegation) -> None:
         match value:
             case Process():
                 streams.emit(key, ev.ProcessChanged(process=value))
+            case OutputChunk():
+                streams.emit(key, ev.ProcessOutput(chunk=value))
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
 
@@ -205,7 +207,7 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | Delegation], None] | None = None,
+                 background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
@@ -245,6 +247,9 @@ class _Engine:
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         return None if self._engine is None else self._engine.stop_process(key, process)
+
+    def follow_process(self, key: SessionId, process: ProcId, after: int) -> OutputChunk | None:
+        return None if self._engine is None else self._engine.follow_process(key, process, after)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         return self._loaded().delegations(key)

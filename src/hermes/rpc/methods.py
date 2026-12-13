@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
@@ -475,6 +475,14 @@ class StopProcess:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class FollowProcess:
+    session: SessionId
+    process: ProcId
+    after: int = 0
+    """The offset (characters printed) to read from: 0 for all that is held, a chunk's `next` to catch up."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReadMessages:
     session: SessionId
     before: MessageId | None = None
@@ -559,6 +567,10 @@ PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
                         "Stop a running background process (SIGTERM, then SIGKILL after the grace): it ends"
                         " `Signalled` with `stopped_by: user`. A finished one is returned as it is.",
                         Lane.CONTROL, (ev.ProcessChanged,))
+PROCESSES_FOLLOW = Method("processes.follow", FollowProcess, OutputChunk,
+                          "What a background process printed from `after` to its last whole line, redacted (the newest"
+                          " 200,000 characters are held: older output is a `gap`); live output then arrives as"
+                          " `process.output` events on the session's stream.")
 DELEGATIONS_LIST = Method("delegations.list", SessionRef, DelegationList,
                            "The session's delegations as trees of typed children (state, activity, result).")
 DELEGATIONS_CONTROL = Method("delegations.control", ControlChild, ChildReceipt,
@@ -2538,7 +2550,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,
-    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
+    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, PROCESSES_FOLLOW,
+    DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,

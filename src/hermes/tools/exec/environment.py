@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hermes.core import platform
-from hermes.core.background import Process
+from hermes.core.background import OutputChunk, Process
 from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.exec import shell
@@ -179,8 +179,11 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
             def tell(value: Process) -> None:  # whoever watches now: a host may start watching later
                 if (observe := state.observe_process) is not None:
                     observe(value)
+
+            def printed() -> Callable[[OutputChunk], None] | None:
+                return state.observe_output
             procs = Processes(home=ctx.home, owner=ctx.session_id, redactor=redactor,
-                              grace=grace, observe=tell)
+                              grace=grace, observe=tell, printed=printed)
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs

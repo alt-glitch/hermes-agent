@@ -31,6 +31,7 @@ from hermes.core.background import (
     Finished,
     Lost,
     Output,
+    OutputChunk,
     Process,
     ProcId,
     Running,
@@ -66,6 +67,9 @@ _WATCH_SPACING_S = 15.0
 _WATCH_STRIKES = 3
 _WATCH_LIFETIME = 8
 _HEARTBEAT_MIN = 60
+_OUTPUT_EVERY_S = 0.5                  # what a process printed reaches a follower at most this often
+_LINE_IDLE_S = 2.0                     # an unfinished line this quiet is sent as it is (a prompt, a progress bar)
+_LINE_MAX = 4096                       # and an unfinished line this long
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +129,7 @@ class Proc:
         self.beat_seq, self.beat_next, self.beat_total = 0, self.started + max(launch.heartbeat, _HEARTBEAT_MIN), 0
         self.last_read = 0.0
         self.reattached: float | None = None   # when this program took it over from a dead one
+        self.told, self.told_at, self.printed_at = 0, 0.0, 0.0  # output a follower has (offset), and when
 
     @property
     def watch(self) -> Watch:
@@ -147,9 +152,11 @@ class Processes:
     """
 
     def __init__(self, *, home: Home, owner: str, redactor: Redactor, grace: float,
-                 observe: Callable[[Process], None] | None = None) -> None:
+                 observe: Callable[[Process], None] | None = None,
+                 printed: Callable[[], Callable[[OutputChunk], None] | None] | None = None) -> None:
         self.home, self.owner, self.redactor, self.grace = home, owner, redactor, grace
         self.observe = observe              # told the value at start, at the end, at each watch match
+        self.printed = printed              # who is told what a process prints now (throttled, whole lines, redacted)
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
@@ -278,6 +285,40 @@ class Processes:
             if not chunk:
                 return
             self._watch_lines(proc, proc.tail.feed(chunk))
+            proc.printed_at = time.monotonic()
+
+    def follow(self, proc: Proc, after: int) -> OutputChunk:
+        """What *proc* printed from offset *after* (characters printed, `Output.seen`) to its last whole line,
+        redacted; what was dropped before anyone asked is a `gap`, never invented. An unfinished line is held back
+        until it ends, grows past `_LINE_MAX`, stays quiet `_LINE_IDLE_S`, or the process finishes."""
+        finished = self.settle(proc) is not None
+        with proc.lock:
+            held, seen, quiet = proc.tail.text, proc.tail.total, time.monotonic() - proc.printed_at
+        first = seen - len(held)           # the offset of the oldest character held
+        start = min(max(after, first), seen)
+        text = held[start - first:]
+        if not finished and quiet < _LINE_IDLE_S and (cut := text.rfind("\n") + 1) < len(text) \
+                and len(text) - cut < _LINE_MAX:
+            text = text[:cut]
+        return OutputChunk(process=proc.id, offset=start, next=start + len(text), text=self.redact_as(
+            text, proc.launch.command) if text else "", gap=start > after, done=finished and start + len(text) == seen)
+
+    def _tell_output(self, proc: Proc, *, final: bool = False) -> None:
+        """Hand the follower what *proc* printed since the last time, at most every `_OUTPUT_EVERY_S` (and once more,
+        `done`, at its end). While nobody follows, nothing is redacted or sent: the next follower starts at the
+        newest line end (what came before is `processes.follow`'s to read)."""
+        if not final and time.monotonic() - proc.told_at < _OUTPUT_EVERY_S:
+            return
+        observe = self.printed() if self.printed is not None else None
+        if observe is None:
+            with proc.lock:
+                held, seen = proc.tail.text, proc.tail.total
+            proc.told = seen - (len(held) - held.rfind("\n") - 1)
+            return
+        chunk = self.follow(proc, proc.told)
+        if chunk.text or chunk.done or chunk.gap:
+            proc.told, proc.told_at = chunk.next, time.monotonic()
+            observe(chunk)
 
     def _publish(self, proc: Proc, state: Finished) -> None:
         proc.completion.set_once(state)
@@ -365,10 +406,13 @@ class Processes:
                 due = proc.job.fileno() is None and now - proc.last_read >= proc.job.interval
                 if due or proc.job.fileno() in ready or proc.eof or proc.job.poll() is not None:
                     self.settle(proc)
+                if proc.running:
+                    self._tell_output(proc)
                 self._beat(proc)
 
     def _finished(self, proc: Proc, state: Finished) -> None:
         proc.job.release()
+        self._tell_output(proc, final=True)
         self._save_receipt(proc, state)
         self._checkpoint()
         value = self.value(proc)
