@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hermes.cli.commands import group_help
 from hermes.cli.commands.config import effective
 from hermes.cli.context import Context
 from hermes.core.scalars import parse_bool
@@ -94,9 +93,3 @@ def export_signins(ctx: Context[Any]) -> int:
     sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
     sys.stdout.flush()
     return 0 if result["status"] != "error" else 1
-
-
-def usage(ctx: Context[Any]) -> int:
-    """The bare group prints its help and exits 2, as main's."""
-    group_help.main(ctx)
-    return 2
