@@ -181,11 +181,17 @@ test('portal: Settings home searches settings and keeps the agent link after dis
   })
 }, 180_000)
 
-test('portal: a Command Center link opens searchable chat management in Chats & History', async () => {
+test('portal: a Command Center sessions link lands on Chats; Chats & History manages chats', async () => {
   world.seed('Inventory of umbrellas')
   const window = await world.launch()
   await run(window, 'settings-history', async () => {
+    // main's redesign has no Command Center: its sessions panel falls back to Chats.
     await window.eval('location.hash = "#/command-center?section=sessions"')
+    await window.waitFor(
+      "!location.hash.includes('command-center') && !!document.querySelector('.portal-chats-panel')",
+      'Chats',
+    )
+    await window.eval('location.hash = "#/settings?tab=sessions&page=history"')
     await window.waitFor(
       "document.querySelector('.s-history-session-open')?.innerText.includes('Inventory of umbrellas')",
       'saved chat',
