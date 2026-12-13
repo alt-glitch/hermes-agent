@@ -248,3 +248,36 @@ def test_setup_from_bitwarden_then_start_with_fresh_secrets(sides) -> None:
     _same(main, ours, "egress", "setup", "--no-bitwarden")    # switches back, says so
     assert _effective_proxy(ours) == _effective_proxy(main)
     assert _effective_proxy(ours)["credential_source"] == "env"
+
+
+def _online() -> bool:
+    try:
+        with socket.create_connection(("github.com", 443), timeout=5):
+            return True
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not _online(), reason="the pinned iron-proxy release is downloaded from GitHub")
+def test_install_fetches_the_pinned_binary(tmp_path: Path) -> None:
+    """`hermes egress install` twice (the second verifies the copy), then `status` names it. Each side gets its own
+    pm runtime directory, so nothing lands in a shared store; `main`'s pm prepares its own runtime there first,
+    and those progress lines are pm's, not egress's."""
+    outputs = []
+    for name in ("main", "ours"):
+        side = Side(tmp_path / name, "main" if name == "main" else "rewrite", 9090, {})
+        runtime = tmp_path / f"rt-{name}"
+        runtime.mkdir()
+        side.env["HERMES_RUNTIME_DIR"] = str(runtime)
+        (side.bin / "iron-proxy").unlink()
+        steps = []
+        for args in (["egress", "install"], ["egress", "install", "--force"], ["egress", "status"]):
+            code, out = side.run(*args)
+            out = "".join(line for line in out.replace(str(runtime), "$RT").splitlines(keepends=True)
+                          if "Installing Python dependencies" not in line and "isolated Hermes runtime" not in line)
+            steps.append((code, out))
+        assert (runtime / "iron-proxy-0.39.0-linux-x64" / "iron-proxy").is_file()
+        outputs.append(steps)
+    installed = "✓ installed $RT/iron-proxy-0.39.0-linux-x64/iron-proxy  0.39.0"
+    assert outputs[0][0][0] == 0 and installed in outputs[0][0][1]
+    assert outputs[1] == outputs[0]
