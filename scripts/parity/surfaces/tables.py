@@ -73,24 +73,36 @@ def main_signin(main: Path) -> list[Row]:
 
 
 def rewrite_slash(repo: Path) -> list[Row]:
-    from hermes.cli.slash import HANDLERS as TERMINAL
-    from hermes.slash import HANDLERS as SHARED
+    """The commands each surface answers: its slash table's handlers (`hermes.slash.table`), and what the
+    surface answers before the table (the terminal UI's client-drawn and server-owned commands, a chat's
+    own lifecycle commands). A command a table refuses ("not in this build") is not answered."""
+    from hermes.gateway.inbound.slash_host import TABLE as CHAT
+    from hermes.rpc.handlers.slash import TABLE as APP
     from hermes.slash.registry import Surface as Where
     from hermes.slash.registry import registry
 
     gateway_own = {name for path in (repo / _SRC / "gateway").rglob("*.py")
                    if 'case "sethome"' in path.read_text(encoding="utf-8") for name in _match_cases(path)}
-    answered = {"cli": set(TERMINAL), "gateway": set(SHARED) | gateway_own, "desktop": set(SHARED)}
+
+    def where(table: object, name: str, fallback: str) -> str:
+        handler = getattr(table, "handlers", {}).get(name)
+        return f"{handler.__module__}:{handler.__qualname__}" if handler is not None else fallback
+
+    answered = {
+        "cli": (APP, set(APP.handlers) | APP.elsewhere, "hermes.rpc.handlers.slash:{name}"),
+        "gateway": (CHAT, set(CHAT.handlers) | CHAT.elsewhere | gateway_own, "gateway._commands:{name}"),
+        "desktop": (APP, set(APP.handlers) | APP.elsewhere, "hermes.rpc.handlers.slash:{name}"),
+    }
     rows = []
     for cmd in registry().commands:
         offered = {"cli": cmd.runs_on(Where.CLI), "gateway": cmd.runs_on(Where.GATEWAY),
                    "desktop": (cmd.extra or {}).get("desktop") in (None, "hidden")}
-        for surface, names in answered.items():
+        for surface, (table, names, fallback) in answered.items():
             if cmd.name not in names or not offered[surface]:
                 continue
-            where = (TERMINAL if surface == "cli" else SHARED).get(cmd.name, (f"gateway._commands:{cmd.name}",))[0]
-            rows.append(Row("slash", f"/{cmd.name}@{surface}", cmd.description, str(where)))
-            rows += [Row("slash", f"/{a}@{surface}", f"alias of /{cmd.name}", str(where)) for a in cmd.aliases]
+            at = where(table, cmd.name, fallback.format(name=cmd.name))
+            rows.append(Row("slash", f"/{cmd.name}@{surface}", cmd.description, at))
+            rows += [Row("slash", f"/{a}@{surface}", f"alias of /{cmd.name}", at) for a in cmd.aliases]
     return rows
 
 
