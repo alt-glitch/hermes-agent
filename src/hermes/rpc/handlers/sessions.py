@@ -14,11 +14,12 @@ from typing import TYPE_CHECKING, assert_never
 from hermes.core.config import retention as preferences
 from hermes.core.config.store import Unreadable
 from hermes.core.ids import stored_session_id
+from hermes.core.metrics import Metric, ModelFriction, ModelSwitch
 from hermes.core.profiles.ownership import RunsElsewhere, require_local
 from hermes.core.scalars import parse_bool
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, effort, folders
+from hermes.rpc.handlers import config_files, effort, folders, settings
 from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
@@ -32,6 +33,7 @@ from hermes.rpc.types import (
     Message,
     MessageId,
     MessageMatch,
+    ModelChoice,
     SearchHit,
     SearchMatch,
     SearchRole,
@@ -313,6 +315,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     if project:
         require_project(services.home.path, project)
     pin = effort.change(_row(services.catalog, params.session), params) if params.reasoning is not None else None
+    switched = _switch(call, params.session, params.model) if params.model is not None else None
 
     def write() -> Session:
         row = call.services.catalog.update(
@@ -321,6 +324,9 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
             model=params.model.model if params.model else None,
             provider=params.model.provider if params.model else None, effort=pin)
         session = session_of(row)
+        if switched is not None:
+            for metric in switched:
+                services.metrics.record(metric)
         services.streams.emit(session.id, ev.SessionUpdated(session=session))
         services.streams.emit(None, ev.SessionsChanged(session=session.id, change="updated"))
         return session
@@ -528,6 +534,24 @@ def _markdown(session: Session, messages: tuple[Message, ...]) -> str:
                 case _:
                     pass
     return "\n".join(lines)
+
+
+def _switch(call: Call[Services], session: SessionId, choice: ModelChoice) -> tuple[Metric, ...] | None:
+    """A conversation moved to another model (a typed `/model`, a picker): `main`'s `record_model_switch`
+    rows, `hermes.model_switch.count` and the `switch_away` friction against the model it left. None when
+    the choice is the one it already runs."""
+    from hermes.agent.metering import Attribution, chosen_names  # deferred like every hermes.agent import here
+
+    row = _row(call.services.catalog, session)
+    current = (row.provider, row.model) if row.provider and row.model else None
+    if current is None and (default := settings.models_list(call, m.Empty()).current) is not None:
+        current = (default.provider, default.model)
+    if current is None or current == (choice.provider, choice.model):
+        return None
+    left = chosen_names(*current)
+    chosen = chosen_names(choice.provider, choice.model)
+    return (ModelSwitch(Attribution.of(row.source).surface, left[0], chosen[0]),
+            ModelFriction(left[1], left[0], "switch_away"))
 
 
 def _row(catalog: Catalog, session: SessionId) -> SessionRow:

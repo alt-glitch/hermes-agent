@@ -531,7 +531,7 @@ class Session:
         try:
             lease = self._lease()
             self._cancel = cancel or Cancel()
-            sink = _serialized(on_event) if on_event else _ignore
+            sink = self._meter.watch(_serialized(on_event) if on_event else _ignore)
             report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
             if report.outcome in ("compacted", "fallback"):
                 self._readings = [None, None]

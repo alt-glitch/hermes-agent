@@ -30,21 +30,25 @@ from urllib.parse import urlsplit
 
 from hermes.agent.census import provider_metric
 from hermes.agent.events import (
+    CompactionEnded,
     EndReason,
     Event,
     EventSink,
     MessageStarted,
     Replied,
     Retrying,
+    RouteChanged,
     ToolFinished,
     ToolStarted,
     TurnEnded,
     TurnResult,
 )
+from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.core import metrics as m
 from hermes.core import units
-from hermes.model import AssistantTurn, Finish, ReasoningDelta, Route, TextDelta, Usage
+from hermes.model import AssistantTurn, FellBack, Finish, ReasoningDelta, Route, TextDelta, Usage
 from hermes.tools import Status, ToolSurface
+from hermes.tools.questions.types import Approval, Outcome
 from hermes.tools.toolsets import Table
 
 # Built-in tools `main` ships as plugins or does not have: they report `plugin`, as `main` reports them.
@@ -54,6 +58,9 @@ NOT_IN_MAIN_TOOLSETS: Final = frozenset({"a2a"})
 BRIDGE: Final = frozenset({"tool_call", "tool_describe", "tool_search"})
 # Runs nobody watches: no task cost, per-conversation tool rows or friction (`main`'s `attended`).
 UNATTENDED: Final = frozenset({"background", "batch", "delegated", "scheduled_task"})
+# Runs whose toolsets Hermes or a parent model narrowed on purpose: a built-in they lack says nothing about
+# what users should get by default (`main`'s `tool_unavailable_fields`).
+NARROWED: Final = frozenset({"background", "delegated", "scheduled_task"})
 UNKNOWN_ROUTE: Final = ("unknown", "unknown")
 QUICK_ABANDON: Final = 60.0   # seconds from a failed turn to the conversation's close that read as giving up
 CONNECTOR_PREFIX: Final = "connectors__"
@@ -112,6 +119,16 @@ class Attribution:
 
 def provider_name(route: Route) -> str:
     return provider_metric(route.provider or "custom")
+
+
+def chosen_names(provider: str, model: str) -> tuple[str, str]:
+    """The public (provider, model) of a stored choice (a session's pinned model, a pick), which names no
+    endpoint: a user-named provider's model reads `custom`, as `model_name` reads it for a route."""
+    name = provider_metric(provider or "custom")
+    if name in ("custom", "unknown"):
+        return name, name
+    public = m.identifier(model, m.MODEL_MAX)
+    return name, "custom" if public != "unknown" and (_names_location(public) or name.startswith("azure")) else public
 
 
 def model_name(route: Route, provider: str, reported: str = "") -> str:
@@ -180,6 +197,67 @@ _OUTCOMES: Final[dict[Status, m.ToolOutcome]] = {
 _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: "blocked",
                   Status.INVALID: "invalid_arguments", Status.UNKNOWN_TOOL: "invalid_arguments",
                   Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
+
+
+def tool_failed(event: ToolFinished) -> bool:
+    """Whether a tool call failed as `main`'s harness reads it (`agent/display._detect_tool_failure`, by
+    the result's top-level shape): refused or raised, a JSON object saying `success: false` or carrying an
+    error, or a command that exited non-zero."""
+    if event.status is not Status.OK:
+        return True
+    try:
+        data = json.loads(event.content)
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    if event.call.name == "terminal":
+        code = data.get("exit_code")
+        return isinstance(code, int) and code != 0
+    error = data.get("error") or data.get("message")
+    return bool(error and (data.get("success") is False or "error" in data))
+
+
+def approval_outcome(closed: QuestionClosed) -> m.ApprovalOutcome:
+    """`main`'s approval outcome: any allowing answer is `approved`; a prompt nobody answered is
+    `timed_out` when the host stopped waiting, else `cancelled` (withdrawn, never shown)."""
+    match closed.decision, closed.outcome:
+        case "once" | "session" | "always", _:
+            return "approved"
+        case "deny", _:
+            return "denied"
+        case None, Outcome.TIMED_OUT:
+            return "timed_out"
+        case None, Outcome.CANCELLED | Outcome.UNDELIVERED:
+            return "cancelled"
+        case _:
+            return "unknown"
+
+
+def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped", "success"], str]:
+    """A compaction attempt's (outcome, failure class) in `main`'s terms. A committed deterministic summary
+    is a success that keeps its class; a refusal because the rows changed underneath is `main`'s stale
+    snapshot (a skip); a summary that failed and left the rows, or a missing memory checkpoint, is a failure
+    whose reason this build does not classify (`other`)."""
+    match event.outcome, event.why:
+        case "compacted", _:
+            return "success", "none"
+        case "fallback", _:
+            return "success", "summary_generation_failed"
+        case "nothing", "few_messages":
+            return "skipped", "insufficient_messages"
+        case "nothing", _:
+            return "skipped", "no_compressible_window"
+        case "aborted", "changed":
+            return "skipped", "snapshot_stale"
+        case "aborted", _:
+            return "failed", "other"
+        case "grew", _:
+            return "failed", "would_grow"
+
+
+_COMPACTION_TRIGGERS: Final[Mapping[str, Literal["auto", "manual", "overflow"]]] = {
+    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "overflow": "overflow", "manual": "manual"}
 
 
 def reply_issue(reply: AssistantTurn) -> m.ReplyIssue:
@@ -281,6 +359,10 @@ class _Turn:
     tokens: int = 0
     tokens_known: bool = False
     tool_starts: dict[str, float] = field(default_factory=dict)
+    asking: dict[str, str | None] = field(default_factory=dict)   # open approval prompts: their tool call
+    approvals: dict[str, m.ApprovalOutcome] = field(default_factory=dict)   # tool call -> its prompt's answer
+    round: list[tuple[str, bool]] = field(default_factory=list)   # this reply's tool results: (tool, failed)
+    failing: list[str] = field(default_factory=list)   # the previous round's failed tools, awaiting what came next
 
 
 Clock = Callable[[], float]
@@ -310,6 +392,10 @@ class Meter:
         self._typed = typed
         self._recorder.record(m.TaskStarted(who.entrypoint, who.surface, who.platform))
 
+        return self.watch(sink)
+
+    def watch(self, sink: EventSink) -> EventSink:
+        """*sink*, counting its events first: a turn's (`turn`), or work between turns (`/compress`)."""
         def watch(event: Event) -> None:
             self._observe(event)
             sink(event)
@@ -317,6 +403,16 @@ class Meter:
         return watch
 
     def _observe(self, event: Event) -> None:
+        match event:
+            case CompactionEnded():
+                self._compaction(event)
+                return
+            case RouteChanged(notice=FellBack() as fell):
+                self._recorder.record(m.Fallback(m.model_error_class(fell.reason.value),
+                                                 provider_name(fell.previous), provider_name(fell.route)))
+                return
+            case _:
+                pass
         turn = self._turn
         if turn is None:
             return
@@ -334,6 +430,10 @@ class Meter:
                 self._replied(turn, event)
             case ToolStarted():
                 turn.tool_starts[event.call.id] = self._clock()
+            case QuestionOpened(question=pending) if isinstance(pending.question, Approval):
+                turn.asking[pending.id] = pending.call.id if pending.call is not None else None
+            case QuestionClosed() if event.id in turn.asking:
+                self._approved(turn, turn.asking.pop(event.id), event)
             case ToolFinished():
                 self._tool(turn, event)
             case TurnEnded():
@@ -342,6 +442,7 @@ class Meter:
                 pass
 
     def _replied(self, turn: _Turn, event: Replied) -> None:
+        self._round_done(turn)
         call, turn.call = turn.call or _Call(self._clock()), None
         provider = provider_name(event.route)
         model = model_name(event.route, provider, event.reply.reported_model)
@@ -367,9 +468,14 @@ class Meter:
                 "none" if not connectors else "all" if connectors == len(reply.tool_calls) else "some")
             record(m.ToolBatch(share, model, provider, m.count_bucket(len(reply.tool_calls))))
             surface = self._surface()
+            narrowed = self._who.entrypoint in NARROWED
             for call_made in reply.tool_calls:
-                record(m.ModelToolQuality("primary", call_issue(call_made.name, call_made.arguments, surface),
-                                          model, provider))
+                issue = call_issue(call_made.name, call_made.arguments, surface)
+                record(m.ModelToolQuality("primary", issue, model, provider))
+                name = call_made.name
+                if issue == "unknown_tool" and not narrowed and name in surface.toolsets \
+                        and name not in NOT_IN_MAIN and name not in surface.deferred:
+                    record(m.ToolUnavailable(model, provider, name))
 
     def _tool(self, turn: _Turn, event: ToolFinished) -> None:
         started = turn.tool_starts.pop(event.call.id, None)
@@ -382,15 +488,42 @@ class Meter:
         latency = m.latency_bucket(elapsed) if elapsed is not None else "unknown"
         turn.tools += 1
         self._session.tools += 1
+        if event.status not in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN):
+            turn.round.append((tool_name(event.call.name, surface), tool_failed(event)))
         if self._typed:
             self._session.used.add(self._toolset_name(toolset_of(event.call.name, surface)))
         record = self._recorder.record
-        record(m.ToolCallCount("not_required", outcome, category))
+        record(m.ToolCallCount(turn.approvals.pop(event.call.id, "not_required"), outcome, category))
         record(m.ToolUsage(_ERRORS[event.status], outcome, tool_name(event.call.name, surface)))
         record(m.ToolLatency(latency, "unknown", category))
         produced = event.produced if event.produced is not None else len(event.content)
         record(m.ToolOutputTruncation(m.output_size_bucket(produced), tool_name(event.call.name, surface),
                                       "yes" if event.capped else "no"))
+
+    def _round_done(self, turn: _Turn) -> None:
+        """A round of tool results is complete: each failed tool of the round before it is resolved against
+        this round (the next call to the same tool is its retry; with none, the round's first call is what
+        the model tried instead), and this round's failures wait for the next (`main`'s
+        `finish_tool_round`)."""
+        outcomes, turn.round = turn.round, []
+        if not outcomes or self._who.entrypoint == "background":
+            return
+        if turn.failing:
+            provider, model = turn.route or self._configured()
+            for tool in turn.failing:
+                same = next((failed for name, failed in outcomes if name == tool), None)
+                failed = outcomes[0][1] if same is None else same
+                self._recorder.record(m.ToolRecovery(model, "error" if failed else "success",
+                                                     "different" if same is None else "same", provider, tool))
+        turn.failing = [name for name, failed in outcomes if failed]
+
+    def _approved(self, turn: _Turn, call: str | None, closed: QuestionClosed) -> None:
+        """`hermes.tool_approval.count` for one approval prompt (`main`'s `record_approval`); a tool call's
+        answer also goes on that call's `hermes.tool_call.count`."""
+        outcome = approval_outcome(closed)
+        if call is not None:
+            turn.approvals[call] = outcome
+        self._recorder.record(m.ToolApproval("tool_call" if call is not None else "unattributed", outcome))
 
     def _ended(self, turn: _Turn, result: TurnResult) -> None:
         self._turn = None
@@ -399,6 +532,12 @@ class Meter:
         who = self._who
         record = self._recorder.record
         session = self._session
+        self._round_done(turn)
+        if turn.failing and who.entrypoint != "background":   # failed calls the model never followed with another
+            provider, model = turn.route or self._configured()
+            answered = result.reason is EndReason.ANSWER and bool(result.text.strip())
+            for tool in turn.failing:
+                record(m.ToolRecovery(model, "no_tool_call" if answered else "gave_up", "none", provider, tool))
         if result.reason is EndReason.BUDGET:
             turn.call = None   # the cap's closing summary request is not one of the turn's model calls
             provider, model = turn.route or self._configured()
@@ -435,6 +574,12 @@ class Meter:
         session.calls += turn.calls
         session.failure = (now, turn.route or session.last_route) if outcome == "failed" else None
         self._recorder.flush()
+
+    def _compaction(self, event: CompactionEnded) -> None:
+        """`hermes.compression.count` for one attempt, in `main`'s classes (`shared_metrics_fields`)."""
+        outcome, failure = compaction_class(event)
+        trigger = _COMPACTION_TRIGGERS.get(event.trigger, "other")
+        self._recorder.record(m.Compression(m.fill_bucket(event.tokens, self._window()), failure, outcome, trigger))
 
     def _configured(self) -> tuple[str, str]:
         route = self._route()

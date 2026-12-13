@@ -287,6 +287,18 @@ TERMINAL_BACKENDS: Final = frozenset({"daytona", "docker", "local", "managed_mod
 GPU_CLASSES: Final = frozenset({"amd", "apple_silicon", "intel", "none", "nvidia", "unknown"})
 RELEASE_CHANNELS: Final = frozenset({"dev", "main", "stable", "unknown"})
 
+# Why a compaction attempt was skipped or failed (`main`'s attempt-log classes; a skip ended before
+# anything could fail, a success that committed a deterministic summary keeps its class).
+COMPRESSION_SKIP_CLASSES: Final = frozenset({
+    "attempt_superseded", "empty_post_handoff_window", "explicit_interrupt", "insufficient_messages",
+    "lock_contended", "no_compressible_window", "snapshot_stale"})
+COMPRESSION_FAILURE_CLASSES: Final = COMPRESSION_SKIP_CLASSES | frozenset({
+    "aux_model_fallback", "commit_fence_cancelled", "empty_transcript", "exception", "feasibility_skip", "no_progress",
+    "none", "other", "pool_saturated", "rollback", "session_split_failed", "stall_deterministic_fallback",
+    "stall_interrupted", "summary_auth_failure", "summary_empty_content_failure", "summary_generation_aborted",
+    "summary_generation_failed", "summary_network_failure", "summary_overload_degraded", "summary_overload_failure",
+    "summary_truncated_failure", "unknown", "would_grow"})
+
 ModelErrorClass = Annotated[str, OneOf(MODEL_ERROR_CLASSES)]
 TaskFailureClass = Annotated[str, OneOf(TASK_FAILURE_CLASSES)]
 ToolCategory = Annotated[str, OneOf(TOOL_CATEGORIES)]
@@ -359,6 +371,7 @@ SetupSurface = Literal["cli", "desktop", "other"]
 ReplyIssue = Literal["empty", "none", "reasoning_only", "refusal", "truncated_length"]
 ToolCallIssue = Literal["empty_arguments", "invalid_json", "none", "repaired", "schema_mismatch", "unknown_tool"]
 CostOutcome = Literal["completed", "failed", "interrupted"]
+ApprovalOutcome = Literal["approved", "cancelled", "denied", "timed_out", "unknown"]
 # A gateway task's messaging platform: `main`'s core platforms and the ones it ships as bundled plugins
 # (`plugins/platforms/`), `none` off the gateway, and `plugin` for every other platform, whatever its name.
 GatewayPlatform = Literal["a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
@@ -547,9 +560,66 @@ class ToolBatch(_Row):
 @dataclass(frozen=True, slots=True)
 class ToolCallCount(_Row):
     NAME: ClassVar[str] = _name("tool_call.count")
-    approval_outcome: Literal["approved", "cancelled", "denied", "not_required", "timed_out", "unknown"]
+    approval_outcome: Literal[ApprovalOutcome, "not_required"]
     outcome: ToolOutcome
     tool_category: ToolCategory
+
+
+@dataclass(frozen=True, slots=True)
+class ToolUnavailable(_Row):
+    """A model called a built-in tool this conversation did not enable (any other unknown name stays the
+    `unknown_tool` quality issue only)."""
+
+    NAME: ClassVar[str] = _name("tool_unavailable.count")
+    model: Model
+    provider: Provider
+    tool_name: Shipped
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRecovery(_Row):
+    """What the model did after a failed tool call: called the same tool again, another one, or none
+    (answered in text, or the turn ended without its reply)."""
+
+    NAME: ClassVar[str] = _name("tool_recovery.count")
+    model: Model
+    next_outcome: Literal["error", "gave_up", "no_tool_call", "success"]
+    next_tool: Literal["different", "none", "same"]
+    provider: Provider
+    tool: Shipped
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationRun(_Row):
+    """One `delegate_task` call, once its last child reported: how deep, joined or in the background, how
+    many children, and how they ended together."""
+
+    NAME: ClassVar[str] = _name("delegation.run.count")
+    depth: Literal["1", "2", "3", "gte_4"]
+    mode: Literal["background", "foreground"]
+    outcome: Literal["cancelled", "failed", "partial", "success"]
+    subagent_count_bucket: CountBucket
+
+    @classmethod
+    def of(cls, statuses: tuple[str, ...], depth: int, background: bool, subagents: int) -> DelegationRun:
+        """`main`'s `delegation_run_fields`: success when every child completed, partial when some did,
+        else cancelled when one was interrupted or cancelled, else failed. *depth*: the children's."""
+        done = sum(status == "completed" for status in statuses)
+        outcome: Literal["cancelled", "failed", "partial", "success"] = (
+            "success" if statuses and done == len(statuses) else "partial" if done
+            else "cancelled" if any(status in ("interrupted", "cancelled") for status in statuses) else "failed")
+        level = max(1, depth)
+        return cls("1" if level == 1 else "2" if level == 2 else "3" if level == 3 else "gte_4",
+                   "background" if background else "foreground", outcome, count_bucket(subagents))
+
+
+@dataclass(frozen=True, slots=True)
+class ToolApproval(_Row):
+    """The user answered (or did not answer) an approval prompt; `tool_call` when it was a tool call's."""
+
+    NAME: ClassVar[str] = _name("tool_approval.count")
+    attribution: Literal["tool_call", "unattributed"]
+    outcome: ApprovalOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,6 +769,27 @@ class ModelSwitch(_Row):
 
 
 @dataclass(frozen=True, slots=True)
+class Fallback(_Row):
+    """The model layer moved a conversation to the next route of its fallback chain."""
+
+    NAME: ClassVar[str] = _name("fallback.count")
+    error_class: ModelErrorClass
+    from_provider: Provider
+    to_provider: Provider
+
+
+@dataclass(frozen=True, slots=True)
+class Compression(_Row):
+    """One compaction attempt: what started it, how full the window was, and how it ended."""
+
+    NAME: ClassVar[str] = _name("compression.count")
+    context_fill_bucket: FillBucket
+    failure_class: Annotated[str, OneOf(COMPRESSION_FAILURE_CLASSES)]
+    outcome: Literal["failed", "skipped", "success"]
+    trigger: Literal["auto", "manual", "other", "overflow"]
+
+
+@dataclass(frozen=True, slots=True)
 class StartupLatency(_Row):
     NAME: ClassVar[str] = _name("startup.latency")
     latency_bucket: StartupBucket
@@ -771,7 +862,8 @@ class InstallSnapshot(_Row):
 type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelRoute | ModelTokens | ModelReplyIssue
                | ModelToolQuality | ToolBatch | ToolCallCount | ToolLatency | ToolUsage | ToolOutputTruncation
                | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
-               | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch
+               | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch | Fallback | Compression | ToolApproval
+               | ToolUnavailable | ToolRecovery | DelegationRun
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
 
 ROWS: Final[Mapping[str, type[_Row]]] = {kind.NAME: kind for kind in typing.get_args(Metric.__value__)}
@@ -955,19 +1047,23 @@ __all__ = [
     "DEFAULT_ENDPOINT",
     "DISCARD",
     "DOCS_URL",
+    "GATEWAY_PLATFORMS",
     "NO_THANKS",
     "OFFER_CHOICES",
     "OFFER_TEXT",
     "OFFER_TITLE",
-    "REASK_NOTE",
     "OFFER_VERSION",
+    "REASK_NOTE",
+    "ROWS",
     "SCHEMA_VERSION",
     "ClientActive",
+    "Compression",
     "ConfigOffDefault",
     "Consent",
     "ContextPeak",
+    "DelegationRun",
     "Discard",
-    "GATEWAY_PLATFORMS",
+    "Fallback",
     "GroupChats",
     "InstallMilestone",
     "InstallSnapshot",
@@ -979,7 +1075,6 @@ __all__ = [
     "ModelSwitch",
     "ModelTokens",
     "ModelToolQuality",
-    "ROWS",
     "Recorder",
     "Resource",
     "SessionCount",
@@ -990,12 +1085,15 @@ __all__ = [
     "TaskDuration",
     "TaskFinished",
     "TaskStarted",
+    "ToolApproval",
     "ToolBatch",
     "ToolCallCount",
     "ToolEnabledUnused",
     "ToolLatency",
     "ToolOutputTruncation",
     "ToolOverhead",
+    "ToolRecovery",
+    "ToolUnavailable",
     "ToolUsage",
     "activity_bucket",
     "bucket",
@@ -1007,6 +1105,7 @@ __all__ = [
     "install_age_bucket",
     "latency_bucket",
     "long_size_bucket",
+    "model_error_class",
     "name_token",
     "off_default",
     "output_size_bucket",
@@ -1017,7 +1116,6 @@ __all__ = [
     "startup_bucket",
     "stored_dimensions",
     "task_failure_class",
-    "model_error_class",
     "tokens_bucket",
     "ttft_bucket",
     "window_bucket",

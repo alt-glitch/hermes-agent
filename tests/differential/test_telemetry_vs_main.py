@@ -14,8 +14,10 @@ What is not compared, and why:
 - `resource.hermes_version`: each binary's own version.
 - the install snapshot's `behind_bucket`, `release_channel` and `version_age_bucket`: facts about each
   binary's own install (its checkout, branch and commit date), not about the user's actions.
-- `hermes.startup.latency`'s `latency_bucket` (its `surface` and count are compared): each binary's own
-  start-up time, which this build means to beat.
+- the buckets that time each binary's own work (`latency_bucket`, `duration_bucket`,
+  `active_duration_bucket`, `ttft_bucket`; every other dimension and every count is compared): start-up,
+  tool, turn and first-token times, which this build means to beat and which a loaded host moves across a
+  bucket edge on either side. Each package still validates against `main`'s schema.
 - `main`'s CLI turns run through its local gateway, which records `hermes.startup.latency`
   (`gateway_boot`), `hermes.platform.delivery` and `hermes.gateway.reply_latency` for platform `local`.
   This build's one-shot prints its own reply; the gateway it keeps behind `-z` records nothing yet
@@ -34,6 +36,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import jsonschema
+import psutil
 import pytest
 from tests.differential import oneshot
 from tests.e2e import fake_provider, metrics_capture
@@ -45,6 +48,9 @@ pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is 
 SCHEMA = Path("/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/observability/schemas/"
               "hermes.shared_metrics.v4.schema.json")
 INSTALL_FACTS = frozenset({"behind_bucket", "release_channel", "version_age_bucket"})
+# Dimensions that time each binary's own work (start-up, a tool's run, a turn, a first token), not the
+# user's action: a loaded host moves them across a bucket edge on either side.
+TIMED = frozenset({"latency_bucket", "duration_bucket", "active_duration_bucket", "ttft_bucket"})
 MAIN_GATEWAY_ROWS = {("hermes.startup.latency", "surface", "gateway_boot"),
                      ("hermes.platform.delivery", "platform", "local"),
                      ("hermes.gateway.reply_latency", "platform", "local")}
@@ -89,18 +95,35 @@ def _run(side: str, home: Path, work: Path, steps: list[dict], endpoint: str, ex
 
 
 def stop_gateway(home: Path) -> None:
-    """The gateway either build keeps behind `-z` (`--idle-exit`): stopped, and waited for, so its exit
-    writes land before the store is aged and no process outlives the test."""
+    """The gateway either build keeps behind `-z` (`--idle-exit`), and anything else it started on *home*
+    (`main`'s launcher and runtime processes): stopped, and waited for, so their exit writes land before the
+    store is aged and no process outlives the test. A gateway still starting has no pid file yet, so the
+    processes are found by their `HERMES_HOME`."""
     try:
         pid = json.loads((home / "gateway.pid").read_text())["pid"]
         handle = os.pidfd_open(pid)
     except (OSError, ValueError, KeyError, TypeError):
-        return
-    try:
-        os.kill(pid, signal.SIGTERM)
-        select.select([handle], [], [], 30)
-    finally:
-        os.close(handle)
+        handle = None
+    if handle is not None:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            select.select([handle], [], [], 30)
+        finally:
+            os.close(handle)
+    started = []
+    for process in psutil.process_iter():
+        try:
+            if process.uids().real == os.getuid() and process.environ().get("HERMES_HOME") == str(home):
+                process.terminate()
+                started.append(process)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    _, alive = psutil.wait_procs(started, timeout=30)
+    for process in alive:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            continue
 
 
 def age(database: Path, days: int = 1) -> None:
@@ -158,8 +181,7 @@ def wire(side: str, root: Path, steps: list[dict], extra: str,
             dims = metric["dimensions"]
             if metric["name"] == "hermes.install.snapshot":
                 dims = {k: v for k, v in dims.items() if k not in INSTALL_FACTS}
-            if metric["name"] == "hermes.startup.latency":
-                dims = {k: v for k, v in dims.items() if k != "latency_bucket"}
+            dims = {k: v for k, v in dims.items() if k not in TIMED}
             if any(metric["name"] == name and dims.get(key) == value for name, key, value in MAIN_GATEWAY_ROWS):
                 continue
             rows[(metric["name"], json.dumps(dims, sort_keys=True))] += metric["value"]
@@ -178,4 +200,7 @@ def test_the_same_actions_send_the_same_rows_as_main(tmp_path: Path, case: str, 
         validator.validate(package)
         assert sorted(package) == sorted(main_sent[0])
         assert sorted(package["resource"]) == sorted(main_sent[0]["resource"])
-    assert dict(ours_rows) == dict(main_rows)
+    differing = {key: (ours_rows.get(key, 0), main_rows.get(key, 0)) for key in {*ours_rows, *main_rows}
+                 if ours_rows.get(key, 0) != main_rows.get(key, 0)}
+    listed = "\n".join(f"{key}: {counts}" for key, counts in sorted(differing.items()))
+    assert not differing, f"rows (ours, main) that differ:\n{listed}"

@@ -168,6 +168,20 @@ class CompactionReport:
     error: str = ""
 
 
+type CompactionWhy = Literal["", "few_messages", "changed", "checkpoint", "summary"]
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionEnded:
+    """A compaction attempt finished, whichever way (after its `CompactionStarted`, or refused before
+    it). *why*: what kept it from a clean summary, `""` when nothing did."""
+
+    trigger: str                       # as `CompactionStarted.trigger`
+    tokens: int                        # the count that triggered it
+    outcome: Literal["compacted", "fallback", "nothing", "aborted", "grew"]
+    why: CompactionWhy = ""
+
+
 @dataclass(frozen=True, slots=True)
 class RouteChanged:
     """The model layer moved the conversation (a key rotated or refreshed, a fallback, the primary
@@ -229,6 +243,6 @@ class MemoryUnavailable:
 
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | Replied | RowStored | CompactionStarted | CompactionWarning
-         | Compacted | CompletionReady | RouteChanged | SteersLanded | TurnEnded
+         | Compacted | CompactionEnded | CompletionReady | RouteChanged | SteersLanded | TurnEnded
          | ImagesAttached | ImageNoted | MemoryUnavailable)
 EventSink = Callable[[Event], None]
