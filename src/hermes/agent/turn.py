@@ -20,6 +20,7 @@ from hermes.agent.events import (
     EndReason,
     EventSink,
     MessageStarted,
+    Replied,
     Retrying,
     RouteChanged,
     SteersLanded,
@@ -323,6 +324,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
     if correction is not None:
         return _redirected(turn, state, correction, uid)
     assert reply is not None
+    turn.emit(Replied(reply, turn.caller.route))
     state.api_calls += 1
     state.redirects = 0
     outcome = _intake(turn, state, reply, uid)
@@ -609,4 +611,4 @@ def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> 
     if turn.transcript.add_result(call.id, sent):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
-        turn.emit(ToolFinished(call, outcome.status, outcome.content))
+        turn.emit(ToolFinished(call, outcome.status, outcome.content, outcome.produced, outcome.capped))

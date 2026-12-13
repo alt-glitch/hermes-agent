@@ -14,6 +14,8 @@ from hermes.core.i18n import Strings
 if TYPE_CHECKING:
     from hermes.agent import Ask, Session
     from hermes.core.home import Home
+    from hermes.core.units import EpochSeconds
+    from hermes.store.metrics import Metrics
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,7 @@ class Conversation:
         self._clock = clock
         self._started = clock()
         self.session: Session | None = None
+        self.metrics: Metrics | None = None   # the profile's shared-metrics recorder, made by the first open
         self.record_cwd = True   # False after `/new`: `main` stamps no directory on that row (e504e030e3)
 
     @property
@@ -98,11 +101,14 @@ class Conversation:
         *session_id* when given (the REPL shows it before the session opens). *ask* is who answers
         the questions its tools put to the user (None: nobody can)."""
         from hermes.agent import Session, local_chat
+        from hermes.agent.census import recorder
         from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
         from hermes.core.home import initialize
 
         initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
-        options = self.launch.options.session()
+        if self.metrics is None:
+            self.metrics = recorder(self.home, self.environ)
+        options = replace(self.launch.options.session(), metrics=self.metrics)
         if self.target.target is Target.FOUND and self.target.session_id and not self.target.reserved:
             cwd = Path.cwd() if self.launch.no_restore_cwd else None
             self.session = Session.resume(self.home, self.target.session_id, environ=self.environ, options=options,
@@ -118,6 +124,18 @@ class Conversation:
             self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=local,
                                         session_id=session_id, ask=ask)
         return self.session
+
+    def ready(self, at: EpochSeconds) -> None:
+        """The chat became usable at *at* (epoch seconds): `hermes.startup.latency` for the terminal,
+        once per process, measured from the process's start (a dispatched Kanban worker is no person
+        waiting on a prompt)."""
+        if self.metrics is not None and not self.environ.get("HERMES_KANBAN_TASK"):
+            self.metrics.ready("cli", at)
+
+    def close(self) -> None:
+        """The conversation is over: give the shared metrics' send pass its bounded wait."""
+        if self.metrics is not None:
+            self.metrics.close()
 
     def resumed_line(self) -> Styled | None:
         """`↻ Resumed session ID "title" (N user messages, M total messages)`."""
