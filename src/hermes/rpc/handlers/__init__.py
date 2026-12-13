@@ -65,7 +65,6 @@ def table() -> Handlers[Services]:
     local_models.register(handlers)
     starmap.register(handlers)
     processes.register(handlers)
-    telemetry.register(handlers)
     return handlers
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

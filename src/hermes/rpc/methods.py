@@ -983,6 +983,49 @@ class ClientReady:
     """The client's per-launch id: a reconnect to this backend never counts twice."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeatureUsed:
+    area: str
+    """A Desktop area in `main`'s words (`settings_keys`, `starmap`, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrictionSeen:
+    kind: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
+                  "slow_frame"]
+    detail: str
+    """One of the kind's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OnboardingStepped:
+    step: Literal["choose_later", "consent", "first_message", "free_tier_ready", "guide", "guide_skip", "model_pick",
+                  "provider_api_key", "provider_local", "provider_oauth", "provider_setup", "sign_in"]
+    event: Literal["abandoned", "completed", "reached"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FrameCount:
+    bucket: Literal["50ms_to_100ms", "100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"]
+    count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LongFramesDay:
+    day: str
+    """The finished UTC day, `YYYY-MM-DD`."""
+    frames: tuple[FrameCount, ...] = ()
+    visible_ms: int = 0
+    """How long the window was visible that day."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DayRecorded:
+    recorded: bool
+    """Settled (counted, or too old to count): the client drops its copy. False while the profile does
+    not collect: the client keeps it."""
+
+
 METRICS_STATUS = Method("shared_metrics.status", Empty, MetricsConsent, "The profile's shared-metrics answer.")
 METRICS_SET = Method("shared_metrics.set", SetMetricsConsent, MetricsConsent,
                      "Write both opt-ins and the offer version in one locked write; reconcile the send window.",
@@ -992,6 +1035,14 @@ METRICS_SLASH_COMMAND = Method("shared_metrics.slash_command", SlashCommandTyped
                                Lane.WRITE)
 METRICS_STARTUP = Method("shared_metrics.startup_latency", ClientReady, Ok,
                          "Count the client's launch-to-ready time once per launch.", Lane.WRITE)
+METRICS_FEATURE_USE = Method("shared_metrics.desktop_feature_use", FeatureUsed, Ok,
+                             "Count a Desktop area the person opened, once a UTC day per area.", Lane.WRITE)
+METRICS_FRICTION = Method("shared_metrics.desktop_friction", FrictionSeen, Ok,
+                          "Count one Desktop friction event (at most 50 a day per kind and detail).", Lane.WRITE)
+METRICS_ONBOARDING = Method("shared_metrics.desktop_onboarding", OnboardingStepped, Ok,
+                            "Count one Desktop first-run step, once per profile.", Lane.WRITE)
+METRICS_LONG_FRAMES = Method("shared_metrics.desktop_long_frames", LongFramesDay, DayRecorded,
+                             "Count one finished Desktop day of long frames, in that day's period.", Lane.WRITE)
 
 CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
 CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
@@ -2427,6 +2478,7 @@ METHODS: tuple[Method, ...] = (
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
+    METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,

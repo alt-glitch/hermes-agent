@@ -8,7 +8,7 @@
  */
 
 import { openLink } from '../app/open-link'
-import type { SharedMetricsConsent } from '@hermes/wire'
+import type { MetricsConsent } from '@hermes/wire'
 import { useState } from 'react'
 
 import { useServices } from '../app/services'
@@ -23,7 +23,7 @@ export const UsageStatsSetting = ({ profile: fixed }: { readonly profile?: strin
   const scoped = useScopedConfig()
   const profile = fixed ?? scoped
   const state = useConsent(profile, true)
-  const [shown, setShown] = useState<SharedMetricsConsent | null>(null)
+  const [shown, setShown] = useState<MetricsConsent | null>(null)
   const consent = shown ?? state.consent
   const label = t.t('sharedMetrics.sendLabel')
   const save = async (on: boolean) => {

@@ -217,7 +217,7 @@ export const startReports = (services: Services): (() => void) => {
       lostConnections = 0
       await Promise.all(
         Array.from({ length: lost }, () =>
-          client.call('shared_metrics.desktop_friction', { friction: 'backend_disconnect', detail: 'other' }),
+          client.call('shared_metrics.desktop_friction', { kind: 'backend_disconnect', detail: 'other' }),
         ),
       )
       const crashes = await bridge.invoke('telemetry.crash.take')
@@ -226,7 +226,7 @@ export const startReports = (services: Services): (() => void) => {
         try {
           await Promise.all(
             crashes.reasons.map(reason =>
-              client.call('shared_metrics.desktop_friction', { friction: 'renderer_crash', detail: reason }),
+              client.call('shared_metrics.desktop_friction', { kind: 'renderer_crash', detail: reason }),
             ),
           )
           sent = true
@@ -301,17 +301,9 @@ export const startReports = (services: Services): (() => void) => {
   }
 }
 
-/** A slash command the person typed in a composer, run here or by the backend (`main` counts both). */
-export const reportSlash = (
-  backends: Services['backends'],
-  profile: string,
-  name: string,
-  skill: boolean,
-): void =>
+/** A slash command the person typed in a composer, run here or by the backend (`main` counts both);
+ * the backend counts only its registry name. */
+export const reportSlash = (backends: Services['backends'], profile: string, name: string): void =>
   quiet(
-    backends
-      .client(profile)
-      .then(client =>
-        client.call('shared_metrics.slash_command', { command: name, origin: skill ? 'skill' : 'command' }),
-      ),
+    backends.client(profile).then(client => client.call('shared_metrics.slash_command', { command: name })),
   )

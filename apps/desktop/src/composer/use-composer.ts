@@ -134,7 +134,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         return
       }
       const skill = command?.category === 'Skills'
-      if (command !== null) reportSlash(context.services.backends, profile, command.name, skill)
+      if (command !== null) reportSlash(context.services.backends, profile, command.name)
       if (files.length === 0 && command !== null && !skill) {
         try {
           clear()

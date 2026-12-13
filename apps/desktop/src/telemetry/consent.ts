@@ -11,7 +11,7 @@
  * Settings keeps the switch either way.
  */
 
-import type { SharedMetricsConsent } from '@hermes/wire'
+import type { MetricsConsent } from '@hermes/wire'
 import { isJsonObject, parseJson } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
@@ -46,7 +46,7 @@ export const withMark = (raw: string | undefined, mark: OfferMark): string => {
 }
 
 /** Where an unanswered offer shows; null when there is nothing to ask (or the backend could not say). */
-export const offerPlace = (consent: SharedMetricsConsent | null, mark: OfferMark | null): OfferPlace => {
+export const offerPlace = (consent: MetricsConsent | null, mark: OfferMark | null): OfferPlace => {
   if (consent?.decided !== false) return null
   return mark === null ? 'card' : mark === 'deferred' ? 'tray' : null
 }
@@ -64,7 +64,7 @@ export const useOnboardingSettled = (): boolean => {
 
 export interface ConsentState {
   /** The answer as the backend read it; null while unread, or when the backend could not say. */
-  readonly consent: SharedMetricsConsent | null
+  readonly consent: MetricsConsent | null
   readonly loaded: boolean
   readonly saving: boolean
   /** Save an answer; resolves true once the backend stored it. `firstRun`: the offer's answer. */
@@ -74,7 +74,7 @@ export interface ConsentState {
 /** One profile's answer, read when `ready` (and again when the profile changes). */
 export const useConsent = (profile: string, ready: boolean): ConsentState => {
   const { backends, toasts, t } = useServices()
-  const [consent, setConsent] = useState<SharedMetricsConsent | null>(null)
+  const [consent, setConsent] = useState<MetricsConsent | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
