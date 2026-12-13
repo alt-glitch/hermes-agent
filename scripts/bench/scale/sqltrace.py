@@ -156,9 +156,19 @@ class Traced(sqlite3.Connection):
         return self.cursor().executescript(script)
 
 
+_combined: dict[type, type] = {}
+
+
 def _connect(database, *args, **kwargs):
-    if "factory" not in kwargs and len(args) < 4:
-        kwargs["factory"] = Traced
+    """Every connection a `Traced` one; a program's own connection class (`factory=`) keeps its behaviour."""
+    if len(args) >= 4:
+        args = list(args)
+        own = args[3]
+        args[3] = _combined.setdefault(own, type(f"Traced{own.__name__}", (Traced, own), {}))
+    else:
+        own = kwargs.get("factory", sqlite3.Connection)
+        kwargs["factory"] = Traced if own is sqlite3.Connection else _combined.setdefault(
+            own, type(f"Traced{own.__name__}", (Traced, own), {}))
     conn = _real_connect(database, *args, **kwargs)
     if isinstance(conn, Traced):
         conn._trace_name = Path(str(database).split("?")[0].removeprefix("file:")).name
@@ -229,14 +239,32 @@ def summarise(events: list[dict], db: Path | None = None) -> dict:
             if scans:
                 entry["full_scan"] = scans
         statements.append(entry)
-    return {"queries": len(events), "ms": round(sum(e["ms"] for e in events), 2),
+    return {"queries": len(events), "sql_ms": round(sum(e["ms"] for e in events), 2),
             "repeated": {s["sql"][:160]: s["n"] for s in statements if s["n"] >= 10},
             "full_scans": [s["sql"][:160] for s in statements if "full_scan" in s],
             "dbs": dict(Counter(e["db"] for e in events)),
             "top": statements[:12]}
 
 
+def attribute(actions: list[dict], folder: Path, db: Path) -> list[dict]:
+    """Each action (`{"action", "start", "end", ...}`, wall-clock seconds) with the statements started in its
+    window, from every trace file in *folder*."""
+    events = [e for f in sorted(folder.glob("*.jsonl")) for e in load(f)]
+    out = []
+    for a in actions:
+        mine = [e for e in events if a["start"] <= e["t"] <= a["end"]]
+        out.append({**a, **summarise(mine, db)})
+    return out
+
+
 def main() -> None:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--attribute":
+        # sqltrace.py --attribute <report.json> <trace folder> <state.db>: fill a report's actions in place.
+        report_path, folder, db = Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["actions"] = attribute(report["actions"], folder, db)
+        report_path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+        return
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     install(sys.argv[1])

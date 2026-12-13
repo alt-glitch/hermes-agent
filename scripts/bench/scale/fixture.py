@@ -66,7 +66,6 @@ REPLY_HAS_TEXT = 0.25      # three replies in four only call tools
 REPLY_HAS_REASONING = 0.30
 ROUNDS_PER_TURN = (1, 16)  # tool rounds before the closing reply: about one user message in twenty rows
 YEAR = 365 * 86400.0
-END = 1_765_000_000.0      # the newest activity in the fixture (fixed, so runs are comparable)
 
 
 def quantile(rng: random.Random, table: tuple[tuple[float, int], ...]) -> int:
@@ -247,7 +246,8 @@ class Builder:
         self.store.replace_active(sid, [summary, *kept], self.system, self.tools_doc)
 
 
-def build(home: Path, *, long: int, short: int, side: int, seed: int) -> dict[str, object]:
+def build(home: Path, *, long: int, short: int, side: int, seed: int, end: float) -> dict[str, object]:
+    """*end*: the newest activity (a year of history before it)."""
     rng = random.Random(seed)
     began = time.perf_counter()
     words = Words(rng)
@@ -258,11 +258,11 @@ def build(home: Path, *, long: int, short: int, side: int, seed: int) -> dict[st
     plan += [("short", quantile(rng, SHORT_LENGTH)) for _ in range(short)]
     rng.shuffle(plan)
     # Giants last-active near the end of the year: they are the chats a person reopens.
-    starts = sorted(END - rng.uniform(0, YEAR) for _ in plan)
+    starts = sorted(end - 2 * 86400 - rng.uniform(0, YEAR) for _ in plan)  # room to finish before *end*
     pins = 0
     for i, ((kind, length), started) in enumerate(zip(plan, starts, strict=True)):
         if kind == "giant":
-            started = END - YEAR * 0.02 * (GIANTS.index(length) + 1)
+            started = end - YEAR * 0.02 * (GIANTS.index(length) + 1)
         source = weighted(rng, SHORT_SOURCES if kind == "short" else LONG_SOURCES)
         big = 200_000 if length == GIANTS[0] else 0
         lineage = kind != "short" and rng.random() < 0.08
@@ -296,7 +296,7 @@ def build(home: Path, *, long: int, short: int, side: int, seed: int) -> dict[st
 
     side_home = home / "profiles" / "side"
     other = Builder(side_home, rng, words, "side")
-    for started in sorted(END - rng.uniform(0, YEAR) for _ in range(side)):
+    for started in sorted(end - rng.uniform(0, YEAR) for _ in range(side)):
         sid, ended = other.session(length=quantile(rng, SHORT_LENGTH), source=weighted(rng, SHORT_SOURCES),
                                    started=started, pictures=False)
         other.title(sid)
@@ -314,10 +314,12 @@ def main() -> None:
     parser.add_argument("--short", type=int, default=6000)
     parser.add_argument("--side", type=int, default=1955)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--end", type=float, default=time.time() // 86400 * 86400,
+                        help="newest activity, epoch seconds (default: today, 00:00 UTC)")
     args = parser.parse_args()
     if (args.home / "state.db").exists():
         parser.error(f"{args.home} already has a state.db; give an empty folder")
-    print(json.dumps(build(args.home, long=args.long, short=args.short, side=args.side, seed=args.seed)))
+    print(json.dumps(build(args.home, long=args.long, short=args.short, side=args.side, seed=args.seed, end=args.end)))
 
 
 if __name__ == "__main__":
