@@ -191,10 +191,12 @@ export const Timeline = ({
     if (next === undefined || at < 0) return
     event.preventDefault()
     const target = Math.max(0, Math.min(last, next))
+    const tick = () => element.querySelector<HTMLButtonElement>(`[data-index="${target}"] button`)
     rail.scrollToIndex(target, { align: 'auto' })
-    requestAnimationFrame(() =>
-      element.querySelector<HTMLButtonElement>(`[data-index="${target}"] button`)?.focus(),
-    )
+    // A neighbour is mounted already: focus it now, so a key pressed right after lands on it.
+    const mounted = tick()
+    if (mounted) mounted.focus()
+    else requestAnimationFrame(() => tick()?.focus())
   }
   const items = rail.getVirtualItems()
   const label = t.t('assistant.thread.showEarlier')
