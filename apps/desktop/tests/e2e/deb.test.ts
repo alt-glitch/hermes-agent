@@ -85,7 +85,8 @@ test.skipIf(!wanted)(
     expect(boot.packaged).toBe(true)
     // The real renderer mounted (the stand-in page has no React root).
     await until(
-      () => page.eval<boolean>("(document.getElementById('root')?.childElementCount ?? 0) > 0") || null,
+      async () =>
+        (await page.eval<boolean>("(document.getElementById('root')?.childElementCount ?? 0) > 0")) || null,
       30_000,
       'the renderer to mount',
     )

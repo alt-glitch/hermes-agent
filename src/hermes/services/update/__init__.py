@@ -8,6 +8,7 @@
 - ``handoff``: `--desktop-handoff`: wait for the desktop app to exit, update, start it again.
 - ``bridge``: `main`'s updater has moved the checkout here and runs this tree's completion script:
   install this tree, or put `main` back, and answer `main` in the format it reads.
+- ``parked``: a checkout on another branch than the update branch, or detached: skip, switch or merge.
 - ``safety_net``: `main`'s launcher still in place over this tree: finish the install and hand over.
 
 Every module here is standard library only (plus `pm` and `hermes.core.fs`, also standard library
@@ -25,4 +26,4 @@ from hermes.services.update.update_check import check
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backups"]
+__all__ += ["backups", "parked"]
