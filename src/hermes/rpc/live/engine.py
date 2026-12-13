@@ -480,11 +480,15 @@ def surface_of(source: str) -> str:
 
 
 def _previous_api_notice(home: Home, host: Host) -> None:
-    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load."""
+    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load,
+    and that the turn runtime config.yaml asks for is not in this version (`model.runtimes`)."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.model.runtimes import left_out_notice
     from hermes.plugins import previous_api_notice
 
-    if note := previous_api_notice(home):
-        host.notice("warning", note)
+    for note in (previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
+        if note:
+            host.notice("warning", note)
 
 
 class _Stop:

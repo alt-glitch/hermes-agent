@@ -1,4 +1,13 @@
-# Plugin API 1 reference (1.4)
+# Plugin API 1 reference (1.5)
+
+API 1.5 adds HTTP routes on the gateway's listener: `[[http]]` rows served at `/api/plugins/<id><path>`, where
+`main`'s dashboard served a plugin's REST routes (the mobile apps call them there). Hermes checks the caller's
+session token (`X-Hermes-Session-Token` or `Authorization: Bearer`: the gateway's API_SERVER_KEY, the named
+profile's own API_SERVER_KEY for its own routes, or HERMES_DASHBOARD_SESSION_TOKEN when set) before the handler
+runs, and picks the profile from `?profile=` or a `/p/<profile>/` prefix (the launch profile when none is named).
+The handler runs in a worker thread under `plugins.hook_callback_timeout`. The listener runs only when a served
+profile has API_SERVER_KEY; without it the gateway logs which plugin's routes nothing serves. Declare
+`api = "1.5"` to use it; the types are in `hermes_plugin.http`.
 
 API 1.4 adds `plugin.home`, the profile's directory, for a plugin whose job is the profile itself (the bundled
 disk-cleanup finds and removes what sessions left there). Declare `api = "1.4"` to use it. Hermes' own files
@@ -74,6 +83,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`), `name`, `label`, `factory` | `factory(plugin) -> object` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
+| `[[http]]` (1.5) | `method` (GET, POST, PUT, PATCH, DELETE), `path` (`/devices/{device_id}`: `{name}` is one segment), `handler` | `handler(request: HttpRequest) -> HttpResponse or JSON`; raise `HttpError(status, detail)` |
 | `[[env]]` | `names` (variables), `handler` | `handler(session_id, plugin) -> {name: str or None}` |
 | `[[task]]` | `name`, `label`; `description` | `plugin.complete(name, ...)` |
 | `[[page]]` | `surface` (`dashboard`, `desktop`), `entry` (an ES module), `label`; `icon` | |
