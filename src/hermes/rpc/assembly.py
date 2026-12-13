@@ -8,14 +8,16 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from importlib import metadata
 from typing import TYPE_CHECKING
 
+from hermes.agent.census import recorder
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
 from hermes.rpc import methods
@@ -27,6 +29,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, Ses
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
+    from hermes.agent import Session as Conversation
     from hermes.core.home import Home
     from hermes.model import Cancel
     from hermes.rpc.handlers.attachments import Attachments
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
+    from hermes.store.metrics import Metrics
     from hermes.tools import ConversationState
     from hermes.tools.desktop.screen import Display
     from hermes.tools.toolsets import Selection
@@ -55,6 +59,7 @@ class Services:
     engine: _Engine
     attachments: Attachments
     version: str
+    metrics: Metrics
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     messaging: MessagingHost | None = None
@@ -129,10 +134,12 @@ class App:
                 self.services.screen.close()
         self.services.engine.close()
         self.services.state.close()
+        self.services.metrics.close()
 
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
-          platform_of: Callable[[str], str | None] | None = None, recover: bool = True) -> App:
+          platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
+          environ: Mapping[str, str] | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
@@ -142,6 +149,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import table
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.live import goal_loop
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
     from hermes.store import profile_moves
@@ -165,8 +173,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
 
+    metrics = recorder(home, config_files.environ(home))
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -177,7 +186,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version())
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics)
+    live.after_answered = goal_loop.after_turn(services, notice)
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -195,9 +205,11 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | Delegation], None] | None = None) -> None:
+                 background: Callable[[SessionId, Process | Delegation], None] | None = None,
+                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
-        self.notice, self.background = notice, background
+        self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
+        self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
         self._lock = threading.Lock()
 
@@ -207,11 +219,17 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
-    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
-        return self._loaded().compact(key, cancel)
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
+        return self._loaded().compact(key, cancel, focus)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
+
+    def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
+        return self._loaded().use(key, act)
+
+    def peek(self, key: SessionId) -> Conversation | None:
+        return self._engine.peek(key) if self._engine else None
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
@@ -238,8 +256,11 @@ class _Engine:
         factory = self.modules.load()
         with self._lock:
             if self._engine is None:
-                self._engine = factory(home=self.home, catalog=self.catalog, notice=self.notice,
-                                       background=self.background)
+                self._engine = (
+                    factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
+                            background=self.background) if self.environ is None else
+                    factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
+                            background=self.background, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine

@@ -534,8 +534,8 @@ async def fetch_attachment(ref: dict[str, Any], origins: frozenset[tuple[str, in
     if size > limit:
         raise ValueError(f"the file is larger than {limit} bytes")
     try:
-        reply = await Web(timeout=30.0).request("GET", str(ref["url"]), headers={"Accept-Encoding": "identity"},
-                                                limit=size)
+        async with Web(timeout=30.0) as web:
+            reply = await web.request("GET", str(ref["url"]), headers={"Accept-Encoding": "identity"}, limit=size)
     except (NotSent, Lost) as error:
         raise LookupError(f"Buzz attachment download failed: {error}") from None
     declared = reply.headers.get("content-length")

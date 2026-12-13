@@ -39,6 +39,7 @@ from hermes.gateway.cron_host import Scheduler
 from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Heard
@@ -193,7 +194,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
-                                  recover=False)
+                                  recover=False, environ=environ)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,
@@ -202,7 +203,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
-                      speaker=partial(speech, home, environ))
+                      speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,

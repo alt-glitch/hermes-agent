@@ -407,6 +407,9 @@ export class Keys {
     this.app.scroll = 0
     if (text.startsWith('/')) {
       this.app.draft.clear()
+      // Shared metrics count each command a person types once, locally handled ones too; the backend
+      // keeps only its registry name (`main`'s reportSlashCommand). Fire and forget.
+      this.app.backend.client.call('shared_metrics.slash_command', { command: text }).catch(() => undefined)
       if (!this.app.inputs.command(text)) void runSlash(this.app, text)
       return
     }

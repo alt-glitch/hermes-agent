@@ -291,6 +291,7 @@ class MattermostAdapter:
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 await self._ws.close()
+        await self.web.aclose()
 
 
 def _result(answer: Reply | SendResult) -> SendResult:

@@ -5,11 +5,15 @@ to config.yaml here (`display.busy_input_mode`, `display.timestamps`,
 for the chat only, as in main."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Protocol
 
-from hermes.slash.config import save
+from hermes.agent.prompt import personality
+from hermes.core.config.store import Config
+from hermes.core.config.views import ApprovalsSection
+from hermes.slash.config import current, save
 from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Effect, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Effect, Host, Line, Reply, Span, Tone, indent
+from hermes.tools.approval import parse_mode
 
 _BUSY = ("queue", "steer", "interrupt")
 _PROGRESS = ("off", "new", "all", "verbose")
@@ -34,7 +38,7 @@ def _dim(text: str) -> Line:
     return indent(text, Tone.DIM)
 
 
-def busy(call: Call) -> Reply:
+def busy(call: Call[Host]) -> Reply:
     """What Enter does while a turn runs: queue it, steer it in, or interrupt. main's CLI answers
     /busy through the gateway's own handler (one behaviour on every surface), so the words are the
     gateway's (`gateway.busy.*`, markdown as written), each line indented."""
@@ -56,7 +60,7 @@ def _lines(text: str) -> Reply:
     return Reply(tuple(indent(line) for line in text.splitlines()))
 
 
-def verbose(call: Call) -> Reply:
+def verbose(call: Call[Host]) -> Reply:
     """Bare: the next tool-progress mode in off -> new -> all -> verbose. A mode name sets it."""
     t = call.host.strings
     word = call.args.split()[0].lower() if call.args else ""
@@ -72,7 +76,7 @@ def verbose(call: Call) -> Reply:
     return Reply((line,), Effect.SETTING, "tool_progress")
 
 
-def statusbar(call: Call) -> Reply:
+def statusbar(call: Call[Host]) -> Reply:
     """Show or hide the status bar. `/statusbar battery|indicator` set what it shows (not built)."""
     sub = call.args.split()[0].lower() if call.args else ""
     if sub in ("battery", "indicator"):
@@ -83,7 +87,7 @@ def statusbar(call: Call) -> Reply:
     return Reply.indented(call.host.strings(key), effect=Effect.SETTING, payload="statusbar_hidden")
 
 
-def timestamps(call: Call) -> Reply:
+def timestamps(call: Call[Host]) -> Reply:
     """`[HH:MM]` after message labels and in /history: on, off, status; bare toggles."""
     t, arg = call.host.strings, call.args.lower()
     current = bool(call.host.setting("timestamps"))
@@ -101,12 +105,12 @@ def timestamps(call: Call) -> Reply:
     return Reply((line,), Effect.SETTING, "timestamps")
 
 
-def _display(call: Call) -> Mapping[str, Any]:
+def _display(call: Call[Host]) -> Mapping[str, Any]:
     display = call.host.config.get("display")
     return display if isinstance(display, Mapping) else {}
 
 
-def _show_reasoning(call: Call) -> bool:
+def _show_reasoning(call: Call[Host]) -> bool:
     live = call.host.setting("show_reasoning")
     if live is not None:
         return bool(live)
@@ -118,7 +122,7 @@ def _show_reasoning(call: Call) -> bool:
     return bool(display.get("show_reasoning", True))
 
 
-def reasoning(call: Call) -> Reply:
+def reasoning(call: Call[Host]) -> Reply:
     """Bare: the effort and whether thinking is shown. `show|hide|full|clamp`: the display toggles.
     Changing the effort (`/reasoning high`) restarts the agent: not built. The effort label is the
     configured level as written; main also names a level the route clamps (`ultra (sends max ...)`)."""
@@ -147,7 +151,7 @@ def reasoning(call: Call) -> Reply:
     return Reply(tuple(lines), Effect.SETTING, name)
 
 
-def _reasoning_status(call: Call) -> Reply:
+def _reasoning_status(call: Call[Host]) -> Reply:
     t = call.host.strings
     agent = call.host.config.get("agent")
     effort = agent.get("reasoning_effort") if isinstance(agent, Mapping) else None
@@ -166,3 +170,138 @@ def _reasoning_status(call: Call) -> Reply:
     return Reply((_accent(t("cli.commands.reasoning.effort_line", level=level)),
                   _accent(t("cli.commands.reasoning.display_line", display=display, full=state)),
                   _dim(t("cli.commands.reasoning.usage", levels="|".join(("none", *_EFFORTS))))))
+
+
+# --- /approvals -------------------------------------------------------------------------------------
+
+_APPROVAL_MODES = ("manual", "smart", "off")
+
+
+def _approval_mode(host: Host) -> str:
+    """The mode the terminal guard enforces now: config.yaml as it is, else the profile's effective value."""
+    return parse_mode(current(host, ("approvals", "mode"), ApprovalsSection.of(host.config).mode or "manual"))
+
+
+def _approvals(host: Host, requested: str) -> str:
+    """`/approvals [manual|smart|off]`: show or save the profile's dangerous-command approval mode, in
+    `main`'s words (`hermes_cli/approval_mode.run_approval_mode_command`). The running conversation
+    keeps its prompt and tools: the guard reads the mode at each check."""
+    requested = requested.strip().lower()
+    before = _approval_mode(host)
+    if not requested:
+        return f"Approval mode: {before} (persistent profile setting)."
+    if requested not in _APPROVAL_MODES:
+        return "Usage: /approvals [manual|smart|off]"
+    if not save(host, ("approvals", "mode"), requested):
+        return "Failed to save approval mode: config.yaml could not be written."
+    after = _approval_mode(host)
+    if after != requested:
+        return f"Approval mode remains {after}; the requested value did not become effective."
+    return f"Approval mode: {after} (persistent profile setting)."
+
+
+def approvals(call: Call[Host]) -> Reply:
+    """In a terminal: the line indented, as `main`'s CLI prints it."""
+    return Reply.indented(_approvals(call.host, call.args))
+
+
+class ChatHost(Host, Protocol):
+    """A chat whose sender may or may not change the profile's security settings (`main`'s gateway
+    re-checks the admin list at each side-effect boundary, `slash_access`)."""
+
+    @property
+    def admin(self) -> bool: ...
+
+
+def approvals_chat(call: Call[ChatHost]) -> Reply:
+    """`/approvals` in a chat: a change by someone not on the admin list is refused."""
+    if call.args.strip() and not call.host.admin:
+        return Reply.say(call.host.strings("gateway.approvals.admin_only"))
+    return Reply.say(_approvals(call.host, call.args))
+
+
+# --- /yolo ------------------------------------------------------------------------------------------
+
+class Bypasses(Host, Protocol):
+    def toggle_yolo(self) -> bool | None:
+        """Turn this conversation's approval bypass the other way; its new state, None without a
+        conversation. For the conversation only: nothing is saved. Raises ValueError when it may not
+        change (a cron run)."""
+        ...
+
+
+def yolo_app(call: Call[Bypasses]) -> Reply:
+    """`/yolo` in the terminal UI and the desktop: `main`'s terminal UI toggles the session's bypass
+    (`config.set yolo`) and says "yolo on" / "yolo off"."""
+    try:
+        state = call.host.toggle_yolo()
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
+    if state is None:
+        return Reply.say("no active session for /yolo", tone=Tone.ERROR)
+    return Reply.say("yolo on" if state else "yolo off")
+
+
+# --- /personality -----------------------------------------------------------------------------------
+
+class Personas(Host, Protocol):
+    def use_personality(self, name: str) -> None:
+        """Apply personality *name* ("" for none) to the open conversation from its next request."""
+        ...
+
+
+def _preview(definition: object, width: int = 50) -> str:
+    """`main`'s `describe_personality`: a description, else the prompt, on one line, cut at *width*."""
+    text = (definition.get("description") or str(definition.get("system_prompt", ""))
+            if isinstance(definition, Mapping) else str(definition))
+    text = text.strip().replace("\n", " ")
+    return text[:width] + ("..." if len(text) > width else "")
+
+
+def personality_chat(call: Call[Personas]) -> Reply:
+    """`/personality [name]` in a chat (`main`'s gateway `_handle_personality_command`): bare, the list
+    with the active one marked; a name (or none) is saved as `display.personality` and used from the
+    next message."""
+    t, host, wanted = call.host.strings, call.host, call.args.strip()
+    config = Config(dict(host.config))
+    known = personality.available(config)
+    if not wanted:
+        active = personality.canonical(current(host, ("display", "personality"), ""))
+        lines = [t("gateway.personality.header"), t("gateway.personality.none_option")]
+        lines += [t("gateway.personality.item", name=f"{name}{' ✓' if name == active else ''}", preview=_preview(text))
+                  for name, text in known.items()]
+        return Reply.say(*"\n".join([*lines, t("gateway.personality.usage")]).splitlines())
+    try:
+        name, _prompt = personality.resolve(wanted, config)
+    except personality.UnknownPersonality:
+        names = "`none`, " + ", ".join(f"`{n}`" for n in known)
+        return Reply.say(*t("gateway.personality.unknown", name=wanted.lower(), available=names).splitlines())
+    if not save(host, ("display", "personality"), name):
+        return Reply.say(t("gateway.personality.save_failed", error=t("gateway.personality.err_config_write")))
+    host.use_personality(name)
+    words = t("gateway.personality.set_to", name=name) if name else t("gateway.personality.cleared")
+    return Reply.say(*words.splitlines())
+
+
+def personality_app(call: Call[Personas]) -> Reply:
+    """`/personality [name]` in the terminal UI and the desktop: bare, the list as `main`'s terminal UI
+    shows it (its CLI's table, through the slash worker); a name saves `display.personality`, applies it
+    to the open conversation and answers `personality: <name>` (`config.set personality`, ui-tui)."""
+    t, host, wanted = call.host.strings, call.host, call.args.strip()
+    config = Config(dict(host.config))
+    known = personality.available(config)
+    if not wanted:
+        active = personality.canonical(current(host, ("display", "personality"), ""))
+        border = "+" + "-" * 50 + "+"
+        lines = ["", border, "|" + t("cli.commands.personality.title").center(50) + "|", border, "",
+                 f" {' *' if not active else '  '}{'none':<12} - {t('cli.commands.personality.none_option')}"]
+        lines += [f" {' *' if name == active else '  '}{name:<12} - {_preview(text)}" for name, text in known.items()]
+        return Reply.say(*lines, "", f"  {t('cli.commands.personality.usage')}")
+    try:
+        name, _prompt = personality.resolve(wanted, config)
+    except personality.UnknownPersonality as error:
+        return Reply.say(*str(error).splitlines(), tone=Tone.ERROR)
+    if not save(host, ("display", "personality"), name):
+        return Reply.say("Failed to save personality: config.yaml could not be written.", tone=Tone.ERROR)
+    host.use_personality(name)
+    return Reply.say(f"personality: {wanted}")   # main echoes the value as typed

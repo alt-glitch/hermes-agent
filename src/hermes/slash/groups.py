@@ -1,0 +1,79 @@
+"""The handlers every surface shares, grouped by what each needs from its host (`table.Group`), and
+`TERMINAL` for the commands only a terminal offers (main's `cli_only`).
+
+A surface passes the groups its host can serve to `Table.build`; the type checker refuses a group
+whose capability the host lacks, and `build` refuses a command the surface does not offer.
+"""
+
+from hermes.slash import (
+    automations,
+    compress,
+    goal_command,
+    info,
+    insights,
+    queue,
+    reports,
+    session,
+    settings,
+    skills,
+    workflows,
+    write_approval,
+)
+from hermes.slash.reply import Host, Queued, Rewinds
+from hermes.slash.table import Group
+
+BASE = Group[Host]({
+    "help": info.help_,
+    "profile": info.profile,
+    "bundles": skills.list_bundles,
+    "blueprint": automations.blueprint,
+    "suggestions": automations.review,
+    "new": session.new,
+    "title": session.title,
+    "resume": session.resume,
+    "stop": session.stop,
+    "autoprune": session.autoprune,
+    "steer": queue.steer,
+    "busy": settings.busy,
+    "reasoning": settings.reasoning,
+    "insights": insights.insights,
+})
+
+TERMINAL = Group[Host]({
+    "whoami": info.whoami,
+    "quit": session.quit_,
+    "clear": session.clear,
+    "redraw": session.redraw,
+    "history": session.history,
+    "verbose": settings.verbose,
+    "statusbar": settings.statusbar,
+    "timestamps": settings.timestamps,
+})
+
+REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
+REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})
+APP_REWIND = Group[Rewinds]({"retry": session.retry_app, "undo": session.undo_app})
+CHAT_REWIND = Group[Rewinds]({"retry": session.retry_chat, "undo": session.undo_chat})
+QUEUE = Group[Queued]({"queue": queue.queue})
+REPORTS = Group[reports.Reports]({"status": reports.status, "usage": reports.usage})
+# The terminal UI's and the desktop's forms (`main`'s `tui_gateway` answers them from the live session).
+APP_REPORTS = Group[reports.Reports]({"status": reports.status_app, "usage": reports.usage_app})
+CONFIG = Group[reports.Reports]({"config": reports.config})
+CONTEXT = Group[reports.Breakdowns]({"context": reports.context})
+APP_CONTEXT = Group[reports.Breakdowns]({"context": reports.context_app})
+TOOLSETS = Group[reports.ToolsetHost]({"toolsets": reports.toolsets})
+PLATFORMS = Group[reports.PlatformHost]({"platforms": reports.platforms})
+# The terminal UI's and the desktop's prompt workflows (sent with no line), and a chat's (acknowledged first).
+APP_WORKFLOWS = Group[Host]({"plan": workflows.plan_app, "learn": workflows.learn_app})
+APPROVALS = Group[Host]({"approvals": settings.approvals})
+CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
+CHAT_SETTINGS = Group[settings.ChatHost]({"approvals": settings.approvals_chat})
+APP_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_app})
+CHAT_COMPRESS = Group[compress.Compacts]({"compress": compress.compress_chat})
+APP_QUEUE = Group[Host]({"queue": queue.queue_app})
+APP_YOLO = Group[settings.Bypasses]({"yolo": settings.yolo_app})
+APP_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_app})
+CHAT_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_chat})
+APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
+CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
+APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})

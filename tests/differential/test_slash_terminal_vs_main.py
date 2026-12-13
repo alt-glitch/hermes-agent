@@ -1,0 +1,401 @@
+"""Slash commands in the terminal UI and the desktop, against `main`'s terminal UI.
+
+`main`'s Ink terminal UI and its desktop send a slash command to the `tui_gateway` server
+(`slash.exec`, which forwards the commands that need the composer to `command.dispatch`); the
+rewrite's clients send it to `commands.run`. Each side here is that server over stdio
+(`python -m tui_gateway.entry`, `python -m hermes.rpc --stdio` as client `tui`), on its own
+generated home, with `tests/e2e/fake_provider.py` as the model: one or two turns, then the same
+commands in the same order. Each answer is reduced to what the user is shown and what happens next:
+the text (`output`, `notice` or the error's message), and the composer prefill or the message sent.
+
+Normalized: the home path, the session id, the provider's port, clock times. Not compared: what
+`INTENDED` lists, and `/context`'s token counts while `WAITING` holds (the categories, the window
+line, its source and the hint are compared).
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from main_tree import launcher, requires_main, venv
+from tests.e2e import fake_provider
+from tests.integration.waiting import until
+
+pytestmark = requires_main
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = [{"text": "Hello there, friend."}, {"text": "Second answer."}, {"text": "Third answer."}]
+TITLE = "Fake title"   # what fake_provider answers a request without tools (the title call)
+
+# What a user of the rewrite is shown on purpose instead of `main`'s answer, by command.
+INTENDED: dict[str, str] = {
+    "/config": "API Key: main's terminal UI answers /config from a slash worker with no agent, so it shows the "
+               "key its CLI seeded from OPENAI_API_KEY before resolving the provider (cli.py `show_config`, whose "
+               "comment calls the live agent's key the right one). The rewrite shows the key the conversation's "
+               "route sends, as main's REPL does with a live agent.",
+}
+WAITING = {"/context": "main counts gateway persistence metadata in the conversation and sends different system "
+                       "instructions; the counts are compared once the agent's prompt is reconciled "
+                       "(tests/differential/test_cli_slash_vs_main.py WAITING)."}
+
+
+@dataclass
+class Server:
+    """One side's stdio server and the replies and events it sent."""
+
+    proc: subprocess.Popen[str]
+    main: bool
+    events: list[dict[str, Any]] = field(default_factory=list)
+    sent: int = 0
+
+    def send(self, method: str, params: dict[str, Any]) -> int:
+        assert self.proc.stdin is not None
+        self.sent += 1
+        frame = {"jsonrpc": "2.0", "id": self.sent, "method": method, "params": params}
+        self.proc.stdin.write(json.dumps(frame) + "\n")
+        self.proc.stdin.flush()
+        return self.sent
+
+    def read(self) -> dict[str, Any]:
+        assert self.proc.stdout is not None
+        line = self.proc.stdout.readline()
+        assert line, f"the {'main' if self.main else 'new'} server exited"
+        message = json.loads(line)
+        if "id" not in message:
+            self.events.append(message)
+        return message
+
+    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        ident = self.send(method, params)
+        while (message := self.read()).get("id") != ident:
+            pass
+        return message
+
+    def kind(self, message: dict[str, Any]) -> str:
+        params = message.get("params") or {}
+        return params.get("type", "") if self.main else (params.get("event") or {}).get("kind", "")
+
+    def wait(self, kind: str) -> None:
+        start = len(self.events)
+        while not any(self.kind(event) == kind for event in self.events[start:]):
+            self.read()
+
+
+@dataclass
+class Side:
+    """A conversation on one side: open it, run turns, run commands."""
+
+    server: Server
+    session: str = ""
+    count: int = 0
+
+    def open(self) -> None:
+        if self.server.main:
+            self.session = self.server.call("session.create", {})["result"]["session_id"]
+        else:
+            self.server.call("hello", {"protocol": 1, "client": "tui"})
+            self.session = "chat-1"
+            self.server.call("session.follow", {"session": self.session})
+
+    def turn(self, text: str) -> None:
+        self.count += 1
+        if self.server.main:
+            self.server.send("prompt.submit", {"session_id": self.session, "text": text})
+            self.server.wait("message.complete")
+        else:
+            create = {"create": {}} if self.count == 1 else {}
+            request = {"session": self.session, "request": f"t{self.count}", "text": text, **create}
+            self.server.send("turn.send", request)
+            self.server.wait("turn.finished")
+
+    def command(self, line: str) -> dict[str, Any]:
+        self.count += 1
+        word, _, arg = line.partition(" ")
+        if self.server.main and word in ("/compress", "/compact") and not arg.startswith("-"):
+            return self.compressed(arg.strip())
+        if self.server.main and word == "/personality" and arg.strip():   # its client sets it (`config.set`)
+            reply = self.server.call("config.set", {"key": "personality", "session_id": self.session,
+                                                    "value": arg.strip()})
+            value = (reply.get("result") or {}).get("value") or "default"
+            return reply if "error" in reply else {"result": {"output": f"personality: {value}"}}
+        if self.server.main and line == "/yolo":   # its client toggles the session's bypass itself
+            reply = self.server.call("config.set", {"key": "yolo", "session_id": self.session})
+            on = (reply.get("result") or {}).get("value") == "1"
+            return reply if "error" in reply else {"result": {"output": "yolo on" if on else "yolo off"}}
+        if self.server.main:
+            return self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
+        return self.server.call("commands.run", {"session": self.session, "request": f"c{self.count}", "line": line})
+
+    def compressed(self, focus: str) -> dict[str, Any]:
+        """`main`'s terminal UI runs `/compress [focus]` itself: `session.compress`, then the summary as its
+        client prints it (ui-tui `slash/commands/session.ts`): `✓ headline` (no mark when nothing changed),
+        then the token line and any note, indented."""
+        reply = self.server.call("session.compress", {"session_id": self.session,
+                                                      **({"focus_topic": focus} if focus else {})})
+        summary = (reply.get("result") or {}).get("summary") or {}
+        if "error" in reply or not summary.get("headline"):
+            return reply
+        lines = [("" if summary.get("noop") else "✓ ") + summary["headline"]]
+        lines += [f"  {summary[key]}" for key in ("token_line", "note") if summary.get(key)]
+        return {"result": {"output": "\n".join(lines)}}
+
+    def settled(self) -> None:
+        """Until the turn's afterwork is done: `main` marks the session running until its post-turn
+        work ends, and both sides title the conversation with a side call after the reply."""
+        def ready() -> bool:
+            text = shown(self.server.main, self.command("/status"))[0]
+            return "Agent Running: No" in text and f"Title: {TITLE}" in text
+        until(ready, timeout=60, why="the conversation did not settle")
+
+
+def shown(main: bool, reply: dict[str, Any]) -> tuple[str, str | None, str | None]:
+    """(the text the user reads, the composer's prefill, the message sent next)."""
+    if "error" in reply:
+        return reply["error"]["message"], None, None
+    result = reply["result"]
+    if main:
+        kind = result.get("type")
+        text = result.get("output") if "output" in result else result.get("notice", "")
+        return (text or "", result.get("message") if kind == "prefill" else None,
+                result.get("message") if kind == "send" else None)
+    effect = result.get("effect") or {}
+    return result["output"], effect.get("value") if effect.get("kind") == "draft" else None, None
+
+
+def normalized(text: str, home: Path, session: str) -> str:
+    text = text.replace(str(home), "$HOME").replace(session, "$SESSION")
+    text = re.sub(r"(?m)^(Session ID: ).+$", r"\1$SESSION", text)   # main's handle is not its stored id
+    text = re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:$PORT", text)
+    text = re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?", "$TIME", text)
+    return text
+
+
+def counts_masked(text: str) -> str:
+    return re.sub(r"~ +[\d,]+ tokens ~ +[\d.]+%", "~ N tokens ~ P%", text)
+
+
+def environ(user: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "BENCH_")) and k != "PYTHONPATH"}
+    return env | {"HOME": str(user), "USERPROFILE": str(user), "TZ": "UTC", "NO_COLOR": "1"}
+
+
+@pytest.fixture(scope="module")
+def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tuple[Side, Path, Path]]]:
+    """A started side per call, on its own home and provider; stopped at the end of the module."""
+    root = tmp_path_factory.mktemp("slash-terminal")
+    started: list[tuple[Server, Any, Path]] = []
+
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "") -> tuple[Side, Path, Path]:
+        base = root / f"{'main' if main else 'new'}-{len(started)}"
+        home, user = base / "home", base / "user"
+        home.mkdir(parents=True)
+        user.mkdir()
+        log = base / "requests.jsonl"
+        provider = fake_provider.serve([dict(step) for step in script], log)
+        (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                          f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n" + config)
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        env = environ(user)
+        if main:
+            env |= {"BENCH_HOME": str(home), "BENCH_CWD": str(home), "HERMES_RUNTIME_DIR": str(base / "runtime")}
+            argv = [str(launcher()), str(venv() / "bin" / "python"), "-m", "tui_gateway.entry"]
+        else:
+            env |= {"HERMES_HOME": str(home)}
+            argv = [sys.executable, "-m", "hermes.rpc", "--stdio"]
+        with (base / "stderr").open("w") as errors:
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, env=env,
+                                    cwd=home, text=True)
+        server = Server(proc, main)
+        started.append((server, provider, base))
+        side = Side(server)
+        side.open()
+        return side, home, log
+
+    yield start
+    for server, provider, base in started:
+        assert server.proc.stdin is not None
+        server.proc.stdin.close()
+        try:
+            server.proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            server.proc.kill()
+            server.proc.wait()
+        provider.shutdown()
+        provider.server_close()
+        shutil.rmtree(base / "runtime", ignore_errors=True)
+
+
+type Answer = tuple[str, str | None, str | None]
+
+
+def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
+        lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT,
+        config: str = "") -> list[tuple[str, Answer, Answer]]:
+    """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
+    message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
+    itself, and the next line waits for that turn on both sides."""
+    answers: dict[bool, list[Answer]] = {}
+    for main in (True, False):
+        side, home, log = sides(main, script, config)
+        LOGS[main] = log
+        for text in turns:
+            side.turn(text)
+        side.settled()
+        answers[main] = []
+        for n, line in enumerate(lines):
+            text, prefill, sent = shown(main, side.command(line))
+            if main and sent:
+                side.turn(sent)
+            elif not main and answers[True][n][2]:
+                side.server.wait("turn.finished")
+            answers[main].append((normalized(text, home, side.session), prefill, sent))
+    return [(line, answers[True][n], answers[False][n]) for n, line in enumerate(lines)]
+
+
+LOGS: dict[bool, Path] = {}   # each side's provider log, from the newest `run`
+
+
+def asked(main: bool) -> list[str]:
+    """The newest user message of each turn the side's model was asked (requests with tools)."""
+    bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
+    return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user")
+            for b in bodies if b.get("tools")]
+
+
+READS = ("/status", "/usage", "/config", "/context")
+
+
+@pytest.fixture(scope="module")
+def reads(sides: Any) -> dict[str, tuple[Answer, Answer]]:
+    return {line: (theirs, ours) for line, theirs, ours in run(sides, ("hello",), READS)}
+
+
+@pytest.mark.parametrize("line", [line for line in READS if line not in INTENDED and line not in WAITING])
+def test_a_report_reads_as_in_mains_terminal_ui(reads: Any, line: str) -> None:
+    theirs, ours = reads[line]
+    assert ours == theirs
+
+
+def test_config_differs_only_by_the_key_the_route_sends(reads: Any) -> None:
+    (theirs, *_), (ours, *_) = reads["/config"]
+    key = re.compile(r"(API Key: +)\S+")
+    assert key.search(theirs).group(0).endswith("sk-fake-...ests")   # type: ignore[union-attr]
+    assert key.search(ours).group(0).endswith("no-key-r...ired")     # type: ignore[union-attr]
+    assert key.sub(r"\1KEY", ours) == key.sub(r"\1KEY", theirs)
+
+
+def test_context_reads_as_in_mains_terminal_ui_but_its_counts(reads: Any) -> None:
+    (theirs, *_), (ours, *_) = reads["/context"]
+    assert counts_masked(ours) == counts_masked(theirs)
+
+
+@pytest.mark.xfail(reason=WAITING["/context"], strict=True)
+def test_context_counts_match_mains(reads: Any) -> None:
+    theirs, ours = reads["/context"]
+    assert ours == theirs
+
+
+def test_undo_then_retry_rewind_as_mains_terminal_ui(sides: Any) -> None:
+    """`/undo` takes the newest turn back without asking and puts its text in the composer; `/retry`
+    takes the next one back and sends it again; with nothing left both say so."""
+    found = run(sides, ("hello", "and again"), ("/undo", "/undo x", "/retry", "/undo 5", "/undo", "/retry"))
+    assert found[0][1] == ("↶ Undid 1 turn (2 message(s)). Edit and resubmit, or send a new message.",
+                           "and again", None)
+    assert found[2][1][2] == "hello"
+    for line, theirs, ours in found:
+        if theirs[2]:   # main hands the message back for its client to send; the rewrite's server sends it
+            theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
+
+
+def test_approvals_and_plan_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """`/approvals` shows and saves the profile's mode in main's words; `/plan` sends main's plan-mode
+    prompt as the next turn (main hands it to its client to send; the rewrite's server sends it);
+    `/yolo` turns the conversation's bypass on, then off."""
+    from hermes.slash.workflows import plan_prompt
+
+    lines = ("/approvals", "/approvals off", "/approvals", "/approvals bogus", "/plan add tests", "/yolo", "/yolo")
+    found = run(sides, ("hello",), lines)
+    assert found[1][1] == ("  Approval mode: off (persistent profile setting).", None, None)
+    assert found[4][1] == ("", None, plan_prompt("add tests"))
+    assert asked(False)[-1] == asked(True)[-1]
+    assert [theirs for _line, theirs, _ours in found[5:]] == [("yolo on", None, None), ("yolo off", None, None)]
+    for line, theirs, ours in found:
+        if theirs[2]:
+            theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
+
+
+LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces
+TOKENS = re.compile(r"~[\d,]+ tokens|~[\d,]+ → ~[\d,]+ tokens")
+
+
+@pytest.fixture(scope="module")
+def compressed(sides: Any) -> list[tuple[str, Answer, Answer]]:
+    turns = tuple(f"turn {n} of a talk to compress: {LONG}" for n in range(6))
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
+    return run(sides, turns, ("/compress --aggressive", "/compress", "/queue", "/queue later please",
+                              "/q and then this", "/compact"), script)
+
+
+def test_compress_answers_as_mains_terminal_ui_but_its_token_estimates(compressed: Any) -> None:
+    """`--aggressive` is refused in main's words; `/compress` reports the rows it folded as main's
+    terminal UI prints the summary; `/queue` without a prompt says how to use it, with one queues it; `/q`
+    is `/queue` and `/compact` is `/compress`, as in main."""
+    (_, theirs_refused, ours_refused), (_, theirs, ours) = compressed[0], compressed[1]
+    assert ours_refused == theirs_refused
+    assert theirs[0].startswith("✓ Compressed: 12 → ")
+    assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
+    for line, main_answer, our_answer in compressed[2:5]:
+        if main_answer[2]:
+            main_answer = (main_answer[0], main_answer[1], None)
+        assert our_answer == main_answer, line
+
+
+def test_compact_is_compress_as_in_mains_terminal_ui(compressed: Any) -> None:
+    (_, theirs, ours) = compressed[5]
+    assert theirs[0].startswith(("✓ Compressed: ", "No changes from compression: ", "Compression refused"))
+    assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
+
+
+@pytest.mark.xfail(reason=WAITING["/context"], strict=True)
+def test_compress_token_estimates_match_mains(compressed: Any) -> None:
+    (_, theirs, ours) = compressed[1]
+    assert ours == theirs
+
+
+def test_goal_verbs_answer_as_mains_terminal_ui(sides: Any) -> None:
+    """`/goal` with no goal, setting one with a contract line (it is sent as the next turn), clearing it:
+    main's words. What follows a judged turn is in tests/e2e/test_rpc_goals.py: main's terminal-UI server
+    run standalone never judges (its shared gateway does, `gateway/run_goals.py`)."""
+    lines = ("/goal", "/goal add tests pass", "/goal write a haiku about the sea\nverify: count the syllables",
+             "/goal clear", "/goal clear")
+    found = run(sides, ("hello",), lines, config="goals:\n  max_turns: 1\n")
+    assert found[2][1][0].startswith("⊙ Goal set (1-turn budget): write a haiku about the sea")
+    for line, theirs, ours in found[:4]:
+        if theirs[2]:
+            theirs = (theirs[0], theirs[1], None)
+        assert ours == theirs, line
+    # main's standalone server does not always persist the first clear (its goals module drops a write while
+    # its store cache warms, hermes_cli/goals.py `_warn_dropped_write`; seen in 2 of 4 runs), so its second
+    # answer varies between "No active goal." and "✓ Goal cleared." again. Ours stores every clear.
+    assert found[4][2] == ("No active goal.", None, None)
+
+
+def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """Bare: the list as main's CLI prints it; a name is saved and marked; an unknown one is refused with
+    what exists; `none` clears it."""
+    lines = ("/personality", "/personality Pirate", "/personality", "/personality bogus", "/personality none",
+             "/whoami")
+    found = run(sides, ("hello",), lines)
+    assert found[1][1] == ("personality: Pirate", None, None)
+    for line, theirs, ours in found:
+        assert ours == theirs, line
