@@ -33,6 +33,7 @@ from hermes.store.catalog import (
     rows_by_id,
     text_sql,
 )
+from hermes.store.state_upgrade import TIMESTAMP_INDEX
 
 if TYPE_CHECKING:
     from hermes.store.projects import Project
@@ -589,8 +590,9 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
             if newest or (q.after is not None and matched):
                 break
         return newest, more, table
-    if not q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset and q.after is None:
-        top = _freshest_first(conn, q)
+    if not q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset:
+        top = _pinned(conn, q) if any(isinstance(f, Pinned) and f.value for f in q.filters) else None
+        top = top or _freshest_first(conn, q)
         if top is not None:
             return top[0], top[1], None
     found: list[_Hit] = []
@@ -686,13 +688,14 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
             exhausted = True
             break
         fresh: list[str] = []
-        for message, session in conn.execute(
-                "SELECT m.id, m.session_id FROM messages m WHERE m.id IN (SELECT value FROM json_each(?))"
-                f" AND {DISCOVERABLE_MESSAGE} AND m.role IN ({roles}) ORDER BY m.id DESC",
-                (json.dumps(rowids), *q.roles)):
-            root = roots.get(session)
-            if root is None:
-                root = roots[session] = str(lineage.root_of(conn, SessionId(session)) or session)
+        found = conn.execute(
+            "SELECT m.id, m.session_id FROM messages m WHERE m.id IN (SELECT value FROM json_each(?))"
+            f" AND {DISCOVERABLE_MESSAGE} AND m.role IN ({roles}) ORDER BY m.id DESC",
+            (json.dumps(rowids), *q.roles)).fetchall()
+        # The chunk's new sessions' roots in one statement, not one walk per session.
+        roots |= lineage.roots_of(conn, (session for _, session in found if session not in roots))
+        for message, session in found:
+            root = roots.setdefault(session, session)
             if root not in newest:
                 newest[root], counts[root] = message, 0
                 fresh.append(root)
@@ -738,42 +741,51 @@ TOP_CHUNK: Final = 256
 TOP_GIVE_UP: Final = 4096
 TOP_FROM: Final = 2000
 """Sessions below which the whole-table query is cheaper than reading the freshest first."""
-TIMESTAMP_INDEX: Final = "hermes_messages_timestamp"
-"""`messages(timestamp)`: lets the first page read the newest messages first instead of every conversation's
-activity (an index `main` ignores: `plans/core.md` "R4 item 4", made by `hermes.store.state_upgrade`)."""
-_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions"
+_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions{seek}"
                      " ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC LIMIT ? OFFSET ?")
 _NEWEST_MESSAGES: Final = (f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
-                           f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
-_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE last_activity_at IS NOT NULL"
-                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})")
+                           f" WHERE timestamp {lineage.IN_WINDOW}{{seek}} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
+# Both reads as ranges of their indexes: from the top, or from a cursor's activity down.
+_READS: Final = {False: (_EFFECTIVE.format(seek=""), _NEWEST_MESSAGES.format(seek="")),
+                 True: (_EFFECTIVE.format(seek=" WHERE COALESCE(last_activity_at, started_at) <= ?"),
+                        _NEWEST_MESSAGES.format(seek=" AND timestamp <= ?"))}
+# Sessions neither stream places by their activity: a stamp outside the trusted window (or not a number), and
+# no stamp with a start outside it. Few; always candidates.
+_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE (last_activity_at IS NOT NULL"
+                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})) OR (last_activity_at IS NULL"
+                     f" AND (started_at IS NULL OR NOT (started_at {lineage.IN_WINDOW})))")
 
 
 def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
-    """The first page of a list by activity without computing every conversation's activity: sessions by their
-    activity stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
+    """A page of a list by activity without computing every conversation's activity: sessions by their activity
+    stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
     conversation admitted and its exact activity read once, until `limit + 1` admitted conversations are fresher
     than anything not yet read. A conversation's activity is the freshest stamp or message of any of its rows, so
-    nothing unread can pass them. None when the file lacks the index, or the filters admit too few of the
-    freshest (then the whole-table query is the cheaper one)."""
+    nothing unread can pass them. A later page (`q.after`) starts both reads at the cursor's activity: a
+    conversation listed after the cursor has a stamp or a message no fresher than it. Every page costs what the
+    first does. None when the file lacks the index, or the filters admit too few of the freshest (then the
+    whole-table query is the cheaper one)."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (TIMESTAMP_INDEX,)).fetchone() \
             is None or conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < TOP_FROM:
         return None
+    after = _decode(q.after, q) if q.after is not None else None
+    ceiling = after[0] if after is not None else None
     roots: dict[str, str] = {}
     known: dict[str, tuple[float, object]] = {}      # admitted root -> (activity, started_at as stored)
     seen: set[str] = set()                          # roots already put to the filters
     pending = [str(row[0]) for row in conn.execute(_UNSTAMPED)]  # their stamp sorts nowhere: always candidates
     offset = 0
+    by_stamp, by_message = _READS[ceiling is not None]
+    seek = () if ceiling is None else (ceiling,)
     while True:
-        stamped = conn.execute(_EFFECTIVE, (TOP_CHUNK, offset)).fetchall()
-        recent = conn.execute(_NEWEST_MESSAGES, (TOP_CHUNK, offset)).fetchall()
+        stamped = conn.execute(by_stamp, (*seek, TOP_CHUNK, offset)).fetchall()
+        recent = conn.execute(by_message, (*seek, TOP_CHUNK, offset)).fetchall()
         offset += TOP_CHUNK
         pending += [str(row[0]) for row in [*stamped, *recent]]
+        roots |= lineage.roots_of(conn, (session for session in pending if session not in roots))
         fresh: list[str] = []
         for session in pending:
-            root = roots.get(session)
-            if root is None:
-                root = roots[session] = str(lineage.root_of(conn, SessionId(session)) or session)
+            root = roots.setdefault(session, session)
             if root not in seen:
                 seen.add(root)
                 fresh.append(root)
@@ -782,8 +794,9 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
         done = len(stamped) < TOP_CHUNK and len(recent) < TOP_CHUNK
         bound = max([_bound(stamped[-1][1]) if len(stamped) == TOP_CHUNK else -1.0,
                      _bound(recent[-1][1]) if len(recent) == TOP_CHUNK else -1.0])
-        ranked = sorted(known.items(), key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]),
-                        reverse=True)
+        ranked = sorted(((root, keys) for root, keys in known.items()
+                         if after is None or _precedes(keys[0], keys[1], root, after)),
+                        key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
         final = ranked if done else [item for item in ranked if item[1][0] > bound]
         if done or len(final) > q.limit:
             page = final[:q.limit + 1]
@@ -791,6 +804,34 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
                     len(page) > q.limit)
         if offset >= TOP_GIVE_UP or len(known) * TOP_GIVE_UP < (q.limit + 1) * offset:
             return None  # too few of the freshest pass the filters: they would not fill the page in time
+
+
+def _pinned(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
+    """Pinned conversations by activity: the pinned rows are few, so they are read by their flag and ranked
+    here, instead of every conversation's activity being computed to find them. The flag is the root's, as the
+    whole-table query reads it (`Pinned`)."""
+    candidates = [str(row[0]) for row in conn.execute("SELECT id FROM sessions WHERE pinned = 1")]
+    roots = lineage.roots_of(conn, candidates)
+    known = _admit_ranked(conn, q, list(dict.fromkeys(str(roots[c]) for c in candidates if c in roots)))
+    after = _decode(q.after, q) if q.after is not None else None
+    ranked = sorted(((root, keys) for root, keys in known.items()
+                     if after is None or _precedes(keys[0], keys[1], root, after)),
+                    key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
+    return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in ranked[:q.limit]],
+            len(ranked) > q.limit)
+
+
+def _precedes(at: float, started: object, root: str, after: tuple[float, float, str]) -> bool:
+    """`(at, started_at, id) < cursor` as SQLite compares the row values the whole-table query seeks with (a NULL
+    start compares as unknown: not before; text sorts above every number)."""
+    k1, k2, ident = after
+    if at != k1:
+        return at < k1
+    if started is None:
+        return False
+    if _sqlite_order(started) != (1, k2):
+        return _sqlite_order(started) < (1, k2)
+    return root < ident
 
 
 def _bound(cell: object) -> float:

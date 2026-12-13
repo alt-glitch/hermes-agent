@@ -308,6 +308,30 @@ _SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) 
           " AND (n.active = 1 OR n.compacted = 1) AND n._compressed_summary = 0")
 
 
+# `_SHOWN` asked of one row `m` (bound twice to `_members`): what a page reads from the newest row down, so a
+# page costs its own rows, not the conversation's (`hermes_messages_uid` answers the two uid lookups).
+_SHOWN_ROW = ("((m.message_uid IS NULL AND (m.active = 1 OR m.compacted = 1) AND m._compressed_summary = 0)"
+              " OR (m.message_uid IS NOT NULL AND m.id = (SELECT MIN(f.id) FROM messages f"
+              f" WHERE f.message_uid = m.message_uid AND f.session_id IN ({_LINEAGE}))"
+              " AND EXISTS (SELECT 1 FROM messages s WHERE s.message_uid = m.message_uid"
+              f" AND s.session_id IN ({_LINEAGE}) AND (s.active = 1 OR s.compacted = 1)"
+              " AND s._compressed_summary = 0)))")
+_NEWEST_SHOWN = {bounded: "SELECT {columns} FROM messages m WHERE m.session_id = ?"
+                 + (" AND m.id < ?" if bounded else "") + f" AND {_SHOWN_ROW} ORDER BY m.id DESC LIMIT ?"
+                 for bounded in (False, True)}
+
+
+def _newest_shown(conn: sqlite3.Connection, members: Sequence[str], columns: str, before: int | None,
+                  limit: int) -> list[Any]:
+    """The newest *limit* rows history shows below row *before* (None: from the newest), newest first, with
+    *columns* (the first must be `m.id`): each segment read down its own index range, the pages merged."""
+    ids = json.dumps(list(members))
+    sql = _NEWEST_SHOWN[before is not None].format(columns=columns)
+    bound = () if before is None else (before,)
+    rows = [row for member in members for row in conn.execute(sql, (member, *bound, ids, ids, limit))]
+    return sorted(rows, key=lambda row: row[0], reverse=True)[:limit]
+
+
 def _shown_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
     """Where history shows the message stored under *uid* (its first row)."""
     row = conn.execute(f"SELECT MIN(id) FROM messages WHERE message_uid = ? AND session_id IN ({_LINEAGE})",
@@ -425,11 +449,7 @@ class Catalog:
         def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
             root = _root(conn, session_id)
             bound = _shown_id(conn, root, before) if before is not None else None
-            ids = _members(conn, root)
-            rows = conn.execute(
-                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id IN ({_SHOWN}) AND (? IS NULL OR m.id < ?)"
-                " ORDER BY m.id DESC LIMIT ?",
-                (ids, ids, ids, bound, bound, limit + 1)).fetchall()
+            rows = _newest_shown(conn, lineage.members(conn, root), _MESSAGE_COLUMNS, bound, limit + 1)
             return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
 
         return self.db.read(query)
@@ -474,11 +494,8 @@ class Catalog:
                 # A focus acknowledgement can cross a new reply in another window. Check
                 # the same display order as history, inside the transaction stamping it.
                 if seen_through is not None:
-                    ids = json.dumps(members)
-                    head = conn.execute(
-                        f"SELECT message_uid FROM messages WHERE id IN ({_SHOWN}) ORDER BY id DESC LIMIT 1",
-                        (ids, ids, ids)).fetchone()
-                    current = head is not None and head[0] == seen_through
+                    head = _newest_shown(conn, members, "m.id, m.message_uid", None, 1)
+                    current = bool(head) and head[0][1] == seen_through
                 else:
                     current = True
                 if current:

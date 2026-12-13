@@ -54,6 +54,7 @@ from hermes.store.records import (
 from hermes.store.retirement import RETIRED_PREFIX as RETIRED_PREFIX
 from hermes.store.retirement import DeleteRefused
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import add_indexes as add_state_indexes
 from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.state_upgrade_steps import history_columns_present
 
@@ -92,6 +93,7 @@ def _init_state(conn: sqlite3.Connection) -> None:
         ("db_file_generation", generation),
     ])
     conn.execute(f"PRAGMA application_id={(int(generation[:8], 16) & 0x7FFFFFFF) or 1}")
+    add_state_indexes(conn)  # what the upgrade's last step adds to an older file
 
 
 def text_hash(text: str) -> str:

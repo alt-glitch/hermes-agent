@@ -66,11 +66,37 @@ def _restamp(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE schema_version SET version = ?", (MAIN_VERSION,))
 
 
+# This build's additions to `main`'s schema (`notes/plans/core.md` "R4 item 4": a `hermes_*` index on `main`'s
+# columns, made by an idempotent step, measured both sides; `main` ignores it and keeps it through its writes).
+TIMESTAMP_INDEX = "hermes_messages_timestamp"
+"""`messages(timestamp)`: a list reads conversations freshest first from it instead of computing every
+conversation's activity (`hermes.store.queries._freshest_first`)."""
+UID_INDEX = "hermes_messages_uid"
+"""`messages(message_uid)`: where history shows a message (its first row) and whether any of its rows is shown,
+asked of each row of a page instead of grouping the whole conversation (`hermes.store.catalog._SHOWN_ROW`)."""
+ADDITIONS = (f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp)",
+             f"CREATE INDEX IF NOT EXISTS {UID_INDEX} ON messages(message_uid)")
+
+
+def _additions_missing(conn: sqlite3.Connection) -> bool:
+    found = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?, ?)",
+                                            (TIMESTAMP_INDEX, UID_INDEX))}
+    return found != {TIMESTAMP_INDEX, UID_INDEX}
+
+
+def add_indexes(conn: sqlite3.Connection) -> None:
+    for statement in ADDITIONS:
+        conn.execute(statement)
+
+
 # First, so none of `main`'s steps that rewrite sessions or messages pays for the overlay's triggers.
 DROP_OVERLAY = Step("overlay.drop", lambda c: bool(_overlay_present(c)), _drop_overlay)
 RESTAMP = Step("stamp.36-is-35", _restamp_due, _restamp)
+# Last: an index is built once, over the rows `main`'s steps leave. It changes no row, so no copy is taken for it.
+INDEXES = Step("hermes.indexes", _additions_missing, add_indexes, copy=False)
 
 
 def plan(db_path: Path) -> Plan:
-    """The upgrade of the `state.db` at *db_path*: the overlay's removal, `main`'s steps, the stamp."""
-    return Plan((DROP_OVERLAY, *state_upgrade_steps.steps(db_path), RESTAMP), version, OVERLAY_ALIAS, LEDGER)
+    """The upgrade of the `state.db` at *db_path*: the overlay's removal, `main`'s steps, the stamp, this
+    build's indexes."""
+    return Plan((DROP_OVERLAY, *state_upgrade_steps.steps(db_path), RESTAMP, INDEXES), version, OVERLAY_ALIAS, LEDGER)
