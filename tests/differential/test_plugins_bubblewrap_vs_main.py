@@ -175,7 +175,8 @@ def _fake_home(root: Path) -> Path:
     for folder in (".ssh", ".zz-tool", ".config/nvim", ".config/secret-app", "Documents/keys", "projects", "ro-data",
                    "rw-data"):
         (home / folder).mkdir(parents=True, exist_ok=True)
-    (home / ".bashrc").write_text("# rc\n")
+    # main sourced the rc files into its shell snapshot and unset the agent socket in front of every command.
+    (home / ".bashrc").write_text("# rc\nexport SSH_AUTH_SOCK=/tmp/from-rc.sock\n")
     (home / ".ssh" / "id_rsa").write_text("PRIVATE\n")
     (home / ".zz-tool" / "conf").write_text("zz\n")
     (home / ".config" / "nvim" / "init.vim").write_text("set nu\n")
@@ -186,7 +187,7 @@ def _fake_home(root: Path) -> Path:
 
 LOOK = ("cd ~ && ls -A | tr '\\n' ' '; echo; ls -A .config 2>&1 | tr '\\n' ' '; echo; cat .bashrc .ssh/id_rsa "
         ".zz-tool/conf Documents/keys/key.txt .config/nvim/init.vim 2>&1; ls ro-data rw-data 2>&1; "
-        "touch rw-data/w ro-data/w 2>&1; echo done")
+        "touch rw-data/w ro-data/w 2>&1; echo sock=${SSH_AUTH_SOCK:-none}; echo done")
 
 
 @pytest.mark.parametrize("settings", [
@@ -208,7 +209,7 @@ def test_the_home_policy_and_binds_match_main(tmp_path: Path, monkeypatch: pytes
     assert ours["note"] == main["note"]
     if not settings:
         output = main["results"][0]["output"]
-        assert "PRIVATE" not in output and "# rc" in output and "\nzz\n" not in output
+        assert "PRIVATE" not in output and "# rc" in output and "\nzz\n" not in output and "sock=none" in output
 
 
 def test_a_dot_link_into_the_writable_directory_is_refused_as_main_refused_it(tmp_path: Path,
