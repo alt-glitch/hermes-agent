@@ -45,6 +45,8 @@ class Facts:
     verbose: bool
     messages: int                      # transcript rows, the system prompt excluded
     compressions: int                  # compactions in this chat
+    threshold: int = 0                 # the request size that compacts the conversation; 0 unknown
+    window_mark: str = ""              # where the window came from: "pinned" (config), "fallback" (a default)
 
 
 class Reports(Host, Protocol):
@@ -356,14 +358,20 @@ def context(call: Call[Breakdowns]) -> Reply:
         return Reply.say(f"  {t('cli.shared.no_active_agent')}")
     body = [*_grid(found), "", *_breakdown(found, t, expanded)]
     if found.files:
-        body += ["", "Context files"]
-        labels = [_label(file.label) for file in found.files]
-        width = max(map(len, labels))
-        for file, label in zip(found.files, labels, strict=True):
-            glyph, reason = _FILE_STATUS[file.status]
-            note = f"  ({reason})" if reason else ""
-            body.append(f"{glyph} {label:<{width}} ~{file.tokens:>9,} tokens{note}")
+        body += ["", *_file_lines(found)]
     return Reply.say("", f"  {t('cli.context.header', model=found.model)}", "", *(f"  {line}" for line in body), "")
+
+
+def _file_lines(found: ContextBreakdown) -> list[str]:
+    """The context files that went into the prompt, each with its status (`main`'s `render_context_file_lines`)."""
+    labels = [_label(file.label) for file in found.files]
+    width = max(map(len, labels))
+    lines = ["Context files"]
+    for file, label in zip(found.files, labels, strict=True):
+        glyph, reason = _FILE_STATUS[file.status]
+        note = f"  ({reason})" if reason else ""
+        lines.append(f"{glyph} {label:<{width}} ~{file.tokens:>9,} tokens{note}")
+    return lines
 
 
 def context_app(call: Call[Breakdowns]) -> Reply:
@@ -483,3 +491,131 @@ def _category_lines(found: ContextBreakdown, t: Strings) -> list[str]:
         lines.append(t("gateway.context.category_row", glyph=_FREE, label=f"{free_label:<{width}}",
                        tokens=f"{free:>9,}", pct=f"{free / found.context_max * 100:>5.1f}"))
     return lines
+
+
+# --- a chat's /usage and /context (`main`'s gateway/slash_commands_status.py) ------------------------
+
+class Readings(Reports, Breakdowns, Protocol):
+    """A chat's conversation: its facts and its priced window, and whether the server holds it open
+    (`main`'s resident agent, whose counters and compressor its gateway reads)."""
+
+    def resident(self) -> bool: ...
+
+
+_BAR = 24
+_SUFFIXES = {"pinned": " (pinned)", "fallback": " (fallback)"}
+
+
+def usage_chat(call: Call[Readings]) -> Reply:
+    """The conversation's tokens and calls while the server holds it open, then the context breakdown by
+    category; before that a rough count over what is stored; with nothing stored, that there is no data.
+    `/usage reset` redeems a Codex reset credit: refused off the openai-codex provider, not in this build on it.
+    Not built: the provider's account lines, the Nous credits block, rate limits and the prompt-cache line."""
+    from hermes.slash.dispatch import not_built
+
+    t, raw = call.host.strings, call.args.strip()
+    words = raw.lower().split()
+    if words and words[0] != "reset":
+        return Reply.say(t("gateway.usage.unknown_subcommand", args=raw))
+    facts = call.host.facts()
+    if words:
+        if facts.provider.strip().lower() != "openai-codex":
+            return Reply.say(t("gateway.usage.reset_wrong_provider"))
+        return not_built("usage reset")
+    row = _row(call)
+    if call.host.resident() and row is not None and row.api_calls:
+        prompt = row.input_tokens + row.cache_read_tokens
+        lines = [t("gateway.usage.header_session"), t("gateway.usage.label_model", model=facts.model),
+                 t("gateway.usage.label_input_tokens", count=f"{row.input_tokens:,}"),
+                 t("gateway.usage.label_output_tokens", count=f"{row.output_tokens:,}"),
+                 t("gateway.usage.label_total", count=f"{prompt + row.output_tokens:,}"),
+                 t("gateway.usage.label_api_calls", count=row.api_calls)]
+        if facts.prompt_tokens > 0:
+            mark = "~" if facts.estimated else ""
+            lines.append(t("gateway.usage.label_context", used=f"{mark}{facts.prompt_tokens:,}",
+                           total=f"{facts.context_length:,}", pct=f"{mark}{_percent(facts):.0f}")
+                         + _SUFFIXES.get(facts.window_mark, ""))
+        if facts.compressions:
+            lines.append(t("gateway.usage.label_compressions", count=facts.compressions))
+        found = _priced(call, False)
+        if found is not None and not isinstance(found, Exception) and (
+                categories := [c for c in found.categories if c.tokens > 0]):
+            total = found.estimated_total
+            lines += ["", t("gateway.usage.breakdown_header")]
+            lines += [t("gateway.usage.breakdown_line", label=t(f"gateway.usage.breakdown_cat_{c.id}"),
+                        count=f"{c.tokens:,}", pct=f"~{round(c.tokens / total * 100) if total else 0}")
+                      for c in categories]
+        return Reply.say(*lines)
+    stored = _rough(call)
+    if stored is not None:
+        approx, count = stored
+        return Reply.say(t("gateway.usage.header_session_info"), t("gateway.usage.label_messages", count=count),
+                         t("gateway.usage.label_estimated_context", count=f"{approx:,}"),
+                         t("gateway.usage.detailed_after_first"))
+    return Reply.say(t("gateway.usage.no_data"))
+
+
+def context_chat(call: Call[Readings]) -> Reply:
+    """The window gauge (the last request's prompt over the window, a 24-cell bar, the headroom); while the
+    server holds the conversation open, the compaction threshold, the compactions and the session's totals,
+    then the breakdown by category (`all`: per toolset and skill too) and the context files; before the
+    first answer a rough count over what is stored. Not built: the last compaction's savings line."""
+    t = call.host.strings
+    expanded = call.args.strip().lower() in ("all", "full", "details")
+    facts = call.host.facts()
+    used, window = facts.prompt_tokens, facts.context_length
+    if used > 0 and window > 0:
+        mark = "~" if facts.estimated else ""
+        percent = _percent(facts)
+        filled = round(percent / 100 * _BAR)
+        lines = [t("gateway.context.header"), "", t("gateway.context.model", model=facts.model or "?"),
+                 t("gateway.context.window", total=f"{window:,}") + _SUFFIXES.get(facts.window_mark, ""),
+                 t("gateway.context.in_use", used=f"{mark}{used:,}", total=f"{window:,}", pct=f"{mark}{percent:.0f}"),
+                 t("gateway.context.bar", bar="█" * filled + "░" * (_BAR - filled)),
+                 t("gateway.context.headroom", headroom=f"{mark}{max(0, window - used):,}"), ""]
+        if not call.host.resident():
+            return Reply.say(*lines, t("gateway.context.detail_after_first"))
+        lines += _compaction_lines(call, facts, mark)
+        found = _priced(call, expanded)
+        if found is not None and not isinstance(found, Exception) and found.categories:
+            lines += ["", *_breakdown(found, t, expanded)]
+            if found.files:
+                lines += ["", *_file_lines(found)]
+        return Reply.say(*lines)
+    stored = _rough(call)
+    if stored is None:
+        return Reply.say(t("gateway.context.no_data"))
+    approx, count = stored
+    return Reply.say(t("gateway.context.header"), "", t("gateway.context.estimated", count=f"{approx:,}", messages=count),
+                     t("gateway.context.detail_after_first"))
+
+
+def _compaction_lines(call: Call[Readings], facts: Facts, mark: str) -> list[str]:
+    t, used = call.host.strings, facts.prompt_tokens
+    lines: list[str] = []
+    if facts.threshold > 0:
+        share = f"{facts.threshold / facts.context_length * 100:.0f}"
+        lines.append(t("gateway.context.over_threshold", threshold=f"{facts.threshold:,}", threshold_pct=share)
+                     if used >= facts.threshold else
+                     t("gateway.context.threshold", threshold=f"{facts.threshold:,}", threshold_pct=share,
+                       to_go=f"{mark}{facts.threshold - used:,}"))
+    lines.append(t("gateway.context.compressions", count=facts.compressions))
+    row = _row(call)
+    calls, given, made, thought = ((row.api_calls, row.input_tokens, row.output_tokens, row.reasoning_tokens)
+                                   if row is not None else (0, 0, 0, 0))
+    billed = given + (row.cache_read_tokens if row is not None else 0) + made
+    return [*lines, "", t("gateway.context.totals_header", calls=calls),
+            t("gateway.context.totals_line", input=f"{given:,}", output=f"{made:,}", reasoning=f"{thought:,}"),
+            t("gateway.context.total_billed", total=f"{billed:,}"), t("gateway.context.throughput_note")]
+
+
+def _percent(facts: Facts) -> float:
+    return min(100.0, facts.prompt_tokens / facts.context_length * 100) if facts.context_length else 0.0
+
+
+def _rough(call: Call[Host]) -> tuple[int, int] | None:
+    """(rough tokens, count) over the stored user and assistant messages with content; None without any."""
+    from hermes.agent.compaction import rough_rows
+
+    rows = [row for row in call.host.messages() if row.get("role") in ("user", "assistant") and row.get("content")]
+    return (rough_rows(rows), len(rows)) if rows else None

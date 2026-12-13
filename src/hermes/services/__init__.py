@@ -13,10 +13,12 @@ exports nothing, so importing one service never imports another.
 - ``estop``: ``hermes pause`` and ``hermes resume`` (the reader is ``hermes.core.estop``).
 - ``insights``: ``hermes insights`` and ``/insights`` (usage over the stored history).
 - ``config_upgrade``: a profile's older ``config.yaml`` brought to this build's version on start.
+- ``install``: the install's facts (root, method, channel, checkout, update status) from its stamp.
+- ``version``: the version report (``hermes --version`` and ``/version`` on every surface).
 """
 
 __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backup", "config_upgrade", "diagnostics", "estop", "insights", "kanban", "maintenance", "memory",
-            "migrate", "projects", "security", "setup", "update", "webhooks", "worktrees"]
+__all__ += ["backup", "config_upgrade", "diagnostics", "estop", "insights", "install", "kanban", "maintenance",
+            "memory", "migrate", "projects", "security", "setup", "update", "version", "webhooks", "worktrees"]

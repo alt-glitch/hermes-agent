@@ -8,6 +8,7 @@ answer. Answers are compared as Telegram shows them (`telegram_parse.render`: `m
 MarkdownV2, the rewrite HTML), so markup that displays the same counts as the same.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from typing import Any
 import pytest
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
-from main_tree import requires_main
+from main_tree import launcher, requires_main
 from telegram_parse import Rejected, render
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
@@ -39,6 +40,7 @@ class Chat:
 
     def __init__(self, standin: TelegramStandIn, stop: Callable[[], None], log: Path) -> None:
         self.standin, self.stop, self.log = standin, stop, log
+        self.home = log.parent / "home"
 
     def asked(self) -> list[str]:
         """The newest user message of each turn the model was asked (requests with tools)."""
@@ -78,9 +80,10 @@ def _config(provider: Any, standin: TelegramStandIn, main: bool) -> str:
     return json.dumps({"model": model, **telegram}, indent=2) + "\n"   # JSON is YAML
 
 
-@pytest.fixture
-def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
-    started: list[Chat] = []
+@contextlib.contextmanager
+def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
+    """Start a side per call, on its own home under *tmp_path*; every side stops on leaving."""
+    sides: list[Chat] = []
     closers: list[Callable[[], None]] = []
 
     def start(main: bool, script: list[dict[str, Any]] = SCRIPT) -> Chat:
@@ -111,17 +114,29 @@ def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
                 proc.wait(timeout=60)
 
             chat = Chat(standin, stop, base / "requests.jsonl")
-        started.append(chat)
+        sides.append(chat)
         until(lambda: any(name == "getUpdates" for name, _ in standin.calls), timeout=180,
               why=f"{'main' if main else 'new'}'s gateway never polled Telegram")
         return chat
 
-    yield start
-    for chat in started:
+    try:
+        yield start
+    finally:
+        _stop(sides, closers, tmp_path)
+
+
+def _stop(sides: list[Chat], closers: list[Callable[[], None]], tmp_path: Path) -> None:
+    for chat in sides:
         chat.stop()
     for close in reversed(closers):
         close()
     shutil.rmtree(tmp_path / "main" / "sandbox", ignore_errors=True)
+
+
+@pytest.fixture
+def chats(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
+    with started(tmp_path) as start:
+        yield start
 
 
 def _conversation(chat: Chat) -> list[tuple[str, list[str]]]:
@@ -217,3 +232,83 @@ def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> Non
     assert shown[True][2] == ["🎭 Personality set to pirate\n_(takes effect on next message)_"]
     assert "pirate ✓" in shown[True][3][0]
     assert shown[False] == shown[True]
+
+
+# WAITING (agent, W7; also tests/differential/test_slash_terminal_vs_main.py WAITING): the category estimates (main
+# sends other system instructions and counts its gateway's persisted metadata rows in the conversation, so its
+# occupancy is "provider usage + estimated new messages" where the rewrite's is the provider's reading), the context
+# files the breakdown names (main lists the home's SOUL.md, the rewrite's chat session none) and `/context all`'s
+# skills (main reads them from the prompt's stable tier, which holds none in its gateway; the rewrite lists the
+# index lines). Masked here; the whole answers are compared by the strict xfail below.
+_ESTIMATES = re.compile(r"(?m)^(• [^:]+: )~[\d,]+ \(~\d+%\)$|^([■▣▩▤▥▦▧▨·] .+?)~ +[\d,]+ tokens ~ +[\d.]+%$")
+_WINDOW = re.compile(r"(?ms)^Context window: .+?\nSource: [^\n]+$")
+_TAIL = re.compile(r"(?s)\n\n(Context files|Skills by cost)\b.*$")
+
+
+def _estimates_masked(text: str) -> str:
+    text = _ESTIMATES.sub(lambda m: (m.group(1) or m.group(2)) + "N", text)
+    return _TAIL.sub("", _WINDOW.sub("Context window: W", text))
+
+
+@pytest.fixture(scope="module")
+def reports(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[list[str]]]:
+    root = tmp_path_factory.mktemp("slash-gateway-reports")
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main)
+            shown[main] = [chat.say(text) for text in ("/usage", "/context", "hello")]
+            chat.idle()
+            after = ("/usage", "/context", "/context all", "/version", "/usage bogus", "/usage reset")
+            shown[main] += [chat.say(text) for text in after]
+            printed = _version_printed(main, chat.home)
+            shown[main].append(printed.splitlines()[:1])
+    return shown
+
+
+# The network cut (a dead proxy), so `--version`'s update status is unknown instead of waiting on GitHub.
+OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+           "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+
+
+def _version_printed(main: bool, home: Path) -> str:
+    """`hermes --version` on the side's own install and home."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "BENCH_"))} | OFFLINE
+    if main:
+        argv = [str(launcher()), main_python(), "-m", "hermes_cli.main", "--version"]
+        env |= {"BENCH_HOME": str(home)}
+    else:
+        argv = [HERMES, "--version"]
+        env |= {"HERMES_HOME": str(home)}
+    return subprocess.run(argv, env=env, cwd=home, capture_output=True, text=True, timeout=120).stdout
+
+
+def test_usage_and_context_answer_as_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
+    """Before the first message `/usage` and `/context` say there is no data; after a turn `/usage` shows the
+    conversation's tokens and its context breakdown, `/context` the window gauge, the compaction threshold, the
+    session's totals and the breakdown (`all`: per toolset too); an unknown subcommand and a reset off Codex are
+    refused in main's words."""
+    theirs, ours = reports[True], reports[False]
+    assert theirs[0] == ["No usage data available for this session."]
+    assert theirs[3][0].startswith("📊 Session Token Usage\nModel: fake-model\nInput tokens: 10\n")
+    assert "Auto-compresses at: 192,000 (75%)" in theirs[4][0]
+    assert "Toolsets by schema cost (largest first)" in theirs[5][0]
+    reads = [*range(6), 7, 8]   # /version: the next test
+    assert [[_estimates_masked(text) for text in ours[n]] for n in reads] == \
+        [[_estimates_masked(text) for text in theirs[n]] for n in reads]
+
+
+@pytest.mark.xfail(reason="WAITING (agent): the context estimates, files and skills listed above", strict=True)
+def test_usage_and_context_estimates_match_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
+    assert reports[False][:6] == reports[True][:6]
+
+
+def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[str]]]) -> None:
+    """`/version` in a chat is the first line `hermes --version` prints on the same side (main's gateway answers
+    `format_banner_version_label`, the line `print_fast_version_info` starts with). The installs differ, so each
+    side is compared with its own command; the label itself is compared with main's on generated installs in
+    tests/differential/test_cli_version_vs_main.py."""
+    for main, answers in reports.items():
+        label, printed = answers[6], answers[9]
+        assert len(label) == 1 and label[0].startswith("Hermes Agent v")
+        assert label == printed, "main" if main else "new"

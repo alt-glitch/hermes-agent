@@ -53,6 +53,7 @@ class Server:
 
     proc: subprocess.Popen[str]
     main: bool
+    env: dict[str, str] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
     sent: int = 0
 
@@ -193,7 +194,8 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
     root = tmp_path_factory.mktemp("slash-terminal")
     started: list[tuple[Server, Any, Path]] = []
 
-    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "") -> tuple[Side, Path, Path]:
+    def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: str = "",
+              extra: dict[str, str] | None = None) -> tuple[Side, Path, Path]:
         base = root / f"{'main' if main else 'new'}-{len(started)}"
         home, user = base / "home", base / "user"
         home.mkdir(parents=True)
@@ -203,7 +205,7 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n" + config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-        env = environ(user)
+        env = environ(user) | (extra or {})
         if main:
             env |= {"BENCH_HOME": str(home), "BENCH_CWD": str(home), "HERMES_RUNTIME_DIR": str(base / "runtime")}
             argv = [str(launcher()), str(venv() / "bin" / "python"), "-m", "tui_gateway.entry"]
@@ -213,7 +215,7 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., tu
         with (base / "stderr").open("w") as errors:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, env=env,
                                     cwd=home, text=True)
-        server = Server(proc, main)
+        server = Server(proc, main, env)
         started.append((server, provider, base))
         side = Side(server)
         side.open()
@@ -399,3 +401,28 @@ def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[1][1] == ("personality: Pirate", None, None)
     for line, theirs, ours in found:
         assert ours == theirs, line
+
+
+# The network cut (a dead proxy, as tests/differential/test_cli_version_vs_main.py does), so the update status
+# that needs GitHub is unknown on both sides instead of racing it; the fake provider stays reachable.
+OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+           "http_proxy": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+
+
+def test_version_prints_what_hermes_version_prints(sides: Any) -> None:
+    """`/version` in the terminal UI is `hermes --version` on the same install and home, on each side (main's
+    terminal UI runs it in its slash worker: `_print_version_info(check_updates=True)`). The two installs differ
+    (version, commit, directory), so across sides the report's rows are compared, not their values; the values
+    themselves are compared with main's on generated installs in tests/differential/test_cli_version_vs_main.py."""
+    printed: dict[bool, list[str]] = {}
+    for main in (True, False):
+        side, home, _log = sides(main, extra=OFFLINE)
+        text = shown(main, side.command("/version"))[0]
+        argv = ([str(launcher()), str(venv() / "bin" / "python"), "-m", "hermes_cli.main", "--version"] if main
+                else [str(Path(sys.executable).parent / "hermes"), "--version"])
+        cli = subprocess.run(argv, env=side.server.env, cwd=home, capture_output=True, text=True, timeout=120)
+        assert text == cli.stdout.rstrip("\n"), "main" if main else "new"
+        printed[main] = text.splitlines()
+    assert printed[True][0].startswith("Hermes Agent v") and printed[False][0].startswith("Hermes Agent v")
+    rows = {main: [line.partition(":")[0] for line in lines[1:5]] for main, lines in printed.items()}
+    assert rows[False] == rows[True] == ["Install directory", "Install method", "Python", "OpenAI SDK"]

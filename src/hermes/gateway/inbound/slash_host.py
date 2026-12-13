@@ -56,7 +56,8 @@ CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "
 
 TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
-                                groups.CHAT_PERSONALITY, elsewhere=CHAT)
+                                groups.CHAT_PERSONALITY, groups.CHAT_INFO,
+                                groups.CHAT_REPORTS, elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:

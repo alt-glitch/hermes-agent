@@ -16,6 +16,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from hermes.agent import CompactionPolicy
+from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
@@ -117,9 +119,11 @@ class ServerHost:
         reading = stored_context(services, key) if key and row else None
         saved = SessionStore(services.catalog.db).load_tip(stored_session_id(key)) if key and row else None
         anchor = saved.replay()[1] if saved is not None else None
-        window = context_window(route.model, route.provider, model.context_length
-                                if isinstance(model.context_length, int) else None) if route else (
+        pinned = model.context_length if isinstance(model.context_length, int) and model.context_length > 0 else None
+        window = context_window(route.model, route.provider, pinned) if route else (
             reading.context_max if reading else 0)
+        mark = "pinned" if pinned else ("fallback" if route and not context_window(
+            route.model, route.provider, base_url=route.endpoint.url, default=0) else "")
         base_url = str(model.base_url or "") or self.environ.get("OPENROUTER_BASE_URL", "")
         turns = AgentSection.of(self.config).max_turns
         return Facts(
@@ -133,7 +137,13 @@ class ServerHost:
             max_turns=turns if isinstance(turns, int) and turns > 0 else None,
             verbose=self.setting("tool_progress") == "verbose",
             messages=sum(1 for message in self.messages() if message.get("role") != "system"),
-            compressions=_compressions(services, key) if key and row else 0)
+            compressions=_compressions(services, key) if key and row else 0,
+            threshold=CompactionPolicy.from_config(Config(dict(self.config)), window).threshold if window else 0,
+            window_mark=mark)
+
+    def resident(self) -> bool:
+        """This server holds the conversation open (`main`'s resident agent)."""
+        return self._session is not None and self._services.engine.peek(self._session) is not None
 
     def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None:
         """The open session's full reading; a stored conversation this server has not opened is priced from

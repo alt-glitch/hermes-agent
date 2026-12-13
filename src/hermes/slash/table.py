@@ -51,7 +51,7 @@ UNBUILT: frozenset[str] = frozenset({
     "status", "context", "whoami", "config", "model", "personality", "diff", "footer", "mute", "topic", "yolo",
     "approvals", "fast", "skin", "voice", "wake", "tools", "mcp", "pet", "learn", "init", "cron", "curator",
     "kanban", "reload", "browser", "plugins", "palette", "usage", "login", "billing", "copy", "paste",
-    "image", "update", "version", "debug", "toolsets", "platforms", "verbose",
+    "image", "update", "debug", "toolsets", "platforms", "verbose",
 })
 
 
