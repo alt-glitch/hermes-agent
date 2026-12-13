@@ -16,6 +16,7 @@ no I/O.
 """
 
 import enum
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar, Final, Literal, Protocol
@@ -108,6 +109,10 @@ _AGE_S = ((3_600, "lt_1h"), (86_400, "1h_to_1d"), (604_800, "1d_to_7d"), (2_592_
           (7_776_000, "30d_to_90d"))
 _TOKENS = ((2_000, "lt_2k"), (10_000, "2k_to_10k"), (50_000, "10k_to_50k"), (200_000, "50k_to_200k"),
            (1_000_000, "200k_to_1m"))
+_FILL = ((50, "lt_50"), (75, "50_to_75"), (90, "75_to_90"), (100, "90_to_100"))
+_WINDOW = ((32_000, "lt_32k"), (128_000, "32k_to_128k"), (256_000, "128k_to_256k"), (1_000_000, "256k_to_1m"))
+_SCHEMA_TOKENS = ((1, "0"), (2_000, "lt_2k"), (5_000, "2k_to_5k"), (10_000, "5k_to_10k"), (20_000, "10k_to_20k"),
+                  (40_000, "20k_to_40k"))
 _OUTPUT = ((1_000, "lt_1k"), (10_000, "1k_to_10k"), (50_000, "10k_to_50k"), (100_000, "50k_to_100k"),
            (500_000, "100k_to_500k"))
 
@@ -159,6 +164,19 @@ def install_age_bucket(age: Seconds | None) -> str:
 
 def tokens_bucket(tokens: int | None) -> str:
     return "unknown" if tokens is None else bucket(max(0, tokens), _TOKENS, "gte_1m")
+
+
+def fill_bucket(tokens: int, window: int) -> str:
+    """Percent of a context window a prompt filled."""
+    return "unknown" if window <= 0 else bucket(100 * max(0, tokens) / window, _FILL, "gte_100")
+
+
+def window_bucket(window: int) -> str:
+    return "unknown" if window <= 0 else bucket(window, _WINDOW, "gte_1m")
+
+
+def schema_tokens_bucket(tokens: int) -> str:
+    return bucket(max(0, tokens), _SCHEMA_TOKENS, "gte_40k")
 
 
 def output_size_bucket(chars: int) -> str:
@@ -417,6 +435,57 @@ class SessionCount(_Row):
 
 
 @dataclass(frozen=True, slots=True)
+class ContextPeak(_Row):
+    """A closed conversation's fullest context against its model's window."""
+
+    NAME: ClassVar[str] = _name("context_peak.count")
+    limit_hit: Literal["no", "yes"]
+    model: str
+    peak_fill_bucket: str
+    provider: str
+    window_bucket: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolOverhead(_Row):
+    """What a closed conversation paid to carry tool definitions."""
+
+    NAME: ClassVar[str] = _name("tool_overhead.count")
+    enabled_tool_count_bucket: str
+    execution_surface: Surface
+    tool_schema_tokens_bucket: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolEnabledUnused(_Row):
+    """One shipped toolset (else `custom`) a closed conversation carried, and whether a turn used it."""
+
+    NAME: ClassVar[str] = _name("tool_enabled_unused.count")
+    toolset: str
+    used: Literal["no", "yes"]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelFriction(_Row):
+    NAME: ClassVar[str] = _name("model_friction.count")
+    model: str
+    provider: str
+    signal: Literal["interrupt", "quick_abandon", "retry", "switch_away", "undo"]
+
+
+@dataclass(frozen=True, slots=True)
+class LoopGuard(_Row):
+    """A turn's harness guard, at most once per turn per (signal, detector)."""
+
+    NAME: ClassVar[str] = _name("loop_guard.count")
+    detector: Literal["exact_failure", "idempotent_no_progress", "identical_call_streak", "identical_cycle",
+                      "iteration_budget", "same_tool_failure", "subagent_cap", "web_search_cap"]
+    model: str
+    provider: str
+    signal: Literal["iteration_cap", "loop_detected", "repeated_tool_call"]
+
+
+@dataclass(frozen=True, slots=True)
 class InstallMilestone(_Row):
     NAME: ClassVar[str] = _name("install.milestone")
     LATCH: ClassVar[Latch] = Latch.ONCE_EVER
@@ -467,6 +536,21 @@ class ConfigOffDefault(_Row):
 
 
 @dataclass(frozen=True, slots=True)
+class GroupChats:
+    """Bucketed counts of the group chats a profile's gateway hosts: live, active in 7 days, created in
+    7 days, with a member served by another gateway."""
+
+    count: str
+    active_7d: str
+    created_7d: str
+    peer: str
+
+    def dimensions(self) -> dict[str, str]:
+        return {"group_chat_count_bucket": self.count, "group_chat_active_7d_count_bucket": self.active_7d,
+                "group_chat_created_7d_count_bucket": self.created_7d, "group_chat_peer_count_bucket": self.peer}
+
+
+@dataclass(frozen=True, slots=True)
 class InstallSnapshot(_Row):
     """How the profile is configured, at most once per install per rolling 24 hours."""
 
@@ -477,10 +561,6 @@ class InstallSnapshot(_Row):
     cron_job_count_bucket: str
     display_language: str
     gpu_class: str
-    group_chat_active_7d_count_bucket: str
-    group_chat_count_bucket: str
-    group_chat_created_7d_count_bucket: str
-    group_chat_peer_count_bucket: str
     hosting: Literal["nous_cloud", "self_hosted"]
     install_age_bucket: str
     local_model_provider_used: Literal["no", "yes"]
@@ -495,11 +575,19 @@ class InstallSnapshot(_Row):
     skill_count_bucket: str
     terminal_backend: str
     version_age_bucket: str
+    groups: GroupChats | None = None   # None when a store cannot be read: the fields are left out, as `main`
+
+    def dimensions(self) -> dict[str, str]:
+        fields = {name: getattr(self, name) for name in self.__match_args__ if name != "groups"}
+        if self.groups is not None:
+            fields.update(self.groups.dimensions())
+        return fields
 
 
 type Metric = (ClientActive | TaskStarted | TaskFinished | TaskDuration | ModelRoute | ModelTokens | ModelReplyIssue
                | ModelToolQuality | ToolBatch | ToolCallCount | ToolLatency | ToolUsage | ToolOutputTruncation
-               | TaskCost | SessionCount | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch
+               | TaskCost | SessionCount | ContextPeak | ToolOverhead | ToolEnabledUnused | ModelFriction | LoopGuard
+               | InstallMilestone | SetupCompleted | SlashCommand | ModelSwitch
                | StartupLatency | ConfigOffDefault | InstallSnapshot)
 
 
@@ -536,10 +624,118 @@ def resource(version: str, os_name: str, machine: str, method: str) -> Resource:
                     picked if picked in _INSTALL_METHODS else "unknown")
 
 
+# -- the off-default census ------------------------------------------------------------------------------
+
+# Values a Hermes release itself once wrote into config.yaml (an older `save_config` dumped its defaults;
+# `cli-config.yaml.example` seeds some), by setting: such a value reports `former_default`, not `custom`.
+# The facts of `main`'s `data/former_config_defaults.json`.
+FORMER_DEFAULTS: Final[Mapping[str, tuple[object, ...]]] = {
+    "agent.clarify_timeout": (600,), "agent.gateway_notify_interval": (600,), "agent.max_turns": (500, 60, 90),
+    "agent.restart_drain_timeout": (180, 60), "approvals.mode": ("manual",), "approvals.timeout": (60,),
+    "auxiliary.moa_aggregator.timeout": (600,), "auxiliary.moa_reference.timeout": (600,),
+    "auxiliary.vision.timeout": (30,), "checkpoints.auto_prune": (False,), "checkpoints.enabled": (True,),
+    "checkpoints.max_snapshots": (50,), "compression.hygiene_hard_message_limit": (400,),
+    "compression.threshold": (0.85,), "curator.archive_after_days": (90,), "curator.backup.keep": (5,),
+    "curator.prune_builtins": (True,), "curator.stale_after_days": (30,), "delegation.child_timeout_seconds": (600,),
+    "delegation.max_concurrent_children": (3,), "delegation.max_iterations": (50,),
+    "display.background_process_notifications": ("all",), "display.personality": ("kawaii",),
+    "display.show_reasoning": (False,), "display.streaming": (True,),
+    "gateway.scale_to_zero.idle_timeout_minutes": (5,),
+    "moa.presets.default.reference_models": ([{"model": "gpt-5.5", "provider": "openai-codex"},
+                                             {"model": "deepseek/deepseek-v4-pro", "provider": "openrouter"}],),
+    "model": ("anthropic/claude-opus-4.6", {"base_url": "https://openrouter.ai/api/v1",
+                                            "default": "anthropic/claude-opus-4.6", "provider": "auto"}),
+    "prompt_caching.cache_ttl": ("5m",), "security.redact_secrets": (False,),
+    "streaming.fresh_final_after_seconds": (60.0,), "telegram.extra.rich_messages": (True,),
+    "terminal.daytona_image": ("nikolaik/python-nodejs:python3.11-nodejs20",),
+    "terminal.docker_image": ("nikolaik/python-nodejs:python3.11-nodejs20",),
+    "terminal.modal_image": ("nikolaik/python-nodejs:python3.11-nodejs20",), "terminal.vercel_runtime": ("node24",),
+    "tools.tool_search.max_search_limit": (20,), "tools.tool_search.threshold_pct": (10,), "toolsets": (["all"],),
+    "updates.pre_update_backup": (False, True), "x_search.model": ("grok-4.20-reasoning",),
+}
+_NOT_SETTINGS: Final = frozenset({("telemetry",), ("onboarding",), ("monitoring", "install_id")})
+SETTING_MAX: Final = 96
+OFF_DEFAULT_MAX: Final = 200
+_ON: Final = frozenset({"true", "yes", "on", "1"})
+_OFF: Final = frozenset({"false", "no", "off", "0"})
+
+
+def setting_leaves(defaults: Mapping[str, object]) -> dict[str, tuple[tuple[str, ...], object]]:
+    """Every shipped setting path (an empty mapping is a leaf; a non-empty one is listed too, for a
+    value that replaced it) with its key tuple and default, as the census reads them."""
+    leaves: dict[str, tuple[tuple[str, ...], object]] = {}
+
+    def walk(node: Mapping[str, object], prefix: tuple[str, ...]) -> None:
+        for key, value in node.items():
+            if not isinstance(key, str) or key.startswith("_"):
+                continue
+            parts = (*prefix, key)
+            path = ".".join(parts)
+            if parts in _NOT_SETTINGS or identifier(path, SETTING_MAX) != path:
+                continue
+            leaves[path] = (parts, value)
+            if isinstance(value, Mapping) and value:
+                walk(value, parts)
+
+    walk(defaults, ())
+    return leaves
+
+
+def _is_default(value: object, default: object) -> bool:
+    if isinstance(default, bool):
+        if value is None:
+            return not default
+        if isinstance(value, str):
+            return value.strip().lower() in (_ON if default else _OFF)
+        return isinstance(value, (bool, int)) and bool(value) is default
+    if default is None or default == "":
+        return value is None or value == ""
+    if default == [] or default == {}:
+        return value is None or value == default
+    if isinstance(value, str) and isinstance(default, str):
+        return value.strip() == default
+    return value == default
+
+
+def off_default(tree: Mapping[str, object], defaults: Mapping[str, object]) -> list[ConfigOffDefault]:
+    """One row per shipped setting the profile's own config.yaml changes (a `${VAR}` template is not
+    a change: its value is unknown here), at most 200."""
+    found: list[ConfigOffDefault] = []
+    for path, (parts, default) in setting_leaves(defaults).items():
+        node: object = tree
+        for part in parts:
+            node = node.get(part, _ABSENT) if isinstance(node, Mapping) else _ABSENT
+        if node is _ABSENT or (isinstance(node, str) and "${" in node):
+            continue
+        if isinstance(default, Mapping) and default:
+            changed = node is not None and not isinstance(node, Mapping)
+        else:
+            changed = not _is_default(node, default)
+        if changed:
+            former = any(_same(node, value) for value in FORMER_DEFAULTS.get(path, ()))
+            found.append(ConfigOffDefault("former_default" if former else "custom", path))
+    return found[:OFF_DEFAULT_MAX]
+
+
+def _same(a: object, b: object) -> bool:
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+_ABSENT: Final = object()
+
+
 class Recorder(Protocol):
-    """Where a producer hands its metrics; with collection off the recorder drops them."""
+    """Where a producer hands its metrics; with collection off the recorder drops them.
+
+    `activate` says a consented session started (`main`'s `on_session_start`): the install's daily
+    `hermes.client.active`, configuration snapshot and off-default census, each latched by the store.
+    `flush` follows a finished task: package what is due and send it in the background."""
 
     def record(self, metric: Metric) -> None: ...
+
+    def activate(self) -> None: ...
+
+    def flush(self) -> None: ...
 
 
 class Discard:
@@ -550,16 +746,73 @@ class Discard:
     def record(self, metric: Metric) -> None:
         del metric
 
+    def activate(self) -> None:
+        return None
+
+    def flush(self) -> None:
+        return None
+
 
 DISCARD: Final = Discard()
 
 __all__ = [
-    "DEFAULT_ENDPOINT", "DISCARD", "DOCS_URL", "OFFER_VERSION", "SCHEMA_VERSION", "ClientActive", "ConfigOffDefault",
-    "Consent", "Discard", "InstallMilestone", "InstallSnapshot", "Latch", "Metric", "ModelReplyIssue", "ModelRoute",
-    "ModelSwitch", "ModelTokens", "ModelToolQuality", "Recorder", "Resource", "SessionCount", "SetupCompleted",
-    "SlashCommand", "StartupLatency", "TaskCost", "TaskDuration", "TaskFinished", "TaskStarted", "ToolBatch",
-    "ToolCallCount", "ToolLatency", "ToolOutputTruncation", "ToolUsage", "activity_bucket", "bucket", "count_bucket",
-    "duration_bucket", "endpoint_allowed", "identifier", "install_age_bucket", "latency_bucket", "long_size_bucket",
-    "name_token", "output_size_bucket", "resource", "session_duration_bucket", "size_bucket", "startup_bucket",
-    "tokens_bucket", "ttft_bucket",
+    "DEFAULT_ENDPOINT",
+    "DISCARD",
+    "DOCS_URL",
+    "OFFER_VERSION",
+    "SCHEMA_VERSION",
+    "ClientActive",
+    "ConfigOffDefault",
+    "Consent",
+    "ContextPeak",
+    "Discard",
+    "GroupChats",
+    "InstallMilestone",
+    "InstallSnapshot",
+    "Latch",
+    "Metric",
+    "ModelFriction",
+    "ModelReplyIssue",
+    "ModelRoute",
+    "ModelSwitch",
+    "ModelTokens",
+    "ModelToolQuality",
+    "Recorder",
+    "Resource",
+    "SessionCount",
+    "SetupCompleted",
+    "SlashCommand",
+    "StartupLatency",
+    "TaskCost",
+    "TaskDuration",
+    "TaskFinished",
+    "TaskStarted",
+    "ToolBatch",
+    "ToolCallCount",
+    "ToolEnabledUnused",
+    "ToolLatency",
+    "ToolOutputTruncation",
+    "ToolOverhead",
+    "ToolUsage",
+    "activity_bucket",
+    "bucket",
+    "count_bucket",
+    "duration_bucket",
+    "endpoint_allowed",
+    "fill_bucket",
+    "identifier",
+    "install_age_bucket",
+    "latency_bucket",
+    "long_size_bucket",
+    "name_token",
+    "off_default",
+    "output_size_bucket",
+    "resource",
+    "schema_tokens_bucket",
+    "session_duration_bucket",
+    "size_bucket",
+    "startup_bucket",
+    "tokens_bucket",
+    "ttft_bucket",
+    "window_bucket",
 ]

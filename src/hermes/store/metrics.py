@@ -112,6 +112,8 @@ _CONSENTED: Final = """EXISTS (SELECT 1 FROM send_consent_windows w
 
 type Clock = Callable[[], datetime]
 type Write = Callable[[sqlite3.Connection], None]
+# The day's configuration snapshot and off-default rows, read when they are due.
+type Census = Callable[[], tuple[m.InstallSnapshot, list[m.ConfigOffDefault]]]
 
 
 def stamp(value: datetime) -> str:
@@ -610,9 +612,10 @@ class Metrics:
     on the recorder's own `Background`; `close` waits a bounded time for that pass."""
 
     def __init__(self, home: Path, resource: m.Resource, *, now: Clock = lambda: datetime.now(UTC),
-                 post: Post = post, install_age: Callable[[], Seconds | None] = lambda: None) -> None:
+                 post: Post = post, install_age: Callable[[], Seconds | None] = lambda: None,
+                 census: Census | None = None) -> None:
         self.home, self.resource = home, resource
-        self._now, self._post, self._install_age = now, post, install_age
+        self._now, self._post, self._install_age, self._census = now, post, install_age, census
         self._store: MetricsStore | None = None
         self._owner = Background("shared-metrics")
         self._job: Job | None = None
@@ -647,6 +650,19 @@ class Metrics:
                     self._reached(store).add(name)
         except (sqlite3.Error, OSError):
             logger.warning("Shared metric %s not recorded", metric.NAME, exc_info=True)
+
+    def activate(self) -> None:
+        """A consented session started: the install's `hermes.client.active` (once per rolling day),
+        and with the day's first one the configuration snapshot and the off-default census."""
+        if not self.consent().enabled:
+            return
+        self.record(m.ClientActive())
+        if self._census is None or not self.due(m.InstallSnapshot.NAME):
+            return
+        snapshot, settings = self._census()
+        self.record(snapshot)
+        for row in settings:
+            self.record(row)
 
     def _reached(self, store: MetricsStore) -> set[str]:
         if self._milestones is None:

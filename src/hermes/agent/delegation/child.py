@@ -26,6 +26,7 @@ from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
 from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
 from hermes.agent.images import load
+from hermes.agent.metering import Attribution
 from hermes.core.config.store import Config
 from hermes.core.delegation import ChildAction, StopChild
 from hermes.core.home import Home
@@ -164,9 +165,10 @@ def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRo
                      route=routed.route if routed else None, fallback=routed.chain if routed else ())
     reasoning = routed.reasoning if routed else None
     level = parent.reasoning if reasoning is None else ("none" if not reasoning.enabled else reasoning.effort)
+    who = parent.attribution or Attribution.of(parent.source, oneshot=parent.oneshot)
     return replace(parent, source="subagent", platform="subagent", ignore_rules=True, child=spec,
                    model=(routed.model if routed else None) or parent.model, reasoning=level,
-                   detached_results=False)
+                   detached_results=False, attribution=who.delegated())
 
 
 def open_child(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> Session:

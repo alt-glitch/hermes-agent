@@ -3,12 +3,14 @@
 A thin caller: the flags parsed once into the agent's options, then `hermes.agent`'s one-shot.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent import SessionOptions, run_oneshot
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 from hermes.cli.context import NotBuilt
+from hermes.cli.metrics import recorder
 from hermes.core.home import initialize
 
 if TYPE_CHECKING:
@@ -38,7 +40,12 @@ def main(ctx: Context) -> int:
     from hermes.cli.gateway_demand import ensure_behind
 
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
-    return run_oneshot(args.oneshot, ctx.home, options, environ=ctx.environ, cwd=Path.cwd())
+    metrics = recorder(ctx.home, ctx.environ)
+    try:
+        return run_oneshot(args.oneshot, ctx.home, replace(options, metrics=metrics), environ=ctx.environ,
+                           cwd=Path.cwd())
+    finally:
+        metrics.close()
 
 
 def _split(value: str | None) -> tuple[str, ...] | None:

@@ -159,6 +159,8 @@ class ToolOutcome:
     parts: tuple[Mapping[str, Any], ...] = ()
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
+    produced: int | None = None  # characters the handler returned (text parts summed), before the result cap
+    capped: bool = False         # the result cap saved the full text to a file and sent a summary
 
 
 @dataclass(slots=True)
