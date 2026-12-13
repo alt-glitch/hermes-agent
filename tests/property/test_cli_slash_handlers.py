@@ -96,7 +96,7 @@ class FakeHost:
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, OWN,
+    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, OWN,
     refused={"voice": SPEECH, "wake": SPEECH, "tools": NOT_BUILT, "bg": NOT_BUILT})
 
 
@@ -189,13 +189,19 @@ def test_each_surface_table_answers_every_offered_command() -> None:
         assert all(table.answers(command.name) for command in offered(table.surface)), table.surface
 
 
+def _chat_table() -> Table[FakeHost]:
+    """The shared part of a chat's table; what the gateway's own host and chat layer answer is named elsewhere."""
+    return bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
+                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
+                                           "context", "queue", "retry", "status", "undo", "usage", "whoami"),
+                                refused={"bg": NOT_BUILT})
+
+
 def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
     """main's gateway answers a terminal-only command (`/config`) as unknown (`_hm_unknown_slash_reply`)."""
     host = FakeHost(home)
     host.surface = Surface.GATEWAY
-    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
-                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"),
-                                refused={"bg": NOT_BUILT})
+    chat = _chat_table()
     words = shared_dispatch("/config", host, chat).plain()
     assert words == STRINGS("gateway.unknown_command", command="config")
 
@@ -204,9 +210,7 @@ def test_a_chats_help_with_a_superscript_digit_is_the_help(home: Path) -> None:
     """`'²'.isdigit()` holds and `int('²')` raises: a chat's `/help ²` is the help, not a page or a crash."""
     host = FakeHost(home)
     host.surface = Surface.GATEWAY
-    chat = bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO,
-                                elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms"),
-                                refused={"bg": NOT_BUILT})
+    chat = _chat_table()
     assert shared_dispatch("/help ²", host, chat).plain() == shared_dispatch("/help", host, chat).plain()
 
 
