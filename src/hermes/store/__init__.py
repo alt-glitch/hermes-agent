@@ -63,6 +63,7 @@ __all__ += [
     "prune_advisor",
     "queries",
     "records",
+    "recovery",
     "repair",
     "rescue",
     "retention",

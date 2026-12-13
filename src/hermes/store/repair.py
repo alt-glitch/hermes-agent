@@ -34,6 +34,7 @@ from hermes.core.fs import FileLock, write_json
 from hermes.core.units import Seconds
 from hermes.store.db import statements
 from hermes.store.holders import refusal
+from hermes.store.state_upgrade import plan
 
 FTS_TABLES = ("messages_fts", "messages_fts_trigram")
 MAX_ATTEMPTS = 3          # failed repairs of one damaged file before `repair` stops trying
@@ -151,6 +152,18 @@ def drift(path: Path) -> str | None:
             if missing := next((column for column in columns if column not in have), None):
                 return f"no such column: {table}.{missing}"
     return None
+
+
+def fts_work(path: Path) -> bool:
+    """Whether the search index is on a layout older than `main`'s compact (v23 external-content) one, half
+    rebuilt, or missing its stamp: what `sessions optimize-storage` (the store's FTS upgrade steps) has to do.
+    Read only; a file too old for the probes to run (a column they read is missing) has that work too."""
+    with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        try:
+            return any(step.needed(conn) for step in plan(path).steps
+                       if step.name.startswith("main.fts") or step.name.endswith(".fts_offer"))
+        except sqlite3.OperationalError:
+            return True
 
 
 # --- the strategies, least destructive first; each changes the snapshot it is given ---------------------

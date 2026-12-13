@@ -1,5 +1,6 @@
 """`hermes sessions`: its command paths, in the order its help lists them."""
 
+from pathlib import Path
 from typing import Annotated, Literal
 
 from hermes.cli.spec import A, Args, C, S, T, handlers
@@ -145,6 +146,22 @@ class SessionsCleanMarkers(Args):
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)')]
 
 
+class SessionsOptimizeStorage(Args):
+    no_vacuum: Annotated[bool, A('--no-vacuum', action='store_true', help="Skip the final VACUUM (index is rebuilt but freed pages aren't returned to the OS until a later VACUUM)")]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip the disk-space confirmation prompt')]
+    force: Annotated[bool, A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)')]
+
+
+class SessionsRecover(Args):
+    source: Annotated[Path, A('--source', type=T('pathlib:Path'), required=True, help='Source state.db or preserved backup to inspect/recover')]
+    output: Annotated[Path | None, A('--output', type=T('pathlib:Path'), help='New recovery database path (required unless --inspect-only)')]
+    inspect_only: Annotated[bool, A('--inspect-only', action='store_true', help='Only report canonical table readability; do not create an output database')]
+    work_dir: Annotated[Path | None, A('--work-dir', type=T('pathlib:Path'), help='Existing directory for the disposable source copy (defaults beside the output)')]
+    chunk_size: Annotated[int, A('--chunk-size', default=1000, type=int, help='Rows committed per recovery batch (default: 1000)')]
+    allow_partial: Annotated[bool, A('--allow-partial', action='store_true', help='Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded')]
+    report: Annotated[Path | None, A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)')]
+
+
 class SessionsRepair(Args):
     check_only: Annotated[bool, A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it')]
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
@@ -208,13 +225,10 @@ NODES = (
       description='Before the #78148 fix, a local tool-call template could persist a bare bracketed marker (e.g. "[memory]") as an assistant turn\'s content instead of real text. This is already repaired in memory on every session load, so running this is optional — it rewrites the affected rows once, in place, so long-lived sessions stop re-scanning/re-repairing the same rows on every resume. Only the content column is touched; tool_calls and every other column on the row are left untouched.',
       arguments=SessionsCleanMarkers),
     C(('sessions', 'optimize-storage'),
+      handler=_maintenance('optimize_storage'),
       help='Migrate the search index to the compact v23 layout (reclaims disk on large DBs)',
       description='Rebuild the full-text search index in the compact v23 external-content layout. On large databases this reclaims a large fraction of state.db (the old layout stored duplicate copies of every message and indexed tool output). Runs foreground with progress for every phase (refusing while a gateway or other Hermes process holds state.db, pacing itself if one opens it mid-run) and VACUUMs at the end. Safe to interrupt and re-run — it resumes where it left off. No conversation data is changed; only the search index is rebuilt.',
-      arguments=(
-        A('--no-vacuum', action='store_true', help="Skip the final VACUUM (index is rebuilt but freed pages aren't returned to the OS until a later VACUUM)"),
-        A('--yes', '-y', action='store_true', help='Skip the disk-space confirmation prompt'),
-        A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)'),
-    )),
+      arguments=SessionsOptimizeStorage),
     C(('sessions', 'repair'),
       handler=_maintenance('repair'),
       help='Repair a malformed state.db schema so hidden sessions reappear',
@@ -257,17 +271,10 @@ NODES = (
         A('--json', action='store_true', help='Machine-readable output'),
     )),
     C(('sessions', 'recover'),
+      handler=_maintenance('recover'),
       help='Rebuild canonical session data into a separate clean database',
       description='Offline, non-destructive recovery for a damaged state.db. The source database and its WAL/SHM/rollback-journal sidecars are copied before SQLite opens anything. Canonical rows are rebuilt into a new output database; derived search indexes are recreated and the active database is never replaced automatically.',
-      arguments=(
-        A('--source', type=T('pathlib:Path'), required=True, help='Source state.db or preserved backup to inspect/recover'),
-        A('--output', type=T('pathlib:Path'), help='New recovery database path (required unless --inspect-only)'),
-        A('--inspect-only', action='store_true', help='Only report canonical table readability; do not create an output database'),
-        A('--work-dir', type=T('pathlib:Path'), help='Existing directory for the disposable source copy (defaults beside the output)'),
-        A('--chunk-size', default=1000, type=int, help='Rows committed per recovery batch (default: 1000)'),
-        A('--allow-partial', action='store_true', help='Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded'),
-        A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)'),
-    )),
+      arguments=SessionsRecover),
     C(('sessions', 'stats'),
       config_free=True,
       handler=_sessions('stats'),

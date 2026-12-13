@@ -1,14 +1,18 @@
 """Local session index maintenance, `state.db` repair and legacy tool-call marker cleanup."""
 
+import json
+import os
+import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands.sessions import _confirm as confirm
 from hermes.cli.commands.sessions import _with_store, with_reader
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import DatabaseSection
-from hermes.store import StoreError, holders, maintenance
+from hermes.store import StoreError, holders, maintenance, recovery
 from hermes.store import repair as state_repair
 from hermes.store.sessions import upgrade_state
 
@@ -17,6 +21,8 @@ if TYPE_CHECKING:
     from hermes.cli.table.sessions import (
         SessionsCleanMarkers,
         SessionsOptimize,
+        SessionsOptimizeStorage,
+        SessionsRecover,
         SessionsRepair,
         SessionsSetJournalMode,
     )
@@ -185,3 +191,134 @@ def _configured_journal_mode(ctx: Context[SessionsSetJournalMode]) -> str:
         return "wal"
     mode = raw.strip().lower() if isinstance(raw, str) else ""
     return mode if mode in ("wal", "delete") else "wal"
+
+
+def optimize_storage(ctx: Context[SessionsOptimizeStorage]) -> int:
+    """`main`'s search-index migration to the compact v23 layout: the store's FTS steps rebuild the index from
+    the messages (no conversation data changes), then VACUUM returns the freed pages."""
+    path = ctx.home.path / "state.db"
+    if not path.exists() or not state_repair.fts_work(path):
+        print("Search index is already on the compact layout — nothing to do.")
+        return 0
+    before = path.stat().st_size
+    before_mb = before / _MIB
+    vacuum = not ctx.args.no_vacuum
+    free = shutil.disk_usage(path.parent).free
+    need = before if vacuum else int(before * 0.3)
+    print(f"Search-index optimization for {path}\n  Current database size: {before_mb:.1f} MB")
+    vacuuming = " incl. VACUUM" if vacuum else ""
+    print(f"  Free disk: {free / _MIB:.0f} MB (need ~{need / _MIB:.0f} MB to complete{vacuuming})")
+    if free < need:
+        print("\n⚠ Not enough free disk to complete safely. Free up space, or run with --no-vacuum "
+              "(rebuilds the index but doesn't reclaim space until a later VACUUM).")
+        return 1
+    if before_mb > 500:
+        print("  This may take a while on a large database. It runs in the foreground with progress below; "
+              "safe to Ctrl-C and re-run (it resumes).")
+    if not ctx.args.yes and (refused := confirm("Proceed? [y/N] ")) is not None:
+        return refused
+    if not ctx.args.force and (refusal := holders.refusal(path, "optimize-storage")):
+        print(refusal)
+        return 1
+    print("Optimizing search-index storage…")
+    try:
+        upgrade_state(ctx.home.path, keep_backup=False)
+        if vacuum:
+            with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+                conn.execute("VACUUM")
+    except (OSError, sqlite3.Error, StoreError) as error:
+        print(f"Error: optimization failed: {error}\nNo data was lost. Re-run to resume.")
+        return 1
+    print("✓ Search index optimized.")
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        after = conn.execute("PRAGMA page_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+    saved = before_mb - after / _MIB
+    label = f"reclaimed {saved:.1f} MB" if saved >= 0 else f"grew by {-saved:.1f} MB"
+    print(f"  Database size: {before_mb:.1f} MB -> {after / _MIB:.1f} MB ({label})")
+    return 0
+
+
+def recover(ctx: Context[SessionsRecover]) -> int:
+    """`main`'s offline recovery: on a disposable copy of the source, never touching the active database."""
+    args = ctx.args
+    report_path = args.report
+    if not args.inspect_only and args.output is not None and report_path is None:
+        report_path = args.output.with_name(args.output.name + ".recovery.json")
+    usage = ((args.inspect_only and args.output is not None, "--output cannot be used with --inspect-only."),
+             (args.inspect_only and args.allow_partial, "--allow-partial cannot be used with --inspect-only."),
+             (not args.inspect_only and args.output is None, "--output is required unless --inspect-only is used."),
+             (report_path is not None and os.path.lexists(report_path.expanduser()),
+              f"refusing to overwrite existing report: {report_path}"))
+    for bad, message in usage:
+        if bad:
+            print(f"Error: {message}")
+            return 2
+    try:
+        if args.inspect_only:
+            report = recovery.inspect(args.source, work_dir=args.work_dir)
+        else:
+            print("Recovering canonical session data into a new database…")
+            progress = _Progress()
+            assert args.output is not None
+            report = recovery.recover(args.source, args.output, work_dir=args.work_dir, chunk_size=args.chunk_size,
+                                      allow_partial=args.allow_partial, progress=progress)
+            progress.finish()
+    except (recovery.RecoveryError, OSError, sqlite3.DatabaseError) as error:
+        print(f"Error: session recovery failed: {error}\nThe supplied source database was not replaced or deleted.")
+        return 1
+    if report_path is None:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        try:
+            destination = report_path.expanduser().parent.resolve(strict=True) / report_path.name
+            with destination.open("x", encoding="utf-8") as handle:
+                json.dump(report, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+        except OSError as error:
+            print(f"Error: could not write recovery report: {error}")
+            return 1
+        print(f"Recovery report: {destination}")
+    if args.inspect_only:
+        return 0 if report.get("recoverable") else 1
+    return _verdict(report, args.output, args.allow_partial)
+
+
+class _Progress:
+    """One live-updating `  <table>: n/total` line per table, as `main` draws it."""
+
+    def __init__(self) -> None:
+        self.table: str | None = None
+
+    def __call__(self, info: dict[str, object]) -> None:
+        table = str(info.get("table"))
+        if table != self.table:
+            self.finish()
+            print(f"  {table}: ", end="", flush=True)
+            self.table = table
+        total, copied = info.get("source_rows"), info.get("copied_rows") or 0
+        suffix = f"/{total:,}" if isinstance(total, int) else ""
+        print(f"\r  {table}: {copied:,}{suffix}", end="", flush=True)
+
+    def finish(self) -> None:
+        if self.table is not None:
+            print()
+
+
+def _verdict(report: dict[str, object], output: Path | None, allow_partial: bool) -> int:
+    if report.get("complete"):
+        print(f"✓ Recovered database verified at: {output}\n"
+              "  The active session database was not changed.\n"
+              "  Review the JSON report before installing this database.")
+        return 0
+    if allow_partial and report.get("verified"):
+        verification = report.get("verification")
+        counts = verification.get("table_counts", {}) if isinstance(verification, dict) else {}
+        print(f"✓ Partial recovery output verified at: {output}")
+        print(f"  Recovered {int(counts.get('sessions') or 0):,} sessions and {int(counts.get('messages') or 0):,} "
+              "messages.\n  The active session database was not changed.\n"
+              "  This output is incomplete. Review every skipped range and orphan count in the JSON report before "
+              "installing it.")
+        return 0
+    print("✗ Recovery output did not pass every verification check.\n"
+          "  Do not install it. Review the JSON report for partial data or errors.")
+    return 1
