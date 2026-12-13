@@ -22,7 +22,7 @@ from hermes.rpc.host import App, Ended, Host, Job, start
 from hermes.store import bot_deliveries
 from hermes.store.admissions import Status
 from hermes.store.bot_deliveries import Delivery
-from hermes.tools.bots.message import Route
+from hermes.tools.bots.message import Gate, Route
 
 
 class Recording(Agent):
@@ -160,3 +160,18 @@ def test_a_request_still_being_admitted_is_not_judged_and_one_cut_off_mid_admiss
         assert _settled(apps, tmp_path) == 1
         wake = _wake(engines["default"])
         assert wake["status"] == "failed" and "Nothing reached them; you may resend." in str(wake["outcome"])
+
+
+def test_a_fast_first_answer_waits_for_the_teammates_named_with_it(tmp_path: Path) -> None:
+    """Every teammate of a call has its receipt before the first is admitted: @eve answering before @sam is even
+    asked must not wake the sender with @eve alone (a second wake of the call could never be admitted)."""
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve", "sam")
+        door = _door(apps, tmp_path)
+        eve, sam = Route("local", "eve", "@eve"), Route("local", "sam", "@sam")
+        assert door.gate([eve, sam], "status?") == Gate()
+        door.deliver(eve, "Message from 🤖 Dawn (@default): status?", True)
+        assert _settled(apps, tmp_path) == 0
+        door.deliver(sam, "Message from 🤖 Dawn (@default): status?", True)
+        assert _settled(apps, tmp_path) == 1
+        assert _wake(engines["default"])["outcome"] == "@eve answered. @sam answered."

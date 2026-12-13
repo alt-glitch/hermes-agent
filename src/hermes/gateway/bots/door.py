@@ -102,6 +102,8 @@ class GatewayDoor:
     chains: Chains
     _hop: int = 1
     _body: str = ""
+    _gated: tuple[str, str] = ("", "")
+    """(request, call) of the last gated call: its deliveries share the call and wake the sender together."""
 
     def _turn(self) -> tuple[str, Author | None]:
         """This conversation's running request and, when a teammate's message started it, that teammate."""
@@ -132,7 +134,20 @@ class GatewayDoor:
         self._hop, self._body = verdict.hop, body
         refused |= {name: verdict.refused[key] for name, key in asked.items() if key in verdict.refused}
         notify = frozenset(name for name, key in asked.items() if key in verdict.notify_only)
+        if verdict.refusal is None:
+            # Every teammate of the call has its receipt before the first is admitted: a fast answer never wakes
+            # the sender before the others are even asked.
+            call = _digest([self.app.services.home.profile.name, self.session, request, body])
+            self._gated = (request, call)
+            sending = [r for r in routes if r.kind == "local" and r.recipient not in refused]
+            for index, found in enumerate(sending):
+                bot_deliveries.record(self.app.services.state, self._receipt(found, call, index, True))
         return Gate(verdict.refusal, refused, notify)
+
+    def _receipt(self, route: Route, call: str, index: int, reply: bool) -> Delivery:
+        delivery = "bot:" + _digest([call, route.recipient])
+        return Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
+                        index=index, epoch=self.app.services.epoch)
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject:
         if route.kind != "local":
@@ -142,15 +157,16 @@ class GatewayDoor:
         target = self.peers(route.recipient)
         if target is None:
             return no_owner(route, text, reply) | {"to": route.label}
-        live = self.app.services.live
-        running = live.running_request(self.session)
-        call = _digest([self.app.services.home.profile.name, self.session, running[1] if running else "", text])
-        delivery = DeliveryId("bot:" + _digest([call, route.recipient]))
+        running = self.app.services.live.running_request(self.session)
+        request = running[1] if running else ""
         db = self.app.services.state
+        gated_request, call = self._gated
+        if gated_request != request or not call:   # delivered without a gate (no chain rules here)
+            call = _digest([self.app.services.home.profile.name, self.session, request, text])
         named = [r for r in bot_deliveries.pending(db) if r.call == call]
-        index = next((r.index for r in named if r.id == delivery), len(named))
-        receipt = Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
-                           index=index, epoch=self.app.services.epoch)
+        receipt = self._receipt(route, call, len(named), reply)
+        receipt = next((replace(r, reply=reply) for r in named if r.id == receipt.id), receipt)
+        delivery = DeliveryId(receipt.id)
         # The receipt first: a stop right after the admission still finds what it has to wait for.
         bot_deliveries.record(db, receipt)
         author = json.dumps({"id": f"bot:{self.app.services.home.profile.name}", "hops": self._hop, "reply": reply})
@@ -159,9 +175,14 @@ class GatewayDoor:
                 "INSERT INTO state_meta(key, value) VALUES (?, ?)"
                 " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (AUTHOR + delivery, author)))
             admitted = admit(target, delivery, text, self.cwd)
-        except REFUSALS as error:
+        except BaseException as error:
+            # Nothing was admitted: no receipt, no author record, and the ask is the sender's to make again.
             bot_deliveries.done(db, delivery)
+            target.services.state.write(lambda conn: conn.execute(
+                "DELETE FROM state_meta WHERE key = ?", (AUTHOR + delivery,)))
             self.chains.release(self.session, "bot:" + route.recipient, self._body)
+            if not isinstance(error, REFUSALS):
+                raise
             message = f"{route.label} could not take the message ({error}) — the message was NOT sent; it is safe " \
                       "to resend once it is up."
             return {"status": "failed", "delivery_id": delivery, "to": route.label, "error": message,
@@ -186,7 +207,11 @@ def _digest(parts: list[str]) -> str:
 def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObject | None:
     """The final record of *receipt*, or None while its teammate still works on it (or this run still admits it)."""
     if receipt.target_session is None and receipt.epoch == epoch:
-        return None
+        # Still being admitted in this run (or named at the gate and never sent): judged once the wait is over.
+        if now - receipt.created_at < WAIT_LIMIT:
+            return None
+        return {"to": receipt.label, "delivery_id": receipt.id, "status": "ambiguous",
+                "error": "its admission never finished"}
     target = peers(receipt.target)
     entry: JsonObject = {"to": receipt.label, "delivery_id": receipt.id}
     if target is None:
@@ -241,6 +266,9 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
         session = members[0].sender_session
         try:
             admit(app, DeliveryId("wake:" + call), wake_text(finished), cwd, session=session)
+        except Reused:
+            # This call already woke the sender with other words: a second wake can never be admitted.
+            log.error("Bot Mode call %s already woke %s; its later answers are dropped", call, session)
         except REFUSALS:
             log.exception("Could not wake %s with its teammates' answers", session)
             continue
