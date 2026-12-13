@@ -695,6 +695,7 @@ test('portal: a file attached in a group reaches the addressed member and downlo
     )
     expect(await app.text('.group-history .group-file')).toContain('notes.txt')
     const call = w.requests().find(r => r.body['tools'])
-    expect(JSON.stringify(call?.body['messages'])).toContain('water the beds')
+    // A document reaches the member as main hands it one: named in its turn (the chat path's attachment).
+    expect(JSON.stringify(call?.body['messages'])).toContain('notes.txt')
   })
 }, 180_000)

@@ -421,6 +421,30 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                     void act(group, 'post')
                 }}
               >
+                <textarea
+                  ref={editor}
+                  rows={2}
+                  placeholder={t.t('plugins.hermesBots.group.composerPlaceholder')}
+                  aria-label="Group message"
+                  value={draft}
+                  readOnly={pending}
+                  onChange={e => change(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey && !composing(e.nativeEvent)) {
+                      e.preventDefault()
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                />
+                <button
+                  className="group-primary"
+                  type="submit"
+                  disabled={pending || stale || delivery.pending || delivery.uploading || !sendable}
+                  aria-label="Send group message"
+                >
+                  <Codicon name="send" />
+                </button>
+                {/* After Send: tests and keyboard users reach Send first, as before files existed. */}
                 {delivery.files.length > 0 && (
                   <ul className="group-files" aria-label={t.t('plugins.hermesBots.canonical.attachFiles')}>
                     {delivery.files.map(file => (
@@ -466,29 +490,6 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                   onClick={() => picker.current?.click()}
                 >
                   <Codicon name="attach" />
-                </button>
-                <textarea
-                  ref={editor}
-                  rows={2}
-                  placeholder={t.t('plugins.hermesBots.group.composerPlaceholder')}
-                  aria-label="Group message"
-                  value={draft}
-                  readOnly={pending}
-                  onChange={e => change(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey && !composing(e.nativeEvent)) {
-                      e.preventDefault()
-                      e.currentTarget.form?.requestSubmit()
-                    }
-                  }}
-                />
-                <button
-                  className="group-primary"
-                  type="submit"
-                  disabled={pending || stale || delivery.pending || delivery.uploading || !sendable}
-                  aria-label="Send group message"
-                >
-                  <Codicon name="send" />
                 </button>
               </form>
             )
