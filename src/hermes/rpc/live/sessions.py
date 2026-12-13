@@ -332,6 +332,17 @@ class Live:
         running = self.running_request(key)
         return running[0] if running else None
 
+    def working(self) -> list[SessionId]:
+        """The sessions with a turn running or input waiting to run: what a restart when idle waits for."""
+        with self._lock:
+            sessions = list(self._sessions.items())
+        busy: list[SessionId] = []
+        for key, live in sessions:
+            with live.lock:
+                if live.claim is not None or live.inbox:
+                    busy.append(key)
+        return busy
+
     def running_request(self, key: SessionId) -> tuple[TurnId, RequestId] | None:
         """Snapshot a request and its exact turn together for later conditional interruption."""
         live = self.session(key)

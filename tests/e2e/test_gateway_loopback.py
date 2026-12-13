@@ -11,6 +11,7 @@ it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mi
 
 import json
 import os
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -24,6 +25,9 @@ from typing import Any
 import pytest
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
+
+from hermes.core.home import Home
+from hermes.gateway import commands
 
 REPO = Path(__file__).resolve().parents[2]
 HERMES = str(Path(sys.executable).parent / "hermes")
@@ -79,12 +83,13 @@ class Chat:
 
 @dataclass
 class Gateway:
-    start: Callable[[list[dict[str, Any]], str], tuple[Chat, Path]]
+    start: Callable[[list[dict[str, Any]], str, dict[str, str]], tuple[Chat, Path]]
     procs: list[subprocess.Popen[bytes]]
     relaunch: Callable[[], Chat]
 
-    def __call__(self, steps: list[dict[str, Any]], config: str = "") -> tuple[Chat, Path]:
-        return self.start(steps, config)
+    def __call__(self, steps: list[dict[str, Any]], config: str = "",
+                 environ: dict[str, str] | None = None) -> tuple[Chat, Path]:
+        return self.start(steps, config, environ or {})
 
 
 @pytest.fixture
@@ -92,7 +97,10 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
     procs: list[subprocess.Popen[bytes]] = []
     servers: list[Any] = []
 
-    def start(steps: list[dict[str, Any]], config: str = "") -> tuple[Chat, Path]:
+    extra: dict[str, str] = {}
+
+    def start(steps: list[dict[str, Any]], config: str, environ: dict[str, str]) -> tuple[Chat, Path]:
+        extra.update(environ)
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
         home.mkdir()
         server = fake_provider.serve(steps, log)
@@ -102,7 +110,7 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
             f"loopback:\n  port: 0\n  home_channel: home\n{config}")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
-        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC", **extra}
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
         record = home / "gateway" / "loopback.json"
@@ -117,7 +125,7 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
         record = home / "gateway" / "loopback.json"
         record.unlink(missing_ok=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
-        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC", **extra}
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
         until(lambda: record.exists() or procs[-1].poll() is not None, why="the gateway did not start again")
@@ -422,7 +430,7 @@ def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
 def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> None:
     """`/restart` exits 75 (a service manager restarts it); the next process tells the chat that
     asked, in `main`'s words, and the conversation continues."""
-    chat, _log = gateway([{"text": "ok"}, {"text": "still here"}])
+    chat, _log = gateway([{"text": "ok"}, {"text": "still here"}], environ={"HERMES_SUPERVISED_CHILD": "1"})
     chat.send("hello")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "ok")
     chat.send("/restart")
@@ -440,6 +448,34 @@ def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> Non
     back.until(lambda f: f["op"] == "send" and f["text"] == "still here")
     with sqlite3.connect(tmp_path / "home" / "state.db") as db:
         assert db.execute("SELECT COUNT(*) FROM sessions WHERE source = 'loopback'").fetchone() == (1,)
+
+
+BACK = "♻ Gateway restarted successfully. Your session continues."
+
+
+def test_restart_without_a_service_manager_starts_the_next_gateway_itself(gateway, tmp_path: Path) -> None:
+    """With no service manager to restart it, `/restart` starts its successor itself once it has stopped
+    (`main`'s detached restart helper); the chat hears it is back and the conversation continues."""
+    chat, _log = gateway([{"text": "ok"}, {"text": "still here"}])
+    chat.send("hello")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "ok")
+    chat.send("/restart")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("♻ Restarting gateway."))
+    first = gateway.procs[-1]
+    assert first.wait(timeout=30) == 75
+    home, record = Home.at(tmp_path / "home"), tmp_path / "home" / "gateway" / "loopback.json"
+    try:
+        until(lambda: record.exists(), timeout=60, why="no gateway started after the restart")
+        owner = commands.running(home)
+        assert owner is not None and owner.pid != first.pid
+        back = Chat(json.loads(record.read_text())["port"])
+        back.until(lambda f: f["op"] == "send" and f["text"] == BACK)
+        back.send("are you there?", message="after-restart")
+        back.until(lambda f: f["op"] == "send" and f["text"] == "still here")
+    finally:
+        if (owner := commands.running(home)) is not None:
+            os.kill(owner.pid, signal.SIGTERM)
+            until(lambda: commands.running(home) is None, timeout=60, why="the successor did not stop")
 
 
 def test_help_is_mains_command_list_from_the_shared_registry(gateway) -> None:
