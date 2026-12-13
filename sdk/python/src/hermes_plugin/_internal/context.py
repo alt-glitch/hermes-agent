@@ -49,6 +49,27 @@ class NoModel(PluginError):
 
 
 @dataclass(frozen=True, slots=True)
+class UrlRefusal:
+    """(API 1.6) Why Hermes' browser would not open a URL. `message` is the sentence its browser tools give the model
+    (`Blocked: ...`); `host`, `rule` and `source` name the `security.website_blocklist` entry that matched, empty for
+    the other floors (a secret in the URL, a cloud-metadata address, a private address)."""
+
+    message: str
+    host: str = ""
+    rule: str = ""
+    source: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class UrlVerdict:
+    """(API 1.6) `Plugin.check_url`'s answer: `url` normalised as Hermes requests it, and the refusal (None: open
+    it)."""
+
+    url: str
+    refusal: UrlRefusal | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SessionFacts:
     """What Hermes knows about a stored session, read-only. `parent` is the session it was continued or
     delegated from; `delegated` says the parent delegated it (a subagent); `client` names the program
@@ -286,9 +307,22 @@ class Plugin(Protocol):
         ...
 
     def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
-                 timeout: float | None = None) -> Completion:
+                 timeout: float | None = None, temperature: float | None = None,
+                 images: Sequence[tuple[str, bytes]] = ()) -> Completion:
         """One call to the model of side task *task* (declared in `[[task]]`: `auxiliary.<task>` in config,
-        else the main model). Raises NoModel when none is configured, PluginError when the call fails."""
+        else the main model). Raises NoModel when none is configured, PluginError when the call fails.
+
+        (1.6) *images* are `(mime type, bytes)` pictures sent after *user* (the model must read pictures). An empty
+        *system* sends no system message.
+        *timeout* and *temperature* are the plugin's defaults: `auxiliary.<task>.timeout` / `.temperature` win, and
+        for a task declared with `inherit`, so do the inherited task's (`auxiliary.vision.temperature`)."""
+        ...
+
+    def check_url(self, url: str, *, private_ok: bool = True) -> UrlVerdict:
+        """(API 1.6) Whether Hermes' browser would open *url*, by the floors its own browser tools apply: a URL that
+        carries a credential, a cloud-metadata address, then (unless *private_ok*, for a browser that runs on this
+        machine) a private address, then the user's `security.website_blocklist`. Only *url* itself is judged: a
+        redirect or an in-page navigation is the caller's to check."""
         ...
 
     def redact(self, text: str) -> str:
@@ -348,6 +382,13 @@ class ToolCall:
     platform: str = "cli"
     progress: Callable[[str], None] = lambda text: None
     surface: str = ""
+    mask: Callable[[str], str] = lambda text: text
+
+    def redact(self, text: str) -> str:
+        """(API 1.6) *text* as a browser result may reach the model: secrets masked (`Plugin.redact`), and every
+        value `browser_vault` filled into a page in this conversation, wherever it appears (a page that echoes a
+        typed password, a URL that carries it)."""
+        return self.mask(text)
 
 
 @dataclass(frozen=True, slots=True)

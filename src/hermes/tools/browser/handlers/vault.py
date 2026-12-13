@@ -72,7 +72,13 @@ def _unreachable(state: BrowserState, no_page: str) -> dict[str, Any]:
     return _fail(no_page)
 
 
-def _page(state: BrowserState, origins: tuple[str, ...], kind: str, no_page: str) -> Page | dict[str, Any]:
+def _page(ctx: ToolContext, state: BrowserState, origins: tuple[str, ...], kind: str,
+          no_page: str) -> Page | dict[str, Any]:
+    """The page to work on: the plugin browser holding the conversation's page when one does (`main`'s
+    `_page_backend`: it wins over CDP), else the CDP tab on one of *origins* that holds a *kind* form."""
+    if (plugin := ctx.pages.holding()) is not None:
+        found = _vault_page.on_plugin(plugin, origins)
+        return found if found is not None else _fail(no_page)
     supervisor = state.supervisor
     if supervisor is None or not supervisor.alive():
         return _unreachable(state, no_page)
@@ -83,14 +89,14 @@ def _page(state: BrowserState, origins: tuple[str, ...], kind: str, no_page: str
     return page if page is not None else _unreachable(state, no_page)
 
 
-def _bound(state: BrowserState, item: Item, kind: str) -> Page | dict[str, Any]:
+def _bound(ctx: ToolContext, state: BrowserState, item: Item, kind: str) -> Page | dict[str, Any]:
     if not item.origin:
         return _fail(f"Vault item {item.id!r} has no bound origin; {item.kind} items are filled only on the site "
                      "they were saved for.", "no_origin")
-    page = _page(state, (item.origin,), kind, "Could not determine the current page origin. Navigate to the login "
-                                              "page first.")
+    page = _page(ctx, state, (item.origin,), kind,
+                 "Could not determine the current page origin. Navigate to the login page first.")
     if isinstance(page, dict):
-        current = _page(state, ("",), kind, "")
+        current = _page(ctx, state, ("",), kind, "")
         if isinstance(current, Page):
             return _fail(f"Refused: current page origin ({current.origin}) does not match the vault item's bound "
                          f"origin(s) ({item.origin}). Vault fills only run on the exact origin(s) the credential was "
@@ -124,7 +130,7 @@ def _fill(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str, Any]:
         return _fail(f"No vault item with handle {handle!r}. Use browser_vault action=list. To save a credential: run "
                      "`hermes vault add` in a terminal, or in the desktop app open Settings → Credential Vault.")
     item, secret = entry
-    page = _bound(state, item, item.kind)
+    page = _bound(ctx, state, item, item.kind)
     if isinstance(page, dict):
         return page
     if item.kind == "payment" and not _confirm_card(ctx, item, page.origin):
@@ -177,7 +183,8 @@ def _unanswered(kind: str, fallback: str) -> dict[str, Any]:
 
 
 def _save_login(ctx: ToolContext, state: BrowserState, label: str) -> dict[str, Any]:
-    page = _page(state, ("",), "login", "Open the site's login page first; the login is saved for that page's origin.")
+    page = _page(ctx, state, ("",), "login",
+                 "Open the site's login page first; the login is saved for that page's origin.")
     if isinstance(page, dict):
         return page
     origin, host = page.origin, page.origin.split("://", 1)[-1]
@@ -213,7 +220,8 @@ def _enter_code(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str,
         entry = _store(ctx).snapshot().get(handle) if handle else None
     except VaultError:
         entry = None
-    page = _bound(state, entry[0], "otp") if entry else _page(state, ("",), "otp", "No page with a code field is open.")
+    page = _bound(ctx, state, entry[0], "otp") if entry else _page(ctx, state, ("",), "otp",
+                                                                   "No page with a code field is open.")
     if isinstance(page, dict):
         if page.get("error_type") == "origin_mismatch":
             page["next"] = ("If this page asks for the code of a different account, call enter_code without a handle "

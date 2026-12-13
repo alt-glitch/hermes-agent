@@ -58,7 +58,15 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
-from hermes.plugins import bind_memory, left_out, mcp_servers, plugin_terminals, profile_skill_dirs, skill_dirs
+from hermes.plugins import (
+    bind_memory,
+    left_out,
+    mcp_servers,
+    plugin_pages,
+    plugin_terminals,
+    profile_skill_dirs,
+    skill_dirs,
+)
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
@@ -577,6 +585,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                        config=setup.config, session_id=session_id, platform=options.platform,
                        surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins), terminals=_terminals(setup),
+                       pages=plugin_pages(setup.plugins, session_id),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        shell_hooks=None if options.curator else shell_hooks.activate(

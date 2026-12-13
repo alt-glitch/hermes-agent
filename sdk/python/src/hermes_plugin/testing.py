@@ -31,6 +31,8 @@ from hermes_plugin._internal.context import (
     RpcCall,
     SessionFacts,
     ToolCall,
+    UrlRefusal,
+    UrlVerdict,
 )
 from hermes_plugin._internal.manifest import Manifest, Ref
 from hermes_plugin._internal.manifest import load as load_manifest
@@ -84,6 +86,8 @@ class FakePlugin:
     emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
     auth: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     closers: list[Callable[[], None]] = field(default_factory=list)
+    refused_urls: Mapping[str, UrlRefusal] = field(default_factory=dict)
+    images_sent: list[tuple[str, bytes]] = field(default_factory=list)
     log: logging.Logger = field(default_factory=lambda: logging.getLogger("hermes.plugins.test"))
 
     @classmethod
@@ -117,10 +121,15 @@ class FakePlugin:
         return True
 
     def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
-                 timeout: float | None = None) -> Completion:
+                 timeout: float | None = None, temperature: float | None = None,
+                 images: Sequence[tuple[str, bytes]] = ()) -> Completion:
         if self.completer is None:
             raise NoModel("no model in this test")
+        self.images_sent.extend(images)
         return self.completer(task, system, user, json)
+
+    def check_url(self, url: str, *, private_ok: bool = True) -> UrlVerdict:
+        return UrlVerdict(url, self.refused_urls.get(url))
 
     def redact(self, text: str) -> str:
         return text

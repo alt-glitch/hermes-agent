@@ -7,7 +7,7 @@ globals, so one gateway process serving several profiles hands each its own hand
 import hashlib
 import logging
 import shutil
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -23,10 +23,12 @@ from hermes_plugin import (
     Profiles,
     Setting,
     SettingError,
+    UrlRefusal,
+    UrlVerdict,
 )
 
 from hermes.core.paths import expand_user
-from hermes.core.scalars import parse_bool
+from hermes.core.scalars import FALSE_WORDS, TRUE_WORDS
 from hermes.plugins.runtime.call import Failed, call
 
 if TYPE_CHECKING:
@@ -48,10 +50,12 @@ class Emit(Protocol):
 
 
 class Complete(Protocol):
-    """One side-task model call for a plugin (wired by the surface that has a model route)."""
+    """One side-task model call for a plugin (wired by the surface that has a model route). *timeout* and
+    *temperature* are the plugin's defaults, under `auxiliary.<task>` and then `auxiliary.<inherit>`."""
 
     def __call__(self, task: str, system: str, user: str, *, json: bool, max_tokens: int | None,
-                 timeout: float | None) -> Completion: ...
+                 timeout: float | None, temperature: float | None = None, images: Sequence[tuple[str, bytes]] = (),
+                 inherit: str = "") -> Completion: ...
 
 
 def data_folder(home: Path, plugin: str) -> Path:
@@ -236,13 +240,28 @@ class PluginHandle:
         return result is True
 
     def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
-                 timeout: float | None = None) -> Completion:
-        if task not in {t.name for t in self._manifest.tasks}:
+                 timeout: float | None = None, temperature: float | None = None,
+                 images: Sequence[tuple[str, bytes]] = ()) -> Completion:
+        declared = next((t for t in self._manifest.tasks if t.name == task), None)
+        if declared is None:
             raise PluginError(f"plugin {self.id} asked for the side task {task!r}, which its plugin.toml does not "
                               "declare")
         if self._complete is None:
             raise NoModel(f"no model is available to plugin {self.id} in this process")
-        return self._complete(task, system, user, json=json, max_tokens=max_tokens, timeout=timeout)
+        return self._complete(task, system, user, json=json, max_tokens=max_tokens, timeout=timeout,
+                              temperature=temperature, images=tuple(images), inherit=declared.inherit)
+
+    def check_url(self, url: str, *, private_ok: bool = True) -> UrlVerdict:
+        from hermes.core.config.store import Config
+        from hermes.tools.browser.urls import judge
+
+        user = self._user_config()
+        normalized, refused = judge(url, Config(user, user), self._environ, self._home.path, local=private_ok)
+        if refused is None:
+            return UrlVerdict(normalized)
+        block = refused.block or {}
+        return UrlVerdict(normalized, UrlRefusal(refused.error, block.get("host", ""), block.get("rule", ""),
+                                                 block.get("source", "")))
 
     def redact(self, text: str) -> str:
         from hermes.core.redact import Mode, Redactor
@@ -405,8 +424,9 @@ def setting_value(setting: Setting, stored: Any, from_env: str | None = None) ->
 def _parse(kind: str, raw: str) -> Any:
     if kind == "string":
         return raw
-    if kind == "boolean":
-        return parse_bool(raw)
+    if kind == "boolean":  # a word that is neither (`maybe`) is no value: the next place is read (main's `_flag`)
+        word = raw.strip().lower()
+        return True if word in TRUE_WORDS else False if word in FALSE_WORDS else None
     if kind in ("integer", "number"):
         try:
             return int(raw.strip()) if kind == "integer" else float(raw.strip())

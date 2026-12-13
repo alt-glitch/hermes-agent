@@ -6,11 +6,12 @@
   `parse_manifest`, `ManifestError`.
 - `API_VERSION`, `ApiVersion`: the API's own version and the rule for which plugins a host loads.
 - What handlers are handed: `Plugin` (the plugin's handle in one profile), `ToolCall`, `CommandCall`,
-  `RpcCall`, `CliContext`, `PromptFacts`, `SessionFacts`, `Sessions`, `Completion`; what they raise:
+  `RpcCall`, `CliContext`, `PromptFacts`, `SessionFacts`, `Sessions`, `Completion`, `UrlVerdict`; what they raise:
   `PluginError`, `ToolError`, `RpcError`, `NoModel`.
 - `hermes_plugin.hooks`: the events a hook can run at, and its answers (`Block`, `Rewrite`).
 - `hermes_plugin.memory`: the conversation hooks and registration adapter for a memory backend.
 - `hermes_plugin.delegation` (1.6): a delegation backend (`delegation.backend`): per-task parameters and routes.
+- `hermes_plugin.browser` (1.6): a browser holding its own pages (`browser_page`), where `browser_vault` fills.
 - `hermes_plugin.platform`: the chat-platform adapter contract the gateway serves.
 - `hermes_plugin.provider` (1.1): a model provider's own transport and sign-in (`ProviderCall`, `ProviderError`,
   `Credential`, `SignIn`).
@@ -37,6 +38,7 @@ _WHERE = {
     "Plugin": "_internal.context", "PluginError": "_internal.context", "PromptFacts": "_internal.context", "RpcCall": "_internal.context",
     "RpcError": "_internal.context", "SettingError": "_internal.context", "JsonValue": "_internal.context", "SessionFacts": "_internal.context", "Sessions": "_internal.context", "ToolCall": "_internal.context",
     "ToolError": "_internal.context",
+    "UrlRefusal": "_internal.context", "UrlVerdict": "_internal.context",
 }
 _RENAMED = {"load_manifest": ("_internal.manifest", "load"), "parse_manifest": ("_internal.manifest", "parse"),
             "BACKEND_FAMILIES": ("_internal.backends", "FAMILIES")}
@@ -89,6 +91,8 @@ __all__ = [
     "Tool",
     "ToolCall",
     "ToolError",
+    "UrlRefusal",
+    "UrlVerdict",
     "load_manifest",
     "parse_manifest",
 ]
@@ -132,6 +136,8 @@ if TYPE_CHECKING:
         SettingError,
         ToolCall,
         ToolError,
+        UrlRefusal,
+        UrlVerdict,
     )
     from hermes_plugin._internal.manifest import (
         MANIFEST_NAME,
@@ -161,4 +167,4 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import parse as parse_manifest
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["delegation", "hooks", "ids", "memory", "platform", "provider", "terminal", "testing"]
+__all__ += ["browser", "delegation", "hooks", "ids", "memory", "platform", "provider", "terminal", "testing"]

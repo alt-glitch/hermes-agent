@@ -132,6 +132,33 @@ class PluginTerminals:
         return next((row for row in self.rows if row.name == name), None)
 
 
+class PluginPage(Protocol):
+    """An enabled plugin's browser that holds its own pages (`[[backend]] family = "browser_page"`), bound to one
+    conversation by `hermes.plugins`: both calls go through the plugin's call boundary there."""
+
+    name: str
+    label: str
+
+    def has_page(self) -> bool:
+        """It holds a live page for the conversation (False on any failure of the plugin's)."""
+        ...
+
+    def evaluate(self, expression: str, *, secret: bool) -> object:
+        """The expression's value on that page; raises `RuntimeError` with the reason (empty when *secret*)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PluginPages:
+    """The enabled plugins' page-holding browsers for one conversation, which browser_vault asks before CDP."""
+
+    rows: tuple[PluginPage, ...] = ()
+
+    def holding(self) -> PluginPage | None:
+        """The browser holding the conversation's live page, if one does."""
+        return next((row for row in self.rows if row.has_page()), None)
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
@@ -417,6 +444,7 @@ class ToolContext:
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
     delegated: bool = False            # a child keeps its interpreter between cells until its task ends
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
+    pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
