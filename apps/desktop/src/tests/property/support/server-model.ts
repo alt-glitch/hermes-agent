@@ -490,6 +490,7 @@ class TurnRun {
       outcome,
       error,
       usage,
+      failure: null,
     })
     if (outcome !== 'answered')
       server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })
@@ -603,6 +604,7 @@ class TurnRun {
       content: t.result,
       is_error: t.isError,
       end,
+      ending: null,
     }
     const message: Message = {
       id: result,
@@ -625,6 +627,7 @@ class TurnRun {
       result,
       end,
       duration_s: null,
+      refused_by: null,
     })
     return true
   }

@@ -93,7 +93,8 @@ def test_denied_runs_nothing_and_the_model_hears_it(stdio: Any, tmp_path: Path) 
     assert tool["id"] == finished["result"]
     assert tool["parts"][0]["end"] == finished["end"] and tool["parts"][0]["is_error"]
     # A reopened conversation draws who refused and how long it waited, as the live one did (terminal R7).
-    assert tool["parts"][0]["refused_by"] == "person" and tool["parts"][0]["duration_s"] >= 0
+    ending = tool["parts"][0]["ending"]
+    assert ending["end"] == "refused" and ending["refused_by"] == "person" and ending["duration_s"] >= 0
     result = _tool_result(peer, "ap-deny")
     assert result["status"] == "blocked" and "denied" in result["error"].lower()
     sent = [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]

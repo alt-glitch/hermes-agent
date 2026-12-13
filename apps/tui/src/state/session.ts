@@ -309,6 +309,7 @@ export class SessionState {
         return
       case 'delegation.changed':
       case 'process.changed':
+      case 'process.output':
         this.work.receive(event)
         return
       default: {

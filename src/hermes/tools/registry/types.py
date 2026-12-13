@@ -194,11 +194,19 @@ class ToolOutcome:
     def pictures(self) -> bool:
         return any(isinstance(part, ImagePart) for part in self.parts)
     denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
-    duration_s: float | None = None  # how long the registry ran the call (approval included); None: never ran
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
-    produced: int | None = None  # characters the handler returned (text parts summed), before the result cap
-    capped: bool = False         # the result cap saved the full text to a file and sent a summary
+
+
+@dataclass(frozen=True, slots=True)
+class Ran:
+    """A call as the registry ran it (`run`): its outcome, with the result cap applied, and what was measured on
+    the way."""
+
+    outcome: ToolOutcome
+    produced: int        # characters the handler returned (text parts summed), before the result cap
+    capped: bool         # the result cap saved the full text to a file and sent a summary
+    took: float          # seconds the registry spent on it, from its arguments to its result (approval included)
 
 
 @dataclass(slots=True)

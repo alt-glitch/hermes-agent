@@ -173,10 +173,18 @@ class ToolResultPart:
     end: ToolEnd | None = None
     """The live tool.finished outcome. Older rows may have no recorded outcome."""
     edits: tuple[FileEdit, ...] = ()
+    ending: ToolEnding | None = None
+    """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
+    as `tool.finished` said them live (None for older rows)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolEnding:
+    end: ToolEnd
     refused_by: RefusedBy | None = None
-    """Why a refused call did not run, as `tool.finished` said it (None for other ends and older rows)."""
+    """Why a `refused` call did not run (None for every other end)."""
     duration_s: float | None = None
-    """How long the call ran (approval included); None for older rows and calls that never ran."""
+    """How long the call ran (approval included); None when it never ran."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -326,8 +334,6 @@ class LiveTool:
     """The latest progress line the tool reported."""
     end: ToolEnd | None = None
     """How it ended, once it has (`status` says done or error; this says which kind)."""
-    refused_by: RefusedBy | None = None
-    """Why a refused call did not run (None for every other end)."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
     started_at: float

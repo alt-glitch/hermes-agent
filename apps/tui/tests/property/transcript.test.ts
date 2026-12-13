@@ -197,6 +197,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
               content: c.result,
               is_error: c.error,
               end: c.error ? 'failed' : 'succeeded',
+              ending: null,
             },
           ],
           created_at: 0,
@@ -211,6 +212,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           result,
           end: c.error ? 'failed' : 'succeeded',
           duration_s: null,
+          refused_by: null,
         })
         emit({ kind: 'message.committed', message: row, turn: id })
       })
@@ -221,6 +223,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
       turn: id,
       outcome: turn.interrupted ? 'interrupted' : 'answered',
       error: null,
+      failure: null,
       usage: {
         input_tokens: 0,
         output_tokens: 0,

@@ -19,6 +19,7 @@ from hermes.agent.conversation.parts import (
     Bare,
     Detail,
     Earlier,
+    Ending,
     Image,
     ImageText,
     Inline,
@@ -171,19 +172,18 @@ def _stub(stub: Stub) -> JsonObject:
     return out
 
 
-def tool_parts(state: Status | None, stub: Stub | None, content: str,
-               changes: tuple[FileEdit, ...] = (), denied_by: DeniedBy | None = None,
-               duration_s: float | None = None) -> JsonObject | None:
+def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
+               changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
     """The outcome belongs to the call, even when compaction shortens the result."""
-    if state is None and stub is None and not changes:
+    if ended is None and stub is None and not changes:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
-    if state is not None:
-        part["status"] = state.value
-    if denied_by is not None:
-        part["denied_by"] = denied_by
-    if duration_s is not None:
-        part["duration_s"] = duration_s
+    if ended is not None:
+        part["status"] = ended.status.value
+        if ended.denied_by is not None:
+            part["denied_by"] = ended.denied_by
+        if ended.took is not None:
+            part["duration_s"] = ended.took
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
@@ -216,35 +216,34 @@ def decode_summary(metadata: Mapping[str, object], content: str | None) -> Summa
 
 
 @dataclass(frozen=True, slots=True)
-class ToolEnding:
-    """How a stored call ended, as its row recorded it (all None for a row recorded without it)."""
+class ToolRow:
+    """What a stored tool row's parts say: how the call ended and the stub a compaction left (each None when the
+    row does not say)."""
 
-    status: Status | None = None
+    ended: Ending | None = None
     stub: Stub | None = None
-    denied_by: DeniedBy | None = None
-    duration_s: float | None = None
 
 
-def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolEnding:
+def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
     """Read an outcome only for the result whose text was stored with it."""
     if not metadata:
-        return ToolEnding()
+        return ToolRow()
     try:
         part = _kept_part(metadata, content)
         if part is None:
-            return ToolEnding()
-        status = Status(_str(part, "status")) if "status" in part else None
-        denied_by = _denied_by(part.get("denied_by"))
+            return ToolRow()
         took = part.get("duration_s")
-        duration = float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0 else None
+        ended = Ending(Status(_str(part, "status")), _denied_by(part.get("denied_by")),
+                       float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0
+                       else None) if "status" in part else None
         match part.get("t"):
             case "output":
-                return ToolEnding(status, None, denied_by, duration)
+                return ToolRow(ended, None)
             case "stub":
-                return ToolEnding(status, _decode_stub(part, content), denied_by, duration)
+                return ToolRow(ended, _decode_stub(part, content))
     except ValueError:  # unreadable metadata or a status from a different version
-        return ToolEnding()
-    return ToolEnding()
+        return ToolRow()
+    return ToolRow()
 
 
 _DENIED_BY: dict[object, DeniedBy] = {

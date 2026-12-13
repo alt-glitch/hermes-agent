@@ -20,7 +20,7 @@ import os
 import select
 import threading
 import time
-from collections.abc import Callable, Set
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,7 +47,6 @@ from hermes.core.background import (
     termination_source,
 )
 from hermes.core.home import Home
-from hermes.core.ids import ToolCallId
 from hermes.core.json import as_int, as_str, as_strings
 from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId
 from hermes.core.redact import Mode, Redactor
@@ -57,7 +56,7 @@ from hermes.tools.exec.backends.contract import Backend, BackendError, ExitUnsee
 from hermes.tools.exec.backends.local import ReattachedJob, still_running
 from hermes.tools.exec.completion import Completion, Notice
 from hermes.tools.exec.output import redaction_source
-from hermes.tools.exec.results import Receipt, prune_results, receipts, tail_of
+from hermes.tools.exec.results import Receipt, made_by, prune_results, receipts, tail_of
 from hermes.tools.exec.spawn import Tree
 
 KEEP_CHARS = 200_000
@@ -213,7 +212,7 @@ class Processes:
         launch = proc.launch
         return Process(id=proc.id, command=self.redact_command(launch.command), cwd=launch.cwd, backend=proc.backend,
                        pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn,
-                                                            call=ToolCallId(launch.call) if launch.call else None),
+                                                            call=made_by(launch.call)),
                        started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
                        persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
                        output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
@@ -614,7 +613,7 @@ def _gone(pid: object, me: int) -> bool:
     return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
 
 
-def _leader(row: dict[str, Any]) -> ProcessId | None:
+def _leader(row: Mapping[str, object]) -> ProcessId | None:
     """The incarnation a host entry names, when it may still run: from this build's `host_id`, or from `main`'s
     `pid` + `host_start_time` (clock ticks) checked against what runs under the pid now; None when it is gone or
     the pid was reused."""
@@ -635,7 +634,7 @@ def _leader(row: dict[str, Any]) -> ProcessId | None:
     return live if abs(expected - live.start_ticks) <= START_TOLERANCE_TICKS else None
 
 
-def _orphan(row: dict[str, Any], owners: Set[str], me: int) -> Orphan | None:
+def _orphan(row: Mapping[str, object], owners: Set[str], me: int) -> Orphan | None:
     ident, owner = as_str(row.get("session_id")), as_str(row.get("task_id"))
     if ident is None or owner not in owners or row.get("pid_scope", "host") != "host" \
             or not _gone(row.get("owner_pid"), me):
@@ -698,7 +697,7 @@ def recover(home: Path) -> list[ProcId]:
     return [proc_id(str(row["session_id"])) for row in settled]
 
 
-def _abandoned(row: dict[str, Any], me: int) -> bool:
+def _abandoned(row: Mapping[str, object], me: int) -> bool:
     """A `processes.json` entry whose owner is gone and whose process is gone (or reused), or ran in the owner's
     sandbox."""
     ident = row.get("session_id")

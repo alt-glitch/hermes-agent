@@ -219,6 +219,6 @@ def _on_tool(turn: LiveTurn, call: ToolCallId, event: ev.ToolProgress | ev.ToolF
             return tool
         if isinstance(event, ev.ToolProgress):
             return replace(tool, progress=event.text)
-        return replace(tool, status="error" if event.is_error else "done", end=event.end, refused_by=event.refused_by)
+        return replace(tool, status="error" if event.is_error else "done", end=event.end)
 
     return replace(turn, tools=tuple(change(tool) for tool in turn.tools))

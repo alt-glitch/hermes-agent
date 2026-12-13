@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.background import TAIL_CHARS, Output, Process, StartedBy, Watch, from_receipt, proc_id
-from hermes.core.ids import ToolCallId
+from hermes.core.ids import InvalidId, ToolCallId, tool_call_id
 from hermes.core.json import as_int, as_str, as_strings, parse_object
 from hermes.core.text import strip_ansi
 from hermes.core.units import epoch_seconds
@@ -23,6 +23,14 @@ RESULT_KEEP_N = 64
 class Receipt:
     process: Process
     text: str  # The retained output. Only its tail goes on the wire.
+
+
+def made_by(call: str) -> ToolCallId | None:
+    """The tool call a process names (None outside a call, or for an id it cannot carry)."""
+    try:
+        return tool_call_id(call) if call else None
+    except InvalidId:
+        return None
 
 
 def tail_of(text: str, limit: int) -> tuple[str, int]:
@@ -81,7 +89,7 @@ def _read(path: Path, modified: float, owners: Set[str]) -> Receipt | None:
         id=proc_id(path.stem), command=command, cwd=as_str(data.get("cwd")) or "",
         backend=as_str(data.get("backend")) or "unknown", pty=data.get("pty") is True,
         started_by=StartedBy(session=parent, turn=as_int(data.get("turn")) or 0,
-                             call=ToolCallId(call) if (call := as_str(data.get("tool_call_id"))) else None),
+                             call=made_by(as_str(data.get("tool_call_id")) or "")),
         started_at=started,
         notify=data.get("notify_on_complete") is True, heartbeat_s=as_int(data.get("heartbeat_seconds")) or 0,
         persist=data.get("persist_on_release") is True, state=state,

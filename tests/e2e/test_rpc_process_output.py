@@ -11,9 +11,10 @@ import json
 from typing import Any
 
 import pytest
-from tests.e2e.test_rpc_conversation import stdio, world  # noqa: F401  (fixtures)
+from tests.e2e import test_rpc_conversation as conversation
 
 pytestmark = pytest.mark.platforms("linux")
+world, stdio = conversation.world, conversation.stdio  # the conversation tests' fixtures, shared
 
 SECRET = "sk-ant-api03-" + "Zq7xK2mP9vR4tL8wN3jH6yB1cF5dG0sA" * 2 + "-AA"
 SCRIPT = ("for i in 1 2 3; do echo line-$i; sleep 0.2; done; "
@@ -26,7 +27,7 @@ def _chunks(peer: Any) -> list[dict[str, Any]]:
     return [e["event"]["chunk"] for e in peer.events if e["event"]["kind"] == "process.output"]
 
 
-def test_a_running_process_prints_to_a_following_client_in_whole_redacted_lines(stdio: Any) -> None:  # noqa: F811
+def test_a_running_process_prints_to_a_following_client_in_whole_redacted_lines(stdio: Any) -> None:
     peer, _log = stdio(PRINTER)
     peer.call("session.follow", {"session": "chat-1"})
     peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Print lines.",

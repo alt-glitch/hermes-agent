@@ -123,6 +123,7 @@ export class Conversation {
         break
       case 'config.changed':
       case 'history.rewound':
+      case 'process.output':
       case 'message.committed':
       case 'message.started':
       case 'reasoning.delta':

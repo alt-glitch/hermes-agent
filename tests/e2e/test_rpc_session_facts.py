@@ -79,8 +79,9 @@ def test_a_rejected_request_is_explained_in_mains_words(stdio: Any) -> None:
         "Provider said: HTTP 400: bad request from fake provider\n\n"
         "Your request was not processed. Send it again if you still want me to carry it out.")
     # The same failure as a value (terminal request R6): a surface offers the action by its reason, never by words.
-    assert finished["failure"] == {"kind": "model", "reason": "format_error", "message": "bad request from fake provider",
-                                   "provider": "custom", "model": "fake-model", "status": 400, "retry_after": None,
+    assert finished["failure"] == {"kind": "model", "reason": "format_error",
+                                   "message": "bad request from fake provider", "provider": "custom",
+                                   "model": "fake-model", "status": 400, "retry_after": None,
                                    "attempts": finished["failure"]["attempts"]}
     assert finished["failure"]["attempts"] >= 1
     assert peer.call("sessions.get", {"session": "chat-2"})["title"] == "fail now"

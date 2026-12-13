@@ -27,7 +27,7 @@ from hermes.tools.connectors import bridge, gateway
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
-from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.types import Part, Ran, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
@@ -387,33 +387,35 @@ def _hosted(calls: list[tool_search._Call], surface: ToolSurface, ctx: ToolConte
     return ToolOutcome(bridge.envelope(results), Status.OK, deferred_tool=source)
 
 
-def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
+def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
     """The one result *call* gets. A deferred tool called by its own name runs as through `tool_call`."""
+    began = time.monotonic()
+
+    def ran(outcome: ToolOutcome, produced: int = 0, capped: bool = False) -> Ran:
+        return Ran(outcome, produced, capped, round(time.monotonic() - began, 3))
     name = call.name
     if name not in surface.names:
         normalized = normalize(call, surface)
         if normalized.name not in surface.names:
-            return ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL)
+            return ran(ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL))
         call = normalized
     args = parse_arguments(call.arguments)
     if isinstance(args, ToolOutcome):
-        return args
+        return ran(args)
     spec = surface.lookup(call.name)
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
-        return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
-                           Status.ERROR)
-    began = time.monotonic()
+        return ran(ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
+                               Status.ERROR))
     outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
-    outcome = replace(outcome, duration_s=round(time.monotonic() - began, 3))
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
         else len(outcome.content)
     if outcome.parts:
         capped = _capped_parts(outcome, call, threshold, ctx)
-        return replace(capped, produced=produced, capped=capped is not outcome)
+        return ran(capped, produced, capped is not outcome)
     content = spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path)
-    return replace(outcome, content=content, produced=produced, capped=content != outcome.content)
+    return ran(replace(outcome, content=content), produced, content != outcome.content)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:

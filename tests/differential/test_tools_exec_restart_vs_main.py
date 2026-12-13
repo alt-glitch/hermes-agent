@@ -21,9 +21,11 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main
-from tests.e2e.test_rpc_process_restart import SLEEPER, LEFT, Server, _rows, _start_sleeper, _tree, servers  # noqa: F401
+from tests.e2e import test_rpc_process_restart as restart
+from tests.e2e.test_rpc_process_restart import Server, _rows, _start_sleeper, _tree
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
+servers = restart.servers   # the restart tests' fixture, shared
 
 _MAIN = r'''
 import json

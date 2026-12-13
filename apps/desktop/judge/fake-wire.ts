@@ -165,6 +165,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
           content: part.result,
           is_error: part.status === 'error',
           end: part.status === 'error' ? 'failed' : 'succeeded',
+          ending: null,
         },
       ],
       created_at,
@@ -966,6 +967,7 @@ export class FakeBackend {
               content: push.result,
               is_error: push.status === 'error',
               end: push.status === 'error' ? 'failed' : 'succeeded',
+              ending: null,
             },
           ],
           created_at: this.clock() / 1000,
@@ -981,6 +983,7 @@ export class FakeBackend {
           result,
           end: push.status === 'error' ? 'failed' : 'succeeded',
           duration_s: null,
+          refused_by: null,
         })
         return
       }
@@ -1058,6 +1061,7 @@ export class FakeBackend {
           outcome: push.type === 'turn.completed' ? 'answered' : 'interrupted',
           error: null,
           usage: noUsage,
+          failure: null,
         })
         return
       }

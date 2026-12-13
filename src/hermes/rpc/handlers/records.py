@@ -19,6 +19,7 @@ from hermes.rpc.types import (
     ToolCallId,
     ToolCallPart,
     ToolEnd,
+    ToolEnding,
     ToolResultPart,
     Usage,
 )
@@ -122,15 +123,16 @@ def refused_by(status: Status, denied_by: DeniedBy | None) -> RefusedBy | None:
 
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
-        ending = codec.decode_tool(row.display_metadata, row.content or "")
-        status = ending.status
+        ended = codec.decode_tool(row.display_metadata, row.content or "").ended
+        status = ended.status if ended is not None else None
         end = tool_end(status) if status is not None else None
         failed = end not in (None, "succeeded")
         name, content = row.tool_name or "", row.content or ""
         changes = codec.file_edits(name, content, row.display_metadata, status)
+        ending = None if ended is None else ToolEnding(end=tool_end(ended.status), duration_s=ended.took,
+                                                       refused_by=refused_by(ended.status, ended.denied_by))
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
-                               is_error=failed, edits=changes, duration_s=ending.duration_s,
-                               refused_by=refused_by(status, ending.denied_by) if status is not None else None),)
+                               is_error=failed, edits=changes, ending=ending),)
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))
