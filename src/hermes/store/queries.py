@@ -981,7 +981,7 @@ def _call_words(cell: object) -> str:
         return cell
     if not isinstance(calls, list):
         return cell
-    return " ".join(_call_text(call) for call in calls)
+    return " · ".join(_call_text(call) for call in calls)
 
 
 def _call_text(call: object) -> str:
