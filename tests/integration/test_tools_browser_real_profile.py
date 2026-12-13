@@ -9,95 +9,29 @@ consent off stops that browser and deletes the snapshot; a profile that cannot l
 import json
 import os
 import stat
-import subprocess
-import threading
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration import chromium_user
+from tests.integration.chromium_user import CHROME, COOKIE, RUNTIME
 from tests.integration.own_store import own_store
 from tests.integration.waiting import until
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.browser import browser_exec, cdp
+from hermes.tools.browser import browser_exec
 from hermes.tools.registry.types import ConversationState, ToolContext
 
-RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
-CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
 pytestmark = [pytest.mark.platforms("linux"),
               pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium in the pm store on this machine")]
-LEAN = ("--disable-gpu",)
-COOKIE = "sid=signed-in-as-ada"
 
 
 @pytest.fixture
 def site() -> Iterator[str]:
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            body = (self.headers.get("Cookie") or "no cookie").encode()
-            self.send_response(200)
-            if self.path == "/login":
-                self.send_header("Set-Cookie", f"{COOKIE}; Max-Age=86400; Path=/")
-            self.send_header("Content-Type", "text/plain")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format: str, *args: Any) -> None:
-            return
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-    server.server_close()
-
-
-def _devtools(profile: Path, proc: subprocess.Popen[bytes]) -> str:
-    def ready() -> str | None:
-        try:
-            port, path = (profile / "DevToolsActivePort").read_text().splitlines()[:2]
-        except (OSError, ValueError):
-            return None
-        return f"ws://127.0.0.1:{port}{path}"
-
-    until(lambda: ready() is not None or proc.poll() is not None, timeout=30, interval=0.1, why="Chromium started")
-    url = ready()
-    assert url, "Chromium exited before it opened DevTools"
-    return url
-
-
-def _user(tmp: Path, site: str, default: str = "chromium.desktop") -> dict[str, str]:
-    """A user's machine: a default browser, its binary on PATH, and its profile signed in to *site*."""
-    bin_dir = tmp / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "xdg-settings").write_text(f"#!/bin/sh\n[ \"$1 $2\" = 'get default-web-browser' ] && echo {default}\n")
-    (bin_dir / "chromium").write_text(f"#!/bin/sh\nexec {CHROME} {' '.join(LEAN)} \"$@\"\n")
-    for script in bin_dir.iterdir():
-        script.chmod(0o755)
-    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp), "XDG_CONFIG_HOME": str(tmp / "config"),
-           "TMPDIR": "/tmp"}
-    profile = tmp / "config" / "chromium"
-    proc = subprocess.Popen([str(bin_dir / "chromium"), "--headless=new", "--remote-debugging-port=0",
-                             f"--user-data-dir={profile}", "--no-first-run", "about:blank"],
-                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    try:
-        url = _devtools(profile, proc)
-        target = cdp.call_once(url, "Target.createTarget", {"url": f"{site}/login"}, None, 10, {})["targetId"]
-        until(lambda: any(c["name"] == "sid" for c in cdp.call_once(url, "Storage.getCookies", {}, None, 10, {})
-                          ["cookies"]), timeout=10, interval=0.1, why="the login cookie was set")
-        cdp.call_once(url, "Target.closeTarget", {"targetId": target}, None, 10, {})
-        cdp.call_once(url, "Browser.close", {}, None, 10, {})    # a clean exit writes the cookie database
-        proc.wait(30)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-    assert (profile / "Default" / "Cookies").is_file()
-    return env
+    with chromium_user.site() as url:
+        yield url
 
 
 def _ctx(tmp: Path, env: dict[str, str], config: str) -> ToolContext:
@@ -142,7 +76,7 @@ def _tree(folder: Path) -> dict[str, bytes]:
 
 
 def test_a_consented_profile_browses_signed_in_on_an_owner_only_copy(tmp_path: Path, site: str) -> None:
-    env = _user(tmp_path, site)
+    env = chromium_user.user(tmp_path, site)
     profile = tmp_path / "config" / "chromium"
     before = _tree(profile)
     ctx = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
@@ -164,7 +98,7 @@ def test_a_consented_profile_browses_signed_in_on_an_owner_only_copy(tmp_path: P
 
 
 def test_consent_off_stops_that_browser_and_deletes_the_copies(tmp_path: Path, site: str) -> None:
-    env = _user(tmp_path, site)
+    env = chromium_user.user(tmp_path, site)
     ctx = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
     copy = tmp_path / "home" / "browser-profile" / "chromium"
     try:
@@ -195,7 +129,7 @@ def test_consent_off_stops_that_browser_and_deletes_the_copies(tmp_path: Path, s
 ])
 def test_a_profile_that_cannot_load_gives_a_fresh_browser_and_says_why_once(
         tmp_path: Path, site: str, default: str, config: str, reason: str) -> None:
-    env = _user(tmp_path, site, default)
+    env = chromium_user.user(tmp_path, site, default)
     ctx = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n" + config)
     try:
         first = _whoami(ctx, site)
@@ -211,7 +145,7 @@ def test_a_profile_that_cannot_load_gives_a_fresh_browser_and_says_why_once(
 
 
 def test_two_conversations_of_one_profile_share_one_browser(tmp_path: Path, site: str) -> None:
-    env = _user(tmp_path, site)
+    env = chromium_user.user(tmp_path, site)
     first = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
     second = _ctx(tmp_path, env, "browser:\n  use_real_profile: true\n")
     copy = tmp_path / "home" / "browser-profile" / "chromium"
