@@ -507,7 +507,21 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
-               plugin_sections=_plugin_sections(setup, session_id, cwd), plugin_skills=skill_dirs(setup.plugins)))
+               plugin_sections=_plugin_sections(setup, session_id, cwd), plugin_skills=skill_dirs(setup.plugins),
+               bot_mode=_bot_mode(setup, session_id)))
+
+
+def _bot_mode(setup: Setup, session_id: SessionId) -> str:
+    """Bot Mode's teammate section, in a profile's canonical Bot Chat on a Bot Mode install (`main`'s
+    `_bot_mode_parts`); "" elsewhere, and for a subagent or a curator review."""
+    from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
+
+    if setup.options.child is not None or setup.options.curator is not None:
+        return ""
+    row = setup.store.row(session_id)
+    if row is None or (row[0] or "").strip() != BOT_CHAT_TITLE:
+        return ""
+    return Roster.of(setup.home).section()
 
 
 def _disabled(config: Config) -> tuple[str, ...]:
