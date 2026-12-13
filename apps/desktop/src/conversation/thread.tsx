@@ -47,6 +47,7 @@ import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './pr
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
+import { streamFlushed } from './stream-flush'
 import { ReviewNote, reviewOf } from './review-note'
 import { Disclosures, useDisclosure } from './disclosure'
 import {
@@ -650,12 +651,15 @@ export const Thread = ({
     },
     [live, tab, t],
   )
-  const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
-  const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
+  // What the thread draws: the transcript, redrawn at main's streaming pace while a reply streams.
+  const drawn = useMemo(() => streamFlushed(live.transcript), [live])
+  useLayoutEffect(() => drawn.drawn())
+  const rowsStore = useMemo(() => derive(drawn, thread), [drawn])
+  const statusStore = useMemo(() => derive(drawn, shownStatus), [drawn])
   const rows = useStore(rowsStore)
   const status = useStore(statusStore)
-  const questions = useStore(live.transcript, openPrompts)
-  const timed = useStore(live.transcript, held => held.turnOf)
+  const questions = useStore(drawn, openPrompts)
+  const timed = useStore(drawn, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   // The turns, kept from the last projection where unchanged (React's "state from the previous render").
   const [shared, setShared] = useState(() => ({ blocks, turns: turnsOf(blocks) }))
