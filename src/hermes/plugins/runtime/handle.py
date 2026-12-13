@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes_plugin import Completion, Manifest, NoModel, PluginError, Setting
 
+from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
 from hermes.plugins.runtime.call import Failed, call
 
@@ -232,7 +233,6 @@ class PluginHandle:
     def _chromium(self) -> Path | None:
         """The Chromium Hermes' own browser launches for this profile: `browser.executable_path`, pm's, the Docker
         image's baked one, Termux's (`main`'s `chromium_executable()`, which its plugins called)."""
-        from hermes.core.paths import expand_user
         from hermes.tools import runtime
 
         browser = self._user_config().get("browser")

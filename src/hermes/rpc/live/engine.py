@@ -343,10 +343,24 @@ class AgentEngine:
         threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
 
     def close(self) -> None:
+        """The process is ending: every open conversation's plugins hear `session.end` (`closed`)."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
+            entry.session.finish("closed")
             entry.session.close()
+
+    def ended(self, key: SessionId, reason: str) -> None:
+        """The conversation *key* ended (`reset`, `deleted`, `expired`): its plugins hear `session.end` once,
+        from its open Session or, when it is not open, from the profile's plugins directly."""
+        with self._lock:
+            opened = self._open.get(key)
+        if opened is not None:
+            opened.session.finish(reason)
+            return
+        from hermes.plugins import notify_session_end
+
+        notify_session_end(self.home, self.environ, key, reason)
 
     def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is

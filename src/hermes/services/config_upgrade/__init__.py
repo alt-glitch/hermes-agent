@@ -44,6 +44,7 @@ def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> 
         else:
             sys.stderr.write(text + "\n")
 
+    _prepare_ports(home, environ, say)
     try:
         done = upgrade.upgrade(home.path, lambda raw, text: context(home, environ, raw, text), environ=environ)
     except Unreadable:
@@ -66,6 +67,19 @@ def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> 
     log.info("%s Steps: %s", line, ", ".join(done.applied) or "none")
     for notice in done.notices:
         log.info("config upgrade: %s", notice.strip())
+
+
+def _prepare_ports(home: Home, environ: Mapping[str, str], say: Callable[[str], None]) -> None:
+    """An enabled port's Python packages, prepared once when a profile from `main` arrives without them."""
+    from hermes.plugins.installation.ops import prepare_enabled_ports
+
+    try:
+        lines = prepare_enabled_ports(home, environ)
+    except (OSError, Unreadable, ValueError):  # the command still runs; the plugin is listed with its reason
+        log.exception("preparing enabled plugins' packages failed")
+        return
+    for line in lines:
+        say(line)
 
 
 def context(home: Home, environ: Mapping[str, str], raw: Mapping[str, object], text: str) -> migrations.Context:
