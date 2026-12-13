@@ -522,3 +522,26 @@ def test_a_release_that_does_not_install_goes_back_to_the_branch(setup: tuple[Pa
     assert _git(tree.root, "branch", "--show-current") == "feature" and tree.head() == mine
     assert (tree.root / "tracked.txt").read_text() == "line one\nmy edit\n"  # back on the branch, then restored
     assert "is back on" in out
+
+
+def test_a_merge_git_refuses_for_another_reason_is_not_called_a_conflict(
+    setup: tuple[Path, Path, Tree], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person with no git identity configured, under update_in_place: git refuses to write the merge commit.
+    `main` reports that as a merge conflict; the run says what git said and changes nothing."""
+    work, home, tree = setup
+    _git(tree.root, "checkout", "-q", "-b", "mine", "--track", "origin/main")
+    mine = _local_commit(tree, "local.txt")
+    _commit(work, "ok", "second")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / "no-gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    code, out = _update(tree, home, parked=IN_PLACE)
+    assert code == 1, out
+    assert "Merge conflict" not in out
+    assert "git could not merge origin/main into 'mine'" in out and "git: " in out
+    assert tree.head() == mine and not _git(tree.root, "status", "--porcelain", "--untracked-files=no")

@@ -244,8 +244,14 @@ def _reconcile(run: Run, target: Target, previous: str, say: Say):
         tree.git("tag", f"pre-update-{time.strftime('%Y%m%d-%H%M%S')}")
         merged = tree.git("merge", "--no-edit", target.sha)
         if merged.returncode != 0:
+            conflicted = tree.git("diff", "--name-only", "--diff-filter=U").stdout.split()
             tree.git("merge", "--abort")
-            say("✗ Merge conflict between local commits and upstream — update stopped, nothing was changed.")
+            if conflicted:
+                say("✗ Merge conflict between local commits and upstream — update stopped, nothing was changed.")
+            else:  # not a conflict (no committer identity, a lock): say what git said, not "conflict"
+                said = [line.strip() for line in merged.stderr.splitlines() if line.strip()]
+                say(f"✗ git could not merge {target.ref} into '{current}' — update stopped, nothing was changed.")
+                say(f"  git: {said[-1] if said else f'exit {merged.returncode}'}")
             say(f"  Resolve manually: cd {tree.root} && git merge {target.ref}")
             say("  Then re-run the update. Local work is untouched.")
             return None

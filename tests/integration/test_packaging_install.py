@@ -155,6 +155,8 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     link = home / ".local" / "bin" / "hermes"
     first = _sh("--non-interactive", "--skip-browser", env=env, cwd=place)
     assert first.returncode == 0, first.stdout + first.stderr
+    # The person's own git identity: update_in_place writes a merge commit as them (as `main` does).
+    (home / ".gitconfig").write_text("[user]\n\tname = Person\n\temail = person@example.com\n")
 
     def head(ref: str = "HEAD") -> str:
         return subprocess.run(["git", "-C", str(checkout), "rev-parse", ref], capture_output=True, text=True,
