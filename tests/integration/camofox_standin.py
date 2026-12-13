@@ -4,6 +4,7 @@ fixed reply."""
 
 import json
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -20,6 +21,8 @@ class Camofox:
         self.overrides: dict[tuple[str, str], tuple[int, Any]] = {}
         self.storage: dict[str, dict[str, Any]] = {}    # userId -> Playwright storage state
         self.evaluate: Any = "Example Domain"
+        # A real page behind the tab (camofox-browser evaluates in Playwright): `evaluator(expression) -> value`.
+        self.evaluator: Callable[[str], Any] | None = None
         self.counter = 0
         self.lock = threading.Lock()
         standin = self
@@ -102,6 +105,8 @@ class Camofox:
             if action == "screenshot":
                 return 200, PNG
             if action == "evaluate":
+                if self.evaluator is not None:
+                    return 200, {"ok": True, "result": self.evaluator(body.get("expression", ""))}
                 return 200, {"ok": True, "result": self.evaluate}
             return 200, {"ok": True, "url": tab["url"]}
         return 404, {"error": "not found"}
