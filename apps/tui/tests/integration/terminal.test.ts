@@ -619,6 +619,34 @@ test('/mouse turns mouse tracking off and on (main: a terminal keeps its own sel
   await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
 }, 60_000)
 
+test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
+  const { pty, world } = await start('indicator', [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }])
+  await waitFor(pty, '● ')
+  await type(pty, '/indicator\r')
+  await waitFor(pty, 'indicator: kaomoji')
+  await type(pty, 'go\r')
+  const busy =
+    (await waitFor(pty, 'esc to interrupt')).split('\n').find(row => row.includes('esc to interrupt')) ?? ''
+  const kaomoji = [
+    '(｡•́︿•̀｡)',
+    '(◔_◔)',
+    '(¬‿¬)',
+    '( •_•)>⌐■-■',
+    '(⌐■_■)',
+    '(´･_･`)',
+    '◉_◉',
+    '(°ロ°)',
+    '( ˘⌣˘)♡',
+  ]
+  const more = ['ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ']
+  expect([...kaomoji, ...more].some(face => busy.trimStart().startsWith(face))).toBe(true)
+  await type(pty, '/indicator sparkles\r')
+  await waitFor(pty, 'usage: /statusbar indicator [ascii|emoji|kaomoji|unicode]')
+  await type(pty, '/indicator ascii\r')
+  await waitFor(pty, 'indicator → ascii')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_status_indicator: ascii/)
+}, 60_000)
+
 test('/verbose focus shows only the prompts and the answers', async () => {
   const { pty } = await start('focus', [
     { tool_calls: [{ name: 'terminal', arguments: { command: 'echo focus-tool-output' } }] },

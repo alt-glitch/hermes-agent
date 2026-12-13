@@ -35,10 +35,10 @@ import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
 import { hasInterpolation, interpolate, shellText, spliced } from './shell'
 import { helpRows } from '../views/help'
-import { Strings } from '../strings'
+import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
 import { heard, pressed, Voice } from './voice'
-import { DEFAULT_SETTINGS, readProfile, type Settings } from './settings'
+import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { trace } from './trace'
 
@@ -293,7 +293,8 @@ export class TerminalApp {
     if (this.stopped) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
-    this.look = { ...this.look, theme: profile.theme }
+    const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
+    this.look = { ...this.look, theme: profile.theme, indicator }
     this.render()
   }
 

@@ -81,6 +81,24 @@ const EN = {
   'content.legendaryFortunes.legendary01': 'legendary drop: one-line fix, first try',
   'content.legendaryFortunes.legendary02': 'legendary drop: every flaky test passes cleanly',
   'content.legendaryFortunes.legendary03': 'legendary drop: your diff teaches by itself',
+  'content.faces.face01': '(｡•́︿•̀｡)',
+  'content.faces.face02': '(◔_◔)',
+  'content.faces.face03': '(¬‿¬)',
+  'content.faces.face04': '( •_•)>⌐■-■',
+  'content.faces.face05': '(⌐■_■)',
+  'content.faces.face06': '(´･_･`)',
+  'content.faces.face07': '◉_◉',
+  'content.faces.face08': '(°ロ°)',
+  'content.faces.face09': '( ˘⌣˘)♡',
+  'content.faces.face10': 'ヽ(>∀<☆)☆',
+  'content.faces.face11': '٩(๑❛ᴗ❛๑)۶',
+  'content.faces.face12': '(⊙_⊙)',
+  'content.faces.face13': '(¬_¬)',
+  'content.faces.face14': '( ͡° ͜ʖ ͡°)',
+  'content.faces.face15': 'ಠ_ಠ',
+  'slashCmd.session.indicator.current': 'indicator: {0}',
+  'slashCmd.session.indicator.switched': 'indicator → {0}',
+  'slashCmd.session.indicator.usage': 'usage: /statusbar indicator [{0}]',
   'slashCmd.core.mouse.usage': 'usage: /mouse [on|off|toggle|wheel|buttons|all]',
   'slashCmd.core.mouse.tracking': 'mouse tracking {0}',
   'slashCmd.debug.themeInfo.panelTitle': 'Theme',
@@ -158,4 +176,11 @@ export function dailyNumber(seed: string, day: string): number {
     [...`${seed || 'anon'}|${day}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>>
     0
   )
+}
+
+/** main's kaomoji busy faces, in the language's pack when it has them. */
+export function faces(s: Strings): string[] {
+  return Array.from({ length: 15 }, (_, i) => `content.faces.face${String(i + 1).padStart(2, '0')}`)
+    .filter(isKey)
+    .map(key => s.t(key))
 }

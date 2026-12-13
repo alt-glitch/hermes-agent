@@ -26,6 +26,8 @@ export interface Look {
   readonly status: StatusStyle
   /** `/verbose focus`: your prompts and the answers only. */
   readonly focus?: boolean
+  /** The busy indicator (`/indicator`): its frames and how long each shows. */
+  readonly indicator?: { readonly frames: readonly string[]; readonly tickMs: number }
 }
 
 export interface Picker {
@@ -102,7 +104,8 @@ export function activity(input: ScreenInput): Line | null {
       sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted }),
     ]
   }
-  const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
+  const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
+  const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'
   const running = input.session.running()
   const doing = turn.stopping
     ? 'stopping'

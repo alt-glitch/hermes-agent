@@ -17,6 +17,8 @@ export interface Settings {
   /** `display.busy_input_mode`: a message sent while a turn runs interrupts it (main's default), waits in the
    * queue, or steers the running turn. */
   readonly busyMode: BusyMode
+  /** `display.tui_status_indicator`: the busy indicator (main's default: kaomoji). */
+  readonly indicator: IndicatorStyle
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
   busyMode: 'interrupt',
+  indicator: 'kaomoji',
 }
 
 const KEYS = [
@@ -31,6 +34,7 @@ const KEYS = [
   'display.tui_theme',
   'voice.record_key',
   'display.busy_input_mode',
+  'display.tui_status_indicator',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -42,6 +46,8 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
     busyMode: busyMode(read.values['display.busy_input_mode']),
+    indicator:
+      INDICATOR_STYLES.find(style => style === read.values['display.tui_status_indicator']) ?? 'kaomoji',
   }
 }
 
@@ -69,5 +75,27 @@ export async function readProfile(
     strings: pack === null ? null : new Strings(new Map(Object.entries(pack.messages))),
     settings,
     theme: skin === null ? base : skinnedWith(base, skin.name, skin),
+  }
+}
+
+export const INDICATOR_STYLES = ['ascii', 'emoji', 'kaomoji', 'unicode'] as const
+export type IndicatorStyle = (typeof INDICATOR_STYLES)[number]
+
+/** main's busy indicator frames (ui-tui components/appChrome.tsx): kaomoji faces from the catalog every 2.5 s,
+ * emoji every 600 ms, an ASCII bar and a braille spinner every 100 ms. */
+export function indicatorFrames(style: IndicatorStyle, faces: readonly string[]) {
+  switch (style) {
+    case 'kaomoji':
+      return { frames: faces, tickMs: 2500 }
+    case 'emoji':
+      return { frames: ['☤ ', '🌀', '🤔', '✨', '🍵', '🔮'], tickMs: 600 }
+    case 'ascii':
+      return { frames: ['|', '/', '-', '\\'], tickMs: 100 }
+    case 'unicode':
+      return { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], tickMs: 100 }
+    default: {
+      const _exhaustive: never = style
+      return _exhaustive
+    }
   }
 }

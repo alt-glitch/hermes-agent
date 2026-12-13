@@ -8,6 +8,7 @@ import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { Voice } from './voice'
+import { INDICATOR_STYLES } from './settings'
 import type { Theme } from '../view/theme'
 
 export interface ClientHost {
@@ -216,6 +217,25 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
+  indicator: command(
+    'pick the busy indicator: kaomoji (default), emoji, unicode (braille), or ascii',
+    async (host, word) => {
+      const s = host.strings()
+      const style = word.toLowerCase()
+      if (style === '') {
+        const current = await host.setting('display.tui_status_indicator')
+        return host.note(
+          'info',
+          s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
+        )
+      }
+      if (!INDICATOR_STYLES.some(known => known === style))
+        return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
+      if (await host.save('display.tui_status_indicator', style))
+        host.note('info', s.t('slashCmd.session.indicator.switched', style))
+    },
+    '[kaomoji|emoji|unicode|ascii]',
+  ),
   mouse: command(
     'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',
     (host, word) => {
