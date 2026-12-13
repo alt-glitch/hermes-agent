@@ -3,7 +3,7 @@
 
 import { IconArrowDown } from '@tabler/icons-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { StickToBottomInstance } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
@@ -168,8 +168,9 @@ export const Timeline = ({
     }
   }, [scrollRef, contentRef, count, thread])
 
-  // Keep a long rail following the transcript, except while choosing another prompt.
-  useLayoutEffect(() => {
+  // Keep a long rail following the transcript, except while choosing another prompt. After paint:
+  // scrolling the rail inside the commit would lay the whole thread out again mid-frame.
+  useEffect(() => {
     const element = ticks.current
     if (!element || element.matches(':hover, :focus-within') || count === 0) return
     rail.scrollToIndex(Math.min(current, count - 1) + offset, { align: 'auto' })

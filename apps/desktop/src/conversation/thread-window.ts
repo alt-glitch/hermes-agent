@@ -36,6 +36,37 @@ export const turnsOf = (blocks: readonly Block[]): readonly Turn[] => {
   return turns
 }
 
+/** Structural equality for the plain data a block is made of. The same object or string answers at
+ * once, so comparing a thread whose rows were rebuilt around the same stored texts is cheap. */
+const same = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype)
+    return false
+  const left = Object.entries(a)
+  const right = Object.entries(b)
+  return (
+    left.length === right.length &&
+    left.every(([key, value], i) => right[i]?.[0] === key && same(value, right[i]?.[1]))
+  )
+}
+
+/**
+ * The turns of `next`, keeping each turn of `previous` that has not changed (t3code's incremental
+ * timeline entries): the projection rebuilds every block on each update, and a mounted turn whose
+ * object is kept is not drawn again. A page read in above, or a reply streaming below, redraws only
+ * the turns it touches.
+ */
+export const shareTurns = (previous: readonly Turn[], next: readonly Turn[]): readonly Turn[] => {
+  const before = new Map(previous.map(turn => [turn.key, turn]))
+  return next.map(turn => {
+    const old = before.get(turn.key)
+    return old !== undefined && old.prompt === turn.prompt && same(old.blocks, turn.blocks) ? old : turn
+  })
+}
+
 const itemMessages = (item: Item): readonly string[] => (item.kind === 'reasoning' ? [] : [item.message])
 
 /** Every message id a block draws with `data-message-id`, where a search hit can land. */
@@ -96,16 +127,38 @@ export interface ThreadWindow {
   readonly locate: (message: MessageId) => HTMLElement | null | undefined
 }
 
+/** A stable stand-in for the list's navigation, held by the thread around it (the timeline rail,
+ * history paging and search hits). The list lives in its own component so a scroll redraws the list
+ * alone; it attaches its navigation here once mounted. */
+export interface ThreadBridge extends ThreadWindow {
+  readonly attach: (nav: ThreadWindow | null) => void
+}
+
+export const threadBridge = (): ThreadBridge => {
+  let current: ThreadWindow | null = null
+  return {
+    attach: nav => {
+      current = nav
+    },
+    reading: () => current?.reading() ?? 0,
+    toPrompt: index => current?.toPrompt(index),
+    locate: message => current?.locate(message),
+  }
+}
+
 export interface WindowedThread {
   readonly list: Virtualizer<HTMLElement, Element>
   /** The element holding the turns (after the agent chip and "Show earlier"). */
   readonly listRef: RefObject<HTMLDivElement | null>
-  readonly nav: ThreadWindow
   /** Keep this turn mounted (it holds focus), or none. */
   readonly keep: (key: string | null) => void
 }
 
-export const useThreadWindow = (turns: readonly Turn[], scroll: StickToBottomInstance): WindowedThread => {
+export const useThreadWindow = (
+  turns: readonly Turn[],
+  scroll: StickToBottomInstance,
+  bridge: ThreadBridge,
+): WindowedThread => {
   const latest = useRef(turns)
   latest.current = turns
   const guesses = useRef(new Map<string, number>())
@@ -189,5 +242,9 @@ export const useThreadWindow = (turns: readonly Turn[], scroll: StickToBottomIns
     }),
     [list, scroll.scrollRef],
   )
-  return { list, listRef, nav, keep }
+  useLayoutEffect(() => {
+    bridge.attach(nav)
+    return () => bridge.attach(null)
+  }, [bridge, nav])
+  return { list, listRef, keep }
 }

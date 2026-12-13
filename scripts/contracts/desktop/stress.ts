@@ -299,6 +299,7 @@ const run = async (
         }),
     )
     await watchFrames(page)
+    if (profile) await cdp.send('Profiler.start')
     const streamed = Date.now()
     await target.push([page], { type: 'turn.started', turn: 't1' } as never)
     const body = `${huge()}\n\nStream end kiwi-77.`
@@ -319,6 +320,10 @@ const run = async (
       timeout: 120_000,
     })
     const frames = await takeFrames(page)
+    if (profile) {
+      const { profile: taken } = await cdp.send('Profiler.stop')
+      await Bun.write(`${profile}/${which}-stream.cpuprofile`, JSON.stringify(taken))
+    }
     // Streamed on screen: the reply's end is in the viewport, not only in the document.
     const onScreen = await page.evaluate(() => {
       const holder = [...document.querySelectorAll('body *')].find(

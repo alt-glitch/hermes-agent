@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from 'react'
 import { stopTurn } from './stop'
-import { useStickToBottom } from 'use-stick-to-bottom'
+import { useStickToBottom, type StickToBottomInstance } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
 import { useConfigValue } from '../settings/fields'
@@ -49,7 +49,14 @@ import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
 import { ReviewNote, reviewOf } from './review-note'
 import { Disclosures, useDisclosure } from './disclosure'
-import { turnsOf, useThreadWindow, type Turn } from './thread-window'
+import {
+  shareTurns,
+  threadBridge,
+  turnsOf,
+  useThreadWindow,
+  type ThreadBridge,
+  type Turn,
+} from './thread-window'
 import './thread.css'
 import { useAgentName } from '../profiles/agent-name'
 import { AgentOrb } from '../ui/agent-orb'
@@ -460,6 +467,73 @@ const TurnView = memo(
 )
 
 /**
+ * The turns near the viewport, between paddings standing for the rest. Its own component: a scroll
+ * redraws this list (and only the turns entering it), not the thread around it.
+ */
+const TurnList = ({
+  turns,
+  scroll,
+  bridge,
+  target,
+  timings,
+  onStop,
+  pin,
+}: {
+  readonly turns: readonly Turn[]
+  readonly scroll: StickToBottomInstance
+  readonly bridge: ThreadBridge
+  readonly target: MessageId | null
+  readonly timings: Timings
+  readonly onStop: () => void
+  readonly pin: PinState | null
+}) => {
+  const { list, listRef, keep } = useThreadWindow(turns, scroll, bridge)
+  const shown = list.getVirtualItems()
+  const margin = list.options.scrollMargin
+  const before = Math.max(0, (shown[0]?.start ?? margin) - margin)
+  const after = Math.max(0, list.getTotalSize() - ((shown.at(-1)?.end ?? margin) - margin))
+  return (
+    <div
+      className="thread-turns"
+      onBlur={(event: FocusEvent) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          keep(null)
+      }}
+      onFocus={(event: FocusEvent) => {
+        const turn =
+          event.target instanceof Element ? event.target.closest<HTMLElement>('.thread-turn') : null
+        const key = turn?.dataset['turn']
+        if (key !== undefined) keep(key)
+      }}
+      ref={listRef}
+      style={{ paddingTop: before, paddingBottom: after }}
+    >
+      {shown.map((item, at) => {
+        const turn = turns[item.index]
+        // A turn kept mounted away from the window (it holds focus) sits at its own place: the
+        // turns it skips are a margin, as the paddings stand for the rest.
+        const previous = shown[at - 1]
+        const skipped = previous === undefined ? 0 : item.start - previous.end
+        return (
+          turn && (
+            <div
+              className="thread-turn"
+              data-index={item.index}
+              data-turn={turn.key}
+              key={item.key}
+              ref={list.measureElement}
+              style={skipped > 0 ? { marginTop: skipped } : undefined}
+            >
+              <TurnView onStop={onStop} pin={pin} target={target} timings={timings} turn={turn} />
+            </div>
+          )
+        )
+      })}
+    </div>
+  )
+}
+
+/**
  * A slash command's output, as main draws its slash-status row: the command in mono, centred with
  * a one-line output after a dot, or above a multi-line output kept as written.
  */
@@ -582,7 +656,10 @@ export const Thread = ({
   const questions = useStore(live.transcript, openPrompts)
   const timed = useStore(live.transcript, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
-  const turns = useMemo(() => turnsOf(blocks), [blocks])
+  // The turns, kept from the last projection where unchanged (React's "state from the previous render").
+  const [shared, setShared] = useState(() => ({ blocks, turns: turnsOf(blocks) }))
+  if (shared.blocks !== blocks) setShared({ blocks, turns: shareTurns(shared.turns, turnsOf(blocks)) })
+  const { turns } = shared
   const timings = useTimings(live, rows)
   const { toasts } = services
   const stop = useCallback((): void => stopTurn(live, toasts, t), [live, toasts, t])
@@ -590,18 +667,13 @@ export const Thread = ({
   // bottom; snap, never spring (main's library and settings). The windowed list only keeps the
   // reader's place when an older page lands above and when a turn above the viewport is measured.
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
-  const windowed = useThreadWindow(turns, scroll)
-  const { list, listRef, keep } = windowed
-  const history = useHistoryNavigation(live, scroll, windowed.nav)
+  const bridge = useMemo(threadBridge, [])
+  const history = useHistoryNavigation(live, scroll, bridge)
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = useMemo(() => blocks.filter((b): b is PromptBlock => b.kind === 'prompt'), [blocks])
-  const shown = list.getVirtualItems()
-  const margin = list.options.scrollMargin
-  const before = Math.max(0, (shown[0]?.start ?? margin) - margin)
-  const after = Math.max(0, list.getTotalSize() - ((shown.at(-1)?.end ?? margin) - margin))
   const asked = useMemo(
     () => new Set(questions.flatMap(q => (q.call === null ? [] : [q.call as string]))),
     [questions],
@@ -623,56 +695,15 @@ export const Thread = ({
                 <ThreadGallery live={live}>
                   <AskedCalls value={asked}>
                     <Disclosures value={disclosures}>
-                      <div
-                        className="thread-turns"
-                        onBlur={(event: FocusEvent) => {
-                          if (
-                            !(
-                              event.relatedTarget instanceof Node &&
-                              event.currentTarget.contains(event.relatedTarget)
-                            )
-                          )
-                            keep(null)
-                        }}
-                        onFocus={(event: FocusEvent) => {
-                          const turn =
-                            event.target instanceof Element
-                              ? event.target.closest<HTMLElement>('.thread-turn')
-                              : null
-                          const key = turn?.dataset['turn']
-                          if (key !== undefined) keep(key)
-                        }}
-                        ref={listRef}
-                        style={{ paddingTop: before, paddingBottom: after }}
-                      >
-                        {shown.map((item, at) => {
-                          const turn = turns[item.index]
-                          // A turn kept mounted away from the window (it holds focus) sits at its own
-                          // place: the turns it skips are a margin, as the paddings stand for the rest.
-                          const previous = shown[at - 1]
-                          const skipped = previous === undefined ? 0 : item.start - previous.end
-                          return (
-                            turn && (
-                              <div
-                                data-turn={turn.key}
-                                style={skipped > 0 ? { marginTop: skipped } : undefined}
-                                className="thread-turn"
-                                data-index={item.index}
-                                key={item.key}
-                                ref={list.measureElement}
-                              >
-                                <TurnView
-                                  onStop={stop}
-                                  pin={pin}
-                                  target={history.target}
-                                  timings={timings}
-                                  turn={turn}
-                                />
-                              </div>
-                            )
-                          )
-                        })}
-                      </div>
+                      <TurnList
+                        bridge={bridge}
+                        onStop={stop}
+                        pin={pin}
+                        scroll={scroll}
+                        target={history.target}
+                        timings={timings}
+                        turns={turns}
+                      />
                     </Disclosures>
                   </AskedCalls>
                 </ThreadGallery>
@@ -695,7 +726,7 @@ export const Thread = ({
         </div>
       </div>
       {density === 'full' && !hidden && (promptBlocks.length > 0 || history.showEarlier !== null) && (
-        <Timeline scroll={scroll} prompts={promptBlocks} history={history} thread={windowed.nav} />
+        <Timeline scroll={scroll} prompts={promptBlocks} history={history} thread={bridge} />
       )}
       <JumpToBottom scroll={scroll} history={history} />
     </div>
