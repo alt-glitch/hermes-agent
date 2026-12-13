@@ -1154,3 +1154,40 @@ run(
   },
   seedTimeline,
 )
+
+// Find in the open chat reads the document, and the thread draws only the turns near its viewport:
+// a match in a loaded turn far above must still count and be reached (main's find sees every turn it
+// has drawn).
+run(
+  'find in the chat reaches a match in a turn scrolled far away',
+  [{ text: 'The first reply.' }],
+  async (_w, window) => {
+    await openRow(window, 'Earliest question')
+    const viewport = "document.querySelector('.thread-scroll')"
+    await window.waitFor(`${has('Question 62')} && ${viewport}.scrollTop > 200`, 'the latest page')
+    // Reply 39 sits near the top of the page read in, well out of view from the end.
+    expect(await window.eval<boolean>(has('Reply 39'))).toBe(false)
+    const key = { key: 'f', code: 'KeyF', modifiers: 2, windowsVirtualKeyCode: 70 }
+    await window.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+    await window.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+    await window.waitFor(
+      "document.querySelector('.page-find input')===document.activeElement",
+      'the find input',
+    )
+    await window.type('Reply 39')
+    const count = "document.querySelector('.page-find output')?.textContent"
+    await window.waitFor(`${count}==='1/1'`, 'the far match counted')
+    await window.press('Enter')
+    await window.waitFor(
+      `(() => {
+        const match = [...CSS.highlights.get('page-find-active') ?? []][0]
+        if (!match) return false
+        const box = match.getBoundingClientRect()
+        const view = ${viewport}.getBoundingClientRect()
+        return String(match) === 'Reply 39' && box.top >= view.top && box.bottom <= view.bottom
+      })()`,
+      'the far match in view',
+    )
+  },
+  seedTimeline,
+)

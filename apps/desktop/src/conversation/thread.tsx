@@ -669,6 +669,15 @@ export const Thread = ({
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
   const bridge = useMemo(threadBridge, [])
   const history = useHistoryNavigation(live, scroll, bridge)
+  // History pages are cut by message count, so the oldest page read may begin inside a turn. That
+  // part shows with its prompt once the page before it is read: the thread starts at a whole turn,
+  // and the turn being read keeps its identity when the page lands above (the list anchors on it).
+  // A page holding no prompt at all still shows.
+  const more = history.showEarlier !== null
+  const shown = useMemo(
+    () => (more && turns.length > 1 && turns[0]?.blocks[0]?.kind !== 'prompt' ? turns.slice(1) : turns),
+    [turns, more],
+  )
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
@@ -702,7 +711,7 @@ export const Thread = ({
                         scroll={scroll}
                         target={history.target}
                         timings={timings}
-                        turns={turns}
+                        turns={shown}
                       />
                     </Disclosures>
                   </AskedCalls>

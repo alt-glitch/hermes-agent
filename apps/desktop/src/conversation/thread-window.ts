@@ -13,6 +13,8 @@ import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from '@tansta
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { StickToBottomInstance } from 'use-stick-to-bottom'
 
+import { findQuery } from '../commands/find'
+import { useStore } from '../core/react'
 import type { Block, Item } from './project'
 
 /** A prompt and everything after it up to the next prompt (or the blocks before the first prompt). */
@@ -66,6 +68,25 @@ export const shareTurns = (previous: readonly Turn[], next: readonly Turn[]): re
     return old !== undefined && old.prompt === turn.prompt && same(old.blocks, turn.blocks) ? old : turn
   })
 }
+
+/** The words a turn shows: its prompt, its replies' text and its tools' names (what a find can match). */
+const turnText = (turn: Turn): string =>
+  turn.blocks
+    .flatMap(block => {
+      switch (block.kind) {
+        case 'prompt':
+          return [block.text]
+        case 'response':
+          return [...block.items, ...(block.fold?.work ?? [])].map(item =>
+            item.kind === 'tool' ? item.tool.name : item.text,
+          )
+        case 'notice':
+          return [block.text]
+        default:
+          return []
+      }
+    })
+    .join('\n')
 
 const itemMessages = (item: Item): readonly string[] => (item.kind === 'reasoning' ? [] : [item.message])
 
@@ -159,6 +180,7 @@ export const useThreadWindow = (
   scroll: StickToBottomInstance,
   bridge: ThreadBridge,
 ): WindowedThread => {
+  const listRef = useRef<HTMLDivElement | null>(null)
   const latest = useRef(turns)
   latest.current = turns
   const guesses = useRef(new Map<string, number>())
@@ -174,9 +196,24 @@ export const useThreadWindow = (
   }, [])
   // Content above the turns (the agent chip, "Show earlier") offsets every turn in the scroller.
   const [margin, setMargin] = useState(0)
-  // A turn holding focus (a prompt being edited) stays mounted while it scrolls away.
+  // A turn holding focus (a prompt being edited) stays mounted while it scrolls away, and while the
+  // find bar searches this thread every turn whose text holds the query stays mounted, so the find
+  // (which reads the document) counts and steps through the whole loaded thread, as main's does.
   const [keptKey, keep] = useState<string | null>(null)
-  const kept = keptKey === null ? -1 : turns.findIndex(turn => turn.key === keptKey)
+  const finding = useStore(findQuery)
+  const query =
+    finding !== null && listRef.current !== null && finding.scope.contains(listRef.current)
+      ? finding.query
+      : ''
+  const kept = useMemo(() => {
+    const indexes = new Set<number>()
+    if (keptKey !== null) indexes.add(turns.findIndex(turn => turn.key === keptKey))
+    const needle = query.toLocaleLowerCase()
+    if (needle !== '')
+      turns.forEach((turn, i) => turnText(turn).toLocaleLowerCase().includes(needle) && indexes.add(i))
+    indexes.delete(-1)
+    return [...indexes]
+  }, [turns, keptKey, query])
   const list = useVirtualizer<HTMLElement, Element>({
     count: turns.length,
     getScrollElement: () => scroll.scrollRef.current,
@@ -190,12 +227,10 @@ export const useThreadWindow = (
     anchorTo: 'end',
     rangeExtractor: range => {
       const indexes = defaultRangeExtractor(range)
-      return kept < 0 || kept >= range.count || indexes.includes(kept)
-        ? indexes
-        : [...indexes, kept].toSorted((a, b) => a - b)
+      const extra = kept.filter(index => index < range.count && !indexes.includes(index))
+      return extra.length === 0 ? indexes : [...indexes, ...extra].toSorted((a, b) => a - b)
     },
   })
-  const listRef = useRef<HTMLDivElement | null>(null)
   // Read where the turns start only when something above them or the body changes size: reading
   // geometry in a layout effect after every scroll render forces a layout each frame.
   useLayoutEffect(() => {
