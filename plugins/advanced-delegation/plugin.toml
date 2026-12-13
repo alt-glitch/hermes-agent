@@ -1,0 +1,50 @@
+[plugin]
+id = "advanced-delegation"
+name = "Advanced Delegation"
+version = "1.2.1"
+api = "1.6"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation"
+description = """Two extra delegation modes for delegate_task. Model routes (delegation.backend: model_map): the \
+agent picks a named model route per subagent from a list you define. Profile routes (delegation.backend: \
+profile_routes): the agent runs a subagent as one of your Hermes profiles. Set up with `hermes delegation config`; \
+switch modes in a chat with /delegation. Only route names and descriptions reach the model. Bundles the \
+model-routing skill (pick the cheapest route that passes, with a local outcome ledger)."""
+skills = "skills"
+
+[[backend]]
+family = "delegation"
+name = "model_map"
+label = "Model routes"
+summary = "The agent picks a named model route for each subagent."
+route_keys = ["daybreak"]
+factory = "routes:model_map"
+
+[[backend]]
+family = "delegation"
+name = "profile_routes"
+label = "Profile routes"
+summary = "The agent runs a subagent as one of your Hermes profiles."
+factory = "routes:profile_routes"
+
+[[command]]
+name = "delegation"
+description = "Show/switch delegation mode or model-route preset (next session; --now for this chat)"
+args = "[default|model_map|profile_routes|preset NAME] [--now]"
+handler = "slash:delegation"
+
+[[cli]]
+name = "delegation"
+help = "Delegation modes: default, model routes, profile routes"
+description = "Pick how delegate_task routes subagents and edit the routes: `hermes delegation config` (or `--show` to print the current setup)."
+arguments = "cli:arguments"
+handler = "cli:handle"
+
+[[rpc]]
+method = "presets.list"
+handler = "presets:listing"
+
+[[rpc]]
+method = "presets.change"
+handler = "presets:change"
