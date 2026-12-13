@@ -265,7 +265,14 @@ const run = async (
     const open = { ms: Date.now() - opened, ...(await metrics(cdp)) }
     phase = 'scroll'
     console.error(which, phase, Date.now())
+    // STRESS_PROFILE=<dir>: a CPU profile of each app's thread scroll, for finding what a slow frame spends.
+    const profile = process.env.STRESS_PROFILE
+    if (profile) await cdp.send('Profiler.enable').then(() => cdp.send('Profiler.start'))
     const threadScroll = await wheel(page, END_MARKER, -400)
+    if (profile) {
+      const { profile: taken } = await cdp.send('Profiler.stop')
+      await Bun.write(`${profile}/${which}-scroll.cpuprofile`, JSON.stringify(taken))
+    }
     const sidebarScroll = await wheel(page, 'Chat 0: notes', 400)
     phase = 'stream'
     console.error(which, phase, Date.now())
@@ -273,6 +280,24 @@ const run = async (
     await page.getByRole('textbox', { name: 'Message' }).first().click()
     await page.keyboard.type('Write the long report.')
     await page.keyboard.press('Enter')
+    // The reader scrolled far back above; bring the thread to its end in both apps so the reply
+    // streams on screen (a reply streamed out of view costs neither app anything to draw).
+    await page.evaluate(
+      () =>
+        new Promise<void>(done => {
+          const scrolls = (node: Element) =>
+            node.scrollHeight > node.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(node).overflowY)
+          const thread = [...document.querySelectorAll('body *')]
+            .filter(node => scrolls(node) && node.getBoundingClientRect().left > 400)
+            .sort((a, b) => b.scrollHeight - a.scrollHeight)[0]
+          const settle = (left: number) => {
+            if (thread) thread.scrollTop = thread.scrollHeight
+            if (left > 0) requestAnimationFrame(() => settle(left - 1))
+            else done()
+          }
+          settle(10)
+        }),
+    )
     await watchFrames(page)
     const streamed = Date.now()
     await target.push([page], { type: 'turn.started', turn: 't1' } as never)
@@ -294,7 +319,15 @@ const run = async (
       timeout: 120_000,
     })
     const frames = await takeFrames(page)
-    const stream = { ms: Date.now() - streamed, ...frames, ...(await metrics(cdp)) }
+    // Streamed on screen: the reply's end is in the viewport, not only in the document.
+    const onScreen = await page.evaluate(() => {
+      const holder = [...document.querySelectorAll('body *')].find(
+        node => node.childElementCount === 0 && node.textContent?.includes('Stream end kiwi-77.'),
+      )
+      const box = holder?.getBoundingClientRect()
+      return box !== undefined && box.bottom > 0 && box.top < innerHeight
+    })
+    const stream = { ms: Date.now() - streamed, onScreen, ...frames, ...(await metrics(cdp)) }
     return { list, open, threadScroll, sidebarScroll, stream }
   } catch (error) {
     if (process.env.STRESS_SHOTS)

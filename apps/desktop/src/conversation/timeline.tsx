@@ -135,7 +135,15 @@ export const Timeline = ({
     const body = contentRef.current
     const strip = ticks.current
     if (!viewport || !body || !strip) return
-    const read = () => setCurrent(thread.reading())
+    // Once a frame, after the windowed list has taken the scroll in (its listener runs after this one).
+    let pending = 0
+    const read = () => {
+      if (pending) return
+      pending = requestAnimationFrame(() => {
+        pending = 0
+        setCurrent(thread.reading())
+      })
+    }
     let timer = 0
     const reveal = () => {
       strip.dataset['scrolling'] = ''
@@ -151,6 +159,7 @@ export const Timeline = ({
     read()
     return () => {
       window.clearTimeout(timer)
+      cancelAnimationFrame(pending)
       delete strip.dataset['scrolling']
       size.disconnect()
       viewport.removeEventListener('scroll', read)

@@ -143,20 +143,29 @@ export const useThreadWindow = (turns: readonly Turn[], scroll: StickToBottomIns
     },
   })
   const listRef = useRef<HTMLDivElement | null>(null)
+  // Read where the turns start only when something above them or the body changes size: reading
+  // geometry in a layout effect after every scroll render forces a layout each frame.
   useLayoutEffect(() => {
     const viewport = scroll.scrollRef.current
     const element = listRef.current
     if (!viewport || !element) return
-    const next =
-      element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
-    if (Math.abs(next - margin) > 0.5) setMargin(next)
-  })
+    const measure = () => {
+      const next =
+        element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
+      setMargin(current => (Math.abs(next - current) > 0.5 ? next : current))
+    }
+    const observer = new ResizeObserver(measure)
+    for (const child of viewport.children) observer.observe(child)
+    if (element.parentElement) observer.observe(element.parentElement)
+    return () => observer.disconnect()
+  }, [scroll.scrollRef])
   const nav = useMemo<ThreadWindow>(
     () => ({
       reading: () => {
-        const viewport = scroll.scrollRef.current
-        if (!viewport) return 0
-        const item = list.getVirtualItemForOffset(viewport.scrollTop + 8)
+        // The list's own record of the offset: reading scrollTop here, right after a scroll render
+        // changed the DOM, would force a layout on every scroll event.
+        const offset = list.scrollOffset ?? scroll.scrollRef.current?.scrollTop ?? 0
+        const item = list.getVirtualItemForOffset(offset + 8)
         return Math.max(0, item === undefined ? 0 : (latest.current[item.index]?.prompt ?? 0))
       },
       toPrompt: index => {
