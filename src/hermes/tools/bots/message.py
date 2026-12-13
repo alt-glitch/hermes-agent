@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Protocol
 
 from hermes.core.json import JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
@@ -216,7 +216,7 @@ def no_owner(route: Route, text: str, _reply: bool) -> JsonObject:
     return {"reason": "runtime_unavailable", "delivery_id": digest, "error": UNAVAILABLE}
 
 
-def message_agent(sender: Sender, args: dict[str, Any], deliver: Deliver,
+def message_agent(sender: Sender, args: JsonObject, deliver: Deliver,
                   gate: Callable[[list[Route], str], Gate] | None = None) -> str:
     """The tool's answer for one call: an ack (one target) or `{status, fan_out: [...]}` (several), or a refusal."""
     if not str(args.get("message") or "").strip():
@@ -260,7 +260,7 @@ NOT_BOT_CHAT = ("message_agent is only available in a Bot Mode 'Bot Chat' sessio
 NOT_MANAGED = "This install is not Bot-Mode-managed (no bot roster); message_agent is unavailable. Do not retry."
 
 
-def tool(args: dict[str, Any], ctx: ToolContext) -> str:
+def tool(args: JsonObject, ctx: ToolContext) -> str:
     """The `message_agent` handler: the gate again (a forged call outside a Bot Chat is refused), then the call."""
     db = open_state_reader(ctx.home.path)
     try:

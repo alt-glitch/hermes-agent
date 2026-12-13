@@ -470,7 +470,7 @@ class Session:
         if setup.plugins is None or setup.options.child is not None or not setup.plugins.take_rebuild(self.id):
             return
         config = ConfigStore(setup.home.path).load(lookup=setup.environ.get, keep_good=True)
-        surface = _open.surface(replace(setup, config=config))
+        surface = _open.surface(replace(setup, config=config), self.id)
         if surface.tools == self.surface.tools and surface.delegation_backend == self.surface.delegation_backend:
             return
         self.surface = surface
