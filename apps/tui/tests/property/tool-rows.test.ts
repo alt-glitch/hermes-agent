@@ -17,7 +17,7 @@ import {
 } from '@hermes/wire'
 import { BlockCache, messageRows, type LayoutInput, type ToolLive } from '../../src/transcript/layout'
 import { NIGHT } from '../../src/views/palette'
-import { ended } from '../../src/views/screen'
+import { ended } from '../../src/views/turn'
 import type { Finished } from '../../src/state/session'
 
 const NOW = 1_800_000_000

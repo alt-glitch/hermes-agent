@@ -84,6 +84,8 @@ export class SessionState {
   private readonly closed = new Set<PromptId>()
   /** Calls whose approval closed with nobody answering (`prompt.closed` `expired`). */
   private readonly expired = new Set<ToolCallId>()
+  /** Turns this client saw end, under their last message (`endOf`). */
+  private readonly ends = new Map<MessageId, Finished>()
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
@@ -168,11 +170,24 @@ export class SessionState {
    * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
    * user's message stays in the transcript and in the history (Up then Enter sends it again).
    */
-  /** The running turn's end: how long it ran and how many calls it made (`tools` holds this turn's only). */
+  /**
+   * The running turn's end: how long it ran and how many calls it made (`tools` holds this turn's only). Kept
+   * under the turn's last message, so the transcript draws it as that turn's last row.
+   */
   private ended(now: number, outcome: Finished['outcome'], error: string | null, output: number): Finished {
     const took = this.turn.kind === 'running' ? Math.max(0, now - this.turn.startedAt) : 0
     const tools = [...this.tools.values()].filter(t => t.state !== 'queued').length
-    return { at: now, outcome, error, took, tools, output }
+    const finished = { at: now, outcome, error, took, tools, output }
+    // A failure is said by its error block, a turn lost with the backend by its notice: no second row.
+    const last = this.store.idAt(this.store.count - 1)
+    if (last !== undefined && error === null && outcome !== 'failed' && outcome !== 'lost')
+      this.ends.set(last, finished)
+    return finished
+  }
+
+  /** How the turn that *message* closed ended, when this client saw it run. */
+  endOf(message: MessageId): Finished | undefined {
+    return this.ends.get(message)
   }
 
   lost(now: number): boolean {

@@ -228,6 +228,7 @@ export class TerminalApp {
       tool: call => s.tool(call, Date.now() / 1000),
       calls: id => s.callsOf(id),
       delegated: call => s.delegated(call, Date.now() / 1000),
+      ended: message => s.endOf(message),
       background: call => {
         const process = s.processOf(call.call, call.arguments)
         return process === undefined ? undefined : { process, now: Date.now() / 1000 }

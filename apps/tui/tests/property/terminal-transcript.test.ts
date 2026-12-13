@@ -259,6 +259,7 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
     tool: key => state.tool(key, 5),
     calls: key => state.callsOf(key),
     delegated: key => state.delegated(key, 5),
+    ended: key => state.endOf(key),
   })
   state.apply({ kind: 'turn.started', turn, request, message: message(0, 3) }, 1)
   const step: Message = {
@@ -304,6 +305,9 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
   expect(after.find(l => l.includes('read_file'))).toMatch(
     /■ read_file \/etc\/hostname\s+not run \(turn stopped\)/,
   )
-  // The end line counts the call that ran, not the one that never started.
-  expect(state.turn.kind === 'idle' && state.turn.finished?.tools).toBe(1)
+  // The turn's last row says how it ended (SPEC §7.2), once, under its last message; the count is of the call
+  // that ran, not the one that never started.
+  expect(after.at(-1)).toBe('  ■ stopped by you · 3.0s')
+  expect(after.filter(l => l.includes('stopped by you'))).toHaveLength(1)
+  expect(rows().at(-1)).toBe('  ■ stopped by you · 3.0s')
 })
