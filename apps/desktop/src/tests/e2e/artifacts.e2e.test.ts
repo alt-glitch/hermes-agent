@@ -661,7 +661,7 @@ test('portal: inline widget requires confirmation, updates after the turn and di
 
 const fence = (type: string, body: string) => ['```' + type, body, '```'].join('\n')
 
-test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsable listing gallery', async () => {
+test('portal: rich fences show a sanitized SVG, a Mermaid equation and a browsable listing gallery', async () => {
   const svg =
     '<svg width="96" height="64" xmlns="http://www.w3.org/2000/svg"><title>Blue sun</title><circle r="24" cx="48" cy="32" fill="#38f"/><script>parent.postMessage("bad-svg", "*")</script></svg>'
   const server = Bun.serve({
@@ -701,13 +701,17 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
         'listing facts and photo mosaic',
       )
       await app.eval('document.querySelector(".chat-illustration")?.scrollIntoView()')
+      // The svg fence is drawn inline with its script stripped (main's DOMPurify svg profile); the
+      // Mermaid chart is an image document.
       await app.waitFor(
-        'document.querySelector(\'.chat-illustration img[alt="Blue sun"]\')?.naturalWidth===96 && document.querySelectorAll(".chat-illustration img")[1]?.naturalWidth>10',
-        'inert illustration and Mermaid chart',
+        'document.querySelector(\'[data-slot="svg-fence"] svg circle[fill="#38f"]\') && document.querySelector(".chat-illustration img")?.naturalWidth>10',
+        'sanitized inline svg and Mermaid chart',
       )
+      expect(await app.eval('document.querySelectorAll(\'[data-slot="svg-fence"] script\').length')).toBe(0)
+      expect(await app.text('[data-slot="svg-fence"] title')).toBe('Blue sun')
       expect(
         await app.eval(
-          'decodeURIComponent(document.querySelectorAll(".chat-illustration img")[1].src).includes("<math")',
+          'decodeURIComponent(document.querySelector(".chat-illustration img").src).includes("<math")',
         ),
       ).toBe(true)
       expect(await app.eval('!!window.svgEscaped')).toBe(false)
@@ -718,7 +722,7 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
         await app.eval('[...document.querySelectorAll(".response-text ol li")].map(li=>li.value)'),
       ).toEqual([3, 2, 1])
       await app.click('.chat-illustration')
-      await app.waitFor('document.querySelector(".library-preview img")?.naturalWidth===96', 'image overlay')
+      await app.waitFor('document.querySelector(".library-preview img")?.naturalWidth>10', 'image overlay')
       await app.click('.library-preview [aria-label="Zoom in"]')
       expect(await app.text('.library-preview [aria-label="Fit"]')).toBe('125%')
       await app.press('Escape')
