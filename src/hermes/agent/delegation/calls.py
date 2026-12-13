@@ -18,8 +18,9 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.agent.delegation import control, entries, frames
 from hermes.agent.delegation.backends import TaskRoute, route_tasks
-from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
+from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
+from hermes.agent.delegation.routing import section
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.tree import Tree, queued, relay

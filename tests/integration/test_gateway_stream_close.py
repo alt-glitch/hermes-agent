@@ -51,7 +51,7 @@ def test_disconnect_before_reading_events_cancels_only_the_owned_request(tmp_pat
         subscriptions.add(callback)
         return lambda: subscriptions.remove(callback)
 
-    api = Api(SimpleNamespace(app=SimpleNamespace(services=services), listen=listen), ApiSettings("test"))
+    api = Api(SimpleNamespace(app=SimpleNamespace(services=services), listen=listen, cwd=None), ApiSettings("test"))
 
     async def start(text: str) -> Stream:
         headers = {"authorization": "Bearer test", "x-hermes-session-id": "shared"}

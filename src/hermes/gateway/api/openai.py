@@ -21,15 +21,19 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import ids
+from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId, TurnId, Usage
+from hermes.tools.knowledge.skills.tools import skills_list
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -136,6 +140,8 @@ class Api:
                 return self._stored(path.removeprefix("/v1/responses/"))
             case "GET", "/health/detailed":
                 return _json(200, self._detailed())
+            case "GET", "/v1/skills":
+                return await asyncio.to_thread(self._skills)
             case "POST", "/v1/runs":
                 return await self._limited(self.runs.create, request)
             case "GET", _ if path.startswith("/v1/runs/") and path.endswith("/events"):
@@ -153,6 +159,20 @@ class Api:
                 return _json(200, {"id": response_id, "object": "response", "deleted": True})
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+
+    def _skills(self) -> Response:
+        """`main`'s `GET /v1/skills`: the skills `/skills list` shows (name, description, category; enabled and
+        offered here), ordered by category then name, as the agent's own `skills_list` lists them."""
+        home = self.runtime.home
+        config = ConfigStore(home.path).load(lookup=self.runtime.environ.get)
+        context = ToolContext(home=home, cwd=Path(self.runtime.cwd or home.path), environ=self.runtime.environ,
+                              config=config, session_id="api_server", platform="api_server",
+                              state=ConversationState(), async_delivery=False)
+        listed = json.loads(skills_list({}, context))
+        if "skills" not in listed:
+            log.error("GET /v1/skills failed: %s", listed.get("error"))
+            return _json(500, _error("Failed to enumerate skills", "server_error", None))
+        return _json(200, {"object": "list", "data": listed["skills"]})
 
     def _detailed(self) -> JsonObject:
         """`main`'s `/health/detailed` record: readiness checks, the gateway state file's facts, this
@@ -391,7 +411,7 @@ class Api:
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server"), instructions=instructions)
+                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:
@@ -422,7 +442,8 @@ class Api:
                         yield event
                     case ev.ToolFinished(call=call) if call in turn.tools:
                         yield event
-                    case ev.TurnFinished(turn=ident) if ident == turn.turn:
+                    # By its request too: a turn whose conversation could not open ends without a start.
+                    case ev.TurnFinished(turn=ident, request=request) if ident == turn.turn or request == turn.request:
                         yield event
                         return
                     case _:
