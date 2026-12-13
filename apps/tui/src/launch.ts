@@ -34,6 +34,8 @@ export interface Launch {
   readonly tmux: boolean
   /** `HERMES_TUI_NO_CONFIRM`: `/new` and `/clear` do not ask first. */
   readonly noConfirm: boolean
+  /** `/heapdump`'s folder (`HERMES_HEAPDUMP_DIR`, else `<home>/heapdumps`) and its cap (`HERMES_HEAPDUMP_MAX_BYTES`). */
+  readonly heapdumps: { readonly dir: string; readonly maxBytes: number }
   /** What the conversation starts with (`hermes -q TEXT --image PATH` on a terminal), sent once it is ready. */
   readonly seed: Seed | null
   /** `hermes -v` / `-Q`: tool calls drawn in full or not at all, instead of folded. */
@@ -203,6 +205,13 @@ export function parseLaunch(
     inline: truthy(env['HERMES_TUI_NATIVE']) || (toggle(env['HERMES_TUI_INLINE']) ?? termux(env)),
     tmux: (env['TMUX'] ?? '') !== '',
     noConfirm: truthy(env['HERMES_TUI_NO_CONFIRM']),
+    heapdumps: {
+      dir: env['HERMES_HEAPDUMP_DIR']?.trim() || join(home, 'heapdumps'),
+      maxBytes:
+        Number(env['HERMES_HEAPDUMP_MAX_BYTES']) > 0
+          ? Number(env['HERMES_HEAPDUMP_MAX_BYTES'])
+          : 2 * 1024 ** 3,
+    },
     seed: parseSeed(env),
     toolProgress: parseToolProgress(env['HERMES_TUI_TOOL_PROGRESS']),
   })

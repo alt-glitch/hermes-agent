@@ -5,7 +5,8 @@
  */
 
 import type { Command, Json } from '@hermes/wire'
-import type { Strings } from '../strings'
+import { dailyNumber, fortune, type Strings } from '../strings'
+import { formatBytes, heapDump, memoryReport } from './diagnostics'
 
 export interface ClientHost {
   quit(code: number): void
@@ -37,6 +38,10 @@ export interface ClientHost {
   toggleDensity(): void
   find(text: string): void
   note(level: 'info' | 'warning' | 'error', text: string): void
+  /** The conversation on screen (the daily fortune's seed). */
+  sessionId(): string
+  /** Where `/heapdump` writes and how much it keeps. */
+  heapdumps(): { readonly dir: string; readonly maxBytes: number }
   /** The user's home directory (a leading `~/` in a path means it). */
   userHome(): string
 }
@@ -102,6 +107,32 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     host.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
   }),
   density: command('Toggle compact display', host => host.toggleDensity()),
+  fortune: command(
+    'local fortune',
+    (host, word) => {
+      const s = host.strings()
+      const key = word.toLowerCase()
+      if (key === '' || key === 'random')
+        return host.note('info', fortune(s, Math.floor(Math.random() * 0x7fffffff)))
+      if (['daily', 'stable', 'today'].includes(key))
+        return host.note('info', fortune(s, dailyNumber(host.sessionId(), new Date().toDateString())))
+      host.note('info', s.t('slashCmd.core.fortune.usage'))
+    },
+    '[random|daily]',
+  ),
+  mem: command('print live V8 heap + rss numbers', host => host.note('info', memoryReport(host.strings()))),
+  heapdump: command('write a V8 heap snapshot + memory diagnostics (see HERMES_HEAPDUMP_DIR)', async host => {
+    const s = host.strings()
+    const { heapUsed, rss } = process.memoryUsage()
+    host.note('info', s.t('slashCmd.debug.heapdump.writing', formatBytes(heapUsed), formatBytes(rss)))
+    const { dir, maxBytes } = host.heapdumps()
+    const done = await heapDump(dir, maxBytes)
+    if (!done.ok) return host.note('error', s.t('slashCmd.debug.heapdump.failed', done.error))
+    host.note(
+      'info',
+      `${s.t('slashCmd.debug.heapdump.heapPath', done.heapPath)}\n${s.t('slashCmd.debug.heapdump.diagPath', done.diagPath)}`,
+    )
+  }),
   skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
   theme: command(
     'Show or set light or dark',

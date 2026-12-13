@@ -46,6 +46,32 @@ const EN = {
   'slashCmd.session.theme.current': 'theme: {0}',
   'slashCmd.session.theme.switched': 'theme → {0}',
   'slashCmd.session.theme.usage': 'usage: /theme [auto|light|dark]',
+  'slashCmd.core.fortune.usage': 'usage: /fortune [random|daily]',
+  'content.fortunes.fortune01': 'you are one clean refactor away from clarity',
+  'content.fortunes.fortune02': 'a tiny rename today prevents a huge bug tomorrow',
+  'content.fortunes.fortune03': 'your next commit message will be immaculate',
+  'content.fortunes.fortune04': 'the edge case you are ignoring is already solved in your head',
+  'content.fortunes.fortune05': 'minimal diff, maximal calm',
+  'content.fortunes.fortune06': 'today favors bold deletions over new abstractions',
+  'content.fortunes.fortune07': 'the right helper is already in your codebase',
+  'content.fortunes.fortune08': 'you will ship before overthinking catches up',
+  'content.fortunes.fortune09': 'tests are about to save your future self',
+  'content.fortunes.fortune10': 'your instincts are correctly suspicious of that one branch',
+  'content.legendaryFortunes.legendary01': 'legendary drop: one-line fix, first try',
+  'content.legendaryFortunes.legendary02': 'legendary drop: every flaky test passes cleanly',
+  'content.legendaryFortunes.legendary03': 'legendary drop: your diff teaches by itself',
+  'slashCmd.debug.mem.panelTitle': 'Memory',
+  'slashCmd.debug.mem.heapUsed': 'heap used',
+  'slashCmd.debug.mem.heapTotal': 'heap total',
+  'slashCmd.debug.mem.external': 'external',
+  'slashCmd.debug.mem.arrayBuffers': 'array buffers',
+  'slashCmd.debug.mem.rss': 'rss',
+  'slashCmd.debug.mem.uptime': 'uptime',
+  'slashCmd.debug.mem.seconds': '{0}s',
+  'slashCmd.debug.heapdump.writing': 'writing heap dump (heap {0} · rss {1})…',
+  'slashCmd.debug.heapdump.failed': 'heapdump failed: {0}',
+  'slashCmd.debug.heapdump.heapPath': 'heapdump: {0}',
+  'slashCmd.debug.heapdump.diagPath': 'diagnostics: {0}',
 } as const
 
 /** Words this terminal has that `main`'s catalogs do not (English only until a pack names them). */
@@ -72,4 +98,31 @@ export class Strings {
     const raw = this.pack.get(key) ?? ALL[key]
     return raw.replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)] ?? ''))
   }
+}
+
+const FORTUNES = Array.from(
+  { length: 10 },
+  (_, i) => `content.fortunes.fortune${String(i + 1).padStart(2, '0')}`,
+)
+const LEGENDARY = [
+  'content.legendaryFortunes.legendary01',
+  'content.legendaryFortunes.legendary02',
+  'content.legendaryFortunes.legendary03',
+]
+const isKey = (key: string): key is StringKey => key in ALL
+
+/** main's Ink fortune for a number: every 20th is a legendary one (`ui-tui/src/content/fortunes.ts`). */
+export function fortune(s: Strings, n: number): string {
+  const rare = n % 20 === 0
+  const bag = (rare ? LEGENDARY : FORTUNES).filter(isKey)
+  const key = bag[n % bag.length]
+  return `${rare ? '🌟' : '🔮'} ${key === undefined ? '' : s.t(key)}`
+}
+
+/** The day's fortune for a conversation: the same all day (FNV-1a over the id and the date, as main's). */
+export function dailyNumber(seed: string, day: string): number {
+  return (
+    [...`${seed || 'anon'}|${day}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>>
+    0
+  )
 }

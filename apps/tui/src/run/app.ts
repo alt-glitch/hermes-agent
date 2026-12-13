@@ -173,6 +173,8 @@ export class TerminalApp {
     find: text => this.find(text),
     note: (level, text) => this.note(level, text),
     userHome: () => this.launch.userHome,
+    sessionId: () => this.session.id,
+    heapdumps: () => this.launch.heapdumps,
   }
 
   private makeViewport(): Viewport {

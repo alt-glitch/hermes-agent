@@ -40,10 +40,13 @@ export class ComposerKeys {
       .slice(0, 8)
   }
 
-  /** The command Enter runs when the list is open: the highlighted one, as `/name`; null when none is. */
+  /** The command Enter runs when the list is open: the highlighted one, as `/name`; null when none is or when the
+   * typed word already names a command (`/mem` runs /mem, not the first command an alias of starts with). */
   picked(): string | null {
     const matches = this.matches()
+    const word = this.draft.text().slice(1)
     if (matches.length === 0 || this.draft.text().includes(' ')) return null
+    if (this.host.commands().some(c => c.name === word || c.aliases.includes(word))) return null
     const pick = matches[this.completion % matches.length]
     return pick === undefined ? null : `/${pick.name}`
   }

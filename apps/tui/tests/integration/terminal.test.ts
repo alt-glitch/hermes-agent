@@ -5,7 +5,8 @@
  */
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -625,6 +626,30 @@ test('/skin switches the look live and saves it; /theme says and sets light or d
   await waitFor(pty, 'theme → light')
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
 }, 60_000)
+
+test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump writes a snapshot and its sidecar", async () => {
+  const dumps = mkdtempSync(join(tmpdir(), 'tui-heapdumps-'))
+  const { pty } = await start('ink-only', [], { HERMES_HEAPDUMP_DIR: dumps })
+  await waitFor(pty, '● ')
+  const told = /(?:🔮|🌟) [^\n]*\S/u
+  await type(pty, '/fortune daily\r')
+  const first = (await waitFor(pty, told)).match(told)?.[0] ?? ''
+  await type(pty, '/fortune sometimes\r')
+  await waitFor(pty, 'usage: /fortune [random|daily]')
+  await type(pty, '/fortune daily\r')
+  expect((await waitFor(pty, told)).match(told)?.[0]).toBe(first)
+  await type(pty, '/mem\r')
+  await waitFor(pty, /heap used\s+\d/)
+  await type(pty, '/heapdump\r')
+  expect(await waitFor(pty, `diagnostics: ${dumps}`, 60_000)).toContain(`heapdump: ${dumps}`)
+  const written = readdirSync(dumps).toSorted()
+  expect(written.map(name => name.replace(/^hermes-.*-manual/, 'X'))).toEqual([
+    'X.diagnostics.json',
+    'X.heapsnapshot',
+  ])
+  expect(JSON.parse(readFileSync(join(dumps, written[0] ?? ''), 'utf8')).trigger).toBe('manual')
+  rmSync(dumps, { recursive: true, force: true })
+}, 90_000)
 
 const delegate = (goal: string) => ({ tool_calls: [{ name: 'delegate_task', arguments: { goal } }] })
 
