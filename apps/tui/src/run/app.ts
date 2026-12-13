@@ -191,6 +191,10 @@ export class TerminalApp {
       return this.look.density === 'compact'
     },
     forward: line => this.serverCommand(line),
+    focus: on => {
+      if (on !== undefined) this.look = { ...this.look, focus: on }
+      return this.look.focus === true
+    },
     find: text => this.overlays.find(text),
     note: (level, text) => this.note(level, text),
     userHome: () => this.launch.userHome,

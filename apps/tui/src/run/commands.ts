@@ -38,6 +38,8 @@ export interface ClientHost {
   logs(): readonly string[]
   /** Compact display on, off, or (undefined) flipped; whether it is now on. */
   compact(on?: boolean): boolean
+  /** Focus view on, off, or (undefined) as it is; whether it is now on. */
+  focus(on?: boolean): boolean
   /** Run *line* through the registry (`commands.run`), as if this terminal did not draw it. */
   forward(line: string): Promise<void>
   find(text: string): void
@@ -95,6 +97,20 @@ function density(host: ClientHost, word: string): void {
   host.note('info', s.t('slashCmd.core.density.state', host.compact(on) ? 'on' : 'off'))
 }
 
+/** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
+function focus(host: ClientHost, word: string): void {
+  const s = host.strings()
+  if (['status', 'show', '?'].includes(word))
+    return host.note(
+      'info',
+      s.t(host.focus() ? 'slashCmd.core.focus.statusOn' : 'slashCmd.core.focus.statusOff'),
+    )
+  const on =
+    word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? !host.focus() : null
+  if (on === null) return host.note('info', s.t('slashCmd.core.focus.usage'))
+  host.note('info', s.t(host.focus(on) ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+}
+
 /** `/verbose details [hidden|collapsed|expanded|cycle]` (main's detailsCommand, one level for every section). */
 function details(host: ClientHost, word: string): void {
   const level = DETAILS.get(word)
@@ -148,6 +164,7 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       const more = rest.join(' ').toLowerCase()
       if (word.toLowerCase() === 'density') return density(host, more)
       if (['details', 'detail'].includes(word.toLowerCase())) return details(host, more)
+      if (word.toLowerCase() === 'focus') return focus(host, more)
       return host.forward(`/verbose ${args}`.trimEnd())
     },
     '[off|new|all|verbose] | density|details [args]',

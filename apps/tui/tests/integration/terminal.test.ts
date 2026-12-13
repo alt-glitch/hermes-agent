@@ -605,6 +605,22 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, 'details: tool results in full')
 }, 60_000)
 
+test('/verbose focus shows only the prompts and the answers', async () => {
+  const { pty } = await start('focus', [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'echo focus-tool-output' } }] },
+    { text: 'The command printed its line.' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'run the command\r')
+  expect(await waitFor(pty, 'The command printed its line.')).toContain('focus-tool-output')
+  await type(pty, '/verbose focus\r')
+  const focused = await waitFor(pty, 'focus view enabled — just your prompt and the final response')
+  expect(focused).not.toContain('focus-tool-output')
+  expect(focused).toContain('❯ run the command')
+  await type(pty, '/verbose focus off\r')
+  expect(await waitFor(pty, 'focus view disabled')).toContain('focus-tool-output')
+}, 60_000)
+
 test('a lone ? shows the quick help over the transcript; Backspace takes it away', async () => {
   const { pty } = await start('help', [])
   await waitFor(pty, '● ')

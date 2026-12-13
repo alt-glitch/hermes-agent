@@ -24,6 +24,8 @@ export interface Look {
   readonly density: Density
   readonly toolLines: number
   readonly status: StatusStyle
+  /** `/verbose focus`: your prompts and the answers only. */
+  readonly focus?: boolean
 }
 
 export interface Picker {
@@ -276,11 +278,12 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
     density: input.look.density,
     toolLines: input.look.toolLines,
     expanded: input.expanded,
+    focus: input.look.focus === true,
   }
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}`
 }
 
 export function screen(input: ScreenInput): Screen {

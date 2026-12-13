@@ -49,6 +49,11 @@ const EN = {
   'slashCmd.core.fortune.usage': 'usage: /fortune [random|daily]',
   'slash.retired': '`/{0}` is now `/{1}`.',
   'slashCmd.core.density.usage': 'usage: /verbose density [on|off|toggle]',
+  'slashCmd.core.focus.statusOn': 'focus view on — only your prompt and the final response',
+  'slashCmd.core.focus.statusOff': 'focus view off',
+  'slashCmd.core.focus.usage': 'usage: /verbose focus [on|off|status]',
+  'slashCmd.core.focus.enabled': 'focus view enabled — just your prompt and the final response',
+  'slashCmd.core.focus.disabled': 'focus view disabled',
   'slashCmd.core.density.state': 'density {0}',
   'slashCmd.core.details.usage':
     'usage: /verbose details [hidden|collapsed|expanded|cycle]  or  /verbose details <section> [hidden|collapsed|expanded|reset]',

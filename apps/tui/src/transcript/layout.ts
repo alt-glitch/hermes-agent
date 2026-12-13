@@ -32,6 +32,8 @@ export interface LayoutOptions {
   readonly toolLines: number
   /** Messages the reader opened (tool results, long user text): shown whole. */
   readonly expanded: ReadonlySet<string>
+  /** Focus view (main's `/verbose focus`): your prompts and the answers only; no tool rows, no reasoning. */
+  readonly focus?: boolean
 }
 
 export type ToolState = 'running' | 'done' | 'error'
@@ -272,7 +274,7 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const reasoning =
     input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
-  if (reasoning !== '') {
+  if (reasoning !== '' && !o.focus) {
     const tokens = Math.ceil(reasoning.length / 4)
     out.push([gutter('  '), { text: `∴ thought · ~${tokens} tokens`, style: { fg: t.muted, italic: true } }])
   }
@@ -282,6 +284,7 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   }
   const stored = (m?.parts ?? []).filter(p => p.kind === 'tool_call')
   const seen = new Set(stored.map(p => p.call))
+  if (o.focus) return out
   for (const p of stored) out.push(...toolRows(p, input, o))
   for (const c of input.calls) if (!seen.has(c.call)) out.push(...toolRows(c, input, o))
   return out
