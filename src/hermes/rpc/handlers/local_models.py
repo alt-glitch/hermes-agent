@@ -7,6 +7,7 @@ writes them through the same config verbs as the settings pages and tells client
 """
 
 import dataclasses
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -43,6 +44,8 @@ if TYPE_CHECKING:
 
     from hermes.core.config.yaml import Document
     from hermes.rpc.assembly import Services
+
+log = logging.getLogger(__name__)
 
 _FAILS: Final[Mapping[ErrorKind, m.ErrorKind]] = {
     "not_found": "not_found", "conflict": "conflict", "invalid": "invalid_params", "unavailable": "unsupported"}
@@ -118,6 +121,15 @@ def owner(services: Services) -> LocalModels:
                 home.root, lambda: settings, Engines(layout, hardware.gpu_vendor), environ=environ,
                 hub_endpoint=environ.get("HF_ENDPOINT", "").strip() or None)
         return services.local_models
+
+
+def autostart(services: Services) -> None:
+    """At server start: the managed server comes back when this profile has it on (`local_runtime.enabled`).
+    An unreadable config.yaml starts nothing here; the settings verbs report it."""
+    try:
+        owner(services).start_if_enabled()
+    except Fail as refused:
+        log.warning("local models not started: %s", refused.message)
 
 
 def _models(call: Call[Services]) -> LocalModels:

@@ -18,6 +18,7 @@ from typing import Final, Literal, Protocol
 import httpx
 import psutil
 
+from hermes.core import owner
 from hermes.core.fs import FileLock, LockTimeout
 from hermes.core.owner import Background
 from hermes.core.units import seconds
@@ -462,6 +463,19 @@ class LocalModels:
             finally:
                 if lock is not None:
                     lock.release()
+
+    def start_if_enabled(self) -> owner.Job | None:
+        """Bring the server back on start when the profile has it on and a model to serve (main boots it
+        at every session start); in the background, so a start never waits on it."""
+        if not self._settings().runtime().enabled or not self.library.staged_ids():
+            return None
+        return self._background.thread("local-models-boot", lambda _stop: self._boot_quietly())
+
+    def _boot_quietly(self) -> None:
+        try:
+            self.ensure_server()
+        except (ServerError, OSError, psutil.Error) as error:
+            log.warning("managed local runtime unavailable: %s", error)
 
     def refresh_server(self) -> None:
         """The router reads the models directory when it starts: bounce a server this process (or a dead

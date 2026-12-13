@@ -146,7 +146,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them."""
     from hermes.agent import checkpoints
-    from hermes.rpc.handlers import table
+    from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
@@ -190,6 +190,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     live.orphans()
     if recover:
         live.recover()
+    local_models.autostart(services)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
                             services.streams, before=lambda method: modules.before(method.name))
     return App(services, dispatcher)

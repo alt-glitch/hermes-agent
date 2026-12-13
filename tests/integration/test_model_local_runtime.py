@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import psutil
 import pytest
-from tests.integration.local_models_rig import DISCRETE, FixedProbe, Gate, Rig, open_rig
+from tests.integration.local_models_rig import DISCRETE, WAIT, FixedProbe, Gate, Rig, open_rig
 
 from hermes.core import home
 from hermes.core.home import Home
@@ -321,3 +321,19 @@ def test_a_llamacpp_turn_routes_to_the_managed_server(rig: Rig) -> None:
         route = resolve(request, {})
     assert route.local_runtime and route.model == "tiny-Q4_K_M"
     assert str(route.endpoint).rstrip("/") == endpoint.base_url and route.api_key.reveal() == endpoint.api_key
+
+
+def test_the_server_comes_back_on_start_when_the_profile_has_it_on(rig: Rig) -> None:
+    assert rig.models.start_if_enabled() is None  # off, and nothing to serve
+    rig.wait(rig.models.install_runtime(None)[0])
+    rig.wait(rig.models.download(LocalModelId("tiny")).job_id)
+    assert rig.models.start_if_enabled() is None  # a model, but the profile has the server off
+    rig.settings.enabled = True
+    later = rig.other()
+    try:
+        boot = later.start_if_enabled()
+        assert boot is not None and boot.wait(WAIT) is not None
+        assert later.status().server is not None
+    finally:
+        later.close()
+    assert rig.models.status().server is None  # the process that started it stopped it on close
