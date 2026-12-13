@@ -23,7 +23,7 @@ import type {
   WindowRole,
 } from '@hermes/desktop-ipc'
 
-import type { Settings } from '../../../../scripts/contracts/desktop/scenario'
+import type { Settings } from '../../../scripts/contracts/desktop/scenario'
 
 type Handler<K extends InvokeName> = (params: ParamsOf<K>) => ResultOf<K> | Promise<ResultOf<K>>
 type Handlers = { readonly [K in InvokeName]?: Handler<K> }
@@ -66,7 +66,7 @@ const roleFor = (settings: Settings): WindowRole => {
       return { kind: 'pet' }
     case 'wake':
       return { kind: 'wake' }
-    default:
+    case 'main':
       return { kind: 'main' }
   }
 }
@@ -248,7 +248,7 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
       if (handler === undefined) return Promise.reject(new Error(`the judge's machine has no ${channel}`))
       return Promise.resolve(handler(args[0]))
     },
-    send: <K extends SendName>(channel: K, ...args: unknown[]): void => {
+    send: (channel: SendName, ...args: unknown[]): void => {
       const handler = sends[channel] as ((params: unknown) => void) | undefined
       handler?.(args[0])
     },

@@ -4,11 +4,11 @@
  * its real code against them. Pushes arrive through `__HERMES_JUDGE__.push`.
  */
 
-import type { Push, Scenario, Settings } from '../../../../scripts/contracts/desktop/scenario'
-import { memoryKeyValue } from '../core/kv'
-import { fakeBridge } from '../judge/fake-bridge'
-import { FakeBackend } from '../judge/fake-wire'
-import { hashLocation, mount } from './root'
+import type { Push, Scenario, Settings } from '../../../scripts/contracts/desktop/scenario'
+import { memoryKeyValue } from '../src/core/kv'
+import { fakeBridge } from './fake-bridge'
+import { FakeBackend } from './fake-wire'
+import { hashLocation, mount } from '../src/entry/root'
 
 /* oxlint-disable no-underscore-dangle -- `__HERMES_JUDGE__` is the name the judge's contract gives */
 

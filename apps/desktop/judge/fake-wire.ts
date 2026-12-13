@@ -29,11 +29,12 @@ import type {
   Scenario,
   Seed,
   Session as SeedSession,
-} from '../../../../scripts/contracts/desktop/scenario'
+} from '../../../scripts/contracts/desktop/scenario'
 
 import configSchema from './config-schema.json' with { type: 'json' }
 import mainOauth from './main-oauth.json' with { type: 'json' }
-import slashRegistry from '../../../../src/hermes/slash/commands.json' with { type: 'json' }
+import { recorded } from './backdrop'
+import slashRegistry from '../../../src/hermes/slash/commands.json' with { type: 'json' }
 
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
@@ -334,7 +335,7 @@ export class FakeBackend {
   /** Every config key at its value: the schema's default, the seed's, then what was written. */
   private configFlat(): Map<string, Json> {
     const flat = new Map<string, Json>()
-    for (const field of configSchema.fields) flat.set(field.key, field.default as Json)
+    for (const field of configSchema.fields) flat.set(field.key, field.default)
     for (const [key, value] of Object.entries(this.seed.config)) flat.set(key, value as Json)
     for (const [key, value] of Object.entries(this.configWrites())) {
       if (value === null) flat.delete(key)
@@ -472,7 +473,7 @@ export class FakeBackend {
 
   private session(id: Json | undefined): SeedSession {
     const session = typeof id === 'string' ? this.sessions.get(id) : undefined
-    if (session === undefined) throw new RpcFailure('not_found', `no session ${String(id)}`)
+    if (session === undefined) throw new RpcFailure('not_found', `no session ${JSON.stringify(id)}`)
     return session
   }
 
@@ -738,8 +739,14 @@ export class FakeBackend {
         return { lines: [] }
       case 'gateway.restart':
         return { ok: true }
-      default:
-        throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
+      case 'cron.profile':
+        return this.call(profile, connection, 'cron.list', {})
+      default: {
+        const answer = recorded(method, params)
+        if (answer === undefined)
+          throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
+        return answer
+      }
     }
   }
 

@@ -1,0 +1,1756 @@
+{
+  "messaging.list": {
+    "channels": [
+      {
+        "platform": "telegram",
+        "label": "Telegram",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "2365cf71d9a31e8192a43796bc3ddfaa",
+        "fields": [
+          {
+            "name": "TELEGRAM_BOT_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TELEGRAM_PROXY",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TELEGRAM_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TELEGRAM_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "slack",
+        "label": "Slack",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "f7d85a99997ba434f9b4b90d8806d122",
+        "fields": [
+          {
+            "name": "SLACK_BOT_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SLACK_APP_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SLACK_ALLOWED_CHANNELS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SLACK_IGNORED_CHANNELS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SLACK_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SLACK_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "loopback",
+        "label": "Loopback",
+        "enabled": false,
+        "configured": false,
+        "ready": true,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "3aa3acbece525bc4bce93c1a54a55a20",
+        "fields": [
+          {
+            "name": "LOOPBACK_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LOOPBACK_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "email",
+        "label": "Email",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "629514a068a95a3fd38ebaf1aab00e05",
+        "fields": [
+          {
+            "name": "EMAIL_ADDRESS",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_PASSWORD",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_IMAP_HOST",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_SMTP_HOST",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_IMAP_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_SMTP_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "EMAIL_HOME_ADDRESS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "sms",
+        "label": "SMS (Twilio)",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "9ea0aea2b0ab610e2fec64f372598e59",
+        "fields": [
+          {
+            "name": "TWILIO_ACCOUNT_SID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TWILIO_AUTH_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TWILIO_PHONE_NUMBER",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SMS_WEBHOOK_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SMS_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SMS_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SMS_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "ntfy",
+        "label": "ntfy",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "3de841b6272df9edd06fbb55c247c24f",
+        "fields": [
+          {
+            "name": "NTFY_TOPIC",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "NTFY_SERVER_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "NTFY_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "NTFY_PUBLISH_TOPIC",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "NTFY_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "NTFY_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "irc",
+        "label": "IRC",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "b25d84cc70243c469effbff54436bc92",
+        "fields": [
+          {
+            "name": "IRC_SERVER",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_NICKNAME",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_SERVER_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_NICKSERV_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "IRC_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "discord",
+        "label": "Discord",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "7f2806ed21b6eb54bb036593faee77d4",
+        "fields": [
+          {
+            "name": "DISCORD_BOT_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "DISCORD_ALLOWED_CHANNELS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "DISCORD_ALLOWED_ROLES",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "DISCORD_REPLY_TO_MODE",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "DISCORD_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "DISCORD_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "whatsapp",
+        "label": "WhatsApp",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "7c6543e64a94549274fe15100ef22a40",
+        "fields": [
+          {
+            "name": "WHATSAPP_ENABLED",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_MODE",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_DM_POLICY",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "whatsapp_cloud",
+        "label": "WhatsApp Business (Cloud)",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "389adc4ca5ebefd9ffe738cb22637363",
+        "fields": [
+          {
+            "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_CLOUD_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_CLOUD_APP_SECRET",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_CLOUD_VERIFY_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_CLOUD_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WHATSAPP_CLOUD_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "mattermost",
+        "label": "Mattermost",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "5796dcd6109a56a60d14fb2eca95168d",
+        "fields": [
+          {
+            "name": "MATTERMOST_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATTERMOST_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATTERMOST_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATTERMOST_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "signal",
+        "label": "Signal",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "fc7c892084c77e4d44c7add0b44ae6d4",
+        "fields": [
+          {
+            "name": "SIGNAL_HTTP_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIGNAL_ACCOUNT",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIGNAL_GROUP_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIGNAL_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIGNAL_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "bluebubbles",
+        "label": "BlueBubbles (iMessage)",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "b0a5fc10cb578771a73831f4775136ad",
+        "fields": [
+          {
+            "name": "BLUEBUBBLES_SERVER_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BLUEBUBBLES_PASSWORD",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BLUEBUBBLES_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BLUEBUBBLES_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "line",
+        "label": "LINE",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "9d7ce242448339f843462b09490607e8",
+        "fields": [
+          {
+            "name": "LINE_CHANNEL_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_CHANNEL_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_ALLOWED_GROUPS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_ALLOWED_ROOMS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_PUBLIC_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "LINE_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "matrix",
+        "label": "Matrix",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "e4df897a3c8c3786cab2b0ddeec1c971",
+        "fields": [
+          {
+            "name": "MATRIX_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_PASSWORD",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_HOMESERVER",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_USER_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_DEVICE_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_RECOVERY_KEY",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MATRIX_HOME_ROOM",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "teams",
+        "label": "Microsoft Teams",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "47e125e9d770044c6411a1ae140fa2e8",
+        "fields": [
+          {
+            "name": "TEAMS_CLIENT_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_CLIENT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_TENANT_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_HOST",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "TEAMS_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "webhook",
+        "label": "Webhook",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "cdfc5671ea8fcd04a9b77a4e1d232ab3",
+        "fields": [
+          {
+            "name": "WEBHOOK_ENABLED",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WEBHOOK_SECRET",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "msgraph_webhook",
+        "label": "Microsoft Graph Webhook",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "ff04691fa692591a5229174644a74429",
+        "fields": [
+          {
+            "name": "MSGRAPH_WEBHOOK_ENABLED",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_CLIENT_STATE",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_PORT",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "google_chat",
+        "label": "Google Chat",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "d7b7148ed457aa8f28e747d315589ee9",
+        "fields": [
+          {
+            "name": "GOOGLE_CHAT_SUBSCRIPTION_NAME",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_SUBSCRIPTION",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_HTTP_EVENTS_URL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_PROJECT_ID",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "GOOGLE_CHAT_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "simplex",
+        "label": "SimpleX Chat",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "621e7ab6402f55785f4d990cf4d7ead8",
+        "fields": [
+          {
+            "name": "SIMPLEX_WS_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIMPLEX_GROUP_ALLOWED",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIMPLEX_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "SIMPLEX_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "photon",
+        "label": "iMessage via Photon",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "48bae6d53a92081b32fc6adfb96f81ec",
+        "fields": [
+          {
+            "name": "PHOTON_PROJECT_ID",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "PHOTON_PROJECT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "PHOTON_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "PHOTON_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "buzz",
+        "label": "Buzz",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "53bc38e3b8f2a71f0cc0c332d4afb95d",
+        "fields": [
+          {
+            "name": "BUZZ_RELAY_URL",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BUZZ_PRIVATE_KEY",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BUZZ_AUTH_TAG",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BUZZ_CHANNELS",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BUZZ_ALLOWED_USERS",
+            "kind": "list",
+            "required": false,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "BUZZ_HOME_CHANNEL",
+            "kind": "text",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "a2a",
+        "label": "A2A",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "a4bb4cd5496716bb574997d5af1949c3",
+        "fields": [
+          {
+            "name": "A2A_PORT",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      },
+      {
+        "platform": "raft",
+        "label": "Raft",
+        "enabled": false,
+        "configured": false,
+        "ready": false,
+        "blocked": null,
+        "restart_required": false,
+        "revision": "02bd82dc7d375c85903e88a0dd6b28ab",
+        "fields": [
+          {
+            "name": "RAFT_PROFILE",
+            "kind": "text",
+            "required": true,
+            "source": "missing",
+            "value": null
+          },
+          {
+            "name": "RAFT_CHANNEL_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "source": "missing",
+            "value": null
+          }
+        ],
+        "relay": null
+      }
+    ]
+  },
+  "connectors.list": {
+    "access": "setup",
+    "connectors": [],
+    "accounts": [],
+    "notice": ""
+  },
+  "connectors.list {\"public\":true}": {
+    "access": "setup",
+    "connectors": [
+      {
+        "slug": "adobe_marketing_agent_mcp",
+        "name": "Adobe Marketing Agent",
+        "description": "Use Adobe Marketing Agent through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "ahrefs_mcp",
+        "name": "Ahrefs",
+        "description": "Use Ahrefs through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "airtable",
+        "name": "Airtable",
+        "description": "Read and edit bases, tables, and records",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "amplitude_mcp",
+        "name": "Amplitude",
+        "description": "Use Amplitude through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "apollo",
+        "name": "Apollo",
+        "description": "Find contacts and manage outreach",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "asana",
+        "name": "Asana",
+        "description": "Read and manage tasks and projects",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "ashby",
+        "name": "Ashby",
+        "description": "Read and manage candidates, jobs, and interviews",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "better_stack_mcp",
+        "name": "Better Stack",
+        "description": "Investigate monitors, incidents, and logs",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "box",
+        "name": "Box",
+        "description": "Find, read, and manage files and folders",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "calendly",
+        "name": "Calendly",
+        "description": "Read bookings and manage scheduling links",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "canva_mcp",
+        "name": "Canva",
+        "description": "Find, create, and edit designs",
+        "category": "Design and media",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "cashfree_payments_mcp",
+        "name": "Cashfree Payments",
+        "description": "Use Cashfree Payments through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "circleback_mcp",
+        "name": "Circleback",
+        "description": "Use Circleback through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "clickhouse_mcp",
+        "name": "ClickHouse",
+        "description": "Query ClickHouse Cloud data",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "clickup_mcp",
+        "name": "Clickup",
+        "description": "Use Clickup through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "cloudflare_mcp",
+        "name": "Cloudflare",
+        "description": "Manage zones, DNS, Workers, and storage",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "coinbase_agents_mcp",
+        "name": "Coinbase Agents",
+        "description": "Use Coinbase Agents through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "coinbase_wallet_mcp",
+        "name": "Coinbase Wallet",
+        "description": "Use Coinbase Wallet through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "confluence",
+        "name": "Confluence",
+        "description": "Search, read, and write wiki pages",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "customerio_mcp",
+        "name": "Customer.io",
+        "description": "Manage people, campaigns, and broadcasts",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "datadog_mcp",
+        "name": "Datadog",
+        "description": "Investigate metrics, logs, incidents, and dashboards",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "discordbot",
+        "name": "Discord Bot",
+        "description": "Post and moderate in a server as a bot",
+        "category": "Communication",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "gmail",
+        "name": "Gmail",
+        "description": "Read, search, draft, and send email",
+        "category": "Communication",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "googlecalendar",
+        "name": "Google Calendar",
+        "description": "Read your schedule and create or change events",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "googledocs",
+        "name": "Google Docs",
+        "description": "Read, write, and edit documents",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "googledrive",
+        "name": "Google Drive",
+        "description": "Find, read, and organise files",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "googleslides",
+        "name": "Google Slides",
+        "description": "Create, read, and edit presentations",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "googletasks",
+        "name": "Google Tasks",
+        "description": "Read and manage to-do lists",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "granola_mcp",
+        "name": "Granola",
+        "description": "Search meeting notes and transcripts",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "greptile_mcp",
+        "name": "Greptile",
+        "description": "Use Greptile through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "higgsfield_mcp",
+        "name": "Higgsfield",
+        "description": "Use Higgsfield through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "intercom_mcp",
+        "name": "Intercom",
+        "description": "Read conversations, contacts, and help articles",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "jira",
+        "name": "Jira",
+        "description": "Search, create, and update issues",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "linear",
+        "name": "Linear",
+        "description": "Search, create, and update issues and projects",
+        "category": "Work management",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "memelord_mcp",
+        "name": "Memelord",
+        "description": "Use Memelord through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "metabase",
+        "name": "Metabase",
+        "description": "Run questions and read dashboards",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "mintlify_mcp",
+        "name": "Mintlify",
+        "description": "Search and read product documentation",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "neon_mcp",
+        "name": "Neon",
+        "description": "Manage Postgres projects and branches, and run SQL",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "notion",
+        "name": "Notion",
+        "description": "Search, read, and edit pages and databases",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "pandadoc_mcp",
+        "name": "PandaDoc",
+        "description": "Create, send, and track documents",
+        "category": "Files and docs",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "peopledatalabs",
+        "name": "People Data Labs",
+        "description": "Look up people and company records",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "plaid_mcp",
+        "name": "Plaid",
+        "description": "Use Plaid through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "plain",
+        "name": "Plain",
+        "description": "Read and answer customer support threads",
+        "category": "Sales and support",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "posthog_mcp",
+        "name": "PostHog",
+        "description": "Query product analytics and feature flags",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "pylon_mcp",
+        "name": "Pylon",
+        "description": "Use Pylon through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "railway",
+        "name": "Railway",
+        "description": "Manage projects, services, and deployments",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "ramp_mcp",
+        "name": "Ramp",
+        "description": "Use Ramp through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "resend_mcp",
+        "name": "Resend",
+        "description": "Send and manage transactional email",
+        "category": "Communication",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "semrush",
+        "name": "Semrush",
+        "description": "Research keywords, domains, and competitors",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "sendgrid",
+        "name": "SendGrid",
+        "description": "Send email and manage lists and templates",
+        "category": "Communication",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "sentry_mcp",
+        "name": "Sentry",
+        "description": "Investigate issues, events, and releases",
+        "category": "Data and monitoring",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "shopify",
+        "name": "Shopify",
+        "description": "Manage products, orders, and customers",
+        "category": "Commerce",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "slack",
+        "name": "Slack",
+        "description": "Read and post messages, and search channels",
+        "category": "Communication",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "statsig_mcp",
+        "name": "Statsig",
+        "description": "Use Statsig through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "stripe_mcp",
+        "name": "Stripe",
+        "description": "Read and manage customers, products, and payments",
+        "category": "Commerce",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "supabase",
+        "name": "Supabase",
+        "description": "Manage projects, databases, and functions",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "todoist_mcp",
+        "name": "Todoist",
+        "description": "Use Todoist through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "turso",
+        "name": "Turso",
+        "description": "Manage SQLite databases and groups",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "vercel_mcp",
+        "name": "Vercel",
+        "description": "Manage projects and deployments, and read logs",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      },
+      {
+        "slug": "wispr_flow_mcp",
+        "name": "Wispr Flow",
+        "description": "Use Wispr Flow through Hermes",
+        "category": "Developer",
+        "connected": false,
+        "enabled": true,
+        "status": ""
+      }
+    ],
+    "accounts": [],
+    "notice": ""
+  },
+  "mcp.list": {
+    "servers": [],
+    "revision": "e3b0c44298fc1c14"
+  },
+  "sessions.foreign.list": {
+    "sessions": [],
+    "next": null,
+    "host": "hermes-host",
+    "unreadable": 0
+  }
+}
