@@ -11,15 +11,19 @@ import { useStore } from '../core/react'
 import { openChat } from '../menus/session-actions'
 import { OverlayFrame } from '../overlay/frame'
 import { EmptyState, PanelAction, PanelEmpty, SearchField } from '../overlay/panel'
+import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
+import { SegmentedControl } from '../ui/segmented-control'
 import { createLogList } from './logs'
 import './session-import.css'
 
-const SOURCES = [
-  { id: null, label: null },
+type SourceChoice = ForeignSource | 'all'
+
+const SOURCES: readonly { readonly id: SourceChoice; readonly label: string | null }[] = [
+  { id: 'all', label: null },
   { id: 'claude', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
-] as const
+]
 
 export const SessionImportPage = () => {
   const profile = useChatProfile()
@@ -67,15 +71,15 @@ const Browser = ({ profile }: { readonly profile: string }) => {
   return (
     <OverlayFrame
       actions={
-        <button
+        <Button
           aria-label={t.t('common.refresh')}
-          className="overlay-tool"
           disabled={busy}
           onClick={refresh}
-          type="button"
+          size="icon-titlebar"
+          variant="ghost"
         >
           <Codicon name="refresh" />
-        </button>
+        </Button>
       }
       onClose={() => navigate(chat.get())}
       closeLabel={t.t('common.close')}
@@ -99,21 +103,17 @@ const Browser = ({ profile }: { readonly profile: string }) => {
         <div className="session-import-body" data-selected={!!current}>
           <aside className="session-import-sources">
             <div className="session-import-filter">
-              <div className="segmented">
-                {SOURCES.map(option => (
-                  <button
-                    aria-pressed={source === option.id}
-                    key={option.id ?? 'all'}
-                    onClick={() => {
-                      setSelected(null)
-                      setSource(option.id)
-                    }}
-                    type="button"
-                  >
-                    {option.label ?? t.t('sessionImport.all')}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                onChange={id => {
+                  setSelected(null)
+                  setSource(id === 'all' ? null : id)
+                }}
+                options={SOURCES.map(option => ({
+                  id: option.id,
+                  label: option.label ?? t.t('sessionImport.all'),
+                }))}
+                value={source ?? 'all'}
+              />
               {page.rows.length > 0 && (
                 <SearchField label={t.t('sessionImport.search')} value={query} onChange={setQuery} />
               )}
