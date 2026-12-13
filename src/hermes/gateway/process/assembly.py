@@ -31,6 +31,7 @@ from hermes.gateway.config import (
     GatewaySettings,
     PlatformSettings,
     _block,
+    chat_cwd,
     platform_settings,
     plugin_disabled,
     stranger,
@@ -207,7 +208,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
-                      speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path))
+                      speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path),
+                      cwd=chat_cwd(tree, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,

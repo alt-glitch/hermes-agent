@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -302,6 +303,23 @@ def test_a_turn_whose_conversation_cannot_open_is_answered(api) -> None:
         "stream": True, "messages": [{"role": "user", "content": "hi again"}]})
     assert status == 200 and body.decode().rstrip().endswith("data: [DONE]")
     assert not log.exists()
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_a_conversation_runs_in_the_terminal_directory_never_the_profile_home(api, tmp_path: Path,
+                                                                              configured: bool) -> None:
+    """`main`'s gateway runs its conversations in `TERMINAL_CWD`: `terminal.cwd` when set, else (local backend)
+    the account's home (`run_bootstrap._start_gateway_resolve_terminal_cwd`). Running them in the profile home put
+    the agent's relative writes, and a checkpoint's snapshot, beside the profile's databases."""
+    work = tmp_path / "work"
+    work.mkdir()
+    client, _log = api([{"text": "ok"}], config=f"terminal:\n  cwd: {work}\n" if configured else "")
+    status, _headers, _body = client.call("POST", "/v1/chat/completions", {
+        "messages": [{"role": "user", "content": "where"}]})
+    assert status == 200
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        stored = db.execute("SELECT cwd FROM sessions WHERE source = 'api_server'").fetchall()
+    assert stored == [(str(work) if configured else os.environ["HOME"],)]
 
 
 def test_a_placeholder_key_keeps_the_api_closed(tmp_path: Path) -> None:

@@ -391,7 +391,7 @@ class Api:
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server"), instructions=instructions)
+                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:

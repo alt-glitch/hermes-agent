@@ -12,7 +12,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from hermes.core.config.views import TerminalSection
+from hermes.core.home import account_home
 from hermes.core.media_delivery import Policy as MediaPolicy
+from hermes.core.paths import CWD_PLACEHOLDERS
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.inbound.burst import Busy
@@ -182,6 +185,26 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         extra=extra,
         secrets=secrets,
     )
+
+
+def chat_cwd(tree: Mapping[str, Any], environ: Mapping[str, str]) -> str | None:
+    """Where a new chat (or API) conversation runs, as `main`'s gateway set `TERMINAL_CWD` at start
+    (`run_bootstrap._start_gateway_resolve_terminal_cwd`, `cwd_placeholder.py`): `terminal.cwd` (config.yaml over
+    `TERMINAL_CWD`) when it names a directory; for a placeholder (`.`, `auto`, `cwd`, unset) on the local backend
+    `MESSAGING_CWD`, else the account's home; on Docker with `docker_mount_cwd_to_workspace` and a
+    `MESSAGING_CWD`, that; on any other backend None (the sandbox's own default). Never the profile home, where
+    relative writes would land beside the profile's databases."""
+    terminal = TerminalSection.of(tree)
+    configured = (terminal.cwd or environ.get("TERMINAL_CWD") or "").strip()
+    if configured.lower() not in CWD_PLACEHOLDERS:
+        return configured
+    backend = (terminal.backend or environ.get("TERMINAL_ENV") or "local").strip().lower()
+    messaging = (environ.get("MESSAGING_CWD") or "").strip()
+    if backend == "local":
+        return messaging or str(account_home(environ))
+    if backend == "docker" and terminal.docker_mount_cwd_to_workspace and messaging.lower() not in CWD_PLACEHOLDERS:
+        return messaging
+    return None
 
 
 def plugin_disabled(tree: Mapping[str, Any], name: str) -> str | None:
