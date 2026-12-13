@@ -36,15 +36,16 @@ def _label(name: str) -> str:
     return "Nous Subscription" if name == "nous" else _PROVIDERS.get(name, name).partition(" (")[0]
 
 
-def _edge(ctx: Ctx, current_id: str) -> Flow[str]:
-    voices = _EDGE if current_id in _EDGE else {current_id: f"Current voice — {current_id}", **_EDGE}
+def _edge(ctx: Ctx, voice: str) -> Flow[str]:
+    """Pick an Edge voice (`tts.edge.voice`), starting at the configured *voice*."""
+    voices = _EDGE if voice in _EDGE else {voice: f"Current voice — {voice}", **_EDGE}
     hint = "Choose a voice matching the language you want to speak."
     ctx.info(hint)
     labels = (*voices.values(), "Other voice (enter voice ID)")
-    index = yield from choice(ctx, "Select Edge TTS voice:", labels, tuple(voices).index(current_id),
+    index = yield from choice(ctx, "Select Edge TTS voice:", labels, tuple(voices).index(voice),
                               "tts.edge.voice", hint)
     if index == len(voices):
-        return (yield from prompt("Edge TTS voice ID", current_id, "tts.edge.custom"))
+        return (yield from prompt("Edge TTS voice ID", voice, "tts.edge.custom"))
     return tuple(voices)[index]
 
 
