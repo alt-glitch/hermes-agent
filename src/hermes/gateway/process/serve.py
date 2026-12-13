@@ -31,10 +31,11 @@ from typing import TYPE_CHECKING, Any
 from hermes.core import liveness, tls
 from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
-from hermes.core.fs import write_json
+from hermes.core.fs import read_json, write_json
 from hermes.core.proc import Lease, ProcessId
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
+from hermes.gateway.ondemand import RESTART_REQUEST
 from hermes.tools import sync_bundled_skills
 
 if TYPE_CHECKING:
@@ -46,7 +47,6 @@ log = logging.getLogger("hermes.gateway.run")
 
 EXIT_OK, EXIT_FAILED, EXIT_RESTART, EXIT_CONFIG = 0, 1, 75, 78
 PLANNED_STOP = ".gateway-planned-stop.json"
-RESTART_REQUEST = ".gateway-restart-request.json"   # who starts the next process after a restart (`relaunches`)
 IDLE_POLL = 0.1          # how often a restart's wait looks for idle (`main`'s `_POLL_S`)
 STATUS_EVERY = 30.0      # how often it refreshes `gateway_state.json` while it waits
 WARN_EVERY = 1800        # `agent.restart_after_turn_timeout`'s default
@@ -216,8 +216,6 @@ def planned_stop(home: Home, pid: int) -> None:
 
 
 def _was_planned(home: Home) -> bool:
-    from hermes.core.fs import read_json
-
     marker = None
     with contextlib.suppress(OSError):
         marker = read_json(home.path / PLANNED_STOP, follow_symlinks=False)
@@ -347,20 +345,12 @@ def _warn_every(home: Home, environ: Mapping[str, str]) -> float:
     return value if value > 0 else WARN_EVERY
 
 
-def request_restart(home: Home, pid: int, *, relaunch: bool) -> None:
-    """Written by `hermes gateway restart` before its SIGUSR1: whether the gateway starts its own successor
-    once it is idle (False: the command does, on its own code, as the update needs)."""
-    write_json(home.path / RESTART_REQUEST, {"pid": pid, "relaunch": relaunch}, follow_symlinks=False)
-
-
 def relaunches(process: Process, environ: Mapping[str, str]) -> bool:
     """Whether a gateway leaving to restart starts the next one itself. `hermes gateway restart` says so in
     its request (`request_restart`: it starts the successor on its own code unless it gave up waiting);
     otherwise a chat's `/restart` does when no service manager restarts this process on exit 75 (systemd,
     launchd, s6, an external supervisor), as `main`'s detached helper did; a bare SIGUSR1 leaves it to the
     supervisor (`main`: `request_restart(detached=False, via_service=True)`)."""
-    from hermes.core.fs import read_json
-
     path = process.home.path / RESTART_REQUEST
     marker = None
     with contextlib.suppress(OSError):
@@ -553,7 +543,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
             Path(home.path / "gateway.pid").unlink()
         claimed.release()
     if process.code == EXIT_RESTART and relaunches(process, environ):
-        from hermes.rpc.transport.daemon import spawn
+        from hermes.rpc.host import spawn
 
         log.info("Starting the next gateway in the background (no service manager restarts this one)")
         spawn(home)

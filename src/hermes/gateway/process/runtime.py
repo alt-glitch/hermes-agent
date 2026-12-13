@@ -39,7 +39,6 @@ from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
-from hermes.rpc.live.sessions import OnHold
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
     ApprovalAnswer,
@@ -542,7 +541,7 @@ class Runtime:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order. Return the receipt if the live session accepted it.
         *pausable*: `hermes pause` holds it when its turn would start (a person's message; not a wake)."""
-        from hermes.rpc.host import Busy, BusyElsewhere
+        from hermes.rpc.host import Busy, BusyElsewhere, OnHold
 
         if not await self._accept_route(route, requests, target):
             return None

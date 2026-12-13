@@ -22,12 +22,13 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.fs import write_json
 from hermes.core.home import Home
 from hermes.core.profiles.ownership import marker
 
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 
 SYSTEM_UNITS = Path("/etc/systemd/system")
 STOP_WAIT = 60.0
+RESTART_REQUEST = ".gateway-restart-request.json"   # who starts the next gateway after a restart
 IDLE_WAIT = 240.0   # how long `gateway restart` waits for live work (under `hermes update`'s 300 s for the call)
 NO_SERVICE_NOTE = ("Hermes won't run in the background: open Hermes after you log in to use routines and phone "
                    "connections. Turn it on anytime: hermes gateway install")
@@ -272,7 +274,7 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
                                          "  Run: hermes gateway restart"))
         return GatewayStart(StartOutcome.RESTARTED, ("✓ Gateway restarted on the new version",))
     if ours is not None and not interrupt:
-        if (waited := _when_idle(root, ours.pid, idle_wait)) is not None:
+        if (waited := _when_idle(root, ours.pid, idle_wait, commands.running)) is not None:
             return waited
     elif not ((pid := ours.pid if ours is not None else theirs) is not None
               and _stop(root, pid, legacy=ours is None, wait=wait)):
@@ -329,22 +331,26 @@ def legacy_holder(home: Home) -> int | None:
     return found.pid if found is not None and found.by_main else None
 
 
-def _when_idle(root: Home, pid: int, wait: float) -> GatewayStart | None:
-    """Ask the gateway to restart once idle, this command starting its successor (so the new code runs);
-    None once it has gone. Still busy at the deadline: it starts its own successor when it gets there."""
-    from hermes.gateway import commands
-    from hermes.gateway.process.serve import request_restart
+def request_restart(home: Home, pid: int, *, relaunch: bool) -> None:
+    """Written before the SIGUSR1 of a restart when idle: whether the gateway starts its own successor
+    (False: this command does, on its own code, as an update needs; `serve.relaunches` reads it)."""
+    write_json(home.path / RESTART_REQUEST, {"pid": pid, "relaunch": relaunch}, follow_symlinks=False)
 
+
+def _when_idle(root: Home, pid: int, wait: float, running: Callable[[Home], object]) -> GatewayStart | None:
+    """Ask the gateway to restart once idle, this command starting its successor (so the new code runs);
+    None once it has gone (*running* says no gateway holds *root*). Still busy at the deadline: it starts
+    its own successor when it gets there."""
     request_restart(root, pid, relaunch=False)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.kill(pid, signal.SIGUSR1)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
-        if commands.running(root) is None:
+        if running(root) is None:
             return None
         time.sleep(0.1)
     request_restart(root, pid, relaunch=True)
-    if commands.running(root) is None:   # it left between the last look and the hand-over
+    if running(root) is None:   # it left between the last look and the hand-over
         return None
     return GatewayStart(StartOutcome.PENDING, (
         "⏳ The gateway restarts on the new version once its live work finishes (it was not interrupted).",
