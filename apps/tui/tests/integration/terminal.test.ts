@@ -119,7 +119,7 @@ describe('the new terminal UI against the real backend', () => {
     ])
     await waitFor(pty, '● ')
     await type(pty, 'talk\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     pty.write('\x1b')
     await Bun.sleep(80)
     pty.write('\x1b')
@@ -209,7 +209,7 @@ describe('the new terminal UI against the real backend', () => {
     )
     await waitFor(pty, '● ')
     await type(pty, 'first\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     await type(pty, 'follow-up text\r')
     await waitFor(pty, 'queued follow-up text')
     pty.write('\x1b[A')
@@ -223,7 +223,7 @@ describe('the new terminal UI against the real backend', () => {
     ])
     await waitFor(pty, '● fake-model')
     await type(pty, 'first\r')
-    await waitFor(pty, 'esc to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     await type(pty, 'actually do this instead\r')
     await waitFor(pty, 'Redirected answer.', 30_000)
     // The second request carries the first answer as far as it got: cut short, not the whole of it (queue mode
@@ -640,7 +640,9 @@ test("/indicator says and saves the busy indicator; a running turn shows main's 
   await waitFor(pty, 'indicator: kaomoji')
   await type(pty, 'go\r')
   const busy =
-    (await waitFor(pty, 'esc to interrupt')).split('\n').find(row => row.includes('esc to interrupt')) ?? ''
+    (await waitFor(pty, 'ctrl+c to interrupt'))
+      .split('\n')
+      .find(row => row.includes('ctrl+c to interrupt')) ?? ''
   const kaomoji = [
     '(｡•́︿•̀｡)',
     '(◔_◔)',

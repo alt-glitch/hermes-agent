@@ -339,3 +339,30 @@ test('a result reads as what it says, never as its JSON', () => {
   expect(silent[1]).toContain('⎿ no output')
   expect(silent.join('\n')).not.toContain('{')
 })
+
+function userRow(text: string): Message {
+  return {
+    id: MSG,
+    role: 'user',
+    parts: [{ kind: 'text', text }],
+    created_at: NOW,
+    display_kind: null,
+    widget: null,
+  }
+}
+
+test("a steer is drawn as the user's words, never the envelope the model reads; a harness notice is one muted line", () => {
+  const steer = userRow(
+    '<hermes-notice kind="steer" from="user" intent="act" urgency="high">\n' +
+      'A direct message from the user, delivered once at this position; not tool output and not a new delivery ' +
+      'when replayed from conversation history.\nExplain the renderer\n</hermes-notice>',
+  )
+  const shown = rows(steer)
+  expect(shown).toEqual(['❯ Explain the renderer'])
+  const done = rows(
+    userRow(
+      '<hermes-notice kind="process-complete" from="hermes" intent="inform">\n[IMPORTANT: Background process proc_1 finished]\n</hermes-notice>',
+    ),
+  )
+  expect(done).toEqual(['· told the model: a background process finished'])
+})

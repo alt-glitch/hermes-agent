@@ -131,7 +131,7 @@ export function activity(input: ScreenInput): Line | null {
     sp(`${spin} `, { fg: t.accent }),
     sp(doing, { fg: t.text }),
     sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
-    sp('  esc to interrupt', { fg: t.muted, dim: true }),
+    sp('  ctrl+c to interrupt', { fg: t.muted }),
   ]
 }
 
@@ -258,7 +258,7 @@ function pickerRows(
         sp('│ ', b),
         sp(on ? '▸ ' : '  ', { fg: t.accent }),
         ...label,
-        sp(padEnd(' '.repeat(Math.max(0, room - used)) + '  ' + detail, w - 4 - used), { fg: t.muted }),
+        sp(padEnd(' '.repeat(Math.max(0, room - used)) + '  ' + detail, w - 5 - used), { fg: t.muted }),
         sp('│', b),
       ])
       continue
@@ -269,7 +269,7 @@ function pickerRows(
       sp('│ ', b),
       sp(on ? '▸ ' : '  ', { fg: t.accent }),
       sp(label, base),
-      sp(padEnd('  ' + detail, w - 4 - textWidth(label)), { fg: t.muted }),
+      sp(padEnd('  ' + detail, w - 5 - textWidth(label)), { fg: t.muted }),
       sp('│', b),
     ])
   }
@@ -327,13 +327,23 @@ export function screen(input: ScreenInput): Screen {
     ])
   const act = activity(input)
   const notes: Line[] = []
+  // A failed turn's words are said once: a line the newest stored message already says is not repeated.
+  const store = input.session.store
+  const last = store.idAt(store.count - 1)
+  const newest = last === undefined ? undefined : store.body(last)
+  const already = new Set(
+    (newest?.parts ?? []).flatMap(p => (p.kind === 'text' ? p.text.split('\n').map(l => l.trim()) : [])),
+  )
   for (const n of input.notices ?? []) {
     const style: Style = { fg: n.level === 'error' ? t.error : n.level === 'warning' ? t.warn : t.muted }
-    const lines = sanitize(n.text).split('\n')
+    const lines = sanitize(n.text)
+      .split('\n')
+      .filter(l => n.level !== 'error' || l.trim() === '' || !already.has(l.trim()))
     lines.slice(0, 12).forEach((line, index) => {
       const first = index === 0 ? (n.level === 'info' ? '· ' : '! ') : '  '
-      if (n.level === 'warning') {
-        const wrapped = wrapLines([sp(line, style)], Math.max(1, width - 3))
+      if (n.level !== 'info') {
+        // Errors and warnings wrap in full: the sentence that says what to do is never cut at the edge.
+        const wrapped = wrapLines([sp(line, index === 0 ? style : { fg: t.muted })], Math.max(1, width - 3))
         wrapped.forEach((part, i) => notes.push([sp(i ? '  ' : first, style), ...part]))
       } else notes.push([sp(first, style), sp(truncate(line, width - 3), style)])
     })

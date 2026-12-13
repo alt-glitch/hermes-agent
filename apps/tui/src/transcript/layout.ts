@@ -83,6 +83,44 @@ export interface LayoutInput {
 }
 
 const USER_FOLD = 12
+
+const NOTICE = /^<hermes-notice ([^>\n]*)>\n([\s\S]*)\n<\/hermes-notice>\s*$/
+/** The first line of a steer's body is the harness's lead to the model (`agent/turn.py` STEER_LEAD). */
+const STEER_LEAD = 'A direct message from the user, delivered once at this position;'
+const NOTICE_WORDS: Record<string, string> = {
+  'delegation-complete': 'delegated work finished',
+  'process-complete': 'a background process finished',
+  'process-watch': 'a watched process printed a match',
+  'process-heartbeat': 'a background process is still running',
+  budget: 'the turn budget is running out',
+  'budget-exhausted': 'the turn budget ran out',
+  continuation: 'the reply was cut off; asked to continue',
+  compaction: 'the conversation was compacted',
+  'memory-recall': 'recalled memory',
+  'cron-run': 'a scheduled job ran',
+}
+
+/**
+ * A user row the harness wrote in its envelope (`agent/notices.py`): a steer or redirect carries the
+ * user's own words after the lead line (drawn as what they typed, never the envelope); any other kind
+ * is said to the model, not by the user, and is drawn as one muted line.
+ */
+export function harnessNotice(
+  text: string,
+): { readonly from: string; readonly words: string; readonly what: string } | null {
+  const m = NOTICE.exec(text)
+  if (m === null) return null
+  const attrs = m[1] ?? ''
+  const kind = /\bkind="([^"]*)"/.exec(attrs)?.[1] ?? ''
+  const from = /\bfrom="([^"]*)"/.exec(attrs)?.[1] ?? 'hermes'
+  const body = m[2] ?? ''
+  const words = body.startsWith(STEER_LEAD) ? body.slice(body.indexOf('\n') + 1) : body
+  return {
+    from,
+    words: body.includes('\n') || !body.startsWith(STEER_LEAD) ? words : '',
+    what: NOTICE_WORDS[kind] ?? kind,
+  }
+}
 /** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
 export const FULL_DETAILS = 100_000
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
@@ -383,9 +421,18 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const out: Line[] = []
   if (m !== null && (m.display_kind === 'hidden' || m.role === 'tool')) return out
   if (m !== null && m.role === 'user') {
-    const text = m.parts
+    const raw = m.parts
       .map(p => (p.kind === 'text' ? p.text : p.kind === 'attachment' ? `[${p.name}]` : ''))
       .join('')
+    const notice = harnessNotice(raw)
+    if (notice !== null && notice.from !== 'user')
+      return [
+        [
+          gutter('· ', { fg: t.muted }),
+          { text: `told the model: ${notice.what}`, style: { fg: t.muted, italic: true } },
+        ],
+      ]
+    const text = notice === null ? raw : notice.words
     const rows = wrapped(
       text,
       { fg: t.label },
