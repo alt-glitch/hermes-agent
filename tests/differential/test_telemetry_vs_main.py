@@ -45,8 +45,8 @@ from hermes.store.metrics import MetricsStore
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
-SCHEMA = Path("/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/observability/schemas/"
-              "hermes.shared_metrics.v4.schema.json")
+# main's schema (hermes_cli/observability/schemas/ at 770108ef16), committed byte for byte with the contracts.
+SCHEMA = Path(__file__).resolve().parents[2] / "contracts/telemetry/hermes.shared_metrics.v4.schema.json"
 INSTALL_FACTS = frozenset({"behind_bucket", "release_channel", "version_age_bucket"})
 # Dimensions that time each binary's own work (start-up, a tool's run, a turn, a first token), not the
 # user's action: a loaded host moves them across a bucket edge on either side.

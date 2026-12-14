@@ -67,6 +67,7 @@ export const emptyTranscript = (session: SessionId): Transcript => ({
   pending: new Map(),
   turn: null,
   queue: [],
+  held: false,
   prompts: [],
   closed: new Set(),
   ended: new Set(),
@@ -348,6 +349,7 @@ const mirror = (t: Transcript, state: LiveState): Transcript => {
             tools: live.tools,
           },
     queue: state.queue,
+    held: state.held,
     prompts: state.prompts.filter(p => !closed.has(p.id)),
     closed,
     ended,
@@ -437,7 +439,7 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'turn.finished':
       return finishTurn(t, event)
     case 'queue.changed':
-      return { ...t, queue: event.queue }
+      return { ...t, queue: event.queue, held: event.held }
     case 'session.updated':
       return { ...t, header: event.session }
     case 'notice': {

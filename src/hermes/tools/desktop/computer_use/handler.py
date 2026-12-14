@@ -26,6 +26,7 @@ from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 _STATE = "computer_use"
+_FRAME = "computer_use.frame"
 _MAX_ELEMENTS, _MAX_LABEL, _MAX_FILES, _DEDUP_STREAK = 100, 120, 20, 2
 _KEY_ALIASES = {"command": "cmd", "control": "ctrl", "alt": "option", "⌘": "cmd", "⌥": "option",
                 "windows": "win", "super": "win", "meta": "win"}
@@ -50,17 +51,23 @@ _STOP = (" The user has NOT consented to this action. Do NOT retry it, do NOT re
 
 @dataclass
 class Desktop:
-    """One conversation's driver session and its screenshot dedup state."""
+    """One conversation's driver session."""
 
     backend: Cua | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
-    last: tuple[str, tuple[str, str], int] | None = None      # (digest, target, streak)
 
     def close(self) -> None:
         with self.lock:
             backend, self.backend = self.backend, None
         if backend is not None:
             backend.close()
+
+
+@dataclass
+class Frame:
+    """The last screenshot the model was shown (one epoch: after a compaction or rewind the next one is sent whole)."""
+
+    last: tuple[str, tuple[str, str], int] | None = None      # (digest, target, streak)
 
 
 def _desktop(ctx: ToolContext) -> Desktop:
@@ -233,7 +240,7 @@ def _line(e: Element) -> str:
     return f"  #{e.index} {e.role} {e.label.replace(chr(10), ' ')[:60]!r} {where}"
 
 
-def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> tuple[dict[str, Any], str | None]:
+def _capture_payload(ctx: ToolContext, cap: Capture) -> tuple[dict[str, Any], str | None]:
     """The capture as JSON, and the text that goes with its picture when the picture is new (None:
     no image, or the same frame as before)."""
     visible = cap.elements[:_MAX_ELEMENTS]
@@ -246,15 +253,16 @@ def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> tuple[
         path = _cache(ctx, "cache/images", f"computer_use_{uuid.uuid4().hex}{ext}", "computer_use_*.*", raw)
         digest = hashlib.sha256(f"{cap.mime}:".encode() + cap.image.encode()).hexdigest()
         target = (cap.app, cap.title)
-        last = desktop.last
+        frame = ctx.state.served(_FRAME, Frame)
+        last = frame.last
         if last is not None and last[0] == digest and last[1] == target and last[2] < _DEDUP_STREAK:
-            desktop.last = (digest, target, last[2] + 1)
+            frame.last = (digest, target, last[2] + 1)
             notes.append("  (screen unchanged since the previous capture — image omitted to save context; the previous "
                          "capture's screenshot/analysis still shows the current state. Element indices below are fresh "
                          "and remain the preferred way to act.)")
             extra["screen_unchanged"] = True
         else:
-            desktop.last = (digest, target, 0)
+            frame.last = (digest, target, 0)
     head = f"capture mode={cap.mode} {cap.width}x{cap.height}" + (f" app={cap.app}" if cap.app else "") + (
         f" window={cap.title!r}" if cap.title else "")
     lines = [head, f"{len(cap.elements)} interactable element(s):",
@@ -335,13 +343,13 @@ def _input(cua: Cua, action: str, args: dict[str, Any]) -> Result:
     return cua.act("set_value", {"element_index": int(args["element"]), "value": str(args["value"])}, None)
 
 
-def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[str, Any]) -> str | ToolOutcome:
+def _act(ctx: ToolContext, cua: Cua, action: str, args: dict[str, Any]) -> str | ToolOutcome:
     if action == "capture":
         mode = str(args.get("mode", "som"))
         if mode not in ("som", "vision", "ax"):
             return _dump({"error": f"bad mode {mode!r}; use som|vision|ax"})
         cap = cua.capture(mode, args.get("app"), args.get("pid") or None, args.get("window_id") or None)
-        return _shown(ctx, cap, *_capture_payload(ctx, desktop, cap))
+        return _shown(ctx, cap, *_capture_payload(ctx, cap))
     if action == "wait":
         seconds = max(0.0, min(float(args.get("seconds", 1.0)), 60.0))
         ctx.cancel.wait(units.seconds(seconds))
@@ -375,7 +383,7 @@ def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[s
     mode = str(ctx.config.get("computer_use.capture_after_mode") or "som")
     target = dict(cua.target)
     cap = cua.capture(mode if mode in ("som", "ax", "vision") else "som", None, target["pid"], target["window_id"])
-    return _shown(ctx, cap, *_capture_payload(ctx, desktop, cap), action=_payload(res))
+    return _shown(ctx, cap, *_capture_payload(ctx, cap), action=_payload(res))
 
 
 def _backend(ctx: ToolContext, desktop: Desktop) -> Cua | str:
@@ -413,7 +421,7 @@ def computer_use(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         if isinstance(backend, str):
             return backend
         try:
-            return _act(ctx, desktop, backend, action, args)
+            return _act(ctx, backend, action, args)
         except Exception as exc:
             if backend.client.child.poll() is not None:
                 desktop.close()      # the driver died: the next call starts a fresh one

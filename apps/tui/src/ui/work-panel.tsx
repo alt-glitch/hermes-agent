@@ -5,7 +5,7 @@
  * output below. The header names the keys valid for the selected row only.
  */
 
-import type { Child, ChildState, Process } from '@hermes/wire'
+import type { Child, ChildState, ChildTokens, Process } from '@hermes/wire'
 import { For, Show, createMemo } from 'solid-js'
 import type { WorkView } from '../run/work'
 import type { Line, Style } from '../text/styled'
@@ -13,8 +13,17 @@ import { textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import type { Theme } from '../view/theme'
-import { childRows, childStatus } from '../views/delegation'
-import { duration, outputLines, processCounts, processPanelRow } from '../views/process'
+import { childRows, childStatus, stoppedBy } from '../views/delegation'
+import {
+  BEFORE_RESTART,
+  duration,
+  outputLines,
+  processCounts,
+  processPanelRow,
+  REATTACHED,
+  reattached,
+} from '../views/process'
+import { compact } from '../views/turn'
 import { LineView, Lines } from './line'
 
 export interface WorkFrame {
@@ -56,10 +65,32 @@ export function childCounts(children: readonly Child[]): string {
   return parts.length > 0 ? parts.join(' · ') : 'none yet'
 }
 
-function header(title: string, counts: string, keys: string, t: Theme, width: number): Line {
+/**
+ * The key hints that fit in *room*, whole: the ones the user needs least go first (`pgup/pgdn scroll`, then
+ * the tab switch), never a hint cut mid-word (designer #15: at 80 columns the keys read `pgup/pgd…`).
+ */
+export function fitKeys(keys: readonly string[], room: number): string {
+  const least = [
+    'pgup/pgdn scroll',
+    'tab agents',
+    'tab processes',
+    'enter open',
+    'enter output',
+    'enter list',
+  ]
+  let shown = [...keys]
+  for (const drop of least) {
+    if (textWidth(shown.join(' · ')) <= room) break
+    shown = shown.filter(k => k !== drop)
+  }
+  const said = shown.join(' · ')
+  return textWidth(said) <= room ? said : truncate(said, room)
+}
+
+function header(title: string, counts: string, keys: readonly string[], t: Theme, width: number): Line {
   const left = ` ${title}  ${counts}`
   const room = Math.max(0, width - textWidth(left) - 2)
-  const k = truncate(keys, room)
+  const k = fitKeys(keys, room)
   return [
     sp(` ${title}`, { fg: t.label, bold: true }),
     sp(`  ${counts}`, { fg: t.muted }),
@@ -94,28 +125,38 @@ function wrapped(text: string, style: Style, width: number, max: number): Line[]
   ]
 }
 
-function agentKeys(f: WorkFrame): string {
+function agentKeys(f: WorkFrame): readonly string[] {
   const v = f.view
-  if (v.steering) return 'steer it: enter sends · esc cancels'
-  if (v.notice) return v.notice
+  if (v.steering) return ['steer it: enter sends', 'esc cancels']
+  if (v.notice) return [v.notice]
   const c = v.selected?.child
-  if (c === undefined) return 'tab processes · esc'
+  if (c === undefined) return ['tab processes', 'esc']
   const parts = ['↑↓ move']
   if (c.session !== null) parts.push('enter open')
   if (c.state.kind === 'running') parts.push('s steer')
   if (c.state.kind === 'running' || c.state.kind === 'queued') parts.push('x stop')
   if (v.below > 0) parts.push('X stop all below')
-  return [...parts, 'tab processes', 'esc'].join(' · ')
+  return [...parts, 'tab processes', 'esc']
 }
 
-function processKeys(f: WorkFrame): string {
+function processKeys(f: WorkFrame): readonly string[] {
   const v = f.view
-  if (v.notice) return v.notice
+  if (v.notice) return [v.notice]
   const p = v.processes[v.process]
-  if (p === undefined) return 'tab agents · esc'
+  if (p === undefined) return ['tab agents', 'esc']
   const parts = ['↑↓ move', v.fullOutput ? 'enter list' : 'enter output', 'pgup/pgdn scroll']
   if (p.state.kind === 'running' && !v.stopping.has(p.id)) parts.push('x stop')
-  return [...parts, 'tab agents', 'esc'].join(' · ')
+  return [...parts, 'tab agents', 'esc']
+}
+
+/** Tokens as the detail pane says them: `12k in · 2k out · 4 calls`. */
+function used(k: ChildTokens): string {
+  return [
+    `${compact(k.input)} in`,
+    `${compact(k.output)} out`,
+    ...(k.cache_read > 0 ? [`${compact(k.cache_read)} cached`] : []),
+    `${k.calls} call${k.calls === 1 ? '' : 's'}`,
+  ].join(' · ')
 }
 
 /** The selected child, in full: its goal, who it is, how it is doing, what it said. */
@@ -141,18 +182,25 @@ function childDetail(f: WorkFrame, width: number): Line[] {
     how,
     ...(f.view.below > 0 ? [`${f.view.below} live below`] : []),
   ].join(' · ')
+  const sub = f.view.subtree
+  const tokens =
+    c.tokens.calls === 0 && sub === null
+      ? null
+      : `tokens ${used(c.tokens)}` +
+        (sub === null ? '' : `  ·  with ${sub.agents} below: ${used(sub.tokens)}`)
   const said =
     st.kind === 'succeeded'
       ? wrapped(st.summary, { fg: t.text, italic: true }, width - 2, 3)
       : st.kind === 'failed' || st.kind === 'timed_out'
         ? wrapped(st.error, { fg: s.mark === '✗' ? t.error : t.warn }, width - 2, 3)
         : st.kind === 'interrupted'
-          ? wrapped(st.summary ?? 'stopped', { fg: t.warn }, width - 2, 3)
+          ? wrapped(st.summary || stoppedBy(st.by), { fg: t.warn }, width - 2, 3)
           : []
   const pad = sp(' ')
   return [
     ...wrapped(c.goal, { fg: t.label, bold: true }, width - 2, 2),
     ...wrapped(who, { fg: t.muted }, width - 2, 2),
+    ...(tokens === null ? [] : wrapped(tokens, { fg: t.muted }, width - 2, 2)),
     ...said,
   ].map((l): Line => [pad].concat(l))
 }
@@ -166,7 +214,7 @@ function AgentsTab(props: { readonly frame: WorkFrame }) {
     const out: Line[] = []
     let focus = 0
     for (const row of v.walked) {
-      const indent = '   '.repeat(row.depth)
+      const indent = row.indent
       if (row.kind === 'tree') {
         // A child's single delegation needs no heading: its one child sits under the child that made it.
         // Nested headings would break the parent's rail: the child that delegated already heads its level.
@@ -228,6 +276,7 @@ function outputHeader(p: Process, f: WorkFrame): string {
     ...(p.backend === 'local' ? [] : [sanitize(p.backend)]),
     `${p.output.seen.toLocaleString('en-US')} chars${p.output.truncated || p.output.tail_cut > 0 ? ' (tail)' : ''}`,
     ...(p.output.truncated ? ['output cut'] : []),
+    ...(reattached(p) ? [REATTACHED] : []),
     ...(at === undefined ? [] : [`as of ${clock(at)}`]),
   ].join(' · ')
 }
@@ -250,7 +299,10 @@ function ProcessesTab(props: { readonly frame: WorkFrame }) {
     if (p === undefined) return []
     const room = Math.max(1, f().height - 3 - listHeight())
     const lines = outputLines(p, room, v().outputBack)
-    if (lines.length === 0) return [[sp('   no output yet', { fg: t().muted, italic: true })]]
+    if (lines.length === 0)
+      return [
+        [sp(reattached(p) ? `   ${BEFORE_RESTART}` : '   no output yet', { fg: t().muted, italic: true })],
+      ]
     return lines.map((l): Line => [sp('   '), sp(truncate(l, width() - 4), { fg: t().text })])
   })
   return (

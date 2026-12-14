@@ -11,8 +11,9 @@
 set -u -o pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-JAVA=${JAVA:-/home/dev/workspaces/_refs/_tools/java/bin/java}
-TLA2TOOLS=${TLA2TOOLS:-/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar}
+# Java 11 or later on PATH, and tla2tools.jar in the checkout's .tools/ (AUDIT.md, "Formal models", says where from).
+JAVA=${JAVA:-$(command -v java || echo java)}
+TLA2TOOLS=${TLA2TOOLS:-$here/../.tools/tla2tools.jar}
 WORKERS=${WORKERS:-auto}
 
 [ -x "$JAVA" ] || { echo "run.sh: no java at $JAVA (set JAVA)" >&2; exit 2; }

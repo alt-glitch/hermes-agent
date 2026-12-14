@@ -78,6 +78,7 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import (
     ChatColumns,
     MessageRecord,
@@ -90,7 +91,7 @@ from hermes.store import (
 )
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
-from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
+from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
@@ -100,6 +101,7 @@ if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
     from hermes.agent.review.curation import CuratorTask
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -166,6 +168,7 @@ class SessionOptions:
     # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
     record_cwd: bool = True
     project: str | None = None         # desktop filing is independent of the tools' directory
+    bot_door: BotDoor | None = None    # Bot Mode: the gateway's door into its profiles' Bot Chats (message_agent)
     cron: tuple[str, str] | None = None   # scheduler job and execution id, present only on an agent run
     # A directly supplied provider belongs to this conversation. A child may open
     # its own plugin instance when compression requires a checkpoint.
@@ -202,7 +205,7 @@ class Session:
         self._limits = _open.limits(setup.config, setup.options)
         self._caller = _open.caller(setup, self._limits)
         self._images = _images.Images(setup, lambda: self._caller.route)
-        transcript.rewire = self._images.replay
+        transcript.rewire = self._images.request
         self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()
@@ -331,7 +334,7 @@ class Session:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
             if adopt is None:
-                fresh = _open.surface(setup)
+                fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
                 stored = _refreshed(setup, stored, cwd.resolve(), surface)
             else:
@@ -389,8 +392,10 @@ class Session:
         *uid* is the user row's message uid (minted when None). *images* are local files the user
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
-        message (a cron run's), sent and stored with it. A caller that owns the work before the
-        turn begins can supply its stop signal, including a stop already requested."""
+        message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
+        model's copy only, never in the system prompt, so the cached prefix holds). A caller that
+        owns the work before the turn begins can supply its stop signal, including a stop already
+        requested."""
         require_local(self._setup.owner)
         if self._scheduled:
             strings = Strings.for_profile(self._setup.home.path, self._setup.config.data, self._setup.environ)
@@ -452,7 +457,8 @@ class Session:
                 if prepared:
                     message = message.plus(PluginContext(prepared))
                 turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                     turn_images=tuple(i.named for i in message.images if i.hinted))
+                                     turn_images=tuple(i.named for i in message.images if i.hinted),
+                                     budget=Budget.for_window(self._compaction.policy.context_length))
                 result = run_turn(turn, message, uid)
             turn_hooks.finish(turn, result)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
@@ -509,7 +515,7 @@ class Session:
         if setup.plugins is None or setup.options.child is not None or not setup.plugins.take_rebuild(self.id):
             return
         config = ConfigStore(setup.home.path).load(lookup=setup.environ.get, keep_good=True)
-        surface = _open.surface(replace(setup, config=config))
+        surface = _open.surface(replace(setup, config=config), self.id)
         if surface.tools == self.surface.tools and surface.delegation_backend == self.surface.delegation_backend:
             return
         self.surface = surface
@@ -715,11 +721,12 @@ class Session:
         require_local(self._setup.owner)
         return _open.title(self._setup, text, self.id)
 
-    def interrupt(self, reason: str = "interrupted") -> bool:
-        """Stop the running turn and any background review; False when no turn is running."""
+    def interrupt(self, stop: Stop = Stop()) -> bool:
+        """Stop the running turn and any background review; False when no turn is running. *stop* says why: a
+        person (the default), or what system stopped it (`Stop.by(issuer)`), which the turn's exit reason names."""
         self._review.cancel("session interrupted", wait=0.0)
         cancel = self._cancel
-        return cancel.set(reason) if cancel is not None else False
+        return cancel.set(stop) if cancel is not None else False
 
     def undo(self, turns: int = 1) -> tuple[str, int] | None:
         """Take back exactly the newest *turns* user turns (`/undo N`): the oldest removed message
@@ -752,6 +759,7 @@ class Session:
             cut = taken[0]
             self._setup.store.rewind(self.id, uids[cut])
             self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut], self.transcript.typed[:cut])
+            self._tools.state.results_left()
             self._typed = None
             return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
@@ -939,7 +947,7 @@ class Session:
         shared metrics here."""
         if self._built is not None:
             self._built.closing_now()
-        self.interrupt("the session was closed")
+        self.interrupt(Stop.by(StopIssuer.SESSION_CLOSED, "the session was closed"))
         self._meter.end()
         self._review.cancel("session ended")
         if self._built is not None:

@@ -8,12 +8,15 @@
 import type { MessageId, Prompt } from '@hermes/wire'
 import {
   createContext,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type ReactNode,
 } from 'react'
 import { stopTurn } from './stop'
@@ -44,7 +47,19 @@ import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './pr
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
+import { streamFlushed } from './stream-flush'
+import { InPageScroll } from './in-page'
 import { ReviewNote, reviewOf } from './review-note'
+import { Disclosures, useDisclosure } from './disclosure'
+import {
+  shareTurns,
+  threadBridge,
+  turnHolds,
+  turnsOf,
+  useThreadWindow,
+  type ThreadBridge,
+  type Turn,
+} from './thread-window'
 import './thread.css'
 import { useAgentName } from '../profiles/agent-name'
 import { AgentOrb } from '../ui/agent-orb'
@@ -131,7 +146,7 @@ const ReasoningLine = ({
   const enabled = useConfigValue('display.show_reasoning', profile).value
   const collapsed = useStore(prefs, values => values[REASONING_KEY] !== 'false')
   const simple = useStore(look, value => value.simple)
-  const [manual, setOpen] = useState<boolean | null>(null)
+  const [manual, setOpen] = useDisclosure(`${item.key}/open`)
   const open = manual ?? (!simple && !collapsed)
   if (enabled === false || enabled === 'false') return null
   const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
@@ -164,9 +179,11 @@ const ToolLine = ({
   const running = tool.status === 'running'
   const started = timings.started.get(tool.call) ?? null
   const title = toolLineTitle(t, tool)
-  const [open, setOpen] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-  if (dismissed) return null
+  // Old tool output stays at its end state (the title and how long it took) until the reader opens it.
+  const [opened, setOpen] = useDisclosure(`${tool.key}/open`)
+  const [dismissed, setDismissed] = useDisclosure(`${tool.key}/dismissed`)
+  const open = opened ?? false
+  if (dismissed === true) return null
   if (running)
     return (
       <div className="work-line work-tool" data-message-id={item.message} data-status="running">
@@ -319,11 +336,13 @@ const ResponseView = ({
   readonly target: MessageId | null
 }) => {
   const { t } = useServices()
-  const [open, setOpen] = useState(false)
+  const [opened, setOpen] = useDisclosure(`${block.key}/fold`)
+  const open = opened ?? false
   const fold = block.fold
   useLayoutEffect(() => {
-    if (target && fold?.work.some(item => item.kind !== 'reasoning' && item.message === target)) setOpen(true)
-  }, [fold, target])
+    if (!open && target && fold?.work.some(item => item.kind !== 'reasoning' && item.message === target))
+      setOpen(true)
+  }, [fold, target, open, setOpen])
   const hasText = block.items.some(item => item.kind === 'text')
   return (
     <div className="response" data-live={block.live}>
@@ -368,15 +387,20 @@ const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
 const usePinState = (density: ThreadDensity): PinState | null => {
   const { kv } = useServices()
   const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
-  return density === 'compact' || !pinned
-    ? {
-        pinned,
-        toggle: () => {
-          kv.set(PROMPT_PIN_KEY, String(!pinned))
-          setPinned(!pinned)
-        },
-      }
-    : null
+  const offered = density === 'compact' || !pinned
+  return useMemo(
+    () =>
+      offered
+        ? {
+            pinned,
+            toggle: () => {
+              kv.set(PROMPT_PIN_KEY, String(!pinned))
+              setPinned(!pinned)
+            },
+          }
+        : null,
+    [offered, pinned, kv],
+  )
 }
 
 const BlockView = ({
@@ -423,6 +447,94 @@ const BlockView = ({
     case 'gap':
       return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
   }
+}
+
+/** One turn of the windowed thread; drawn again only when its blocks or the thread's state change, not on scroll. */
+const TurnView = memo(
+  ({
+    turn,
+    target,
+    timings,
+    onStop,
+    pin,
+  }: {
+    readonly turn: Turn
+    readonly target: MessageId | null
+    readonly timings: Timings
+    readonly onStop: () => void
+    readonly pin: PinState | null
+  }) =>
+    turn.blocks.map(block => (
+      <BlockView block={block} key={block.key} onStop={onStop} pin={pin} target={target} timings={timings} />
+    )),
+)
+
+/**
+ * The turns near the viewport, between paddings standing for the rest. Its own component: a scroll
+ * redraws this list (and only the turns entering it), not the thread around it.
+ */
+const TurnList = ({
+  turns,
+  scroller,
+  bridge,
+  target,
+  timings,
+  onStop,
+  pin,
+}: {
+  readonly turns: readonly Turn[]
+  readonly scroller: HTMLElement | null
+  readonly bridge: ThreadBridge
+  readonly target: MessageId | null
+  readonly timings: Timings
+  readonly onStop: () => void
+  readonly pin: PinState | null
+}) => {
+  'use no memo'
+  const { list, listRef, keep } = useThreadWindow(turns, scroller, bridge)
+  const shown = list.getVirtualItems()
+  const margin = list.options.scrollMargin
+  const before = Math.max(0, (shown[0]?.start ?? margin) - margin)
+  const after = Math.max(0, list.getTotalSize() - ((shown.at(-1)?.end ?? margin) - margin))
+  return (
+    <div
+      className="thread-turns"
+      onBlur={(event: FocusEvent) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          keep(null)
+      }}
+      onFocus={(event: FocusEvent) => {
+        const turn =
+          event.target instanceof Element ? event.target.closest<HTMLElement>('.thread-turn') : null
+        const key = turn?.dataset['turn']
+        if (key !== undefined) keep(key)
+      }}
+      ref={listRef}
+      style={{ paddingTop: before, paddingBottom: after }}
+    >
+      {shown.map((item, at) => {
+        const turn = turns[item.index]
+        // A turn kept mounted away from the window (it holds focus) sits at its own place: the
+        // turns it skips are a margin, as the paddings stand for the rest.
+        const previous = shown[at - 1]
+        const skipped = previous === undefined ? 0 : item.start - previous.end
+        return (
+          turn && (
+            <div
+              className="thread-turn"
+              data-index={item.index}
+              data-turn={turn.key}
+              key={item.key}
+              ref={list.measureElement}
+              style={skipped > 0 ? { marginTop: skipped } : undefined}
+            >
+              <TurnView onStop={onStop} pin={pin} target={target} timings={timings} turn={turn} />
+            </div>
+          )
+        )
+      })}
+    </div>
+  )
 }
 
 /**
@@ -541,23 +653,65 @@ export const Thread = ({
     },
     [live, tab, t],
   )
-  const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
-  const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
+  // What the thread draws: the transcript, redrawn at main's streaming pace while a reply streams.
+  const drawn = useMemo(() => streamFlushed(live.transcript), [live])
+  useLayoutEffect(() => drawn.drawn())
+  const rowsStore = useMemo(() => derive(drawn, thread), [drawn])
+  const statusStore = useMemo(() => derive(drawn, shownStatus), [drawn])
   const rows = useStore(rowsStore)
   const status = useStore(statusStore)
-  const questions = useStore(live.transcript, openPrompts)
-  const timed = useStore(live.transcript, held => held.turnOf)
+  const questions = useStore(drawn, openPrompts)
+  const timed = useStore(drawn, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
+  // The turns, kept from the last projection where unchanged (React's "state from the previous render").
+  const [shared, setShared] = useState(() => ({ blocks, turns: turnsOf(blocks) }))
+  if (shared.blocks !== blocks) setShared({ blocks, turns: shareTurns(shared.turns, turnsOf(blocks)) })
+  const { turns } = shared
   const timings = useTimings(live, rows)
-  const stop = (): void => stopTurn(live, services.toasts, services.t)
-  // The one writer of the scroll position (main's library and settings): follow the end while the reader
-  // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
+  const { toasts } = services
+  const stop = useCallback((): void => stopTurn(live, toasts, t), [live, toasts, t])
+  // Follows the end while the reader is there, lets go when they scroll up, takes hold again at the
+  // bottom; snap, never spring (main's library and settings). The windowed list only keeps the
+  // reader's place when an older page lands above and when a turn above the viewport is measured.
   const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
-  const history = useHistoryNavigation(live, scroll)
+  const bridge = useMemo(threadBridge, [])
+  // The scroller as state as well as the library's ref: the windowed list inside it needs the
+  // element, and its effects run before this ref is attached.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const { scrollRef: follow } = scroll
+  const scrollRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      follow(element)
+      setScroller(element)
+    },
+    [follow],
+  )
+  const history = useHistoryNavigation(live, scroll, bridge)
+  // History pages are cut by message count, so the oldest page read may begin inside a turn. That
+  // part shows with its prompt once the page before it is read: the thread starts at a whole turn,
+  // and the turn being read keeps its identity when the page lands above (the list anchors on it).
+  // A page holding no prompt at all still shows.
+  const more = history.showEarlier !== null
+  // (A search hit inside that part shows it at once: the jump matters more than the anchor.)
+  const target = history.target
+  const shown = useMemo(() => {
+    const first = turns[0]
+    const partial = more && turns.length > 1 && first !== undefined && first.blocks[0]?.kind !== 'prompt'
+    return partial && (target === null || !turnHolds(first, target)) ? turns.slice(1) : turns
+  }, [turns, more, target])
+  const disclosures = useMemo(() => new Map<string, boolean>(), [live])
+  const { stopScroll } = scroll
+  const inPage = useCallback(
+    (element: HTMLElement) => {
+      stopScroll()
+      element.scrollIntoView({ block: 'center' })
+    },
+    [stopScroll],
+  )
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
-  const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
+  const promptBlocks = useMemo(() => blocks.filter((b): b is PromptBlock => b.kind === 'prompt'), [blocks])
   const asked = useMemo(
     () => new Set(questions.flatMap(q => (q.call === null ? [] : [q.call as string]))),
     [questions],
@@ -569,7 +723,7 @@ export const Thread = ({
       data-pinned={pin?.pinned ?? true}
       data-running={status.running}
     >
-      <div className="thread-scroll" ref={scroll.scrollRef} onWheel={event => history.wheel(event.deltaY)}>
+      <div className="thread-scroll" ref={scrollRef} onWheel={event => history.wheel(event.deltaY)}>
         {header}
         <div className="thread-body" ref={scroll.contentRef}>
           {history.button}
@@ -578,16 +732,19 @@ export const Thread = ({
               <ThreadSession value={live}>
                 <ThreadGallery live={live}>
                   <AskedCalls value={asked}>
-                    {blocks.map(block => (
-                      <BlockView
-                        block={block}
-                        key={block.key}
-                        onStop={stop}
-                        pin={pin}
-                        timings={timings}
-                        target={history.target}
-                      />
-                    ))}
+                    <Disclosures value={disclosures}>
+                      <InPageScroll value={inPage}>
+                        <TurnList
+                          bridge={bridge}
+                          onStop={stop}
+                          pin={pin}
+                          scroller={scroller}
+                          target={history.target}
+                          timings={timings}
+                          turns={shown}
+                        />
+                      </InPageScroll>
+                    </Disclosures>
                   </AskedCalls>
                 </ThreadGallery>
               </ThreadSession>
@@ -609,7 +766,7 @@ export const Thread = ({
         </div>
       </div>
       {density === 'full' && !hidden && (promptBlocks.length > 0 || history.showEarlier !== null) && (
-        <Timeline scroll={scroll} prompts={promptBlocks} history={history} />
+        <Timeline scroll={scroll} prompts={promptBlocks} history={history} thread={bridge} />
       )}
       <JumpToBottom scroll={scroll} history={history} />
     </div>

@@ -17,5 +17,5 @@ from hermes.rpc.transport.stdio import claim_stdout
 __all__ = ["claim_stdout", "ensure_server"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["acp", "commands", "cron_types", "events", "handlers", "host", "maintenance", "messaging",
+__all__ += ["acp", "bot_types", "commands", "cron_types", "events", "handlers", "host", "maintenance", "messaging",
             "methods", "server", "types"]

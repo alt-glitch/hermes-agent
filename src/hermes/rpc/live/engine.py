@@ -38,6 +38,7 @@ from hermes.agent import (
     Compacted,
     CompactionReport,
     Event,
+    MemoryUnavailable,
     MessageStarted,
     NoReply,
     OpenQuestion,
@@ -74,6 +75,7 @@ from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.cancel import Stop
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
@@ -116,6 +118,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
     from hermes.tools import ConversationState
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.toolsets import Selection
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -170,6 +173,9 @@ class AgentEngine:
     background delegation's result, a background process's completion or watch match): the registry queues it
     (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
     runs no turns between the user's leaves the notification waiting for the next one."""
+    bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
+    """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
+    None: no live owner of the Bot Chats here, so the tool is not offered."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -484,7 +490,7 @@ class AgentEngine:
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt,
                                  options=SessionOptions(source=source, platform=self._platform(source),
-                                                        metrics=self.metrics))
+                                                        metrics=self.metrics, bot_door=self._door(key)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
@@ -503,7 +509,8 @@ class AgentEngine:
         choice = create.model if create else None
         source = create.source if create else "desktop"
         options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
-                                 model=choice.model if choice else None, provider=choice.provider if choice else None)
+                                 model=choice.model if choice else None, provider=choice.provider if choice else None,
+                                 bot_door=self._door(key))
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project, base_url=create.base_url, api_key=create.api_key,
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
@@ -519,6 +526,9 @@ class AgentEngine:
                                ask=_ask)
         return _Open(session, (session.route.model, session.route.session_provider, options.reasoning),
                      str(session.cwd) if options.record_cwd else None, 0, create)
+
+    def _door(self, key: SessionId) -> BotDoor | None:
+        return self.bot_door(key)
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)
@@ -584,7 +594,7 @@ class _Stop:
 
     def __call__(self) -> None:
         if self.job.cancel.is_set and not self.landed:
-            self.landed = self.session.interrupt(self.job.cancel.reason or "interrupted")
+            self.landed = self.session.interrupt(self.job.cancel.stop or Stop())
 
 
 class _Relay:
@@ -655,6 +665,10 @@ class _Relay:
                 for uid in uids:
                     self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
                     self.host.steer_landed(RequestId(uid))
+            case MemoryUnavailable(notice=notice):
+                # A provider left out of this version or one that reports itself down: the user is told once
+                # that built-in memory is used (SPEC-v1 section 6), as the one-shot and the REPL tell them.
+                self.host.notice("warning", notice)
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:

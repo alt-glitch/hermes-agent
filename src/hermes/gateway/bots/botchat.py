@@ -61,11 +61,11 @@ def ensure(db: Database) -> SessionId:
     return bot_chat.ensure(db, source=SOURCE).root
 
 
-def admit(app: App, request: DeliveryId, text: str, cwd: Path) -> Admitted:
-    """Admit *text* into the Bot Chat of *app*'s profile under *request*; its agent answers it as it
-    answers any message. Raises the registry's refusals (`BusyElsewhere`, `Reused`, shutting down)."""
+def admit(app: App, request: DeliveryId, text: str, cwd: Path, *, session: SessionId | None = None) -> Admitted:
+    """Admit *text* into the Bot Chat of *app*'s profile (or into *session*) under *request*; its agent answers
+    it as it answers any message. Raises the registry's refusals (`BusyElsewhere`, `Reused`, shutting down)."""
     services = app.services
-    session = ensure(services.state)
+    session = session or ensure(services.state)
     send = Send(session=session, request=RequestId(request), text=text, mode="queue",
                 create=NewSession(source=SOURCE, cwd=str(cwd)), notice=True)
     receipt = services.live.send(send, lambda key: services.catalog.get(key) is not None)

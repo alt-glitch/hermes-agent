@@ -20,7 +20,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 
 PRINCIPAL = "local"
 CRON_OWNER = "cron-owner"
+HOLD_PREFIX = "rpc.queue_hold.v1:"
+"""`state_meta` key of a session's held inputs (a person's Stop holds them): the JSON list of their request ids.
+`main` keeps this set in memory only; here it survives a restart, so a held input never runs by itself."""
 AdmissionId = NewType("AdmissionId", str)
 
 
@@ -229,36 +232,29 @@ class Admissions:
             "status = 'unknown' ORDER BY seq", (PRINCIPAL, session)).fetchall())
         return [_admission(row) for row in rows]
 
-    def hold(self, session: str) -> bool:
-        """Hold the session's queued inputs: a person's Stop. They stay queued, and `held` names the session to
-        every later process until `release`. False (nothing written) when nothing is queued: an empty hold would
-        only gate input that arrives later."""
-        def write(conn: sqlite3.Connection) -> bool:
-            (last,) = conn.execute("SELECT MAX(seq) FROM session_admissions WHERE principal_id = ?"
-                                   " AND target_session_id = ? AND status = 'queued'", (PRINCIPAL, session)).fetchone()
-            if last is None:
-                return False
-            # The hold names what was queued at the Stop (up to this seq), never input admitted after it.
-            conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, ?)", (_HOLD + session, str(last)))
-            return True
+    def hold(self, session: str, requests: Collection[str]) -> None:
+        """Record *requests* as the session's held inputs (none: the row is removed)."""
+        key = HOLD_PREFIX + session
+        if requests:
+            value = json.dumps(sorted(requests))
+            self.db.write(lambda conn: conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, ?)",
+                                                    (key, value)))
+        else:
+            self.db.write(lambda conn: conn.execute("DELETE FROM state_meta WHERE key = ?", (key,)))
 
-        return self.db.write(write)
-
-    def release(self, session: str) -> bool:
-        """Lift the session's hold (new input, a resume). False when it held nothing."""
-        return self.db.write(lambda conn: conn.execute(
-            "DELETE FROM state_meta WHERE key = ?", (_HOLD + session,)).rowcount == 1)
-
-    def held(self) -> frozenset[str]:
-        """The sessions whose queued inputs a person's Stop holds: a restart must not start them (`queued` still
-        returns their rows, so new input can run them first, in order). A hold whose rows all left the queue
-        (finished, discarded) holds nothing, and input queued after the Stop never revives it."""
-        rows = self.db.read(lambda conn: conn.execute(
-            "SELECT substr(m.key, ?) FROM state_meta m WHERE m.key GLOB ? AND EXISTS (SELECT 1 FROM session_admissions"
-            " a WHERE a.principal_id = ? AND a.target_session_id = substr(m.key, ?) AND a.status = 'queued'"
-            " AND a.seq <= CAST(m.value AS INTEGER))",
-            (len(_HOLD) + 1, _HOLD + "*", PRINCIPAL, len(_HOLD) + 1)).fetchall())
-        return frozenset(session for (session,) in rows)
+    def holds(self) -> dict[str, frozenset[str]]:
+        """Every session's held inputs, as `hold` recorded them (a damaged row holds nothing)."""
+        rows = self.db.read(lambda conn: conn.execute("SELECT key, value FROM state_meta WHERE substr(key, 1, ?) = ?",
+                                                      (len(HOLD_PREFIX), HOLD_PREFIX)).fetchall())
+        found: dict[str, frozenset[str]] = {}
+        for key, value in rows:
+            try:
+                requests = json.loads(value)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(requests, list):
+                found[key[len(HOLD_PREFIX):]] = frozenset(r for r in requests if isinstance(r, str))
+        return found
 
     def abandon_started(self, epoch: int) -> int:
         """Inputs another process started and never finished: their outcome is unknown."""
@@ -268,10 +264,6 @@ class Admissions:
 
 
 _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"
-# A held queue, one `state_meta` row per session (`main`'s table; `main` reads none of this build's keys). `main`
-# keeps the hold in memory, so its restart lets the queue run (gateway/session_queue_hold.py); here a Stop outlives
-# the process that took it (harness invariant 33). The value is the newest queued `seq` the Stop held.
-_HOLD = "hermes.queue_hold.v1:"
 
 
 

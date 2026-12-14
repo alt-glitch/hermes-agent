@@ -180,3 +180,60 @@ exec /bin/bash --noprofile --norc -i
     await again.waitFor("!document.querySelector('.workspace-terminal')", 'all terminals closed')
   })
 }, 120000)
+
+/** The saved history of the local window's shell tabs, as the app stores it. */
+const savedRevive =
+  "(() => { const key = Object.keys(localStorage).find(k => k.startsWith('hermes.desktop.terminals.v1')); return key ? JSON.parse(localStorage.getItem(key)).tabs.map(t => t.revive ?? '') : null })()"
+
+const quit = async (app: AppWindow) => {
+  if (!app.process) throw new Error('Missing Electron process')
+  const exited = once(app.process, 'exit')
+  app.requestQuit()
+  expect((await exited)[0]).toBe(0)
+}
+
+// main's relaunch restore (snapshot-persister.ts, revive-snapshot.ts): a shell's last screens show above
+// the fresh shell after a restart; a tab nobody typed into is never saved again, so it cannot grow a
+// prompt per relaunch (#61572).
+test('portal: a workspace shell shows its last screens after a restart, and an idle relaunch keeps them as they were', async () => {
+  const w = await World.create([])
+  world = w
+  const launcher = join(w.dir, 'plain-shell')
+  writeFileSync(launcher, '#!/bin/sh\nPS1="$ " exec /bin/bash --noprofile --norc -i\n', { mode: 0o700 })
+  const env = { HERMES_DESKTOP_SHELL: launcher, HOME: w.dir }
+  const first = await w.launch({ env })
+  await guard(w, first, 'revive-first-portal', async () => {
+    await first.waitFor("document.hasFocus() && !!document.querySelector('[data-composer-input]')", 'chat')
+    pressKeys('Control_L', 'grave')
+    await first.waitFor(ready, 'shell')
+    await first.type('echo revive-$((40+2))')
+    await first.press('Enter')
+    await first.waitFor(output + ".includes('revive-42')", 'the command ran')
+    await first.waitFor(`(${savedRevive})?.[0]?.includes('revive-42')`, 'the screens saved')
+    await quit(first)
+  })
+  const second = await w.launch({ env })
+  let kept = ''
+  await guard(w, second, 'revive-second-portal', async () => {
+    await second.waitFor("document.hasFocus() && !!document.querySelector('[data-composer-input]')", 'chat')
+    kept = (await second.eval<string[]>(savedRevive))[0] ?? ''
+    expect(kept).toContain('revive-42')
+    pressKeys('Control_L', 'grave')
+    await second.waitFor(
+      ready + ' && ' + output + ".includes('revive-42')",
+      'the history above the fresh shell',
+    )
+    await quit(second)
+  })
+  const third = await w.launch({ env })
+  await guard(w, third, 'revive-third-portal', async () => {
+    await third.waitFor("document.hasFocus() && !!document.querySelector('[data-composer-input]')", 'chat')
+    // The untouched second session saved nothing: the history is the first session's, unchanged.
+    expect((await third.eval<string[]>(savedRevive))[0]).toBe(kept)
+    pressKeys('Control_L', 'grave')
+    await third.waitFor(ready + ' && ' + output + ".includes('revive-42')", 'the same history again')
+    await third.type('echo live-$((1+1))')
+    await third.press('Enter')
+    await third.waitFor(output + ".includes('live-2')", 'a live shell under it')
+  })
+}, 180000)

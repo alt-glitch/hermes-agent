@@ -127,3 +127,24 @@ def test_named_profile_line_names_its_own_home(tmp_path: Path) -> None:
     text = _build(home, work).text
     assert f"Active Hermes profile: work1. This session reads and writes {home}/." in text
     assert f"lives at {tmp_path / 'home'}/skills/" in text
+
+
+def test_a_line_another_section_says_is_sent_once_and_kept_where_it_is_alone(tmp_path: Path) -> None:
+    """Gemini in a code workspace: the Google directives' verify and dependency bullets and its keep-going
+    bullet, the coding brief's batching bullet and workspace sentence, and the enforcement's keep-working
+    sentence each reach the model once. With the finishing-the-job section off the enforcement keeps its
+    sentence (`contracts/intended/REASONS.md`, "A line the same prompt already says")."""
+    home, work = _home(tmp_path), _work(tmp_path)
+    (work / "pyproject.toml").write_text('[project]\nname = "demo"\n')
+    text = _build(home, work, model="google/gemini-3-pro", oneshot=False).text
+    for line, said in (("**Verify first:**", "Read the relevant files with `read_file`"),
+                       ("**Dependency checks:**", "Don't assume a library is available"),
+                       ("**Keep going:**", "Keep working until"),
+                       ("Batch independent lookups", "# Parallel tool calls"),
+                       ("The Workspace block below is a snapshot", "Workspace (snapshot at session start"),
+                       ("Keep working until the task is actually complete", "# Finishing the job")):
+        assert line not in text and text.count(said) == 1, line
+    assert "# Google model operational directives" in text and "**Absolute paths:**" in text
+    (home / "config.yaml").write_text(CONFIG + "agent:\n  task_completion_guidance: false\n")
+    alone = _build(home, work, model="google/gemini-3-pro", oneshot=False).text
+    assert "# Finishing the job" not in alone and "Keep working until the task is actually complete" in alone

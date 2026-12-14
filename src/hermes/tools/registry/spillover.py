@@ -1,6 +1,9 @@
 """An oversized tool result is saved under the profile's `cache/spillover/` and replaced by a notice
 holding a preview and the path, so the model can page the whole of it with read_file.
 
+`Budget` is how much room tool results get: one result, and all the results of one batch of calls
+(`main`'s turn budget), both scaled down for a model with a small context window.
+
 The size test runs on the result as given. The saved file is laid out for paging: a JSON result
 written verbatim would be one line of escaped newlines that offset/limit cannot page, so its
 dominant multi-line string is unwrapped and its other fields go in metadata blocks around it.
@@ -17,11 +20,35 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 DEFAULT_RESULT_CHARS = 100_000
+DEFAULT_BATCH_CHARS = 200_000
+CHARS_PER_TOKEN = 4      # the estimator's ratio; a smaller one would under-protect a small model
+_RESULT_SHARE, _BATCH_SHARE = 0.15, 0.30
+_MIN_RESULT_CHARS, _MIN_BATCH_CHARS = 8_000, 16_000
+PERSISTED_TAG = "<persisted-output>"
 _PREVIEW_CHARS = 1_500
 _TAIL_CHARS = 400        # the least of a command's output end a preview keeps
 _MARKER_ROOM = 96        # what the elision marker may take out of the preview budget
 _STEM_MAX = 120
 _ENVELOPE_KEYS = frozenset({"result", "structuredContent", "_meta"})
+
+
+@dataclass(frozen=True, slots=True)
+class Budget:
+    """Characters of tool output the model is sent: one result (`per_result`) and one batch of calls
+    together (`per_batch`). The defaults suit a large window; `for_window` scales both to a share of a
+    smaller one (`main`'s `budget_for_context_window`, #23767: on a 65K-token model one 100K-character
+    result could fill the window by itself), floored so a usable preview always survives."""
+
+    per_result: int = DEFAULT_RESULT_CHARS
+    per_batch: int = DEFAULT_BATCH_CHARS
+
+    @classmethod
+    def for_window(cls, context_length: int | None) -> Budget:
+        if not context_length or context_length <= 0:
+            return cls()
+        chars = context_length * CHARS_PER_TOKEN
+        return cls(per_result=max(_MIN_RESULT_CHARS, min(int(chars * _RESULT_SHARE), DEFAULT_RESULT_CHARS)),
+                   per_batch=max(_MIN_BATCH_CHARS, min(int(chars * _BATCH_SHARE), DEFAULT_BATCH_CHARS)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +190,7 @@ def _save(directory: Path, name: str, text: str) -> str | None:
 def _notice(preview: str, cut: bool, size: int, path: str) -> str:
     kib = size / 1024
     size_text = f"{kib / 1024:.1f} MB" if kib >= 1024 else f"{kib:.1f} KB"
-    return ("<persisted-output>\n"
+    return (f"{PERSISTED_TAG}\n"
             f"This tool result was too large ({size:,} characters, {size_text}).\n"
             f"Full output saved to: {path}\n"
             "Use the read_file tool with offset and limit to access specific sections of this output.\n"

@@ -1,8 +1,8 @@
 """A person's Stop holds a session's queued inputs, and the hold outlives the process (harness invariant 33).
 
-The hold is a `state_meta` row (`hermes.store.admissions.Admissions.hold`): the inputs stay `queued`, the next
-process reads `held()` and starts none of them until new input or a resume lifts it (`release`); a hold whose rows
-all left the queue holds nothing, and nothing is held when nothing was queued. `main` keeps the hold in memory
+The hold is a `state_meta` row (`hermes.store.admissions.Admissions.hold`, the JSON list of the held request ids):
+the inputs stay `queued`, the next process reads `holds()` and starts none of them until the person releases them;
+input sent after the Stop is not held, a damaged row holds nothing, and deleting the session drops its row. `main` keeps the hold in memory
 (gateway/session_queue_hold.py: its restart lets the queue run); it opens, lists and continues a home that carries
 the row, and leaves the row as it found it. A turn lost with its process stays `unknown` (main's own status), and
 a Retry links its new request to it in the payload (harness invariant 34), which main reads past.
@@ -18,7 +18,7 @@ from main_tree import hermes as main_hermes
 from main_tree import launcher, requires_main
 from test_cli_repl_vs_main import stop_daemons
 
-from hermes.store.admissions import Admissions, Intent
+from hermes.store.admissions import HOLD_PREFIX, Admissions, Intent
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -52,7 +52,7 @@ def _queue(home: Path, *requests: str) -> None:
 def _hold_row(home: Path) -> tuple | None:
     with closing(sqlite3.connect(home / "state.db")) as conn:
         return conn.execute("SELECT value FROM state_meta WHERE key = ?",
-                            ("hermes.queue_hold.v1:" + SESSION,)).fetchone()
+                            (HOLD_PREFIX + SESSION,)).fetchone()
 
 
 def _admissions(home: Path) -> Admissions:
@@ -60,12 +60,13 @@ def _admissions(home: Path) -> Admissions:
     return Admissions(open_state(home))
 
 
-def test_nothing_queued_holds_nothing(tmp_path: Path) -> None:
+def test_an_empty_hold_writes_nothing(tmp_path: Path) -> None:
     home = _home(tmp_path)
     ledger = _admissions(home)
     try:
-        assert ledger.hold(SESSION) is False
-        assert ledger.held() == frozenset()
+        ledger.hold(SESSION, ())
+        assert ledger.holds() == {}
+        assert _hold_row(home) is None
     finally:
         ledger.db.close()
 
@@ -75,67 +76,46 @@ def test_a_hold_outlives_the_process_and_keeps_the_queue_in_order(tmp_path: Path
     _queue(home, "r-1", "r-2")
     ledger = _admissions(home)
     try:
-        assert ledger.hold(SESSION) is True
+        ledger.hold(SESSION, {"r-1", "r-2"})
     finally:
         ledger.db.close()
     later = _admissions(home)
     try:
-        assert later.held() == {SESSION}
+        assert later.holds() == {SESSION: {"r-1", "r-2"}}
         assert [a.request for a in later.queued()] == ["r-1", "r-2"]  # still queued, oldest first
-        assert later.release(SESSION) is True
-        assert later.held() == frozenset()
-        assert later.release(SESSION) is False
+        later.hold(SESSION, ())
+        assert later.holds() == {}
     finally:
         later.db.close()
 
 
-def test_a_hold_whose_rows_left_the_queue_holds_nothing(tmp_path: Path) -> None:
+def test_input_queued_after_the_stop_is_not_held(tmp_path: Path) -> None:
+    """The hold names the inputs the Stop held; a message sent after it is queued behind them but runs first."""
     home = _home(tmp_path)
     _queue(home, "r-1")
     ledger = _admissions(home)
     try:
-        assert ledger.hold(SESSION)
-        (only,) = ledger.queued()
-        ledger.finish(only.id, "discarded")
-        assert ledger.held() == frozenset()
-    finally:
-        ledger.db.close()
-
-
-def test_input_queued_after_the_stop_never_revives_a_spent_hold(tmp_path: Path) -> None:
-    """The hold names what was queued at the Stop. Once that left the queue, a later input runs after a restart."""
-    home = _home(tmp_path)
-    _queue(home, "r-1")
-    ledger = _admissions(home)
-    try:
-        assert ledger.hold(SESSION)
-        (only,) = ledger.queued()
-        ledger.finish(only.id, "answered")
+        ledger.hold(SESSION, {"r-1"})
     finally:
         ledger.db.close()
     _queue(home, "r-2")
     later = _admissions(home)
     try:
-        assert later.held() == frozenset()
-    finally:
-        later.db.close()
-
-
-def test_input_queued_behind_a_hold_waits_with_it(tmp_path: Path) -> None:
-    home = _home(tmp_path)
-    _queue(home, "r-1")
-    ledger = _admissions(home)
-    try:
-        assert ledger.hold(SESSION)
-    finally:
-        ledger.db.close()
-    _queue(home, "r-2")
-    later = _admissions(home)
-    try:
-        assert later.held() == {SESSION}
+        assert later.holds() == {SESSION: {"r-1"}}
         assert [a.request for a in later.queued()] == ["r-1", "r-2"]
     finally:
         later.db.close()
+
+
+def test_a_damaged_hold_row_holds_nothing(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    with closing(sqlite3.connect(home / "state.db")) as conn, conn:
+        conn.execute("INSERT INTO state_meta (key, value) VALUES (?, ?)", (HOLD_PREFIX + SESSION, "{not json"))
+    ledger = _admissions(home)
+    try:
+        assert ledger.holds() == {}
+    finally:
+        ledger.db.close()
 
 
 def test_deleting_the_session_drops_its_hold(tmp_path: Path) -> None:
@@ -144,15 +124,15 @@ def test_deleting_the_session_drops_its_hold(tmp_path: Path) -> None:
     db = open_state(home)
     try:
         ledger = Admissions(db)
-        assert ledger.hold(SESSION)
+        ledger.hold(SESSION, {"r-1"})
         (only,) = ledger.queued()
-        ledger.finish(only.id, "answered")
+        ledger.finish(only.id, "answered")  # a session with unfinished requests is refused deletion
         store = SessionStore(db)
         assert store.delete(SESSION, time.time(), expected=store.deletion_scope(SESSION))
     finally:
         db.close()
     with closing(sqlite3.connect(home / "state.db")) as conn:
-        held = conn.execute("SELECT COUNT(*) FROM state_meta WHERE key GLOB 'hermes.queue_hold.v1:*'").fetchone()
+        held = conn.execute("SELECT COUNT(*) FROM state_meta WHERE key GLOB ?", (HOLD_PREFIX + "*",)).fetchone()
     assert held == (0,)
 
 
@@ -182,7 +162,7 @@ def test_main_opens_lists_and_keeps_a_home_with_a_held_queue(tmp_path: Path) -> 
         ledger.begin(SESSION, "r-lost", Intent.QUEUE, {"text": "slow one"}, epoch=1, generation=1)
         ledger.abandon_started(epoch=2)
         ledger.queue(SESSION, "r-retry", Intent.QUEUE, {"text": "slow one", "retry_of": "r-lost"})
-        assert ledger.hold(SESSION)
+        ledger.hold(SESSION, {"r-1"})
     finally:
         ledger.db.close()
     before = _hold_row(home)
@@ -199,7 +179,7 @@ def test_main_opens_lists_and_keeps_a_home_with_a_held_queue(tmp_path: Path) -> 
     assert before is not None and _hold_row(home) == before
     later = _admissions(home)
     try:
-        assert later.held() == {SESSION}
+        assert later.holds() == {SESSION: {"r-1"}}
         assert [a.request for a in later.unknown(SESSION)] == ["r-lost"]
         assert later.find(SESSION, "r-retry").retry_of == "r-lost"
     finally:

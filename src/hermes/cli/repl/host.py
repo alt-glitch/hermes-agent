@@ -122,17 +122,18 @@ class Host:
     def busy(self) -> bool:
         return self.state is not TurnState.IDLE
 
-    def submit(self, text: str, *, images: tuple[Path, ...] = (), instructions: str = "") -> None:
-        """Start a turn with *text* on the worker thread."""
+    def submit(self, text: str, *, images: tuple[Path, ...] = (), guidance: str = "") -> None:
+        """Start a turn with *text* on the worker thread. *guidance* (how to answer this message, a
+        voice turn's) rides on the model's copy of the message, never in the system prompt."""
         self._move(Move.SUBMIT)
         self.unsent_skill = None
         self._turn_started = self._clock()
-        self._worker = threading.Thread(target=self._run, args=(text, images, instructions),
+        self._worker = threading.Thread(target=self._run, args=(text, images, guidance),
                                         name="hermes-turn", daemon=True)
         self._worker.start()
 
-    def _run(self, text: str, images: tuple[Path, ...], instructions: str) -> None:
-        from hermes.agent import EndReason, TurnEnded, TurnResult, UserMessage
+    def _run(self, text: str, images: tuple[Path, ...], guidance: str) -> None:
+        from hermes.agent import EndReason, Kind, Notice, TurnEnded, TurnResult, UserMessage
 
         message: str | UserMessage = text
         try:
@@ -148,7 +149,8 @@ class Host:
                     self.unsent_skill = str(text)
                     self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=str(error))))
                     return
-            self.session.run_turn(message, self.inbox.put, images=images, instructions=instructions)
+            self.session.run_turn(message, self.inbox.put, images=images,
+                                  ahead=(Notice(Kind.GUIDANCE, guidance),) if guidance else ())
         except BaseException as error:  # the surface must still hear the turn end
             self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=f"{type(error).__name__}: {error}")))
             raise

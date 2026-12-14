@@ -578,3 +578,177 @@ test('portal: group file download rechecks viewer access before committing a sav
     }
   })
 }, 120_000)
+
+test('portal: a group turn lost with its gateway waits for Retry, then answers once', async () => {
+  // The first member request outlives its gateway: the provider answers it only after the kill.
+  const w = await World.create([{ text: 'Lost words.', delay: 20 }, { text: 'Retried words.' }], {
+    aux: 'Desk',
+  })
+  world = w
+  createPeers(w, ['work'])
+  const first = await w.launch()
+  await guard(w, first, 'group-held-lost', async () => {
+    await click(first, '.group-create')
+    await fill(first, '.group-editor input[name=name]', 'Desk')
+    await click(first, '.group-choice input[value=default]')
+    await click(first, '.group-choice input[value=work]')
+    await click(first, '.group-editor button[type=submit]')
+    await fill(first, '.group-compose textarea', '@work check the desk')
+    await click(first, '.group-compose button')
+    await until(
+      () => w.requests().some(r => r.body['tools']) || null,
+      30_000,
+      'the member turn reached the model',
+    )
+    const backend = w.backendPid()
+    first.process?.kill('SIGKILL')
+    process.kill(backend, 'SIGKILL')
+  })
+  const next = await w.launch()
+  await guard(w, next, 'group-held-retry', async () => {
+    await click(next, '.group-row')
+    await next.waitFor("!!document.querySelector('.group-held')", 'the held turn', 45_000)
+    expect(await next.text('.group-held')).toContain('turn has not finished. Retry it?')
+    expect(await next.text('.group-history')).toContain('Turn deferred')
+    expect(await next.eval("!!document.querySelector('.group-working')")).toBe(false)
+    await next.screenshot(join(w.dir, 'group-held.png'))
+    await click(next, '.group-held button:first-of-type')
+    await next.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Retried words.') && !document.querySelector('.group-held, .group-working')",
+      'the retried answer',
+      45_000,
+    )
+    const history = await next.text('.group-history')
+    expect(history).not.toContain('Lost words.')
+    expect(history).not.toContain('Agent could not reply.')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
+  })
+}, 180_000)
+
+test('portal: a member asks for approval in a group and runs once after Allow once', async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+      { text: 'The folder is gone.' },
+    ],
+    { aux: 'Ops' },
+  )
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-approval', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Ops')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await fill(app, '.group-compose textarea', '@work clean the build folder')
+    await click(app, '.group-compose button')
+    await app.waitFor("!!document.querySelector('.group-approval')", 'the member approval', 60_000)
+    const card = await app.text('.group-approval')
+    expect(card).toContain('is asking for approval. You decide.')
+    expect(card).toContain('rm -rf build-output/')
+    expect(
+      await app.eval("[...document.querySelectorAll('.group-approval button')].map(b => b.innerText)"),
+    ).toEqual(['Allow once', 'Deny'])
+    expect(await app.text('.group-working')).toContain('is running')
+    await app.screenshot(join(w.dir, 'group-approval.png'))
+    await click(app, '.group-approval button:first-of-type')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('The folder is gone.') && !document.querySelector('.group-approval, .group-working')",
+      'the answer after Allow once',
+      60_000,
+    )
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(2)
+  })
+}, 180_000)
+
+test('portal: a file attached in a group reaches the addressed member and downloads from history', async () => {
+  const w = await World.create([{ text: 'Read your notes.' }], { aux: 'Files' })
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-file', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Garden')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("!!document.querySelector('.group-file-input')", 'the composer')
+    await app.eval(`(() => {
+      const picker = document.querySelector('.group-file-input')
+      const files = new DataTransfer()
+      files.items.add(new File(['water the beds'], 'notes.txt', { type: 'text/plain' }))
+      picker.files = files.files
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await app.waitFor(
+      "document.querySelector('.group-files')?.innerText.includes('notes.txt')",
+      'the file chip',
+    )
+    await fill(app, '.group-compose textarea', '@work see attached')
+    await click(app, '.group-compose button[type=submit]')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Read your notes.') && !document.querySelector('.group-files')",
+      'the member answer',
+      60_000,
+    )
+    expect(await app.text('.group-history .group-file')).toContain('notes.txt')
+    const call = w.requests().find(r => r.body['tools'])
+    // A document reaches the member as main hands it one: named in its turn (the chat path's attachment).
+    expect(JSON.stringify(call?.body['messages'])).toContain('notes.txt')
+  })
+}, 180_000)
+
+test('portal: the asking agent shows its teammate waiting on you, Open fronts the teammate, the row goes once answered', async () => {
+  // main's "Waiting on teammates" strip (plugins/hermes-bots/teammate-waits.tsx) over `bots.deliveries`.
+  const ask = 'please ask work to clean the build folder'
+  const w = await World.create(
+    [
+      {
+        when: ask,
+        tool_calls: [
+          { name: 'message_agent', arguments: { target: 'work', message: 'Clean the build folder' } },
+        ],
+      },
+      { when: ask, text: 'Asked work.' },
+      {
+        when: 'Message from',
+        tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }],
+      },
+      { when: 'Message from', text: 'The folder is gone.' },
+      { when: ask, text: 'Work cleaned it.' },
+    ],
+    { aux: 'Teammates' },
+  )
+  world = w
+  createPeers(w, ['work'])
+  writeFileSync(join(w.home, 'profile.yaml'), 'ui_meta:\n  hermes-bots:\n    title: Chief\n')
+  const app = await w.launch()
+  await guard(w, app, 'teammate-waits', async () => {
+    const chief = await open(app)
+    await sendPrompt(app, ask)
+    await app.waitFor(
+      "!!document.querySelector('[data-slot=teammate-waits] [data-delivery-state=waiting_on_you]')",
+      'the teammate waiting on you',
+      90_000,
+    )
+    const strip = await app.text('[data-slot=teammate-waits]')
+    expect(strip).toContain('Waiting on teammates')
+    expect(strip).toContain('Waiting on you — approve or deny')
+    await app.screenshot(join(w.dir, 'teammate-waits.png'))
+    await click(app, '[data-slot=teammate-waits] [data-delivery-state=waiting_on_you] button')
+    await app.waitFor(`location.hash !== ${JSON.stringify(chief)}`, "the teammate's chat")
+    await app.waitFor(`!!document.querySelector('.approval-card')`, 'its approval card', 60_000)
+    expect(await app.text('.approval-detail')).toContain('rm -rf build-output/')
+    await app.click('.approval-run')
+    await app.waitFor(
+      "document.body.innerText.includes('The folder is gone.')",
+      "the teammate's answer",
+      60_000,
+    )
+    await app.eval(`location.hash = ${JSON.stringify(chief)}`)
+    await app.waitFor("document.body.innerText.includes('Work cleaned it.')", 'the woken answer', 60_000)
+    await app.waitFor("!document.querySelector('[data-slot=teammate-waits]')", 'the strip to clear', 15_000)
+  })
+}, 240_000)

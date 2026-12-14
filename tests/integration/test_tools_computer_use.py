@@ -90,6 +90,9 @@ def test_capture_click_and_teardown(tmp_path: Path, display: str) -> None:
         assert shot["summary"].startswith(f"capture mode=som {shot['width']}x{shot['height']} app=Xmessage")
         again = _call(ctx, action="capture", mode="som")
         assert again.get("screen_unchanged") is True
+        ctx.state.results_left()    # a compaction or rewind may have dropped the frame "unchanged" points at
+        assert "screen_unchanged" not in _call(ctx, action="capture", mode="som")
+        assert _call(ctx, action="capture", mode="som").get("screen_unchanged") is True
         windows = _call(ctx, action="list_windows")
         assert windows["count"] >= 1 and windows["windows"][0]["app_name"] == "Xmessage"
         driver = _drivers(str(tmp_path))
