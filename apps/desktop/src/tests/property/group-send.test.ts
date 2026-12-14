@@ -26,6 +26,7 @@ async function run(
     blocked?: boolean
     changed?: boolean
     cleanup?: boolean
+    files?: { attachment_id: string; name: string }[]
   } = {},
 ) {
   const client = new WireClient({ client: 'desktop' })
@@ -68,6 +69,7 @@ async function run(
     group,
     current,
     text: 'Fresh',
+    files: options.files ?? [],
     retry: !!options.retry,
     active: () => active,
     saved: entry => notes.push(entry),
@@ -103,7 +105,14 @@ test('a refusal restores words but does not withdraw an earlier unconfirmed atte
   expect(late.outcome).toBe('uncertain')
   expect(late.entry).toMatchObject({ post: prior.post })
   expect(late.sent).toEqual([
-    decode('GroupPost', { room_id: 'studio', request: 'original', text: 'Earlier', epoch: 1, revision: 1 }),
+    decode('GroupPost', {
+      room_id: 'studio',
+      request: 'original',
+      text: 'Earlier',
+      epoch: 1,
+      revision: 1,
+      files: [],
+    }),
   ])
 })
 
@@ -130,4 +139,17 @@ test('an identical message with a different request or authority is not a receip
   expect(await admitted({ epoch: 1, events: [event] }, prior.post)).toBe(true)
   expect(await admitted({ epoch: 2, events: [event] }, prior.post)).toBe(false)
   expect(await admitted({ epoch: 1, events: [event] }, { ...prior.post, request: 'other' })).toBe(false)
+})
+
+test('a retry resends exactly the files saved with its message, never the new draft', async () => {
+  const savedId = 'att_' + '1'.repeat(32)
+  const draftId = 'att_' + '2'.repeat(32)
+  const saved = [{ attachment_id: savedId, name: 'plot.png' }]
+  const draft = [{ attachment_id: draftId, name: 'new.txt' }]
+  const fresh = await run({ files: draft })
+  expect(fresh.sent.map(post => post.files)).toEqual([[draftId]])
+  const refused = await run({ files: draft, reply: 'refused' })
+  expect(refused.entry).toMatchObject({ post: { files: draft, attempts: 0 } })
+  const again = await run({ retry: { ...prior.post, files: saved }, files: draft })
+  expect(again.sent.map(post => post.files)).toEqual([[savedId]])
 })

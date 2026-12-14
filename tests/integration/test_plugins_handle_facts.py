@@ -47,6 +47,13 @@ type = "boolean"
 default = false
 config = "browser.camofox.managed_persistence"
 
+[settings.adopt]
+type = "boolean"
+default = false
+env = "CAMOFOX_ADOPT_EXISTING_TAB"
+env_first = true
+config = "browser.camofox.adopt_existing_tab"
+
 [settings.user_id]
 type = "string"
 default = ""
@@ -106,6 +113,16 @@ def test_a_setting_falls_back_to_its_config_location_and_env_first_wins(tmp_path
     plugins.close()
     plugins, plugin = handle(tmp_path, {"CAMOFOX_USER_ID": "from-env"})
     assert plugin.settings["user_id"] == "from-env"
+    plugins.close()
+
+
+@pytest.mark.parametrize(("variable", "adopt"), [("off", False), ("ON", True), ("maybe", True), (" ", True)])
+def test_an_env_first_flag_that_is_not_a_yes_or_no_word_leaves_the_config_value(tmp_path: Path, variable: str,
+                                                                               adopt: bool) -> None:
+    """main's camofox `_flag`: a valid CAMOFOX_ADOPT_EXISTING_TAB wins, anything else is ignored for the config key."""
+    install(tmp_path, extra="browser:\n  camofox:\n    adopt_existing_tab: true\n")
+    plugins, plugin = handle(tmp_path, {"CAMOFOX_ADOPT_EXISTING_TAB": variable})
+    assert plugin.settings["adopt"] is adopt
     plugins.close()
 
 

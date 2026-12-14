@@ -13,6 +13,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal, NewType
 
+from hermes.store import room_files
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
 
@@ -21,6 +22,12 @@ if TYPE_CHECKING:
 
 RoomId = NewType("RoomId", str)
 QUEUE_PREFIX = "hermes.group.pending.v1:"
+ATTEMPT_PREFIX = "hermes.group.attempt.v1:"
+"""state_meta key of a room's retried turns: {task request: attempt}. Pruned when the room's queue empties."""
+STOPPED, DISCARDED = "Stopped by user", "Discarded by user"
+"""`turn.cancelled` reasons: a Stop ends the discussion; a discarded turn ends only for its member."""
+UNAVAILABLE = "member_unavailable"
+"""`turn.deferred` reason (main's): the member's process ended during the turn and its outcome is unknown."""
 OWNER_PREFIX = "gateway.hosted.owner.v1:"
 CONTROL = '{"id":"room-control","kind":"system"}'
 MAX_TEXT_BYTES = 64 * 1024
@@ -217,7 +224,10 @@ def _event(row: sqlite3.Row) -> GroupEvent:
         text = " · ".join(changes) or "Member order changed"
     elif kind in {"turn.failed", "turn.cancelled"}:
         # Old gateways may persist private diagnostic details in the failure payload.
-        text = "Stopped" if kind == "turn.cancelled" else "Agent could not reply."
+        text = ("Agent could not reply." if kind == "turn.failed" else
+                "Discarded" if payload.get("reason") == DISCARDED else "Stopped")
+    elif kind == "turn.deferred":
+        text = "Turn deferred"
     elif kind == "room.activity" and payload.get("status") == "bounded":
         text = "Discussion paused"
     elif kind == "room.activity" and payload.get("reason_code") == "stopped":
@@ -275,6 +285,15 @@ def _pending(conn: sqlite3.Connection, room: RoomId) -> tuple[str, ...]:
     return tuple(json.loads(row[0])) if row else ()
 
 
+def run_request(task: str, attempt: int) -> str:
+    return task if attempt == 1 else f"{task}.{attempt}"
+
+
+def _attempts(conn: sqlite3.Connection, room: RoomId) -> dict[str, int]:
+    row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (ATTEMPT_PREFIX + room,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
 @dataclass(frozen=True, slots=True)
 class Discussion:
     group: Group
@@ -286,13 +305,23 @@ class Discussion:
     last: bool
     round_index: int = 0
     reply_required: bool = False
+    attempt: int = 1
+    """The execution generation: 1, then one more per Retry (main's `execution_generation`)."""
+    held: bool = False
+    """Deferred at this attempt: the member's run ended with the gateway, its outcome unknown. Retry or Discard."""
 
     @property
     def request(self) -> str:
+        """The turn's task id in the room log: the same across Retry."""
         identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.profile)
         # Keep receipts from before multi-round discussions valid across an upgrade.
         key = (*identity, self.round_index) if self.round_index else identity
         return "group-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
+
+    @property
+    def run_request(self) -> str:
+        """The member registry's request id of this attempt. A retry is a new request, never a resend."""
+        return run_request(self.request, self.attempt)
 
 
 def _lead_handles(text: str) -> set[str]:
@@ -325,11 +354,17 @@ class Routing:
     context: tuple[GroupEvent, ...]
     lead: GroupMember | None
     claim: str | None = None
+    attempt: int = 1
+    held: bool = False
 
     @property
     def request(self) -> str:
         key = (self.group.room_id, self.group.epoch, self.post.event_id, self.group.settings.routing)
         return "route-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
+
+    @property
+    def run_request(self) -> str:
+        return run_request(self.request, self.attempt)
 
     def decision(self, text: str) -> tuple[str, str]:
         """A bad lead answer must never broadcast. A failed automatic router defaults to everyone."""
@@ -481,8 +516,11 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
         if kind == "room.continued":
             grants += 1
             resumes.add(last_reply + 1)
-        elif kind == "turn.settled":
+        elif kind in {"turn.settled", "turn.cancelled"}:
             result = json.loads(row["payload_json"])
+            if kind == "turn.cancelled" and result.get("reason") != DISCARDED:
+                continue
+            # A discarded turn is over for its member. Its peers continue the discussion.
             member = result["member_id"]
             done.add((result["round_index"], member))
             seen[member] = max(seen.get(member, 0), result["seen_through_seq"])
@@ -686,13 +724,14 @@ class RoomBook:
                 conn.execute("ROLLBACK")
         return self.db.read(read)
 
-    def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str) -> tuple[int, bool]:
+    def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str,
+             files: tuple[str, ...] = ()) -> tuple[int, bool]:
+        """Admit a message once, with the files uploaded for it (main: text or files, or both)."""
         text = text.strip()
-        if not text or len(text.encode()) > MAX_TEXT_BYTES or not _IDENTIFIER.fullmatch(request):
+        if (not text and not files) or len(text.encode()) > MAX_TEXT_BYTES or not _IDENTIFIER.fullmatch(request):
             raise Refused("A group message needs a unique identifier and up to 64 KiB of text.")
         event = "user-" + hashlib.sha256(request.encode()).hexdigest()[:40]
         actor = compact({"kind": "user", "id": self.owner, "display_name": "You"})
-        payload = compact({"text": text, "thread_id": event})
 
         def write(conn: sqlite3.Connection) -> tuple[int, bool]:
             group = _group(self._read(conn, room))
@@ -701,8 +740,44 @@ class RoomBook:
             if not group.local:
                 raise Refused("This group needs a gateway with peer support.")
             roster(group.members)
-            return append(conn, room, self.authority, event, "message.user", actor, payload, time.time())
+            now = time.time()
+            try:
+                bound = room_files.commit(conn, room, event, files, tuple(m.profile for m in group.members), now)
+            except room_files.FileRefused as error:
+                raise Refused(str(error)) from None
+            body = {"text": text, "thread_id": event}
+            if bound:
+                body["attachments"] = [asdict(item) for item in bound]
+            return append(conn, room, self.authority, event, "message.user", actor, compact(body), now)
         return self.db.write(write)
+
+    def sweep(self) -> None:
+        """Drop the files whose time is over (abandoned uploads, disbanded rooms after their grace), as main prunes
+        at its first use in a process and before every upload."""
+        room_files.unlink(self.db.path.parent, self.db.write(lambda conn: room_files.expire(conn, time.time())))
+
+    def upload(self, room: RoomId, upload: str, name: str, mime: str, data: bytes) -> GroupAttachment:
+        """Keep one composer file for the next post (an hour, as main)."""
+        self.sweep()
+
+        def write(conn: sqlite3.Connection) -> GroupAttachment:
+            if not _group(self._read(conn, room)).local:
+                raise Refused("This group needs a gateway with peer support.")
+            try:
+                return room_files.stage(conn, self.db.path.parent, room, upload, name, mime, data, time.time())
+            except room_files.FileRefused as error:
+                raise Refused(str(error)) from None
+        return self.db.write(write)
+
+    def file(self, room: RoomId, event: str, attachment: str, member: str) -> bytes:
+        """The bytes of a file posted with *event*, for a member who was in the group then."""
+        def read(conn: sqlite3.Connection) -> bytes:
+            self._read(conn, room)
+            try:
+                return room_files.read(conn, self.db.path.parent, room, event, attachment, member)
+            except (room_files.FileRefused, OSError):
+                raise Refused("A file in this message is unavailable.") from None
+        return self.db.read(read)
 
     def pauses(self, group: Group) -> tuple[GroupPause, ...]:
         return self.db.read(lambda conn: _pauses(conn, group))
@@ -760,6 +835,19 @@ class RoomBook:
         return self.db.read(read)
 
     def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | _Bound | None:
+        turn = self._plan(conn, room)
+        if isinstance(turn, (Discussion, Routing)):
+            attempt = _attempts(conn, room).get(turn.request, 1)
+            held = conn.execute(
+                "SELECT 1 FROM hosted_room_events WHERE room_id = ? AND kind = 'turn.deferred'"
+                " AND json_extract(payload_json, '$.task_id') = ?"
+                " AND json_extract(payload_json, '$.execution_generation') = ?",
+                (room, turn.request, attempt)).fetchone() is not None
+            if attempt != 1 or held:
+                return replace(turn, attempt=attempt, held=held)
+        return turn
+
+    def _plan(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | _Bound | None:
         group = _group(self._read(conn, room))
         queue = _pending(conn, room)
         if not queue or not group.local:
@@ -803,6 +891,55 @@ class RoomBook:
                         "status": "bounded", "reason_code": bound.reason}), time.time())
         _advance(conn, room)
 
+    def peek(self, room: RoomId) -> Discussion | Routing | None:
+        """The turn the room waits on now, read only (a discussion over its limits is None)."""
+        def read(conn: sqlite3.Connection) -> Discussion | Routing | None:
+            turn = self._next(conn, room)
+            return turn if isinstance(turn, (Discussion, Routing)) else None
+        return self.db.read(read)
+
+    def _held(self, conn: sqlite3.Connection, room: RoomId, task: str, attempt: int) -> Discussion | Routing:
+        current = self._next(conn, room)
+        if not isinstance(current, (Discussion, Routing)) or (current.request, current.attempt) != (task, attempt) \
+                or not current.held:
+            raise Refused("This turn is no longer waiting. Refresh the group.")
+        return current
+
+    def defer(self, turn: Discussion | Routing) -> bool:
+        """Hold the room on *turn*: its member's run ended with the gateway and nobody knows what it did.
+        Nothing runs in the room until the user retries or discards it (main's deferred attempt)."""
+        room = turn.group.room_id
+
+        def write(conn: sqlite3.Connection) -> bool:
+            current = self._next(conn, room)
+            if not isinstance(current, (Discussion, Routing)) or (current.request, current.attempt) != (
+                    turn.request, turn.attempt) or current.held:
+                return False
+            payload = {**_coordinates(turn), "seen_through_seq": turn.context[-1].seq,
+                       "execution_generation": turn.attempt, "reason": UNAVAILABLE}
+            append(conn, room, self.authority, f"defer-{turn.run_request}", "turn.deferred",
+                   compact({"kind": "gateway", "id": self.authority}), compact(payload), time.time())
+            return True
+        return self.db.write(write)
+
+    def retry(self, room: RoomId, task: str, attempt: int) -> Discussion | Routing:
+        """Run a held turn again as a new attempt (a new request in the member's registry, never a resend)."""
+        def write(conn: sqlite3.Connection) -> Discussion | Routing:
+            current = self._held(conn, room, task, attempt)
+            attempts = {**_attempts(conn, room), task: attempt + 1}
+            conn.execute("INSERT INTO state_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET"
+                         " value = excluded.value", (ATTEMPT_PREFIX + room, compact(attempts)))
+            return replace(current, attempt=attempt + 1, held=False)
+        return self.db.write(write)
+
+    def discard(self, room: RoomId, task: str, attempt: int) -> bool:
+        """End a held turn without its answer. A member's peers continue the discussion; a held router
+        counts as one that did not answer."""
+        turn = self.db.read(lambda conn: self._held(conn, room, task, attempt))
+        if isinstance(turn, Routing):
+            return self.finish(turn, error="discarded")
+        return self.finish(turn, discarded=True)
+
     def next_turn(self, room: RoomId) -> Discussion | Routing | None:
         def plan(conn: sqlite3.Connection) -> Discussion | Routing | None:
             turn = self._next(conn, room)
@@ -835,21 +972,21 @@ class RoomBook:
         return self.db.write(write)
 
     def finish(self, turn: Discussion | Routing, *, text: str = "", error: str = "",
-               cancelled: bool = False) -> bool:
+               cancelled: bool = False, discarded: bool = False) -> bool:
         """Publish the reply and its terminal record together, only while this seat still owns the turn."""
         room = turn.group.room_id
 
         def write(conn: sqlite3.Connection) -> bool:
             current = self._next(conn, room)
-            if not isinstance(current, (Routing, Discussion)) or current.request != turn.request:
+            if not isinstance(current, (Routing, Discussion)) or (current.request, current.attempt) != (
+                    turn.request, turn.attempt) or current.held != turn.held:
                 return False
             if isinstance(turn, Routing):
                 if turn.lead is None and not _release_router(conn, turn, cancelled):
                     return False
                 if cancelled:
                     kind = "turn.cancelled"
-                    body = compact({"discussion_event_id": turn.post.event_id, "thread_id": turn.thread,
-                                    "task_id": turn.request, "reason": "Stopped by user"})
+                    body = compact({**_coordinates(turn), "reason": STOPPED})
                     _advance(conn, room)
                 else:
                     kind, body = turn.decision("" if error else text)
@@ -857,14 +994,15 @@ class RoomBook:
                        compact({"kind": "gateway", "id": self.authority}), body, time.time())
                 return True
             member = turn.member
-            coords = {"discussion_event_id": turn.post.event_id, "member_id": member.profile,
-                      "member_index": turn.index, "round_index": turn.round_index, "thread_id": turn.thread,
-                      "task_id": turn.request, "turn_id": turn.request}
+            coords = _coordinates(turn)
             now = time.time()
             payload: dict[str, object] = {**coords, "seen_through_seq": turn.context[-1].seq}
-            if cancelled:
+            if discarded:
                 kind = "turn.cancelled"
-                payload["reason"] = "Stopped by user"
+                payload["reason"] = DISCARDED
+            elif cancelled:
+                kind = "turn.cancelled"
+                payload["reason"] = STOPPED
             elif error:
                 kind = "turn.failed"
                 payload["error"] = error
@@ -893,6 +1031,15 @@ class RoomBook:
         return self.db.write(write)
 
 
+def _coordinates(turn: Discussion | Routing) -> dict[str, object]:
+    """A turn's fields in its log events (main's turn coordinates)."""
+    if isinstance(turn, Routing):
+        return {"discussion_event_id": turn.post.event_id, "thread_id": turn.thread, "task_id": turn.request}
+    return {"discussion_event_id": turn.post.event_id, "member_id": turn.member.profile, "member_index": turn.index,
+            "round_index": turn.round_index, "thread_id": turn.thread, "task_id": turn.request,
+            "turn_id": turn.request}
+
+
 def _release_router(conn: sqlite3.Connection, turn: Routing, cancelled: bool) -> bool:
     key = turn.group.room_id, turn.post.event_id
     delete = "DELETE FROM hosted_room_router_claims WHERE room_id = ? AND discussion_event_id = ?"
@@ -911,4 +1058,4 @@ def _advance(conn: sqlite3.Connection, room: RoomId) -> None:
     if rest:
         conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
     else:
-        conn.execute("DELETE FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,))
+        conn.execute("DELETE FROM state_meta WHERE key IN (?, ?)", (QUEUE_PREFIX + room, ATTEMPT_PREFIX + room))

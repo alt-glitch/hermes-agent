@@ -4,7 +4,9 @@
  */
 
 import { App } from './app/app'
+import { legacyCells } from './app/cells'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
+import { measureWith } from './text/width'
 import { Terminal } from './term/terminal'
 import { Backend } from './wire/backend'
 
@@ -62,4 +64,6 @@ function main(): void {
   app.start()
 }
 
+// The old bundle draws with its own writer under Node without FFI: it keeps its own table (app/cells.ts).
+measureWith(legacyCells)
 main()

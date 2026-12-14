@@ -6,22 +6,30 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
+## Resume 2026-12-14 08:55 (power loss 08:21): done
+- wip(power-checkpoint) 93e6ea82e8 (vault manager backend) verified (contract regenerates equal, checks clean, its
+  tests pass; scratch sources.bak == sources.py, nothing planted) and completed in 7f56d92687. The full suite that
+  died (full3, 07:38, waiting for a slot) is requeued at the MP4 candidate. E2E first-splash/introduction rerun
+  (two test-timing fixes fa176f92b8, c1cafbe361; app unchanged).
+
 ## Merge points (newest first)
 
-## Resume 2026-12-14 08:55 (power loss 08:21)
-- HEAD had wip(power-checkpoint) 93e6ea82e8: the vault password-manager backend (tools/browser/vault/sources.py,
-  rpc vault.sources/source.set/unlock/lock, contract.ts, tests). sources.bak in scratch == sources.py (no mutation
-  left planted). Its 8 tests pass. Verifying (contract regen, checks.sh, vault suites), then completing it.
-- MP4 candidate = 9bfdfa0403 (MP3 + splash cover, newcomer landing, messaging docs_url, vault card, splash fixes).
-  Full suite queued in tmp/panels/mpwt at 9bfdfa0403 -> tmp/panels/full4.out (full3 at 07:38 died waiting).
-  9bfdfa0403 fails just fmt-check (vault.e2e wait over 4 lines): fixed 0b9060c1a9 (format only).
-  The queued full suite (still waiting for a slot) now runs mpwt at fa176f92b8 (vault + e2e fixes) -> full4.out,
-  so one run covers MP4 and the vault slice.
-  E2E vm1 at 02d808f638: vault-managers 1/1, vault, introduction pass; first-splash 1 fail = test's pointer rested
-  over the Artifacts row (hover outranks tap, as main); fixed in the test fa176f92b8, rerun pending (desktop-v1's
-  E2E running).
-  E2E first-splash + introduction at this build: to run.
-
+- MP4 candidate (vault password managers + first-run splash/newcomer landing + messaging fix), head 9f37785b66 (=
+  MP3 + splash cover, newcomer landing, messaging docs_url "", vault card, vault managers backend + UI, e2e fixes,
+  merged with rewrite/first-principles 01cb94757f at 4ff38542f3). Checks at 4ff38542f3 (later commits: tests, one
+  idle-deadline fix in vault/sources.py, one TS guard): checks.sh (tmp/panels/checks-s6.log) all clean, 0 rose,
+  just typecheck/lint/fmt-check 0 (re-run after the TS guard: 0/0/0). Desktop host 619/0, renderer property 383/0
+  (at 9f37785b66). E2E mp5: vault, vault-managers, first-splash, introduction, messaging, memory-settings,
+  settings 21/0; rest of my E2E files + judge routes/first-run/no-provider: detached runner tmp/panels/bin/mp4-ui.sh (waits for
+  no Electron on the host) -> tmp/panels/mp4-ui.out, e2e/mp6.log, judge/rp6.log. It builds the worktree as it is:
+  no app change in the worktree until it prints "done". Judge vt2: settings-portal/vault differs -> equal (14/24). py: vault suites pass (vault-py.log, py-mp5b.log); new
+  differential tests/differential/test_rpc_vault_sources_vs_main.py (21 steps equal to main's tui_gateway
+  handlers; red when the bw "Never" rule is dropped). Sessions property test could hang (stand-in timers at the
+  delay; float edge between the idle check and the timer): dd825760fd + 9376d38336 (one deadline).
+  Full Python suite: QUEUED at 9f37785b66, detached runner tmp/panels/bin/full4.sh (setsid; waits for a queue
+  slot) -> tmp/panels/full4.out (ends "rc=N"; results tmp/panels/full4/homes). A resumed agent reads it, records
+  the result here, deletes full4/. Next after MP4: MCP status + bearer token on add (main mcp.servers.status /
+  set_api_key, store/mcp-health.ts), then the GAP rows above.
 
 - MP3 candidate (Connections), 9c30dc1938 = MP2 + the Connections slice (TypeScript only): just typecheck/lint/
   fmt-check 0. E2E cn1+cn2: mcp, deep-links, messaging, provider-settings 15 pass (provider-settings "expired
@@ -96,7 +104,7 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
     app/discovery/splash-layer.tsx): rename topic settled first (`fresh` -> not_applicable, `existing` opens it);
     first-time opens for `fresh` or a recorded newcomer (renameSplash not_applicable), else not_applicable; only a
     close marks `seen` (quit while up -> shown again next launch); tray lists a splash only once `seen`; at most one
-    opens per machine; decision stored before the splash shows. prop first-splash 6 pass. E2E first-splash: to run.
+    opens per machine; decision stored before the splash shows. prop first-splash 6 pass. E2E first-splash 5/5 (sp3, mp5).
   - Judge fr1 at 63a1204573: first-launch 73% px (was 4.7% at the audit): our splash is a MODAL dialog that hides
     rail + Chats panel; main draws a `section` in a cover over the workspace pane (rail, Chats panel, tablist, pane
     tools stay in the tree; chat under it inert + aria-hidden: route-cover.tsx CoveredRegion). NOT a merge point
@@ -111,7 +119,7 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
   - GAPS (splash): rename splash's dashed connector + ring (main NavSpotlight connector; we light the rail button
     only); Make it yours has no density row (no density preference in this version) and 2 artworks (this build's);
     WebAppNudge (cloud machines) absent; sign-up branch (visitor access) absent.
-  - [x] Newcomer landing b50993288d (E2E introduction rewritten, to run). GAPS: composer placeholder per ideas
+  - [x] Newcomer landing b50993288d (E2E introduction passes, mp5). GAPS: composer placeholder per ideas
     state (main placeholderIdeas/placeholderRetired: composer is desktop-v1's); a check-in suggestion waits in the
     composer (main submits it when a composer is mounted: our composer has no programmatic submit).
   - [x] 21f31d6a29 judge backdrop re-recorded (docs_url ""): routes-portal/connections equal again, 11/15.
@@ -129,6 +137,16 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
 - [ ] gallery screenshots of each finished screen beside main's golden
 ### 2. Settings panels end to end (main behaviour + FIXES.md, main's markup, Electron E2E + judge, backend in owning pkg)
 - [ ] MCP 8/17 (OAuth flows start/callback/status/cancel, test, tools set, servers set, set_api_key, reload)
+  - Next slice, intent (2026-12-14): main mcp.servers.status (tui_gateway/methods_tools.py:1485) reads CACHED runtime
+    state only, never connects/probes/starts auth (store/mcp-health.ts header: a probe of its own raced startup
+    connects #133155, evicted single-session hosts #89576, opened OAuth tabs unattended #142406); rows name,
+    transport, tools, connected, disabled, status (connected/disabled/connecting/failed/lazy/configured, `lazy`
+    = registered not spawned #111717), needs_auth, source plugin|config. Desktop sweep on connect + every 30 min:
+    toast on transition to needs-auth or a REMOTE failure, then at most once a day while broken; local (stdio or
+    loopback URL) never nags ('offline'), d2b3465bf6. Rewrite: hermes.tools.mcp.hub.Hub.status() already gives
+    these rows per agent setup (agent/setup.py:432); the RPC needs the live conversations' hub (services.live /
+    engine), else config-only rows. set_api_key: secret -> profile .env as MCP_<NAME>_API_KEY, config gets only
+    `${VAR}` (Bearer header for http, env entry for stdio); add-dialog "bearer" field calls it after add.
 - [~] vault 8/12 (sources/source.set/unlock/lock built; unlock_prompt, preview.fill, code, save_login = tools' fill)
   - 7f56d92687 backend (completes checkpoint 93e6ea82e8): tools/browser/vault/sources.py + rpc vault.sources/
     source.set/unlock/lock, vault.list adds unlocked managers' logins. Behaviours from main (base.py, unlock.py,
@@ -194,3 +212,26 @@ carries over); I make the Bot Mode surfaces in apps/desktop/src/bots/* honour it
 "Waiting on teammates" strip, agent activity toasts, Bot Chat kickoff). The Portal agent roster/sections are
 desktop-v1's (shell/portal/agent-*.tsx): they hide on the same key. Backend behaviour is unchanged (as main: the
 switch hides desktop UI only). Write the key name you settle on here and I wire mine to it.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+
+## From plugins (2026-12-14 10:05 UTC): requests 2 and 4 are built (rw/plugins-v1 065124f2d5)
+`plugins.search` offers now carry `image`, `docs_url` and `screenshots` (https links from the catalogue YAML, empty
+when absent; wire contract regenerated, additive), and an included port takes its catalogue entry's category and art
+(homeassistant: category "platform"). Commit on rw/plugins-v1 after 604563d790; lands with my next merge point.
+
+## From plugins (2026-12-14 10:30 UTC): two more wire fields on Market offers
+`plugins.search` offers also carry `unavailable`: the plain sentence when this version leaves the plugin out
+(feishu, qqbot, the importers, accent-picker, ...), "" otherwise; `plugins.inspect` / `plugins.install` refuse such
+a name with that sentence (kind invalid_params) before fetching anything. Show the sentence on the card instead of
+an install button. rw/plugins-v1 1450e0f381.
+
+## From integration (W0, 2026-12-14 ~10:35 UTC): one Electron window for the integration E2E set, please
+Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the integration head e0b0476329, alone.
+My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
+ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).

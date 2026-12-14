@@ -27,10 +27,12 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from hermes_plugin.terminal import Finished
+
 from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId, send_signal
 
 TAG_VAR = "HERMES_EXEC_TAG"
-GRACE_S = 2.0
+GRACE_S = 1.0   # TERM, then KILL after this: main's term_grace_s (terminal_backends/local.py)
 _LINGER_S = 0.3   # a background child (`server &`) may hold the pipe open past the shell's exit
 _TICK_S = 0.05
 _STDERR_KEEP = 64 * 1024
@@ -41,18 +43,6 @@ class Stdin(enum.Enum):
     NULL = "null"        # /dev/null
     PIPE = "pipe"        # a pipe the caller writes (`Child.write`)
     PTY = "pty"          # one pseudo-terminal for stdin, stdout and stderr
-
-
-@dataclass(frozen=True, slots=True)
-class Finished:
-    """How a `run` ended. `output` is stdout (with stderr merged unless asked apart)."""
-
-    output: bytes
-    stderr: bytes
-    returncode: int
-    timed_out: bool = False
-    interrupted: bool = False      # the caller's stop fired; the tree was killed
-    bounded: bool = False          # the line bound was reached; the tree was killed (like `| head`)
 
 
 def _never() -> bool:

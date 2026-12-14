@@ -32,7 +32,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TURN_RESPOND)(respond)
 
 
-def send(call: Call[Services], params: m.Send) -> m.Receipt:
+def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skill_replay: str | None = None
+         ) -> m.Receipt:
+    """Admit *params* as a turn. A server-side resend of a skill turn (`/retry`) passes the revision it was
+    checked against and the text it was first sent with (*skill_replay*), never taken from a client."""
     from hermes.store.admissions import Reused
 
     services = call.services
@@ -95,7 +98,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         # A person's prompt waits while `hermes pause` holds new work, as `main` holds every interactive
         # turn (GW-1, #134889); a completion notice is not new work.
         return services.live.send(params, lambda session: services.catalog.get(session) is not None,
-                                  desktop=call.connection.desktop, resolve_skill=resolve_skill,
+                                  desktop=call.connection.desktop, skill_revision=skill_revision,
+                                  skill_replay=skill_replay, resolve_skill=resolve_skill,
                                   pausable=not params.notice)
     except OnHold as held:
         raise Fail("conflict", held.notice, paused=True) from None

@@ -4,7 +4,30 @@ Worker: tokens. Worktree `/home/dev/workspaces/_refs/wt2/tokens` (branch `rw/tok
 Scratch: `/home/dev/workspaces/_refs/tmp/tokens/` (copied homes under `homes/`, delete when done).
 
 ## Merge points
-- MP1 candidate 5a4d9298ee (= b422f1d606 + 14b): B1 per-batch budget + window-scaled cap, B2 SAID_ELSEWHERE dedup,
+- MP1 LANDED (12:1x): the lead merged candidate a427568d4c into rewrite/first-principles as 6f18c06f99 (batch 11,
+  integration 271bfe5017). rw/tokens cd88e140b8 = that tree exactly (nothing unlanded). My queued full suite was
+  cancelled: the integration worker runs the landed tree's suites; the 6f50bbffa5 checks/targeted below are the
+  same code: turn.py, tools/registry, tools/__init__, notices, session, agent/prompt are byte-identical between
+  6f50bbffa5 and cd88e140b8 (git diff empty). Rerun at cd88e140b8 (targeted-landed.txt): batch budget diff +
+  property, agent_notices, notices_cache, core_prompt, agent/tools prompt surface, agent_session: 80 passed, 0 failed.
+  FULL SUITE: none completed at any tokens head (the run queued 07:34 died in the power loss before a slot; re-queued 08:55, killed at
+  09:35 at 12-74% when the base moved, 3 F marks in shards 3/5 never identified, results deleted; the 6f50bbffa5 run
+  was cancelled in the queue). The integration's full run 12 at 271bfe5017 (which contains tokens MP1) is pending
+  in the item-5 set (plans/integration.md top). Item 4 done; P1-P8 wait for the operator.
+- MP1 candidate 6f50bbffa5 (= a427568d4c merged with rewrite/first-principles 16912e0521: core-v1 MP1, bots;
+  conflicts were import lines and REASONS rows only). checks.sh at 6f50bbffa5 all clean (checks-mp1f.txt); targeted
+  22 files at 6f50bbffa5 (the set below + test_agent_served_after_compaction): 210 passed, 0 failed, 7 skipped
+  (targeted-mp1f.txt). Full suite: cancelled 12:15 in the queue (see MP1 LANDED).
+- (the SHA the lead landed, as 6f18c06f99) MP1 candidate a427568d4c (= 5a4d9298ee's B1 + B2 + 14b, merged with rewrite/first-principles e0b0476329; the
+  Ran x fit_batch merge resolved in 16b7349207). checks.sh at a427568d4c: ty/ruff clean, boundaries/patterns empty,
+  slop 0 rose, types 0 over, just typecheck/lint/fmt 0 (`_refs/tmp/tokens/checks-mp1e.txt`). Targeted at a427568d4c
+  (21 files: batch budget diff+property, notices + cache, session, live, code mode, tools surface, stream-json, rpc
+  display, patch batch, edit counts, steer, questions, delegation tree, code program order, mcp, approval gate,
+  core_prompt, agent/tools prompt surface; `targeted-mp1e.txt`): all pass but 1 flake = test_tools_mcp
+  test_lazy_server_is_offered_from_the_schema_cache (schema cache file not yet written at load 50; passes alone x2
+  here and on integration e0b0476329, whole file 22/22 here; MCP hub code, untouched by tokens). Full suite: queued
+  on mpwt at a427568d4c: superseded in the queue by 6f50bbffa5, then cancelled.
+- (superseded by a427568d4c above; its full suite was killed at 09:35 when the base moved) MP1 candidate 5a4d9298ee (= b422f1d606 + 14b): B1 per-batch budget + window-scaled cap, B2 SAID_ELSEWHERE dedup,
   14b voice guidance on the message; merged rewrite/first-principles ce4cc541d0. Suite tree: detached worktree
   `_refs/tmp/tokens/mpwt` (own .venv, wrapper `_refs/tmp/tokens/mp.sh`), moved to 5a4d9298ee while the full suite
   waited for a slot -> `_refs/tmp/tokens/full-mp1.txt`, results `full-mp1/`.
@@ -21,7 +44,7 @@ Scratch: `/home/dev/workspaces/_refs/tmp/tokens/` (copied homes under `homes/`, 
 3. [x] Recommend: cut / compress / defer / move out of cached prefix, each with saving, risk, guide.
    Keep the prompt-cache prefix property and prompt-surface tests meaningful (golden updates only with the reason in
    the commit body).
-4. [ ] Build the low-risk changes (dedup, tightened descriptions, deferral of rarely used tool docs) with before/after
+4. [x] Build the low-risk changes (dedup, tightened descriptions, deferral of rarely used tool docs) with before/after
    counts and honest test updates; record a merge point. Larger behavioural changes stay as proposals below.
 No helper agents.
 
@@ -124,7 +147,7 @@ unchanged): the whole system+tools prefix is cached; only appended messages chan
 Real main transcripts at turn 20 (5 sessions with >= 20 user rows): prefix 17-31K; user-typed 1-4K; Hermes
 notices 0-24K (process/delegation completions); one compaction summary 20.8K; tool results 31-290K.
 Real cache-read share (main's own usage columns): 85-98% for long desktop/cli/subagent sessions; 59% discord bot,
-26% argus oneshot, 0% on single-call sessions: sporadic chat surfaces and short sessions pay the prefix uncached.
+26% a one-shot profile, 0% on single-call sessions: sporadic chat surfaces and short sessions pay the prefix uncached.
 
 Tool-result framing over every stored real result (14,971 results, 18.66M o200k tokens): JSON structure 777K (4.2%)
 + string escaping 977K (5.2%) = 9.4%. terminal escape 507K, read_file escape 282K; structure-heavy: tool_call 31%,
@@ -150,14 +173,15 @@ Budgets, where enforced:
 Figures are o200k tokens at MP1 5a4d9298ee on the homes copies (`_refs/tmp/tokens/out3/`); Claude ~x1.48 for tool
 JSON, ~x1.58 for prose. Built (low risk): (B1) per-batch tool-result budget + window-scaled per-result cap (main's
 #23767; the rewrite had no aggregate budget at all); (B2) a line the same prompt already says in another section is
-sent once (`texts.SAID_ELSEWHERE`, 5 lines, 48-160 saved per request); (14b) a spoken turn's guidance rides on its
+sent once (`texts.SAID_ELSEWHERE`, 5 lines, 0-160 saved per request: discord bot 0, home-b cli 160); (14b) a spoken turn's guidance rides on its
 message, so the cached system prefix survives voice turns. Not built, for the operator: each changes what the model
 can reach or is told, or departs from main.
-- P1 skills index: the largest controllable block (home-b 9,953 = 54% of its system prompt; home-c desktop 6,287;
-  discord bot 5,468). (a) Soften the header's "you MUST load ... Err on the side of loading ... load them even for
+- P1 skills index: the largest controllable block (skills section incl. its guidance, o200k: home-b 9,292 = 50% of
+  its system prompt; home-c desktop 5,900 = 45%; discord bot 5,092 = 62%; the <available_skills> listing alone is
+  9,022 / 5,676 / 4,802). (a) Soften the header's "you MUST load ... Err on the side of loading ... load them even for
   tasks you already know". Saving: small directly; mainly fewer skill_view loads (skill_view results are 7.5% of all
   real result tokens, 1.41M). (b) Over N skills, list categories with counts and let skills_list page them. Saving:
-  most of 5-10K per request. Risk: (a) and (b) both mean fewer skill loads, some of them wanted; (b) costs a
+  most of 5-9K per request. Risk: (a) and (b) both mean fewer skill loads, some of them wanted; (b) costs a
   skills_list call when a skill is needed. Guide: Anthropic best practices ("soften any aggressive language";
   "'If in doubt, use [tool]' cause overtriggering"), Fable 5.2 ("keep caution from piling up").
 - P2 kanban: 14 tools, 6,368 eager on home-c and home-a-directsdk desktop (kanban toolset on), 0 calls in every stored
@@ -180,7 +204,7 @@ can reach or is told, or departs from main.
   ~9% of the largest per-turn component (tool results are 31-290K of a 20-turn transcript). Risk: changes the result
   format main's models saw; every parser and differential test of those results moves. Guide: Anthropic define
   tools ("return only high-signal information ... Bloated responses waste context").
-- P6 sporadic surfaces pay the prefix uncached (discord bot 59% cache-read, argus one-shot 26%): a 1-hour cache TTL
+- P6 sporadic surfaces pay the prefix uncached (discord bot 59% cache-read, a one-shot profile 26%): a 1-hour cache TTL
   for messaging surfaces on Anthropic routes (write 2x, read 0.1x) where turns are more than 5 min apart. Saving: a
   discord-bot request that now misses pays ~26.3K Claude prefix at 1.25x (~32.9K input-equivalents); a 1-hour hit
   pays ~2.6K, ~30K saved per such request. Risk: a conversation with no second turn inside the hour pays 2x instead
@@ -236,3 +260,52 @@ can reach or is told, or departs from main.
   docs/: empty, so the full suite on mpwt at 5a4d9298ee covers its code). checks.sh at ab1f1abe06: all clean
   (`_refs/tmp/tokens/checks-mp1b.txt`). test_core_tools_surface.py 9/9 at the tokens head; the stock-cli surface
   test also passes on integration ce4cc541d0 now. Proposals P1-P8 refreshed with MP1 figures, saving/risk/guide each.
+- 09:35 integration moved to 01cb94757f (batch 7: core's `Ran`, codemode's `ToolContext.tools`). Killed the MP1
+  full suite on mpwt at 5a4d9298ee (base stale; shards at 12-74%, none failed bar 3 dots marked F not yet read).
+  Merged -> 16b7349207: conflicts turn.py/dispatch.py/types.py resolved as planned in core-v1 "From tokens"
+  (fit `ran.outcome`, keep the Ran via `turn._fitted`, batch-saved => Ran.capped=True; `_spill` no longer sets
+  ToolOutcome.capped, which moved to Ran). ty + ruff(F,I001,TID251) clean. Targeted run -> targeted-mp1c.txt.
+  Next: checks.sh, then full suite on mpwt moved to 16b7349207 (full-mp1.txt).
+- 10:05 checks.sh at 16b7349207: all clean (checks-mp1c.txt). Targeted at 16b7349207 (18 files touching
+  fit_batch/Budget/run_tool/Ran.capped/ToolFinished/GUIDANCE: batch budget diff+property, notices, notices cache,
+  session, live, code mode, tools surface, stream-json, rpc display, patch batch, edit counts, steer, questions,
+  delegation tree, code program order, mcp, approval gate): all pass, 1 teardown ERROR at load ~90 = main's own
+  pm-runtime child still alive 5 s after main's oneshot exited (conftest `_reap` timeout 5); the file reran alone
+  twice at load ~50: 5/5 pass, no leftovers. (The full 183-file targeted set ran ~3 dots/min under load 46-90; killed
+  in favour of the queued full suite.) Full suite queued on mpwt at 16b7349207, waiting for a slot.
+- 10:2x integration moved to 51fcf3f27c (slash MP3, shipping MP4). Merged clean -> 5cfe27a572 (turn.py, registry/,
+  agent/prompt unchanged by it). checks.sh at 5cfe27a572 all clean (checks-mp1d.txt). mpwt moved to 5cfe27a572 before
+  the queued suite got a slot, so the full suite runs at 5cfe27a572.
+
+- 10:25 integration moved to e0b0476329 (terminal-v1 MP9). Merged clean -> a427568d4c; mpwt moved there (suite still
+  queued; ~14 full suites waiting on 2 slots). checks.sh -> checks-mp1e.txt.
+- 11:50 integration moved to 16912e0521 (core-v1 MP1, bots). Merged -> 6f50bbffa5 (REASONS rows both kept; import
+  lines combined in turn.py and registry/types.py; ty + ruff clean). mpwt moved to 6f50bbffa5 (suite still queued).
+  checks -> checks-mp1f.txt, targeted (22 files, + served_after_compaction) -> targeted-mp1f.txt.
+- 12:15 integration 271bfe5017 contains tokens MP1 (6f18c06f99). Merged -> cd88e140b8 (REASONS: integration's
+  order, same rows; tree equal to 271bfe5017). Cancelled the queued full suite (redundant with the integration's).
+  Removed scratch: mpwt worktree (7.7G), homes/ copies (3G), full-mp1, tk, work. Kept scripts/, out*/ (21M).
+  STATUS: checklist done. Open: P1-P8 (operator decisions). If one is approved: rebuild homes copies from
+  _refs/hermes-homes into _refs/tmp/tokens/homes, re-measure with scripts/run_new.sh.
+- 12:30 read "From core" (Stop/PictureLimit/epoch API) and "From integration" (batch 11): both handled by the
+  merges above (turn.py and registry/types.py import Stop/PictureLimit; tokens uses no Cancel.set or dedup records).
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+## From integration (W0, 2026-12-14 ~12:15 UTC): landed in batch 11
+rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate. Merge it before your next merge
+point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
+tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
+12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): one semantic clash from MP1, fixed
+test_cli_voice's stand-in Session read `instructions=`; MP1 sends the voice note as a GUIDANCE notice in `ahead=`.
+Bisected to 6f18c06f99; fixed in the test on integration 0013a0bb4c (batch 13). Nothing for you to do.

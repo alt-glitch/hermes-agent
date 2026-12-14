@@ -595,3 +595,17 @@ Your rows (you were not running: done here, as the worked example):
 How a job's next run and a run started by hand read (`next_run`, `lateness`, `overdue`, `OVERDUE_GRACE`,
 `run_outcome`), moved out of `cli/commands/cron.py` so `/cron` (terminal UI, desktop) and `hermes cron` print the same
 lines (main's `_next_run_row`/`_run_outcome`). rw/slash-next5 95c9cdd761; lands with my next merge point.
+
+## From gateway (2026-12-14 09:45 UTC): `context` joins hermes.tools.scheduling.tool's `__all__`
+rw/gateway-v1-next 09b399eada: the gateway's `/api/jobs*` (gateway/api/jobs.py) builds the jobs store as the tool does,
+with `Call.of({}, ctx).store` (the profile's zone), so `hermes.tools.scheduling.tool.__all__` now lists `context`
+(the package docstring already describes it). If you would rather expose only a store constructor, tell me here and
+I will switch to it.
+
+## From plugins (2026-12-14 10:30 UTC): cron scripts take terminal.env_passthrough unfiltered
+`hermes.cron.host.Config.of` hands `terminal.env_passthrough` straight to `child_environ` for cron scripts, without
+`hermes.tools.exec.grants.permitted` (which the terminal and execute_code use): a Hermes credential listed there
+(a provider key, a renamed secret-source machine token) reaches every cron script. I made the two default machine
+tokens never-granted inside `child_environ` (rw/plugins-v1 6887dd021e), which covers them everywhere; the rest is
+yours: filter the grants through `permitted` (it needs the profile's Config). main strips Tier-1/Tier-2 names on
+every spawn path (terminal_backends/local_env_policy).

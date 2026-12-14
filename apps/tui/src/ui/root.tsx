@@ -8,6 +8,7 @@
 import type { CliRenderer } from '@opentui/core'
 import { extend, render } from '@opentui/solid'
 import { Show, createSignal } from 'solid-js'
+import { HelpBox, type HelpFrame } from './help'
 import { Plain } from './line'
 import { Surface } from './surface'
 import { PromptCard, type CardFrame } from './prompt-card'
@@ -29,6 +30,8 @@ export interface Over {
   readonly sessions: SwitcherFrame | null
   /** The open prompt's card and the row it starts at. */
   readonly card: { readonly top: number; readonly frame: CardFrame } | null
+  /** The `?` quick help and the row it starts at. */
+  readonly help: { readonly top: number; readonly frame: HelpFrame } | null
 }
 
 export interface Ui {
@@ -65,6 +68,13 @@ export function Root(props: {
             </box>
           )}
         </Show>
+        <Show when={props.over().help}>
+          {help => (
+            <box position="absolute" left={0} top={help().top}>
+              <HelpBox frame={help().frame} />
+            </box>
+          )}
+        </Show>
         <Show when={props.over().card}>
           {card => (
             <box position="absolute" left={0} top={card().top}>
@@ -78,7 +88,7 @@ export function Root(props: {
 }
 
 export async function mount(renderer: CliRenderer, plain: boolean): Promise<Ui> {
-  const [over, setOver] = createSignal<Over>({ top: 0, work: null, sessions: null, card: null })
+  const [over, setOver] = createSignal<Over>({ top: 0, work: null, sessions: null, card: null, help: null })
   let surface: Surface | undefined
   await render(
     () => (

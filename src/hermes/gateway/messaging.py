@@ -82,7 +82,8 @@ class Messaging:
         active = platform_fields.enabled(spec, self.user, self.startup)
         configured = enabled or any(field.source != "missing" for field in fields)
         ready = (all(field.source != "missing" for field in fields if field.required)
-                 and (not spec.env or any(values.get(name) for name in spec.env)))
+                 and (not spec.env or any(values.get(name) for name in spec.env)
+                      or (spec.switched_on is not None and spec.switched_on())))
         blocked = plugin_disabled(user, spec.name)
         if blocked:
             blocked = f"Enable {blocked} in Plugins before connecting."

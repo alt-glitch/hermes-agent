@@ -7,18 +7,23 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 
 from hermes.slash import (
     automations,
+    backup_command,
+    billing,
     compress,
+    cron_command,
     diff,
     estop,
     goal_command,
     info,
     insights,
+    login,
     queue,
     reports,
     rollback,
     session,
     settings,
     skills,
+    subcommands,
     workflows,
     write_approval,
 )
@@ -34,12 +39,16 @@ BASE = Group[Host]({
     "new": session.new,
     "title": session.title,
     "resume": session.resume,
-    "stop": session.stop,
     "autoprune": session.autoprune,
     "steer": queue.steer,
     "reasoning": settings.reasoning,
     "insights": insights.insights,
 })
+
+# `/stop` where the host reaches no background work (the classic REPL; a chat's /stop is the gateway's own arm),
+# and where it does (the terminal UI and the desktop).
+STOP = Group[Host]({"stop": session.stop})
+APP_STOP = Group[session.StopsWork]({"stop": session.stop_app})
 
 TERMINAL = Group[Host]({
     "whoami": info.whoami,
@@ -55,7 +64,7 @@ TERMINAL = Group[Host]({
 # The REPL's forms (main's REPL, attached to the gateway), and the terminal UI's and desktop's (main's
 # `tui_gateway`: /history from the live session, /busy from its slash worker's CLI).
 REPL_FORMS = Group[Host]({"history": session.history, "busy": settings.busy})
-APP_FORMS = Group[Host]({"history": session.history_app, "busy": settings.busy_app})
+APP_FORMS = Group[Host]({"history": session.history_app, "busy": settings.busy_app, "footer": settings.footer})
 
 REVIEW = Group[write_approval.ReviewHost]({"skills": write_approval.review, "memory": write_approval.review})
 REWIND = Group[Rewinds]({"retry": session.retry, "undo": session.undo})
@@ -95,3 +104,13 @@ APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})
+# `hermes curator` and `hermes kanban` as slash commands (`main` ran their handlers in-process); a chat's /kanban
+# subscribes it to the cards it creates and is cut to a message's length.
+SUBCOMMANDS = Group[subcommands.RunsHermes]({"curator": subcommands.curator, "kanban": subcommands.kanban,
+                                             "mcp": subcommands.mcp})
+CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator, "kanban": subcommands.kanban_chat})
+# `main`'s classic CLI `/cron` (its terminal UI ran it through its private CLI).
+CRON = Group[Host]({"cron": cron_command.cron})
+BACKUP = Group[Host]({"backup": backup_command.backup})
+CHAT_BILLING = Group[billing.NousAccount]({"billing": billing.billing_chat})
+CHAT_LOGIN = Group[login.ChatLogin]({"login": login.login_chat})

@@ -62,7 +62,9 @@ from hermes.model import (
     supports_vision,
     tool_result_images,
 )
+from hermes.model.pictures import PictureLimit
 from hermes.tools import ToolOutcome
+from hermes.tools.media.vision.pixels import Shrunk, fit
 
 if TYPE_CHECKING:
     from hermes.agent.setup import Setup
@@ -73,6 +75,7 @@ WirePart = Mapping[str, Any]
 DEFAULT_CAPTION = "What do you see in this image?"
 NATIVE_INPUTS = ("cache", "documents", "native-inputs")
 REPLAY_DEFAULT = 3
+_SHRUNK_KEPT = 16   # pictures a session keeps shrunk to a refused limit, so each is shrunk once
 IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
 # What every major vision provider decodes; anything else is converted to PNG first, or a provider
 # refuses the request (and every later one that replays the image).
@@ -263,6 +266,8 @@ class Images:
         self._setup, self._route = setup, route
         self.surface = Surface.of(setup.options.platform)
         self._refused: set[tuple[str, str]] = set()     # (provider, model) seen refusing pictures in a tool row
+        self._limits: dict[tuple[str, str], PictureLimit] = {}   # (provider, model) -> the largest picture it takes
+        self._shrunk: Shrunk = {}
 
     @property
     def _requested(self) -> str:
@@ -294,6 +299,15 @@ class Images:
         route = self._route()
         if route.model:
             self._refused.add((route.provider, route.model))
+
+    def keep_within(self, limit: PictureLimit) -> None:
+        """The active model refused a picture as too large (the model layer resent the request with its pictures
+        within *limit*): every later request of this session sends them within it too, so the refusal is paid
+        once and the shrunk bytes are what the cached prefix holds."""
+        route = self._route()
+        key = (route.provider, route.model)
+        known = self._limits.get(key)
+        self._limits[key] = known.tighter(limit) if known is not None else limit
 
     def message(self, base: UserMessage, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
         """*base* with *paths* attached, as `main` builds the row on this surface: pictures after the
@@ -366,10 +380,21 @@ class Images:
 
         return _route_request(self._setup.config, self._setup.options)
 
+    def request(self, messages: tuple[WirePart, ...], typed: Sequence[Message | None]) -> tuple[WirePart, ...]:
+        """The request's messages with their pictures as this session sends them: the newest stored ones sent
+        again (`replay`), and every one within what the route was found to take (`keep_within`). *typed*: each
+        message's typed form (None where it has none)."""
+        out = self.replay(messages, typed)
+        route = self._route()
+        if (limit := self._limits.get((route.provider, route.model))) is None:
+            return out
+        if len(self._shrunk) > _SHRUNK_KEPT:
+            self._shrunk.clear()
+        return fit(out, limit, self._shrunk)[0]
+
     def replay(self, messages: tuple[WirePart, ...], typed: Sequence[Message | None]) -> tuple[WirePart, ...]:
         """The request's messages with the newest stored pictures sent again (only on a turn whose
-        model takes pictures; `vision.replay_recent_images`, default 3, 0 off). *typed*: each
-        message's typed form (None where it has none)."""
+        model takes pictures; `vision.replay_recent_images`, default 3, 0 off)."""
         if not any(isinstance(m, UserMessage) and m.images and all(i.data is None for i in m.images) for m in typed):
             return messages
         keep = replay_window(self._setup.config)

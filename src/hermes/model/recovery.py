@@ -36,7 +36,7 @@ from typing import Any, Protocol
 from hermes.core import units
 from hermes.core.units import Seconds
 from hermes.model import client, wire
-from hermes.model.cancel import Cancel
+from hermes.model.cancel import Cancel, Stop, StopIssuer
 from hermes.model.credentials import (
     SPECS,
     AuthStore,
@@ -60,6 +60,7 @@ from hermes.model.credentials import (
 )
 from hermes.model.credentials.login import nous
 from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
+from hermes.model.pictures import Fitter, PictureLimit
 from hermes.model.provider_table import Catalog
 from hermes.model.routing import RouteError, RouteRequest, fallback_ready, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
@@ -244,6 +245,8 @@ class Reshaped:
 
     reason: Reason
     note: str
+    pictures: PictureLimit | None = None
+    """For `image_too_large`: the largest picture the route takes, which the conversation keeps to from now on."""
 
     def text(self) -> str:
         return ""
@@ -309,7 +312,7 @@ class Caller:
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  rng: random.Random | None = None, post: Post = urllib_post,
                  wait: Callable[[Cancel, Seconds], bool] = Cancel.wait, table: Catalog | None = None,
-                 profile_problem: Callable[[], str | None] | None = None) -> None:
+                 profile_problem: Callable[[], str | None] | None = None, pictures: Fitter | None = None) -> None:
         self.primary = self.route = primary
         self.table = table  # the provider table fallbacks resolve against (plugins' providers included)
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
@@ -324,12 +327,13 @@ class Caller:
         self._pools: dict[str, Pool] = {}
         self._pick_due = True
         self.profile_problem = profile_problem
+        self.pictures = pictures   # brings a refused request's pictures within the limit (None: nothing resizes)
         self._start()
 
     def _check(self, cancel: Cancel) -> None:
         """A retry or non-streamed probe is another outbound call, possibly after a long wait."""
         if self.profile_problem and (problem := self.profile_problem()):
-            cancel.set(problem)
+            cancel.set(Stop.by(StopIssuer.PROFILE, problem))
         cancel.check()
 
     def _start(self) -> None:
@@ -548,13 +552,13 @@ class Caller:
         if found.reason in attempt.repaired or attempt.request is None:
             return False
         attempt.repaired.add(found.reason)
-        fixed = wire.repair(self.route, attempt.request, found)
+        fixed = wire.repair(self.route, attempt.request, found, fit=self.pictures)
         if fixed is None:
             return False
         if _identity(self.route) == _identity(self.primary):
             self.primary = fixed.route
         self.route, attempt.request = fixed.route, fixed.request
-        notify(Reshaped(found.reason, fixed.note))
+        notify(Reshaped(found.reason, fixed.note, fixed.pictures))
         return True
 
     def _rebuild_due(self, found: Classified, attempt: _Attempt) -> bool:

@@ -136,7 +136,12 @@ class Side:
             on = (reply.get("result") or {}).get("value") == "1"
             return reply if "error" in reply else {"result": {"output": "yolo on" if on else "yolo off"}}
         if self.server.main:
-            return self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
+            reply = self.server.call("slash.exec", {"session_id": self.session, "command": line.lstrip("/")})
+            if "use command.dispatch" in (reply.get("error") or {}).get("message", ""):
+                # its client sends what slash.exec hands back to `command.dispatch` (ui-tui createSlashHandler)
+                reply = self.server.call("command.dispatch", {"session_id": self.session, "name": word.lstrip("/"),
+                                                              "arg": arg})
+            return reply
         return self.server.call("commands.run", {"session": self.session, "request": f"c{self.count}", "line": line})
 
     def compressed(self, focus: str) -> dict[str, Any]:
@@ -582,3 +587,195 @@ def test_history_with_a_tool_call_reads_as_mains_terminal_ui(sides: Any) -> None
     (_, theirs, ours), = found
     assert theirs[0].splitlines()[2:] == ["[You #1] write a note", "[Tool #2] notes.txt", "[Hermes #3] Wrote it."]
     assert ours == theirs
+
+
+
+SUBCOMMAND_LINES = ("/curator", "/curator status", "/curator pin no-such-skill", "/curator bogus", "/kanban",
+                    "/kanban help", "/kanban list", '/kanban create "Walk the coast"', "/kanban ls", "/kanban stats",
+                    "/kanban show", "/kanban bogus")
+USAGE_WORDS = ("main's /curator and /kanban parse with a bare argparse parser (`cli_main`, `run_slash`), so a usage "
+               "error reads in argparse's words with the parser named /kanban; the rewrite runs `hermes curator` and "
+               "`hermes kanban` themselves, so it reads in their words, which main's own CLI prints for the same "
+               "mistake (`hermes curator bogus`), under main's `⚠ /kanban usage error` heading.")
+INTENDED |= dict.fromkeys(("/curator bogus", "/kanban show", "/kanban bogus"), USAGE_WORDS)
+CLI_CURATOR = ("`hermes curator status` and `pin` print the rewrite's own words, not main's (`curator: ENABLED`, runs, "
+               "intervals, managed-skill counts; main records a pin for a skill it does not know): a gap in the CLI's "
+               "curator (src/hermes/cli/commands/curator.py), which /curator runs; reported in plans/slash.md.")
+WAITING |= dict.fromkeys(("/curator", "/curator status", "/curator pin no-such-skill"), CLI_CURATOR)
+
+
+def _board(text: str) -> str:
+    """Card ids are random and the oldest card's age is the clock's."""
+    return re.sub(r"(Oldest ready task age: )\d+s", r"\1Ns", re.sub(r"\bt_[0-9a-f]+\b", "t_$ID", text))
+
+
+@pytest.fixture(scope="module")
+def subcommands(sides: Any) -> dict[str, tuple[Answer, Answer]]:
+    found = run(sides, ("hello",), SUBCOMMAND_LINES, ours={"HERMES_BUNDLED_SKILLS": "/nonexistent/bundled-skills"})
+    return {line: ((_board(theirs[0]), *theirs[1:]), (_board(ours[0]), *ours[1:])) for line, theirs, ours in found}
+
+
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line not in INTENDED and line not in WAITING])
+def test_curator_and_kanban_answer_as_mains_terminal_ui(subcommands: Any, line: str) -> None:
+    """`/kanban` is `hermes kanban` (main ran its handler set in-process): the board's curated help, a created card
+    listed, the counts; nothing on the profile's real board (each side's board is in its own generated home)."""
+    theirs, ours = subcommands[line]
+    assert _unwrapped(ours[0]) == _unwrapped(theirs[0]) and ours[1:] == theirs[1:]
+
+
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line in INTENDED])
+def test_curator_and_kanban_usage_errors_are_marked_as_in_main(subcommands: Any, line: str) -> None:
+    (theirs, *_), (ours, *_) = subcommands[line]
+    heading = "⚠ /kanban usage error\n" if line.startswith("/kanban") else ""
+    assert theirs.startswith(heading) and ours.startswith(heading)
+    assert "is not a `hermes" in ours or "the following arguments are required: task_id" in ours
+
+
+@pytest.mark.xfail(reason=CLI_CURATOR, strict=True)
+@pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line in WAITING])
+def test_curator_reads_as_mains(subcommands: Any, line: str) -> None:
+    theirs, ours = subcommands[line]
+    assert ours == theirs
+
+
+CRON_LINES = ("/cron", "/cron list", '/cron add "every 2h" "Check server status" --name nightly', "/cron",
+              "/cron list", "/cron list --all", "/cron pause nightly", "/cron list --all", "/cron run nightly", "/cron resume nightly",
+              "/cron edit nightly --schedule 'every 4h'", "/cron pause", "/cron add", '/cron add "every 2h"',
+              "/cron add 'every 1h' ping --repeat soon", "/cron bogus", "/cron remove nightly", "/cron list")
+
+
+def _jobs(text: str) -> str:
+    """Job ids are random; next runs are the clock's."""
+    text = re.sub(r"\b[0-9a-f]{12}\b", "$JOB", text)
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d)?", "$WHEN", text)
+
+
+def test_cron_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/cron`: main's classic CLI form (its terminal UI ran it through its private CLI): the card and the jobs, the
+    list, a job added, paused (a run-now then refused, main 63f09c2d2c), resumed and removed by name (edit takes an
+    exact id in both), each usage line."""
+    found = run(sides, ("hello",), CRON_LINES)
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _jobs(ours[0]) != _jobs(theirs[0]) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)
+
+
+BACKUP_LINES = ("/backup", "/backup bogus", "/backup snapshot", "/backup snapshot create first", "/backup snapshot ls",
+                "/backup snapshot prune x", "/backup snapshot prune 5", "/backup snapshot restore 1",
+                "/backup snapshot rewind", "/backup snapshot bogus", "/backup export -o", "/backup import",
+                "/backup import --name", "/backup import /nonexistent/shared.tar.gz")
+
+
+def _snapshots(text: str) -> str:
+    """Snapshot ids carry the clock; each home holds different state files, so the count and size columns differ."""
+    text = re.sub(r"\d{8}-\d{6}", "$STAMP", text)
+    return re.sub(r"(\$STAMP-first)\s+\d+\s+[\d.]+ (B|KB|MB)", r"\1 N SIZE", text)
+
+
+def test_backup_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/backup`: main's classic CLI form (snapshot list, create, prune; export and import usage and refusals), with
+    `snapshot restore` refused as main's terminal UI refuses it."""
+    found = run(sides, ("hello",), BACKUP_LINES)
+    differ = [(line, theirs, ours) for line, theirs, ours in found
+              if _snapshots(ours[0]) != _snapshots(theirs[0]) or ours[1:] != theirs[1:]]
+    assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
+                                    for line, theirs, ours in differ)
+    assert "first" in found[4][1][0]
+
+
+@pytest.mark.parametrize("config", ["", "mcp_servers:\n  docs:\n    url: http://127.0.0.1:9/mcp\n"
+                                        "  files:\n    command: npx\n    args: [files-server]\n    enabled: false\n"],
+                         ids=["none", "two"])
+def test_mcp_lists_the_servers_as_mains_terminal_ui(sides: Any, config: str) -> None:
+    """main's REPL opens a picker for `/mcp`; its terminal UI's private CLI has no terminal, so it lists the servers."""
+    (_, theirs, ours), = run(sides, ("hello",), ("/mcp",), config=config)
+    assert ours == theirs
+
+
+def test_footer_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/footer` toggles the runtime footer chats show (`display.runtime_footer.enabled`), saved to config.yaml."""
+    lines = ("/footer status", "/footer", "/footer status", "/footer off", "/footer bogus", "/footer on")
+    found = run(sides, ("hello",), lines)
+    assert found[2][1][0] == "  Runtime footer: ON\n  Fields: model, context_pct, cwd"
+    for line, theirs, ours in found:
+        assert ours == theirs, line
+
+
+
+def _alive(pid: int) -> bool:
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except (FileNotFoundError, IndexError):
+        return False
+
+
+def test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui(sides: Any) -> None:
+    """`/stop` between turns ends the background process the conversation started, as main's terminal UI does
+    (its server's `_mirror_stop`); a second /stop finds none. The words differ on purpose: main's answer comes
+    from its slash worker, a separate process that cannot see the server's processes, so it says "No running
+    background processes." while its server kills one; the rewrite says what it stopped in main's own words
+    for it (`_stop_background_work`: "Stopping 1 background process(es)...", "✅ Stopped 1 process(es).")."""
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 300", "background": True}}]},
+              {"text": "Started it."}, {"text": TITLE}]
+    found = run(sides, ("start a sleeper",), ("/stop", "/stop"), script=script)
+    (_, theirs, ours), (_, theirs_again, ours_again) = found
+    for main in (True, False):
+        bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
+        result = next(m for body in bodies for m in body.get("messages", []) if m.get("role") == "tool")
+        started = json.loads(result["content"])
+        assert started["output"] == "Background process started"
+        assert not _alive(int(started["pid"])), f"{'main' if main else 'the rewrite'} left the process running"
+    assert theirs == ("  No running background processes.", None, None)
+    assert ours == ("  Stopping 1 background process(es)...\n  ✅ Stopped 1 process(es).", None, None)
+    assert ours_again == theirs_again == ("  No running background processes.", None, None)
+
+
+
+def _workspace_files(stat: str) -> list[str]:
+    """A diff stat's file rows, without the server's own files: the conversation works in the profile folder here,
+    whose database and desktop state each side writes in its own way."""
+    rows = [line.split("|")[0].strip() for line in stat.splitlines() if "|" in line]
+    return [row for row in rows if not row.startswith(("state.db", "desktop/", "logs/", "sessions/"))]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, tmp_path: Path, enabled: bool) -> None:
+    """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: in a
+    project folder (not the profile's) holding a file, after a turn that wrote a new one, the same checkpoint (its
+    reason, a full hash, an ISO time) and the same changed file since it; with checkpoints off main's
+    `enabled: false` and no rows."""
+    found = {}
+    for main in (True, False):
+        work = tmp_path / ("main" if main else "new")
+        work.mkdir()
+        (work / "notes.txt").write_text("first\n")
+        script = [{"tool_calls": [{"name": "write_file",
+                                   "arguments": {"path": str(work / "added.txt"), "content": "second\n"}}]},
+                  {"text": "Wrote it."}, {"text": TITLE}]
+        side, _home, log = sides(main, script, "checkpoints:\n  enabled: true\n" if enabled else "",
+                                  {"BENCH_CWD": str(work)} if main else None)
+        if main:
+            side.turn("rewrite the note")
+        else:   # the rewrite's conversation is created in the project folder (main's: its process's folder)
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "rewrite the note",
+                                           "create": {"cwd": str(work)}})
+            side.server.wait("turn.finished")
+        side.settled()
+        key = {"session_id": side.session} if main else {"session": side.session}
+        listed = side.server.call("rollback.list", key)["result"]
+        rows = listed["checkpoints"]
+        diffed = side.server.call("rollback.diff", {**key, "hash": rows[0]["hash"]})["result"] if rows else None
+        tool = [m for line in log.read_text().splitlines() for m in json.loads(line)["body"].get("messages", [])
+                if m.get("role") == "tool"]
+        assert (work / "added.txt").read_text() == "second\n", tool
+        found[main] = (listed["enabled"], [(row["message"], bool(re.fullmatch(r"[0-9a-f]{40}", row["hash"])),
+                                            bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d",
+                                                              row["timestamp"]))) for row in rows],
+                       None if diffed is None else _workspace_files(diffed["stat"]),
+                       None if diffed is None else "+second" in diffed["diff"])
+    assert found[False] == found[True]
+    assert found[True][0] is enabled and (found[True][1] == [("before write_file", True, True)]) is enabled
+    assert found[True][2:] == ((["added.txt"], True) if enabled else (None, None))

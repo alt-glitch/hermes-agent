@@ -101,7 +101,7 @@ def _names(raw: Any) -> tuple[str, ...]:
 
 
 # The backend families this build lets a plugin provide (the SDK names four; each opens when its owner binds it).
-BOUND_FAMILIES = frozenset({"memory", "delegation"})
+BOUND_FAMILIES = frozenset({"memory", "delegation", "terminal", "browser_page"})
 
 
 def unbound_backends(manifest: Manifest) -> tuple[str, ...]:

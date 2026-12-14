@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "direction": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down"
+      ],
+      "description": "Direction to scroll"
+    }
+  },
+  "required": [
+    "direction"
+  ]
+}

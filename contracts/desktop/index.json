@@ -1940,6 +1940,22 @@
     "window": "main"
   },
   {
+    "capture": "reply",
+    "description": "The reply: table with column alignment, task list, strikethrough, autolinks, footnote.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-gfm?profile=default",
+    "scenario": "reply-gfm-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
     "capture": "table-half",
     "description": "Streaming: the table has its header and two rows.",
     "locale": "en",

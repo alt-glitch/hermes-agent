@@ -20,6 +20,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from main_tree import requires_main
 from test_cli_repl_vs_main import (
     BASE,
     NO_CONFIRM,
@@ -34,6 +35,8 @@ from test_cli_repl_vs_main import (
 )
 from tests.differential.intended import translate
 from tests.e2e import fake_provider
+
+pytestmark = requires_main
 
 EXIT = (("keys", ("ctrl-d",)), ("exit", None))
 SECOND = (("type", "and again"), ("keys", ("enter",)), ("wait", "Second answer."), ("idle", 800))

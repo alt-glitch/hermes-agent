@@ -57,7 +57,19 @@ from hermes.model import (
     Waiting,
     repetition,
 )
-from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.model.cancel import Stop
+from hermes.model.pictures import PictureLimit
+from hermes.tools import (
+    Ran,
+    TextPart,
+    ToolContext,
+    ToolOutcome,
+    ToolSurface,
+    fit_batch,
+    normalize,
+    result_chars,
+    run_tool,
+)
 
 
 class Phase(enum.Enum):
@@ -143,6 +155,10 @@ class Pictures(Protocol):
         """The active model refused a tool row carrying pictures; later ones go as text."""
         ...
 
+    def keep_within(self, limit: PictureLimit) -> None:
+        """The active model refused a picture as too large; later requests send every picture within *limit*."""
+        ...
+
 
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
@@ -219,6 +235,8 @@ class Turn:
         if isinstance(notice, Reshaped) and notice.reason is Reason.multimodal_tool_content_unsupported \
                 and self.pictures is not None:
             self.pictures.refused()
+        if isinstance(notice, Reshaped) and notice.pictures is not None and self.pictures is not None:
+            self.pictures.keep_within(notice.pictures)
         if isinstance(notice, Waiting) and not notice.cycle:
             self.emit(Retrying(notice.reason.value, notice.delay, notice.attempt))
             return
@@ -238,6 +256,7 @@ class _State:
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
     mutations: MutationLedger | None = None
     budget_warned: bool = False
+    stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
@@ -281,8 +300,11 @@ def _verified(result: TurnResult, state: _State) -> TurnResult:
 
 
 def _interrupted(turn: Turn, state: _State) -> TurnResult:
-    return TurnResult(EndReason.INTERRUPTED, error=turn.cancel.reason or "interrupted", api_calls=state.api_calls,
-                      exit_reason="interrupted_by_user")
+    """The turn ended on its stop: `main`'s exit reason names a system that stopped it (a shutdown, the scheduler, a
+    watchdog) apart from a person (#112647), and a stop that cut a model call apart from one between steps."""
+    stop = turn.cancel.stop or Stop()
+    return TurnResult(EndReason.INTERRUPTED, error=stop.reason, api_calls=state.api_calls,
+                      exit_reason=stop.exit_reason(during_call=state.stopped_in_call))
 
 
 def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
@@ -301,6 +323,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
     try:
         reply, correction = _call(turn, request)
     except (Cancelled, KeyboardInterrupt):
+        state.stopped_in_call = True
         partial = turn.live.interrupted_text() if turn.live is not None else ""
         if partial is None:
             turn.transcript.append_interrupted(uid=uid)
@@ -572,16 +595,21 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
-        for call, outcome in zip(calls, outcomes, strict=True):
-            _answer(turn, state, call, outcome)
+            runs = list(pool.map(lambda call: _run(turn, state, call), calls))
+        fitted = fit_batch([(call, ran.outcome) for call, ran in zip(calls, runs, strict=True)], turn.tools)
+        for call, ran, outcome in zip(calls, runs, fitted, strict=True):
+            _answer(turn, state, call, _fitted(ran, outcome))
     else:
+        settled = 0  # characters already answered in this batch: each result is fitted as it arrives
         for call in calls:
             if turn.cancel.is_set:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, state, call, _run(turn, state, call))
+            ran = _run(turn, state, call)
+            outcome = fit_batch([(call, ran.outcome)], turn.tools, settled)[0]
+            settled += result_chars(outcome)
+            _answer(turn, state, call, _fitted(ran, outcome))
     state.calls = ()
     return Continue(Phase.REQUEST)
 
@@ -589,6 +617,11 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
 def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
     return run_tool(written, turn.surface, _context(turn, call))
+
+
+def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
+    """*ran* with the batch budget's outcome: a result the batch saved to a file counts as capped."""
+    return ran if outcome is ran.outcome else replace(ran, outcome=outcome, capped=True)
 
 
 def _context(turn: Turn, call: ToolCall) -> ToolContext:

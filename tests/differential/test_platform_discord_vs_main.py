@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import pytest
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
@@ -128,6 +129,7 @@ _spec = importlib.util.spec_from_file_location(
 assert _spec is not None and _spec.loader is not None
 _STANDIN: Any = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_STANDIN)
+# discord.py 2.7.1, which `main` installs on demand, as `uv pip install --target` left it on the work machine.
 SITE = "/home/dev/workspaces/_refs/tmp/platforms/discord/site"
 GATES = {"DISCORD_ALLOWED_USERS": "111,222", "DISCORD_HISTORY_BACKFILL": "false", "DISCORD_COMMAND_SYNC_POLICY": "off",
          "HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS": "0", "DISCORD_FREE_RESPONSE_CHANNELS": "701"}
@@ -155,6 +157,7 @@ def _script(standin: Any) -> list[str]:
 
 
 @requires_baseline
+@pytest.mark.skipif(not Path(SITE).is_dir(), reason=f"needs discord.py 2.7.1 installed at {SITE}")
 def test_session_keys_match_mains_own_adapter(tmp_path: Path) -> None:
     """`main`'s DiscordAdapter (discord.py 2.7.1 from `SITE`) and the rewrite's read the same events
     from the stand-in; for each message both admit or both drop it, and the session keys (default,

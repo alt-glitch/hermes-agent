@@ -290,7 +290,7 @@ _hermes_completion() {
             return
             ;;
         update)
-            COMPREPLY=($(compgen -W "-h --help --gateway --check --plan --list-venv-holders --no-backup --backup --yes -y --keep-stash --branch --switch-branch --force --force-venv --set-channel --install-id --channel --no-gateway-restart --json --desktop-handoff --desktop-pid --relaunch --relaunch-arg" -- "$cur"))
+            COMPREPLY=($(compgen -W "-h --help --gateway --check --plan --list-venv-holders --no-backup --backup --yes -y --keep-stash --branch --switch-branch --force --force-venv --set-channel --install-id --channel --no-gateway-restart --json --desktop-handoff --desktop-pid --relaunch --relaunch-arg --prepare-plugins" -- "$cur"))
             return
             ;;
         usage)

@@ -103,7 +103,8 @@ function cwdLabel(cwd: string, home: string): string {
 const SEP = ' │ '
 /** The widest elapsed time the rule reserves room for (`59m 59s`). */
 const MAX_CLOCK = 7
-const FACE_WIDTH = Math.max(...FACES.map(f => textWidth(f)))
+/** The widest busy face, measured when first drawn (the measure is set by the entry point, after imports). */
+const faceWidth = (): number => Math.max(...FACES.map(f => textWidth(f)))
 
 /**
  * The status rule, laid out as main does: the status (or busy face), model and context are
@@ -120,7 +121,7 @@ export function statusRule(theme: Theme, facts: StatusFacts, cols: number, home:
     const face = FACES[Math.floor(facts.busy.tick) % FACES.length] ?? ''
     const verb = VERBS[Math.floor(facts.busy.tick) % VERBS.length] ?? ''
     left.push(s(`${face} ${`${verb}…`.padEnd(VERB_WIDTH)} · ${clock(facts.busy.elapsedMs)}`, muted))
-    slot = FACE_WIDTH + 1 + VERB_WIDTH + SEP.length + MAX_CLOCK
+    slot = faceWidth() + 1 + VERB_WIDTH + SEP.length + MAX_CLOCK
   } else {
     left.push(s(facts.status, { fg: statusColor(theme, facts.status) }))
     slot = textWidth(facts.status)
