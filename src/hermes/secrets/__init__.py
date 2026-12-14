@@ -71,14 +71,16 @@ class Report:
     sources: list[Outcome] = field(default_factory=list)
     provenance: dict[str, str] = field(default_factory=dict)  # name -> the source that set it
     conflicts: list[str] = field(default_factory=list)
+    earlier: Mapping[str, str] = field(default_factory=dict)   # what an earlier overlay of this home supplied
 
     def in_effect(self, environ: Mapping[str, str]) -> dict[str, str]:
         """Every name whose value in *environ* is one a source supplied: what it applied here, and what an earlier
         pass applied (a gateway or ACP profile's environment comes overlaid, so with `override_existing: false` the
-        second pass applies nothing yet the values are the vault's)."""
+        second pass applies nothing, and a pull that fails now applies nothing, yet the values are the vault's)."""
         supplied = {name: value for o in self.sources if o.fetched.error is None
                     for name, value in o.fetched.secrets.items() if environ.get(name) == value}
-        return supplied | {name: environ[name] for name in self.provenance if name in environ}
+        earlier = {name: value for name, value in self.earlier.items() if environ.get(name) == value}
+        return earlier | supplied | {name: environ[name] for name in self.provenance if name in environ}
 
     def warnings(self) -> list[str]:
         """One plain line per problem, for the log and the status commands."""
@@ -139,6 +141,27 @@ class _Cache:
 
 
 CACHE = _Cache()
+
+
+class _Applied:
+    """What the sources last supplied to each home's environment in this process, replaced by every overlay that
+    pulled something (main's `publish_secret_source_values`, one set per home). A later pass that fetches nothing (the
+    vault went away) still knows which of the environment's values are the vault's, so they stay masked."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_home: dict[str, dict[str, str]] = {}
+
+    def remember(self, home: Path, values: Mapping[str, str]) -> None:
+        with self._lock:
+            self._by_home[str(home)] = dict(values)
+
+    def of(self, home: Path) -> dict[str, str]:
+        with self._lock:
+            return dict(self._by_home.get(str(home), {}))
+
+
+APPLIED = _Applied()
 
 
 type Section = SecretsBitwardenSection | SecretsOnepasswordSection
@@ -342,6 +365,9 @@ def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> 
             if (alias and _NAME.match(alias) and alias.endswith(_ALIAS_SUFFIXES) and alias not in direct
                     and alias not in claimed):
                 put(outcome, source, own.override_existing, alias, value)
+    report.earlier = APPLIED.of(home)
+    if any(o.fetched.error is None and o.fetched.secrets for o in report.sources):
+        APPLIED.remember(home, report.in_effect(env))
     return env, report
 
 
