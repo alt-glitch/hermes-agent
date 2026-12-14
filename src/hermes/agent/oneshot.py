@@ -45,6 +45,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     with session:
         result = session.run_turn(prompt, tally)
         _write_usage(options.usage_file, tally.report(session, result))
+        session.finish("closed")   # the one-shot's conversation ends with its process (plugins' session.end)
     stopped_short = result.reason in (EndReason.BUDGET, EndReason.TRUNCATED)
     if result.reason is EndReason.ANSWER or (stopped_short and result.text):
         sys.stdout.write(result.text + "\n")
