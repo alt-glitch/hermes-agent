@@ -63,6 +63,8 @@ def test_a_current_code_is_masked_as_a_whole_run_only(code: str, parts: list[str
     text = "".join(parts[: data.draw(st.integers(0, len(parts)))]) + code + "".join(parts)
     if "%" in text or not _no_overlaps(text, code):  # decoded spellings: the next property
         return
+    if str(Redactor().redact(text, Mode(force=True))) != text:
+        return  # the text is a secret without the code (32 digits, a dot, 16 more is a Zhipu key, as in main)
     redactor = _redactor(code)
     out = str(redactor.redact(text, Mode(force=True)))
     assert out == _expected(text, code)
