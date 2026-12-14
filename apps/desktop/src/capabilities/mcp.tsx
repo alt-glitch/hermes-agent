@@ -1,7 +1,7 @@
 /** A configured server can run a command on the agent host. Opening the page or
  * inspecting a card never connects. Only the user's explicit test starts a probe. */
 import type { McpProbe, McpServer, McpServers, McpServerStatus, WireClient } from '@hermes/wire'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useInstallLink } from '../app/deep-link-relay'
 import type { ServerDraft } from '../app/deep-links'
@@ -161,6 +161,21 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  // main polls its sign-in flow (mcp.servers.oauth.poll) until the browser comes back: read the listing every
+  // two seconds while the person signs in, for at most five minutes; Refresh stays for a slower sign-in. The
+  // listing's refresh is a new function each render, so the poll reads the latest through a ref.
+  const latest = useRef(refresh)
+  latest.current = refresh
+  useEffect(() => {
+    if (!waiting || server.signed_in) return
+    let polls = 0
+    const timer = setInterval(() => {
+      polls += 1
+      if (polls > 150) clearInterval(timer)
+      else void latest.current()
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [waiting, server.signed_in])
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
   const { name, transport, target, problem, oauth, signed_in, enabled } = server
