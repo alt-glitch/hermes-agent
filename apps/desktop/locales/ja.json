@@ -2082,6 +2082,7 @@
         "providerDesc": "{name} は組み込みレイヤーに加えて、すべてのセッションに独自の想起を追加します。",
         "providerNotReadyDesc": "{name} は保存済みのプロバイダーですが、準備ができるまで想起は追加されません。組み込みレイヤーはどちらの場合も機能します。",
         "providerUnknownDesc": "{name} は保存済みのプロバイダーです。準備ができているかを Hermes は読み取れませんでした。",
+        "notInVersionDesc": "このバージョンの Hermes では {name} を利用できません。代わりに組み込みメモリを使用します。{name} の設定はそのまま保持されます。",
         "statusUnavailable": "メモリの状態を取得できません",
         "statusUnavailableDesc": "どのメモリプロバイダーが有効か、また準備ができているかを読み取れませんでした。",
         "retry": "再試行",
@@ -2089,7 +2090,11 @@
           "ready": "準備完了",
           "needs_config": "設定が必要",
           "unavailable": "利用不可",
-          "missing": "未インストール"
+          "missing": "未インストール",
+          "installed": "インストール済み",
+          "disabled": "オフ",
+          "remote": "別の場所で実行中",
+          "not_in_version": "このバージョンでは利用不可"
         },
         "builtinLayer": "組み込みレイヤー",
         "onByDefault": "既定でオン",

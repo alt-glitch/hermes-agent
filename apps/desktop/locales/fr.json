@@ -2082,6 +2082,7 @@
         "providerDesc": "{name} ajoute son propre rappel à chaque session, en plus de la couche intégrée.",
         "providerNotReadyDesc": "{name} est le fournisseur enregistré, mais n’apporte aucun rappel tant qu’il n’est pas prêt. La couche intégrée fonctionne dans tous les cas.",
         "providerUnknownDesc": "{name} est le fournisseur enregistré ; Hermes n’a pas pu lire s’il est prêt.",
+        "notInVersionDesc": "{name} n’est pas disponible dans cette version de Hermes. La mémoire intégrée est utilisée à la place ; vos réglages {name} sont conservés.",
         "statusUnavailable": "État de la mémoire indisponible",
         "statusUnavailableDesc": "Impossible de lire quel fournisseur de mémoire est actif ni s’il est prêt.",
         "retry": "Réessayer",
@@ -2089,7 +2090,11 @@
           "ready": "prêt",
           "needs_config": "configuration requise",
           "unavailable": "indisponible",
-          "missing": "non installé"
+          "missing": "non installé",
+          "installed": "installé",
+          "disabled": "désactivé",
+          "remote": "s’exécute ailleurs",
+          "not_in_version": "absent de cette version"
         },
         "builtinLayer": "Couche intégrée",
         "onByDefault": "Activée par défaut",
