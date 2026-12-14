@@ -26,7 +26,16 @@ from typing import Any
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
 from tests.differential.intended import as_intended
-from tests.differential.pty_pair import ANSWERED, COLUMNS, KEY_GAP, LINES, model_requests, stop_daemons, user_texts
+from tests.differential.pty_pair import (
+    ANSWERED,
+    COLUMNS,
+    KEY_GAP,
+    LINES,
+    model_requests,
+    own_store,
+    stop_daemons,
+    user_texts,
+)
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
 
@@ -169,10 +178,13 @@ class Side:
                "LC_ALL": "C.UTF-8", "TZ": "UTC", "TERM": "xterm-256color", "HERMES_NO_UPDATE_CHECK": "1",
                "XDG_CACHE_HOME": str(self.run / "cache"), "XDG_CONFIG_HOME": str(self.run / "u" / ".config")}
         base = environment()
+        # Each side on a store of its own: this build converts a store it runs on (pm take-over), so pointing it
+        # at main's shared store (baseline.env) removed main's facts.json under every other run on the host.
+        runtime = own_store(self.run, Path(base["HERMES_RUNTIME_DIR"]))
         if self.main:
             env.update(PATH="/usr/bin:/bin", BENCH_HOME=env["HERMES_HOME"], BENCH_CWD=str(self.run / "work"))
-            return [str(launcher()), str(hermes()), *args], env
-        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=base["HERMES_RUNTIME_DIR"],
+            return [str(launcher()), "/usr/bin/env", f"HERMES_RUNTIME_DIR={runtime}", str(hermes()), *args], env
+        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=str(runtime),
                    PLAYWRIGHT_BROWSERS_PATH=base["PLAYWRIGHT_BROWSERS_PATH"])
         return [str(NEW), *args], env  # bare `hermes` on a terminal: the terminal UI
 
