@@ -57,6 +57,11 @@ export interface Startup {
   readonly updateFeed: string | null
   /** `HERMES_PORTAL_BASE_URL` (or `NOUS_PORTAL_BASE_URL`): where Hermes Cloud sign-in goes. */
   readonly portalUrl: string
+  /**
+   * Linux: the session bus notifications go over: `DBUS_SESSION_BUS_ADDRESS`, else the socket in
+   * `XDG_RUNTIME_DIR` (or `/run/user/<uid>`). `ELECTRON_USE_UBUNTU_NOTIFIER` draws no buttons.
+   */
+  readonly notifications: { readonly bus: string; readonly buttons: boolean }
 }
 
 const flag = (value: string | undefined): boolean => value !== undefined && /^(1|true|yes|on)$/i.test(value)
@@ -170,5 +175,11 @@ export function readStartup(
       text(env['NOUS_PORTAL_BASE_URL']) ??
       'https://portal.nousresearch.com'
     ).replace(/\/+$/, ''),
+    notifications: {
+      bus:
+        text(env['DBUS_SESSION_BUS_ADDRESS']) ??
+        `unix:path=${text(env['XDG_RUNTIME_DIR']) ?? `/run/user/${process.getuid?.() ?? 0}`}/bus`,
+      buttons: env['ELECTRON_USE_UBUNTU_NOTIFIER'] === undefined,
+    },
   })
 }

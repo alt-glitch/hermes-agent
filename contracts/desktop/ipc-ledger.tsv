@@ -71,7 +71,7 @@ hermes:f12ShortcutActive	missing		-	main lets a page claim F12; not traced yet.
 hermes:feature-flags	merged	boot:flags	guess	Launch flags are boot facts.
 hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
 hermes:find-in-page	kept	ipc:window.find	guess	Same.
-hermes:focus-session	merged	ipc:notify.clicked	guess	A notification click names the session to focus.
+hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
 hermes:found-in-page	kept	ipc:window.found	guess	Same.
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
 hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	guess	The desktop plugins folder is a boot fact.
@@ -146,10 +146,10 @@ hermes:minimize-to-tray:get	kept	ipc:tray.status	guess	Same.
 hermes:minimize-to-tray:set	kept	ipc:tray.set	guess	Same.
 hermes:native-theme	merged	ipc:window.setAppearance	guess	Theme and title bar colours are one call.
 hermes:normalizePreviewTarget	missing		-	main normalises a preview target (path or URL) against a base folder; not traced yet.
-hermes:notification-action	missing		-	main routes a notification button (approval Approve/Reject) to the source window (notification-ipc.ts:123, fixes a245d9aaa4 7107458d96).
-hermes:notification-activate	merged	ipc:notify.clicked	guess	A notification click.
-hermes:notify	missing		-	The rewrite notify.show lacks main's action buttons, icon, kind/tag dedupe across peer windows and routing back to the source window (main notification-ipc.ts:73).
-hermes:notify:supported	missing		-	main answers whether it can show an OS notification, on Linux by asking the session bus for org.freedesktop.Notifications (notification-ipc.ts:179, fixes 310ec6c31e af6bb72497).
+hermes:notification-action	kept	ipc:notify.action	test:apps/desktop/tests/integration/notify.test.ts	Same: a session's button goes only to the window that asked (main notification-ipc.ts:123).
+hermes:notification-activate	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	A body click (and a session-less button raises the window): notify.clicked / notify.action.
+hermes:notify	kept	ipc:notify.show	test:apps/desktop/tests/integration/notify.test.ts	Same, with main's buttons, kind/session dedupe across peer windows, routing to the source window and retention (main notification-ipc.ts:73).
+hermes:notify:supported	kept	ipc:notify.supported	test:apps/desktop/tests/integration/notify-linux.test.ts	Same: on Linux whether a notification service owns or can start org.freedesktop.Notifications (main notification-ipc.ts:179).
 hermes:open-find-bar	merged	ipc:app.command	guess	The menu's Find is an app command.
 hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder is an app command.
 hermes:open-updates	merged	ipc:app.command	guess	The menu's Check for Updates is an app command.

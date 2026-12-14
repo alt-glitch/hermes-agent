@@ -20,7 +20,6 @@ import type {
   FileContent,
   FindResult,
   AppCommand,
-  NotificationClick,
   PickedFile,
   ProfileId,
   ProfileChoiceView,
@@ -43,6 +42,7 @@ import { gatewayServiceChannels } from './features/gateway.ts'
 import { browserChannels } from './features/browser.ts'
 import { trayChannels } from './features/tray.ts'
 import { telemetryChannels } from './features/telemetry.ts'
+import { notifyChannels } from './features/notify.ts'
 
 const fileFilters = s.optional(
   s.array(
@@ -177,17 +177,6 @@ export const coreChannels = {
     s.object({ dataUrl: s.string({ max: 64 << 20, pattern: /^data:image\/(png|jpeg|webp|gif);base64,/ }) }),
     out<void>(),
   ),
-  'notify.show': invoke(
-    s.object({
-      id: s.string({ min: 1, max: 200 }),
-      title: s.string({ max: 500 }),
-      body: s.string({ max: 5000 }),
-      sessionId: s.optional(s.string({ max: 200 })),
-      silent: s.optional(s.boolean),
-    }),
-    out<boolean>(),
-  ),
-  'notify.clicked': push(out<NotificationClick>()),
   'permission.microphone': invoke(s.none, out<boolean>()),
 
   'group.pending': groupPending,
@@ -255,6 +244,7 @@ export const channels = {
   ...browserChannels,
   ...trayChannels,
   ...telemetryChannels,
+  ...notifyChannels,
 } as const
 
 export type Channels = typeof channels

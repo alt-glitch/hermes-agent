@@ -10,7 +10,6 @@ import {
   dialog,
   nativeImage,
   nativeTheme,
-  Notification,
   shell,
   systemPreferences,
 } from 'electron'
@@ -84,7 +83,6 @@ function coreHandlers(
     if (role?.kind === 'session') ctx.backends.windowTarget(role.target)
   }
   const profileOf = (requested: ProfileId | undefined): ProfileId => requested ?? ctx.backends.primary
-  const notifications = new Map<string, Notification>()
   const downloads = new Downloads()
   const choose = async (caller: Caller, name: string) => {
     let defaultPath = name
@@ -220,25 +218,6 @@ function coreHandlers(
       if (image.isEmpty()) throw new Error('That image could not be read.')
       const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
       await clipboard.write([new ClipboardItem({ 'image/png': png })])
-    },
-    'notify.show': ({ id, title, body, sessionId, silent }) => {
-      if (!Notification.isSupported()) return false
-      const notification = new Notification({ title, body, silent: silent ?? false })
-      notifications.set(id, notification)
-      notification.on('click', () => {
-        const main = ctx.windows.showMain()
-        ctx.windows.pushTo(main.id, 'notify.clicked', { id, sessionId: sessionId ?? null })
-      })
-      notification.on('close', () => notifications.delete(id))
-      notification.show()
-      // Until the user looks: the taskbar entry flashes, the Dock icon bounces once.
-      const main = ctx.windows.main
-      if (main !== null && !main.isFocused()) {
-        if (ctx.platform === 'darwin') app.dock?.bounce('informational')
-        else main.flashFrame(true)
-        main.once('focus', () => main.flashFrame(false))
-      }
-      return true
     },
     'permission.microphone': async () => {
       if (ctx.platform === 'darwin') return systemPreferences.askForMediaAccess('microphone')

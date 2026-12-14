@@ -15,6 +15,7 @@ import {
   protocol,
   session,
   shell,
+  Notification,
 } from 'electron'
 import { existsSync } from 'node:fs'
 import { homedir, release } from 'node:os'
@@ -63,6 +64,9 @@ import { updatePlan } from './updates/plan.ts'
 import { Updater } from './updates/updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
 import { TrayMode } from './tray.ts'
+import { electronToast, notifyWindows } from './notify/electron.ts'
+import { Notifier } from './notify/notifier.ts'
+import { linuxNotifier } from './notify/linux.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
@@ -200,6 +204,20 @@ export async function start(
     },
     quit: () => lifecycle.requestQuit(),
     changed: status => windows.broadcast('tray.changed', status),
+  })
+  const linuxToasts =
+    platform === 'linux'
+      ? linuxNotifier({
+          busAddress: startup.notifications.bus,
+          noActions: !startup.notifications.buttons,
+        })
+      : null
+  const notifier = new Notifier({
+    windows: notifyWindows(windows, platform),
+    create: linuxToasts === null ? electronToast : options => linuxToasts.create(options),
+    supported: () =>
+      linuxToasts === null ? Promise.resolve(Notification.isSupported()) : linuxToasts.available(),
+    releaseOnClose: linuxToasts !== null,
   })
   const keepAwake = new KeepAwakeBlocker()
   const deepLinks = new DeepLinks(link => {
@@ -469,6 +487,7 @@ export async function start(
           ...workspace.handlers,
           ...gatewayService.handlers(),
           ...browser.handlers,
+          ...notifier.handlers(),
           ...tray.handlers(async enabled => {
             await settings.set({ minimizeToTray: enabled })
             applySettings()
@@ -518,6 +537,7 @@ export async function start(
   lifecycle.onTeardown('workspace', () => workspace.close())
   lifecycle.onTeardown('shortcuts', () => features.chords.releaseAll())
   lifecycle.onTeardown('tray', () => tray.destroy())
+  lifecycle.onTeardown('notifications', () => linuxToasts?.dispose())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
 
