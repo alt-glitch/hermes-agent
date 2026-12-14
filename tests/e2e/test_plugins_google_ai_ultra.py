@@ -1,0 +1,184 @@
+"""The google port (Google AI Ultra plan, plugin API 1.6) through the real `hermes` process against a stand-in
+Google (tests/integration/google_standin.py: an HTTPS proxy answering Google's hosts and Nous Portal's
+desktop-config route).
+
+What main's `google` plugin did for a user, kept:
+- `hermes auth add google-ai-ultra`: Desktop OAuth with PKCE, an OIDC nonce and a DPoP-bound refresh token; the
+  account in `<profile>/credentials/google_accounts.json` (0600 in a 0700 folder), a pool row with main's fields;
+- a turn on `model.provider: google-ai-ultra` (or `solstice`, main's old name) sends one stateless
+  `interactions:createPerUserQuota` request with the access token as Bearer (no API key, no DPoP), the model's
+  thinking level, and the thought signature of the previous reply put back;
+- the refresh when the access token is due: DPoP proof, the nonce challenge retried once (main's
+  `use_dpop_nonce`), the rotated refresh token kept;
+- `hermes auth status|logout|disconnect google-ai-ultra`: main's words; disconnect revokes at Google;
+- a named profile without accounts uses the root profile's sign-in.
+"""
+
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from tests.integration.google_standin import StandIn, call_reply, jwt_claims, text_reply
+
+HERMES = Path(sys.executable).with_name("hermes")
+
+
+@pytest.fixture
+def google() -> Iterator[StandIn]:
+    standin = StandIn()
+    try:
+        yield standin
+    finally:
+        standin.close()
+
+
+def env(home: Path, google: StandIn, **extra: str) -> dict[str, str]:
+    base = {k: v for k, v in os.environ.items()
+            if not k.startswith(("HERMES_", "GOOGLE_", "GEMINI_")) and k.lower() not in ("https_proxy", "http_proxy")
+            and k not in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "DISPLAY")}
+    user = home.parent if home.name == "home" else home.parent.parent.parent
+    base.update(google.env(), HOME=str(user), HERMES_HOME=str(home), NO_COLOR="1", COLUMNS="160",
+                PYTHON_KEYRING_BACKEND="keyring.backends.fail.Keyring", **extra)
+    return base
+
+
+def run(home: Path, google: StandIn, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(HERMES), *args], env=env(home, google), input=stdin, capture_output=True, text=True,
+                          timeout=180, check=False, cwd=env(home, google)["HOME"])
+
+
+def sign_in(home: Path, google: StandIn) -> subprocess.CompletedProcess[str]:
+    """`hermes auth add google-ai-ultra` with this test as the browser: Google sends it back to the loopback."""
+    child = subprocess.Popen([str(HERMES), "auth", "add", "google-ai-ultra", "--no-browser"], env=env(home, google),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             cwd=env(home, google)["HOME"])
+    assert child.stdout is not None
+    seen = []
+    for line in child.stdout:
+        seen.append(line)
+        if found := re.search(r"https://accounts\.google\.com/o/oauth2/v2/auth\?\S+", line):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(found.group(0)).query))
+            google.nonce = query["nonce"]
+            back = f"{query['redirect_uri']}?code=4/auth-code&state={query['state']}&scope=email"
+            with urllib.request.urlopen(back, timeout=30) as page:
+                assert page.status == 200
+            break
+    out, err = child.communicate(timeout=180)
+    return subprocess.CompletedProcess(child.args, child.returncode, "".join(seen) + out, err)
+
+
+def root_with_plugin(tmp_path: Path) -> Path:
+    """A home as main left it: the `google` plugin installed and enabled."""
+    home = tmp_path / "home"
+    (home / "plugins" / "google").mkdir(parents=True)
+    (home / "plugins" / "google" / "plugin.yaml").write_text("name: google\nkind: model-provider\nversion: 1.0.2\n")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [google]\nmodel:\n  provider: google-ai-ultra\n"
+                                      "  default: gemini-4-hydrogen\n")
+    return home
+
+
+def test_sign_in_stores_a_dpop_bound_account_and_a_turn_uses_it(tmp_path: Path, google: StandIn) -> None:
+    home = root_with_plugin(tmp_path)
+    done = sign_in(home, google)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Signed in to Google AI Ultra plan (ultra.user@example.com)." in done.stdout
+
+    exchange = google.grants[0]
+    assert exchange["form"]["grant_type"] == "authorization_code" and exchange["form"]["code_verifier"]
+    proof = jwt_claims(exchange["dpop"])
+    assert proof["htm"] == "POST" and proof["htu"] == "https://oauth2.googleapis.com/token"
+
+    store = home / "credentials" / "google_accounts.json"
+    assert stat.S_IMODE(store.stat().st_mode) == 0o600 and stat.S_IMODE(store.parent.stat().st_mode) == 0o700
+    account = json.loads(store.read_text())["accounts"][google.sub]
+    assert account["email"] == google.email and account["refresh_token"] == google.live_refresh
+    assert set(account["dpop_jwk_private"]) == {"kty", "crv", "x", "y", "d"}
+    row = json.loads((home / "auth.json").read_text())["credential_pool"]["google-ai-ultra"][0]
+    assert row["access_token"] == "ya29.stand-in-1" and row["label"] == google.email
+    assert row["source"] == "manual:loopback_pkce"
+
+    turn = run(home, google, "-z", "Say hello.")
+    assert turn.returncode == 0, turn.stderr
+    assert turn.stdout.strip() == "Hello from Gemini."
+    sent = google.requests[0]
+    assert sent["headers"]["authorization"] == "Bearer ya29.stand-in-1"
+    assert "x-goog-api-key" not in sent["headers"] and "dpop" not in sent["headers"]
+    assert sent["body"]["model"] == "gemini-4-hydrogen" and sent["body"]["store"] is False
+    assert sent["body"]["generation_config"]["thinking_level"] == "high"
+
+
+def test_the_old_name_selects_it_and_a_tool_calls_signature_comes_back(tmp_path: Path, google: StandIn) -> None:
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    (home / "config.yaml").write_text("plugins:\n  enabled: [google]\nmodel:\n  provider: solstice\n"
+                                      "  default: gemini-4-carbon\nagent:\n  reasoning_effort: xhigh\n")
+    google.replies = [call_reply("todo", {"todos": [{"id": "1", "content": "check", "status": "pending"}]}),
+                      text_reply("Done.")]
+    turn = run(home, google, "-z", "Make a todo.", "--toolsets", "todo")
+    assert turn.returncode == 0, turn.stderr
+    assert turn.stdout.strip() == "Done."
+    first, second = (r["body"] for r in google.requests)
+    assert first["generation_config"]["thinking_level"] == "high"   # Carbon has no xhigh: the nearest weaker
+    replayed = json.dumps(second["input"])
+    assert "sig-call" in replayed and "skip_thought_signature_validator" not in replayed
+
+
+def test_a_due_token_is_refreshed_with_dpop_and_the_nonce_challenge(tmp_path: Path, google: StandIn) -> None:
+    google.expires_in = 30   # inside Hermes' refresh margin: the next turn refreshes first
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    google.expires_in = 3600
+    google.challenge_nonce = "nonce-fresh"
+    first_refresh = google.live_refresh
+    turn = run(home, google, "-z", "Hi.")
+    assert turn.returncode == 0, turn.stderr
+    refreshes = [g for g in google.grants if g["form"]["grant_type"] == "refresh_token"]
+    assert [g["form"]["refresh_token"] for g in refreshes] == [first_refresh, first_refresh]
+    assert jwt_claims(refreshes[1]["dpop"])["nonce"] == "nonce-fresh"
+    assert google.requests[-1]["headers"]["authorization"] == "Bearer ya29.stand-in-2"
+    account = json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"][google.sub]
+    assert account["refresh_token"] == google.live_refresh != first_refresh and account["dpop_nonce"] == "nonce-fresh"
+
+
+def test_status_logout_and_disconnect_in_mains_words(tmp_path: Path, google: StandIn) -> None:
+    home = root_with_plugin(tmp_path)
+    assert run(home, google, "auth", "status", "google-ai-ultra").stdout.strip() == "google-ai-ultra: logged out"
+    assert sign_in(home, google).returncode == 0
+    shown = run(home, google, "auth", "status", "google-ai-ultra").stdout.splitlines()
+    assert shown[0] == "google-ai-ultra: signed in (Google AI Ultra plan)"
+    assert re.fullmatch(rf"  - {re.escape(google.email)} \(sub: {google.sub}, storage: file, re-sign in ~6d\) "
+                        r"\[active\]", shown[1]), shown
+
+    out = run(home, google, "auth", "logout", "google-ai-ultra")
+    assert out.stdout.strip() == ("Signed out on this device (1 account(s) removed). Your Google Account connection "
+                                  "on other devices was preserved.")
+    assert google.revoked == []
+    assert json.loads((home / "auth.json").read_text())["credential_pool"]["google-ai-ultra"] == []
+
+    assert sign_in(home, google).returncode == 0
+    gone = run(home, google, "auth", "disconnect", "solstice")
+    assert gone.stdout.strip() == ("Disconnected Google Account (1 account(s) revoked and removed). Manage connected "
+                                   "apps at https://myaccount.google.com/connections")
+    assert google.revoked == [google.live_refresh]
+    assert json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"] == {}
+
+
+def test_a_named_profile_uses_the_root_profiles_sign_in(tmp_path: Path, google: StandIn) -> None:
+    root = root_with_plugin(tmp_path)
+    assert sign_in(root, google).returncode == 0
+    work = root / "profiles" / "work"
+    (work / "plugins" / "google").mkdir(parents=True)
+    (work / "plugins" / "google" / "plugin.yaml").write_text("name: google\nkind: model-provider\n")
+    (work / "config.yaml").write_text((root / "config.yaml").read_text())
+    shown = run(work, google, "auth", "status", "google-ai-ultra").stdout.splitlines()
+    assert shown[0] == "google-ai-ultra: signed in (Google AI Ultra plan, inherited from default profile)"
+    out = run(work, google, "auth", "logout", "google-ai-ultra")
+    assert "inherited from the default profile" in out.stdout
+    assert json.loads((root / "credentials" / "google_accounts.json").read_text())["accounts"]
