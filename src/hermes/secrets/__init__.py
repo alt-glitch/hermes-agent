@@ -246,11 +246,11 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
     if not section.project_id:
         return Fetched(error="secrets.bitwarden.project_id is empty.  Run `hermes secrets bitwarden setup`.",
                        kind=ErrorKind.NOT_CONFIGURED)
-    try:
+    try:  # checked before the cache: a refused value never serves an entry, and the key holds the checked form
         project = bws.project(section.project_id)
+        server = bws.endpoint(section.server_url)
     except bws.SecretsError as error:
         return Fetched(error=str(error), kind=error.kind)
-    server = section.server_url.strip()
     ttl = seconds(section.cache_ttl_seconds)
     key = "|".join((_fingerprint(token), project, server))
     if (cached := CACHE.get(home, "bws_cache.json", key, ttl)) is not None:
@@ -267,6 +267,8 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
                        f"expired, or belongs to another region.  ({message})")
         return Fetched(error=message, kind=error.kind)
     CACHE.put(home, "bws_cache.json", key, ttl, pulled.secrets)
+    if pulled.dropped:  # logged as `main`'s fetch does (a terminal shows it), besides the source's own warning
+        logger.warning("%s", pulled.dropped)
     return Fetched(pulled.secrets, pulled.warnings)
 
 

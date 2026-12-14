@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -123,28 +124,76 @@ class Projects:
     found: tuple[Mapping[str, object], ...] | None
     problem: str = ""
     output: str = ""
+    dropped: str = ""   # the endpoint left out, and why (printed before the outcome)
 
 
 def projects(binary: Path, token: str, environ: Mapping[str, str], server_url: str = "") -> Projects:
     """The projects *token* can read: how setup, status and token verify a token (`main`'s `_list_projects`)."""
-    env = {name: environ[name] for name in _ENV_ALLOW if name in environ} | {"BWS_ACCESS_TOKEN": token}
-    if server_url:
-        env["BWS_SERVER_URL"] = server_url
+    env, dropped = _child_environ(environ, token, server_url)
     try:
         done = subprocess.run([str(binary), "project", "list", "--output", "json"], env=env, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=15, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        return Projects(None, f"Couldn't list projects: {error}")
+        return Projects(None, f"Couldn't list projects: {error}", dropped=dropped)
     if done.returncode != 0:
         output = (done.stderr or done.stdout).strip()[:300]
-        return Projects(None, f"bws project list failed: {output}", output)
+        return Projects(None, f"bws project list failed: {output}", output, dropped)
     try:
         payload = json.loads(done.stdout or "[]")
     except json.JSONDecodeError as error:
-        return Projects(None, f"bws returned non-JSON: {error}")
+        return Projects(None, f"bws returned non-JSON: {error}", dropped=dropped)
     if not isinstance(payload, list):
-        return Projects(())
-    return Projects(tuple(p for p in payload if isinstance(p, dict) and p.get("id")))
+        return Projects((), dropped=dropped)
+    return Projects(tuple(p for p in payload if isinstance(p, dict) and p.get("id")), dropped=dropped)
+
+
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+def endpoint(raw: str) -> str:
+    """*raw* stripped when it is a place the access token may be sent, "" for bws's default (US Cloud).
+
+    The token goes to whatever endpoint this names, so a bad value is a way to send it elsewhere, not a typo: https
+    with a real host and no credentials in it; plain http only for this machine (`main`'s `validate_server_url`)."""
+    candidate = raw.strip()
+    if not candidate:
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(candidate)
+        host = parts.hostname
+    except ValueError as error:  # a malformed IPv6 literal, a bad port
+        raise SecretsError(f"secrets.bitwarden.server_url {candidate!r} is not a valid URL: {error}",
+                           ErrorKind.NOT_CONFIGURED) from error
+    if parts.scheme not in ("https", "http"):
+        raise SecretsError(f"secrets.bitwarden.server_url {candidate!r} must be an https:// URL",
+                           ErrorKind.NOT_CONFIGURED)
+    if not host:
+        raise SecretsError(f"secrets.bitwarden.server_url {candidate!r} has no host", ErrorKind.NOT_CONFIGURED)
+    if parts.username or parts.password:
+        raise SecretsError("secrets.bitwarden.server_url must not embed credentials (user:pass@host)",
+                           ErrorKind.NOT_CONFIGURED)
+    if parts.scheme == "http" and host.lower() not in _LOOPBACK:
+        raise SecretsError(f"secrets.bitwarden.server_url {candidate!r} uses plaintext http:// — the access token "
+                           "would cross the network unencrypted.  Use https:// (http:// is accepted only for "
+                           "localhost).", ErrorKind.NOT_CONFIGURED)
+    return candidate
+
+
+def _child_environ(environ: Mapping[str, str], token: str, configured: str) -> tuple[dict[str, str], str]:
+    """The environment a `bws` child gets, and the warning when an endpoint was dropped: *configured* wins when set;
+    otherwise an inherited `BWS_SERVER_URL` passes the same check, and a bad one falls back to bws's default
+    (Bitwarden's own endpoint, so the fallback cannot send the token elsewhere) (`main`'s `apply_server_url_to_env`)."""
+    env = {name: environ[name] for name in _ENV_ALLOW if name in environ} | {"BWS_ACCESS_TOKEN": token}
+    given, origin = (configured, "the configured Bitwarden server_url") if configured else (
+        env.get("BWS_SERVER_URL", "").strip(), "BWS_SERVER_URL from the environment")
+    env.pop("BWS_SERVER_URL", None)
+    if not given:
+        return env, ""
+    try:
+        env["BWS_SERVER_URL"] = endpoint(given)
+    except SecretsError as error:
+        return env, f"Ignoring {origin}: {error}.  Falling back to the bws default (US Cloud)."
+    return env, ""
 
 
 def _binary(home: Path, environ: Mapping[str, str]) -> Path:
@@ -167,7 +216,8 @@ def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project:
 @dataclass(frozen=True, slots=True)
 class Pulled:
     secrets: dict[str, str]
-    warnings: tuple[str, ...] = ()   # an empty answer, a secret whose name no variable can take
+    warnings: tuple[str, ...] = ()   # a dropped endpoint, an empty answer, a secret whose name no variable can take
+    dropped: str = ""                # the endpoint left out, and why (also among *warnings*)
 
 
 def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
@@ -175,10 +225,7 @@ def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: 
     """*project*'s secrets read fresh, and what `main` warns about while reading them (`_run_bws_list`)."""
     if not access_token:
         raise SecretsError("Bitwarden access token is empty", ErrorKind.NOT_CONFIGURED)
-    env = {name: environ[name] for name in _ENV_ALLOW if name in environ}
-    env["BWS_ACCESS_TOKEN"] = access_token
-    if server_url:
-        env["BWS_SERVER_URL"] = server_url
+    env, dropped = _child_environ(environ, access_token, endpoint(server_url))  # a bad configured one fails loudly
     argv = [str(_binary(home, environ)), "secret", "list", "--output", "json", "--", project]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
@@ -191,8 +238,9 @@ def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: 
         summary = _summary(done.stderr or done.stdout or "")
         raise SecretsError(f"bws exited {done.returncode}: {summary[:200]}", _failed_run(summary))
     raw = (done.stdout or "").strip()
+    first = (dropped,) if dropped else ()
     if not raw:
-        return Pulled({}, ("bws returned no output (empty project?)",))
+        return Pulled({}, (*first, "bws returned no output (empty project?)"), dropped)
     try:
         payload = json.loads(raw)
     except ValueError as error:
@@ -200,7 +248,7 @@ def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: 
     if not isinstance(payload, list):
         raise SecretsError(f"bws returned unexpected shape: {type(payload).__name__}", ErrorKind.INTERNAL)
     secrets: dict[str, str] = {}
-    warnings: list[str] = []
+    warnings: list[str] = list(first)
     for item in payload:
         key, value = (item.get("key"), item.get("value")) if isinstance(item, dict) else (None, None)
         if not isinstance(key, str) or not isinstance(value, str):
@@ -209,4 +257,4 @@ def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: 
             secrets[key] = value
         else:
             warnings.append(f"Skipping secret {key!r}: not a valid env-var name")
-    return Pulled(secrets, tuple(warnings))
+    return Pulled(secrets, tuple(warnings), dropped)

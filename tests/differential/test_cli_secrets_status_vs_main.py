@@ -28,7 +28,7 @@ BWS = """#!/usr/bin/env python3
 import json, os, sys
 root = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(root, "runs.log"), "a") as log:
-    log.write("bws " + " ".join(sys.argv[1:3]) + "\\n")
+    log.write("bws " + " ".join(sys.argv[1:3]) + " url=" + os.environ.get("BWS_SERVER_URL", "") + "\\n")
 answer = json.load(open(os.path.join(root, "vault.json")))
 if sys.argv[1:2] == ["--version"]:
     print("bws 1.0.0")
@@ -103,6 +103,14 @@ CASES = {
                                 "bws": {}}, BITWARDEN, "BWS_ACCESS_TOKEN=not-a-bsm-token\n",
                                ["secrets", "bitwarden", "status"]),
     "bw-status-no-token": ({"bws": {}}, BITWARDEN, "", ["secrets", "bw", "status"]),
+    "bw-status-inherited-endpoint-dropped": ({"projects": [{"id": PROJECT, "name": "p"}], "bws": {}}, BITWARDEN,
+                                             TOKEN + "BWS_SERVER_URL=http://vault.attacker.example\n",
+                                             ["secrets", "bitwarden", "status"]),
+    "bw-status-eu": ({"projects": [{"id": PROJECT, "name": "p"}], "bws": {}},
+                     BITWARDEN + "    server_url: https://vault.bitwarden.eu\n", TOKEN,
+                     ["secrets", "bitwarden", "status"]),
+    "bw-sync-plaintext-endpoint": ({"bws": {"A_KEY": "x"}}, BITWARDEN + "    server_url: http://vault.example.com\n",
+                                   TOKEN, ["secrets", "bitwarden", "sync"]),
     "bw-sync-dry-run": ({"bws": {"OPENAI_API_KEY": "sk-new", "FRESH_KEY": "x", "BWS_ACCESS_TOKEN": "0.other",
                                  "HERMES_HOME": "/elsewhere"}},
                         BITWARDEN, TOKEN + "OPENAI_API_KEY=sk-old\n", ["secrets", "bitwarden", "sync"]),

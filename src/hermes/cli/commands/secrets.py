@@ -165,6 +165,10 @@ def _settings(ctx: Context[object], environ: Mapping[str, str]) -> SecretsSectio
 
 
 def _probe(console: Console, found: bws.Projects) -> None:
+    if found.dropped:
+        console.print(f"  [yellow]{found.dropped}[/yellow]")
+    if found.found is not None:
+        return
     console.print(f"  [red]{_safe(found.problem)}[/red]")
     lowered = found.output.lower()
     hint = next((text for needles, text in _PROJECT_LIST_HINTS if any(n in lowered for n in needles)), None)
@@ -190,13 +194,12 @@ def bitwarden_status(ctx: Context[object]) -> int:
         if not token.startswith("0."):
             messages.append(_NOT_BSM_TOKEN_CONTINUING)
         found = bws.projects(binary, token, environ, section.server_url.strip())
-        if found.found is None:
-            probe = Console(record=True, width=200, file=io.StringIO())
-            _probe(probe, found)
-            messages += [_safe(line.rstrip()) for line in probe.export_text(styles=False).strip().splitlines()]
-            validation = "[red]failed[/red]"
-        else:
-            validation = "[green]passed[/green]"
+        # The probe stays quiet unless something is wrong; a dropped endpoint is reported even when the probe then
+        # passes against bws's default, so a silent fallback never goes unnoticed.
+        probe = Console(record=True, width=200, file=io.StringIO())
+        _probe(probe, found)
+        messages += [_safe(line.rstrip()) for line in probe.export_text(styles=False).strip().splitlines()]
+        validation = "[red]failed[/red]" if found.found is None else "[green]passed[/green]"
     _panel(console, "Bitwarden Secrets Manager", (
         ("Enabled", _yn(section.enabled)),
         ("Token env var", token_env),
@@ -426,8 +429,8 @@ def bitwarden_token(ctx: Context[BwToken]) -> int:
             return False
         console.print("Verifying against Bitwarden…")
         found = bws.projects(binary, token, environ, section.server_url.strip())
+        _probe(console, found)
         if found.found is None:
-            _probe(console, found)
             console.print("[red]✗ Token verification failed (see above) — nothing was changed.[/red]")
             return False
         count = len(found.found)
