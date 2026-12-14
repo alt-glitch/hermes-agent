@@ -23,15 +23,22 @@ const ledger = (w: World): Record<string, unknown> => {
   return JSON.parse(doc.values['hermes.desktop.guidance.v1'] ?? '{}') as Record<string, unknown>
 }
 
-test('portal: a new install meets Welcome to Hermes, and the ledger settles both splashes', async () => {
+test('portal: a new install meets Welcome to Hermes over the chat area; a nav click closes it for good', async () => {
   const w = await World.create([])
   world = w
   const app = await w.launch({ prefs: FIRST_LAUNCH })
   await guard(w, app, 'first-splash-fresh', async () => {
-    await app.waitFor("!!document.querySelector('.introduction[data-guide=first-time]')", 'the welcome guide')
-    expect(await app.eval("!!document.querySelector('.introduction[data-guide=rename]')")).toBe(false)
-    await app.press('Escape')
-    await app.waitFor("!document.querySelector('.introduction')", 'the guide closed')
+    await app.waitFor("!!document.querySelector('[data-splash=first-time]')", 'the welcome guide')
+    expect(await app.eval("!!document.querySelector('[data-splash=rename]')")).toBe(false)
+    // It covers the chat area only: the chat under it is inert, the rail and the tab strip stay live.
+    expect(await app.eval("document.querySelector('.portal-stage-body').inert")).toBe(true)
+    expect(await app.eval("!!document.querySelector('.portal-stage-bar [role=tablist]')")).toBe(true)
+    // A click in the nav closes it and still goes where it was going (main splash-layer.tsx).
+    await app.click('[data-nav-spot="profiles"]')
+    await app.waitFor(
+      "!document.querySelector('[data-splash]') && location.hash.startsWith('#/profiles')",
+      'the splash closed by the nav, on Agents',
+    )
     // Seen (the tray lists it only once the stored ledger says so), and never the rename splash.
     await app.click('.portal-nav-row[aria-label="Notifications"]')
     await app.waitFor(
@@ -54,8 +61,8 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
   w.seed('An earlier chat')
   const first = await w.launch({ prefs: FIRST_LAUNCH })
   await guard(w, first, 'first-splash-existing', async () => {
-    await first.waitFor("!!document.querySelector('.introduction[data-guide=rename]')", 'what moved')
-    expect(await first.eval("!!document.querySelector('.introduction[data-guide=first-time]')")).toBe(false)
+    await first.waitFor("!!document.querySelector('[data-splash=rename]')", 'what moved')
+    expect(await first.eval("!!document.querySelector('[data-splash=first-time]')")).toBe(false)
     // Quitting while it is up is not a close (main rename-splash.ts): nothing is marked seen.
     if (!first.process) throw new Error('Missing Electron process')
     const exited = once(first.process, 'exit')
@@ -65,9 +72,9 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
   expect(ledger(w)).toEqual({ firstTimeSplash: 'not_applicable' })
   const next = await w.launch()
   await guard(w, next, 'first-splash-existing-again', async () => {
-    await next.waitFor("!!document.querySelector('.introduction[data-guide=rename]')", 'what moved, again')
+    await next.waitFor("!!document.querySelector('[data-splash=rename]')", 'what moved, again')
     await next.press('Escape')
-    await next.waitFor("!document.querySelector('.introduction')", 'the guide closed')
+    await next.waitFor("!document.querySelector('[data-splash]')", 'the guide closed')
     // Seen: the tray offers it again from now on.
     await next.click('.portal-nav-row[aria-label="Notifications"]')
     await next.waitFor(
