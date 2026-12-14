@@ -38,7 +38,7 @@ import hashlib
 import http.server
 import re
 import threading
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -107,7 +107,7 @@ def write_files(directory: Path) -> Path:
 
 
 @contextlib.contextmanager
-def serving(directory: Path) -> Iterator[str]:
+def serving(directory: Path) -> Generator[str]:
     """The case files over HTTP on this host for as long as the block runs; the base URL is also kept
     in the directory, where both sides' `linked` steps read it."""
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
@@ -141,6 +141,14 @@ def downloaded(value: Any, step: Step) -> Any:
     if isinstance(value, list | tuple):
         return type(value)(downloaded(v, step) for v in value)
     return value
+
+
+async def send_linked(adapter: Adapter, target: ReplyTarget, step: Step, files: Path) -> dict[str, Any]:
+    """The rewrite's side of a `linked` step: the picture through `delivery.images.send`."""
+    image = images.Linked(served_url(files, step.args["name"]), step.args["alt"])
+    fetcher = images.Fetcher(files / "linked-cache", {}, UrlPolicy(allow_private=True))
+    sent = await images.send(image, target, adapter.caps, adapter.send, fetcher)
+    return {"ok": sent is not images.Sent.NOTHING}
 
 
 def served_url(files: Path, name: str) -> str:
@@ -184,7 +192,7 @@ class Rig:
 
     def main_case(self, capability: str, standin: Any, files: Path) -> dict[str, Any]:
         step = self.cases[capability]
-        extra = {"image_url": served_url(files, step.args["name"])} if step.op == "linked" else {}
+        extra = {"image_url": served_url(files, step.args["name"])} if step.op.endswith("linked") else {}
         return {"id": f"{self.platform}:{capability}", "url": self.url(standin), "chat": self.chat.chat_id,
                 "files": str(files), "step": step.json(), **extra, **self.main_extra(step)}
 
@@ -228,10 +236,7 @@ async def drive_ours(rig: Rig, adapter: Adapter, standin: Any, step: Step, files
                 await adapter.react(seen.chat, seen.message_id, done)
                 return {"ok": True}
             case "linked":
-                image = images.Linked(served_url(files, args["name"]), args["alt"])
-                fetcher = images.Fetcher(files / "linked-cache", {}, UrlPolicy(allow_private=True))
-                sent = await images.send(image, target, adapter.caps, adapter.send, fetcher)
-                return {"ok": sent is not images.Sent.NOTHING}
+                return await send_linked(adapter, target, step, files)
             case "inbound":
                 assert rig.ours_inbound is not None
                 got, data = await rig.ours_inbound(adapter, standin, step)
