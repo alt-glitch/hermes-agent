@@ -21,7 +21,8 @@ CONTENT = "---\nname: river-walk\ndescription: Write down your walk\n---\nRecord
 def source(home: Path) -> Path:
     index = home / "skills/.hub/index-cache/hermes-index.json"
     index.parent.mkdir(parents=True)
-    index.write_text('{"skills":[]}')
+    # An index that answers (main reads an empty one as no index and asks every registry over the network).
+    index.write_text('{"skills":[{"name":"unrelated","source":"github","identifier":"someone/else/x"}]}')
     (index.parent / "browse_sh_catalog.json").write_text('{"skills":[]}')  # browse.sh's live catalog, fresh
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")

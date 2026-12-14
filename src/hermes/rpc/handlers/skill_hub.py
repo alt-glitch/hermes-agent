@@ -75,9 +75,9 @@ def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
 
 def _fetch(home: Home, identifier: str) -> Package:
     env = config_files.environ(home)
-    config = config_files.store(home).load(lookup=env.get)
-    return hub_sources.fetch(hub_sources.optional_skills_dir(env), identifier, env,
-                             policy=UrlPolicy.from_settings(config, env))
+    policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
+    identifier = hub_index.target(home.path / "skills", env, identifier, policy=policy)
+    return hub_sources.fetch(hub_sources.optional_skills_dir(env), identifier, env, policy=policy)
 
 
 def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:

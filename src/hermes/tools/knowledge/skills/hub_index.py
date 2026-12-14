@@ -5,6 +5,7 @@ The active profile's cache is shared with the CLI and usable when a refresh fail
 import hashlib
 import io
 import json
+import re
 import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
@@ -366,3 +367,51 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             raise ValueError("; ".join(issues))
         stale |= bool(issues)
     return Results(merged(found, limit), stale)
+
+
+def _key(text: str) -> str:
+    """`main`'s _slug_key: separator-insensitive ("Blender Bpy Enhanced" == "blender-bpy-enhanced")."""
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def named(local: Path, environ: Mapping[str, str], name: str, *, policy: UrlPolicy | None = None,
+          endpoints: Endpoints = DIRECT) -> Offer:
+    """The one skill a short name (no `/`) means, as `main`'s _resolve_short_name finds it: the first 20 search
+    results whose name is *name*, else whose name or identifier's last segment is it ignoring separators; one wins,
+    or the single official one among several. ValueError, in `main`'s words, otherwise."""
+    want = name.strip().lower()
+    # An optional skill this install ships under exactly that name is what `main`'s search picks whatever else it
+    # finds (its official row wins among exact hits): no need to ask the network.
+    shipped = [o for o in catalog(optional_skills_dir(environ)) if o.name.strip().lower() == want]
+    if len(shipped) == 1:
+        return shipped[0]
+    rows = search(local, environ, name, limit=20, policy=policy, endpoints=endpoints).rows
+    hits = [r for r in rows if r.name.strip().lower() == want]
+    if not hits and (key := _key(want)):
+        hits = [r for r in rows if key in (_key(r.name), _key(r.identifier.split("/")[-1]))]
+    official = [r for r in hits if r.source == "official"]
+    if len(hits) == 1 or len(official) == 1:
+        return hits[0] if len(hits) == 1 else official[0]
+    if hits:
+        raise ValueError(f"Multiple skills named '{name}' found: " + ", ".join(r.identifier for r in hits)
+                         + ". Use the full identifier to install a specific one.")
+    if rows:
+        raise ValueError(f"No exact match for '{name}'. Did you mean one of these? "
+                         + ", ".join(f"{r.name} ({r.identifier})" for r in rows[:5]))
+    raise ValueError(f"No skill named '{name}' found in any source.")
+
+
+def fetchable(offer: Offer) -> str:
+    """The identifier `hub_sources.fetch` takes for a search row: a ClawHub row's bare slug names its registry."""
+    if offer.source == "clawhub" and "/" not in offer.identifier and not offer.identifier.startswith("@"):
+        return f"clawhub/{offer.identifier}"
+    return offer.identifier
+
+
+def target(local: Path, environ: Mapping[str, str], identifier: str, *, policy: UrlPolicy | None = None,
+           endpoints: Endpoints = DIRECT) -> str:
+    """What `hermes skills install|inspect <identifier>` fetches: a full identifier as given; a short name (no `/`,
+    no `@owner`) resolved through the search first, as `main` does (`_full_identifier`)."""
+    if "/" in identifier or identifier.startswith("@") or not identifier.strip():
+        return identifier
+    return fetchable(named(local, environ, identifier, policy=policy, endpoints=endpoints))

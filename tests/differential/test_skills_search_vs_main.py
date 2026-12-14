@@ -42,9 +42,13 @@ def sync(self, request):
         request.headers["Host"] = request.url.netloc.decode()
     return _sync(self, request)
 httpx.HTTPTransport.handle_request = sync
-from hermes_cli.skills_hub import do_search
+from hermes_cli.skills_hub import _resolve_short_name, _sources, do_search
+from rich.console import Console
 case = json.load(sys.stdin)
-do_search(case["query"], source=case["source"], limit=case["limit"], as_json=True)
+if case.get("resolve"):
+    print(json.dumps(_resolve_short_name(case["query"], _sources(), Console(file=sys.stderr))))
+else:
+    do_search(case["query"], source=case["source"], limit=case["limit"], as_json=True)
 """
 
 
@@ -69,6 +73,8 @@ INDEX = {"version": 3, "skill_count": 9, "skills": [
     _row("compress", "browse-sh", "browse-sh/ilovepdf.com/compress-abc123", "community",
          "Compress a PDF on ilovepdf.com"),
     _row("weather-now", "clawhub", "weather-now", "community", "Today's weather"),
+    _row("notes", "github", "someone/skills/skills/notes", "community", "Other notes",
+         repo="someone/skills", path="skills/notes"),
     _row("spreadsheet", "github", "openai/skills/skills/spreadsheet", "trusted", "Edit a pdf export of a sheet",
          repo="openai/skills", path="skills/spreadsheet", extra={"provider": "OpenAI"}),
 ]}
@@ -139,13 +145,15 @@ def optional(tmp_path: Path) -> Path:
     return root
 
 
-def _main(stand: StandIn, optional: Path, root: Path, query: str, source: str, limit: int) -> list[dict[str, Any]]:
+def _main(stand: StandIn, optional: Path, root: Path, query: str, source: str, limit: int, *,
+          resolve: bool = False) -> Any:
     home = root / "main-home"
     home.mkdir(parents=True, exist_ok=True)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "BENCH_HOME": str(home), "BENCH_CWD": str(root),
            "STANDIN": stand.url, "HERMES_OPTIONAL_SKILLS": str(optional), "HERMES_ALLOW_PRIVATE_URLS": "1"}
     done = subprocess.run([str(launcher()), str(venv() / "bin" / "python"), "-c", DRIVER],
-                          input=json.dumps({"query": query, "source": source, "limit": limit}), capture_output=True,
+                          input=json.dumps({"query": query, "source": source, "limit": limit, "resolve": resolve}),
+                          capture_output=True,
                           text=True, env=env, timeout=300, check=False)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout)
@@ -191,3 +199,43 @@ def test_search_finds_what_main_finds(stand: StandIn, optional: Path, tmp_path: 
     ours = _ours(stand, optional, tmp_path, query, source, limit)
     assert theirs, "main found nothing: the fixture does not exercise the case"
     assert _by_trust(ours) == _by_trust(theirs), json.dumps({"main": theirs, "ours": ours}, indent=1)
+
+
+NAMES = {
+    "a-registry-title-by-its-slug": "pdf-signer",        # ClawHub's row reads "PDF Signer"
+    "one-exact-name": "pdf",
+    "one-row-from-two-sources": "compress",              # the index row and browse.sh's live row are one
+    "the-official-one-among-several": "notes",
+    "no-exact-match": "pdf-",
+    "nothing-anywhere": "qqqqqq",
+}
+
+
+@pytest.mark.parametrize("case", NAMES)
+def test_a_short_name_resolves_as_main_resolves_it(stand: StandIn, optional: Path, tmp_path: Path,
+                                                   case: str) -> None:
+    """`hermes skills install <name>` (no `/`): `main`'s _resolve_short_name picks the identifier it installs, or
+    refuses ("" there, a ValueError here) when the name is ambiguous or matches nothing exactly."""
+    name = NAMES[case]
+    theirs = _main(stand, optional, tmp_path, name, "all", 20, resolve=True)
+    try:
+        ours = hub_index.named(tmp_path / "ours-home" / "skills", {"HERMES_OPTIONAL_SKILLS": str(optional)}, name,
+                               policy=UrlPolicy(allow_private=True),
+                               endpoints=Endpoints(stand.rebase(f"https://{host}" for host in HOSTS))).identifier
+    except ValueError:
+        ours = ""
+    assert ours == theirs
+
+
+def test_a_resolved_registry_slug_is_fetched_from_its_registry(stand: StandIn, optional: Path, tmp_path: Path) -> None:
+    """The bare slug a ClawHub row carries is installed from ClawHub (`clawhub/<slug>`), never read as an optional
+    skill's name; an optional skill's own name never leaves this install."""
+    def target(name: str) -> str:
+        return hub_index.target(tmp_path / "skills", {"HERMES_OPTIONAL_SKILLS": str(optional)}, name,
+                                policy=UrlPolicy(allow_private=True),
+                                endpoints=Endpoints(stand.rebase(f"https://{host}" for host in HOSTS)))
+
+    assert target("pdf-signer") == "clawhub/pdf-signer"
+    before = len(stand.requests)
+    assert target("pdf-reader") == "official/research/pdf-reader" and len(stand.requests) == before
+    assert target("anthropics/skills/skills/pdf") == "anthropics/skills/skills/pdf"
