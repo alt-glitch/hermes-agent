@@ -78,13 +78,13 @@ from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import (
-    STABLE_PROMPT_CHARS,
     ChatColumns,
     MessageRecord,
     SessionRecord,
     SessionStore,
     lineage,
     open_state,
+    stable_prompt,
 )
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
@@ -289,7 +289,7 @@ class Session:
                 reasoning=options.reasoning,
                 model_config={**(options.child.model_config if options.child else (
                     {"_preloaded_skills": setup.skills.text} if setup.skills.text else {})),
-                    **({STABLE_PROMPT_CHARS: len(pinned.prefix)} if pinned.prefix else {})},
+                    **(stable_prompt(pinned.prompt, len(pinned.prefix)) if pinned.prefix else {})},
                 parent_session_id=options.child.parent_id if options.child and not options.child.foreign else None,
                 chat=options.chat,
                 cron=options.cron)

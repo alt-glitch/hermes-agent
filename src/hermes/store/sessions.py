@@ -66,7 +66,15 @@ FTS_STORAGE_VERSION = 3
 
 STABLE_PROMPT_CHARS = "_stable_prompt_chars"
 """`sessions.model_config` key: how many leading characters of the pinned prompt are its stable tier (the head the
-Messages wire marks as a cache breakpoint of its own), so a resumed conversation keeps that breakpoint."""
+Messages wire marks as a cache breakpoint of its own), so a resumed conversation keeps that breakpoint. Read only
+while `STABLE_PROMPT_OF` names the pinned prompt: a re-pin that does not measure it (compaction, adopting a cron
+result) leaves the length stale, and a stale length is ignored."""
+STABLE_PROMPT_OF = "_stable_prompt_of"   # the hash of the prompt STABLE_PROMPT_CHARS measured
+
+
+def stable_prompt(prompt: str, chars: int) -> JsonObject:
+    """The `model_config` keys recording that *prompt*'s stable tier is its first *chars* characters."""
+    return {STABLE_PROMPT_CHARS: chars, STABLE_PROMPT_OF: text_hash(prompt)}
 
 
 def open_state(home_path: Path) -> Database:
@@ -260,8 +268,8 @@ class SessionStore:
                              [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
             conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?,"
                          f" model_config = json_set(CASE WHEN json_valid(model_config) THEN model_config ELSE '{{}}'"
-                         f" END, '$.{STABLE_PROMPT_CHARS}', ?) WHERE id = ?",
-                         (prompt_hash, tools_hash, stable_chars, session_id))
+                         f" END, '$.{STABLE_PROMPT_CHARS}', ?, '$.{STABLE_PROMPT_OF}', ?) WHERE id = ?",
+                         (prompt_hash, tools_hash, stable_chars, prompt_hash, session_id))
 
         self.db.write(change)
 
@@ -418,7 +426,8 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
                          preloaded_skills=as_str(config.get("_preloaded_skills")) or "",
-                         stable_prompt_chars=as_int(config.get(STABLE_PROMPT_CHARS)) or 0)
+                         stable_prompt_chars=(as_int(config.get(STABLE_PROMPT_CHARS)) or 0)
+                         if config.get(STABLE_PROMPT_OF) == text_hash(row[3]) else 0)
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:

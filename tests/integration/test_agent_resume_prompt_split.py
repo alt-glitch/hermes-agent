@@ -4,8 +4,10 @@
 was gone for the rest of the conversation). Real `Session`, `tests/e2e/fake_provider.py` answering the Anthropic
 Messages route."""
 
+import hashlib
 import json
 import os
+import sqlite3
 from pathlib import Path
 
 from tests.e2e import fake_provider
@@ -41,3 +43,37 @@ def test_a_resumed_conversation_keeps_its_prompt_split(tmp_path: Path) -> None:
               for body in bodies]
     assert len(shapes) == 3 and len(shapes[0]) == 2 and all(marked for _, _, marked in shapes[0])
     assert shapes[2] == shapes[1] == shapes[0]
+
+
+def test_a_prompt_repinned_elsewhere_is_never_split_at_a_stale_length(tmp_path: Path) -> None:
+    """The stored head length belongs to the prompt it measured. When another writer re-pins the conversation's prompt
+    without measuring it (main compacting a home the rewrite wrote, a cron result adopted), the resumed conversation
+    sends the new prompt whole rather than cut at the old length."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir()
+    work.mkdir()
+    server = fake_provider.serve([{"text": "a"}, {"text": "b"}], log)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+               "ANTHROPIC_API_KEY": "sk-ant-api03-test"}
+        home = Home.at(home_dir)
+        with Session.open(home, environ=env, cwd=work, options=SessionOptions(source="cli")) as session:
+            session.run_turn("one")
+            sid = session.id
+        repinned = "You are a prompt another writer pinned.\n\n" + "Other words for the same rules. " * 800
+        with sqlite3.connect(home_dir / "state.db") as db:   # what main's compaction writes: a new pin, our keys kept
+            digest = hashlib.sha256(repinned.encode()).hexdigest()
+            db.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, repinned))
+            db.execute("UPDATE sessions SET system_prompt_hash = ?, system_prompt = NULL WHERE id = ?", (digest, sid))
+        with Session.resume(home, sid, environ=env) as session:
+            session.run_turn("two")
+    finally:
+        server.shutdown()
+        server.server_close()
+    bodies = [r["body"] for r in map(json.loads, log.read_text().splitlines()) if r["body"].get("tools")]
+    assert len(bodies[0]["system"]) == 2                                   # the live split
+    assert [block["text"] for block in bodies[1]["system"]] == [repinned]   # whole, never cut at the old length
