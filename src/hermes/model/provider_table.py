@@ -15,6 +15,7 @@ from importlib import resources
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.core.endpoint import ALIASES
 from hermes.model.types import ApiMode, Minted
 
 if TYPE_CHECKING:
@@ -116,23 +117,37 @@ class Provider:
 class Catalog:
     providers: Mapping[str, Provider]
     endpoints: Mapping[str, Provider]
+    names: Mapping[str, str] = MappingProxyType({})
+    """Other spellings of an added (plugin) provider's id -> the id; built-in spellings live in
+    `hermes.core.endpoint.ALIASES`."""
+
+    def canonical(self, provider: str) -> str:
+        """*provider* (already folded by `ProviderId.parse`) or the added provider it is another name of."""
+        return self.names.get(provider, provider)
 
     def endpoint_for(self, host: str) -> Provider | None:
         """The quirks of an endpoint reached by URL alone; the most specific host wins."""
         matches = [pattern for pattern in self.endpoints if host == pattern or host.endswith("." + pattern)]
         return self.endpoints[max(matches, key=len)] if matches else None
 
-    def with_rows(self, rows: Iterable[Provider]) -> tuple[Catalog, tuple[str, ...]]:
-        """This table with *rows* added (a plugin's providers), and the ids refused because a row of that
-        id is already here: an added row never replaces one, built-in or added earlier."""
-        providers = dict(self.providers)
+    def with_rows(self, rows: Iterable[Provider], names: Mapping[str, Iterable[str]] = MappingProxyType({})
+                  ) -> tuple[Catalog, tuple[str, ...]]:
+        """This table with *rows* added (a plugin's providers) and their other *names* (row id -> spellings),
+        and the ids and names refused because Hermes already reads that name as a provider (a row here, a
+        built-in's alias, an earlier name): an added row or name never replaces one."""
+        providers, spellings = dict(self.providers), dict(self.names)
         clashes: list[str] = []
         for row in rows:
-            if row.id in providers or not row.id:
+            if row.id in providers or row.id in spellings or not row.id:
                 clashes.append(row.id)
-            else:
-                providers[row.id] = row
-        return Catalog(MappingProxyType(providers), self.endpoints), tuple(clashes)
+                continue
+            providers[row.id] = row
+            for name in names.get(row.id, ()):
+                if name in providers or name in spellings or name in ALIASES.entries:
+                    clashes.append(name)
+                else:
+                    spellings[name] = row.id
+        return Catalog(MappingProxyType(providers), self.endpoints, MappingProxyType(spellings)), tuple(clashes)
 
 
 _NAMES = frozenset(f.name for f in dataclasses.fields(Provider)) - {

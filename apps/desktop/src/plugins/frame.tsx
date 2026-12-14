@@ -8,6 +8,7 @@ import { parseJson } from '@hermes/wire'
 import { slotKey, type Instruction, type Load, type Notice, type Slot } from './messages'
 import * as sdk from './sdk'
 import { createLifetime } from './lifetime'
+import { bindHost } from './link'
 
 const moduleUrl = (text: string) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
 
@@ -64,6 +65,7 @@ type Item = Slot & ({ render: React.ComponentType } | { run: () => void | Promis
 
 async function load({ id, source, values }: Load, port: MessagePort) {
   const send = (message: Notice) => port.postMessage(message)
+  bindHost(send)
   const fail = (error: unknown) =>
     send({
       kind: 'failure',
@@ -92,6 +94,8 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       publish()
     }
   }
+  const events = new Map<string, Set<(event: sdk.HostEvent) => void>>()
+  const directives = new Set<string>()
   const register = (item: sdk.Contribution) => {
     switch (item.area) {
       case 'routes':
@@ -106,10 +110,17 @@ async function load({ id, source, values }: Load, port: MessagePort) {
         return add({ kind: 'status', id: item.id, title: item.id, render: item.render })
       case 'palette':
         return add({ kind: 'command', id: item.id, title: item.data.label, run: item.data.run })
+      case 'transcript.directive':
+        // Kept, not drawn yet: older transcripts show the directive line as text, as before.
+        directives.add(item.id)
+        return () => {
+          directives.delete(item.id)
+        }
       default:
         throw new Error('Unsupported contribution area. Use routes, statusBar or palette.')
     }
   }
+
   const context: sdk.PluginContext = {
     id,
     source: 'plugin:' + id,
@@ -118,6 +129,23 @@ async function load({ id, source, values }: Load, port: MessagePort) {
     registerMany: additions => {
       const off = additions.map(register)
       return () => off.forEach(fn => fn())
+    },
+    onEvent: (type, listener) => {
+      const listeners = events.get(type) ?? new Set()
+      events.set(type, listeners.add(listener))
+      const release = () => listeners.delete(listener)
+      context.onDispose(release)
+      return release
+    },
+    rest: path =>
+      Promise.reject(
+        new Error(
+          'This version of Hermes Desktop does not serve plugin REST routes (' + path.slice(0, 120) + ').',
+        ),
+      ),
+    os: {
+      revealPath: () => Promise.resolve(false),
+      writeClipboard: () => Promise.resolve(false),
     },
     registerSettingsPage: page => {
       const off = [page, ...(page.children ?? [])].map(item =>
@@ -169,7 +197,7 @@ async function load({ id, source, values }: Load, port: MessagePort) {
     const plugin = module.default
     if (plugin.id !== id) throw new Error('Plugin ID does not match its folder name.')
     await plugin.register(context)
-    if (!plugin.name.trim() || !items.size)
+    if (!plugin.name.trim() || (!items.size && !directives.size))
       throw new Error('A plugin needs a name and at least one supported contribution.')
     name = plugin.name
     publish()

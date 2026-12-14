@@ -18,6 +18,12 @@ export const notice = s.union(
   }),
   s.object({ kind: s.literal('save'), values: s.string({ max: 256 * 1024 }) }),
   s.object({ kind: s.literal('failure'), message: s.string({ max: 1000 }) }),
+  s.object({
+    kind: s.literal('notify'),
+    level: s.literal('error', 'warning', 'info', 'success'),
+    message: s.string({ min: 1, max: 500 }),
+  }),
+  s.object({ kind: s.literal('navigate'), path: s.string({ min: 1, max: 512 }) }),
 )
 
 export type Slot = s.Infer<typeof slot>

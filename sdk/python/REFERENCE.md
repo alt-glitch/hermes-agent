@@ -41,6 +41,9 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   importable, for a helper the plugin starts and stops itself (a bot, a server).
   **`CliContext.install_program(name) -> Path`** installs a program Hermes provisions (`chromium`, ...) from a
   setup command the person ran.
+- **Model provider accounts** (`[[provider]]`): `names` (other spellings of the id), `status` and `sign_out`
+  (`hermes auth status|logout|disconnect` and the desktop's account card print and do what the plugin says),
+  `SignIn.redirect` (a loopback browser sign-in with main's paste fallback), `Credential.id`, `plugin.root_home`.
 - **`CommandCall.surface`** and **`CommandCall.ask_choice(title, choices)`** (None where nothing can ask: answer
   with text then); **`CliContext.ui`** (`choose`, `checklist`, `ask`, `confirm`; None without a terminal).
 
@@ -123,7 +126,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[command]]` | `name` (`[a-z0-9][a-z0-9_-]{0,31}`), `description`, `handler`; `args`, `aliases` | `handler(call: CommandCall) -> str` |
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
 | `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on); (1.6) `enabled` (the plugin turns it on itself), `home_env` (its home-channel variable), `home` (the home when nothing sets one) | `factory(setup: PlatformSetup) -> Adapter`; `enabled(plugin) -> bool` (only `True` turns it on; asked when config.yaml has no `enabled` for it and no `env` variable is set; 2 s) |
-| `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
+| `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`; (1.6) `names` (other spellings of the id, read in `model.provider` and `hermes auth`; a name Hermes already reads as a provider is refused), `status`, `sign_out`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
 | `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`; 1.6: `delegation`, `terminal`, `browser_page`), `name`, `label`, `factory`; (1.6) `summary`, `check`, `doctor`, `setup`, `route_keys` as the family reads them | `factory(plugin) -> object` (terminal: `factory(setup, plugin) -> Backend`); `check(plugin) -> str or None`; `doctor(plugin) -> list[DoctorRow]` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
@@ -139,7 +142,7 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), (1.6) `root_home` (the root profile's directory), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)`; (1.6) `surface`, `redact(text)` |
 | `UrlVerdict`, `UrlRefusal` | (1.6) `check_url`'s answer: `url`, `refusal` (`message`, `host`, `rule`, `source`) or None |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
@@ -159,8 +162,10 @@ not offered (and `hermes plugins doctor` says so).
 |---|---|
 | `ProviderCall` | `provider`, `model`, `messages`, `tools` (chat-completions shape; assistant rows carry the `reasoning_details` your earlier replies streamed), `plugin`, `session_id`, `purpose` (`main`, `auxiliary`), `task`, `max_tokens`, `temperature`, `reasoning` (`Reasoning(enabled, effort)` or None), `response_format`, `cache_ttl`, `timeout` (read timeout, s), `credential` (the stored `Credential` the request uses, or None), `environ` (for programs you start), `cancelled()` |
 | `ProviderError(message, *, reason, retryable, fallback, status, retry_after)` | a failure in Hermes' words (`REASONS`); `fallback=False` keeps Hermes from trying the user's next provider |
-| `Credential(kind, secret, label, expires_at, extra)` | a stored sign-in; Hermes keeps it as a pool row of the provider, refreshes it with your `refresh` once (under the store's lock) within 120 s of `expires_at` |
-| `SignIn` | `show(text)`, `open(url)`, `ask(prompt, *, secret=False)`: what a sign-in may do with the person |
+| `Credential(kind, secret, label, expires_at, extra, id)` | a stored sign-in; Hermes keeps it as a pool row of the provider (in the previous Hermes' shape: `extra` at the top level, `expires_at_ms`; a key named like one of Hermes' row fields is not kept), refreshes it with your `refresh` once (under the store's lock) within 120 s of `expires_at`; (1.6) `id` is the stored row's id |
+| `SignIn` | `show(text)`, `open(url)`, `ask(prompt, *, secret=False)`: what a sign-in may do with the person; (1.6) `plugin` (the plugin's handle for the profile signing in); `redirect(authorize, *, callback, port, timeout, label) -> query`: a browser sign-in coming back to a loopback listener on 127.0.0.1 (`authorize(redirect_uri)` returns the address to open); over SSH or without a graphical browser the person pastes the address the browser ended on |
+| `ProviderStatus(logged_in, label, lines)` | (1.6) `status(credentials, plugin)`'s answer: `hermes auth status` prints `lines`; the desktop's account card shows `logged_in` |
+| `SignedOut(removed, message)` | (1.6) `sign_out(credentials, plugin, *, revoke, account)`'s answer: the ids of the stored credentials Hermes removes and the words printed; `revoke` is true for `hermes auth disconnect` and the desktop's Disconnect, `account` is `--sub` |
 
 Hermes folds the chunks as it folds any chat-completions stream. A transport that raises, yields something
 other than a dict, sends nothing for `timeout` seconds or cannot be imported ends that one request with a

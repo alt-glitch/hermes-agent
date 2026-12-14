@@ -267,7 +267,7 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
     name = request.provider.strip()
     if not name:
         return Provider(id="", wire=ApiMode.CHAT), request.base_url
-    provider = str(ProviderId.parse(name))
+    provider = table.canonical(str(ProviderId.parse(name)))
     if provider == "auto":
         provider = "custom" if request.base_url else _auto(environ, table, auth, request.config)
     row = table.providers.get(provider)

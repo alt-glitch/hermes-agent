@@ -130,6 +130,10 @@ class PluginHandle:
     def home(self) -> Path:
         return self._home.path
 
+    @property
+    def root_home(self) -> Path:
+        return self._home.root
+
     def cache_dir(self, kind: str) -> Path:
         if kind not in CACHE_KINDS:
             raise PluginError(f"plugin {self.id} asked for the cache folder {kind!r}; Hermes' are "

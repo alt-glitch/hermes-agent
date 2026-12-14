@@ -283,6 +283,13 @@ class Plugin(Protocol):
         ...
 
     @property
+    def root_home(self) -> Path:
+        """(API 1.6) The root profile's directory (equal to `home` in the root profile), for a store a named
+        profile inherits from the root (`main`'s google accounts). Hermes' own files there are not the plugin's
+        to write."""
+        ...
+
+    @property
     def settings(self) -> Mapping[str, Any]:
         """The declared settings as the user set them (else their `env`, else their default), read now. (1.6) A
         `strict` setting whose stored value does not fit raises `SettingError` when it is read (the rest of the

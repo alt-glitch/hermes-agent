@@ -264,7 +264,8 @@ def _providers(plugins: Plugins | None) -> Catalog | None:
 
     table, clashes = catalog(plugins)
     for clash in clashes:
-        log.warning("a plugin's model provider %r is not offered: a provider of that id already exists", clash)
+        log.warning("a plugin's model provider %r is not offered: Hermes already reads that name as a provider",
+                    clash)
     return table
 
 

@@ -22,17 +22,21 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, assert_never
+from urllib.parse import parse_qs, urlsplit
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.login import flow as _flow
+from hermes.model.credentials.login.codex import ssh_hint
 from hermes.model.credentials.login.flow import (
     Console,
     DeviceCode,
     LoginFailed,
+    Loopback,
     OpenPage,
     Redirect,
     Tls,
     Visit,
+    callback_page,
     device_instructions,
     transport,
 )
@@ -481,6 +485,9 @@ FLOWS: Mapping[str, Callable[[Context, list[PoolRow]], SignedIn]] = {
 # A plugin provider's own sign-in ------------------------------------------------------------------
 
 
+SIGN_IN_TIMEOUT = seconds(600.0)  # `main`'s plugin PKCE login (DEFAULT_OAUTH_TIMEOUT_SECONDS)
+
+
 class SignInUI:
     """The console a plugin's `sign_in(ui)` is handed (`hermes_plugin.provider.SignIn`): straight-line calls
     that a terminal answers at once and an `Attempt` turns into `Progress` for a remote client. Every call
@@ -508,11 +515,61 @@ class SignInUI:
     def ask(self, question: str, *, secret: bool = False) -> str:
         return (self._console.secret if secret else self._console.ask)(question)
 
+    def redirect(self, authorize: Callable[[str], str], *, callback: str = "/callback", port: int = 0,
+                 timeout: Seconds = SIGN_IN_TIMEOUT, label: str = "") -> dict[str, str]:
+        """A browser sign-in that comes back to a loopback listener (RFC 8252), as `main`'s plugin PKCE login
+        (hermes_cli/auth_oauth_pkce_plugin.py `login`): where a browser here cannot open (SSH, no display), the
+        person pastes the address the browser ended on, or presses Enter once a tunnel delivered it."""
+        console = self._console
+        server = Loopback("127.0.0.1", port, callback, callback_page(label or "Hermes"))
+        uri = f"http://127.0.0.1:{server.port}{callback}"
+        try:
+            url = authorize(uri)
+        except BaseException:
+            server.server.server_close()
+            raise
+        wait = seconds(max(5.0, timeout))
+        console.say(f"\nOpen this URL to authorize Hermes{f' with {label}' if label else ''}:\n  {url}\n")
+        console.say(f"Waiting for callback on {uri} (timeout {int(wait)}s, Ctrl+C to cancel)...")
+        console.show(Redirect(url, uri, wait))
+        if console.remote or (self._open_browser and not console.graphical):
+            ssh_hint(console, uri)
+            console.say(PASTE_HINT.format(uri=uri))
+            pasted = console.ask("Callback URL (or Enter once the browser says you are signed in): ")
+            if pasted.strip():
+                server.server.server_close()
+                return _callback(pasted)
+            wait = seconds(10.0)
+        elif self._open_browser:
+            with contextlib.suppress(Exception):
+                if not console.open_url(url):
+                    console.say("Could not open the browser automatically; use the URL above.")
+        result = server.wait(wait, console.stop)
+        if result is None:
+            raise TimeoutError(f"no sign-in came back to {uri} in {int(wait)} s")
+        return {key: value for key, value in result.items() if value is not None}
+
     def wait(self, delay: Seconds) -> None:
         self._console.sleep(delay)
 
     def now(self) -> EpochSeconds:
         return self._console.now()
+
+
+PASTE_HINT = ("If you cannot forward the loopback port (for example on a remote VM or container),\n"
+              "complete sign-in in your local browser; after the browser shows a connection-refused\n"
+              "page for {uri}?code=...&state=..., copy the full URL from the address bar\nand paste it here:\n")
+"""`main`'s words (auth_oauth_pkce_plugin `_print_manual_paste_hint`)."""
+
+
+def _callback(pasted: str) -> dict[str, str]:
+    """The query of a pasted callback address (`main`'s `parse_oauth_callback_url`): ValueError for text that
+    carries neither `code` nor `error`."""
+    cleaned = pasted.strip().strip("\"'<>")
+    params = parse_qs(urlsplit(cleaned).query)
+    if not any(params.get(k) for k in ("code", "error")):
+        raise ValueError("Callback URL must include ?code=...&state=... (or an ?error=... from the provider).")
+    return {key: params[key][0] for key in ("code", "state", "error", "error_description") if params.get(key)}
 
 
 Flow = Callable[["Context", list[PoolRow]], SignedIn]
