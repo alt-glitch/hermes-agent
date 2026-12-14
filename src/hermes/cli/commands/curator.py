@@ -348,7 +348,7 @@ def _command(ctx: Context) -> int:
         case "pin" | "unpin":
             return _pin(skills, args.skill, action == "pin", change)
         case "lock" | "unlock":
-            return _lock(skills, args.skill, action == "lock", change)
+            return _lock(ctx, settings, args.skill, action == "lock")
         case "list-unmanaged":
             _list_unmanaged(skills)
         case "adopt":
@@ -402,27 +402,28 @@ def _pin(skills: library.Library, name: str, pinned: bool, change: _Change) -> i
     return 0
 
 
-def _lock(skills: library.Library, name: str, locked: bool, change: _Change) -> int:
-    """Any skill of the profile can be locked; the lock is kept under its folder name, the name printed."""
+def _lock(ctx: Context, settings: SkillSettings, name: str, locked: bool) -> int:
+    """Any skill the profile sees can be locked (`main`'s `_set_lock`); the lock is kept under its folder name,
+    which is the name printed."""
     verb = "lock" if locked else "unlock"
-    if (entry := skills.local.get(name)) is None:
+    if (path := library.find(ctx.home, settings, name)) is None:
         print(f"curator: no skill named '{name}' in the active profile — nothing to {verb}. "
               "`hermes skills list` shows the names.")
         return 1
-    name = entry.skill_dir.name
+    key = path.name
     try:
-        change(entry.name, verb)
+        library.lock(ctx.home, settings, key, locked)
     except (OSError, ValueError):
-        print(f"curator: could not record the {verb} for '{name}': skills/.usage.json is damaged or not writable. "
+        print(f"curator: could not record the {verb} for '{key}': skills/.usage.json is damaged or not writable. "
               "Repair it or move it aside.")
         return 1
     if locked:
-        print(f"curator: locked '{name}'. The agent can no longer change it: skill_manage, write_file, patch and "
+        print(f"curator: locked '{key}'. The agent can no longer change it: skill_manage, write_file, patch and "
               "terminal refuse, in normal turns and the background passes alike, and the curator won't archive "
               "it. It stays readable and auto-loadable, and you can still edit it yourself. Unlock with "
-              f"`hermes curator unlock {name}`.")
+              f"`hermes curator unlock {key}`.")
     else:
-        print(f"curator: unlocked '{name}'. The agent may edit it again.")
+        print(f"curator: unlocked '{key}'. The agent may edit it again.")
     return 0
 
 

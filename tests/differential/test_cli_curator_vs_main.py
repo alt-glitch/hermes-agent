@@ -9,6 +9,7 @@ masked). Timestamps are days in the past plus an hour, so "Nd ago" reads the sam
 """
 
 import json
+import re
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -71,6 +72,22 @@ def recorded(home: Path) -> None:
     usage.write_text(json.dumps(records, indent=2))
 
 
+def named(home: Path) -> None:
+    """Skills whose name is not their folder's (`cat/dir-a` is `named-b`), a name that prefixes another's
+    (`git`, `git-helpers`), and an archived `named-b` already there, so a second archive collides."""
+    library(home)
+    skills = home / "skills"
+    _skill(skills, "cat/dir-a", "named-b")
+    _skill(skills, "git")
+    _skill(skills, "git-helpers")
+    _skill(skills, ".archive/named-b", "named-b")
+    usage = skills / ".usage.json"
+    records = json.loads(usage.read_text())
+    for name in ("named-b", "git", "git-helpers"):
+        records[name] = {"created_by": "agent", "created_at": _ago(40), "use_count": 1, "last_used_at": _ago(35)}
+    usage.write_text(json.dumps(records, indent=2))
+
+
 def bare(home: Path) -> None:
     """Hand-made skills only: no records, no state, no archive."""
     for name in ("one", "two"):
@@ -102,6 +119,10 @@ CASES = {
     "reads": (library, "", STATUS_AND_LISTS),
     "usage-json": (recorded, "", ["usage --json", "usage --json --sort name --provenance agent",
                                   "usage --json --sort recent", "usage", "status"]),
+    "name-vs-folder": (named, "", ["lock named-b", "status", "unlock named-b", "lock dir-a", "unlock dir-a",
+                                   "pin named-b", "unpin named-b", "usage", "archive named-b", "list-archived",
+                                   "restore named-b", "list-archived", "archive git-helpers", "restore git",
+                                   "restore git-helpers", "status"]),
     "reads-disabled": (library, "disabled", ["status"]),
     "reads-tuned": (library, "tuned", ["status", "prune --dry-run"]),
     "reads-zeros": (library, "zeros", ["status", "prune --dry-run"]),
@@ -123,7 +144,8 @@ CASES = {
     "adopt-all": (library, "", ["adopt --all-unmanaged --yes", "status", "list-unmanaged"]),
     "archive-restore": (library, "", ["archive alpha", "archive beta", "archive nope", "archive hubby", "archive bund",
                                       "restore old", "restore nope", "restore beta", "restore hubby",
-                                      "archive gamma", "archive nested", "list-archived", "restore nested",
+                                      "archive gamma", "restore gamma", "archive gamma", "archive nested", "list-archived",
+                                      "restore nested",
                                       "status"]),
     "archive-twice": (library, "", ["archive beta", "restore beta", "archive beta", "list-archived",
                                     "restore beta", "list-archived"]),
@@ -161,6 +183,10 @@ def _library(home: Path) -> tuple[list[str], object]:
     return [_stamp_suffix(folder) for folder in folders], data
 
 
+# A second archive of one name goes to "<folder>-<UTC second>": the second differs between the two runs.
+_ARCHIVE_STAMP = re.compile(r"-\d{14}\b")
+
+
 def _stamp_suffix(folder: str) -> str:
     head, _, tail = folder.rpartition("-")
     return f"{head}-<YYYYmmddHHMMSS>" if head and len(tail) == 14 and tail.isdigit() else folder
@@ -174,7 +200,8 @@ def _side(tmp_path: Path, side: str, seed: Path, config: str, steps: list[str]) 
     ran = []
     for step in steps:
         line, marker, stdin = step.partition(" <<")
-        ran.append(run(side, ["curator", *line.split()], root, stdin=stdin if marker else None))
+        out, err, code = run(side, ["curator", *line.split()], root, stdin=stdin if marker else None)
+        ran.append(Ran(_ARCHIVE_STAMP.sub("-<YYYYmmddHHMMSS>", out), err, code))
     return ran, _library(root / "h")
 
 
@@ -189,3 +216,20 @@ def test_curator_matches_main(tmp_path: Path, case: str) -> None:
     for step, old, new in zip(steps, main_ran, new_ran, strict=True):
         assert new == old, f"hermes curator {step}"
     assert new_library == main_library
+
+
+def test_text_counter_prints_where_main_stops(tmp_path: Path) -> None:
+    """A counter written as text: main's usage table stops with a traceback; ours prints it as its number. The
+    --json form prints the record as written on both sides (contracts/intended/REASONS.md)."""
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    recorded(seed)
+    usage = seed / "skills" / ".usage.json"
+    usage.write_text(usage.read_text().replace('"view_count": 7,', '"view_count": "7",'))
+    steps = ["usage --json", "usage"]
+    (main_json, main_table), _ = _side(tmp_path, "main", seed, "", steps)
+    (new_json, new_table), _ = _side(tmp_path, "new", seed, "", steps)
+    assert new_json == main_json and '"view_count": "7"' in new_json.out
+    assert main_table.code == 1 and "ValueError" in main_table.err
+    assert new_table.code == 0 and new_table.err == ""
+    assert "  hubby                                     hub          0     7      0     7  1d ago\n" in new_table.out

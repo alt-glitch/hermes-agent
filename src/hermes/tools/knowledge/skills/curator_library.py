@@ -365,11 +365,23 @@ def _locked(home: Home, settings: SkillSettings, name: str) -> Generator[edits.S
         yield skills
 
 
+def find(home: Home, settings: SkillSettings, name: str) -> Path | None:
+    """The skill folder *name* (declared name, folder name or categorized path, in any skills directory) resolves
+    to, as skill_view resolves it."""
+    return edits.Skills(settings, home.root, home.profile.name, scan=False).find(name)
+
+
+def lock(home: Home, settings: SkillSettings, key: str, locked: bool) -> None:
+    """Record the skill folder *key* locked or unlocked: the key the agent's write guard resolves to (`main`'s
+    `set_locked`). It binds the agent and the curator; the person's own archive and restore ignore it."""
+    with _locked(home, settings, key):
+        Changes(settings, ledger=False).apply(lambda data: _record(data, key).update(locked=locked))
+
+
 def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledger: bool,
            prune_builtins: bool) -> Path | None:
     """The person's *action* on skill *name*; for a move, where the skill went. A pin of a name with no local
-    skill is recorded as asked (it applies once such a skill exists). A lock binds the skill's folder name.
-    Locks do not stop the person's own archive or restore: they stop the agent and the curator."""
+    skill is recorded as asked (it applies once such a skill exists)."""
     with _locked(home, settings, name) as skills:
         installed, builtins = hub.installed(settings.local), builtin_names(settings.local)
         move = Changes(settings, ledger=ledger)
@@ -393,8 +405,7 @@ def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledge
             source = contained(settings.local, entry.rel)
             kind = origin(entry, builtins, installed)
             builtin = kind == "bundled"
-            if action not in ("lock", "unlock") and (kind == "hub" or entry.name in ESSENTIAL_SKILLS or
-                    (builtin and action != "archive")):
+            if kind == "hub" or entry.name in ESSENTIAL_SKILLS or (builtin and action != "archive"):
                 raise ValueError(f"Skill belongs to its upstream source: {name}")
             name = entry.name
             if not safe_name(name):
@@ -406,8 +417,6 @@ def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledge
             match action:
                 case "pin" | "unpin":
                     _record(data, name)["pinned"] = action == "pin"
-                case "lock" | "unlock":
-                    _record(data, source.name)["locked"] = action == "lock"
                 case "adopt":
                     _record(data, name)["created_by"] = "agent"
                 case "archive" | "restore":
