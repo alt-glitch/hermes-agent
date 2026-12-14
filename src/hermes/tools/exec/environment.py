@@ -8,22 +8,25 @@ import importlib
 import os
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hermes.core import platform
 from hermes.core.background import Process
 from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
+from hermes.tools.device.backend import DeviceBackend
+from hermes.tools.device.route import DeviceCall
 from hermes.tools.exec import shell
 from hermes.tools.exec.backends.contract import Backend
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
-from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, unknown_backend
+from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_backend
 from hermes.tools.exec.processes import Processes, recover
 from hermes.tools.registry.types import ConversationState, Provisioner, ToolContext
 
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"
+_DEVICES = "exec.devices"   # device id -> the user's computer's environment (`device="user"` calls)
 _PROCS = PROCESSES_KEY
 _HOST_PATH_PREFIXES = ("/home/", "/Users/")   # a host home: never a directory inside a sandbox
 
@@ -85,13 +88,16 @@ def _register_close(state: ConversationState) -> None:
 
 def close(state: ConversationState) -> None:
     """Kill the conversation's background processes (except those asked to persist), then tear
-    down its backend."""
+    down its backends."""
     procs: Processes | None = state.extra.get(_PROCS)
     env: Environment | None = state.extra.pop(_ENV, None)
+    devices: dict[str, Environment] = state.extra.pop(_DEVICES, {})
     try:
         if procs is not None:
             procs.close()
     finally:
+        for device in devices.values():
+            device.close()
         if env is not None:
             env.close()
 
@@ -129,7 +135,10 @@ def active(state: ConversationState) -> Environment | None:
 
 def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
     """The conversation's environment for *policy*, created on first use. Raises `BackendError`
-    (or its subclasses) when the backend cannot be created, `ImportError` when a package is missing."""
+    (or its subclasses) when the backend cannot be created, `ImportError` when a package is missing.
+    A `device="user"` call (`ctx.device_call`) gets the user's computer's environment instead."""
+    if ctx.device_call is not None:
+        return _device(ctx, ctx.device_call, policy)
     with _lock(ctx.state):
         env: Environment | None = ctx.state.extra.get(_ENV)
         if env is not None and env.key == (policy.backend, policy.image):
@@ -147,6 +156,31 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
         return env
+
+
+def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Environment:
+    """The user's computer's environment for this conversation: its own slot, shell state and cwd (starting in the
+    declared directory), so the agent's own environment is never replaced or entered (`main`'s 5d70920c37)."""
+    device = call.route.device
+    with _lock(ctx.state):
+        devices: dict[str, Environment] = ctx.state.extra.setdefault(_DEVICES, {})
+        env = devices.get(device.device_id)
+        if env is not None and isinstance(env.backend, DeviceBackend) and env.backend.route is call.route:
+            return env
+        if env is not None:
+            env.close()
+        env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~")
+        devices[device.device_id] = env
+        _register_close(ctx.state)
+        return env
+
+
+def device_backend(ctx: ToolContext, call: DeviceCall) -> DeviceBackend:
+    """The backend *call* (a `device="user"` call on *ctx*'s conversation) runs on."""
+    backend = _device(ctx, call, policy(ctx.config, ctx.environ)).backend
+    if not isinstance(backend, DeviceBackend):
+        raise TypeError("the device slot holds another backend")
+    return backend
 
 
 def grant(state: ConversationState, values: Mapping[str, str]) -> None:

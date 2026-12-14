@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
 from hermes.tools.exec.egress import daemon, sandbox
 from hermes.tools.exec.egress.state import ProxyState, read_mappings
 from hermes.tools.exec.policy import docker_binary, docker_host_access
@@ -33,7 +33,7 @@ _GONE = ("No such container", "is not running", "no such container")
 _INSTALL_HINT = "Install Docker (or fix PATH) and retry, or run `hermes setup terminal` to switch to Local."
 
 
-class Docker:
+class Docker(FileJobs):
     name = "docker"
     scratch = "/tmp"
 
@@ -65,9 +65,6 @@ class Docker:
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         if not self._keep:

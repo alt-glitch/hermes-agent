@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.device.route import DeviceCall, DeviceRoute
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.shell_hooks import Live
@@ -377,6 +378,8 @@ class ToolContext:
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     bots: BotDoor | None = None        # Bot Mode's delivery into teammates' Bot Chats; None: no live owner here
+    user_device: DeviceRoute | None = None  # the user's own computer, declared by the Desktop; None: none here
+    device_call: DeviceCall | None = None   # set inside a `device="user"` call: its commands run on that computer
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none

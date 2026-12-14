@@ -33,6 +33,7 @@ if sys.platform == "win32":
     import winreg
     from ctypes import wintypes
 
+from hermes.core.units import Seconds, seconds
 from hermes.tools.browser import cdp, persistent
 from hermes.tools.browser.local import LaunchError, browser_environ
 from hermes.tools.browser.settings import Settings, read
@@ -761,7 +762,7 @@ def holders(src: str) -> list[psutil.Process]:
     return found
 
 
-def close_holding(src: str, pin: str, timeout: float = 15.0) -> tuple[bool, str]:
+def close_holding(src: str, pin: str, timeout: Seconds = seconds(15)) -> tuple[bool, str]:
     """Terminate the browser tree holding *src* and wait for the profile to free. Destructive (unsaved tabs are
     lost): run only with the user's approval."""
     procs = holders(src)
