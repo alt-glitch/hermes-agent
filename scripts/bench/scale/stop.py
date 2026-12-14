@@ -4,6 +4,7 @@ after each tree, so one tree's leftovers never serve, or lock, the next one's ru
 the page cache, so each tree starts cold (`evict.py`)."""
 
 import signal
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -25,7 +26,22 @@ def stop(home: Path) -> int:
     for process in alive:
         process.kill()
     evict_home(home)  # the next run starts cold
+    print(f"{home}: hermes indexes {indexes(home)}", file=sys.stderr)
     return len(mine)
+
+
+def indexes(home: Path) -> list[str]:
+    """This build's indexes present in the home's state.db: logged at every stop, so a run that drops one (another
+    tree's migration, a rebuild of `messages`) is named by the stop that follows it."""
+    db = home / "state.db"
+    if not db.exists():
+        return []
+    conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+    try:
+        return [row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'hermes_%' ORDER BY 1")]
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

@@ -751,7 +751,9 @@ def _listed_rows(conn: sqlite3.Connection, ids: Sequence[str]) -> list[ListedSes
     """The rows *ids* names, in that order, as a listing shows them."""
     found = {row[0]: row for row in conn.execute(f"{_ROW} WHERE s.id IN (SELECT value FROM json_each(?))",
                                                  (json.dumps(list(ids)),))}
-    return [_listed(conn, found[ident]) for ident in ids if ident in found]
+    listed = [_listed(conn, found[ident]) for ident in ids if ident in found]
+    shown = previews(conn, [row.id for row in listed])
+    return [replace(row, preview=shown[row.id]) for row in listed]
 
 
 def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
@@ -778,8 +780,8 @@ def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
         tip = conn.execute(f"{_ROW} WHERE s.id = ?", (chain[-1],)).fetchone()
         _, _, _, tip_title, _, cwd, repo, active, count, _ = tip
         title = tip_title if tip_title is not None else _nearest_title(conn, chain[:-1], title)
-    return ListedSession(chain[-1], source or "", created, title, preview(conn, chain[-1]), active, cwd, repo,
-                         int(count or 0), bool(pinned))
+    return ListedSession(chain[-1], source or "", created, title, "", active, cwd, repo, int(count or 0),
+                         bool(pinned))
 
 
 class LastTurn(StrEnum):
@@ -840,16 +842,35 @@ def _nearest_title(conn: sqlite3.Connection, ancestors: list[str], fallback: str
     return fallback
 
 
+_TYPED = ("FROM messages WHERE session_id = {session} AND role = 'user' AND content IS NOT NULL"
+          " AND COALESCE(display_kind, '') <> 'hidden' ORDER BY timestamp, id")
+_PREVIEW_HEADS = 2  # rows a listing reads per session at once: a compaction carrier with nothing kept, then the typing
+
+
 def preview(conn: sqlite3.Connection, session_id: str) -> str:
     """The first thing the user typed in *session_id*, on one line, clipped."""
-    rows = conn.execute(
-        "SELECT content FROM messages WHERE session_id = ? AND role = 'user' AND content IS NOT NULL"
-        " AND COALESCE(display_kind, '') <> 'hidden' ORDER BY timestamp, id", (session_id,))
-    for (content,) in rows:
+    for (content,) in conn.execute(f"SELECT content {_TYPED.format(session='?')}", (session_id,)):
         raw = _typed_text(str(content))
         if raw is not None:
             return _shape(raw)
     return ""
+
+
+def previews(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, str]:
+    """`preview` of each of *ids* in one statement (a listing of 2,000 ran 2,000 before): the first rows each
+    session's user typed, read down `idx_messages_session`; a session whose first rows are all compaction
+    carriers with nothing kept is read whole, as `preview` reads it."""
+    heads: dict[str, list[str]] = {ident: [] for ident in ids}
+    sql = (f"SELECT m.session_id, m.content FROM json_each(?) j JOIN messages m ON m.id IN"
+           f" (SELECT id {_TYPED.format(session='j.value')} LIMIT {_PREVIEW_HEADS})"
+           " ORDER BY m.session_id, m.timestamp, m.id")
+    for session, content in conn.execute(sql, (json.dumps(list(heads)),)):
+        heads[session].append(str(content))
+    shown = {}
+    for ident, rows in heads.items():
+        raw = next((raw for content in rows if (raw := _typed_text(content)) is not None), None)
+        shown[ident] = _shape(raw) if raw is not None else preview(conn, ident) if len(rows) == _PREVIEW_HEADS else ""
+    return shown
 
 
 def _typed_text(content: str) -> str | None:
