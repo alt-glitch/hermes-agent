@@ -275,7 +275,6 @@ __all__ += [
     "questions",
     "review",
     "session",
-    "silence",
     "titles",
     "transcript",
 ]

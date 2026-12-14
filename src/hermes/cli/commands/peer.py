@@ -22,10 +22,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING
 
-from hermes.agent.silence import delivered
 from hermes.cli.commands.config import effective
 from hermes.core.config.store import ConfigStore
 from hermes.core.profiles.names import canonical
+from hermes.core.silence import delivered
 from hermes.core.text import sanitize_display_text
 
 if TYPE_CHECKING:
