@@ -1,9 +1,12 @@
 """Stored rows (`hermes.store.catalog`) as wire records. The one place a row becomes a `Message`."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, assert_never
 
 from hermes.agent import Typed
 from hermes.agent.conversation import codec
+from hermes.core.ids import InvalidId, stored_session_id, tool_call_id
+from hermes.core.program import Program
 from hermes.model import supported_efforts
 from hermes.rpc.types import (
     AttachmentId,
@@ -121,9 +124,20 @@ def refused_by(status: Status, denied_by: DeniedBy | None) -> RefusedBy | None:
             return None
 
 
+def _program(program: Program | None, row: StoredMessage) -> Program | None:
+    """A stored program under the row's own call and session (a row copied into another session reads as its)."""
+    if program is None:
+        return None
+    try:
+        return replace(program, call=tool_call_id(row.tool_call_id), session=stored_session_id(row.session_id))
+    except InvalidId:
+        return program
+
+
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
-        ended = codec.decode_tool(row.display_metadata, row.content or "").ended
+        kept = codec.decode_tool(row.display_metadata, row.content or "")
+        ended = kept.ended
         status = ended.status if ended is not None else None
         end = tool_end(status) if status is not None else None
         failed = end not in (None, "succeeded")
@@ -132,7 +146,7 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
         ending = None if ended is None else ToolEnding(end=tool_end(ended.status), duration_s=ended.took,
                                                        refused_by=refused_by(ended.status, ended.denied_by))
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
-                               is_error=failed, edits=changes, ending=ending),)
+                               is_error=failed, edits=changes, ending=ending, program=_program(kept.program, row)),)
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))

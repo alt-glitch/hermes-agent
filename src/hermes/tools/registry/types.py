@@ -209,6 +209,7 @@ class ToolOutcome:
     denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
+    program: Program | None = None  # display only: the calls a code-mode program made, stored with its row
 
 
 @dataclass(frozen=True, slots=True)

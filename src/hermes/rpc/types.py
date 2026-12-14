@@ -16,6 +16,7 @@ from typing import Literal, NewType
 from hermes.core.edits import FileEdit
 from hermes.core.ids import SessionId as SessionId  # the kernel's brand is the wire's
 from hermes.core.ids import TurnId as TurnId
+from hermes.core.program import Program
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
 from hermes.store.queries import IdentifierMatch, Span, TitleMatch
@@ -176,6 +177,9 @@ class ToolResultPart:
     ending: ToolEnding | None = None
     """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
     as `tool.finished` said them live (None for older rows)."""
+    program: Program | None = None
+    """For an `execute_code` call in code mode: the program's calls as its last `program.changed` showed them, so
+    a session opened later draws them under the call (None for every other call and for older rows)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

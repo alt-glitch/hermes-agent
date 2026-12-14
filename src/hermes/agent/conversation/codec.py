@@ -44,6 +44,7 @@ from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.edits import FileEdit
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
+from hermes.core.program import Program, from_stored, stored_form
 from hermes.tools import DeniedBy, Status
 
 WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
@@ -173,9 +174,10 @@ def _stub(stub: Stub) -> JsonObject:
 
 
 def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
-               changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
-    """The outcome belongs to the call, even when compaction shortens the result."""
-    if ended is None and stub is None and not changes:
+               changes: tuple[FileEdit, ...] = (), program: Program | None = None) -> JsonObject | None:
+    """The outcome belongs to the call, even when compaction shortens the result; so do the calls a code-mode
+    program made (`program`, display only)."""
+    if ended is None and stub is None and not changes and program is None:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
     if ended is not None:
@@ -187,6 +189,8 @@ def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
+    if program is not None:
+        part["program"] = stored_form(program)
     return {KEY: {"v": VERSION, "parts": [part], "digest": digest(content, None)}}
 
 
@@ -222,6 +226,7 @@ class ToolRow:
 
     ended: Ending | None = None
     stub: Stub | None = None
+    program: Program | None = None
 
 
 def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
@@ -236,11 +241,12 @@ def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
         ended = Ending(Status(_str(part, "status")), _denied_by(part.get("denied_by")),
                        float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0
                        else None) if "status" in part else None
+        program = from_stored(part["program"]) if "program" in part else None
         match part.get("t"):
             case "output":
-                return ToolRow(ended, None)
+                return ToolRow(ended, None, program)
             case "stub":
-                return ToolRow(ended, _decode_stub(part, content))
+                return ToolRow(ended, _decode_stub(part, content), program)
     except ValueError:  # unreadable metadata or a status from a different version
         return ToolRow()
     return ToolRow()
