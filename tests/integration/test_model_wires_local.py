@@ -106,6 +106,27 @@ def test_chat_completions_round_trip(chat_server: StandIn) -> None:
     assert turn.usage is not None and turn.usage.total_tokens == 17
 
 
+@pytest.mark.parametrize("chunk", [
+    {"error": "upstream timeout"},
+    {"choices": None, "error_type": "invalid_request_error",
+     "error_message": "Requested token count exceeds the model's maximum context length of 8192 tokens."},
+    {"choices": [{"index": 0, "delta": {}, "finish_reason": "error_finish"}]},
+], ids=["text error", "choiceless error_type", "error_finish"])
+def test_an_error_chunk_after_text_fails_the_call_never_an_answer(chunk: dict[str, Any]) -> None:
+    """Harness 21: a provider that reports a failure inside a 200 stream, after some text, fails the call with its
+    own words where it gave some; the text before it is never taken for the answer (`main`: its SDK raises on a
+    text `error`, 48cca664c6 reads DeepInfra's choiceless chunk, `error_finish` ends the stream as an error)."""
+    from hermes.model import ModelError
+
+    events = [{"choices": [{"index": 0, "delta": {"content": "Hel"}}]}, chunk]
+    with StandIn(events, done=True) as server:
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=f"{server.url}/v1", api_key="sk-1"), {})
+        with pytest.raises(ModelError) as raised:
+            complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {})
+    said = str(chunk.get("error") or chunk.get("error_message") or "")
+    assert said in raised.value.classified.message
+
+
 def test_chat_reasoning_is_displayed_once_and_replayed_separately() -> None:
     opaque = {"type": "reasoning.encrypted", "data": "opaque"}
     fragments = [

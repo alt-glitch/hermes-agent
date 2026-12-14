@@ -492,7 +492,7 @@ class Accumulator:
             error = choice.get("error")
             if isinstance(error, Mapping) and any(error.values()):
                 raise ModelError(classify(None, str(error.get("message") or error), code=str(error.get("code") or "")))
-            if choice.get("finish_reason") == "error":
+            if choice.get("finish_reason") in ("error", "error_finish"):   # `main`'s _PROVIDER_STREAM_ERROR_FINISH_REASONS
                 raise ModelError(Classified(Reason.incomplete_response, None, "Provider reply ended with an error."))
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
