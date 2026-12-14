@@ -24,7 +24,7 @@ from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers import config_files
-from hermes.rpc.handlers.records import session_of
+from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
@@ -353,7 +353,7 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
         services.streams.unfollow(params.session, call.connection)
         if params.session is not None and params.end_reason is not None:
             row = services.catalog.get(params.session)
-            key = SessionId(row.id) if row is not None else params.session
+            key = session_ref(row.id) if row is not None else params.session
             # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
             # session.detach); only a terminal UI conversation, never a chat or a desktop one
             if (row is not None and row.source == "tui" and not row.ended
