@@ -11,6 +11,7 @@ and stops the running turn at once (the model stream is cut, a running command i
 question is cancelled). Questions tools put to the user go to the `ask` callable given at open.
 """
 
+import enum
 import itertools
 import logging
 import threading
@@ -113,6 +114,14 @@ class Rewound:
     text: str
     rows: int
     uid: str
+
+
+class Refined(enum.Enum):
+    """What `Session.refine` did."""
+
+    STARTED = "started"            # the review runs in the background
+    EMPTY = "empty"                # nothing to review yet: the conversation has no message
+    UNAVAILABLE = "unavailable"    # this conversation does not review (one-shot, delegated child), or one still runs
 
 
 class SessionNotFound(LookupError):
@@ -914,6 +923,23 @@ class Session:
         plus the side question; tools denied; at most three requests). Nothing is stored or changed;
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
         return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
+
+    def refine(self, focus: str = "") -> Refined:
+        """`/refine [focus]`: review this conversation for memory (and skills, when it has skill_manage) now, in the
+        background, whatever the cadence or `auxiliary.background_review.enabled` say; *focus* is what the person
+        wants it to prioritise. What it saves reaches `on_review`. Raises `SessionBusy` while a turn runs."""
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            if not any(m.get("role") == "user" for m in self.transcript.messages):
+                return Refined.EMPTY
+            started = self._review.refine(
+                focus, self.transcript.wire(), skills="skill_manage" in self.surface.names, surface=self.surface,
+                tools=self._tools, request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
+                                                                           system_prefix=self._system_prefix))
+            return Refined.STARTED if started else Refined.UNAVAILABLE
+        finally:
+            self._lock.release()
 
     def on_review(self, listener: Callable[[ReviewSaved], None] | None) -> None:
         """Be told (from the review's thread) what a background review saved; None stops it. Show
