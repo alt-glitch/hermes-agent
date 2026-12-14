@@ -13,12 +13,9 @@ import { App, Driver, stopStandins, until } from './harness.ts'
 let apps: App[] = []
 
 afterEach(async () => {
-  for (const app of apps) {
-    app.process.kill('SIGKILL')
-    // oxlint-disable-next-line no-await-in-loop -- one app at a time
-    await app.exited
-    stopStandins(app.dir)
-  }
+  for (const app of apps) app.process.kill('SIGKILL')
+  await Promise.all(apps.map(app => app.exited))
+  for (const app of apps) stopStandins(app.dir)
   apps = []
 })
 
