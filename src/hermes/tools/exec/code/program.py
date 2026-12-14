@@ -138,7 +138,13 @@ class ProgramRun:
             self._scheduler.close()
 
     def _stop_with_turn(self) -> None:
-        self.cancel.set(self._turn.reason or "interrupted")
+        self._halt(self._turn.reason or "interrupted")
+
+    def _halt(self, reason: str) -> None:
+        """Stop the run: refuse every call not yet started, then tell the running ones. In this order, a call the
+        program issues once a running call has seen the stop (its next line) is refused, never run."""
+        self._scheduler.stop()
+        self.cancel.set(reason)
 
     # --- the program's side ----------------------------------------------------------------------------------
 
@@ -178,7 +184,7 @@ class ProgramRun:
     def end(self, ending: Ending, error: str = "") -> Program | None:
         """The program settled: stop what it started, wait for running calls, publish its end."""
         if ending in ("timeout", "interrupted"):
-            self.cancel.set(ending)
+            self._halt(ending)
         self._scheduler.stop()
         self._scheduler.join()
         duration = round(time.time() - self._started, 3)
@@ -197,7 +203,7 @@ class ProgramRun:
             return self._held + (time.monotonic() - self._held_since if self._open else 0.0)
 
     def expired(self) -> None:
-        self.cancel.set("timeout")
+        self._halt("timeout")
 
     # --- the host's side -------------------------------------------------------------------------------------
 
