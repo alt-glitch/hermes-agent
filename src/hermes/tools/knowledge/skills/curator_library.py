@@ -130,11 +130,11 @@ def rows(settings: SkillSettings, *, platform: str | None = None) -> list[dict[s
     return list(result.values())
 
 
-def latest_activity(row: Mapping[str, Any]) -> str | None:
+def latest_activity(record: Mapping[str, object]) -> str | None:
     """The newest use, view or patch stamp as written (`created_at` left out, so a skill never used stays
     "never")."""
-    stamps = [(stamp, str(row[field])) for field in ("last_used_at", "last_viewed_at", "last_patched_at")
-              if (stamp := date(row.get(field)))]
+    stamps = [(stamp, str(record[field])) for field in ("last_used_at", "last_viewed_at", "last_patched_at")
+              if (stamp := date(record.get(field)))]
     return max(stamps, key=lambda pair: pair[0])[1] if stamps else None
 
 
@@ -149,13 +149,70 @@ def _total(value: object) -> int:
 
 
 @dataclass(frozen=True, slots=True)
+class SkillRow:
+    """One skill's `.usage.json` record with every missing field at its default (`main`'s `_report_row`)."""
+
+    name: str
+    record: Mapping[str, object]  # backfilled, in the order written then the defaults' order
+    provenance: str               # agent | bundled | hub | external | plugin
+    persisted: bool               # a record exists (a backfilled one does not)
+    has_provenance_key: bool      # the written record has a `created_by` key (any value)
+
+    @property
+    def use_count(self) -> int:
+        return _total(self.record.get("use_count"))
+
+    @property
+    def view_count(self) -> int:
+        return _total(self.record.get("view_count"))
+
+    @property
+    def patch_count(self) -> int:
+        return _total(self.record.get("patch_count"))
+
+    @property
+    def activity_count(self) -> int:
+        """Use, view and patch events together."""
+        return self.use_count + self.view_count + self.patch_count
+
+    @property
+    def last_activity_at(self) -> str | None:
+        return latest_activity(self.record)
+
+    @property
+    def created_at(self) -> str | None:
+        value = self.record.get("created_at")
+        return value if isinstance(value, str) else None
+
+    @property
+    def created_by(self) -> object:
+        return self.record.get("created_by")
+
+    @property
+    def state(self) -> object:
+        return self.record.get("state")
+
+    @property
+    def pinned(self) -> bool:
+        return bool(self.record.get("pinned"))
+
+    def json(self) -> dict[str, object]:
+        """The row `hermes curator usage --json` prints: name, the record, provenance, `_persisted`, then the
+        newest activity and the activity count."""
+        row: dict[str, object] = {"name": self.name, **self.record, "provenance": self.provenance,
+                                  "_persisted": self.persisted}
+        row.update(last_activity_at=self.last_activity_at, activity_count=self.activity_count)
+        return row
+
+
+@dataclass(frozen=True, slots=True)
 class Library:
     """A profile's skills as the curator classifies them for the person (`main`'s tools/skill_usage.py
     reports): who owns each one, which the curator manages, which it could, and one backfilled row each."""
 
-    records: Mapping[str, dict[str, Any]]  # .usage.json, values that are not objects dropped
-    local: Mapping[str, SkillEntry]        # the profile's own skills by name (external and plugin ones not)
-    provenance: Mapping[str, str]          # every listed skill: agent | bundled | hub | external | plugin
+    records: Mapping[str, Mapping[str, object]]  # .usage.json, values that are not objects dropped
+    local: Mapping[str, SkillEntry]              # the profile's own skills by name (external and plugin ones not)
+    provenance: Mapping[str, str]                # every listed skill: agent | bundled | hub | external | plugin
     bundled: frozenset[str]
     hub: frozenset[str]
     prune_builtins: bool
@@ -199,39 +256,33 @@ class Library:
     def managed(self, name: str) -> bool:
         return managed(self.records.get(name, {}))
 
-    def row(self, name: str, **extra: object) -> dict[str, Any]:
-        """*name*'s record with every missing field at its default, then *extra*, the newest activity and the
-        activity count (the shape `hermes curator usage --json` prints)."""
+    def row(self, name: str, provenance: str | None = None) -> SkillRow:
+        """*name*'s record with every missing field at its default."""
         raw = self.records.get(name)
         fresh = usage._empty_record()
         record = {**raw, **{k: v for k, v in fresh.items() if k not in raw}} if raw is not None else fresh
-        row = {"name": name, **record, **extra}
-        row.update(last_activity_at=latest_activity(row),
-                   activity_count=sum(_total(row.get(key)) for key in ("use_count", "view_count", "patch_count")))
-        return row
+        return SkillRow(name, record, provenance or self.provenance.get(name, "agent"), raw is not None,
+                        raw is not None and "created_by" in raw)
 
-    def curated(self) -> list[dict[str, Any]]:
+    def curated(self) -> list[SkillRow]:
         """The skills the curator manages: marked ones (and bundled ones under `curator.prune_builtins`), plus a
         pinned local skill it could manage, so a pin never vanishes from the status."""
         names = {name for name in self.local if name not in self.hub
                  and (self.prune_builtins if name in self.bundled else self.managed(name))}
         names.update(name for name, record in self.records.items()
                      if record.get("pinned") and name in self.local and self.eligible(name))
-        return [self.row(name, _persisted=name in self.records, provenance=self.provenance.get(name, "agent"))
-                for name in sorted(names)]
+        return [self.row(name) for name in sorted(names)]
 
-    def unmanaged(self) -> list[dict[str, Any]]:
+    def unmanaged(self) -> list[SkillRow]:
         """Local skills the curator could manage but has no marker for (older records, or made by hand)."""
-        return [self.row(name, has_provenance_key="created_by" in self.records.get(name, {}),
-                         has_record=name in self.records)
-                for name in sorted(self.local) if name not in self.hub and name not in self.bundled
+        return [self.row(name) for name in sorted(self.local) if name not in self.hub and name not in self.bundled
                 and not self.managed(name) and self.eligible(name)]
 
-    def usage(self) -> list[dict[str, Any]]:
+    def usage(self) -> list[SkillRow]:
         """One row per skill in the profile's skills directory (bundled and hub ones too) and per enabled plugin
         skill, by name. Skills of `skills.external_dirs` are not the profile's: they are left out."""
-        return [self.row(name, provenance=kind, _persisted=name in self.records)
-                for name, kind in sorted(self.provenance.items()) if name in self.local or kind == "plugin"]
+        return [self.row(name, kind) for name, kind in sorted(self.provenance.items())
+                if name in self.local or kind == "plugin"]
 
 
 def _record(data: dict[str, Any], name: str) -> dict[str, Any]:

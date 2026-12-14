@@ -7,7 +7,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
-from typing import Any
 
 from hermes.agent.checkpoints.maintenance import format_bytes
 from hermes.cli.context import Context
@@ -41,32 +40,31 @@ def _usage(ctx: Context, skills: library.Library) -> None:
     args = ctx.args
     rows = skills.usage()
     if args.provenance:
-        rows = [row for row in rows if row["provenance"] == args.provenance]
+        rows = [row for row in rows if row.provenance == args.provenance]
     if args.sort == "recent":
-        rows.sort(key=lambda row: row["last_activity_at"] or "", reverse=True)
+        rows.sort(key=lambda row: row.last_activity_at or "", reverse=True)
     elif args.sort == "activity":
-        rows.sort(key=lambda row: row["activity_count"], reverse=True)
+        rows.sort(key=lambda row: row.activity_count, reverse=True)
     if args.json:
-        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        print(json.dumps([row.json() for row in rows], indent=2, ensure_ascii=False))
         return
     if not rows:
         print("curator: no skills found")
         return
-    kinds = [row["provenance"] for row in rows]
+    kinds = [row.provenance for row in rows]
     print(f"skills: {len(rows)} total  (agent={kinds.count('agent')}  bundled={kinds.count('bundled')}  "
           f"hub={kinds.count('hub')}  external={kinds.count('external')}  plugin={kinds.count('plugin')})\n")
     print(f"  {'skill':40s}  {'origin':8s}  {'use':>4s}  {'view':>4s}  {'patch':>5s}  {'act':>4s}  last_activity")
     for row in rows:
-        print(f"  {row['name'][:40]:40s}  {row['provenance']:8s}  {row['use_count']:>4d}  {row['view_count']:>4d}  "
-              f"{row['patch_count']:>5d}  {row['activity_count']:>4d}  {_when(row['last_activity_at'])}")
+        print(f"  {row.name[:40]:40s}  {row.provenance:8s}  {row.use_count:>4d}  {row.view_count:>4d}  "
+              f"{row.patch_count:>5d}  {row.activity_count:>4d}  {_when(row.last_activity_at)}")
 
 
-def _rows(title: str, rows: list[dict[str, Any]]) -> None:
+def _rows(title: str, rows: list[library.SkillRow]) -> None:
     print(f"\n{title}:")
     for row in rows:
-        print(f"  {row['name']:40s}  activity={row['activity_count']:3d}  use={row['use_count']:3d}  "
-              f"view={row['view_count']:3d}  patches={row['patch_count']:3d}  "
-              f"last_activity={_when(row['last_activity_at'])}")
+        print(f"  {row.name:40s}  activity={row.activity_count:3d}  use={row.use_count:3d}  "
+              f"view={row.view_count:3d}  patches={row.patch_count:3d}  last_activity={_when(row.last_activity_at)}")
 
 
 def _status(ctx: Context, options: CuratorSection, skills: library.Library) -> None:
@@ -93,25 +91,25 @@ def _status(ctx: Context, options: CuratorSection, skills: library.Library) -> N
         print("\nno curator-managed skills")
         _unmanaged_summary(skills)
         return
-    kinds = [row["provenance"] for row in rows]
+    kinds = [row.provenance for row in rows]
     print(f"\ncurator-managed skills: {len(rows)} total  "
           f"(agent-created={kinds.count('agent')}  bundled={kinds.count('bundled')})")
     for state in ("active", "stale", "archived"):
-        print(f"  {state:10s} {sum(1 for row in rows if row.get('state', 'active') == state)}")
-    if pinned := [row["name"] for row in rows if row.get("pinned")]:
+        print(f"  {state:10s} {sum(1 for row in rows if row.state == state)}")
+    if pinned := [row.name for row in rows if row.pinned]:
         print(f"\npinned ({len(pinned)}): {', '.join(pinned)}")
     _unmanaged_summary(skills)
-    active = [row for row in rows if row.get("state", "active") == "active"]
+    active = [row for row in rows if row.state == "active"]
     if not active:
         return
     _rows("least recently active (top 5)",
-          sorted(active, key=lambda row: row["last_activity_at"] or row.get("created_at") or "")[:5])
+          sorted(active, key=lambda row: row.last_activity_at or row.created_at or "")[:5])
 
-    def busy(row: dict[str, Any]) -> tuple[int, str]:
-        return row["activity_count"], row["last_activity_at"] or ""
+    def busy(row: library.SkillRow) -> tuple[int, str]:
+        return row.activity_count, row.last_activity_at or ""
 
     most = sorted(active, key=busy, reverse=True)[:5]
-    if most[0]["activity_count"] > 0:
+    if most[0].activity_count > 0:
         _rows("most active (top 5)", most)
     _rows("least active (top 5)", sorted(active, key=busy)[:5])
 
@@ -120,7 +118,7 @@ def _unmanaged_summary(skills: library.Library) -> None:
     rows = skills.unmanaged()
     if not rows:
         return
-    legacy = sum(1 for row in rows if not row["has_provenance_key"])
+    legacy = sum(1 for row in rows if not row.has_provenance_key)
     print(f"\nunmanaged (no provenance marker): {len(rows)} total")
     print(f"  pre-dates marker    {legacy}")
     print(f"  foreground-created  {len(rows) - legacy}")
@@ -435,9 +433,9 @@ def _list_unmanaged(skills: library.Library) -> None:
         return
     print(f"unmanaged skills ({len(rows)}):")
     for row in rows:
-        why = f"created_by:{row.get('created_by') or 'null'}" if row["has_provenance_key"] else "no marker"
-        print(f"  {row['name']:44s} activity={row['activity_count']:4d}  "
-              f"last_activity={_when(row['last_activity_at']):14s}  ({why})")
+        why = f"created_by:{row.created_by or 'null'}" if row.has_provenance_key else "no marker"
+        print(f"  {row.name:44s} activity={row.activity_count:4d}  "
+              f"last_activity={_when(row.last_activity_at):14s}  ({why})")
     print("\nadopt one with `hermes curator adopt <name>`, or all with `hermes curator adopt --all-unmanaged`")
 
 
@@ -466,7 +464,7 @@ def _adopt(ctx: Context, skills: library.Library, change: _Change) -> int:
         if names:
             print("curator: pass either skill names or --all-unmanaged, not both")
             return 1
-        names = [row["name"] for row in skills.unmanaged()]
+        names = [row.name for row in skills.unmanaged()]
         if not names:
             print("curator: no unmanaged skills to adopt")
             return 0
@@ -550,11 +548,11 @@ def _prune(ctx: Context, options: CuratorSection, skills: library.Library, chang
     now = datetime.now(UTC)
     found = []
     for row in skills.curated():
-        last = library.date(row["last_activity_at"] or row.get("created_at"))
-        if row.get("pinned") or row.get("state") == "archived" or last is None:
+        last = library.date(row.last_activity_at or row.created_at)
+        if row.pinned or row.state == "archived" or last is None:
             continue
         if (idle := max(0, (now - last).days)) >= days:
-            found.append((row["name"], idle))
+            found.append((row.name, idle))
     if not found:
         print(f"curator: nothing to prune (no unpinned skills idle >= {days}d)")
         return 0

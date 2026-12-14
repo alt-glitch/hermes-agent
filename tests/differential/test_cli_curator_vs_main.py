@@ -61,6 +61,16 @@ def library(home: Path) -> None:
         "last_run_summary": "archived 2 skills\nold → umbrella\nfoo → umbrella"}))
 
 
+def recorded(home: Path) -> None:
+    """The library with a record for every skill, so no row is backfilled with a creation stamp of "now"."""
+    library(home)
+    usage = home / "skills" / ".usage.json"
+    records = json.loads(usage.read_text())
+    records.update(zeta={"created_at": _ago(3), "use_count": 2}, bund={"created_at": _ago(4)},
+                   hubby={"created_at": _ago(5), "view_count": 7, "last_viewed_at": _ago(1)})
+    usage.write_text(json.dumps(records, indent=2))
+
+
 def bare(home: Path) -> None:
     """Hand-made skills only: no records, no state, no archive."""
     for name in ("one", "two"):
@@ -90,6 +100,8 @@ STATUS_AND_LISTS = ["status", "list-unmanaged", "list-archived", "usage", "usage
 CASES = {
     # (home, config, steps; a step is a command line after `hermes curator`, with `<<text` for stdin)
     "reads": (library, "", STATUS_AND_LISTS),
+    "usage-json": (recorded, "", ["usage --json", "usage --json --sort name --provenance agent",
+                                  "usage --json --sort recent", "usage", "status"]),
     "reads-disabled": (library, "disabled", ["status"]),
     "reads-tuned": (library, "tuned", ["status", "prune --dry-run"]),
     "reads-zeros": (library, "zeros", ["status", "prune --dry-run"]),
