@@ -6,6 +6,9 @@ then and there (a blocking prompt) or later from any thread (an RPC `turn.respon
 waits until the first of: an answer, an interrupt of the turn (`cancelled`), the host's callable
 raising (`undelivered`). Then `QuestionClosed` is published, once, and the tool gets its reply.
 Every answer after the first, and any answer after the close, is refused.
+
+While a question is open the conversation is parked on a person: `HumanWaits` records that time (`main`'s
+approval/human_wait.py, #79719), so a limit on the agent's own running time can leave it out.
 """
 
 import itertools
@@ -17,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from hermes.model import Cancel, ToolCall
 from hermes.tools.questions.types import Approval, ApprovalReply, Decision, NoReply, Outcome, Question, Reply
+from hermes.tools.questions.waits import HumanWaits
 
 if TYPE_CHECKING:
     from hermes.agent.plugin_hooks import Fired
@@ -83,6 +87,7 @@ class Asking:
     emit: Callable[[QuestionOpened | QuestionClosed], None]
     ids: itertools.count[int]
     session_id: str
+    waits: HumanWaits                  # the conversation's; a child working for this turn adds to it
     hooks: Fired | None = None         # plugin `approval.*` hooks; None when no plugin wants them
 
     def for_call(self, call: ToolCall) -> CallAsker:
@@ -98,7 +103,7 @@ class Asking:
         def cancelled() -> None:
             pending.answer(NoReply(Outcome.CANCELLED, f"the turn was stopped ({self.cancel.reason or 'interrupted'})"))
 
-        with self.cancel.on_cancel(cancelled):
+        with self.cancel.on_cancel(cancelled), self.waits.waiting():
             try:
                 if not pending.closed:
                     self.host(pending)

@@ -241,6 +241,11 @@ class Turn:
     pictures: Pictures | None = None   # None: a picture a tool returns goes as its text
     hints: bool = False                # project context files of directories the tools reach join their results
 
+    def human_wait_s(self) -> float:
+        """Seconds this conversation has spent waiting on a person's answer so far (harness 67). A deadline over agent
+        work reads it at its start and leaves out the difference at its end (`main`'s excluded_seconds)."""
+        return self.asking.waits.seconds() if self.asking is not None else 0.0
+
     def chat(self) -> ChatRequest:
         messages = self.transcript.wire(instructions=self.instructions)
         return ChatRequest(messages, self.surface.tools, session_id=self.session_id, system_prefix=self.system_prefix)

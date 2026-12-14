@@ -94,6 +94,7 @@ from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
 from hermes.tools.exec import process_values
 from hermes.tools.exec.environment import reattach
+from hermes.tools.questions.waits import HumanWaits
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
@@ -232,6 +233,7 @@ class Session:
         self._ask = ask
         self._channel: Asking | None = None   # a delegated child's: the asker of the turn it works for
         self._question_ids = itertools.count(1)
+        self._waits = HumanWaits.for_config(setup.config)
         self._listener: Callable[[CompletionReady], None] | None = None
         self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
@@ -430,7 +432,7 @@ class Session:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
             asking = (replace(self._channel, cancel=cancel) if self._channel is not None
-                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
+                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._waits, self._fired)
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,

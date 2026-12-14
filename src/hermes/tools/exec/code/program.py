@@ -50,6 +50,7 @@ from hermes.tools import registry
 from hermes.tools.exec.code.schedule import Request, Scheduler, Stopped
 from hermes.tools.exec.code.signatures import EXCLUDED
 from hermes.tools.questions.types import Asker, NoReply, Outcome, Question, Reply
+from hermes.tools.questions.waits import HumanWaits
 from hermes.tools.registry.dispatch import run
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
@@ -111,10 +112,7 @@ class ProgramRun:
         self._turn = ctx.cancel
         self._ctx = replace(ctx, programmatic=True, pictures=False, cancel=self.cancel,
                             ask=None if ctx.ask is None else self._asker(ctx.ask))
-        self._asking = threading.Lock()
-        self._open = 0                     # questions the calls have open now
-        self._held = 0.0                   # seconds with at least one open, before `_held_since`
-        self._held_since = 0.0
+        self._waits = HumanWaits.for_config(ctx.config)   # the calls' questions open: not program time
         self._started = time.time()
         self._calls: dict[int, ProgramCall] = {}
         self._issued = 0                   # calls the program asked for, refused ones included: the next index
@@ -208,8 +206,7 @@ class ProgramRun:
 
     def waited(self) -> float:
         """Seconds the calls have spent waiting on the person (any question open): not program time."""
-        with self._asking:
-            return self._held + (time.monotonic() - self._held_since if self._open else 0.0)
+        return self._waits.seconds()
 
     def expired(self) -> None:
         self._halt(_TIMED_OUT)
@@ -221,17 +218,8 @@ class ProgramRun:
             if self.cancel.is_set:
                 return NoReply(Outcome.CANCELLED, f"the program ended ({self.cancel.reason or 'stopped'}) "
                                                   "before this call was put to the user")
-            with self._asking:
-                if not self._open:
-                    self._held_since = time.monotonic()
-                self._open += 1
-            try:
+            with self._waits.waiting():
                 return ask(question)
-            finally:
-                with self._asking:
-                    self._open -= 1
-                    if not self._open:
-                        self._held += time.monotonic() - self._held_since
         return asked
 
     @staticmethod

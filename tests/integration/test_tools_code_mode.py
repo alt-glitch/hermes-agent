@@ -20,6 +20,7 @@ from hermes.model import Cancel, ToolCall
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.exec.code.program import ProgramRun
 from hermes.tools.questions.types import ApprovalReply
+from hermes.tools.questions.waits import HumanWaits
 from hermes.tools.registry.dispatch import run
 from hermes.tools.registry.surface import build
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext, ToolOutcome
@@ -242,7 +243,8 @@ def _asked_run(tmp_path: Path, code: str, host: object, hooks: _Hooks | None = N
     surface = build(SurfaceContext("cli", "fake-model", "custom", False, config, environ))
     call = ToolCall("call_1", "execute_code", json.dumps({"code": code}))
     turn = Cancel()
-    asking = Asking(host=host, cancel=turn, emit=lambda _event: None, ids=itertools.count(), session_id="s1")
+    asking = Asking(host=host, cancel=turn, emit=lambda _event: None, ids=itertools.count(), session_id="s1",
+                    waits=HumanWaits(360.0))
     seen: list[Program] = []
     state = ConversationState(observe_program=seen.append)
     ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=config, session_id="s1", platform="cli",
