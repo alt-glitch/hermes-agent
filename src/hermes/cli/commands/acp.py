@@ -8,6 +8,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+import hermes.plugins as plugins
 from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
@@ -42,4 +43,7 @@ def main(ctx: Context) -> int:
     from hermes.rpc import claim_stdout
     from hermes.rpc.acp import serve
 
+    # Before any session: enabled plugins' packages this build has not prepared (stdout is the protocol's, so the
+    # lines go to the log, as a gateway's do).
+    plugins.prepare_at_start(ctx.home, ctx.environ, server=True)
     return serve(ctx.home, sys.stdin.buffer, claim_stdout())
