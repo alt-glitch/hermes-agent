@@ -47,7 +47,7 @@ _WHERE = {
     "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
     "left_out": "scope", "left_out_command": "scope",
-    "prepare_at_start": "installation.prepared",
+    "prepare_at_start": "installation.prepared", "prepare_every_profile": "installation.prepared",
 }
 
 __all__ = [
@@ -93,6 +93,7 @@ __all__ = [
     "plugin_terminals",
     "plugin_toolsets",
     "prepare_at_start",
+    "prepare_every_profile",
     "previous_api",
     "previous_api_notice",
     "profile_skill_dirs",
@@ -137,7 +138,7 @@ if TYPE_CHECKING:
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
     from hermes.plugins.installation.fetch import FetchError, Source
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
-    from hermes.plugins.installation.prepared import prepare_at_start
+    from hermes.plugins.installation.prepared import prepare_at_start, prepare_every_profile
     from hermes.plugins.installation.records import CatalogPin, Record
     from hermes.plugins.runtime.call import Failed
     from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded

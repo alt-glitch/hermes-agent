@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
-    "enable_plugin", "idle_tasks", "install", "install_plugin", "interactive", "list_", "pack", "prepare", "remove",
+    "enable_plugin", "idle_tasks", "install", "install_plugin", "interactive", "list_", "pack", "remove",
     "search", "show", "trust_update_url", "update", "update_plugins", "validate",
 ]
 
@@ -314,19 +314,6 @@ def capabilities(ctx: Context) -> int:
         assert entry.manifest is not None
         offers = entry.manifest.contributions()
         print(f"  {entry.id}: " + (", ".join(f"{n} {kind}" for kind, n in offers.items()) or "nothing"))
-    return 0
-
-
-def prepare(ctx: Context) -> int:
-    """`hermes plugins prepare [--all-profiles]` (unlisted): what an update runs with the new build."""
-    from hermes.plugins.installation import prepared
-
-    def say(line: str) -> None:
-        print(line, flush=True)
-
-    if getattr(ctx.args, "all_profiles", False):
-        return prepared.every_profile(ctx.home, ctx.environ, say)
-    prepared.prepare_enabled(ctx.home, ctx.environ, say)
     return 0
 
 

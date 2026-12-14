@@ -25,6 +25,10 @@ def main(ctx: Context) -> int:
     from hermes.services import update as service
 
     args, home, environ = ctx.args, ctx.home, ctx.environ
+    if getattr(args, "prepare_plugins", False):
+        from hermes.plugins import prepare_every_profile
+
+        return prepare_every_profile(home, environ, lambda line: print(line, flush=True))
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):
