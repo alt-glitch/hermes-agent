@@ -86,7 +86,7 @@ export class LoopbackLeases {
 
   /** Stop every forward: the connection changed or went away. */
   closeAll(): void {
-    for (const [port, lease] of [...this.#leases]) this.#drop(port, lease)
+    for (const [port, lease] of this.#leases) this.#drop(port, lease)
   }
 
   get size(): number {

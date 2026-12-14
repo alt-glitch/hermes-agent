@@ -21,7 +21,14 @@ const HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]', 'LOCALHOST', 'examp
 const PORTS = [3000, 5173, 8080]
 
 type Step =
-  | { kind: 'load'; host: string; port: number; scheme: 'http' | 'https'; path: string; outcome: 'ok' | 'gone' | 'fail' }
+  | {
+      kind: 'load'
+      host: string
+      port: number
+      scheme: 'http' | 'https'
+      path: string
+      outcome: 'ok' | 'gone' | 'fail'
+    }
   | { kind: 'wait'; ms: number }
   | { kind: 'closeAll' }
 
@@ -34,7 +41,10 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     path: fc.constantFrom('/', '/about', '/docs?q=1#top', '/a%20b?x=y&z#h'),
     outcome: fc.constantFrom('ok' as const, 'ok' as const, 'ok' as const, 'gone' as const, 'fail' as const),
   }),
-  fc.record({ kind: fc.constant('wait' as const), ms: fc.constantFrom(1000, REACH_LEASE_MS / 2, REACH_LEASE_MS) }),
+  fc.record({
+    kind: fc.constant('wait' as const),
+    ms: fc.constantFrom(1000, REACH_LEASE_MS / 2, REACH_LEASE_MS),
+  }),
   fc.record({ kind: fc.constant('closeAll' as const) }),
 )
 
@@ -50,21 +60,24 @@ describe('loopback reach', () => {
         const closed: number[] = []
         let outcome: 'ok' | 'gone' | 'fail' = 'ok'
         let opens = 0
-        const leases = new LoopbackLeases(async remotePort => {
-          opens += 1
-          if (outcome === 'gone') return null
-          if (outcome === 'fail') throw new Error('forward refused')
-          const localPort = nextPort++
-          open.set(localPort, remotePort)
-          return {
-            localPort,
-            close: () => {
-              expect(open.has(localPort)).toBe(true)
-              open.delete(localPort)
-              closed.push(localPort)
-            },
-          }
-        }, () => now)
+        const leases = new LoopbackLeases(
+          async remotePort => {
+            opens += 1
+            if (outcome === 'gone') return null
+            if (outcome === 'fail') throw new Error('forward refused')
+            const localPort = nextPort++
+            open.set(localPort, remotePort)
+            return {
+              localPort,
+              close: () => {
+                expect(open.has(localPort)).toBe(true)
+                open.delete(localPort)
+                closed.push(localPort)
+              },
+            }
+          },
+          () => now,
+        )
         // The model: remote port -> [local port, expiry] of the live lease.
         const live = new Map<number, { local: number; until: number }>()
         try {

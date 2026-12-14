@@ -178,7 +178,10 @@ export class Connections {
     try {
       return (await this.#deps.ssh.reach(target.id, profile, url)) ?? url
     } catch (error) {
-      this.#deps.log.warn('ssh', `browser reach failed for ${url}: ${error instanceof Error ? error.message : String(error)}`)
+      this.#deps.log.warn(
+        'ssh',
+        `browser reach failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      )
       return url
     }
   }
