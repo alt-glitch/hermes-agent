@@ -49,6 +49,7 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     Identity,
+    ImageLinks,
     MediaKind,
     MediaRef,
     Outbound,
@@ -65,7 +66,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.teams")
 
-CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True,
+CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLinks.NATIVE,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.DOCUMENT}))
 PATH = sdk.PATH
@@ -266,6 +267,9 @@ class TeamsAdapter:
                                                     content_url=f"data:{kind};base64,{base64.b64encode(data).decode()}"))
             if out.file.caption and not text:
                 text = out.file.caption
+        if out.image is not None:   # by its URL, typed as `main`'s `send_image` typed every picture
+            activity.add_attachments(sdk.Attachment(content_type="image/png", content_url=out.image.url))
+            text = text or out.image.alt or None
         if out.buttons:
             activity.add_card(_card(text or "", out.buttons))
             text = None

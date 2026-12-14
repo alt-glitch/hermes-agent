@@ -42,6 +42,7 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.email import sender as _sender
@@ -51,6 +52,7 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
@@ -68,7 +70,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.email")
 
-CAPS = AdapterCaps(max_len=50_000, files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT}))
+CAPS = AdapterCaps(max_len=50_000, files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT}),
+                   image_links=ImageLinks.NATIVE)
+_ENGLISH = Strings()
 # Only these headers are needed to turn a sender away; one byte past the cap is asked for, so a
 # truncated answer is refused instead of trusted.
 _HEADER_CAP = 64 * 1024
@@ -234,7 +238,10 @@ class EmailAdapter:
 
     async def send(self, out: Outbound) -> SendResult:
         recipient = out.target.chat.chat_id
-        if out.file is None:
+        if out.image is not None:   # linked in the body, never downloaded (`main`'s `send_multiple_images`)
+            line = _ENGLISH("platform.email.image_line", url=out.image.url)
+            body, attachment = "\n\n".join([out.image.alt, line] if out.image.alt else [line]), None
+        elif out.file is None:
             body, attachment = out.text, None
         else:
             body, attachment = out.file.caption or out.text, Path(out.file.path)

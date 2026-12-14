@@ -42,6 +42,7 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     Identity,
+    ImageLinks,
     MediaKind,
     MediaRef,
     Outbound,
@@ -84,7 +85,7 @@ class WhatsAppCloudAdapter:
         self.gate = gate
         self.ffmpeg = ffmpeg
         self.caps = AdapterCaps(max_len=max(1024, 4096 - prefix_len), typing=True, typing_every=20.0, buttons=True,
-                                files=frozenset(_KIND), inline_text_files=True)
+                                files=frozenset(_KIND), inline_text_files=True, image_links=ImageLinks.NATIVE)
         self._server: Bound | None = None
         self._sink: Sink | None = None
         self._closed = asyncio.Event()
@@ -202,6 +203,9 @@ class WhatsAppCloudAdapter:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out)
+        if out.image is not None:   # by its link: Meta fetches it (`main`'s `send_image` with a URL)
+            block = {"link": out.image.url} | ({"caption": out.image.alt} if out.image.alt else {})
+            return await self._message(out, "image", block)
         text = render(out.text)
         if out.buttons:
             return await self._message(out, "interactive", _interactive(text, out.buttons))

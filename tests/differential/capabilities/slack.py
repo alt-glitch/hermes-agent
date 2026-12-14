@@ -23,10 +23,16 @@ gateway's thread metadata for the event (`_thread_metadata_for_event`), the rewr
 inbound's chat; `main`'s processing hooks against the rewrite's `react` calls.
 
 Kept out (`PENDING`, compared and different, or no common action): see the notes there.
+
+Different on purpose, and asserted: a picture the reply links is downloaded and uploaded on both sides;
+`main` names it `image_<n>.<ext>` (its place in the reply's batch), the rewrite by the URL's file name
+(`main`'s Matrix and Mattermost rule). `received` reads `main`'s batch name on a `linked` case as the
+URL's file name.
 """
 
 import asyncio
 import contextlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -175,8 +181,26 @@ def received(standin: StandIn, step: Step) -> dict[str, Any]:
         calls = list(standin.calls)
         uploads = {key: digest(data) for key, data in standin.uploads.items()}
         downloads = [path for path, _token in standin.downloads]
-    return {"calls": [_call(method, args) for method, args in calls if method in CAPABILITY_METHODS],
-            "uploads": uploads, "downloads": downloads}
+    seen = [_call(method, args) for method, args in calls if method in CAPABILITY_METHODS]
+    if step.op == "linked":
+        seen = [_batch_named(call, step.args["name"]) for call in seen]
+    return {"calls": seen, "uploads": uploads, "downloads": downloads}
+
+
+_BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
+
+
+def _batch_named(call: dict[str, Any], name: str) -> dict[str, Any]:
+    def named(value: Any) -> Any:
+        if isinstance(value, str) and _BATCH_NAME.fullmatch(value):
+            return name
+        if isinstance(value, dict):
+            return {k: named(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [named(v) for v in value]
+        return value
+
+    return named(call)
 
 
 def ours(standin: StandIn) -> SlackAdapter:
