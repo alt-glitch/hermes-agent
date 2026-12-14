@@ -59,6 +59,10 @@ export const realTimers: RelayTimers = {
   },
 }
 
+interface RosterPass {
+  done: Promise<void>
+}
+
 interface Claimed {
   readonly sender: RelayRoute
   readonly envelope: RelayEnvelope
@@ -74,12 +78,13 @@ export class BotRelay {
   /** Last good agent rows per connection: a failed read is never "everyone there went away" (#93091 item 2). */
   readonly #agents = new Map<string, RelayAgent[]>()
   /** The roster pass running now; a stopped one cannot clear a restarted one's (8dc8292883). */
-  #rosterPass: object | null = null
+  #rosterPass: RosterPass | null = null
   /** The sole connection whose roster clear went out; null while two or more relay (2cf241210a). */
   #clearedFor: string | null = null
   /** Routes that signaled outbox work since the last drain: only they are drained (#118856). */
   readonly #work = new Set<string>()
-  #drainBusy = false
+  /** The drain running now. */
+  #draining: Promise<void> | null = null
   /** A push during a drain would be lost (the gateway signals each envelope once): drain again after. */
   #drainRerun = false
   #pushTimer: (() => void) | null = null
@@ -110,6 +115,13 @@ export class BotRelay {
     void this.syncRosters()
   }
 
+  /** Resolves when no drain and no delivery is running (a debounced drain not yet due is not waited for). */
+  async idle(): Promise<void> {
+    if (this.#draining === null && this.#lanes.size === 0) return
+    await Promise.all([this.#draining, ...this.#lanes.values()])
+    return this.idle()
+  }
+
   stop(): void {
     this.#running = false
     this.#rosterPass = null
@@ -122,11 +134,17 @@ export class BotRelay {
     for (const stop of this.#stops.splice(0)) stop()
   }
 
-  /** Tell every gateway the agents on the other connections (main `syncRelayRosters`). */
-  async syncRosters(): Promise<void> {
-    if (!this.#running || this.#rosterPass !== null) return
-    const pass = {}
+  /** Tell every gateway the agents on the other connections (main `syncRelayRosters`); joins a running pass. */
+  syncRosters(): Promise<void> {
+    if (!this.#running) return Promise.resolve()
+    if (this.#rosterPass !== null) return this.#rosterPass.done
+    const pass = { done: Promise.resolve() }
     this.#rosterPass = pass
+    pass.done = this.#roster(pass)
+    return pass.done
+  }
+
+  async #roster(pass: RosterPass): Promise<void> {
     const current = () => this.#rosterPass === pass
     try {
       const connections = await this.#host.connections().catch(() => [])
@@ -188,45 +206,49 @@ export class BotRelay {
   }
 
   /** Claim every signaled outbox first, then deliver per target (main `drainRelayOutboxes`). */
-  async drain(): Promise<void> {
-    if (!this.#running) return
-    if (this.#drainBusy) {
+  drain(): Promise<void> {
+    if (!this.#running) return Promise.resolve()
+    if (this.#draining !== null) {
       this.#drainRerun = true
-      return
+      return this.#draining
     }
-    this.#drainBusy = true
-    try {
-      const routes = this.#routes
-      if (peerCount(routes) < 2) return
-      const machines = new Set(routes.map(route => route.connection))
-      const work = new Set(this.#work)
-      this.#work.clear()
-      const drained = await Promise.all(
-        routes
-          .filter(sender => work.has(routeKey(sender)))
-          .map(sender =>
-            this.#client(sender)
-              .then(client => client.call('bot_relay.outbox.drain'))
-              .then(
-                ({ envelopes }) => ({ sender, envelopes }),
-                // An older or stopped gateway: the others still relay.
-                () => ({ sender, envelopes: [] }),
-              ),
-          ),
-      )
-      if (!this.#running) return
-      for (const { sender, envelopes } of drained) {
-        const claimed = this.#claimedBy(sender)
-        for (const envelope of envelopes)
-          if (!claimed.has(envelope.id)) claimed.set(envelope.id, { sender, envelope })
-        for (const item of claimed.values()) this.#enqueue(item, machines)
-      }
-    } finally {
-      this.#drainBusy = false
+    // `finally` runs after this assignment even when the pass ends without waiting.
+    const pass = this.#drain().finally(() => {
+      this.#draining = null
       if (this.#drainRerun && this.#running) {
         this.#drainRerun = false
         this.#schedule()
       }
+    })
+    this.#draining = pass
+    return pass
+  }
+
+  async #drain(): Promise<void> {
+    const routes = this.#routes
+    if (peerCount(routes) < 2) return
+    const machines = new Set(routes.map(route => route.connection))
+    const work = new Set(this.#work)
+    this.#work.clear()
+    const drained = await Promise.all(
+      routes
+        .filter(sender => work.has(routeKey(sender)))
+        .map(sender =>
+          this.#client(sender)
+            .then(client => client.call('bot_relay.outbox.drain'))
+            .then(
+              ({ envelopes }) => ({ sender, envelopes }),
+              // An older or stopped gateway: the others still relay.
+              () => ({ sender, envelopes: [] }),
+            ),
+        ),
+    )
+    if (!this.#running) return
+    for (const { sender, envelopes } of drained) {
+      const claimed = this.#claimedBy(sender)
+      for (const envelope of envelopes)
+        if (!claimed.has(envelope.id)) claimed.set(envelope.id, { sender, envelope })
+      for (const item of claimed.values()) this.#enqueue(item, machines)
     }
   }
 
