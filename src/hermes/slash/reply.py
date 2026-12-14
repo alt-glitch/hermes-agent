@@ -66,6 +66,7 @@ class Effect(enum.Enum):
     RESUME = "resume"              # switch to the stored conversation `payload`, then show its history
     DRAFT = "draft"                # put `payload` in the composer for the user to edit and send
     CONFIRM = "confirm"            # ask `Reply.confirm`'s question first
+    PICK = "pick"                  # ask `Reply.pick`'s question, then run the line again with the answer
 
 
 EFFECTS = frozenset(Effect)
@@ -73,7 +74,7 @@ EFFECTS = frozenset(Effect)
 
 @dataclass(frozen=True, slots=True)
 class Choice:
-    key: str        # what `dispatch.answer` is given back: "once", "always", "cancel"
+    key: str        # what the surface gives back: a confirm's "once", "always", "cancel"; a pick's value
     label: str
     detail: str
 
@@ -92,11 +93,23 @@ class Confirm:
 
 
 @dataclass(frozen=True, slots=True)
+class Pick:
+    """A command that needs one of *choices* before it can answer (a plugin's `ask_choice`). The surface asks,
+    then runs the same line again with `picked` plus the chosen key, or plus "" when the user cancelled; the
+    command answers its earlier questions from `picked` and may ask the next one."""
+
+    title: str
+    choices: tuple[Choice, ...]
+    picked: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Reply:
     lines: tuple[Line, ...] = ()
     effect: Effect = Effect.NONE
     payload: str = ""
     confirm: Confirm | None = None
+    pick: Pick | None = None
     word_wrap: bool = False   # a line too wide breaks between words (main printed it through Rich),
     #                           else at the terminal's edge
 
@@ -117,7 +130,8 @@ class Reply:
 
     def then(self, other: Reply) -> Reply:
         """This reply's lines, then *other*'s lines and effect."""
-        return Reply((*self.lines, *other.lines), other.effect, other.payload, other.confirm, other.word_wrap)
+        return Reply((*self.lines, *other.lines), other.effect, other.payload, other.confirm, other.pick,
+                     other.word_wrap)
 
 
 def indent(text: str, tone: Tone = Tone.PLAIN) -> Line:

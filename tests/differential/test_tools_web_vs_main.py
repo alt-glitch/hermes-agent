@@ -29,6 +29,9 @@ from hermes.tools.web import ORIGINS, Endpoints, extract_with, search_with
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 
 SDKS = os.environ.get("HERMES_WEB_SDKS", "/home/dev/workspaces/_refs/tmp/tools3/media/sdk")
+# The cases where `main` calls a vendor SDK from SDKS (without it, `main` makes no request at all).
+NEEDS_SDKS = frozenset({"exa-search", "exa-extract", "exa-crawl-404", "parallel-search", "parallel-extract",
+                        "firecrawl-search", "firecrawl-extract"})
 HOSTS = sorted({o.split("://", 1)[1].split("/", 1)[0] for o in ORIGINS})
 # Headers that carry auth or a vendor contract; transport defaults (user agents of HTTP libraries,
 # Accept-Encoding, Connection) are each side's own business.
@@ -472,6 +475,8 @@ def _adjust(case: dict[str, Any], stand: StandIn) -> None:
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_web_matches_main(case: dict[str, Any], tmp_path: Path) -> None:
+    if case["name"] in NEEDS_SDKS and not os.path.isdir(SDKS):
+        pytest.skip(f"main's vendor SDKs are not installed: set HERMES_WEB_SDKS (no {SDKS})")
     with StandIn() as stand:
         stand.routes.update(_routes(stand))
         _adjust(case, stand)

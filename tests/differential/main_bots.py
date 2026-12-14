@@ -28,8 +28,10 @@ sys.path[:0] = [str(REPO / "tests" / "e2e")]
 
 import fake_provider  # noqa: E402
 
-REFS = Path("/home/dev/workspaces/_refs")
-MAIN = REFS / "hermes-baseline"
+# `main`'s checkout (HERMES_MAIN) and the directory holding it, its `baseline.env` and `b.sh`: this machine's
+# reference tree, or the directory scripts/audit/main-setup.sh prepared on another one.
+MAIN = Path(os.environ.get("HERMES_MAIN") or "/home/dev/workspaces/_refs/hermes-baseline")
+REFS = MAIN.parent
 BASELINE_ENV = REFS / "baseline.env"
 ROOM_ID = "room-capture-1"
 

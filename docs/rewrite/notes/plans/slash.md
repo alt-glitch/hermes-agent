@@ -7,26 +7,26 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
-- MERGE POINT 4 (recorded 2026-12-14 ~11:55 UTC; full suite queued, result follows): rw/slash 95ef2affb4 =
-  MP3 (landed as c89c2e2826) + rw/slash-next8 (4d302d0eba plugin pickers over commands.run, 0811e2bb89 +
-  79ae576059 /stop ends the conversation's background processes in main's order, 9be92d4e10 rollback.list/diff
-  RPCs) + 1b9483d487 (integration e0b0476329 merged: processes.py and REASONS.md both sides kept, contract.ts
-  regenerated; `just install`, `just tui build`) + 156d3ff4a2 (TUI effect switch names `pick`; rollback imports at
-  module top) + 0d83edc7b0 (rollback methods in METHODS, so contract.ts has them) + 95ef2affb4 (busy /stop e2e
-  holds its reply with an Event).
-  - checks.sh at 0d83edc7b0 (`checks-18.log`): all clean (ty, ruff, boundaries, patterns, slop 0 rose, type rows
-    0, just typecheck/lint/fmt-check 0). 95ef2affb4 changes one test file (ruff clean).
-  - Area + every slash differential + ratchets + the pick/stop e2e at 156d3ff4a2 (`mp4-area.log`): all pass but
-    test_rpc_settings::test_every_row_of_the_method_table_has_a_handler, fixed in 0d83edc7b0 (passes); strict
-    xfails unchanged.
-  - 3 shuffled single-process runs (seeds 11/22/33, 19 files incl. pick and stop e2e, `shuffle/run6-*.log`): all
-    pass, 0 threads alive (run5 found a provider thread from the old 120 s delay: fixed in 95ef2affb4).
+- MERGE POINT 4 (recorded 2026-12-14 ~12:20 UTC; full suite NOT RUN): rw/slash 0ab9e136fd = MP3 (landed as
+  c89c2e2826) + rw/slash-next8 (4d302d0eba plugin pickers over commands.run; 0811e2bb89 + 79ae576059 /stop ends the
+  conversation's background processes in main's order; 9be92d4e10 rollback.list/diff RPCs) + integration
+  e0b0476329 (1b9483d487) and 16912e0521 (caf4c2f0dc) merged (contract.ts regenerated each time; `just install`,
+  `just tui build`) + fixes found at the merged heads: 156d3ff4a2 (TUI effect switch names `pick`; rollback
+  imports at module top), 0d83edc7b0 (rollback methods in METHODS, so contract.ts has them), 95ef2affb4 (busy
+  /stop e2e holds its reply with an Event, no thread left), the commit after it (rollback differential compares a
+  real changed file in a project folder; cron runs refused), 0ab9e136fd (docstring width).
+  - checks.sh at 0ab9e136fd (`checks-20.log`): all clean (ty, ruff, boundaries, patterns, slop 0 rose, type rows
+    0, just typecheck/lint/fmt-check 0).
+  - Area + every slash differential + ratchets + boundaries + pick/stop e2e + test_rpc_settings at 0ab9e136fd
+    (`mp4b-area.log`): rc 0, ~317 pass, 11 strict xfails (WAITING rows).
+  - 3 shuffled single-process runs at 95ef2affb4 (seeds 11/22/33, 19 files incl. pick and stop e2e,
+    `shuffle/run6-*.log`): all pass, 0 threads alive.
   - hermes.slash branch coverage 83% (`cov3/run.log`, next8 79ae576059). Fix replays: /stop differential red
-    without the fix (the process left running); pick e2e red without the binding's ask; plus MP3's five.
-  - Full suite at 95ef2affb4: NOT RUN. Queued for 40 min without a slot (~16 workers wait on 2 slots); the queue
-    job ended with this session. Next session: queue it first (`cd wt2/slash && REWRITE_TREE=$PWD
-    _refs/full-suite.sh --wrapper _refs/wt2/slash.sh --main _refs/hermes-baseline --homes _refs/tmp/slash/shards8
-    --timings _refs/tmp/slash/shards4 > _refs/tmp/slash/full-8.log`), classify against full-4-classified.txt.
+    without the fix (process left running); pick e2e red without the binding's ask; MP3's five.
+  - Full suite: NOT RUN (queued 40 min without a slot; ~16 workers on 2 slots; the queue job ended with the
+    session). Next session queues it first: `cd wt2/slash && REWRITE_TREE=$PWD _refs/full-suite.sh --wrapper
+    _refs/wt2/slash.sh --main _refs/hermes-baseline --homes _refs/tmp/slash/shards8 --timings _refs/tmp/slash/shards4
+    > _refs/tmp/slash/full-8.log`, then classify against full-4-classified.txt.
 - MP3 note: the lead landed MP3 (c89c2e2826) before its full suite ran; full-6 was cancelled (never got a slot).
 
 - MERGE POINT 3 (recorded 2026-12-14 ~09:27 UTC; full suite queued, result follows): rw/slash b2afa40e93 = the
@@ -109,7 +109,7 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
 
-## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC; ended ~12:00 UTC)
+## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC; ended ~12:25 UTC)
 - rw/slash-next8 in `_refs/tmp/slash/next` is now BEHIND rw/slash: do not build on it (recreate from rw/slash).
 - Ended for context (this session's window was nearly used) with MP4 recorded, its full suite not run. Next, in order: queue the full suite at rw/slash;
   `rollback.restore` (design below); /update (now unblocked: services.install.update_refusal, services/update/chat.py;
@@ -985,3 +985,13 @@ Not blocking you; evidence for whoever owns tests/differential/test_cli_repl_vs_
 - On this host: slash-autoprune, -report, -status-egress, -toolsets failed in three runs with
   FileNotFoundError _refs/main-store/runtime/facts.json inside own_store() (the shared store is converted under
   it; own_store's docstring describes the race). They have no clean host pass this session.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): test_rpc_command_pick needed PyYAML
+Full run 12 at fea2c64632 could not collect tests/e2e/test_rpc_command_pick.py (`import yaml`; PyYAML is in no base
+venv since the ruamel move). Fixed on integration staging cecae49f33 (ruamel's safe loader); lands in batch 13.

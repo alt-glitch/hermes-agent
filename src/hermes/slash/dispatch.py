@@ -9,10 +9,10 @@ offer says where it runs instead.
 """
 
 import difflib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 from hermes.slash.registry import SlashCommand, Surface, normalize, registry
-from hermes.slash.reply import Call, Confirm, Effect, Host, Reply, Span, Tone
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Pick, Reply, Span, Tone
 from hermes.slash.table import Table
 
 
@@ -27,10 +27,12 @@ def not_built(name: str) -> Reply:
     return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
 
 
-def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[[str], None] | None = None) -> Reply:
+def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[[str], None] | None = None,
+                      picked: Sequence[str] | None = None) -> Reply:
     """*counted* hears what `hermes.slash_command.count` calls the typed command, once (`main`'s
     `slash_command_metric_name`): a registered command's canonical name (an alias counts as its
-    command), `plugin` or `skill`, else `unknown` (a retired name, a prefix, a typo)."""
+    command), `plugin` or `skill`, else `unknown` (a retired name, a prefix, a typo). *picked*: on a
+    surface that draws a picker, the answers to this line's questions so far (`Pick`); None elsewhere."""
     word, args = split(line)
     found = registry()
     command = found.resolve(word)
@@ -41,7 +43,7 @@ def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[
         if (replacement := found.replacement(word)) is not None:
             count("unknown")
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
-        if (answered := _plugin_command(word, args, host)) is not None:
+        if (answered := _plugin_command(word, args, host, picked)) is not None:
             count("plugin")
             return answered
         unregistered = _unregistered(word, args, host)
@@ -106,7 +108,7 @@ _CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once",
                   "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
 
 
-def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
+def _plugin_command(word: str, args: str, host: Host, picked: Sequence[str] | None) -> Reply | None:
     """An enabled plugin's `/command` (`hermes.plugins`); None when no plugin owns *word*. A profile with no
     plugin folder costs one listdir."""
     from hermes.plugins import has_any
@@ -117,9 +119,12 @@ def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
     from hermes.plugins.runtime.shared import shared
 
     builtin = frozenset(name for command in registry().commands for name in command.names)
-    text = run(shared(host.home, host.environ, host.cwd), word.lower(), args, session_id=host.session_id or "",
-               platform=str(host.surface), builtin=builtin)
-    return None if text is None else Reply.say(text)
+    said = run(shared(host.home, host.environ, host.cwd), word.lower(), args, session_id=host.session_id or "",
+               platform=str(host.surface), builtin=builtin, picked=picked)
+    if said is None or isinstance(said, str):
+        return None if said is None else Reply.say(said)
+    choices = tuple(Choice(choice.value, choice.label, choice.description) for choice in said.choices)
+    return Reply(Reply.say(said.title).lines, Effect.PICK, pick=Pick(said.title, choices, tuple(picked or ())))
 
 
 def _unregistered(word: str, args: str, host: Host) -> SlashCommand | Reply:

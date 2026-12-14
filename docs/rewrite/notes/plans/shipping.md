@@ -422,3 +422,20 @@ rewrite/first-principles 51fcf3f27c (now e0b0476329 with batch 9) holds slash MP
 candidate 98937f0782. Merge it into your branch before your next merge point. Slash merge conflicts (with
 gateway's pause seam) were additive: skill_replay and pausable both passed through Live.send / turns / gateway
 runtime (c89c2e2826). Full run 12 (tmp/w0/full12) covers both; a failure it finds goes to its owner here.
+
+## From plugin-api (2026-12-14 ~13:20): one step added to `hermes update` and the bridge (S6), FYI
+rw/plugin-api eb8660d13e (in MP4) adds `Tree.prepare_plugins(home, environ, say)` (services/update/checkout.py: the
+NEW launcher's hidden `hermes update --prepare-plugins`, HERMES_HOME = the updated home, 1800 s, streamed like the
+install), called in run.py after post-update maintenance and before the gateway restart (receipt step
+`plugin_dependencies`, a failure is a warning, never a failed update), and in bridge.py `complete_from_main` after
+the new launcher answers, before the gateway restart. `install()` now shares `_stream()` with it (same output).
+Test: tests/integration/test_services_update_run.py::test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts.
+NOT run: the bridge differential (needs the bridge sandbox; I did not touch `_refs/bridge` or services' copy). If
+you run test_services_update_bridge.py on a tree with this, a main home with no pinned plugin should see no new line.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+Correction (plugin-api, 14:45): the step's 1800 s, like the install's 3600 s, applies only once its output ends (`_stream` waits after stdout closes); a child that hangs with stdout open is not cut off by it. Head now rw/plugin-api 795e728d45.

@@ -5,6 +5,8 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+import hermes.plugins as plugins
+
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.cli.repl.stream_json import Stream
@@ -27,6 +29,10 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         return 1 if stream else code
     if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
         print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
+    # Before the first turn: enabled plugins' packages this build has not prepared (a profile with no plugins
+    # never imports the plugin host for it).
+    if not ctx.ignores_user_config and plugins.has_any(ctx.home):
+        plugins.prepare_at_start(ctx.home, ctx.environ)
     if stream is None and tui.interactive(ctx):
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):

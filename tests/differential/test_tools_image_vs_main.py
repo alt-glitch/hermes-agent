@@ -19,6 +19,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import time
@@ -37,7 +38,10 @@ from hermes.tools.net import Endpoints
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
-SDKS = "/home/dev/workspaces/_refs/tmp/tools3/media/sdk"
+SDKS = os.environ.get("HERMES_WEB_SDKS", "/home/dev/workspaces/_refs/tmp/tools3/media/sdk")
+# The cases where `main` calls fal_client from SDKS (without it, `main` makes no request at all).
+NEEDS_SDKS = frozenset({"fal-direct", "fal-edit", "fal-upscale", "fal-model", "managed-krea-own-key-goes-to-fal",
+                        "managed-krea-busy-falls-back"})
 HOSTS = ("queue.fal.run", "api.x.ai", "openrouter.ai", "api.krea.ai")
 
 RENDER = r'''
@@ -407,6 +411,8 @@ def codex_routes(case: dict[str, Any], png: bytes) -> Any:
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_generation_matches_main(case: dict[str, Any], tmp_path: Path) -> None:
+    if case["name"] in NEEDS_SDKS and not os.path.isdir(SDKS):
+        pytest.skip(f"main's vendor SDKs are not installed: set HERMES_WEB_SDKS (no {SDKS})")
     png = _png()
     png_bytes = base64.b64decode(png.split(",", 1)[1])
     source = tmp_path / "ref.png"

@@ -19,7 +19,8 @@ def terminal_available(ctx: SurfaceContext) -> bool:
         chosen = policy(ctx.config, ctx.environ)
     except PolicyError:
         return True     # the call itself reports the bad value, in main's words
-    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: availability.which(ctx, name)) is None
+    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: availability.which(ctx, name),
+                       ctx.terminals) is None
 
 
 def render_terminal(fn: JsonObject, rctx: RenderContext) -> JsonObject:

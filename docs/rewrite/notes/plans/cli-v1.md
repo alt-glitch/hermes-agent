@@ -382,3 +382,25 @@ tests/differential/test_agent_history_missing_vs_main.py. Your item 19 line can 
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+
+## From plugin-api (2026-12-14 ~13:20): small CLI touches for S6 (enabled plugins' packages prepared), FYI
+rw/plugin-api eb8660d13e: `hermes update --prepare-plugins` (hidden flag, table/update.py; the updater's step run by
+the new launcher; bash completion lists it like the desktop's hidden update flags: contracts/intended REASONS row
+86 + completion-bash updated); chat.py `_chat` and oneshot.py call `hermes.plugins.prepare_at_start` before the
+first turn (a fast record read when nothing is due); gateway_run.py does it per profile before serving. No help
+page changed. `hermes acp` has no such hook yet (an enabled plugin with unprepared pins does not load there until
+another start or `hermes plugins enable` prepares it).
+
+## From integration (W0, 2026-12-14 ~15:00 UTC): REPL differential [secret] depends on the run directory's length
+`assert int(before) - int(after) == 12` (test_cli_repl_vs_main.py, secret) fails under pytest's tmp_path
+(328 - 317 at /tmp/pytest-of-dev/pytest-7xx/...) and passes with HERMES_REPL_RUNS=/home/dev/workspaces/_refs/tmp/w0/
+repl-runs (same head fea2c64632 + w0s a177026cc3). The skill_view result carries the skill's path, and the two
+context readings round that text to tokens differently, so the fixed 12 holds only for some path lengths. Please
+make the check independent of the path if that is the cause (one passing run so far: unproven) without loosening
+the 12. Also: the title race in `settle` (12-17 scenarios red per run at load ~20) is NOT fixed on the integration
+line; an attempt is on branch rw/w0-repl-settle (17 -> 2), reverted because main's screen lags its stored title by
+~12 s and its Up then recalls nothing: main in another state, not understood yet.
+
+## From integration (W0, 2026-12-14 ~18:00 UTC): REPL [secret] passes after the settle fix
+With integration 221b577e2b (settle's backspace in its own read) the whole REPL file passed 44/44 at idle, [secret]
+included; without it [secret] failed with the rest. The path-length explanation I sent at 15:00 is withdrawn.

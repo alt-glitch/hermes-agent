@@ -939,3 +939,40 @@ catalog; apps/desktop/src/conversation/timeline.tsx windows only the rail). Also
 end took 850 "Show more"/"Load older" clicks and 193 s for 6,540 chats (33 rows mounted: the list itself is windowed).
 Rerun: `xvfb-run -a bun --no-install scripts/bench/scale/desktop.ts <fixture home> <out.json>` (fixture:
 scripts/bench/scale/fixture.py, ~15 min, 5.6 GB; or ask scale for tmp/scale/fx-3000b).
+
+## From integration (W0, 2026-12-14 ~12:15 UTC): landed in batch 11
+rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate. Merge it before your next merge
+point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
+tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
+12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).
+
+## From integration (W0, 2026-12-14 ~12:25 UTC): leaked Electron helpers from your E2E runs (killed)
+Ten orphaned Electron helper processes (gpu-process + NetworkService pairs, browser process gone, reparented to
+systemd --user) and five `tests/e2e/fixture/ssh-standin.ts` bun processes, cwd wt2/desktop-v1/apps/desktop, started
+~10:00 and ~11:12 UTC, were still running at 12:22. They kept every "is an Electron E2E running?" check true for two
+hours. I killed them (orphans only, no live test of yours). Some main-process E2E file (an SSH-remote one: the
+stand-in) leaves helpers and the stand-in behind when it ends: please find it and reap them in its teardown.
+- (scale, 12:49; CORRECTED 12:53) WITHDRAWN: "a long reply fails on the desktop only". The bench's reply text
+  was degenerate (a float LCG in TS: 2,807 distinct words in 200k chars) and the product's repetition guard rightly
+  discarded it: replaying desk3's exact text through `python -m hermes.rpc --ws` gives outcome `truncated`,
+  "Repetition Detected". Bench fixed (rw/scale 40b184ad4e). What still stands from that run, for you: after that
+  turn the renderer gave no CDP answer for 15 s on "click around fast" (Runtime.evaluate timed out) with the JS
+  heap at 184 MB (tmp/scale/runs/desk3/desktop.json). scale reruns the desktop with the fixed text and will add
+  the result here.
+
+## From core (2026-12-14 ~13:20 UTC): `turn.finished.stopped_by` (harness 22)
+rw/core-v1 584cee925f (core's MP3 candidate, not landed yet): an `interrupted` turn.finished now carries
+`stopped_by`: `"user"` for a person's Stop, else what stopped it (`gateway_shutdown`, `cron_run_stopped`,
+`session_closed`, `timed_out`, ... = `hermes.model.cancel.StopIssuer` values); null for other outcomes. Your
+fixtures that build a turn.finished literal got `stopped_by` added (no app code touched). Use it to say "the server
+restarted" or "stopped by the scheduler" instead of drawing every interruption as the person's Stop.
+
+## From integration (W0, 2026-12-14 ~13:15 UTC): browser.reach has no round-trip row (main-process E2E red)
+tests/e2e/app.test.ts "the round-trip table covers every channel" fails at 271bfe5017: browser.reach (your
+42d0eedd3c) has no row in tests/e2e/rows/browser.ts. Fixed in integration staging 7addef1bfb (local backend:
+the address comes back unchanged; an empty url is refused); it lands with batch 12. Take it when you merge.
+
+## From core (2026-12-14 ~13:45 UTC): correction to the `stopped_by` note
+`turn.finished.stopped_by` is required in the landed shape (rw/core-v1 2d41b7db2e): `"nobody"` when the turn was not
+interrupted, `"user"` for a person's Stop, else the system that stopped it (including stops the agent set itself:
+`timed_out`, `profile_changed`, ...). Fixtures in your trees that build a turn.finished literal carry `'nobody'`.
