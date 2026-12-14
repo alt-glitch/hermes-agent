@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from hermes.tools.exec import TerminalPolicy, policy
 from hermes.tools.exec.backends import BackendError
-from hermes.tools.exec.environment import active, environment
+from hermes.tools.exec.environment import active, environment, where
 from hermes.tools.files import paths
 from hermes.tools.files.write_lock import editing
 from hermes.tools.registry.types import ToolContext
@@ -53,7 +53,7 @@ def terminal_source(ctx: ToolContext, selected: TerminalPolicy) -> str | None:
         return None
     if env is None or env.key != (selected.backend, selected.image):
         return "unavailable"
-    identity = "\0".join((ctx.session_id, env.snapshot, env.cwd or env.default_cwd))
+    identity = "\0".join((ctx.session_id, env.snapshot, where(env, ctx.state)))
     return hashlib.sha256(identity.encode()).hexdigest()
 
 

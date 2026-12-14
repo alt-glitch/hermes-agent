@@ -65,7 +65,7 @@ def expand(raw: str, ctx: ToolContext) -> str:
 
 def resolve(raw: str, ctx: ToolContext) -> Path:
     path = Path(expand(raw, ctx))
-    return (path if path.is_absolute() else ctx.cwd / path).resolve()
+    return (path if path.is_absolute() else ctx.workdir / path).resolve()
 
 
 def before_write(tool: str, raw: object, ctx: ToolContext) -> None:
@@ -185,7 +185,7 @@ def write_block_error(raw: str, resolved: Path, ctx: ToolContext, review: Review
     if _store_reason(resolved, homes):
         return f"Write denied: '{raw}' is a protected credential file."
     pending = review if review is not None else Review()
-    pending.inspect(ctx.cwd / expand(raw, ctx), resolved.resolve(), homes, ctx)
+    pending.inspect(ctx.workdir / expand(raw, ctx), resolved.resolve(), homes, ctx)
     if review is None and pending.targets:
         return f"Write denied: '{raw}' is a protected agent-instruction file."
     return None

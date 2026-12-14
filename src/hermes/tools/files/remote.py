@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import layout
-from hermes.tools.exec.environment import Environment
+from hermes.tools.exec.environment import Environment, where
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
@@ -84,7 +84,7 @@ class Peer:
     def request(self, action: str, raw: str, **params: object) -> dict[str, Any]:
         ctx = self.ctx
         ctx.cancel.check()
-        cwd = self.env.cwd or self.env.default_cwd
+        cwd = where(self.env, ctx.state)
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
         done = self.env.backend.run(_program(), cwd="/", timeout=3 if action == "complete" else 60,
                                     stop=lambda: ctx.cancel.is_set,

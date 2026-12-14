@@ -1,7 +1,7 @@
 """The execution state one conversation owns: its backend (created on the first command, replaced
-when the configured backend changes), the directory its last command ended in, its export
-snapshot, and its background processes. All of it lives in `ConversationState.extra` and is torn
-down by `ConversationState.close()` (processes first, then the backend)."""
+when the configured backend changes), its export snapshot, and its background processes. All of it
+lives in `ConversationState.extra` and is torn down by `ConversationState.close()` (processes
+first, then the backend). The directory the last command ended in is `ConversationState.workdir`."""
 
 import contextlib
 import importlib
@@ -60,7 +60,6 @@ class Environment:
         self.backend, self.policy, self.default_cwd = backend, policy, default_cwd
         self.key = (policy.backend, policy.image)
         self.snapshot = shell.snapshot_path(backend.scratch)
-        self.cwd: str | None = None
         self.lock = threading.Lock()
         self._clients = contextlib.ExitStack()
 
@@ -168,6 +167,11 @@ def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     return backend.home if fallback == "~" or wanted == "~" else fallback
 
 
+def where(env: Environment, state: ConversationState) -> str:
+    """Where the next command starts inside *env*: where the last one ended, else the backend's default."""
+    return state.workdir.path if state.workdir is not None else env.default_cwd
+
+
 def active(state: ConversationState) -> Environment | None:
     """The conversation's existing backend. A completion must not launch or replace one."""
     return state.extra.get(_ENV)
@@ -181,6 +185,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         if env is not None and env.key == (policy.backend, policy.image):
             return env
         if env is not None:
+            ctx.state.workdir = None   # a directory in the old backend means nothing in the new one
             env.close()
         spec = BACKENDS.get(policy.backend)
         plugin = ctx.terminals.get(policy.backend)

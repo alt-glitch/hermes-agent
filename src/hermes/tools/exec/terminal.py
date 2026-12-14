@@ -22,7 +22,7 @@ from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, B
 from hermes.tools.exec.policy import PolicyError, TerminalPolicy, policy
 from hermes.tools.exec.processes import Launch
 from hermes.tools.files.paths import dumps, error
-from hermes.tools.registry.types import Mutation, ToolContext
+from hermes.tools.registry.types import Mutation, ToolContext, Workdir
 
 _WORKDIR_SAFE = frozenset("/\\:_-.~ +@=,")
 SILENT_HINT = (
@@ -201,7 +201,7 @@ def _start_dir(env: environment.Environment, workdir: str | None, ctx: ToolConte
                ) -> tuple[str, dict[str, str] | None]:
     """Where the command starts, and the fallback note when the session's directory is gone (only an
     inherited directory on the host falls back; a named `workdir` is refused by the caller)."""
-    wanted = env.cwd or env.default_cwd
+    wanted = environment.where(env, ctx.state)
     if workdir:
         named = expand_user(workdir, ctx.environ) if env.backend.caps.host_files else workdir
         return os.path.join(wanted, named) if not named.startswith(("/", "~")) else named, None
@@ -231,7 +231,7 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
-            env.cwd = ended
+            ctx.state.workdir = Workdir(ended, host=env.backend.caps.host_files)
     limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")

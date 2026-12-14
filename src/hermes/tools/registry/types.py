@@ -323,6 +323,14 @@ class SkillMerge:
     rewrites: list[JobRewrite] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class Workdir:
+    """Where the conversation's terminal is: the directory its last command ended in (a `cd` carries)."""
+
+    path: str                          # in the terminal's own namespace
+    host: bool                         # a directory on this host (the terminal runs here); else in a sandbox
+
+
 @dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
@@ -368,6 +376,11 @@ class ConversationState:
     approved_job_revisions: tuple[str, ...] | None = None
     curator_merges: list[SkillMerge] = field(default_factory=list)
     """Local receipts for the report. Never include job details in model-facing tool results."""
+
+    workdir: Workdir | None = None
+    """The terminal's directory after its last command; None until one ended somewhere, and again once the terminal's
+    backend is replaced. The terminal writes it; relative file paths start there (`ToolContext.workdir`), as `main`
+    anchors them on the session's own terminal directory (`_authoritative_workspace_root`, 75e05d827a)."""
 
     epoch: int = 0
     """Which stretch of the conversation the model sees: it goes up each time tool results leave it (a compaction
@@ -510,6 +523,13 @@ class ToolContext:
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
     pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
+
+    @property
+    def workdir(self) -> Path:
+        """Where a relative file path starts on this host: the terminal's directory when the terminal runs here,
+        else the conversation's (`cwd`)."""
+        where = self.state.workdir
+        return Path(where.path) if where is not None and where.host else self.cwd
 
     @property
     def delegated(self) -> bool:
