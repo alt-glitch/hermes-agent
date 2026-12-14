@@ -16,6 +16,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core.units import EpochSeconds
+
 SHARED_STATE = "shared-state.db"
 _DDL = (
     """CREATE TABLE IF NOT EXISTS hosted_room_revoked_grants (
@@ -94,7 +96,7 @@ class RoomGrants:
                 return empty
             return query(conn)
 
-    def reserve(self, scope: Scope, expires_at: float, now: float) -> None:
+    def reserve(self, scope: Scope, expires_at: EpochSeconds, now: float) -> None:
         """Reserve the seat for the grant's authority (main's `reserve_peer_room`): refused when a live reservation of
         the room and profile, or the seat's own row, belongs to a newer epoch or to another gateway at the same epoch;
         older epochs' reservations of the room are revoked."""
@@ -131,7 +133,7 @@ class RoomGrants:
 
         self._write(change)
 
-    def revoke(self, scope: Scope, expires_at: float, now: float) -> None:
+    def revoke(self, scope: Scope, expires_at: EpochSeconds, now: float) -> None:
         """Revoke every grant issued up to *now* for the scope, until *expires_at* (main's `revoke_room_grant_scope`);
         the seat's reservation under that authority goes too. Nothing is written for a horizon already past."""
         key = scope.key()
