@@ -289,10 +289,10 @@ class Reader:
                    "item_user_id": event.get("item_user"), "item_type": item.get("type"), "channel_id": channel,
                    "message_ts": ts, "team_id": team, "event_ts": event.get("event_ts"), "raw_event": dict(event)}
         triggers = self.options.reaction_triggers
-        if triggers is None or (triggers and name.strip(":") not in triggers):
+        if not triggers.route(name):
             return context, None
         thread = await self._reacted_thread(channel, ts, str(event.get("item_user") or ""), team, space,
-                                            mine_only=not triggers)
+                                            mine_only=not triggers.names)
         if thread is None:
             return context, None
         synthetic: dict[str, Any] = {

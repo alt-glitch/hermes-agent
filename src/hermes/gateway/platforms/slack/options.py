@@ -25,6 +25,18 @@ type AllowBots = Literal["none", "mentions", "all"]
 
 
 @dataclass(frozen=True, slots=True)
+class Triggers:
+    """Which reactions start a turn (`main`'s `reaction_triggers` opt-in): none unless *on*; with no *names*, any
+    emoji on the bot's own messages; else those emoji names on any message."""
+
+    on: bool = False
+    names: frozenset[str] = frozenset()
+
+    def route(self, name: str) -> bool:
+        return self.on and (not self.names or name.strip(":") in self.names)
+
+
+@dataclass(frozen=True, slots=True)
 class Options:
     require_mention: bool = True
     strict_mention: bool = False
@@ -45,9 +57,7 @@ class Options:
     markdown_blocks: bool = False
     reactions: bool = True
     status_text: str | None = None
-    reaction_triggers: frozenset[str] | None = None
-    """Reactions that start a turn (`main`'s opt-in): None, off (the default); empty, any emoji on the
-    bot's own messages; else these emoji names on any message."""
+    reaction_triggers: Triggers = Triggers()
     reaction_target: tuple[str, str] = ("", "")
     """Where a reaction's turn goes instead of the reacted-to thread: (channel, thread), thread optional."""
 
@@ -115,22 +125,22 @@ class Options:
         )
 
 
-def _triggers(configured: Any, env: str | None) -> frozenset[str] | None:
+def _triggers(configured: Any, env: str | None) -> Triggers:
     """`main`'s `_slack_reaction_triggers`: the file's value, else the variable; a boolean, a list, or text
     ("all"/"true"/"*", "false"/"off", or names split on commas and spaces, colons stripped)."""
     raw = configured if configured is not None else (env or None)
     if raw is None:
-        return None
+        return Triggers()
     if isinstance(raw, bool):
-        return frozenset() if raw else None
+        return Triggers(on=raw)
     if isinstance(raw, list | tuple | set):
-        return frozenset(name for part in raw if (name := str(part).strip().strip(":")))
+        return Triggers(True, frozenset(name for part in raw if (name := str(part).strip().strip(":"))))
     text = str(raw).strip()
     if not text or text.lower() in ("false", "0", "no", "off"):
-        return None
+        return Triggers()
     if text.lower() in ("true", "1", "yes", "on", "all", "*"):
-        return frozenset()
-    return frozenset(name for part in re.split(r"[,\s]+", text) if (name := part.strip().strip(":")))
+        return Triggers(on=True)
+    return Triggers(True, frozenset(name for part in re.split(r"[,\s]+", text) if (name := part.strip().strip(":"))))
 
 
 def _target(configured: Any, env: str | None) -> tuple[str, str]:

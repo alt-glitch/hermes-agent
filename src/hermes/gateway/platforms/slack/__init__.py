@@ -195,10 +195,7 @@ class SlackAdapter:
         message under the reaction's own id, which no reply threads under and no reaction marks."""
         context, synthetic = await reader.reaction(event, payload)
         if context is not None and self._observer is not None:
-            try:
-                await self._observer(context)
-            except Exception:
-                log.debug("slack: a reaction hook failed", exc_info=True)
+            await self._observer(context)   # the hooks log their own errors and never raise (`Hooks.emit`)
         if synthetic is None:
             return None
         inbound = await reader.message(synthetic, payload, force=True)
