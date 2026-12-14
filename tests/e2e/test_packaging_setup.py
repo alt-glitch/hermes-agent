@@ -214,10 +214,12 @@ def test_a_failing_stage_stops_the_install_and_try_again_reruns_it(
     window.wait("!document.getElementById('log-path').hidden")
     assert window.text("log-path") == "Log: /work/home/logs/bootstrap-installer.log"
     log = (calls.parent / "home" / "logs" / "bootstrap-installer.log").read_text().splitlines()
-    assert any(line.endswith("  INFO bootstrap.log: stage=repository \x1b[1m→\x1b[0m running repository")
+    # main's tracing lines: the message, then the stage; colour codes written out, never raw.
+    assert any(" INFO bootstrap.log: " in line and line.endswith("m running repository stage=repository")
                for line in log)
-    assert any(line.endswith("  WARN bootstrap.log: stage=repository stderr: a warning on stderr from repository")
+    assert any(line.endswith(" WARN bootstrap.log: stderr: a warning on stderr from repository stage=repository")
                for line in log)
+    assert not any("\x1b" in line for line in log)
     window.click("#retry")
     window.wait("document.querySelectorAll('#stages li[data-state=failed]').length === 1 && "
                 "!document.getElementById('failure').hidden && "
@@ -376,7 +378,7 @@ def test_update_mode_runs_hermes_update_for_its_target(start: Callable[..., tupl
     assert calls.read_text().splitlines() == ["hermes update --yes --branch feature/x"]
     assert window.run("document.getElementById('cancel').hidden") is True  # main's Cancel never reached an update
     log = (calls.parent / "home" / "logs" / "bootstrap-installer.log").read_text()
-    assert "  INFO bootstrap.log: stage=update ✓ Update complete!" in log
+    assert " INFO bootstrap.log: ✓ Update complete! stage=update\n" in log
 
 
 def test_an_update_that_fails_says_why_and_try_again_runs_it_again(

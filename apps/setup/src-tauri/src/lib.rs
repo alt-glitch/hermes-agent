@@ -182,9 +182,8 @@ async fn run_update(on_line: Channel<Line>) -> Result<(), String> {
     not_held()?;
     let args = update_arguments().ok_or_else(|| "Setup was not started with --update".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut log = install_log::Log::open(&marker::home(env));
         update::run(&hermes(), &args, move |stderr, text| {
-            log.line("update", stderr, &text);
+            install_log::line("update", stderr, &text);
             let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
         })
     })
@@ -246,13 +245,12 @@ async fn run_stage(
             return Err(child::CANCELLED.to_owned());
         }
         let service = if options.gateway_service { "-InstallGatewayService" } else { "-NoGatewayService" };
-        let mut log = install_log::Log::open(&marker::home(env));
         let mut frame = None;
         let outcome = child::run(
             installer.command(&["-Stage", &name, "-Json", "-NonInteractive", service]),
             Some(&cancel),
             |stderr, text| {
-                log.line(&name, stderr, &text);
+                install_log::line(&name, stderr, &text);
                 match frame_of(&text) {
                     Some(result) if !stderr && result.stage == name => frame = Some(result),
                     _ => {
@@ -294,6 +292,7 @@ async fn open_desktop() -> Result<(), String> {
 }
 
 pub fn run() {
+    install_log::init(&marker::home(env));
     tauri::Builder::default()
         .manage(Attempt::default())
         .manage(child::Cancel::default())
