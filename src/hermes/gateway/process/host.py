@@ -14,8 +14,10 @@ and one parked by `hermes -p <name> gateway stop` (a `gateway.parked` file in it
 whose home another live gateway holds is not served and is listed in `parked_profiles`. The set
 follows the root while the process runs: new, deleted, parked and unparked profiles every
 `MARKERS` seconds, a changed `config.yaml` or `.env` of a named profile every `RESCAN` seconds
-(that profile alone is rebuilt; the launch profile's is read again only by a restart, as in
-`main`). Two profiles configuring one bot token: the first served keeps it and the other's
+(that profile alone is rebuilt). The launch profile is never rebuilt in place (`main` leaves it out
+of this re-scan too); its changed config is read again by a restart. Not built: `main`'s per-adapter
+platform reconcile, which applies a served profile's platform changes live, the launch profile's
+included (gateway/run_platform_reconcile.py). Two profiles configuring one bot token: the first served keeps it and the other's
 adapter is refused with `main`'s message, as `main` does once it multiplexes.
 """
 
@@ -235,7 +237,7 @@ class Host:
                     await self._serve(name)
             elif name == self.launch.profile.name:
                 # It holds the process's lock, the listener and the route table: never rebuilt in place (`main`
-                # leaves the active profile out of its re-scan; a restart of the process reloads it).
+                # leaves the active profile out of its profile re-scan). A restart of the process reloads it.
                 continue
             elif _mtime(scope.home.path / RESTART) > scope.restart_seen:
                 await self._unserve(name, why="restarting")
