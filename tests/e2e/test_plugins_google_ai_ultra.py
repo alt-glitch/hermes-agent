@@ -265,7 +265,9 @@ def test_a_revoked_grant_drops_the_account_and_status_says_the_session_expired(t
     assert sign_in(home, google).returncode == 0
     google.live_refresh = "1//revoked-elsewhere"
     turn = run(home, google, "-z", "Hi.")
-    assert "Your Google AI Ultra session has expired or was revoked (invalid_grant)." in turn.stderr
+    assert turn.returncode != 0 and "Hello from Gemini." not in turn.stdout
+    said = turn.stdout + turn.stderr
+    assert "Your Google AI Ultra session has expired or was revoked (invalid_grant)." in said
     assert json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"] == {}
     shown = run(home, google, "auth", "status", "google-ai-ultra").stdout.strip()
     assert shown == ("google-ai-ultra: session expired for ultra.user@example.com (Google sign-in grants expire "

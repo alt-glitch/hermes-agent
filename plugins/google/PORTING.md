@@ -49,9 +49,8 @@ per account; the file lock covers other processes.
   transcript keeps a provider's `reasoning_details`, not a call's `extra_content`. The port streams each signature
   as a `reasoning_details` entry of type `google_signature` and puts it back where main's wire reads it before the
   next request, so a tool loop replays the real signature (not the skip marker main sends for an unsigned call).
-- **Rows of new sign-ins.** A sign-in through this port is stored as this build stores plugin rows (the plugin's
-  fields under `plugin_extra`); a row the previous Hermes wrote keeps its shape when refreshed. main reading a new
-  row still works: its refresh and status read the account store, which is shared.
+- **Rows of new sign-ins.** Stored in main's shape (the plugin's fields at the top level, `expires_at_ms`), so main
+  runs on a home this port signed in to (tests/differential: `test_main_runs_on_a_home_this_build_signed_in_to`).
 - **Expired versus pilot rows in `status`.** main told an expired grant from a pre-DPoP pilot row by the pool row's
   status (`dead`); Hermes keeps a row's status to itself, so a row with a Google subject and no account reads as an
   expired session and a row without one as a pilot row.

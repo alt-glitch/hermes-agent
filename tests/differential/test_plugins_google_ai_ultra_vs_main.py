@@ -184,3 +184,29 @@ def test_sign_out_words_and_effects_match_main(tmp_path: Path, command: tuple[st
         finally:
             google.close()
     assert seen["ours"] == seen["main"]
+
+
+def test_main_runs_on_a_home_this_build_signed_in_to(tmp_path: Path, google: StandIn) -> None:
+    """The way back: a sign-in made here (a pool row in this build's shape, the account in the shared store) is
+    used by `main` as it is: its status, a turn after the token fell due (main refreshes it with the stored DPoP
+    key), and its logout --sub."""
+    home = mains_home(tmp_path / "back")
+    done, _ = sign_in("ours", home, google)
+    assert done.returncode == 0, done.stdout + done.stderr
+    shown = run("main", home, google, "auth", "status", "google-ai-ultra").stdout
+    assert shown == run("ours", home, google, "auth", "status", "google-ai-ultra").stdout
+    assert "signed in (Google AI Ultra plan)" in shown
+
+    store = home / "credentials" / "google_accounts.json"
+    accounts = json.loads(store.read_text())
+    accounts["accounts"][google.sub]["expires_at"] = int(time.time()) + 10
+    store.write_text(json.dumps(accounts))
+    google.live_access = {"ya29.stand-in-0"}     # the signed-in token no longer works at Google
+    turn = run("main", home, google, "-z", "Main, again.")
+    assert turn.returncode == 0, turn.stdout + turn.stderr
+    assert turn.stdout.strip() == "Hello from Gemini."
+    assert request(google)["headers"]["authorization"] == "Bearer ya29.stand-in-2"
+
+    out = run("main", home, google, "auth", "logout", "google-ai-ultra", "--sub", google.sub)
+    assert out.returncode == 0 and "Signed out on this device (1 account(s) removed)." in out.stdout
+    assert json.loads(store.read_text())["accounts"] == {}

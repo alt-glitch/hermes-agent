@@ -123,6 +123,7 @@ class StandIn:
         self.exchange_error = ""                      # set: the code exchange is refused with this OAuth error
         self.live_refresh = ""
         self.issued = 0
+        self.live_access: set[str] = set()            # bearer tokens Google still honours (the latest two)
         self._folder = tempfile.TemporaryDirectory(prefix="google-standin-")
         self.ca_file, self._tls = _certificates(Path(self._folder.name))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -153,6 +154,7 @@ class StandIn:
     def _tokens(self, *, id_token: bool) -> dict[str, Any]:
         self.issued += 1
         self.live_refresh = f"1//stand-in-refresh-{self.issued}"
+        self.live_access = {f"ya29.stand-in-{self.issued - 1}", f"ya29.stand-in-{self.issued}"}
         reply = {"access_token": f"ya29.stand-in-{self.issued}", "expires_in": self.expires_in,
                  "refresh_token": self.live_refresh, "refresh_token_expires_in": 604800, "scope": SCOPE,
                  "token_type": "DPoP"}
@@ -225,6 +227,7 @@ class StandIn:
                         self._json(200, standin._tokens(id_token=True), {"DPoP-Nonce": "nonce-0"})
                         return
                     if form.get("refresh_token") != standin.live_refresh:
+                        standin.live_access.clear()   # a revoked grant takes its access tokens with it
                         self._json(400, {"error": "invalid_grant", "error_description": "Token has been expired"})
                         return
                     if standin.challenge_nonce:
@@ -234,8 +237,13 @@ class StandIn:
                     self._json(200, standin._tokens(id_token=False))
 
             def _interaction(self, body: dict[str, Any]) -> None:
+                bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
                 with standin.lock:
                     standin.requests.append({"body": body, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                    if bearer not in standin.live_access:
+                        self._json(401, {"error": {"code": 401, "status": "UNAUTHENTICATED",
+                                                   "message": "Request had invalid authentication credentials."}})
+                        return
                     reply = standin.replies.pop(0) if standin.replies else text_reply("Hello from Gemini.")
                 if isinstance(reply, tuple):
                     self._json(reply[0], reply[1], reply[2] if len(reply) > 2 else {})
