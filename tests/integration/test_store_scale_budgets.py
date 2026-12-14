@@ -27,10 +27,11 @@ from hermes.store.db import Database
 from hermes.store.queries import Archived, SessionQuery, pinned_first, query
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.session_rows import Before, MessageQuery, read_messages
-from hermes.store.sessions import SessionStore, insert_message, insert_session, open_state
+from hermes.store.sessions import SessionFilter, SessionReader, SessionStore, insert_message, insert_session, open_state
 
 SESSIONS = 6000     # past `queries.TOP_FROM`, where a list reads the freshest first
 LONG = 1500         # rows in each of the three long chats (one of them two segments: `main`'s compression)
+COMPRESSED = 40     # short conversations of three segments each (two compressions), recent enough to list
 STEP = 100          # virtual-machine instructions per progress tick
 END = 1_760_000_000.0
 
@@ -74,6 +75,15 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
     ended = db.write(lambda conn: _session(conn, "long-c", END - 20 * 86400, LONG // 2))
     store.end(SessionId("long-c"), "compression", EpochSeconds(ended))
     db.write(lambda conn: _session(conn, "long-c2", ended + 1, LONG - LONG // 2, parent="long-c"))
+    for i in range(COMPRESSED):  # titled at the root only: a listing shows the nearest titled segment's title
+        at = END + 400 * 86400 + i * 600.0  # after every other conversation: the top of a listing
+        for part, parent in ((0, None), (1, f"c{i:02d}-0"), (2, f"c{i:02d}-1")):
+            ident = f"c{i:02d}-{part}"
+            at = db.write(lambda conn, ident=ident, at=at, parent=parent: _session(conn, ident, at + 1, 3, parent))
+            if part < 2:
+                store.end(SessionId(ident), "compression", EpochSeconds(at))
+        db.write(lambda conn, i=i: conn.execute("UPDATE sessions SET title = ? WHERE id = ?",
+                                                (f"chat {i}", f"c{i:02d}-0")))
     # `main` appends without stamping: the stamp of every other session is its start, behind its messages.
     db.write(lambda conn: conn.execute("UPDATE sessions SET last_activity_at = started_at WHERE rowid % 2 = 0"))
     yield db
@@ -185,11 +195,27 @@ def test_the_gateways_message_pages_read_each_segment_down_its_own_index(home: D
     assert cost.steps <= 100, cost          # this build ~20; sorting: ~210
 
 
+def test_a_command_line_listing_costs_a_fixed_number_of_statements(home: Database) -> None:
+    """`hermes sessions list --all --limit 2000`: every row's preview, and every compressed conversation shown at its
+    live tip under its nearest title, without a statement per row."""
+    reader = SessionReader(home)
+    cost, rows = measure(home, lambda: reader.list_conversations(SessionFilter(), 2000))
+    assert len(rows) == 2000
+    compressed = {row.id: row for row in rows if row.id.endswith("-2")}
+    assert len(compressed) == COMPRESSED and compressed["c07-2"].title == "chat 7"
+    assert all(row.preview.startswith(row.id) for row in compressed.values())
+    # This build: 45 statements; the most repeated pair (17 each) is the query service reading freshest first a
+    # chunk at a time, which grows with the page, not the home. A preview per row and a chain walk per compressed
+    # root ran 2,000 statements of one shape, then four per compressed conversation (main: 97 for 2,000 rows).
+    assert cost.statements <= 90 and cost.repeated <= 30, cost
+    assert cost.scans == ()
+
+
 def test_the_fixture_is_what_the_budgets_assume(home: Database) -> None:
     sessions, messages = home.read(lambda conn: conn.execute(
         "SELECT (SELECT COUNT(*) FROM sessions), (SELECT COUNT(*) FROM messages)").fetchone())
-    assert sessions == SESSIONS + 4
-    assert messages == SESSIONS * 4 + 3 * LONG     # 2 + i % 5 rows each: 4 on average
+    assert sessions == SESSIONS + 4 + 3 * COMPRESSED
+    assert messages == SESSIONS * 4 + 3 * LONG + 9 * COMPRESSED  # 2 + i % 5 rows each: 4 on average
     assert json.dumps(home.read(lambda conn: [r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE name LIKE 'hermes_%' ORDER BY 1")])) == \
         '["hermes_messages_timestamp", "hermes_messages_uid"]'

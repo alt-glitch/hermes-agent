@@ -67,6 +67,24 @@ def test_the_listing_preview_reads_past_every_leading_compaction_carrier(tmp_pat
     assert "typed" not in shown["only-carriers"] and "SUMMARY" not in shown["only-carriers"]
 
 
+def test_a_compressed_chat_lists_at_the_tip_through_the_continuation_that_itself_rotated(tmp_path: Path) -> None:
+    """main's chain step (persistence/sqlite/conversation/_store/compression.py `_CHAIN_STEP_SQL`): of a compressed
+    segment's continuations, the one that itself rotated, else the open one, else the freshest. Here the root has an
+    open continuation (fresher) and a rotated one whose own continuation is the live tip."""
+    home = tmp_path / "h"
+    open_state(home).close()
+    with sqlite3.connect(home / "state.db") as conn:
+        for ident, parent, started, end in (("root", None, 100, "compression"), ("open-side", "root", 300, None),
+                                             ("rotated", "root", 200, "compression"), ("tip", "rotated", 250, None)):
+            conn.execute("INSERT INTO sessions (id, source, parent_session_id, started_at, ended_at, end_reason,"
+                         " message_count) VALUES (?, 'cli', ?, ?, ?, ?, 1)",
+                         (ident, parent, started, started + 10 if end else None, end))
+            conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)",
+                         (ident, f"typed in {ident}", started + 1))
+    listed = [line.split()[-1] for line in _run(home, "sessions", "list").stdout.splitlines()[2:]]
+    assert "tip" in listed and "open-side" not in listed and "rotated" not in listed
+
+
 def _family(home: Path) -> None:
     open_state(home).close()
     with sqlite3.connect(home / "state.db") as conn:
