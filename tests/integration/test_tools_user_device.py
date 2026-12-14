@@ -239,3 +239,22 @@ def test_host_secrets_never_ride_a_device_exec(tmp_path: Path, computer: Compute
     sent = json.dumps(computer.sent)
     assert "sk-host-secret-123" not in sent and "hunter2" not in sent
     close(ctx.state)
+
+
+def test_the_consent_card_gets_the_whole_action(tmp_path: Path, computer: Computer) -> None:
+    """main 0258c683a0 (the card gets the full content, up to 1,000,000 chars) and 3c7f8fb421 (a V4A patch sent
+    without `mode` is shown as the patch)."""
+    computer.authorize = lambda params: {"denied": True}
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    big = "x" * 1_200_000
+    call("write_file", path="big.txt", content=big, device="user")
+    detail = computer.sent[-1][1]["detail"]
+    assert len(detail) <= 1_000_000 and detail.startswith("x" * 999_000)
+    assert detail.endswith("(200080 more characters not shown)")
+    body = "*** Begin Patch\n*** Update File: a.txt\n-old\n+new\n*** End Patch"
+    call("patch", patch=body, device="user")
+    assert {k: computer.sent[-1][1][k] for k in ("summary", "detail")} == {"summary": "Apply a patch", "detail": body}
+    call("patch", path="a.txt", old_string="old", new_string="new", device="user")
+    assert computer.sent[-1][1]["summary"] == "Edit a.txt"
+    assert computer.sent[-1][1]["detail"] == "--- replace ---\nold\n--- with ---\nnew"
