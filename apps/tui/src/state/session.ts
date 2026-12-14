@@ -25,6 +25,7 @@ import type {
 } from '@hermes/wire'
 import type { Delegated, ToolCall, ToolLive, ToolState } from '../transcript/layout'
 import { Forest } from '../views/delegation'
+import { byPerson } from '../views/turn'
 import { TranscriptStore } from '../transcript/store'
 
 export type Turn =
@@ -173,11 +174,8 @@ export class SessionState {
     const took = this.turn.kind === 'running' ? Math.max(0, now - this.turn.startedAt) : 0
     const tools = [...this.tools.values()].filter(t => t.state !== 'queued').length
     const finished = { at: now, outcome, error, took, tools, output }
-    // A failure is said by its error block, a turn lost with the backend by its notice: no second row. A stop,
-    // a cut or a budget end carries words in `error` too, but has no block: its row says how it ended.
     const last = this.store.idAt(this.store.count - 1)
-    const failed = outcome === 'failed' || outcome === 'lost' || (outcome === 'answered' && error !== null)
-    if (last !== undefined && !failed) this.ends.set(last, finished)
+    if (last !== undefined && !saidElsewhere(outcome, error)) this.ends.set(last, finished)
     return finished
   }
 
@@ -346,7 +344,10 @@ export class SessionState {
               end: t.state === 'running' && event.outcome === 'interrupted' ? 'interrupted' : 'not_run',
             })
         this.prompts = this.prompts.filter(p => p.turn !== event.turn)
-        if (event.error !== null) this.notices = [...this.notices, { level: 'error', text: event.error }]
+        // A person's stop is said by the end row alone (`■ stopped by you`); any other words (a failure, a
+        // cut's or a loop's explanation, a shutdown) stay a notice under it.
+        if (event.error !== null && !byPerson(event.outcome, event.error))
+          this.notices = [...this.notices, { level: 'error', text: event.error }]
         this.store.revision++
         return
       case 'queue.changed':
@@ -407,4 +408,12 @@ export class SessionState {
       widget: null,
     })
   }
+}
+
+/**
+ * A failure is said by its error block, a turn lost with the backend by its notice, so neither gets an end row.
+ * A stop, a cut or a budget end carries words in `error` too (`interrupted`), but its end row says how it ended.
+ */
+function saidElsewhere(outcome: Finished['outcome'], error: string | null): boolean {
+  return outcome === 'failed' || outcome === 'lost' || (outcome === 'answered' && error !== null)
 }

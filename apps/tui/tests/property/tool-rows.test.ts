@@ -451,7 +451,9 @@ test("a turn's end line says how it ended, how long it ran, its calls and output
   expect(turnEnd({ tools: 1, output: 0, took: 0.4 })).toBe('✓ 0.4s · 1 tool')
   expect(turnEnd({ tools: 0, output: 0, took: 0 })).toBe('✓ 0.1s')
   expect(turnEnd({ tools: 0, output: 25_000, took: 75 })).toBe('✓ 1m 15s · 25k out')
-  expect(turnEnd({ outcome: 'interrupted' })).toBe('■ stopped by you · 12s')
+  expect(turnEnd({ outcome: 'interrupted', error: 'interrupted' })).toBe('■ stopped by you · 12s')
+  expect(turnEnd({ outcome: 'interrupted' })).toBe('■ stopped by you · 12s') // stopped before the model was asked
+  expect(turnEnd({ outcome: 'interrupted', error: 'the server is shutting down' })).toBe('■ stopped · 12s')
   expect(turnEnd({ outcome: 'lost' })).toBe('■ lost with the backend · 12s')
   expect(turnEnd({ outcome: 'truncated' })).toBe('■ cut at the output limit · 12s')
   expect(turnEnd({ outcome: 'budget', tools: 90 })).toBe('■ stopped at the turn budget (90 tools) · 12s')

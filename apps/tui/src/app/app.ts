@@ -655,9 +655,12 @@ export class App {
     const session = this.session
     if (session === null) return
     const turn = this.turn
+    if (turn.p === 'idle') return // nothing on screen to stop: a late stop must not reach the next turn
     if (turn.p === 'running') this.move({ m: 'stopping', turn: turn.turn })
+    // The turn on screen by its id (harness 24); a send not yet started has no id: whichever runs is ours.
+    const id = turn.p === 'sending' ? null : turn.turn
     try {
-      await this.backend.client.call('turn.interrupt', { session })
+      await this.backend.client.call('turn.interrupt', { session, turn: id })
     } catch {
       // the turn already ended
     }

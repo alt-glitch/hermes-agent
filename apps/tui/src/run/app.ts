@@ -80,6 +80,7 @@ export class TerminalApp {
   private strings = new Strings()
   private readonly voice = new Voice()
   private settings: Settings = DEFAULT_SETTINGS
+  private profileRead = false
   /** `/new TITLE`: the name the next new conversation is stored with. */
   private title: string | null = null
   private readonly history: History
@@ -105,6 +106,8 @@ export class TerminalApp {
   private fetching: Promise<void> | null = null
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
+  /** The double-Esc hint, shown only while a second Esc would act on it. */
+  private armed: { readonly text: string; readonly timer: ReturnType<typeof setTimeout> } | null = null
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private lastTick = 0
@@ -161,7 +164,11 @@ export class TerminalApp {
       const chat = this.session
       void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
     },
-    note: text => this.note('info', text),
+    arm: (text, ms) => {
+      clearTimeout(this.armed?.timer)
+      this.armed =
+        text === null ? null : { text, timer: setTimeout(() => ((this.armed = null), this.render()), ms) }
+    },
   })
 
   /** What the terminal's own commands (`./commands`) may do. */
@@ -365,8 +372,11 @@ export class TerminalApp {
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
-    // The profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch turned off.
-    if (!profile.settings.mouse) this.chrome.mouse?.(false)
+    // The launch's profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch
+    // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
+    // `/mouse` and undo it.
+    if (!this.profileRead && !profile.settings.mouse) this.chrome.mouse?.(false)
+    this.profileRead = true
     const { reasoning, reasoningFull, compact, focus } = profile.settings
     const density = compact ? 'compact' : 'comfortable'
     this.look = { ...this.look, theme: profile.theme, indicator, reasoning, reasoningFull, density, focus }
@@ -925,6 +935,7 @@ export class TerminalApp {
             : '',
       notices: [
         ...this.session.notices.slice(this.noticesFrom).slice(-3),
+        ...(this.armed ? [{ level: 'info' as const, text: this.armed.text }] : []),
         ...(this.stream.problem ? [{ level: 'error' as const, text: this.stream.problem }] : []),
         ...(error ? [{ level: 'error' as const, text: error }] : []),
         ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),

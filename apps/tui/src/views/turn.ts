@@ -25,6 +25,14 @@ function outTokens(n: number): string {
   return n >= 1000 && n < 10_000 ? `${(n / 1000).toFixed(1)}k` : compact(n)
 }
 
+/**
+ * The turn ended because the person stopped it: the server's cancel reason for a user stop is `interrupted`, or
+ * no words at all when the stop came before the model was asked (while the message's context was read).
+ */
+export function byPerson(outcome: Finished['outcome'], error: string | null): boolean {
+  return outcome === 'interrupted' && (error === null || error === 'interrupted')
+}
+
 /** The end row's words and marks, after the two-column gutter. */
 export function ended(f: Finished, t: Theme): Line {
   // The clock a call's row uses: `0.4s` under 10 s (never `0s` or `0.0s`), then `12s`, `1m 15s`.
@@ -39,8 +47,8 @@ export function ended(f: Finished, t: Theme): Line {
   }
   const amber = (words: string): Line => [sp('■ ', { fg: t.warn }), sp(`${words} · ${time}`, { fg: t.warn })]
   switch (f.outcome) {
-    case 'interrupted':
-      return amber('stopped by you')
+    case 'interrupted': // stopped by something else (a shutdown, a loop): its words are the notice under it
+      return amber(byPerson(f.outcome, f.error) ? 'stopped by you' : 'stopped')
     case 'lost':
       return amber('lost with the backend')
     case 'truncated':

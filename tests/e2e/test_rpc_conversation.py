@@ -212,7 +212,7 @@ def test_interrupt_stops_the_turn_and_a_queued_follow_up_runs_next(stdio: Any) -
 def test_a_late_stop_for_a_finished_turn_does_not_stop_the_queued_turn_after_it(stdio: Any) -> None:
     # Harness 24 (main a218e81c0d: "never cancel its successor"): Esc pressed as turn one ends reaches the
     # server once turn two, queued behind it, runs. The stop names turn one, so turn two answers.
-    peer, _log = stdio([{"delay": 0.5, "text": "First answer."}, {"delay": 1.0, "text": "Second answer."}])
+    peer, _log = stdio([{"delay": 2.0, "text": "First answer."}, {"delay": 1.0, "text": "Second answer."}])
     peer.call("session.follow", {"session": "chat-late"})
     first = peer.call("turn.send", {"session": "chat-late", "request": "a", "text": "first", "create": {}})
     peer.until("turn.started")
