@@ -361,8 +361,10 @@ class Session:
         *uid* is the user row's message uid (minted when None). *images* are local files the user
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
-        message (a cron run's), sent and stored with it. A caller that owns the work before the
-        turn begins can supply its stop signal, including a stop already requested."""
+        message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
+        model's copy only, never in the system prompt, so the cached prefix holds). A caller that
+        owns the work before the turn begins can supply its stop signal, including a stop already
+        requested."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)

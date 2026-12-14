@@ -50,6 +50,7 @@ class Kind(enum.StrEnum):
     COMPACTION = "compaction"
     MEMORY = "memory-recall"
     CRON = "cron-run"
+    GUIDANCE = "turn-guidance"
 
 
 class Intent(enum.StrEnum):
@@ -135,6 +136,11 @@ def _spec(kind: Kind) -> Spec:
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case Kind.CRON:
             return Spec(Placement.MESSAGE_FRONT, Delivery.WITH_MESSAGE, Intent.ACT)
+        case Kind.GUIDANCE:
+            # How to answer this one message (a voice turn's), on the model's copy of it: `main` prefixes
+            # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
+            # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case _:
             assert_never(kind)
 
@@ -167,6 +173,12 @@ class Notice:
     @property
     def source(self) -> Source:
         return self.spec.source
+
+    @property
+    def rides(self) -> bool:
+        """Rides on the model's copy of a message without changing what the row is (a person's row
+        stays the person's)."""
+        return self.spec.placement is Placement.MODEL_COPY and self.spec.delivery is Delivery.WITH_MESSAGE
 
     @property
     def urgency(self) -> Urgency:
