@@ -245,7 +245,7 @@ class QueueChanged:
     kind: Literal["queue.changed"] = "queue.changed"
     queue: tuple[QueuedInput, ...]
     held: bool = False
-    """A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`."""
+    """Some queued inputs are held by a person's Stop (each says so: `QueuedInput.held`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

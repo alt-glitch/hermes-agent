@@ -10,8 +10,8 @@ over the same file, the old one's bodies abandoned) after which the client resen
 ever sent, as its journal would.
 
 Invariants: at most one body runs per session at any moment (`OneBusyOwner`); no request id ever
-starts a second body, across restarts (T10, at most once); at rest, every request sent and not
-taken back has run exactly once (never lost).
+starts a second body, across restarts (T10, at most once); at rest, once the person releases what a
+Stop held (`resume`), every request sent and not taken back has run exactly once (never lost).
 
 Baseline counterexample (T9, `TuiClaimOld.cfg`): Stop clears a claim it does not own and a second
 body starts; the `@example`-style test below is that schedule: a send, Stop while the body runs,
@@ -197,8 +197,12 @@ class TurnClaims(RuleBasedStateMachine):
     @precondition(lambda self: hasattr(self, "live"))
     @rule()
     def drain(self) -> None:
-        """At rest every input sent and not taken back has run exactly once."""
+        """At rest, once the person releases what a Stop held, every input sent and not taken back has run
+        exactly once."""
         for _ in range(len(REQUESTS) * 2 + 2):
+            if self.live.session(SESSION).claim is None:
+                self.live.resume(SESSION)
+                self._settle()
             if self.live.session(SESSION).claim is None:
                 break
             self.finish_running()

@@ -117,7 +117,8 @@ def test_an_unattended_parents_child_is_judged_by_the_parents_setting(tmp_path: 
 def _profile_route(tmp_path: Path, target: Path, profile_approvals: str) -> tuple[Person, Path]:
     """A parent whose delegation backend routes the task to profile `coder` (its own home and config, with
     *profile_approvals* appended): the child asks or not by the profile's setting, and asks the parent's person."""
-    options = OPTIONS.replace("        - {name: fast, model: fast-model}\n", "        - {name: coder, profile: coder}\n")
+    options = OPTIONS.replace("        - {name: fast, model: fast-model}\n",
+                              "        - {name: coder, profile: coder}\n")
     queues = {"": [delegate(tasks=[{"goal": "Clean the build folder", "option": "coder"}]), {"text": "Done."}],
               "Clean the build": [_remove(target), {"text": "I tried."}]}
     person = Person("deny")
