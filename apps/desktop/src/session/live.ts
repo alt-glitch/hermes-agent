@@ -310,7 +310,7 @@ export const openSession = (
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }
     known = true
-    store.update(t => admit(t, request))
+    store.update(t => admit(t, request, receipt.status === 'started' ? receipt.turn : null))
     recovery.settle(request, 'admitted')
     return receipt
   }
