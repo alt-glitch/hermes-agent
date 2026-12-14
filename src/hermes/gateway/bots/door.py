@@ -33,7 +33,7 @@ from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import Busy, BusyElsewhere
 from hermes.store import bot_chat, bot_deliveries
 from hermes.store.admissions import Reused, Status
-from hermes.store.bot_deliveries import Delivery
+from hermes.store.bot_deliveries import Delivery, Failure
 from hermes.store.db import StoreError
 from hermes.tools.bots.message import Gate, Route, no_owner, reason
 
@@ -55,8 +55,19 @@ id reused for other text, the disk)."""
 AUTHOR = "hermes.bots.author.v1:"
 """state_meta key in the TEAMMATE's store: who sent the message a delivery admitted, at which hop (main's author
 envelope; only the runtime writes it, so a model cannot reset its chain)."""
+PREVIEW_CHARS = 140
 ONE_REPLY_PATH = ("{label} messaged you this turn and your final response already goes back to them: put your reply in "
                   "it instead of messaging them. Do not retry.")
+
+
+def preview(text: str) -> str:
+    """The message as the strip shows it: without the `Message from 🤖 … (@x): ` signature, on one line, at most 140
+    characters (main's `delivery_status._preview`)."""
+    head, sep, body = text.partition("): ")
+    if sep and head.startswith("Message from "):
+        text = body
+    text = " ".join(text.split())
+    return text if len(text) <= PREVIEW_CHARS else text[: PREVIEW_CHARS - 1] + "…"
 
 
 def outcome_line(to: str, entry: JsonObject) -> str:
@@ -141,13 +152,13 @@ class GatewayDoor:
             self._gated = (request, call)
             sending = [r for r in routes if r.kind == "local" and r.recipient not in refused]
             for index, found in enumerate(sending):
-                bot_deliveries.record(self.app.services.state, self._receipt(found, call, index, True))
+                bot_deliveries.record(self.app.services.state, self._receipt(found, call, index, True, body))
         return Gate(verdict.refusal, refused, notify)
 
-    def _receipt(self, route: Route, call: str, index: int, reply: bool) -> Delivery:
+    def _receipt(self, route: Route, call: str, index: int, reply: bool, text: str) -> Delivery:
         delivery = "bot:" + _digest([call, route.recipient])
         return Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
-                        index=index, epoch=self.app.services.epoch)
+                        index=index, epoch=self.app.services.epoch, preview=preview(text))
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject:
         if route.kind != "local":
@@ -164,8 +175,8 @@ class GatewayDoor:
         if gated_request != request or not call:   # delivered without a gate (no chain rules here)
             call = _digest([self.app.services.home.profile.name, self.session, request, text])
         named = [r for r in bot_deliveries.pending(db) if r.call == call]
-        receipt = self._receipt(route, call, len(named), reply)
-        receipt = next((replace(r, reply=reply) for r in named if r.id == receipt.id), receipt)
+        receipt = self._receipt(route, call, len(named), reply, text)
+        receipt = next((replace(r, reply=reply, preview=receipt.preview) for r in named if r.id == receipt.id), receipt)
         delivery = DeliveryId(receipt.id)
         # The receipt first: a stop right after the admission still finds what it has to wait for.
         bot_deliveries.record(db, receipt)
@@ -187,12 +198,13 @@ class GatewayDoor:
                       "to resend once it is up."
             return {"status": "failed", "delivery_id": delivery, "to": route.label, "error": message,
                     "reason": reason(str(error))}
-        if not reply:
-            bot_deliveries.done(db, delivery)
-            return {"status": "queued", "delivery_id": delivery, "to": route.label, "expects_reply": False,
-                    "detail": NOTIFY_ONLY_DETAIL}
+        # A notify-only message keeps its receipt too, so the strip shows it until the teammate is done; it never
+        # wakes the sender (main: the owner's receipt of any delivery, the waiting runner only for a reply).
         bot_deliveries.record(db, replace(receipt, target_session=admitted.session))
         self.notify()
+        if not reply:
+            return {"status": "queued", "delivery_id": delivery, "to": route.label, "expects_reply": False,
+                    "detail": NOTIFY_ONLY_DETAIL}
         return {"status": "queued", "delivery_id": delivery, "to": route.label, "detail": QUEUED_DETAIL}
 
     def cancel(self, delivery: str, target: str) -> JsonObject:
@@ -251,8 +263,23 @@ def wake_text(entries: list[JsonObject]) -> str:
     return f"[IMPORTANT: Your message to {names} is done.\nOutput:\n{json.dumps(body, ensure_ascii=False)}]"
 
 
+FAILURES = ("failed", "cancelled", "ambiguous")
+
+
+def _finish(app: App, peers: Peers, receipt: Delivery, entry: JsonObject, now: float) -> None:
+    """Drop a done receipt, keeping a failure for the strip; one that never reached the teammate is not kept."""
+    status, error = str(entry.get("status")), str(entry.get("error") or "")
+    if status in FAILURES and "NOT sent" not in error:
+        bot_deliveries.fail(app.services.state, Failure(receipt, status, now, str(entry.get("reason") or ""), error))
+    bot_deliveries.done(app.services.state, receipt.id)
+    if (target := peers(receipt.target)) is not None:
+        target.services.state.write(lambda conn: conn.execute(
+            "DELETE FROM state_meta WHERE key = ?", (AUTHOR + receipt.id,)))
+
+
 def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
-    """Wake the sender for every call whose teammates are all done; the number of calls settled."""
+    """Wake the sender for every call whose teammates are all done; the number of calls settled. A notify-only
+    receipt is dropped when its teammate is done and wakes nobody."""
     receipts = bot_deliveries.pending(app.services.state)
     calls: dict[str, list[Delivery]] = {}
     for receipt in sorted(receipts, key=lambda r: r.index):
@@ -260,9 +287,13 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
     settled = 0
     for call, members in calls.items():
         entries = [outcome(receipt, peers, now, app.services.epoch) for receipt in members]
-        finished = [entry for entry in entries if entry is not None]
-        if len(finished) != len(entries):
+        for receipt, entry in zip(members, entries, strict=True):
+            if not receipt.reply and entry is not None:
+                _finish(app, peers, receipt, entry, now)
+        waited = [(receipt, entry) for receipt, entry in zip(members, entries, strict=True) if receipt.reply]
+        if not waited or any(entry is None for _, entry in waited):
             continue
+        finished = [entry for _, entry in waited if entry is not None]
         session = members[0].sender_session
         try:
             admit(app, DeliveryId("wake:" + call), wake_text(finished), cwd, session=session)
@@ -272,11 +303,8 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
         except REFUSALS:
             log.exception("Could not wake %s with its teammates' answers", session)
             continue
-        for receipt in members:
-            bot_deliveries.done(app.services.state, receipt.id)
-            if (target := peers(receipt.target)) is not None:
-                target.services.state.write(lambda conn, key=AUTHOR + receipt.id: conn.execute(
-                    "DELETE FROM state_meta WHERE key = ?", (key,)))
+        for receipt, entry in waited:
+            _finish(app, peers, receipt, entry or {}, now)
         settled += 1
     return settled
 

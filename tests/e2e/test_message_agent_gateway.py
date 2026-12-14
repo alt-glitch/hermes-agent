@@ -9,8 +9,8 @@ is the sender's wake), bots/dm_outcome.py ("@scribe answered.").
 import json
 import sqlite3
 import subprocess
-from collections.abc import Iterator
-from contextlib import closing
+from collections.abc import Generator, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +27,9 @@ STEPS = [CALL, {"when": ASK, "text": "Asked scribe."}, {"when": "Message from", 
          {"when": ASK, "text": "Scribe suggests Green Shoots."}]
 
 
-@pytest.fixture
-def root(tmp_path: Path) -> Iterator[Path]:
-    model = fake_provider.serve(STEPS, tmp_path / "model.jsonl")
+@contextmanager
+def _gateway(tmp_path: Path, steps: list[dict[str, Any]]) -> Generator[Path]:
+    model = fake_provider.serve(steps, tmp_path / "model.jsonl")
     root = tmp_path / "hermes"
     root.mkdir()
     assert hermes(root, "profile", "create", "scribe").returncode == 0
@@ -50,6 +50,12 @@ def root(tmp_path: Path) -> Iterator[Path]:
         proc.wait(timeout=30)
         model.shutdown()
         model.server_close()
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Iterator[Path]:
+    with _gateway(tmp_path, STEPS) as root:
+        yield root
 
 
 def _call(root: Path, method: str, **params: object) -> Any:
@@ -89,3 +95,20 @@ def test_a_teammate_answer_wakes_the_asking_bot_chat(root: Path) -> None:
     assert body == {"outcome": "@scribe answered.", "to": "@scribe", "delivery_id": ack["delivery_id"],
                     "status": "settled", "reply": "Title: Green Shoots"}
     assert [text for role, text in mine if role == "user"].count(ASK) == 1
+
+
+def test_the_asking_bot_sees_its_request_on_the_wire_until_the_answer_wakes_it(tmp_path: Path) -> None:
+    """main's `bot_delivery.list` over the gateway the desktop is attached to: the request reads `working` while
+    scribe's turn runs, with the message as sent (no signature), and is gone once the answer woke the sender."""
+    slow = [CALL, STEPS[1], STEPS[2] | {"delay": 6}, STEPS[3]]
+    with _gateway(tmp_path, slow) as root:
+        assert _call(root, "bots.deliveries") == {"sender": "default", "deliveries": []}
+        chat = _call(root, "bots.open")["session"]
+        _call(root, "turn.send", session=chat["id"], request="ask-1", text=ASK)
+        _until(lambda: [r["state"] for r in _call(root, "bots.deliveries")["deliveries"]] == ["working"], 60)
+        (row,) = _call(root, "bots.deliveries")["deliveries"]
+        assert {k: row[k] for k in ("target", "target_handle", "state", "preview", "waiting_on", "reason")} == {
+            "target": "scribe", "target_handle": "scribe", "state": "working",
+            "preview": "Title for the spring plan?", "waiting_on": None, "reason": None}
+        _until(lambda: ("assistant", "Scribe suggests Green Shoots.") in _bot_chat(root), 90)
+        assert _call(root, "bots.deliveries")["deliveries"] == []

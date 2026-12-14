@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from hermes.model import Cancel
     from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.handlers.bots import TeammateWaits
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
     from hermes.rpc.handlers.pet_studio import Studio
@@ -64,6 +65,7 @@ class Services:
     metrics: Metrics
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
+    bots: TeammateWaits | None = None
     messaging: MessagingHost | None = None
     pet_studio: Studio | None = None
     screen: Display | None = None
@@ -76,7 +78,7 @@ class Services:
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "session.context_breakdown", "sessions.artifacts",
                    "sessions.read_artifact", "sessions.download_artifact", "attachments.preview",
-                   "bots.get", "bots.open",
+                   "bots.get", "bots.open", "bots.deliveries",
                    "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
                    "display.detach", "display.input", "display.paste", "display.lease.acquire", "display.lease.release",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})

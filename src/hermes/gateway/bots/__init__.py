@@ -14,6 +14,7 @@ Modules:
   `cron/scheduler_delivery_room.py` (the post only; the room driver is not here).
 - ``lanes``: the three as `hermes.gateway.cron_host.Lane`s over the profiles this gateway serves.
 - ``door``: `message_agent`'s door into the Bot Chats served here, and the wait that wakes the sender.
+- ``waits``: a sender's open requests as its "Waiting on teammates" strip reads them (`bots.deliveries`).
 """
 from hermes.gateway.bots.botchat import Admitted, DeliveryId, admit, cron_message, delivery_id, ensure, find
 from hermes.gateway.bots.discussion import drive
@@ -21,8 +22,10 @@ from hermes.gateway.bots.door import GatewayDoor, watch
 from hermes.gateway.bots.inbox import file_run
 from hermes.gateway.bots.lanes import Peers, lanes
 from hermes.gateway.bots.rooms import Address, LocalGroups, Post, Refused, RoomId, gateway_id, post
+from hermes.gateway.bots.waits import Waits
 
 __all__ = [
-    "Address", "Admitted", "DeliveryId", "GatewayDoor", "LocalGroups", "Peers", "Post", "Refused", "RoomId", "admit",
-    "cron_message", "delivery_id", "drive", "ensure", "file_run", "find", "gateway_id", "lanes", "post", "watch",
+    "Address", "Admitted", "DeliveryId", "GatewayDoor", "LocalGroups", "Peers", "Post", "Refused", "RoomId", "Waits",
+    "admit", "cron_message", "delivery_id", "drive", "ensure", "file_run", "find", "gateway_id", "lanes", "post",
+    "watch",
 ]

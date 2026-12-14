@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import bot_types as bt
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
@@ -1609,6 +1610,8 @@ BOTS_GET = Method("bots.get", Empty, BotChat, "Read the profile's permanent conv
 BOTS_ACTIVITY = Method("bots.activity", RosterRead, BotActivity, "Read the profile's latest visible activity.")
 BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent chat, creating it if needed.",
                    Lane.WRITE, (ev.SessionsChanged,))
+BOTS_DELIVERIES = Method("bots.deliveries", Empty, bt.TeammateDeliveries,
+                         "This agent's requests to its teammates that are not answered yet.")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2711,9 +2714,9 @@ METHODS: tuple[Method, ...] = (
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
-    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
-    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE, GROUPS_UPLOAD,
-    GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
+    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
+    GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
+    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

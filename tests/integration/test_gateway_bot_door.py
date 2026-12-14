@@ -101,8 +101,11 @@ def test_notify_only_waits_for_nothing_and_an_unserved_teammate_gets_nothing(tmp
         door = _door(apps, tmp_path)
         ack = door.deliver(Route("local", "eve", "@eve"), "[no reply needed] thanks", False)
         assert (ack["status"], ack["expects_reply"]) == ("queued", False)
-        assert not bot_deliveries.pending(apps["default"].services.state)
+        # Its receipt stays while eve works on it (the strip lists it, as main's owner receipt), then goes
+        # without waking anyone.
+        assert [r.id for r in bot_deliveries.pending(apps["default"].services.state)] == [ack["delivery_id"]]
         assert _settled(apps, tmp_path) == 0
+        assert not bot_deliveries.pending(apps["default"].services.state)
         assert engines["eve"].texts == ["[no reply needed] thanks"]
         missing = door.deliver(Route("local", "zed", "@zed"), "hello", True)
         assert missing["reason"] == "runtime_unavailable" and "NOT sent" in str(missing["error"])
