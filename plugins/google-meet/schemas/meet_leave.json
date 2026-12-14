@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "node": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}
