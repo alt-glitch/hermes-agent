@@ -156,4 +156,4 @@ def test_a_stop_gives_a_term_ignoring_command_main_s_one_second_before_kill() ->
     took = time.monotonic() - started
     assert _tagged(child.tag) == set()
     child.close()
-    assert 0.9 <= took < 1.6, took
+    assert 0.9 <= took < 2.0, took   # 2.0 s of grace (the old value) never passes

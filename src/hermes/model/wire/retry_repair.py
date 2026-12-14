@@ -14,7 +14,7 @@ from typing import Any
 
 from hermes.model import reasoning as rules
 from hermes.model.errors import Classified, Reason
-from hermes.model.pixels import PictureLimit, fit
+from hermes.model.pictures import Fitter, PictureLimit
 from hermes.model.types import ApiMode, ChatRequest, Purpose, Route
 
 IMAGE_PARTS = frozenset({"image_url", "input_image"})
@@ -54,14 +54,19 @@ class Repaired:
     sends its pictures within it from now on (`Reshaped.pictures`)."""
 
 
-def repair(route: Route, request: ChatRequest, classified: Classified) -> Repaired | None:
-    """The route and request `main` retries with after *classified* on *route*'s wire, else None."""
+def repair(route: Route, request: ChatRequest, classified: Classified, *, fit: Fitter | None = None
+           ) -> Repaired | None:
+    """The route and request `main` retries with after *classified* on *route*'s wire, else None. *fit* brings
+    pictures within a size limit (`image_too_large`; None: nothing resizes them, and that refusal stands)."""
     message = classified.message.lower()
     reason = classified.reason
     if reason in (Reason.format_error, Reason.unknown, Reason.payload_too_large):
         reason = next((refined for refined, matches in REFINED if matches(message)), reason)
-    fix = FIXES.get(reason)
-    repaired = fix(route, request, message) if fix is not None else None
+    if reason is Reason.image_too_large:
+        repaired = _too_large(route, request, message, fit) if fit is not None else None
+    else:
+        fix = FIXES.get(reason)
+        repaired = fix(route, request, message) if fix is not None else None
     if repaired is None or _same_on_the_wire((route, request), (repaired.route, repaired.request)):
         return None  # resending what was refused cannot help
     return repaired
@@ -218,7 +223,7 @@ def _tool_images(route: Route, request: ChatRequest, message: str) -> Repaired |
     return Repaired(route, dataclasses.replace(request, messages=tuple(out)), "tool results must be text here")
 
 
-def _too_large(route: Route, request: ChatRequest, message: str) -> Repaired | None:
+def _too_large(route: Route, request: ChatRequest, message: str, fit: Fitter) -> Repaired | None:
     """The data-URL pictures re-encoded to 4 MB, or to the side the refusal names (main's image-shrink retry,
     agent/turn_recovery.py:691-701). Nothing to resend when no picture was over it, or one could not be brought
     within it: the refusal stands and the fallback chain is next (main #112473)."""
@@ -306,7 +311,6 @@ def _plain_schema(node: Any) -> Any:
 FIXES: Mapping[Reason, Callable[[Route, ChatRequest, str], Repaired | None]] = {
     Reason.format_error: _format,
     Reason.image_corrupt: _image_corrupt,
-    Reason.image_too_large: _too_large,
     Reason.multimodal_tool_content_unsupported: _tool_images,
     Reason.invalid_encrypted_content: _encrypted,
     Reason.reasoning_mandatory: _reasoning,

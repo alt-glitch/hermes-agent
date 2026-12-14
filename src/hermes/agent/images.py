@@ -62,8 +62,9 @@ from hermes.model import (
     supports_vision,
     tool_result_images,
 )
-from hermes.model.pixels import PictureLimit, Shrunk, fit
+from hermes.model.pictures import PictureLimit
 from hermes.tools import ToolOutcome
+from hermes.tools.media.vision.pixels import Shrunk, fit
 
 if TYPE_CHECKING:
     from hermes.agent.setup import Setup

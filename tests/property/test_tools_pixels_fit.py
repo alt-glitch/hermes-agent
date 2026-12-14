@@ -1,4 +1,4 @@
-"""`hermes.model.pixels.fit`: what the retry after an `image_too_large` refusal sends, and what a session sends from
+"""`hermes.tools.media.vision.pixels.fit`: what the retry after an `image_too_large` refusal sends, and what a session sends from
 then on (harness invariant 16a).
 
 Properties mined from `main`'s image-shrink fixes (agent/conversation_compression_image_shrink.py):
@@ -19,7 +19,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from PIL import Image
 
-from hermes.model.pixels import PictureLimit, fit, fitted_url
+from hermes.model.pictures import PictureLimit
+from hermes.tools.media.vision.pixels import fit, fitted_url
 
 
 def picture(width: int, height: int, kind: str, seed: int, noisy: bool) -> str:

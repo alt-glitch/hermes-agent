@@ -58,7 +58,7 @@ from hermes.model import (
     repetition,
 )
 from hermes.model.cancel import Stop
-from hermes.model.pixels import PictureLimit
+from hermes.model.pictures import PictureLimit
 from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
 

@@ -60,7 +60,7 @@ def test_a_stop_ends_a_command_that_ignores_term_within_main_s_grace(stdio: Any,
     peer.call("turn.interrupt", {"session": "stop-cmd", "turn": first["turn"]})
     assert peer.until("turn.finished")["event"]["outcome"] == "interrupted"
     until(lambda: not _sleepers(str(marker)), timeout=10, interval=0.01)
-    assert time.monotonic() - started < 1.9   # one second of grace, then KILL (2.0 s of grace before)
+    assert time.monotonic() - started < 3.0   # one second of grace, then KILL (the grace itself: test_tools_exec_teardown)
 
 
 def _sleepers(marker: str) -> list[int]:

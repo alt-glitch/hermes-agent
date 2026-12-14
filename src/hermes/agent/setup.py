@@ -73,6 +73,7 @@ from hermes.tools import (
     sync_bundled_skills,
 )
 from hermes.tools.knowledge.skills import preload
+from hermes.tools.media.vision.pixels import fit as fit_pictures
 
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
@@ -607,7 +608,7 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     require_local(setup.owner)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
-                  config=config, table=setup.providers, profile_problem=setup.owner.problem)
+                  config=config, table=setup.providers, profile_problem=setup.owner.problem, pictures=fit_pictures)
 
 
 def _ratio(value: object) -> float | None:

@@ -369,7 +369,7 @@ __all__ += [
     "fallback",
     "local",
     "metadata",
-    "pixels",
+    "pictures",
     "profile_seed",
     "recovery",
     "repetition",
