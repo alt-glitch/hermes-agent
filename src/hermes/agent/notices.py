@@ -52,6 +52,7 @@ class Kind(enum.StrEnum):
     CRON = "cron-run"
     GUIDANCE = "turn-guidance"
     MODEL_SWITCH = "model-switch"
+    SKILLS_RELOAD = "skills-reload"
 
 
 class Intent(enum.StrEnum):
@@ -142,7 +143,7 @@ def _spec(kind: Kind) -> Spec:
             # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
             # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
-        case Kind.MODEL_SWITCH:
+        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD:
             # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
             # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
@@ -302,3 +303,14 @@ def model_switched(old: str, new: str, via: str, *, once: bool = False) -> Notic
                                      f"{_model_shown(new)} via {via}. "
                                      f"{'This override applies to the next turn only. ' if once else ''}"
                                      "Adjust your self-identification accordingly.]")
+
+
+def skills_reloaded(added: Sequence[tuple[str, str]], removed: Sequence[tuple[str, str]]) -> Notice:
+    """What the model is told on the first message after `/reload skills` found changes, in `main`'s words and in
+    the shape its prompt lists skills (`    - name: description`); each item is (name, description)."""
+    sections = ["[USER INITIATED SKILLS RELOAD:"]
+    for header, items in (("Added Skills:", added), ("Removed Skills:", removed)):
+        if items:
+            sections += ["", header, *(f"    - {name}: {about}" if about else f"    - {name}" for name, about in items)]
+    sections += ["", "Use skills_list to see the updated catalog.]"]
+    return Notice(Kind.SKILLS_RELOAD, "\n".join(sections))

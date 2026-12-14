@@ -32,6 +32,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, Ses
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.agent import Session as Conversation
+    from hermes.agent.notices import Notice
     from hermes.core.home import Home
     from hermes.model import Cancel
     from hermes.model.local.service import LocalModels
@@ -258,6 +259,9 @@ class _Engine:
 
     def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
         self._loaded().model_switched(key, old, new, provider)
+
+    def note_next(self, key: SessionId, note: Notice) -> None:
+        self._loaded().note_next(key, note)
 
     def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
         return self._loaded().use(key, act)

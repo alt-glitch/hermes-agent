@@ -67,7 +67,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
-from hermes.agent.notices import Kind, Notice, model_switched
+from hermes.agent.notices import Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
@@ -200,9 +200,13 @@ class AgentEngine:
     def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
         """The conversation was moved to another model: its next message tells the model so, in `main`'s words
         (main keeps the note in memory for the next message too; a newer switch before it replaces it)."""
-        note = model_switched(old, new, display_name(provider))
+        self.note_next(key, model_switched(old, new, display_name(provider)))
+
+    def note_next(self, key: SessionId, note: Notice) -> None:
+        """*note* rides on the conversation's next message, on the model's copy (`main`'s one-shot notes: a /model
+        switch, a /reload skills diff). One of each kind waits: a newer one replaces it."""
         with self._lock:
-            self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not Kind.MODEL_SWITCH] + [note]
+            self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not note.kind] + [note]
 
     def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
         """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
