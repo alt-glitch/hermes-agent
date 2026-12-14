@@ -26,7 +26,8 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   is Hermes' local shell with each command line passed through `wrap(argv, cwd)` (a sandbox is the argv prefix);
   `check` hides the terminal when the backend cannot run, `doctor` gives `hermes doctor` its `DoctorRow`s, `setup`
   lines follow the pick in `hermes setup`. **`PromptFacts.terminal_backend`**, **`terminal_home_mode`** for the
-  backend's note to the model.
+  backend's note to the model. A background `Job`'s `poll()` answers `EXIT_UNSEEN` (an `ExitUnseen`) when its
+  process ended but the exit status cannot be had (its sandbox stopped under it): never a made-up exit code.
 - **`plugin.backends`**: `list(family)`, `selected(family)`, `select(family, name, *, session_id, apply_now)`,
   `section(family)`, `config(name)` and `update_config(name, change)` for the plugin's own backends' blocks
   (comment-preserving; refused on a managed install).
