@@ -1,5 +1,5 @@
 /** Local vault editor. Secret fields live in the form until submit and never come back over RPC. */
-import type { AddVaultItem, VaultFields, VaultItem, WireClient } from '@hermes/wire'
+import type { AddVaultItem, VaultFields, VaultItem, VaultSource, WireClient } from '@hermes/wire'
 import { useState, type FormEvent } from 'react'
 
 import { useServices } from '../../app/services'
@@ -8,7 +8,6 @@ import type { MessageKey } from '../../i18n/types'
 import { ConfirmDialog, DialogFrame } from '../../menus/dialogs'
 import { Button, Card, Section } from '../blocks'
 import { Toggle } from '../controls'
-import { useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo, useScopedConfig } from '../scope'
 
@@ -228,9 +227,22 @@ const Editor = ({
 }
 
 const list = async (client: WireClient) => (await client.call('vault.list')).items
-const Credentials = ({ profile }: { readonly profile: string }) => {
+const listSources = async (client: WireClient) =>
+  // main keeps the managers (needs_unlock); the local vault is the card above.
+  (await client.call('vault.sources')).sources.filter(source => source.needs_unlock)
+
+type Inventory<T> = ReturnType<typeof useInventory<T>>
+
+const Credentials = ({
+  profile,
+  inventory,
+  sources,
+}: {
+  readonly profile: string
+  readonly inventory: Inventory<readonly VaultItem[]>
+  readonly sources: readonly VaultSource[]
+}) => {
   const { backends, t, toasts } = useServices()
-  const inventory = useInventory(profile, list)
   const [edit, setEdit] = useState<VaultItem | null | undefined>(undefined)
   const [remove, setRemove] = useState<VaultItem | null>(null)
   return (
@@ -263,24 +275,31 @@ const Credentials = ({ profile }: { readonly profile: string }) => {
               }
               description={[item.origin, item.identifier].filter(Boolean).join(' · ')}
               control={
-                <>
-                  <Button
-                    size="sm"
-                    disabled={inventory.disabled}
-                    label={t.t('settings.vault.editAction')}
-                    onClick={() => setEdit(item)}
-                  >
-                    {t.t('settings.vault.editAction')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={inventory.disabled}
-                    label={t.t('settings.vault.deleteAction')}
-                    onClick={() => setRemove(item)}
-                  >
-                    {t.t('common.remove')}
-                  </Button>
-                </>
+                // main VaultCredentialRow: a manager's login names its manager; only local items edit.
+                item.backend !== 'local' ? (
+                  <span className="s-pill">
+                    {sources.find(source => source.name === item.backend)?.display_name ?? item.backend}
+                  </span>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={inventory.disabled}
+                      label={t.t('settings.vault.editAction')}
+                      onClick={() => setEdit(item)}
+                    >
+                      {t.t('settings.vault.editAction')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={inventory.disabled}
+                      label={t.t('settings.vault.deleteAction')}
+                      onClick={() => setRemove(item)}
+                    >
+                      {t.t('common.remove')}
+                    </Button>
+                  </>
+                )
               }
             />
           ))}
@@ -331,36 +350,241 @@ const Credentials = ({ profile }: { readonly profile: string }) => {
   )
 }
 
-const Manager = ({
-  name,
-  provider,
+const sourceStatus = (source: VaultSource) =>
+  !source.installed
+    ? 'statusNotDetected'
+    : !source.enabled
+      ? 'statusOff'
+      : source.unlocked
+        ? 'statusUnlocked'
+        : 'statusLocked'
+
+const sourceLine = (source: VaultSource) =>
+  !source.installed
+    ? 'notInstalled'
+    : !source.enabled
+      ? 'disabledDesc'
+      : source.unlocked
+        ? 'unlockedDesc'
+        : 'lockedDesc'
+
+/** main VaultSourceRow: status pill, Lock or Unlock when on, the switch only when installed. */
+const SourceRow = ({
+  source,
+  busy,
+  lock,
+  unlock,
+  toggle,
 }: {
-  readonly name: string
-  readonly provider: 'onepassword' | 'bitwarden'
+  readonly source: VaultSource
+  readonly busy: boolean
+  readonly lock: () => void
+  readonly unlock: () => void
+  readonly toggle: (enabled: boolean) => void
 }) => {
-  const config = useConfigValue(`vault.${provider}.enabled`)
+  const { t } = useServices()
   return (
     <SettingRow
-      label={name}
-      control={<Toggle checked={config.value === true} label={name} onChange={config.set} />}
+      label={source.display_name}
+      badge={
+        <span className="s-pill" data-tone={source.enabled && source.unlocked ? 'good' : undefined}>
+          {t.t(`settings.vault.sources.${sourceStatus(source)}`)}
+        </span>
+      }
+      description={t.t(`settings.vault.sources.${sourceLine(source)}`, { name: source.display_name })}
+      control={
+        <>
+          {source.enabled &&
+            (source.unlocked ? (
+              <Button size="sm" tone="ghost" disabled={busy} onClick={lock}>
+                {t.t('settings.vault.sources.lock')}
+              </Button>
+            ) : (
+              <Button size="sm" onClick={unlock}>
+                {t.t('settings.vault.sources.unlock')}
+              </Button>
+            ))}
+          {source.installed && (
+            <Toggle checked={source.enabled} disabled={busy} label={source.display_name} onChange={toggle} />
+          )}
+        </>
+      }
     />
+  )
+}
+
+/** The master password lives only in this form: cleared on submit, on failure and on close. */
+const Unlock = ({
+  profile,
+  source,
+  close,
+  unlocked,
+}: {
+  readonly profile: string
+  readonly source: VaultSource
+  readonly close: () => void
+  readonly unlocked: () => void
+}) => {
+  const { backends, t } = useServices()
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const submit = async () => {
+    if (busy || !password) return
+    const typed = password
+    setPassword('')
+    setBusy(true)
+    setProblem(null)
+    try {
+      const client = await backends.client(profile)
+      await client.call('vault.unlock', { name: source.name, password: typed })
+      unlocked()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <DialogFrame
+      open
+      onOpenChange={open => !open && !busy && close()}
+      title={t.t('settings.vault.sources.unlockTitle', { name: source.display_name })}
+      description={t.t('settings.vault.sources.unlockDescription')}
+    >
+      <form
+        className="s-vault-form s-vault-unlock"
+        onSubmit={event => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <input
+          className="app-dialog-input"
+          type="password"
+          name="master_password"
+          autoComplete="current-password"
+          aria-label={t.t('settings.vault.sources.masterPasswordPlaceholder')}
+          placeholder={t.t('settings.vault.sources.masterPasswordPlaceholder')}
+          disabled={busy}
+          value={password}
+          onChange={event => setPassword(event.target.value)}
+        />
+        {problem && (
+          <p role="alert" className="app-dialog-error">
+            {problem}
+          </p>
+        )}
+        <div className="app-dialog-footer">
+          <button className="app-dialog-button" type="button" onClick={close} disabled={busy}>
+            {t.t('common.cancel')}
+          </button>
+          <button
+            className="app-dialog-button"
+            data-variant="primary"
+            type="submit"
+            disabled={busy || !password}
+          >
+            {t.t(busy ? 'settings.vault.sources.unlocking' : 'settings.vault.sources.unlock')}
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
+  )
+}
+
+const Sources = ({
+  profile,
+  sources,
+  refresh,
+}: {
+  readonly profile: string
+  readonly sources: Inventory<readonly VaultSource[]>
+  readonly refresh: () => void
+}) => {
+  const { backends, t, toasts } = useServices()
+  const [unlocking, setUnlocking] = useState<VaultSource | null>(null)
+  const [busy, setBusy] = useState(false)
+  const act = async (change: (client: WireClient) => Promise<unknown>, failed?: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await change(await backends.client(profile))
+    } catch (error) {
+      toasts.show({
+        kind: 'error',
+        message: failed ?? (error instanceof Error ? error.message : String(error)),
+      })
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
+  // main shows the group only once the read has landed with a manager in it.
+  if (!sources.value?.length) return null
+  return (
+    <Section
+      title={t.t('features.settingsPages.vault.managers')}
+      description={t.t('features.settingsPages.vault.managersDesc')}
+    >
+      <Card>
+        {sources.value.map(source => (
+          <SourceRow
+            key={source.name}
+            source={source}
+            busy={busy}
+            lock={() => void act(client => client.call('vault.lock', { name: source.name }))}
+            unlock={() => setUnlocking(source)}
+            toggle={enabled =>
+              void act(
+                client => client.call('vault.source.set', { name: source.name, enabled }),
+                t.t('settings.vault.sources.toggleFailed'),
+              )
+            }
+          />
+        ))}
+      </Card>
+      {unlocking && (
+        <Unlock
+          profile={profile}
+          source={unlocking}
+          close={() => setUnlocking(null)}
+          unlocked={() => {
+            toasts.show({
+              kind: 'success',
+              message: t.t('settings.vault.sources.unlocked', { name: unlocking.display_name }),
+            })
+            setUnlocking(null)
+            refresh()
+          }}
+        />
+      )}
+    </Section>
+  )
+}
+
+const Vault = ({ profile }: { readonly profile: string }) => {
+  const items = useInventory(profile, list)
+  const sources = useInventory(profile, listSources)
+  // Unlocking, locking or turning a manager off changes which logins vault.list returns.
+  const refresh = () => {
+    void items.refresh()
+    void sources.refresh()
+  }
+  return (
+    <>
+      <Credentials profile={profile} inventory={items} sources={sources.value ?? []} />
+      <Sources profile={profile} sources={sources} refresh={refresh} />
+    </>
   )
 }
 
 export const VaultPage = () => {
   const profile = useScopedConfig()
-  const { t } = useServices()
   return (
     <>
       <AppliesTo />
-      <Credentials profile={profile} key={profile} />
-
-      <Section title={t.t('settings.vault.sources.title')}>
-        <Card>
-          <Manager name="1Password" provider="onepassword" />
-          <Manager name="Bitwarden" provider="bitwarden" />
-        </Card>
-      </Section>
+      <Vault profile={profile} key={profile} />
     </>
   )
 }

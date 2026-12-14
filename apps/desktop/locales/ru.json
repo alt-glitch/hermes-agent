@@ -1532,7 +1532,7 @@
           "toggleFailed": "Could not update password manager",
           "notInstalled": "Not detected. Install the {name} command-line tool and sign in to it; Hermes picks it up automatically.",
           "disabledDesc": "Detected but turned off for Hermes.",
-          "lockedDesc": "Detected. The agent will ask you to unlock it when it needs a login, or unlock now.",
+          "lockedDesc": "Обнаружен. Разблокируйте его, чтобы увидеть здесь его логины.",
           "unlockedDesc": "Unlocked for this session. Locks automatically after 30 minutes idle or when Hermes closes.",
           "statusLocked": "Locked",
           "statusNotDetected": "Not detected",
@@ -8815,7 +8815,7 @@
           "credentials": "Сохранённые данные входа",
           "credentialsDesc": "Логины, карты и адреса хранятся зашифрованными. Модель никогда не видит пароль.",
           "managers": "Менеджеры паролей",
-          "managersDesc": "Разблокируйте один раз за сеанс, чтобы агент мог ими пользоваться.",
+          "managersDesc": "Разблокируйте менеджер, чтобы увидеть здесь его логины. В этой версии агент заполняет только логины, сохранённые в Hermes.",
           "offline": "Hermes не в сети. Сохранённые данные входа появятся после переподключения."
         },
         "configuration": {

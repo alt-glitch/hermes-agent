@@ -1538,7 +1538,7 @@
           "toggleFailed": "Passwortmanager konnte nicht geändert werden",
           "notInstalled": "Nicht erkannt. Installieren Sie das {name}-Kommandozeilenwerkzeug und melden Sie sich dort an; Hermes erkennt es automatisch.",
           "disabledDesc": "Erkannt, aber für Hermes ausgeschaltet.",
-          "lockedDesc": "Erkannt. Der Agent bittet Sie, ihn zu entsperren, wenn er einen Login braucht – oder entsperren Sie ihn jetzt.",
+          "lockedDesc": "Erkannt. Entsperren Sie ihn, um seine Logins hier zu sehen.",
           "unlockedDesc": "Für diese Session entsperrt. Sperrt automatisch nach 30 Minuten Inaktivität oder wenn Hermes geschlossen wird.",
           "statusLocked": "Gesperrt",
           "statusNotDetected": "Nicht erkannt",
@@ -8821,7 +8821,7 @@
           "credentials": "Gespeicherte Zugangsdaten",
           "credentialsDesc": "Logins, Karten und Adressen, verschlüsselt gespeichert. Das Modell sieht nie das Passwort.",
           "managers": "Passwortmanager",
-          "managersDesc": "Einmal pro Sitzung entsperren, damit der Agent sie nutzen kann.",
+          "managersDesc": "Entsperren Sie einen, um seine Logins hier zu sehen. In dieser Version füllt der Agent nur in Hermes gespeicherte Logins aus.",
           "offline": "Hermes ist offline. Gespeicherte Zugangsdaten erscheinen, sobald die Verbindung wieder steht."
         },
         "configuration": {

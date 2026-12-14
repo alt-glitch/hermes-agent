@@ -1538,7 +1538,7 @@
           "toggleFailed": "No se pudo actualizar el gestor de contraseñas",
           "notInstalled": "No detectado. Instala la herramienta de línea de comandos de {name} e inicia sesión en ella; Hermes la detectará automáticamente.",
           "disabledDesc": "Detectado, pero desactivado para Hermes.",
-          "lockedDesc": "Detectado. El agente te pedirá desbloquearlo cuando necesite un inicio de sesión, o puedes desbloquearlo ahora.",
+          "lockedDesc": "Detectado. Desbloquéalo para ver aquí sus inicios de sesión.",
           "unlockedDesc": "Desbloqueado para esta sesión. Se bloquea automáticamente tras 30 minutos de inactividad o al cerrar Hermes.",
           "statusLocked": "Bloqueado",
           "statusNotDetected": "No detectado",
@@ -8821,7 +8821,7 @@
           "credentials": "Credenciales guardadas",
           "credentialsDesc": "Inicios de sesión, tarjetas y direcciones, cifrados. El modelo nunca ve la contraseña.",
           "managers": "Gestores de contraseñas",
-          "managersDesc": "Desbloquéalos una vez por sesión para que el agente pueda usarlos.",
+          "managersDesc": "Desbloquea uno para ver aquí sus inicios de sesión. En esta versión, el agente solo rellena los inicios de sesión guardados en Hermes.",
           "offline": "Hermes está sin conexión. Las credenciales guardadas aparecerán cuando se reconecte."
         },
         "configuration": {

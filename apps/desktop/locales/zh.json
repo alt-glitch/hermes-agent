@@ -1538,7 +1538,7 @@
           "toggleFailed": "无法更新密码管理器",
           "notInstalled": "未检测到。安装 {name} 命令行工具并登录后，Hermes 会自动识别。",
           "disabledDesc": "已检测到，但已为 Hermes 关闭。",
-          "lockedDesc": "已检测到。智能体需要登录信息时会请你解锁，也可立即解锁。",
+          "lockedDesc": "已检测到。解锁后可在此查看其中的登录信息。",
           "unlockedDesc": "本会话已解锁。闲置 30 分钟或关闭 Hermes 后会自动锁定。",
           "statusLocked": "已锁定",
           "statusNotDetected": "未检测到",
@@ -8817,7 +8817,7 @@
           "credentials": "已保存的凭据",
           "credentialsDesc": "登录信息、卡片和地址，加密存储。模型永远看不到密码。",
           "managers": "密码管理器",
-          "managersDesc": "每个会话解锁一次，智能体即可使用。",
+          "managersDesc": "解锁后可在此查看其中的登录信息。此版本中，智能体只会填写保存在 Hermes 中的登录信息。",
           "offline": "Hermes 当前离线。重新连接后将显示已保存的凭据。"
         },
         "configuration": {

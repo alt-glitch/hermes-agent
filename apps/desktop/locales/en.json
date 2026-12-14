@@ -1532,7 +1532,7 @@
           "toggleFailed": "Could not update password manager",
           "notInstalled": "Not detected. Install the {name} command-line tool and sign in to it; Hermes picks it up automatically.",
           "disabledDesc": "Detected but turned off for Hermes.",
-          "lockedDesc": "Detected. The agent will ask you to unlock it when it needs a login, or unlock now.",
+          "lockedDesc": "Detected. Unlock it to see its logins here.",
           "unlockedDesc": "Unlocked for this session. Locks automatically after 30 minutes idle or when Hermes closes.",
           "statusLocked": "Locked",
           "statusNotDetected": "Not detected",
@@ -8815,7 +8815,7 @@
           "credentials": "Saved credentials",
           "credentialsDesc": "Logins, cards and addresses, stored encrypted. The model never sees the password.",
           "managers": "Password managers",
-          "managersDesc": "Unlock once per session to let the agent use them.",
+          "managersDesc": "Unlock one to see its logins here. In this version the agent fills only logins saved in Hermes.",
           "offline": "Hermes is offline. Saved credentials appear once it reconnects."
         },
         "configuration": {
