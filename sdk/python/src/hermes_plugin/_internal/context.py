@@ -144,6 +144,13 @@ class Sessions(Protocol):
         conversations with messages are eligible, excluding hidden and archived sessions."""
         ...
 
+    def record(self, source: str, title: str, text: str) -> str:
+        """(API 1.6) The one write: file a delivery the plugin made (a notification's whole text) as a stored
+        conversation of one assistant row, titled *title*, so a client can open it by the returned id. *source*
+        is `cron` or one of the plugin's own `[[platform]]` names. Raises PluginError for another source or when
+        the store cannot be written."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class BackendInfo:

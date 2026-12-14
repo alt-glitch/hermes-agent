@@ -46,6 +46,7 @@ class FakeSessions:
 
     facts: dict[str, SessionFacts] = field(default_factory=dict)
     lineages: list[tuple[str, ...]] = field(default_factory=list)
+    recorded: list[tuple[str, str, str, str]] = field(default_factory=list)   # (id, source, title, text)
 
     def get(self, session_id: str) -> SessionFacts | None:
         return self.facts.get(session_id)
@@ -68,6 +69,13 @@ class FakeSessions:
         if workspace is not None:
             rows = [f for f in rows if f.cwd and Path(f.cwd) == workspace]
         return max(rows, key=lambda f: f.started_at).id if rows else None
+
+    def record(self, source: str, title: str, text: str) -> str:
+        """Kept in `facts` (and `recorded`, with the text) under a new id."""
+        session_id = f"recorded-{len(self.recorded) + 1}"
+        self.facts[session_id] = SessionFacts(id=session_id, source=source, title=title)
+        self.recorded.append((session_id, source, title, text))
+        return session_id
 
 
 @dataclass

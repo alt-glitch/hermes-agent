@@ -145,7 +145,7 @@ not offered (and `hermes plugins doctor` says so).
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
 | `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts; (1.6) `ui`, `install_program(name) -> Path` |
 | `PromptFacts` | `session_id`, `platform`, `source`, `client`, `cwd`, `model` |
-| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder |
+| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder; (1.6) `record(source, title, text) -> id` files a delivery the plugin made as a stored conversation of one assistant row (`source`: `cron` or one of the plugin's platform names) |
 | `SessionFacts` | `id`, `source`, `title`, `cwd`, `parent`, `delegated`, `client`, `started_at` |
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |
