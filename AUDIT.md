@@ -66,11 +66,11 @@ Where these disagree with GOAL.md or SPEC-v1.md, those two win.
 
 ### What the machine needs
 
-Linux or macOS with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later, pnpm 12
-(`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (for `just check`), a C and C++ toolchain with make (pnpm
-builds `node-pty`), Java 11 or later (formal models), and network access for the first run: PyPI and the Python
-download (uv), the npm registry and the Electron binary (`just install`), `tla2tools.jar` from GitHub, and, only for
-the comparisons with `main`, `main`'s own pinned tools (several GB).
+Linux (macOS is untested) with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later, pnpm 12
+(`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (TypeScript tests and type counts), a C and C++ toolchain
+with make (pnpm builds `node-pty`), Java 11 or later (formal models; checked with Temurin 21), and network access
+for the first run: PyPI and the Python download (uv), the npm registry and the Electron binary (`just install`),
+`tla2tools.jar` from GitHub, and, only for the comparisons with `main`, `main`'s own pinned tools (several GB).
 
 ### The static checks and formal models
 
@@ -86,8 +86,9 @@ just audit
 
 `uv sync` needs `--group dev`: the project installs no dependency group by default, and the dev group holds pytest,
 ruff and ty. `--python 3.14.9` is the interpreter `main` pins; any 3.14 works for the checks, but `hermes version`
-prints the patch release, so one comparison with `main` differs on another one. `just audit` (`scripts/audit/run.sh`) prints one line per check and exits non-zero when any check
-fails or could not run. Logs stay in the directory it names (set `AUDIT_LOGS` to choose it).
+prints the patch release, so one comparison with `main` differs on another one. `just audit` (`scripts/audit/run.sh`)
+prints one line per check and exits non-zero when a gated check fails or could not run (`SKIP ... NOT RUN` says
+what is missing). Logs stay in the directory it names (set `AUDIT_LOGS` to choose it).
 
 | Line | Check | Gate |
 |---|---|---|
