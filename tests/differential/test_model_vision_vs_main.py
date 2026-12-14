@@ -24,7 +24,8 @@ from hermes.model import supports_vision
 
 CACHE = Path("/home/dev/workspaces/_refs/baseline-home/models_dev_cache.json")
 TABLE = Path(__file__).parents[2] / "src" / "hermes" / "model" / "vision.toml"
-pytestmark = pytest.mark.skipif(not (oneshot.available() and CACHE.is_file()), reason="main's tree is not here")
+pytestmark = pytest.mark.skipif(not (oneshot.available() and CACHE.is_file()),
+                                reason=f"needs main (HERMES_MAIN_BSH/_BIN) and its models.dev cache at {CACHE}")
 
 SPELLINGS: list[tuple[str, str, dict[str, Any]]] = [
     ("openrouter", "openai/gpt-4o:nitro", {}), ("openrouter", "openai/gpt-4o:free", {}),

@@ -145,13 +145,23 @@ toolchain it finds, and a different `python3` alone makes the two prompts differ
 | `HERMES_BASELINE` | `tests/differential/baseline.py` and the tests that run code in `main`'s interpreter | `'../hermes-main/b.sh <main venv>/bin/python'` (a command prefix) | skipped |
 | `HERMES_MAIN_BSH`, `HERMES_MAIN_BIN` | `tests/differential/oneshot.py` (`hermes -z` through both) | `../hermes-main/b.sh`; `<main venv>/bin/hermes` | skipped |
 | `HERMES_MAIN_ANTHROPIC_SITE` | `test_model_recovery_vs_main.py` | a site directory holding `main`'s optional `anthropic==0.125.0` | those cases skipped |
-| `HERMES_WEB_SDKS` | `test_tools_web_vs_main.py` | a `uv pip install --target` directory with exa-py, parallel-web, firecrawl-py | skipped |
+| `HERMES_WEB_SDKS` | `test_tools_web_vs_main.py`, `test_tools_image_vs_main.py` | a `uv pip install --target` directory with the vendor SDKs `main` installs on demand (exa-py, parallel-web, firecrawl-py, fal-client) | the exa, parallel, firecrawl and fal cases skipped |
 | `HERMES_TEAMS_SITE` | `test_platform_teams_vs_main.py` | the Teams SDK `main` installs on demand | skipped |
 | `HERMES_OFFICIAL_PLUGINS`, `HERMES_LABS_PLUGINS` | the plugin ports' comparisons | checkouts of NousResearch/hermes-official-plugins and hermes-labs-plugins | skipped |
 | `HERMES_BRIDGE_SANDBOX` | `test_services_update_bridge.py`, `test_gateway_update_crossing.py` | a prepared update sandbox (see the file) | skipped |
-| `HERMES_MAIN_HOME`, `HERMES_CONFIG_FIXTURES`, `HERMES_STATE_FIXTURES`, `HERMES_BOARD_FIXTURES`, `HERMES_API_CAPTURES` | fixture builders | a directory built by an earlier run | built afresh in the run |
+| `HERMES_MAIN_HOME`, `HERMES_CONFIG_FIXTURES`, `HERMES_STATE_FIXTURES`, `HERMES_BOARD_FIXTURES` | fixture builders | a directory built by an earlier run | built in the run |
+| `HERMES_API_CAPTURES` | `test_gateway_api_sessions_vs_main.py` | where `main`'s answers are written for reading | beside `HERMES_MAIN` (`<dir>/tmp/gateway-api/captures`) |
 | `HERMES_LIVE=1` | `tests/live/`, `tests/integration/test_agent_live.py`, `tests/e2e/test_cli_repl_live.py` | real model calls with an OpenRouter key | skipped |
 | `HERMES_TEST_NETWORK=1`, `HERMES_TEST_SETUP`, `HERMES_TEST_IMAGE` | packaging tests | downloads; a built setup app; a Docker image tag | skipped |
+
+Some comparisons need more than `main` and skip on another machine, each naming what it needs: the Discord, Slack,
+Telegram, Matrix and Google Chat rows of `test_platform_capabilities_vs_main.py` and `test_platform_discord_vs_main.py`
+(SDK sites `main` installs on demand, built on the work machine), `test_services_model_vs_main.py` and
+`test_services_setup_vs_main.py` (records captured there, whose paths are on screen), `test_cron_cli_vs_main.py`
+(captured homes and transcripts), `test_model_vision_vs_main.py` (`main`'s models.dev cache) and
+`test_stock_cli_surface_equals_the_old_code` (cua-driver in the runtime store; `main-setup.sh` provides it).
+The gateway comparisons that build `main` homes (`tests/differential/main_home.py`) install `main`'s Telegram and
+Matrix SDKs beside `HERMES_MAIN` on first use (network).
 
 ### The parity ledger
 
