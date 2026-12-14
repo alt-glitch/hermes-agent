@@ -23,6 +23,12 @@ _FOREIGN = ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "PYTHONSTARTUP", "__PYVEN
 class Outcome(NamedTuple):
     ok: bool
     detail: str
+    #: Done, but later: a gateway busy with live work restarts on the new code once it is idle.
+    pending: bool = False
+
+    @property
+    def mark(self) -> str:
+        return "↻" if self.pending else "✓" if self.ok else "⚠"
 
 
 #: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
@@ -134,14 +140,17 @@ def current_python() -> str:
 
 
 def running_gateway_pid(home: Path) -> int | None:
-    """The pid of a gateway this home runs (`gateway_state.json` says running and the process exists)."""
+    """The pid of a gateway this home runs (`gateway_state.json` says running, or draining toward a restart
+    or stop it has not reached yet, and the process exists)."""
 
     try:
         state = json.loads((home / "gateway_state.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
     pid = state.get("pid") if isinstance(state, dict) else None
-    if not isinstance(state, dict) or state.get("gateway_state") != "running" or not isinstance(pid, int):
+    if not isinstance(state, dict) or not isinstance(pid, int):
+        return None
+    if state.get("gateway_state") not in ("running", "draining"):
         return None
     try:
         os.kill(pid, 0)
@@ -150,6 +159,11 @@ def running_gateway_pid(home: Path) -> int | None:
     except PermissionError:
         pass  # alive under another user
     return pid
+
+
+#: `hermes gateway restart`'s EX_TEMPFAIL: the gateway's live work outlasted the command's wait; it keeps
+#: serving and starts its own successor once idle (`main`'s restart left pending, never stopped).
+_RESTARTS_WHEN_IDLE = 75
 
 
 def restart_gateway(
@@ -175,6 +189,9 @@ def restart_gateway(
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return Outcome(False, f"The gateway did not restart ({error}); run `hermes gateway restart`.")
+    if done.returncode == _RESTARTS_WHEN_IDLE:
+        return Outcome(True, "Gateway still running live work — left running; it restarts itself on the new code "
+                             "once idle. `hermes update --force` stops it now.", pending=True)
     if done.returncode != 0:
         return Outcome(False, "The gateway did not restart; run `hermes gateway restart`.")
     return Outcome(True, "Gateway restarted on the new version")

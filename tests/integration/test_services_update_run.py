@@ -33,8 +33,11 @@ def main(argv):
     launcher.parent.mkdir(parents=True, exist_ok=True)
     code = 1 if mode == "fail-verify" else 0
     calls = root / ".hermes" / "calls"
+    # gateway-busy: `gateway restart` answers 75, the gateway's live work outlasted the command's wait
+    busy = "[ \\"$1\\" = gateway ] && exit 75\\n" if mode == "gateway-busy" else ""
     launcher.write_text(
-        f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\necho {mode}\\nexit {code}\\n"
+        f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\n"
+        f"{busy}echo {mode}\\nexit {code}\\n"
     )
     launcher.chmod(0o755)
     print("✓ venv")
@@ -151,6 +154,31 @@ def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path,
     _commit(work, "ok", "third")
     code, out = _update(tree, home)  # its pid is gone: nothing to restart
     assert code == 0 and "gateway restart" not in (tree.root / ".hermes" / "calls").read_text()
+
+
+def test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeeds(
+    setup: tuple[Path, Path, Tree],
+) -> None:
+    """The gateway asked to restart while turns run says so with exit 75 and restarts itself once idle: `main`'s
+    restart left pending (f7cd1f45b2), never "did not restart" and never a failed update. A gateway already
+    draining toward a restart is still a running one."""
+    work, home, tree = setup
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "draining", "pid": {gateway.pid}}}')
+        _commit(work, "gateway-busy", "second")
+        code, out = _update(tree, home)
+        assert code == 0, out
+        calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+        assert calls.count(f"{home} gateway restart --detach") == 1, calls
+        assert ("  ↻ Gateway still running live work — left running; it restarts itself on the new code once idle. "
+                "`hermes update --force` stops it now.") in out.splitlines(), out
+        assert "did not restart" not in out and "✓ Update complete!" in out
+        receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
+        assert receipt["steps"][-1]["name"] == "restart" and receipt["steps"][-1]["ok"] is True
+    finally:
+        gateway.kill()
+        gateway.wait()
 
 
 def test_local_edits_ride_along_or_stay_in_the_stash(setup: tuple[Path, Path, Tree]) -> None:

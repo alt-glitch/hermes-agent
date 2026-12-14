@@ -231,7 +231,7 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
     if run.restart_gateway:
         for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
             receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
-            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail + ("" if name == "default" else f" ({name})"))
+            say(f"  {restarted.mark} " + restarted.detail + ("" if name == "default" else f" ({name})"))
     say("")
     if not settled:
         say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")
