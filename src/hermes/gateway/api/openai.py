@@ -28,11 +28,12 @@ from hermes.core import ids
 from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
+from hermes.gateway.api.responses import Items
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import RequestId, SessionId, TurnId, Usage
+from hermes.rpc.types import Message, RequestId, SessionId, ToolResultPart, TurnId, Usage
 from hermes.tools.knowledge.skills.tools import skills_list
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -103,6 +104,7 @@ class Turn:
     messages: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
+    results: dict[str, str] = field(default_factory=dict)   # a call's result as the model reads it
     prompts: set[str] = field(default_factory=set)   # the questions this turn asked
     after_tool: bool = False
     unlisten: Callable[[], None] | None = None
@@ -354,19 +356,26 @@ class Api:
         response_id = "resp_" + uuid.uuid4().hex[:28]
         if body.get("stream"):
             return self._responses_stream(turn, response_id, body.get("store") is not False)
-        outcome, error, usage = await self._wait(turn)
-        result = self._response(response_id, "".join(turn.texts).strip(), usage,
-                                "failed" if outcome == "failed" else "completed", error)
+        items = Items(response_id)
+        outcome, error, usage = "failed", "the turn ended without an answer", _usage(None)
+        async for update in self._events(turn):
+            match update:
+                case ev.TurnFinished(outcome=outcome, error=error, usage=spent):
+                    error, usage = agent_error(error), _usage(spent)
+                case _:
+                    _feed(items, turn, update)
+        items.finish("".join(turn.texts).strip())
+        result = self._response(response_id, items.answer, usage, "failed" if outcome == "failed" else "completed",
+                                error)
         if body.get("store") is not False:
             self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
         return _json(200, result, (("X-Hermes-Session-Id", session),))
 
-    def _response(self, response_id: str, text: str, usage: Mapping[str, int], status: str,
+    def _response(self, response_id: str, output: list[JsonObject], usage: Mapping[str, int], status: str,
                   error: str | None = None) -> JsonObject:
         result: JsonObject = {
             "id": response_id, "object": "response", "status": status, "created_at": int(time.time()),
-            "model": self.settings.model,
-            "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}],
+            "model": self.settings.model, "output": list(output),
             "usage": {"input_tokens": usage["prompt_tokens"], "output_tokens": usage["completion_tokens"],
                       "total_tokens": usage["total_tokens"]}}
         if error:
@@ -374,7 +383,7 @@ class Api:
         return result
 
     def _responses_stream(self, turn: Turn, response_id: str, store: bool) -> Stream:
-        created, item = int(time.time()), "msg_" + uuid.uuid4().hex[:24]
+        created, items = int(time.time()), Items(response_id)
         seq = iter(range(1_000_000))
 
         def event(name: str, data: JsonObject) -> bytes:
@@ -384,28 +393,23 @@ class Api:
             yield event("response.created", {"response": {"id": response_id, "object": "response",
                                                           "status": "in_progress", "created_at": created,
                                                           "model": self.settings.model, "output": []}})
-            yield event("response.output_item.added", {"output_index": 0, "item": {
-                "id": item, "type": "message", "status": "in_progress", "role": "assistant", "content": []}})
             async for update in self._events(turn):
                 match update:
-                    case ev.TextDelta(text=text):
-                        yield event("response.output_text.delta", {"item_id": item, "output_index": 0,
-                                                                   "content_index": 0, "delta": text, "logprobs": []})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
                         error = agent_error(error)
-                        text = "".join(turn.texts).strip()
-                        yield event("response.output_text.done", {"item_id": item, "output_index": 0,
-                                                                  "content_index": 0, "text": text, "logprobs": []})
-                        yield event("response.output_item.done", {"output_index": 0, "item": {
-                            "id": item, "type": "message", "status": "completed", "role": "assistant",
-                            "content": [{"type": "output_text", "text": text}]}})
+                        text = "".join(items.texts)
+                        for name, data in items.finish(text):
+                            yield event(name, data)
                         status = "failed" if outcome == "failed" else "completed"
-                        result = self._response(response_id, text, _usage(usage), status, error)
+                        result = self._response(response_id, items.terminal(text), _usage(usage), status, error)
                         if store:
                             self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
                         yield event(f"response.{status}", {"response": result})
                     case None:
                         yield b": keepalive\n\n"
+                    case _:
+                        for name, data in _feed(items, turn, update):
+                            yield event(name, data)
 
         return self._sse(turn, frames())
 
@@ -465,6 +469,13 @@ class Api:
                     case ev.TextDelta(message=message) if message in turn.messages:
                         turn.texts.append(event.text)
                         yield event
+                    case ev.ReasoningDelta(message=message) if message in turn.messages:
+                        yield event
+                    case ev.MessageCommitted(message=Message(role="tool", parts=parts), turn=ident) \
+                            if ident == turn.turn:
+                        for part in parts:
+                            if isinstance(part, ToolResultPart):
+                                turn.results[part.call] = part.content
                     case ev.ToolStarted(turn=ident, call=call, name=name) if ident == turn.turn:
                         turn.tools[call] = name
                         yield event
@@ -495,6 +506,24 @@ class Api:
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no"), ("X-Hermes-Session-Id", turn.session)), frames,
                       lambda: self.stop(turn))
+
+
+def _feed(items: Items, turn: Turn, update: ev.Event | None) -> list[tuple[str, JsonObject]]:
+    """One turn event into the Responses items; a text after a tool starts a new paragraph, as in chat."""
+    match update:
+        case ev.ReasoningDelta(text=text):
+            return items.think(text)
+        case ev.TextDelta(text=text):
+            prefix = "\n\n" if turn.after_tool else ""
+            turn.after_tool = False
+            return items.text(prefix + text)
+        case ev.ToolStarted(name=name, call=call, arguments=arguments) if not name.startswith("_"):
+            turn.after_tool = True
+            return items.call(call, name, arguments)
+        case ev.ToolFinished(call=call) if call in turn.results:
+            return items.result(call, turn.results[call])
+        case _:
+            return []
 
 
 def _json(status: int, value: Any, headers: tuple[tuple[str, str], ...] = ()) -> Response:
