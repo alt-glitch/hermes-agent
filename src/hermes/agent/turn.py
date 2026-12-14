@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
-from hermes.agent import call_ids, failures
+from hermes.agent import call_ids, failures, loop_guard
 from hermes.agent.conversation.parts import Bare, Typed, Upload, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
@@ -66,6 +66,7 @@ from hermes.model.pictures import PictureLimit
 from hermes.tools import (
     ImagePart,
     Ran,
+    Status,
     TextPart,
     ToolContext,
     ToolOutcome,
@@ -285,11 +286,14 @@ class _State:
     budget_warned: bool = False
     refunded: int = 0                  # rounds whose only calls were execute_code: they do not use the budget
     stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
+    guard: loop_guard.LoopGuard = field(default_factory=loop_guard.LoopGuard)   # tool-call loops (`main`'s guardrails)
+    guarded: set[str] = field(default_factory=set)   # calls the guard answered instead of running them
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
     """Run a turn for *message* (the user row is stored under *uid*)."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
+    state.guard = loop_guard.LoopGuard(loop_guard.GuardConfig.read(turn.tools.config, turn.tools.platform))
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
     turn.transcript.append_user(message, uid=uid)
@@ -693,12 +697,58 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
         # stays the true one.
         state.refunded += 1
     state.calls = ()
+    if (halt := state.guard.halt) is not None:
+        return _guard_halt(turn, halt)
     return Continue(Phase.REQUEST)
+
+
+def _guard_halt(turn: Turn, halt: loop_guard.Decision) -> TurnResult:
+    """A call the loop guard ends the turn on (a cap reached, or one tool failing past `hard_stop_after` where hard
+    stops are on): the round is answered, and the person is told in words why the turn ended (`main`'s
+    `_toolguard_controlled_halt_response`, exit `guardrail_halt`)."""
+    text = loop_guard.HALT_REPLY.format(tool=halt.tool or "the same tool", count=halt.count)
+    reply = ids.message_uid(uuid.uuid4().hex)
+    turn.emit(MessageStarted(reply))
+    if turn.displayed:
+        turn.emit(TextDelta(text))
+    turn.transcript.append_assistant(AssistantTurn(text, (), Finish.STOP), uid=reply)
+    return TurnResult(EndReason.ANSWER, text, exit_reason="guardrail_halt")
 
 
 def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
+    decision = state.guard.before(call.name, _arguments(written.arguments))
+    if not decision.runs:   # a replay refused with a steer, or a per-turn cap reached: the call is not run
+        state.guarded.add(call.id)
+        steer = decision.action is loop_guard.Action.STEER
+        return Ran(ToolOutcome(decision.refusal(), Status.OK if steer else Status.DENIED,
+                               denied_by=None if steer else "policy"), 0, False, 0.0)
     return run_tool(written, turn.surface, _context(turn, call))
+
+
+def _arguments(text: str) -> dict[str, object]:
+    """A call's arguments as the guard compares them (anything but a JSON object: none)."""
+    try:
+        parsed = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _guarded(state: _State, call: ToolCall, outcome: ToolOutcome) -> ToolOutcome:
+    """*outcome* with what the loop guard adds to a call that ran: a stub for a byte-identical repeat, the warning
+    or halt line, the identical-call notice (`main` observes the result as the tool returned it). A call that never
+    reached its tool (stopped, refused by a hook or by the guard itself) is not observed."""
+    if call.id in state.guarded or outcome.status in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN) \
+            or outcome.denied_by == "hook":
+        return outcome
+    added = state.guard.answer(call.name, _arguments(state.sent.get(call.id, call.arguments)), outcome.content,
+                               failed=outcome.status is not Status.OK, call_id=call.id, pictures=bool(outcome.parts))
+    if added.stub is None and not added.notes:
+        return outcome
+    tail = "".join("\n\n" + note for note in added.notes)
+    return replace(outcome, content=added.apply(outcome.content),
+                   parts=_joined(outcome.parts, tail) if outcome.parts else ())
 
 
 def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
@@ -719,7 +769,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
-    sent = for_model(call.name, outcome)
+    sent = for_model(call.name, _guarded(state, call, outcome))
     if turn.hints and (hint := _hint(turn, call, state.sent.get(call.id, call.arguments))) is not None:
         sent = replace(sent, content=f"{sent.content}{hint}", parts=_joined(sent.parts, hint))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
