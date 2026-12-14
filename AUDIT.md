@@ -68,11 +68,12 @@ Where these disagree with GOAL.md or SPEC-v1.md, those two win.
 
 ### What the machine needs
 
-Linux (macOS is untested) with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later, pnpm 12
-(`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (TypeScript tests and type counts), a C and C++ toolchain
-with make (pnpm builds `node-pty`), Java 11 or later (formal models; checked with Temurin 21), and network access
-for the first run: PyPI and the Python download (uv), the npm registry and the Electron binary (`just install`),
-`tla2tools.jar` from GitHub, and, only for the comparisons with `main`, `main`'s own pinned tools (several GB).
+Linux (macOS is untested) with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later,
+pnpm 12 (`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (TypeScript tests and type counts), a C and C++
+toolchain with make (pnpm builds `node-pty`), Java 11 or later (formal models; checked with Temurin 21), and network
+access for the first run: PyPI and the Python download (uv), the npm registry and the Electron binary (`just
+install`), `tla2tools.jar` from GitHub, and, only for the comparisons with `main`, `main`'s own pinned tools
+(several GB).
 
 ### The static checks and formal models
 
@@ -199,7 +200,8 @@ checkout and `~/.hermes`), from a fresh clone of this branch:
 - `tests/differential` and the test files that name the work machine's paths, without `main`: every comparison
   skipped with a reason; nothing failed.
 - The 36 comparison files that read optional extras plus the CLI slash and session-row files, with `--main` and no
-  extras (`TMPDIR=/tmp`): 536 passed, 189 skipped (each naming what it needs). Eight cases differed: seven
+  extras (`TMPDIR=/tmp`): 536 passed, 189 skipped (each naming what it needs); three tests that build a `main`
+  home errored and now skip, naming the SDK sites they need. Eight cases differed: seven
   scenarios of `test_cli_slash_vs_main.py` and one of `test_slash_gateway_vs_main.py`, all because the rewrite's
   banner lists the `computer_use` toolset where this `main` did not. That is not resolved; on the work machine
   those cases are judged against its own `main`.
