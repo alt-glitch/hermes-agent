@@ -60,6 +60,7 @@ from hermes.model import (
     supported_efforts,
 )
 from hermes.plugins import bind_memory, left_out, mcp_servers, profile_skill_dirs, skill_dirs
+from hermes.secrets.redaction import SecretPairs, exact_secrets
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
@@ -122,6 +123,7 @@ class Setup:
     skills: SkillLaunch = field(default_factory=SkillLaunch)
     state: ConversationState = field(default_factory=ConversationState, repr=False)
     launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
+    source_secrets: SecretPairs = field(default=(), repr=False)  # what a secret source set: masked in results
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,11 +164,12 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     if isolated and options.skills:
         raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
     launch_environ, environ = environ, _with_dotenv(home, environ)
+    source_secrets: SecretPairs = ()
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get, keep_good=True)
-        environ, config = _with_secret_sources(home, config, environ)
+        environ, config, source_secrets = _with_secret_sources(home, config, environ)
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
     try:
@@ -200,7 +203,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     # review. Do not expose chat hooks, prompt insertions or third-party tools.
     return Setup(home, environ, config, route, store, packages, options, owner, memory,
                  None if task else plugins, memory_notice=notice, providers=table, skills=skills, state=state,
-                 launch_environ=launch_environ)
+                 launch_environ=launch_environ, source_secrets=source_secrets)
 
 
 def _memory(home: Home, options: SessionOptions, config: Config,
@@ -270,19 +273,21 @@ def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) ->
     return shared(home, environ, Path.cwd())
 
 
-def _with_secret_sources(home: Home, config: Config, environ: dict[str, str]) -> tuple[dict[str, str], Config]:
+def _with_secret_sources(home: Home, config: Config, environ: dict[str, str]) -> tuple[dict[str, str], Config,
+                                                                                         SecretPairs]:
     """The enabled external secret sources (`secrets.*`: Bitwarden, 1Password) over `.env`, as `main` applies them
     at start-up; a failing source is logged and the session goes on. The config is read again when a source set
-    a variable, since config.yaml may name it (`${VAR}`)."""
+    a variable, since config.yaml may name it (`${VAR}`). Last: the applied values every tool result masks."""
     section = config.view(SecretsSection)
     if not secret_sources.any_enabled(section):
-        return environ, config
+        return environ, config, ()
     applied, report = secret_sources.overlay(home.path, section, environ)
     for line in report.warnings():
         log.info("secret source: %s", line)
     if not report.provenance:
-        return applied, config
-    return applied, ConfigStore(home.path).load(lookup=applied.get, keep_good=True)
+        return applied, config, ()
+    exact = exact_secrets({name: applied[name] for name in report.provenance})
+    return applied, ConfigStore(home.path).load(lookup=applied.get, keep_good=True), exact
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
@@ -603,7 +608,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                            setup.home, setup.config, setup.environ, cwd,
                            accept=options.accept_hooks, delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
-                       bots=options.bot_door,
+                       bots=options.bot_door, exact_secrets=setup.source_secrets,
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 

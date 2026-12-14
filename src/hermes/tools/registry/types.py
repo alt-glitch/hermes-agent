@@ -379,6 +379,7 @@ class ToolContext:
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     bots: BotDoor | None = None        # Bot Mode's delivery into teammates' Bot Chats; None: no live owner here
     user_device: DeviceRoute | None = None  # the user's own computer, declared by the Desktop; None: none here
+    exact_secrets: tuple[tuple[str, str], ...] = ()  # (value, placeholder) a secret source applied: masked in results
     device_call: DeviceCall | None = None   # set inside a `device="user"` call: its commands run on that computer
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication

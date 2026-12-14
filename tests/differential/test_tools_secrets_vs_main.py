@@ -58,14 +58,15 @@ def _machine(tmp: Path, vault: dict[str, object]) -> Path:
     return tools
 
 
-def _run(main: bool, tmp: Path, tools: Path, config: str, dotenv: str, profile: str = "") -> tuple[str, str, str]:
-    """(authorization sent, reply printed, helper runs) for one side in a home of its own."""
+def _session(main: bool, tmp: Path, tools: Path, config: str, dotenv: str, profile: str = "",
+             script: list[dict[str, object]] | None = None) -> tuple[list[dict], subprocess.CompletedProcess[str]]:
+    """The model requests one side's `chat -q` sent, in a home of its own, and the finished process."""
     side = tmp / ("main" if main else "new")
     root = side / "home"
     home = root / "profiles" / profile if profile else root
     home.mkdir(parents=True)
     log = side / "requests.jsonl"
-    server = fake_provider.serve([{"text": "answered"}], log)
+    server = fake_provider.serve(script or [{"text": "answered"}], log)
     (tools / "runs.log").write_text("")
     try:
         (home / "config.yaml").write_text(CONFIG.format(port=server.server_address[1]) + config)
@@ -87,6 +88,12 @@ def _run(main: bool, tmp: Path, tools: Path, config: str, dotenv: str, profile: 
         server.server_close()
     sent = [r for r in fake_provider.requests(log) if r["path"].rstrip("/").endswith("/chat/completions")]
     assert sent, (done.stdout, done.stderr)
+    return sent, done
+
+
+def _run(main: bool, tmp: Path, tools: Path, config: str, dotenv: str, profile: str = "") -> tuple[str, str, str]:
+    """(authorization sent, reply printed, helper runs) for one side in a home of its own."""
+    sent, done = _session(main, tmp, tools, config, dotenv, profile)
     # Which helper calls ran, not how often: main applies the sources once per process it starts.
     runs = sorted({line.split(" token=")[0] for line in (tools / "runs.log").read_text().splitlines()})
     return sent[0]["headers"].get("authorization", ""), done.stdout.strip(), "\n".join(runs)
@@ -131,3 +138,42 @@ def test_a_named_profiles_suffixed_key_fills_the_plain_name_as_main(tmp_path: Pa
     theirs = _run(True, tmp_path, _machine(tmp_path / "m", vault), config, dotenv, profile="work")
     ours = _run(False, tmp_path, _machine(tmp_path / "n", vault), config, dotenv, profile="work")
     assert ours == theirs and ours[0] == "Bearer sk-for-work", (theirs, ours)
+
+
+# What a bulk source applies: two credentials no shape pass recognises bare, one with a credential shape, a key
+# spanning lines, and settings that must stay readable (a region, a host under a secret-looking name, an id).
+VAULT_VALUES = {
+    "SERVICE_TOKEN": "q7Rz2vLx9TmPw4Ks",
+    "DB_PASSWORD": "correcthorse",
+    "DATABASE_URL": "postgres://app:Zq8wLm3pR7xy@db.internal:5432/prod",
+    "DEPLOY_KEY": "line-one-AAAAB3NzaC1yc2E\nline-two-QQQQB3NzaC1yc2E",
+    "AWS_REGION": "eu-central-1",
+    "AUTH_PROVIDER": "login.example.com",
+    "BUILD_ID": "build-20261214-0042",
+}
+
+
+def test_a_value_a_source_applied_is_masked_in_a_tool_result_as_main(tmp_path: Path) -> None:
+    """main's agent/redact_secret_sources.py: each value a source applied is scrubbed by exact substring from every
+    tool result (the shape passes cannot tell an opaque vault value), but only one that is secret-named and not a
+    plain word or host, credential-shaped, or multi-line; settings a bulk source also carries stay readable."""
+    printed = " ; ".join(f'printf "%s=%s\\n" {name} "${name}"' for name in VAULT_VALUES)
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": printed}}]}, {"text": "answered"}]
+    vault = {"bws": dict(VAULT_VALUES)}
+    # Granted by name: the rewrite's commands get only allowlisted variables otherwise (TS12); main passes them.
+    granted = f"terminal:\n  env_passthrough: [{', '.join(VAULT_VALUES)}]\n"
+    config, dotenv = granted + "secrets:\n" + BITWARDEN, "BWS_ACCESS_TOKEN=0.machine-token\nOPENAI_API_KEY=sk-dotenv\n"
+
+    def shown(main: bool) -> dict[str, object]:
+        sent, done = _session(main, tmp_path, _machine(tmp_path / ("m" if main else "n"), vault), config, dotenv,
+                              script=script)
+        results = [m for r in sent for m in r["body"]["messages"] if m.get("role") == "tool"]
+        assert results, (done.stdout, done.stderr)
+        content = results[-1]["content"]
+        text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+        return {name: value.splitlines()[0] in text for name, value in VAULT_VALUES.items()} | {
+            "marked": text.count("«redacted:secret-source»")}
+
+    theirs, ours = shown(True), shown(False)
+    assert ours == theirs, (theirs, ours)
+    assert not ours["SERVICE_TOKEN"] and not ours["DB_PASSWORD"] and ours["AWS_REGION"] and ours["BUILD_ID"]

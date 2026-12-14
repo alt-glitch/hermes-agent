@@ -21,6 +21,7 @@ from typing import Any
 
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject, NotJson, parse_object
+from hermes.core.redact import Redactor, RedactPolicy
 from hermes.model import ToolCall
 from hermes.tools import registry, shell_hooks
 from hermes.tools.connectors import bridge, gateway
@@ -406,7 +407,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
         return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                            Status.ERROR)
-    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
+    outcome = _masked(_invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id), ctx)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
@@ -416,6 +417,20 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
         return replace(capped, produced=produced, capped=capped is not outcome)
     content = spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path)
     return replace(outcome, content=content, produced=produced, capped=content != outcome.content)
+
+
+def _masked(outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcome:
+    """Every value a secret source applied masked wherever the result shows it, before it is saved or sent
+    (`main` scrubs them in the tool-result builder, whatever `security.redact_secrets` says)."""
+    if not ctx.exact_secrets:
+        return outcome
+    redactor = Redactor(RedactPolicy(enabled=False), ctx.exact_secrets)
+
+    def mask(text: str) -> str:
+        return str(redactor.redact(text))
+
+    parts = tuple(TextPart(mask(p.text)) if isinstance(p, TextPart) else p for p in outcome.parts)
+    return replace(outcome, content=mask(outcome.content), parts=parts)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:

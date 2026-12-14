@@ -195,4 +195,5 @@ def redact_file_text(text: str, path: str, ctx: ToolContext) -> str:
         return text
     enabled = ctx.config.view(SecuritySection).redact_secrets
     source = Source.SECRET_FILE if is_secret_file(path) else Source.CODE
-    return str(Redactor(RedactPolicy(enabled=enabled)).redact(text, Mode(source=source, sentinel=True)))
+    return str(Redactor(RedactPolicy(enabled=enabled), ctx.exact_secrets).redact(text, Mode(source=source,
+                                                                                 sentinel=True)))
