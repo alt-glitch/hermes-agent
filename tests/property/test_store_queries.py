@@ -220,7 +220,7 @@ def all_pages(conn: sqlite3.Connection, q: SessionQuery) -> list[QueryPage]:
 def test_listing_is_the_model_paged_in_order(chains: list[list[Segment]], filters: tuple[Filter, ...],
                                              sort: str, limit: int, indexed: bool) -> None:
     """Also with `hermes_messages_timestamp` (a fresh file has it; `main` can drop it) and a freshest-first read
-    of two rows a chunk (the first page of a large file: `queries._freshest_first`; pinned conversations read by
+    of two rows a chunk (every page of a large file: `queries._freshest_first`; pinned conversations read by
     their flag: `queries._pinned`), which must answer exactly what the whole-table query does."""
     conn = build(chains)
     if not indexed:

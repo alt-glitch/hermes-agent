@@ -69,12 +69,14 @@ def _restamp(conn: sqlite3.Connection) -> None:
 # This build's additions to `main`'s schema (`notes/plans/core.md` "R4 item 4": a `hermes_*` index on `main`'s
 # columns, made by an idempotent step, measured both sides; `main` ignores it and keeps it through its writes).
 TIMESTAMP_INDEX = "hermes_messages_timestamp"
-"""`messages(timestamp)`: a list reads conversations freshest first from it instead of computing every
-conversation's activity (`hermes.store.queries._freshest_first`)."""
+"""`messages(timestamp, session_id)`: a list reads conversations freshest first from it instead of computing every
+conversation's activity (`hermes.store.queries._freshest_first`). `session_id` makes the read index-only: a page below
+a cursor meets the older messages of every conversation already listed, and a table lookup per message made a cold
+page 0.5 s on 975k messages (0.07 s with it)."""
 UID_INDEX = "hermes_messages_uid"
 """`messages(message_uid)`: where history shows a message (its first row) and whether any of its rows is shown,
 asked of each row of a page instead of grouping the whole conversation (`hermes.store.catalog._SHOWN_ROW`)."""
-ADDITIONS = (f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp)",
+ADDITIONS = (f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp, session_id)",
              f"CREATE INDEX IF NOT EXISTS {UID_INDEX} ON messages(message_uid)")
 
 
