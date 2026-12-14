@@ -13,6 +13,9 @@
   min-width: 0;
   overflow-y: auto;
   padding: 0 28px;
+  /* The windowed list keeps the reader's place itself (thread-window.ts); the browser's own
+     anchoring would correct the same shift a second time. */
+  overflow-anchor: none;
 }
 
 .thread-agent {
@@ -53,6 +56,14 @@
   padding: 0 0 64px;
   font-size: 13px;
   line-height: 19.5px;
+}
+
+/* The mounted turns, between the heights of those above and below the window. A turn is a flex
+   column like the body, so its blocks' margins stay inside it and it measures as drawn. */
+.thread-turns,
+.thread-turn {
+  display: flex;
+  flex-direction: column;
 }
 
 /* A prompt: the bubble on the right, its time and checkpoint before it on hover. */

@@ -11,11 +11,11 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
-- **CANDIDATE, full run pending, DO NOT LAND (10:05):** MP5 = rw/users = `9f66f435af` (integration 51fcf3f27c
+- **CANDIDATE, full run pending, DO NOT LAND (10:05):** MP5 = rw/users = `9e0b9c0979` (9f66f435af + a test-only fix) (integration 51fcf3f27c
   merged; conflicts REASONS both kept, session.py/serve.py imports both kept). Contains MP1, MP2, e13689ba55, harness
   19/33/34/49/66 store halves, the review fixes, 5703567aff. checks.sh identical to base (`tmp/users/checks-mp5c.txt`:
   ty/ruff clean, slop 0 rose, type rows 0, just typecheck/lint/fmt 0). Full run `runs/full-mp5` requeued 10:05
-  (--timeout 7200). rw/users-dev is behind (5703567aff) while the shuffled runs use its tree.
+  (--timeout 7200). rw/users-dev = rw/users.
 - 21:30: MP1/MP2 withdrawn: the full run at cf5fb145fd failed test_cli_named and test_rpc_workspace through
   the cwd reason of 589ae10e3c, and MP2 predates the watchdog disarm fix e13689ba55. A new merge point follows.
 - **DO NOT LAND (see 21:30): MP2 `46bdbf6278`** (rw/users-dev, on MP1): retitle-skills 5d96d4ecfa, repair-routing 807309c97d, gateway
@@ -176,6 +176,20 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 12:55 Three shuffled single-process runs of the area (102 tests, 18 files, users-dev): seed 23 101 passed + 1
+  xfailed (10:50), seed 37 the same (13:20), seed 11 rerun after 9e0b9c0979 the same (10:50); nothing left
+  running after any (`tmp/users/shuffle.txt`, `shuffle-first.txt`, `shuffle-<seed>.log`). Full run still waits
+  for a slot.
+- 12:10 Shuffled seed 11 (102 tests, 12.6 min): 101 passed, 1 xfailed, 1 error: the run-wide process check found
+  main's detached hourly scratch prune (`hermes_constants_scratch_detach`, spawned via a double fork after main's
+  `profile install`) still alive at the end; under load it starts after stop_daemons and the per-test check.
+  Fixed in the distribution differential 9e0b9c0979 (main's home starts stamped `.last_prune`; 0 prunes seen,
+  11/11). Other differentials that run main on fresh homes can hit the same at a run's end (for the lead; the
+  shared helper `stop_daemons` in test_cli_repl_vs_main is not mine). Seeds 23, 37 running.
+- 11:40 The shuffle harness collected nothing (pyproject addopts already holds -q, so `--collect-only -q` printed
+  per-file counts) and then ran the WHOLE suite in one process until its 2 h timeout: no shuffled result so far is
+  valid. Fixed (collect without -q, refuse an empty list, -vv streamed to `tmp/users/shuffle-<seed>.log`); 102 tests
+  from 18 area files; seeds 11 23 37 running at users-dev = 9f66f435af.
 - 10:12 `runs/t7` at 9f66f435af (stored prompt, session rescue, watchdog, history missing, queue hold, slash store:
   the merge's conflict files): 30 passed, 1 xfailed (the strict process-cwd xfail).
 - 10:05 integration moved to 51fcf3f27c: merged in a scratch detached worktree (not users-dev: the shuffled runs
@@ -484,6 +498,20 @@ runs the upgrade plan's checks (`_columns`, kanban.py:363) on every open; the ga
 every 5 s (gateway's note in plans/scale.md). main caches the reconcile per (st_dev, st_ino, schema_version). Yours
 (store owner): a per-process cache of "this file at this identity and version is reconciled". The scale budgets leave
 the gateway list actions unbudgeted until then (scripts/bench/scale/budgets.json).
-- (scale, 11:40) desktop run on integration 01cb94757f + rw/scale: 925 kanban board opens in 900 s (about one a
+- (scale, 10:28) desktop run on integration 01cb94757f + rw/scale: 925 kanban board opens in 900 s (about one a
   second: the gateway's 5 s interval is on rw/gateway-v1-next, not landed), 33,264 `PRAGMA table_info(tasks)`,
   2,772 `PRAGMA table_info(task_runs)`, 1.7 s of SQL. runs/desk1/desktop.json in tmp/scale.
+- (scale, 11:10) MP1 = rw/scale 3c2bff1617 recorded (plans/scale.md top). New since your 07:40 note, in your
+  store/sessions.py: `previews(conn, ids)` (a listing's previews in one statement; `preview` kept as the per-session
+  fallback) and `_compression_chains` (every listed root's chain in one recursive statement, replacing
+  `_compression_chain` + `_nearest_title`); `_listed` no longer takes a connection. main's listing output held by
+  test_cli_sessions_vs_main / _rows_ / _reads_ (green); new test_cli_session_store carrier case.
+- (scale, 11:20) same class on state.db: every `open_state` evaluates the whole upgrade plan's `due` checks even when
+  the file is current: terminal UI start (runs/check1/tui.json) ran `SELECT name FROM sqlite_master WHERE type = ?`
+  90 times (state_upgrade_steps.py:113 `_present`) and `SELECT DISTINCT version FROM schema_version` 28 times
+  (:47 `version`, once per `_behind`). Cheap per statement (a few ms total), but it is per open; the same
+  per-(st_dev, st_ino, version) memo as the kanban board would cover both.
+- (scale, 11:55) a0c92f6df3: the history index is now `hermes_messages_session_uid` on (session_id, message_uid,
+  active, compacted, _compressed_summary), replacing the unreleased `hermes_messages_uid` (state_upgrade.UID_INDEX;
+  catalog._SHOWN_ROW names it with INDEXED BY). Cold scroll-back of a 3,597-row chat 2-3x faster (random uid pages
+  were the cost). One-time build on the first open after the upgrade: 82 s on a 5.4 GB file under load ~20.

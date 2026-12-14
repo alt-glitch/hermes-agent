@@ -45,10 +45,18 @@ from typing import Any
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
 from tests.differential.intended import as_intended
-from tests.differential.pty_pair import ANSWERED, COLUMNS, KEY_GAP, LINES, model_requests, stop_daemons, user_texts
+from tests.differential.pty_pair import (
+    ANSWERED,
+    COLUMNS,
+    KEY_GAP,
+    LINES,
+    model_requests,
+    own_store,
+    stop_daemons,
+    user_texts,
+)
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
-from tests.integration.own_store import link_tree
 
 pytestmark = [requires_main, pytest.mark.platforms("linux")]
 
@@ -397,35 +405,6 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
 
 
 # -- one run -----------------------------------------------------------------------------------------
-
-def own_store(run: Path, shared: Path) -> Path:
-    """`<run>/store/runtime`: the shared store *shared* (main's, from baseline.env) as a stock install holds it.
-
-    Its entries are linked and its `facts.json` copied, with the cua-driver row a default install records (main's
-    pm/packages.py `CuaDriver.default`) when the shared facts lack it: the rewrite's pm take-over drops main's
-    `facts.json` from a store it converts, and the store main runs on was rebuilt without that row, so whether
-    computer_use was offered depended on what other runs had done to a shared folder. No `uv-cache` sits beside
-    it, so main seeds nothing from it.
-    """
-    store = run / "store" / "runtime"
-    if store.exists():
-        return store
-    store.mkdir(parents=True)
-    for entry in shared.iterdir():
-        if entry.is_dir():
-            (store / entry.name).symlink_to(entry.resolve(), target_is_directory=True)
-    facts = json.loads((shared / "facts.json").read_text(encoding="utf-8"))
-    if "cua-driver" not in facts["packages"]:
-        rows = json.loads((shared / "store.json").read_text(encoding="utf-8"))["entries"]
-        for name, row in rows.items():
-            if row.get("package") == "cua-driver" and (shared / name).is_dir():
-                # Linked file by file: an entry is the store's own folder, never a link out of it.
-                (store / name).unlink()
-                link_tree((shared / name).resolve(), store / name)
-                kept = {key: row[key] for key in ("artifacts", "digest", "target", "version")}
-                facts["packages"]["cua-driver"] = {**kept, "entry": name}
-    (store / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
-    return store
 
 
 @dataclass

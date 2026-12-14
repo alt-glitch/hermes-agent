@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.tools.net import Http, UrlPolicy, WebsitePolicy, exact_redactor, normalize_url, url_carries_secret
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.web import firecrawl, selection
@@ -289,7 +290,7 @@ def _fetch(c: Call, vendor: Vendor, urls: list[str]) -> tuple[list[shp.Page], bo
         future = pool.submit(vendor.extract, c, urls, "markdown")
         pages = future.result(timeout=timeout if timeout > 0 else None)
     except concurrent.futures.TimeoutError:
-        c.http.cancel.set("web_extract timed out")
+        c.http.cancel.set(Stop.by(StopIssuer.TIMED_OUT, "web_extract timed out"))
         failed = [_entry(u, f"Extract timed out after {timeout:.0f}s via {vendor.name}") for u in urls]
         return (_rescue(c, vendor, urls, failed), True) if eligible else (failed, False)
     except Exception as error:

@@ -282,6 +282,9 @@ export const status = (t: Transcript): Status => ({
 
 export const queue = (t: Transcript): readonly QueuedInput[] => t.queue
 
+/** The queue waits for the person (a Stop held it): Resume or new input runs it. */
+export const queueHeld = (t: Transcript): boolean => t.held && t.queue.length > 0
+
 export const paging = (t: Transcript): Paging => ({
   older: t.runs[0]?.start !== true,
   next: nextPage(t.runs, id => t.stored.has(id)),

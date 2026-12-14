@@ -447,3 +447,6 @@ Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to 
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+- (W0, 11:5x) tests/e2e/test_rpc_code_mode.py::test_a_stop_ends_the_program_and_its_running_call_and_nothing_queued_runs
+  failed once in the batch-10 area run under load (`assert 'failed' == 'interrupted'`), passes alone 2/2 at
+  4eb84e184d (with core-v1 ab6735cace). A timing dependence worth a look: what ends the call as `failed` first.

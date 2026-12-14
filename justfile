@@ -20,6 +20,10 @@ check: typecheck lint fmt-check types boundaries slop
     bun --no-install test apps/tern/tests
     bun --no-install apps/tern/build.ts --check
 
+# What an auditor runs from a fresh clone (AUDIT.md): the Python and TypeScript static checks and every formal model.
+audit *args:
+    @scripts/audit/run.sh {{ args }}
+
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
     {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
