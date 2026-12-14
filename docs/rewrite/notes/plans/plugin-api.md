@@ -7,6 +7,41 @@ Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plan
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
 ## Merge points (newest first)
+- **Port MP: rw/port-google-meet 490c6e8808** (2026-12-14 ~11:30). Contains rw/plugin-api e22d2e807a (MP3's API:
+  land MP3 first or with it; python_child/install_program came with MP2). The Google Meet port (plugins/google-meet:
+  5 tools with main's schemas, `hermes meet` setup/install/auth/join/status/transcript/say/stop/node, session.end
+  leaving the call, main's bot/audio bridge/realtime client/remote node). What a user can now do: an upgraded
+  profile with main's google-meet joins, transcribes, speaks and leaves as before, keeps its sign-in, nodes and a
+  running call; a node host and a gateway of different builds work together. Decision (PORTING.md): an interactive
+  conversation's end leaves the call; a -z or cron run hands it over (main finalized neither). Checks: checks.sh on
+  83abd95690 clean (proof-meet/checks-83ab.txt; TS not checkable in that tree, no TS change in the port), slop/ruff
+  rechecked at 490c6e8808 (test-only since). Differential vs main (8: no meeting + refused joins, recorded meeting
+  both modes, reused pid, join env + hand-over, meet CLI incl. registry/sign-in 0600, node host of each build x
+  gateway of each build), integration 5, e2e python_child. Replays: 5 of main's fixes red (588ec723d4, 1c36c6fa27,
+  pid-reuse guard, 99533f70b1, b6fa7cd951) + the hand-over decision red twice (replays/meet/result.txt). Shuffled
+  single-process x3 (17 tests): all pass, 0 threads, 0 pids (proof-meet/summary.txt). Branch coverage 44% against
+  75% (proof-meet/coverage.txt): meetings 88, tools 80, hooks 80, node registry 78, client 69, jsonfile 73; low:
+  meet_bot 12 (main's Playwright driver: needs a browser; the stand-in stops at import), node server 20 (runs in a
+  node-host subprocess ended by SIGTERM, so its coverage is not saved), cli 29 (setup/install/auth paths). Area (300):
+  only terminal-ui. Not built: S6 (pins prepared at update/first start): an upgraded profile with google-meet
+  enabled sees "needs playwright==1.64.0 ... run `hermes plugins enable google-meet`" until it runs that (0 of 4
+  fixture homes use google-meet). Full suite: not run for this point.
+- **MP3 + Port MP: rw/port-camofox 8f2ad1f619** (2026-12-14 ~11:00). Contains rw/plugin-api e22d2e807a = integration
+  e0b0476329 + MP2 + `[[platform]] enabled/home_env/home` (ddb7daa6e8), `plugin.sessions.record` (1261ce8644),
+  mains_gateway `keep`, the exec-contract merge (SDK ExitUnseen/EXIT_UNSEEN; core Job = SDK Job + tree). Plus the
+  Camofox port (plugins/camofox: 11 tools, the vault on the Camofox tab through the browser_page family, settings
+  at main's browser.camofox.* / CAMOFOX_* locations, managed persistence reaching the same Camofox profile, cron
+  identity, `hermes camofox setup|status|signed-in|identity`). What a user can now do: an upgraded profile with
+  main's camofox plugin browses through its Camofox server as before (same requests, same profile, vault fills on
+  the Camofox tab). Checks at 8f2ad1f619: checks.sh all clean (proof-camofox/checks-8f2a.txt); the port's tests
+  (37: integration, differential, CLI differential, browser API, vault) pass at this head (final-8f2a.txt).
+  At 60074988de (same port code, older base): shuffled single-process x3 (36 tests) all pass, 0 leftover pids;
+  the 11 `hermes-plugin-hooks` threads alive at session end are the per-home shared Plugins, closed at atexit
+  (count 0 with SHARED.close_all() at session finish: camofox/threads-closeall.txt). Branch coverage 81% (tools
+  81, client 81, policy 82, vault 80, cli 74, bindings/pages 82, complete 76, vault/page 86). Replays 7 of 7 red
+  (replays/camofox/result.txt). Area (all test_plugin* + browser vault/exec, 335 tests): only the known
+  terminal-ui (no TUI bundle in this worktree). rw/plugin-api e22d2e807a area + exec suites (352): only
+  terminal-ui. Full Python suite: not run for this point (bubblewrap's is in flight on MP2).
 - **MP2 + Port MP: rw/port-bubblewrap ac1549a68c** (2026-12-14 10:20). Contains rw/plugin-api a1523077b7 = integration
   ce4cc541d0 + API 1.6 part two: S3 terminal family (hermes_plugin.terminal, TerminalSetup, PluginTerminals on the
   tool context, doctor/setup/prompt rows), S4 API (browser_page family, ToolCall.redact with vault values,
@@ -27,7 +62,13 @@ Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
   probe/python-probe timeouts (main's 5 s / 15 s, the same on main: the stuck `bwrap --unshare-user --ro-bind / /
   true` probes were the leftovers), docker exec timing, sfx main-gateway leftovers (fixed in a1523077b7), and the
   known terminal-ui (no TUI bundle here); every failed file rerun single-process green (proof-bwrap/
-  area-ff08-rerun.txt, 41 passed). Full Python suite: queued (proof-bwrap/full.txt), no slot yet.
+  area-ff08-rerun.txt, 41 passed). Full Python suite (slot 10:08-11:14, on ac1549a68c, load 30-145):
+  8371 passed, 45 failed, 50 errors (proof-bwrap/full.txt). Errors: 44 teardowns "left processes running on its
+  home" = main's launcher bootstraps (`python -I -c import os, sys, runpy ...`) outliving main's runs under load
+  (the differential conftest's _mains_daemons_stopped does not match that form; base harness), 3 setup. Failed:
+  terminal-ui/TUI e2e (no TUI bundle in this worktree: plugins_cli, hook_consent, repl_consent x3, tui_prompts x4,
+  tui_busy) and cli_entry/cli_vault/services_setup x3/slash_gateway x2/gateway_robust_fleet/tools_mcp: rerun with
+  main on these files in proof-bwrap/full-rerun.txt.
 - **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
   skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
   effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
@@ -272,6 +313,32 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
   afc9b0bf6c PORTING.md (SKILL.md not shipped: main never registered it). Replays running (replays/meet/).
   S6 (pins prepared at update/first start) NOT built: an upgraded profile with google-meet enabled gets its tools
   only after `hermes plugins enable google-meet` (0 of 4 fixture homes use google-meet).
+  10:20 Bubblewrap MP2 recorded at top (ac1549a68c). Full suite got slot 2 at 10:08 on port-bubblewrap.
+  Meet replays: 5 of main's fixes red + the hand-over decision red twice (replays/meet/result.txt) after making the
+  integration test drain session.end (SHARED.close_all, what process exit does) 131673b48c. mains_gateway.stop
+  gained `keep` (6cd8cedf0d); meet uses it (a822de40b8), sleeps -> until (8f71b5afc2). Camofox proof rerunning
+  on 3ab4374b85 (coverage 74%: tools 68). plugins' push-platform asks (their 10:15 note): items 1-2 taken, after
+  the meet MP (touches gateway/config.py platform_settings, platform_fields, messaging: PlatformSpec gains an
+  `enabled` callable and a constant home default).
+  ~10:35: rw/plugin-api ddb7daa6e8 `[[platform]] enabled/home_env/home` (plugins' items 1-2; test
+  test_plugins_platform_enabled.py 5), 1261ce8644 `plugin.sessions.record(source, title, text)` (item 4; test
+  test_plugins_sessions_record.py 5); items 3 (drop: cron delivers only through a gateway) and 5-7 (need core
+  events) answered in plugins-v1.md. Camofox ce977ff5ce: CLI differential (11 commands: status/signed-in/identity
+  equal with main incl. server requests). Camofox shuffled: 11, 22 green (0 pids; the 11 threads are the shared
+  Plugins closed at atexit, proven earlier); 33 running. Bubblewrap full suite ~25% (slot since 10:08).
+  ~10:50: Camofox shuffled x3 all green (0 pids). port-camofox merged rw/plugin-api -> 60074988de: coverage with
+  the CLI differential 81% (tools 81, client 81, cli 74; proof-camofox/coverage.txt), checks.sh clean
+  (checks.txt). Camofox area running (area-6007.txt). Meet proof running (proof-meet: coverage run 15 passed).
+  Integration moved to e0b0476329: merged into rw/plugin-api e22d2e807a (conflicts in the exec contract: SDK
+  gains ExitUnseen/EXIT_UNSEEN, core Job = SDK Job + tree, plugin jobs wrapped tree None; ToolContext fields
+  merged). ty/ruff/slop/types/boundaries clean; area + exec suites running (runs/area-merge-e0b0.txt). Ports still
+  on the old base: merge rw/plugin-api into each after its proof, rerun its own tests.
+  ~11:05: MP3 (Camofox) recorded at top (8f2ad1f619). rw/plugin-api area+exec on e22d2e807a: only terminal-ui.
+  fc447ee373 SDK doc EXIT_UNSEEN. Meet: f3d786e715 node-host differential (main's and ours' node host, each driven
+  by main's and ours' gateway: ping/join on node/refused say/unknown node equal; token 0600); 83abd95690 merged
+  rw/plugin-api; 490c6e8808 seed-33 fix (main's pm install-lock warning line left out of the compared stderr) and
+  the caller's PYTHONPATH kept (subprocess coverage was not measured: 40%). Proof rerunning (proof-meet).
+  checks.sh on 83abd95690 clean (TS not checkable in that tree: no TS change in the port; same TS as camofox's).
 - (session 4, 2026-12-14 07:30 after the reboot) Order from the kickoff: Bubblewrap MP, Camofox MP, Google Meet,
   Google (google-ai-ultra), desktop SDK, coverage 75. Camofox wip cde93d5555 verified: its 9 edge cases were sound;
   fixed the cut-snapshot check (path shown as $HERMES_HOME/..., as main) and the parser (main appends a tool-loop
@@ -342,6 +409,12 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - Open in S1: a slash picker effect for plugin commands (cli/slash owner) so ask_choice can be answered.
 
 ## Next (in order; each a slice with its port as proof)
+- (session 5, current order) 1. Camofox MP (shuffled x3 + area on its head). 2. Google Meet MP (proof-meet/run.sh:
+  coverage + shuffled x3; area; checks done: clean after 8f71b5afc2 except TS not checked there). 3. plugins' item 4:
+  `plugin.sessions.record(source, title, text) -> session_id`. 4. S6 pins prepared at update/first start (google-meet,
+  0 homes). 5. Google (google-ai-ultra, S7). 6. Desktop SDK (S5). Items 5-7 of plugins' push note (input-request
+  hooks, turn clients/presence, cron delivery targets) need core events: not in this pass. ask_choice docstring line
+  when slash's Effect.PICK lands. Older entries below are history.
 - (session 3) S4 camofox, API still to build on rw/plugin-api: (b) `complete(..., images=, temperature=)` +
   `[[task]] inherit = "vision"`; (c) `check_url(url, *, private_ok=True) -> UrlVerdict` from tools/browser/urls.Gate
   (camofox counts as a local browser: private stays reachable; secret, metadata, website blocklist refused with

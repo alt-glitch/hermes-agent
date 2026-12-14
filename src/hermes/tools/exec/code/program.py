@@ -45,6 +45,7 @@ from hermes.core.program import (
 )
 from hermes.core.units import epoch_seconds
 from hermes.model import Cancel, ToolCall
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.tools import registry
 from hermes.tools.exec.code.schedule import Request, Scheduler, Stopped
 from hermes.tools.exec.code.signatures import EXCLUDED
@@ -95,6 +96,8 @@ def _reply(ok: bool, result: str = "", status: str = "", error: str = "") -> str
     return json.dumps(body, ensure_ascii=False)
 
 
+_TIMED_OUT = Stop.by(StopIssuer.TIMED_OUT, "timeout")
+
 class ProgramRun:
     """One program's calls. Use as a context manager around the program; call `end()` when it settles."""
 
@@ -138,13 +141,13 @@ class ProgramRun:
             self._scheduler.close()
 
     def _stop_with_turn(self) -> None:
-        self._halt(self._turn.reason or "interrupted")
+        self._halt(self._turn.stop or Stop())
 
-    def _halt(self, reason: str) -> None:
+    def _halt(self, stop: Stop) -> None:
         """Stop the run: refuse every call not yet started, then tell the running ones. In this order, a call the
         program issues once a running call has seen the stop (its next line) is refused, never run."""
         self._scheduler.stop()
-        self.cancel.set(reason)
+        self.cancel.set(stop)
 
     # --- the program's side ----------------------------------------------------------------------------------
 
@@ -183,8 +186,10 @@ class ProgramRun:
 
     def end(self, ending: Ending, error: str = "") -> Program | None:
         """The program settled: stop what it started, wait for running calls, publish its end."""
-        if ending in ("timeout", "interrupted"):
-            self._halt(ending)
+        if ending == "timeout":
+            self._halt(_TIMED_OUT)
+        elif ending == "interrupted":
+            self._halt(Stop())
         self._scheduler.stop()
         self._scheduler.join()
         duration = round(time.time() - self._started, 3)
@@ -203,7 +208,7 @@ class ProgramRun:
             return self._held + (time.monotonic() - self._held_since if self._open else 0.0)
 
     def expired(self) -> None:
-        self._halt("timeout")
+        self._halt(_TIMED_OUT)
 
     # --- the host's side -------------------------------------------------------------------------------------
 

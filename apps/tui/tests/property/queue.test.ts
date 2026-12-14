@@ -60,7 +60,7 @@ class Server {
         await Promise.resolve()
         this.maybeDrain()
         this.texts.set(request, text)
-        this.inbox.push({ request, text, mode, attachments: [] })
+        this.inbox.push({ request, text, mode, attachments: [], held: false })
       },
       unqueue: async (request: RequestId) => {
         await Promise.resolve()

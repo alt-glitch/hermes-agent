@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from pm import InstallError
 
 if TYPE_CHECKING:
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
     from hermes.core.program import Program
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.registry.surface import ToolSurface
@@ -296,6 +298,24 @@ class ConversationState:
     curator_merges: list[SkillMerge] = field(default_factory=list)
     """Local receipts for the report. Never include job details in model-facing tool results."""
 
+    epoch: int = 0
+    """Which stretch of the conversation the model sees: it goes up each time tool results leave it (a compaction
+    summarized them, a rewind took them back; `results_left`). What a tool served in an earlier epoch is no longer in
+    front of the model, so a repeat must serve the content again (main `_reset_read_dedup_caches`, #32106)."""
+    _served: dict[str, tuple[int, Any]] = field(default_factory=dict, repr=False)
+
+    def served[T](self, key: str, fresh: Callable[[], T]) -> T:
+        """The record a tool keeps under *key* of what it already put in front of the model (read dedup, skill views,
+        the last screenshot), for this epoch only: a new epoch starts it again from *fresh*."""
+        found = self._served.get(key)
+        if found is None or found[0] != self.epoch:
+            found = self._served[key] = (self.epoch, fresh())
+        return found[1]
+
+    def results_left(self) -> None:
+        """Tool results left the conversation the model sees (a compaction or a rewind committed)."""
+        self.epoch += 1
+
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)
 
@@ -404,6 +424,7 @@ class ToolContext:
     desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
+    bots: BotDoor | None = None        # Bot Mode's delivery into teammates' Bot Chats; None: no live owner here
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
@@ -430,7 +451,7 @@ class ToolContext:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
         owner = self.state.profile_owner
         if owner is not None and (problem := owner.problem()):
-            self.cancel.set(problem)
+            self.cancel.set(Stop.by(StopIssuer.PROFILE, problem))
             self.cancel.check()
 
 

@@ -21,6 +21,8 @@ from hermes.kanban import cleanup
 from hermes.kanban.boards import Boards
 from hermes.kanban.context import brief
 from hermes.model import Cancel, Reason
+from hermes.model.cancel import Stop as Halt
+from hermes.model.cancel import StopIssuer
 from hermes.store import StoreError
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_writes import DEFAULT_CLAIM_TTL, BoardWriter, Claim, ClaimLost, claim_of
@@ -50,15 +52,15 @@ def _watch(stop: Stop, store: KanbanStore, claim: Claim, cancel: Cancel, deadlin
     while not stop.wait(seconds(1)):
         now = _now()
         if deadline is not None and now >= deadline:
-            cancel.set("runtime limit")
+            cancel.set(Halt.by(StopIssuer.RUNTIME_LIMIT, "runtime limit"))
             return
         if not _owns(store, claim):
-            cancel.set("kanban claim ended")
+            cancel.set(Halt.by(StopIssuer.CLAIM_ENDED, "kanban claim ended"))
             return
         if claim.expires - now <= DEFAULT_CLAIM_TTL / 2:
             extended = writer.renew(claim, now)
             if extended is None:
-                cancel.set("kanban claim lost")
+                cancel.set(Halt.by(StopIssuer.CLAIM_LOST, "kanban claim lost"))
                 return
             claim = extended
 
@@ -82,7 +84,7 @@ def _turns(session: Session, store: KanbanStore, claim: Claim, task: Task, cance
         if not isinstance(item, ToolFinished):
             return
         if not _owns(store, claim):
-            cancel.set("kanban claim ended")
+            cancel.set(Halt.by(StopIssuer.CLAIM_ENDED, "kanban claim ended"))
             return
         try:
             added = store.comments(task.id, after=seen)
@@ -155,7 +157,7 @@ def _run(
 
     def on_end(_job: Job, result: Ended) -> None:
         if isinstance(result, Raised):
-            cancel.set("kanban lease check failed")
+            cancel.set(Halt.by(StopIssuer.LEASE_CHECK, "kanban lease check failed"))
 
     monitor = Background("kanban worker", on_end=on_end)
     monitor.thread("lease", _watch, store, claim, cancel, deadline)
@@ -197,7 +199,8 @@ def _run(
     except Exception as error:
         reason = redact.redact(str(error) or type(error).__name__)[:2000]
         print(f"Task {task.id} run {claim.run} failed: {reason}", file=sys.stderr)
-        outcome = "timed_out" if cancel.reason == "runtime limit" else "crashed"
+        outcome = "timed_out" if cancel.stop is not None and cancel.stop.issuer is StopIssuer.RUNTIME_LIMIT \
+            else "crashed"
         with suppress(ClaimLost):
             BoardWriter(store.db, holder=claim).fail(claim.task, outcome, reason, _now(), limit, run=claim.run)
         return 1

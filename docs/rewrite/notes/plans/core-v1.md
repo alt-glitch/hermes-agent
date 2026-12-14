@@ -11,12 +11,14 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate 152fddbd67 (rw/core-v1; integration 51fcf3f27c merged in f0b36324a2): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 13, 16a, 22, 23, 24 (property), terminal's R9 Stop case (Status.INTERRUPTED), 31 (steer with files queued), 33, 37, 38, 42, 54,
-  57 part 1. Checks: static at 1288a85a86 (rerun at the final head) (ty, ruff, boundaries, patterns, slop, type counts) clean; TS at
-  b93fd64fa7: tui 0, desktop 0, renderer 0, tern 1 = base failure. Pending: area suites + differentials with
-  HERMES_MAIN (`_refs/tmp/core-v1/area-mp1.log`), checks.sh full, TS after the merge, full suite (requeue at the
-  final head from snap). The earlier queued full run (8f0e8dc0a9) was stopped when the base moved.
+- MP1 candidate fb52cfa1d5 (rw/core-v1; ab6735cace + harness 68 and 9 tests, harness 10 MCP pager, 11 cache write; integration 51fcf3f27c merged in f0b36324a2): R1-R4, R6, R7, R9, #36,
+  cron pause, harness 4 (ids), 13, 16a, 22, 23, 24 (property), 31 (steer with files queued), 33, 37, 38, 42, 54,
+  57 part 1, 10, 68. Checks at ab6735cace (bc8a48e86f: ty, ruff, boundaries, patterns, slop, type counts clean again): checks.sh all clean (ty, ruff, boundaries, patterns, slop 0 rows, type counts 0,
+  just typecheck/lint/fmt-check 0). TS after the merge (1288a85a86, no TS since): tui 0, tern 0, desktop 0,
+  typecheck 0. Area suites + differentials with HERMES_MAIN (`_refs/tmp/core-v1/area-mp1.log`, 1288a85a86): all
+  pass except test_cli_repl_vs_main under load 65; standalone it passes but clarify-interrupted, which was the
+  Status.INTERRUPTED change (152fddbd67), reverted in 85606932fa; rerun at 85606932fa (`repl2.log`): 23 cases hit FileNotFoundError on `_refs/main-store/runtime/facts.json` (another worker re-staging main's runtime at that moment; they pass once it is back), and `secret` reads 11 vs 12 tokens: fails the same on base 51fcf3f27c (base, not mine). Full suite
+  queued from snap at ab6735cace (`full/mp1c.out`, results `full/mp1c`).
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -102,7 +104,9 @@ Requests (who asked; where to tell them when the field exists):
 - 2026-12-14 ~10:50 UTC: after the power cut: 8f0e8dc0a9 (13), 905e870baa+1288a85a86 (16a; resizer stays in tools,
   the session hands `fit` to the Caller), da6359988b (24 property), 27878e45bb+efc3893a0c (23), 80e54b7e04 (22),
   183940f7af (54), f0b36324a2 merge 51fcf3f27c (gateway pause seam + item 33 hold: one `_finish` loop over
-  `runnable()`), 152fddbd67 (a stopped call ends interrupted). Notes to codemode/plugins/tokens/cli-v1/gateway
+  `runnable()`), 152fddbd67 (a stopped call ends interrupted; reverted 85606932fa: the REPL drew it ✗ unlike main),
+  redone as a flag 55ff947fb9 (`ToolOutcome/Ending/ToolFinished.stopped` -> wire `interrupted`, status stays
+  main's). After the MP1 snap (fb52cfa1d5): 55ff947fb9 only (next merge point). Notes to codemode/plugins/tokens/cli-v1/gateway
   about `Cancel.set(Stop)` etc. Next: item 31 (steers carrying images), 42 residual, 34, the rpc stop cause.
 - 2026-12-13 ~23:30 UTC: started; worktree at 617b7e9216. Read brief, spec, product catalogue, requests.
 - 2026-12-14: #36+R1 (8065e0199c), R2 (5399a79ce1), R6 (0cab101993), R3+R4+R7 (eb36e1649a), cron pause (520374f771).
@@ -226,10 +230,10 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **6** Telling it how far over the size limit it went (partial): Typed Oversize(actual, limit, unit) rendered once and used at every limit site; spill notice adds the threshold; todo says what it dropped; REASONS row for the new wording. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 6.
 - [ ] **7** Validating rules that don't survive conversion to JSON Schema (partial): Keep source and served schemas, validate against source; waive bounds only via ToolSpec.clamps (none for MCP); summarise dropped root combinators in the description; typed per-tool shape checks replace ArgRules. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 7.
 - [ ] **8** Treating a missing tool as a tool error, not a dead session (holds-unproven): Port the bad-calls and parallel turn cases into tests/e2e with the fake provider; typed catch-all EndReason.ERROR (item 4). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 8.
-- [ ] **9** Making sure tool discovery doesn't start an OAuth flow (holds-unproven): Test only: oauth_world fixture answering 401; build the surface and reload; assert no /authorize, /register or BROWSER call and the server parks with the login hint. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 9.
-- [ ] **10** Paginating the tool catalog (holds-unproven): Add a paged mode to the test MCP server and assert the full catalog; warn at MAX_PAGES; stop on a repeated cursor. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 10.
-- [ ] **11** Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
-- [ ] **12** Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
+- [x] **9** (test_tools_mcp_manage.py `test_discovery_never_starts_a_sign_in`; sign-in mutant red) Making sure tool discovery doesn't start an OAuth flow (holds-unproven): Test only: oauth_world fixture answering 401; build the surface and reload; assert no /authorize, /register or BROWSER call and the server parks with the login hint. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 9.
+- [x] **10** (MCP `_pages`: repeated cursor stops + warning; paged test server; tests in test_tools_mcp.py) Paginating the tool catalog (holds-unproven): Add a paged mode to the test MCP server and assert the full catalog; warn at MAX_PAGES; stop on a repeated cursor. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 10.
+- [x] **11** (hub writes the schema cache on the offering thread; three clean runs) Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
+- [x] **12** (built by tokens, rw/tokens b422f1d606; `fit_batch` keeps `Ran` when it lands second) Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
 - [~] **13** (8f0e8dc0a9: `ConversationState.epoch` + `served(key, fresh)`; read, skill_view and screenshot
       dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. Left: (d)
       subdirectory hints, MCP instructions on first tool_describe, a screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
@@ -304,7 +308,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **62** Skipping missed runs when someone unpauses an agent (partial): Operator decision: keep main's one catch-up run plus 'missed xN' (#113603), or a typed ResumeMode with SkipMissed; add a resume-then-tick test either way. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 62.
 - [ ] **63** Keeping yesterday's output out of today's final answer (holds-unproven): Record the document path on the execution row (no mtime matching; <stamp>_<execution-id>.md); a two-run test whose second run fails. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 63.
 - [ ] **67** Excluding time spent waiting on a human from agent runtime (missing): The questions broker records HumanWait intervals; agent_elapsed() = wall - human waits; every limit and duration metric reads it. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 67.
-- [ ] **68** Logging a run's completion exactly once (holds-and-proven): optional: tests for the ledger start/finish status guards (both mutants survive; no test reaches them). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 68.
+- [x] **68** (tests/property/test_cron_ledger_guards.py; start and finish guard mutants red) Logging a run's completion exactly once (holds-and-proven): optional: tests for the ledger start/finish status guards (both mutants survive; no test reaches them). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 68.
 
 ## From gateway (W5, 2026-12-14 ~23:00 UTC): a small seam in hermes.rpc.live.sessions for `hermes pause`
 On rw/gateway-v1-routes: `Live.paused` (the paused notice or None; set in rpc/assembly.py from
@@ -514,3 +518,15 @@ MemoryUnavailable(notice=notice): self.host.notice("warning", notice)` before `C
 small merge conflict there if you touch the same match. Also for you: compaction ac10
 (`test_ac10_every_request_stays_valid_through_compaction`) fails in my worktree from its stored hypothesis example
 (turns with 400 context-overflow + steer: "the request is gone"); no agent code differs from the integration branch.
+
+## From scale (2026-12-14 11:20 UTC): a resumed 3,597-row chat went to the model whole (11.6 MB), no compaction first
+Desktop on the scale fixture (rw/scale on integration e0b0476329; HERMES_HOME tmp/scale/fx-3000b, fake provider
+tests/e2e/fake_provider.py, config `model: {provider: custom, default: fake-model, base_url: <fake>}`): a turn sent
+in the longest chat (one segment, 3,597 stored rows, never compacted: a generated fixture) made exactly one request:
+`model: anthropic/claude-sonnet-4.6` (the session's stored model), 3,597 messages, 11,615,239 bytes of JSON, 12 tools
+(tmp/scale/runs/desk1/desktop-run-iKtPqy/requests.jsonl, seq 1). The turn then ended as a failed turn ("Your
+request was not processed...", messages.display_kind failed_turn) — that part was the bench's repetitive reply
+tripping the repetition guard, not the size (fixed in the bench). The question for you: with ~2.9M tokens of
+history against a 200k-1M window (or the 256k fallback for an unknown model), should the turn have compacted
+before calling, as main's preflight compression does? If the rewrite's answer is "the provider's context error
+triggers it", the request above is what the provider receives first.
