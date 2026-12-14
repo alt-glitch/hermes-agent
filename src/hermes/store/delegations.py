@@ -351,10 +351,17 @@ class DelegationLedger:
             " delivery_claim = NULL WHERE delegation_id = ? AND delivery_state = 'pending'",
             (now, now, delegation_id)).rowcount == 1)
 
-    def release(self, delegation_id: str, claim: str) -> None:
-        """Nothing was stored: the result is pending again for the next claimant, or dropped once its claims are
-        spent (`main`'s release_delivery)."""
+    def release(self, delegation_id: str, claim: str, *, spent: bool = True) -> None:
+        """Nothing was stored: the result is pending again for the next claimant. A claim that was *spent* (its turn
+        failed) counts, and the result is dropped once its claims are spent (`main`'s release_delivery); one put
+        off before its turn began gives the claim back (`main`'s defer_delivery)."""
         now = time.time()
+        if not spent:
+            self.db.write(lambda conn: conn.execute(
+                "UPDATE async_delegations SET delivery_attempts = MAX(0, delivery_attempts - 1), delivery_claim = NULL,"
+                " delivery_claimed_at = NULL, updated_at = ? WHERE delegation_id = ? AND delivery_state = 'pending'"
+                " AND delivery_claim = ?", (now, delegation_id, claim)))
+            return
         self.db.write(lambda conn: conn.execute(
             "UPDATE async_delegations SET delivery_state = CASE WHEN delivery_attempts >= ? THEN 'dropped'"
             " ELSE delivery_state END, delivery_claim = NULL, delivery_claimed_at = NULL, updated_at = ?"

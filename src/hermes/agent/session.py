@@ -129,7 +129,7 @@ class SessionNotFound(LookupError):
     """No session with that id in this home's `state.db`."""
 
 
-class SessionBusy(RuntimeError):
+class SessionBusy(notice_delivery.NotStarted):
     """A turn is already running on this session."""
 
 
@@ -906,8 +906,9 @@ class Session:
 
     @property
     def results_waiting(self) -> bool:
-        """Background delegation results recorded for this conversation and not yet in it (one indexed read; the
-        delegation machinery stays unloaded): a host that just opened it runs them as turns of their own."""
+        """Background delegation results recorded for this conversation and not yet in it (the delegation machinery
+        stays unloaded): a host that just opened it runs them as turns of their own. Results past replay (older than
+        48 h, or out of claims) are dropped first, as `main` drops them when a process starts."""
         ledger = DelegationLedger(self._setup.store.db)
         ledger.drop_unreplayable(self.id)
         return bool(ledger.pending(self.id))

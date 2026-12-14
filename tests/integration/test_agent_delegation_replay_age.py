@@ -7,15 +7,18 @@ runs the fresh one and drops the others: `delivery_state` ends `dropped`, `main`
 still in the ledger.
 """
 
+import os
 import threading
 import time
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
 
-from hermes.agent import Session
+from hermes.agent import Session, SessionBusy
 from hermes.store import open_state
+from hermes.store.delegations import MAX_DELIVERY_ATTEMPTS
 
 HOUR = 3600.0
 
@@ -59,3 +62,33 @@ def test_old_or_spent_results_are_dropped_and_a_fresh_one_still_runs(tmp_path: P
                 "SELECT delegation_id, delivery_state FROM async_delegations WHERE result_json IS NOT NULL")))
     assert states == {ids["FRESH-GOAL"]: "delivered", ids["OLD-GOAL"]: "dropped",
                       ids["DISPATCHED-LONG-AGO-GOAL"]: "dropped", ids["SPENT-GOAL"]: "dropped"}
+
+
+def test_a_delivery_put_off_by_a_busy_conversation_spends_no_claim(tmp_path: Path) -> None:
+    """`main`'s defer_delivery: a result whose delivery found the conversation busy (its turn never began) is pending
+    again with its claim given back, however often that happens; only failed deliveries count toward the eight."""
+    gate = tmp_path / "gate"
+    os.mkfifo(gate)
+    queues = {"": [delegate(tasks=[{"goal": "QUICK-GOAL: answer"}]), {"text": "Dispatched."},
+                   {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat {gate}"}}]},
+                   {"text": "Busy turn done."}, {"text": "Noted."}],
+              "QUICK-GOAL": [{"text": "Quick answer."}]}
+    with provider(tmp_path, queues) as (home, environ, work, _log):
+        ready = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as parent:
+            parent.on_completion(lambda _event: ready.set())
+            parent.run_turn("Dispatch one.")
+            wait_for(ready)
+            (offered,) = parent.notices()
+            busy = threading.Thread(target=parent.run_turn, args=("Wait on the gate.",), daemon=True)
+            busy.start()
+            with gate.open("w"):   # returns once the busy turn runs its command
+                for _ in range(MAX_DELIVERY_ATTEMPTS + 2):
+                    with pytest.raises(SessionBusy):
+                        parent.deliver(offered)
+            busy.join(60)
+            assert parent.deliver(offered) is not None
+        with closing(open_state(home.path)) as db:
+            ((state, attempts),) = db.read(lambda conn: conn.execute(
+                "SELECT delivery_state, delivery_attempts FROM async_delegations").fetchall())
+    assert (state, attempts) == ("delivered", 1)

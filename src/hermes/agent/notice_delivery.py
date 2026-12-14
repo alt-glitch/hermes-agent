@@ -52,6 +52,10 @@ def stored(notice: Notice, rows: Iterable[UserMessage]) -> bool:
     return any(about == (notice.kind, notice.ref) for row in rows for about in row.about)
 
 
+class NotStarted(RuntimeError):
+    """The turn never began (the conversation was busy with another): a delivery put off, not one that failed."""
+
+
 def deliver[T](ledger: DelegationLedger, notice: Notice, claimant: Claimant, *,
             in_transcript: Callable[[Notice], bool], run: Callable[[Notice], T]) -> T | None:
     """Run *notice* as a turn (*run* stores its row first) unless someone else holds it or it is
@@ -64,11 +68,11 @@ def deliver[T](ledger: DelegationLedger, notice: Notice, claimant: Claimant, *,
         return None
     try:
         result = run(notice)
-    except Exception:   # the turn failed in this process; a dead process runs nothing more
+    except Exception as error:   # the turn failed in this process; a dead process runs nothing more
         if in_transcript(notice):
             ledger.settle(ref)
-        else:
-            ledger.release(ref, claimant.token)
+        else:   # a put-off delivery gives its claim back free (`main`'s defer_delivery); a failed one spent it
+            ledger.release(ref, claimant.token, spent=not isinstance(error, NotStarted))
         raise
     ledger.settle(ref)
     return result

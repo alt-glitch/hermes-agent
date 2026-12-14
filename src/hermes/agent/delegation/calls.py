@@ -461,7 +461,8 @@ class Delegations:
 
     def notices(self) -> list[Notice]:
         """Every recorded result of this conversation not yet delivered, oldest first; claims nothing
-        (`Session.deliver` holds, stores and settles each one: exactly once)."""
+        (`Session.deliver` holds, stores and settles each one: exactly once). Results past replay are dropped
+        first (`DelegationLedger.drop_unreplayable`)."""
         self.ledger.drop_unreplayable(self.family.parent_id)
         return [frames.notice(c.delegation_id, c.result, c.completed_at)
                 for c in self.ledger.offer(self.family.parent_id)]
