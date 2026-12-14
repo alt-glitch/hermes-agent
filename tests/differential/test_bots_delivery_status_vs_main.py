@@ -22,15 +22,15 @@ ADMISSIONS = [None, "queued", "started", "terminal", "unknown", "other"]
 WAITING = [None, "", "clarify", "approval"]
 REASONS = ["", "rate_limit", "cancelled", "provider_quota_limit"]
 
-MAIN = """
+MAIN = f"""
 import json, sys
 from bots.delivery_status import delivery_state, _failure_reason, _preview
 grid, texts = json.load(sys.stdin)
 states = [delivery_state(r, a, w) for r, a, w in grid]
-reasons = [_failure_reason({"status": r, "reason": why}, a) for r, a, w, why in
-           [(r, a, w, why) for (r, a, w) in grid for why in %s]]
+reasons = [_failure_reason({{"status": r, "reason": why}}, a) for r, a, w, why in
+           [(r, a, w, why) for (r, a, w) in grid for why in {REASONS!r}]]
 print(json.dumps([states, reasons, [_preview(t) for t in texts]]))
-""" % (REASONS,)
+"""
 
 SIGNATURES = st.sampled_from(["", "Message from 🤖 Dawn (@default): ", "Message from 🤖 Dawn (@default): "
                               "[no reply needed] ", "Message from x): ", "message from 🤖 A (@a): ", "): "])
