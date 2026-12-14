@@ -17,7 +17,7 @@ import {
   type SessionId,
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
-import { Journal } from '../app/journal'
+import { Journal } from './journal'
 import { resolveResume, type SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'

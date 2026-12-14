@@ -11,7 +11,7 @@ import {
   type SessionId,
   type WireClient,
 } from '@hermes/wire'
-import { deliver, type Journal, triage, type PendingInput } from '../app/journal'
+import { deliver, type Journal, triage, type PendingInput } from './journal'
 import { errorMessage } from '../errors'
 import { ModelRoute, type ModelOwner } from '../model/route'
 import { Draft } from '../model/composer'

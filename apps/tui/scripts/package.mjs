@@ -1,4 +1,4 @@
-// Build the two production entry points with the same Node and pnpm used by pm.
+// Build the terminal UI's production bundle with the same Node and pnpm used by pm.
 // OpenTUI loads a platform library and assets relative to its own package. Copy
 // its installed dependency closure without workspace links or absolute junctions.
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -55,20 +55,13 @@ function solid() {
 }
 mkdirSync(out)
 writeFileSync(join(out, 'package.json'), '{"private":true,"type":"module"}\n')
-await Promise.all(
-  [
-    ['main', 'hermes-terminal'],
-    ['entry', 'hermes-tui'],
-  ].map(([entry, file]) =>
-    build({
-      input: join(root, 'apps/tui/src', entry + '.ts'),
-      platform: 'node',
-      external: ['@opentui/core'],
-      plugins: [solid()],
-      output: { file: join(out, file + '.js'), format: 'esm', minify: true, codeSplitting: false },
-    }),
-  ),
-)
+await build({
+  input: join(root, 'apps/tui/src/main.ts'),
+  platform: 'node',
+  external: ['@opentui/core'],
+  plugins: [solid()],
+  output: { file: join(out, 'hermes-terminal.js'), format: 'esm', minify: true, codeSplitting: false },
+})
 
 /** @type {Map<string, string>} */
 const copied = new Map()

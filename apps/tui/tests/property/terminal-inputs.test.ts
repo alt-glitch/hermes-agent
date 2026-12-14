@@ -1,6 +1,7 @@
 /** Drive actual OpenTUI key handling through the wire while one reply is withheld. */
 import { afterEach, expect, test } from 'bun:test'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   renameSync,
@@ -260,6 +261,26 @@ test('a lost send receipt keeps text and file ids together and requires one deli
   expect(t.journal()).toHaveLength(0)
   expect(t.frame()).toContain('new draft')
   expect(t.frame()).not.toContain('Alt+K')
+})
+
+test('Alt+K stays available if the retry cannot be journaled', async () => {
+  const t = await start()
+  t.send('waiting')
+  const params = t.calls.at(-1)
+  expect(t.journal()).toHaveLength(1)
+  await t.reconnect()
+  expect(t.frame()).toContain('Alt+K')
+  // The disk refuses the retry's record: nothing is sent, the input stays pending and on disk.
+  chmodSync(t.dir, 0o500)
+  try {
+    t.key('k', true)
+    await tick()
+  } finally {
+    chmodSync(t.dir, 0o700)
+  }
+  expect(t.calls.at(-1)).toBe(params)
+  expect(t.frame()).toContain('Alt+K')
+  expect(t.journal().map(input => field(input, 'text'))).toEqual(['waiting'])
 })
 
 test('an attachment reply cannot land in a newly opened chat', async () => {
