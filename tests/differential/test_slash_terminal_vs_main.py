@@ -700,3 +700,66 @@ def test_footer_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[2][1][0] == "  Runtime footer: ON\n  Fields: model, context_pct, cwd"
     for line, theirs, ours in found:
         assert ours == theirs, line
+
+
+
+def _alive(pid: int) -> bool:
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except (FileNotFoundError, IndexError):
+        return False
+
+
+def test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui(sides: Any) -> None:
+    """`/stop` between turns ends the background process the conversation started, as main's terminal UI does
+    (its server's `_mirror_stop`); a second /stop finds none. The words differ on purpose: main's answer comes
+    from its slash worker, a separate process that cannot see the server's processes, so it says "No running
+    background processes." while its server kills one; the rewrite says what it stopped in main's own words
+    for it (`_stop_background_work`: "Stopping 1 background process(es)...", "✅ Stopped 1 process(es).")."""
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 300", "background": True}}]},
+              {"text": "Started it."}, {"text": TITLE}]
+    found = run(sides, ("start a sleeper",), ("/stop", "/stop"), script=script)
+    (_, theirs, ours), (_, theirs_again, ours_again) = found
+    for main in (True, False):
+        bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
+        result = next(m for body in bodies for m in body.get("messages", []) if m.get("role") == "tool")
+        started = json.loads(result["content"])
+        assert started["output"] == "Background process started"
+        assert not _alive(int(started["pid"])), f"{'main' if main else 'the rewrite'} left the process running"
+    assert theirs == ("  No running background processes.", None, None)
+    assert ours == ("  Stopping 1 background process(es)...\n  ✅ Stopped 1 process(es).", None, None)
+    assert ours_again == theirs_again == ("  No running background processes.", None, None)
+
+
+
+def _workspace_files(stat: str) -> list[str]:
+    """A diff stat's file rows, without the server's own files: the conversation works in the profile folder here,
+    whose database and desktop state each side writes in its own way."""
+    rows = [line.split("|")[0].strip() for line in stat.splitlines() if "|" in line]
+    return [row for row in rows if not row.startswith(("state.db", "desktop/", "logs/", "sessions/"))]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, enabled: bool) -> None:
+    """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: the
+    same checkpoint (its reason, a full hash, an ISO time) after a turn that wrote a file, the same changed files
+    since it, and with checkpoints off main's `enabled: false` and no rows."""
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "second\n"}}]},
+              {"text": "Wrote it."}, {"text": TITLE}]
+    found = {}
+    for main in (True, False):
+        side, home, _log = sides(main, script, "checkpoints:\n  enabled: true\n" if enabled else "")
+        (home / "notes.txt").write_text("first\n")
+        side.turn("rewrite the note")
+        side.settled()
+        key = {"session_id": side.session} if main else {"session": side.session}
+        listed = side.server.call("rollback.list", key)["result"]
+        rows = listed["checkpoints"]
+        diffed = side.server.call("rollback.diff", {**key, "hash": rows[0]["hash"]})["result"] if rows else None
+        found[main] = (listed["enabled"], [(row["message"], bool(re.fullmatch(r"[0-9a-f]{40}", row["hash"])),
+                                            bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d",
+                                                              row["timestamp"]))) for row in rows],
+                       None if diffed is None else _workspace_files(diffed["stat"]))
+    assert found[False] == found[True]
+    assert found[True][0] is enabled and (found[True][1] == [("before write_file", True, True)]) is enabled

@@ -44,8 +44,9 @@ from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
 from hermes.slash.goals import GoalManager, goal_budget
-from hermes.slash.reply import SkillLine
+from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
+from hermes.slash.session import Stopped
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
@@ -126,6 +127,19 @@ class ServerHost:
 
     def _stored(self) -> bool:
         return self._session is not None and self._services.catalog.get(self._session) is not None
+
+    def stop_work(self) -> Stopped:
+        """The running processes are taken first, so a turn that starts after the stop keeps its own; then the
+        running turn is stopped (the one interrupt `/stop` sends), then those processes, as a person's stop. Only
+        what this server has open: a conversation it has not opened runs nothing here."""
+        key = self._session
+        if key is None:
+            return Stopped(False, 0, 0)
+        services = self._services
+        running = [process.id for process in services.engine.processes(key) if not process.finished]
+        turn = services.live.running(key) is not None and services.live.interrupt(key, None) is not None
+        ended = [services.engine.stop_process(key, process) for process in running]
+        return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
 
     def facts(self) -> Facts:
         """The open session's route; a conversation this server has not opened is described from what is
@@ -438,8 +452,8 @@ class RpcHost(ServerHost):
         super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
 
 
-TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
-                             groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
+                             groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
@@ -455,7 +469,7 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
     if call.connection.client == "tui" or (call.connection.authenticated_socket and
                                            call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
-    reply = dispatch(params.line, host, TABLE)
+    reply = dispatch(params.line, host, TABLE, picked=params.picked if params.pickers else None)
     if params.answer and reply.confirm is not None:
         reply = answer(reply.confirm, params.answer, host, TABLE)
     return _applied(call, params, reply)
@@ -469,7 +483,7 @@ _CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", 
 
 def _typed(reply: Reply, session: SessionId | None = None, output: str | None = None) -> m.CommandResult:
     """*reply* on the wire: its text, its lines with their tones, and what the client applies."""
-    confirm = reply.confirm
+    confirm, pick = reply.confirm, reply.pick
     lines = list(reply.lines)
     while lines and not "".join(span.text for span in lines[-1]).strip():   # `main` strips each answer's end
         lines.pop()
@@ -481,9 +495,13 @@ def _typed(reply: Reply, session: SessionId | None = None, output: str | None = 
         output=text, session=session,
         lines=tuple(tuple(m.CommandSpan(text=span.text, tone=span.tone.value) for span in line) for line in lines),
         effect=m.CommandConfirm(command=confirm.command, title=confirm.title, detail=confirm.detail,
-                                choices=tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail)
-                                              for c in confirm.choices)) if confirm
+                                choices=_choices(confirm.choices)) if confirm
+        else m.CommandPick(title=pick.title, choices=_choices(pick.choices), picked=pick.picked) if pick
         else m.CommandEffect(kind=kind, value=reply.payload) if kind else None)
+
+
+def _choices(choices: tuple[Choice, ...]) -> tuple[m.CommandChoice, ...]:
+    return tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail) for c in choices)
 
 
 def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.CommandResult:
