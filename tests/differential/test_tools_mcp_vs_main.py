@@ -103,11 +103,12 @@ def _main(root: Path, url: str | None = None, calls: list[Any] = CALLS, modes: s
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS, modes: str = MODES) -> dict[str, Any]:
+def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS, modes: str = MODES,
+          extra: str = "") -> dict[str, Any]:
     home = root / "our-home"
     home.mkdir(parents=True)
     (home / "config.yaml").write_text("model:\n  provider: custom\n  default: m\n"
-                                      + _config(sys.executable, url, modes))
+                                      + _config(sys.executable, url, modes) + extra)
     environ = {**os.environ, "HERMES_HOME": str(home)}
     config = ConfigStore(home).load(lookup=environ.get)
     hub = Hub(Home.at(home), environ, cwd=str(root))
@@ -227,3 +228,15 @@ def test_a_servers_argument_rules_hold_as_in_main(tmp_path: Path) -> None:
         assert mine == theirs, call
     by_name = {d["name"]: d for d in ours["defs"]}
     assert by_name["mcp__test__either"] == {d["name"]: d for d in main["defs"]}["mcp__test__either"]
+
+
+def test_a_listed_servers_tools_check_arguments_as_main(tmp_path: Path) -> None:
+    """Harness item 5, the path the audit found broken: with tool search off a server's tools are listed and called
+    by name, never through the bridge. A closed schema refuses an undeclared name in `main`'s words before the server
+    sees it; nothing else is checked here, as in `main` (the server judges its own bounds)."""
+    calls = ARGUMENT_CALLS[:8]
+    main = _main(tmp_path / "main", calls=calls, modes="tools,strict")
+    ours = _ours(tmp_path / "ours", calls=calls, modes="tools,strict",
+                 extra="tools:\n  tool_search:\n    enabled: off\n")
+    for theirs, mine, call in zip(main["results"], ours["results"], calls, strict=True):
+        assert mine == theirs, call
