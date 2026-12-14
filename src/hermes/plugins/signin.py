@@ -11,12 +11,13 @@ A plugin never reads or writes `auth.json`: it sees only the credential of its o
 refresh hands it.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from hermes_plugin.provider import Credential, ProviderStatus, SignedOut
+from hermes_plugin.ids import Seconds
+from hermes_plugin.provider import SIGN_IN_TIMEOUT, Credential, ProviderStatus, SignedOut
 
 from hermes.plugins.runtime.call import Failed
 
@@ -71,12 +72,37 @@ def provider(home: Home, environ: Mapping[str, str], provider_id: str) -> Found 
     return None
 
 
+class PluginSignIn:
+    """`hermes_plugin.provider.SignIn` for one plugin: the client's sign-in UI and (1.6) the plugin's handle."""
+
+    def __init__(self, ui: Any, plugin: Any) -> None:
+        self._ui, self._plugin = ui, plugin
+
+    @property
+    def plugin(self) -> Any:
+        return self._plugin
+
+    def show(self, text: str) -> None:
+        self._ui.show(text)
+
+    def open(self, url: str, code: str = "") -> None:
+        self._ui.open(url, code)
+
+    def ask(self, prompt: str, *, secret: bool = False) -> str:
+        return self._ui.ask(prompt, secret=secret)
+
+    def redirect(self, authorize: Callable[[str], str], *, callback: str = "/callback", port: int = 0,
+                 timeout: Seconds = SIGN_IN_TIMEOUT, label: str = "") -> Mapping[str, str]:
+        return self._ui.redirect(authorize, callback=callback, port=port, timeout=timeout, label=label)
+
+
 def sign_in(found: Found, ui: Any) -> Credential:
     """The credential the plugin's sign-in produced. Raises `SignInError` (no `sign_in`, or it failed: a
     `SystemExit` with words is the plugin telling the person why) or KeyboardInterrupt."""
     if found.declared.sign_in is None:
         raise SignInError(f"{found.declared.label} has no sign-in of its own; set it up as its plugin's README says.")
-    answer = found.plugins.call(found.plugin_id, found.declared.sign_in, ui)
+    handle = found.plugins.activation(found.plugin_id).handle
+    answer = found.plugins.call(found.plugin_id, found.declared.sign_in, PluginSignIn(ui, handle))
     if isinstance(answer, Failed):
         error = answer.error
         if isinstance(error, KeyboardInterrupt):
