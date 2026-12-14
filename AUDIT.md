@@ -183,6 +183,7 @@ machine where the work runs. `just check` runs these after the static checks, bu
 On 2026-12-14 a clone of this branch was run on Linux in a sandbox that hid the machine the work runs on (its
 reference trees, the original checkout and `~/.hermes`): `uv sync`, `just install`, the jar download and `just
 audit` passed every gated line; `main-setup.sh` provisioned `main` in about three minutes from cold caches; the
-comparison files run there against that `main` passed, and without it they skipped with a reason. Known at this
-revision, not caused by the setup: `contracts` reports 484 of 497 files matching, `ts-types` rows above its
-baseline, and one Tern test fails ("a low disk reminder stays in the dock until the profile accepts a choice").
+comparison files run there against that `main` passed (one telemetry case failed once, under load, and passed on a
+rerun), and without it they skipped with a reason. Known at this revision, not caused by the setup: `contracts`
+reports 484 of 497 files matching, `ts-types` rows above its baseline, and one Tern test fails ("a low disk reminder
+stays in the dock until the profile accepts a choice").
