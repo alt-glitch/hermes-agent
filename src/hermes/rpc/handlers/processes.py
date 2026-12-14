@@ -8,6 +8,7 @@ retained receipts. Only live changes reach the session stream as `process.change
 
 from typing import TYPE_CHECKING
 
+from hermes.agent.checkpoints.store import CheckpointError, CheckpointsOff
 from hermes.core.background import OutputChunk, Process
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
@@ -54,8 +55,6 @@ def _stored(call: Call[Services], session: SessionId) -> None:
 def rollback_list(call: Call[Services], params: m.SessionRef) -> m.RollbackList:
     """`main`'s `rollback.list` (tui_gateway/methods_tools.py): what its terminal UI and desktop draw `/rollback`
     from."""
-    from hermes.agent.checkpoints.store import CheckpointsOff
-
     _stored(call, params.session)
     try:
         rows = call.services.engine.use(params.session, lambda session: session.checkpoints())
@@ -67,8 +66,6 @@ def rollback_list(call: Call[Services], params: m.SessionRef) -> m.RollbackList:
 
 def rollback_diff(call: Call[Services], params: m.RollbackDiffRequest) -> m.RollbackDiff:
     """`main`'s `rollback.diff`: the stat and the diff (cut at 4000 characters) since a checkpoint."""
-    from hermes.agent.checkpoints.store import CheckpointError, CheckpointsOff
-
     _stored(call, params.session)
     try:
         found = call.services.engine.use(params.session, lambda session: session.checkpoint_diff(params.hash))
