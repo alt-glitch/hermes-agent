@@ -18,6 +18,7 @@ of the text may still become such a tag (`pending`), so no preview shows a tag i
 """
 
 import asyncio
+import enum
 import logging
 import mimetypes
 import re
@@ -130,6 +131,13 @@ class Fetcher:
     def of(cls, home: Path, config: Mapping[str, Any], environ: Mapping[str, str]) -> Fetcher:
         return cls(home / "cache" / "images", environ, UrlPolicy.from_settings(Config(config), environ))
 
+    async def refused(self, image: Linked) -> bool:
+        """The URL guard refuses *image*'s URL (logged)."""
+        refusal = await asyncio.to_thread(self.policy.refusal, image.url)
+        if refusal is not None:
+            log.warning("linked image refused by the URL guard (%s)", refusal)
+        return refusal is not None
+
     async def fetch(self, image: Linked) -> Path | None:
         """The picture on disk, or None (logged) when the guard refuses it or it cannot be had."""
         http = Http(self.environ, self.policy, timeout=TIMEOUT, user_agent=_USER_AGENT)
@@ -170,22 +178,30 @@ class Fetcher:
         return path
 
 
-async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher) -> bool:
-    """One linked picture to *target* in the platform's way; True when something reached the chat."""
+class Sent(enum.Enum):
+    PICTURE = "picture"     # the platform shows it as a picture (or animation)
+    LINK = "link"           # its alt text and URL went as a message
+    NOTHING = "nothing"
+
+
+async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher) -> Sent:
+    """One linked picture to *target* in the platform's way."""
     caption = image.alt or None
     mode = caps.image_links
+    if mode is ImageLinks.NATIVE and not image.animated and await fetcher.refused(image):
+        mode = ImageLinks.TEXT       # `main`'s Telegram checked a photo's URL before handing it over
     if mode is ImageLinks.NATIVE:
         sent = await write(Outbound(target, key=f"image:{image.url}",
                                     image=OutImage(image.url, image.alt, image.animated)))
         if sent.outcome is Outcome.OK:
-            return True
+            return Sent.PICTURE
         log.warning("%s: the platform refused the linked image: %s", target.chat.platform, sent.error)
         mode = ImageLinks.FILE if MediaKind.IMAGE in caps.files else ImageLinks.TEXT
     if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files and (path := await fetcher.fetch(image)) is not None:
         file = OutFile(str(path), MediaKind.IMAGE, caption)
         sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
         if sent.outcome is Outcome.OK:
-            return True
+            return Sent.PICTURE
         log.warning("%s: sending the linked image failed: %s", target.chat.platform, sent.error)
     sent = await write(Outbound(target, image.text(), key=f"image-text:{image.url}"))
-    return sent.outcome is Outcome.OK
+    return Sent.LINK if sent.outcome is Outcome.OK else Sent.NOTHING

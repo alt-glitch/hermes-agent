@@ -293,7 +293,8 @@ class StandIn:
         return Handler
 
 
-_SENDS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument"})
+_SENDS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument",
+                    "sendAnimation"})
 _TEXT = frozenset({"text", "caption", "callback_data", "data", "description", "emoji", "chat_id", "file_id"})
 
 

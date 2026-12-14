@@ -18,19 +18,30 @@ the terms the gateway uses on each side:
   the order `delivery.feed` makes them, with the emojis of the platform's `PlatformSpec.reactions`.
 - `inbound`: one platform event with one file through `main`'s handler and the rewrite's reader; what
   the model is given: the media kind, its mime type, the text, and the file's bytes (digest).
+- `linked`: a picture a reply links (`![alt](http://.../dance.gif)`, served from the case files by
+  `serving`). `main`: `send_multiple_images` as its gateway calls it for the URLs `extract_images`
+  found; the rewrite: `delivery.images.send` with the adapter's `send` as the write. `ok` is "shown as
+  a picture" on both sides (`main`'s `link_fallback` text is not one). Private URLs are allowed on
+  both sides (`HERMES_ALLOW_PRIVATE_URLS`): the server is on this host.
 
 Each side gets its own instance of the same stand-in, so nothing one side does is seen by the other.
 """
 
 import asyncio
+import contextlib
+import functools
 import hashlib
-from collections.abc import Awaitable, Callable, Mapping
+import http.server
+import threading
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from hermes.gateway import Adapter, ChatRef, Inbound, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.delivery import images
 from hermes.gateway.platforms import BY_NAME
+from hermes.tools.net import UrlPolicy
 
 
 class StandIn(Protocol):
@@ -50,6 +61,10 @@ class Step:
 
 def file(kind: str, name: str) -> Step:
     return Step("file", {"kind": kind, "name": name})
+
+
+def linked(name: str, alt: str = "") -> Step:
+    return Step("linked", {"name": name, "alt": alt})
 
 
 EDIT = Step("edit", {"text": "Working on it", "edit": "Done: **all** good"})
@@ -73,7 +88,10 @@ FILES: Mapping[str, bytes] = {
     "clip.mp4": b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00\x00\x00\x08free",
     "report.pdf": b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
     "notes.txt": b"meeting at 5\n",
+    "dance.gif": b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
+                 b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;",   # 1x1, decodable
 }
+_URL = ".url"   # in the case files: where `serving` serves them
 
 
 def write_files(directory: Path) -> Path:
@@ -81,6 +99,28 @@ def write_files(directory: Path) -> Path:
     for name, data in FILES.items():
         (directory / name).write_bytes(data)
     return directory
+
+
+@contextlib.contextmanager
+def serving(directory: Path) -> Iterator[str]:
+    """The case files over HTTP on this host for as long as the block runs; the base URL is also kept
+    in the directory, where both sides' `linked` steps read it."""
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, name="capability-files", daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    (directory / _URL).write_text(url)
+    try:
+        yield url
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def served_url(files: Path, name: str) -> str:
+    return f"{(files / _URL).read_text()}/{name}"
 
 
 def digest(data: bytes) -> str:
@@ -120,8 +160,9 @@ class Rig:
 
     def main_case(self, capability: str, standin: Any, files: Path) -> dict[str, Any]:
         step = self.cases[capability]
+        extra = {"image_url": served_url(files, step.args["name"])} if step.op == "linked" else {}
         return {"id": f"{self.platform}:{capability}", "url": self.url(standin), "chat": self.chat.chat_id,
-                "files": str(files), "step": step.json(), **self.main_extra(step)}
+                "files": str(files), "step": step.json(), **extra, **self.main_extra(step)}
 
 
 # --- the rewrite's side ----------------------------------------------------------------------------
@@ -162,6 +203,11 @@ async def drive_ours(rig: Rig, adapter: Adapter, standin: Any, step: Step, files
                     await adapter.react(seen.chat, seen.message_id, working)
                 await adapter.react(seen.chat, seen.message_id, done)
                 return {"ok": True}
+            case "linked":
+                image = images.Linked(served_url(files, args["name"]), args["alt"])
+                fetcher = images.Fetcher(files / "linked-cache", {}, UrlPolicy(allow_private=True))
+                sent = await images.send(image, target, adapter.caps, adapter.send, fetcher)
+                return {"ok": sent is images.Sent.PICTURE}
             case "inbound":
                 assert rig.ours_inbound is not None
                 got, data = await rig.ours_inbound(adapter, standin, step)
@@ -184,6 +230,7 @@ MAIN_DRIVER = r'''
 import asyncio, hashlib, json, os, sys
 from urllib.parse import quote
 from gateway.platforms.base import MessageType
+os.environ["HERMES_ALLOW_PRIVATE_URLS"] = "true"
 
 KINDS = {MessageType.PHOTO: "image", MessageType.VOICE: "voice", MessageType.AUDIO: "audio",
          MessageType.VIDEO: "video", MessageType.DOCUMENT: "document", MessageType.STICKER: "sticker"}
@@ -202,6 +249,10 @@ async def step(adapter, case):
             result = await adapter.send_video(chat_id=chat, video_path=path, metadata={})
         else:
             result = await adapter.send_document(chat_id=chat, file_path=path, metadata={})
+        return {"ok": result.success}
+    if op == "linked":
+        result = await adapter.send_multiple_images(chat_id=chat, images=[(case["image_url"], args["alt"])],
+                                                    metadata={})
         return {"ok": result.success}
     if op == "edit":
         sent = await adapter.send(chat, args["text"])

@@ -12,6 +12,7 @@ fields, what is normalised because one side mints it) is in that platform's modu
 cases. Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ from capabilities import (
     whatsapp,
     whatsapp_cloud,
 )
-from capabilities.harness import MAIN_DRIVER, Rig, run_ours, write_files
+from capabilities.harness import MAIN_DRIVER, Rig, run_ours, serving, write_files
 
 pytestmark = requires_baseline
 
@@ -79,8 +80,10 @@ class MainRuns:
 
 
 @pytest.fixture(scope="module")
-def files(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return write_files(tmp_path_factory.mktemp("capability-files"))
+def files(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    directory = write_files(tmp_path_factory.mktemp("capability-files"))
+    with serving(directory):
+        yield directory
 
 
 @pytest.fixture(scope="module")

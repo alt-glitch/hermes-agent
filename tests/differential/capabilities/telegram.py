@@ -41,7 +41,7 @@ from typing import Any
 from telegram_parse import describe, render
 from tests.integration.telegram_standin import StandIn
 
-from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, file
+from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, file, linked
 from hermes.core.secret import Secret
 from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
 from hermes.gateway.platforms.telegram import TelegramAdapter, create
@@ -64,6 +64,7 @@ CASES = {
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
     "edit": Step("final_edit", {"text": "Working on it", "edit": "Done: **all** good"}),
     "delete": DELETE,
     "typing": TYPING,
@@ -100,7 +101,8 @@ PENDING = {
 # is the one named here.
 MAIN_LABEL = {("photo", "image/jpeg"): "image/jpg", ("audio", "audio/mpeg"): "audio/mp3"}
 CAPABILITY_METHODS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument",
-                                "sendMediaGroup", "editMessageText", "deleteMessage", "sendChatAction",
+                                "sendAnimation", "sendMediaGroup", "editMessageText", "deleteMessage",
+                                "sendChatAction",
                                 "setMessageReaction", "sendMessageDraft", "getFile"})
 STICKER = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
 
@@ -189,7 +191,7 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
     for key in ("text", "caption"):
         if params.get(key) not in (None, ""):
             seen[key] = _shown(params[key], mode)
-    for key in ("photo", "voice", "audio", "video", "document"):
+    for key in ("photo", "voice", "audio", "video", "document", "animation"):
         if key in params:
             seen[key] = _file(params[key])
     for key in ("message_thread_id", "action", "draft_id", "message_id", "file_id"):

@@ -336,8 +336,8 @@ class Feed:
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
         for image in linked:
-            if await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher()):
-                served.shown = True
+            sent = await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher())
+            served.shown = served.shown or sent is not images.Sent.NOTHING
         for directive in files:
             served.speech.sent.add(directive.path)
             caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
