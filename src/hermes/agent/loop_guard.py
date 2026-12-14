@@ -87,14 +87,6 @@ class Code(enum.StrEnum):
     LOOP_SUBAGENT_CAP = "loop_subagent_cap"
 
 
-class Streak(enum.StrEnum):
-    """Which detector a notice came from."""
-
-    IDENTICAL_CALL = "identical_call_streak"
-    IDENTICAL_CYCLE = "identical_cycle"
-    IDENTICAL_SUCCESS = "identical_success_streak"
-
-
 _CHANGE_COURSE = ("Repeating it will not change the outcome. Change your approach (different arguments or a "
                   "different tool) or answer the user with what you already have.")
 _MESSAGES: dict[Code, str] = {
@@ -206,6 +198,9 @@ class Signature:
         return cls(tool, _sha256(_canonical(args)))
 
 
+NO_CALL = Signature("", "")   # no streak running
+
+
 @dataclass(frozen=True, slots=True)
 class Decision:
     action: Action = Action.ALLOW
@@ -247,8 +242,6 @@ class Observation:
 
     notice: str | None = None
     stub: str | None = None
-    kind: Streak | None = None
-    steer: Decision | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,11 +266,11 @@ class LoopGuard:
     _same_tool: dict[str, set[Signature]] = field(default_factory=dict)   # distinct failing calls per tool
     _progressed: dict[Signature, bool] = field(default_factory=dict)      # a mutation landed since it last failed
     _no_progress: dict[Signature, tuple[str, int]] = field(default_factory=dict)
-    _success_sig: Signature | None = None
+    _success_sig: Signature = field(default_factory=lambda: NO_CALL)
     _success_result: str = ""
     _success_count: int = 0
     _halt: Decision | None = None
-    _streak_sig: Signature | None = None
+    _streak_sig: Signature = field(default_factory=lambda: NO_CALL)
     _streak_result: str = ""
     _streak_count: int = 0
     _streak_first_call: str = ""
@@ -329,7 +322,7 @@ class LoopGuard:
     def _before(self, tool: str, args: dict[str, Any]) -> Decision:
         signature = Signature.of(tool, args)
         if signature != self._success_sig:
-            self._success_sig, self._success_count = None, 0
+            self._success_sig, self._success_count = NO_CALL, 0
         elif self._tracks_replay(tool, args) and self._success_count >= self.config.no_progress_block_after:
             self._success_count += 1
             return self._decide(Action.STEER, Code.REPEATED_SUCCESSFUL_CALL_STEER, signature, self._success_count)
@@ -362,7 +355,7 @@ class LoopGuard:
         signature = Signature.of(tool, args)
         warnings = self.config.warnings
         if failed:
-            self._success_sig, self._success_count = None, 0
+            self._success_sig, self._success_count = NO_CALL, 0
             if self._progressed.pop(signature, False):
                 self._exact.pop(signature, None)
             throttled = rate_limited(result)
@@ -389,7 +382,7 @@ class LoopGuard:
             self._no_progress.clear()
         replay = _replay_hash(result) if self._tracks_replay(tool, args) else None
         if replay is None:
-            self._success_sig, self._success_count = None, 0
+            self._success_sig, self._success_count = NO_CALL, 0
         elif (signature, replay) == (self._success_sig, self._success_result):
             self._success_count += 1
         else:
@@ -420,16 +413,15 @@ class LoopGuard:
         if result is not None and (signature, digest) == (self._streak_sig, self._streak_result):
             self._streak_count += 1
         else:
-            self._streak_sig = signature if result is not None else None
+            self._streak_sig = signature if result is not None else NO_CALL
             self._streak_result = digest
             self._streak_count = 1 if result is not None else 0
             self._streak_first_call = call_id
         count = self._streak_count
         notice: str | None = None
-        kind: Streak | None = None
         steer: Decision | None = None
         if not repeatable(tool) and count >= IDENTICAL_CALL_THRESHOLD:
-            notice, kind = _CALL_NOTICE.format(ordinal=_ordinal(count), tool=tool), Streak.IDENTICAL_CALL
+            notice = _CALL_NOTICE.format(ordinal=_ordinal(count), tool=tool)
             if count >= self.config.no_progress_block_after:
                 steer = self._decide(Action.STEER, Code.IDENTICAL_CALL_STREAK_STEER, signature, count,
                                      ordinal=_ordinal(count))
@@ -439,18 +431,18 @@ class LoopGuard:
             self._history.clear()
         if notice is None and result is not None and (cycle := self._cycle()) is not None:
             period, laps = cycle
-            notice, kind = _CYCLE_NOTICE.format(count=laps, period=period, tool=tool), Streak.IDENTICAL_CYCLE
+            notice = _CYCLE_NOTICE.format(count=laps, period=period, tool=tool)
             if laps >= self.config.no_progress_block_after:
                 steer = self._decide(Action.STEER, Code.IDENTICAL_CYCLE_STEER, signature, laps, period=period)
         successes = self._success_count if signature == self._success_sig else 0
         if notice is None and not failed and successes >= IDENTICAL_CALL_THRESHOLD:
-            notice, kind = _SUCCESS_NOTICE.format(ordinal=_ordinal(successes), tool=tool), Streak.IDENTICAL_SUCCESS
+            notice = _SUCCESS_NOTICE.format(ordinal=_ordinal(successes), tool=tool)
         stub = None
         if result is not None and count >= 2 and not failed and len(result) >= STUB_MIN_CHARS:
             stub = self._stub(tool, args)
         if steer is not None:
             notice = steer.note()   # the steer supersedes the notice it escalates
-        return Observation(notice, stub, kind, steer)
+        return Observation(notice, stub)
 
     def _cycle(self) -> tuple[int, int] | None:
         """(period, laps) of a repeating identical cycle of 2..4 calls ending at the latest call; a cycle made only
