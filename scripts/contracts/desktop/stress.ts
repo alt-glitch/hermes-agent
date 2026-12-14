@@ -204,6 +204,9 @@ const listed = (page: Page) =>
 const showMore = async (page: Page, rounds = 60): Promise<number> => {
   const before = await listed(page)
   if (before >= 600 || rounds === 0) return before
+  // The measure goes into the page as a value of its own (evaluated over CDP, so no page CSP applies).
+  await page.evaluate(`window.__sidebarHeight = ${sidebarHeight.toString()}`)
+  const height = await page.evaluate(sidebarHeight)
   const pressed = await page.evaluate(() => {
     const more = [...document.querySelectorAll('button')].find(
       b => b.textContent?.trim() === 'Show more' && !b.disabled,
@@ -212,17 +215,31 @@ const showMore = async (page: Page, rounds = 60): Promise<number> => {
     return more !== undefined
   })
   if (!pressed) return before
-  await page
+  // A windowed list keeps about the same number of rows mounted however many it holds: progress is
+  // the left side's scroll height growing, or more rows mounted. Nothing in 5 s: the list is done.
+  const grew = await page
     .waitForFunction(
-      ([pattern, count]) =>
+      ([pattern, count, height]) =>
         [...document.querySelectorAll('button')].filter(b =>
           new RegExp(pattern).test(b.textContent?.trim() ?? ''),
-        ).length > count,
-      [CHAT_ROW.source, before] as const,
-      { timeout: 10_000 },
+        ).length > count || (window as unknown as { __sidebarHeight: () => number }).__sidebarHeight() > height,
+      [CHAT_ROW.source, before, height] as const,
+      { timeout: 5_000 },
     )
-    .catch(() => undefined)
-  return showMore(page, rounds - 1)
+    .then(() => true)
+    .catch(() => false)
+  return grew ? showMore(page, rounds - 1) : before
+}
+/** The summed scroll height of the scrollers on the window's left side (the sidebar). Runs in the page. */
+function sidebarHeight(): number {
+  return [...document.querySelectorAll('body *')]
+    .filter(
+      node =>
+        node.getBoundingClientRect().left < 400 &&
+        node.scrollHeight > node.clientHeight &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY),
+    )
+    .reduce((sum, node) => sum + node.scrollHeight, 0)
 }
 
 /** Wheel the scroller holding `text` by 120 steps of `dy`, one a frame. */
