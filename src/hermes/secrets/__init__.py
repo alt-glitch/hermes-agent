@@ -72,6 +72,14 @@ class Report:
     provenance: dict[str, str] = field(default_factory=dict)  # name -> the source that set it
     conflicts: list[str] = field(default_factory=list)
 
+    def in_effect(self, environ: Mapping[str, str]) -> dict[str, str]:
+        """Every name whose value in *environ* is one a source supplied: what it applied here, and what an earlier
+        pass applied (a gateway or ACP profile's environment comes overlaid, so with `override_existing: false` the
+        second pass applies nothing yet the values are the vault's)."""
+        supplied = {name: value for o in self.sources if o.fetched.error is None
+                    for name, value in o.fetched.secrets.items() if environ.get(name) == value}
+        return supplied | {name: environ[name] for name in self.provenance if name in environ}
+
     def warnings(self) -> list[str]:
         """One plain line per problem, for the log and the status commands."""
         lines = [f"{o.label}: {o.fetched.error}" for o in self.sources if o.fetched.error]

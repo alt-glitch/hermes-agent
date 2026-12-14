@@ -284,9 +284,9 @@ def _with_secret_sources(home: Home, config: Config, environ: dict[str, str]) ->
     applied, report = secret_sources.overlay(home.path, section, environ)
     for line in report.warnings():
         log.info("secret source: %s", line)
+    exact = exact_secrets(report.in_effect(applied))
     if not report.provenance:
-        return applied, config, ()
-    exact = exact_secrets({name: applied[name] for name in report.provenance})
+        return applied, config, exact
     return applied, ConfigStore(home.path).load(lookup=applied.get, keep_good=True), exact
 
 
