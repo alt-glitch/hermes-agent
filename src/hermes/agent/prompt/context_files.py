@@ -11,7 +11,7 @@ import os
 import queue
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,8 +34,17 @@ _HEADING = re.compile(r"#{1,6} \S")
 def read_text(path: Path, facts: Facts) -> str | None:
     """`path.read_text()` on a daemon thread: a network filesystem can block a cold read forever,
     which would stall the first turn. None after `context_file_read_timeout` seconds."""
-    timeout = facts.inputs.config.get("context_file_read_timeout")
-    timeout = float(timeout) if isinstance(timeout, (int, float)) and timeout > 0 else 5.0
+    return read_within(path, read_seconds(facts.inputs.config.data))
+
+
+def read_seconds(config: Mapping[str, object]) -> float:
+    """`context_file_read_timeout` (default five seconds)."""
+    timeout = config.get("context_file_read_timeout")
+    return float(timeout) if isinstance(timeout, (int, float)) and timeout > 0 else 5.0
+
+
+def read_within(path: Path, timeout: float) -> str | None:
+    """`path.read_text()` on a daemon thread; None after *timeout* seconds."""
     result: queue.Queue[str | Exception] = queue.Queue(maxsize=1)
 
     def reader() -> None:
@@ -66,7 +75,11 @@ def _cap(facts: Facts) -> int:
 
 def truncate(content: str, filename: str, facts: Facts, *, read_path: str) -> str:
     """Head and tail kept around a marker naming the omitted headings and the file to read."""
-    limit = _cap(facts)
+    return truncated(content, filename, _cap(facts), read_path=read_path)
+
+
+def truncated(content: str, filename: str, limit: int, *, read_path: str) -> str:
+    """*content* within *limit* characters: head and tail around the marker (unchanged when it fits)."""
     if len(content) <= limit:
         return content
     logger.warning("Context file %s TRUNCATED: %d chars exceeds limit of %d", filename, len(content), limit)

@@ -409,7 +409,8 @@ class Session:
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, instructions=instructions, live=live,
                         verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
-                        hooks=self._fired, displayed=self._displayed, pictures=self._images)
+                        hooks=self._fired, displayed=self._displayed, pictures=self._images,
+                        hints=_open.context_files(self._setup.options))
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)

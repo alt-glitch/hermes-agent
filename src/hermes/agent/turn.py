@@ -7,6 +7,7 @@ exception leave through one exit that closes the open tool calls from their own 
 """
 
 import enum
+import json
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +36,8 @@ from hermes.agent.mutation_check import MutationLedger
 from hermes.agent.notices import Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
+from hermes.agent.prompt.context_files import read_seconds
+from hermes.agent.prompt.hints import Hints
 from hermes.agent.questions import Asking
 from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
@@ -61,6 +64,7 @@ from hermes.model import (
 from hermes.model.cancel import Stop
 from hermes.model.pictures import PictureLimit
 from hermes.tools import (
+    ImagePart,
     Ran,
     TextPart,
     ToolContext,
@@ -71,6 +75,7 @@ from hermes.tools import (
     result_chars,
     run_tool,
 )
+from hermes.tools.files.paths import read_block_error
 
 
 class Phase(enum.Enum):
@@ -231,6 +236,7 @@ class Turn:
     displayed: bool = True             # a reader watches the stream (False: `-z`, where a dropped stream is
                                        # asked again whole, as `main`'s one-shot has no live display)
     pictures: Pictures | None = None   # None: a picture a tool returns goes as its text
+    hints: bool = False                # project context files of directories the tools reach join their results
 
     def chat(self) -> ChatRequest:
         messages = self.transcript.wire(instructions=self.instructions)
@@ -490,6 +496,35 @@ def _steer_with_files(turn: Turn, taken: Sequence[PendingSteer]) -> UserMessage:
     return UserMessage((Note(Kind.STEER, STEER_LEAD), *message.parts))
 
 
+def _hint(turn: Turn, call: ToolCall, arguments: str) -> str | None:
+    """The project context files of the directories *call* reaches for the first time in this stretch of the
+    conversation (`prompt.hints`), as text to append to its result."""
+    ctx = turn.tools
+    try:
+        parsed = json.loads(arguments) if arguments else {}
+    except ValueError:
+        parsed = {}
+    if not isinstance(parsed, dict):
+        return None
+    home = Path(ctx.environ["HOME"]) if ctx.environ.get("HOME") else None
+
+    def fresh() -> Hints:
+        return Hints.at(ctx.cwd, home, read_seconds(ctx.config.data),
+                        lambda path: read_block_error(str(path), path, ctx) is not None)
+
+    return ctx.state.served(f"subdirectory_hints:{ctx.cwd}", fresh).after(call.name, parsed)
+
+
+def _joined(parts: tuple[TextPart | ImagePart, ...], text: str) -> tuple[TextPart | ImagePart, ...]:
+    """*parts* with *text* appended to their last text part (pictures untouched); no parts stay none."""
+    last = next((i for i in range(len(parts) - 1, -1, -1) if isinstance(parts[i], TextPart)), None)
+    if last is None:
+        return (*parts, TextPart(text.lstrip("\n"))) if parts else parts
+    target = parts[last]
+    assert isinstance(target, TextPart)
+    return (*parts[:last], TextPart(target.text + text), *parts[last + 1:])
+
+
 def steer_part(words: str, system: str) -> Note | Bare:
     """The part a steer reaches the model in: the envelope, or the old marker where the pinned prompt
     still names it."""
@@ -679,6 +714,8 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
     sent = for_model(call.name, outcome)
+    if turn.hints and (hint := _hint(turn, call, state.sent.get(call.id, call.arguments))) is not None:
+        sent = replace(sent, content=f"{sent.content}{hint}", parts=_joined(sent.parts, hint))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
             and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
         state.budget_warned = True
