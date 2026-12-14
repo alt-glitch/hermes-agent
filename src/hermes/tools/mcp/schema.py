@@ -327,7 +327,7 @@ def parameters(raw: Any) -> tuple[dict[str, Any], Keys | None]:
     return strict_schema.served(rules), keys
 
 
-def _rules(raw: Any) -> tuple[dict[str, Any], Keys | None]:
+def _rules(raw: Any) -> tuple[dict[str, object], Keys | None]:
     """`parameters` with the root rules a provider cannot be sent still in (`strict_schema.rules`)."""
     if not isinstance(raw, dict) or not raw:
         return strict_schema.rules({"type": "object", "properties": {}}), None
@@ -350,7 +350,7 @@ class Converted:
     schema: Mapping[str, Any]
     keys: Keys | None = None
     read_only: bool = False
-    rules: Mapping[str, Any] | None = None   # the parameters with the root rules `schema` had to drop; None: none
+    rules: Mapping[str, object] | None = None   # the parameters with the root rules `schema` had to drop; None: none
 
 
 def convert(server: str, tool: Mapping[str, Any]) -> Converted:

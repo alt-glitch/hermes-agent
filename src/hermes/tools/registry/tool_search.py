@@ -652,7 +652,7 @@ def _one_at_a_time(calls: list[_Call]) -> str:
 
 
 def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: Any,
-             rules: Mapping[str, Any] | None = None) -> str | None:
+             rules: Mapping[str, object] | None = None) -> str | None:
     """A deferred tool is called blind (its schema unseen), so its arguments are checked here against
     the schema tool_describe serves, with the *rules* it could not carry (a root `oneOf`) put back:
     required names first, then JSON Schema on the coerced copy. *own* is a built-in's registered

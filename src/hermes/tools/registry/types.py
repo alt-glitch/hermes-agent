@@ -217,7 +217,7 @@ class ToolSpec:
     third_party: bool = False
     # the parameters with rules `schema` cannot carry to a provider (a root oneOf/anyOf/allOf/enum/not):
     # arguments are validated against these; None: `schema`'s parameters say everything
-    rules: Mapping[str, Any] | None = None
+    rules: Mapping[str, object] | None = None
 
 
 class Status(enum.Enum):

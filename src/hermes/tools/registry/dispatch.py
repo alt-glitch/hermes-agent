@@ -171,7 +171,7 @@ def _closed(params: Any) -> dict[str, Any] | None:
     return params
 
 
-def closed_refusal(spec: ToolSpec, args: Mapping[str, Any], served: Mapping[str, Any] | None) -> str | None:
+def closed_refusal(spec: ToolSpec, args: Mapping[str, object], served: Mapping[str, object] | None) -> str | None:
     """The refusal for names a third-party schema that closes the object (`additionalProperties: false`) does not
     declare: zod/pydantic-backed MCP servers advertise that form yet strip unknown keys at parse time, so a misspelt
     or wrapped call came back a default success and the model kept the shape all session (`main` ce029b91f8,
