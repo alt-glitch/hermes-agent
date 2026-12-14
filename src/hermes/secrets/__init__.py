@@ -361,4 +361,4 @@ def for_home(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
 __all__ = ["CACHE", "SOURCES", "Fetched", "Outcome", "Report", "Source", "any_enabled", "enabled", "for_home",
            "overlay"]
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["bitwarden"]
+__all__ += ["bitwarden", "redaction"]

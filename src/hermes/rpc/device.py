@@ -60,9 +60,11 @@ class SessionDeviceRoute:
             self._grants.drop()
         self.connection, self._device = connection, device
 
-    def move_to(self, connection_id: str) -> None:
-        """The saved connection whose per-agent setting judges this route now."""
-        self._device = replace(self._device, connection_id=connection_id)
+    def move_to(self, declared: UserDevice | DeviceOff) -> None:
+        """The saved connection that *declared* the device (none for an Off declaration) judges this route now:
+        its per-agent setting decides whether a later declaration hands the device back."""
+        owner = declared.connection_id if isinstance(declared, UserDevice) else ""
+        self._device = replace(self._device, connection_id=owner)
 
     def connected(self) -> bool:
         declared = self.connection.device
@@ -138,7 +140,7 @@ class DeviceRoutes:
                     # Its owner moves with it (the attaching connection's setting judges it now, main 7cc6e76ec7);
                     # the facts stay, an Off declaration carries none.
                     route.connection = connection
-                    route.move_to(device.connection_id if isinstance(device, UserDevice) else "")
+                    route.move_to(device)
                     route.withdraw(device_off=isinstance(device, DeviceOff))
                 return
             if isinstance(device, UserDevice) and not self._off(device):
