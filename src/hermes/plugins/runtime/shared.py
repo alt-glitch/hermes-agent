@@ -38,6 +38,7 @@ class _Shared:
                 return held[1]
             plugins = Plugins.open(home, environ, cwd=cwd)
             if held is not None:
+                plugins.rebuilds = held[1].rebuilds  # a request made through the old one still reaches its session
                 self.retired.append(held[1])
             self.open[home.key] = (stamp, plugins)
             return plugins
