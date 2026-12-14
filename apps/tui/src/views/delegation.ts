@@ -5,7 +5,7 @@
  * session). Settled children say how they ended; a failed one says why.
  */
 
-import type { Child, ChildState, Delegation } from '@hermes/wire'
+import type { Child, ChildState, Delegation, StopBy } from '@hermes/wire'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
@@ -14,6 +14,24 @@ import { duration, took } from './process'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
+
+/** Who stopped a child (`ChildInterrupted.by`, core R3); a value that cannot say says `stopped` (SPEC §0.3). */
+export function stoppedBy(by: StopBy | null): string {
+  switch (by) {
+    case 'user':
+      return 'stopped by you'
+    case 'parent':
+      return 'stopped by its parent'
+    case 'session_close':
+      return 'stopped: chat closed'
+    case null:
+      return 'stopped'
+    default: {
+      const _exhaustive: never = by
+      return _exhaustive
+    }
+  }
+}
 
 export function childStatus(
   state: ChildState,
@@ -37,7 +55,7 @@ export function childStatus(
     case 'failed':
       return { mark: '✗', style: { fg: t.error }, words: 'failed', live: false }
     case 'interrupted':
-      return { mark: '■', style: { fg: t.warn }, words: 'interrupted', live: false }
+      return { mark: '■', style: { fg: t.warn }, words: stoppedBy(state.by), live: false }
     case 'timed_out':
       return { mark: '⏱', style: { fg: t.warn }, words: 'timed out', live: false }
     default: {
@@ -288,7 +306,7 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
       case 'failed':
         return { text: state.error || 'failed', style: { fg: t.error } }
       case 'interrupted':
-        return { text: state.summary || 'stopped', style: { fg: t.warn } }
+        return { text: state.summary || stoppedBy(state.by), style: { fg: t.warn } }
       case 'timed_out':
         return { text: state.error || 'timed out', style: { fg: t.warn } }
       case 'queued':

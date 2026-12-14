@@ -3,7 +3,15 @@
  * panel's state, in each state the value carries (designer SPEC §1.2, §2.3).
  */
 import { afterEach, expect, test } from 'bun:test'
-import { newSessionId, parseId, type Activity, type Child, type Delegation, type Process } from '@hermes/wire'
+import {
+  newSessionId,
+  parseId,
+  type Activity,
+  type Child,
+  type Delegation,
+  type Process,
+  type StopBy,
+} from '@hermes/wire'
 import { testRender } from '@opentui/solid'
 import { WorkPanel } from '../../src/run/work'
 import { WorkPanelView } from '../../src/ui/work-panel'
@@ -170,6 +178,39 @@ test('agents: one row per live child, the model only when it differs, the select
   expect(shown).toContain('s steer · x stop')
   panel.key(value, key('x'))
   expect(await frame(panel, value)).toMatch(/■ Benchmark the query on the largest home\s+stopping…/)
+})
+
+test('agents: a stopped child says who stopped it (core R3), and `stopped` when the value cannot say', async () => {
+  const stopped = (index: number, goal: string, by: StopBy | null) =>
+    child(index, goal, { kind: 'interrupted', summary: null, at: NOW, duration_s: 3, by })
+  const tree: Delegation = {
+    id: 'd',
+    parent: newSessionId(),
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 60,
+    children: [
+      stopped(0, 'Stopped from the panel', 'user'),
+      stopped(1, 'Stopped by the agent above', 'parent'),
+      stopped(2, 'Stopped as the chat closed', 'session_close'),
+      stopped(3, 'Stopped long ago', null),
+    ],
+  }
+  const panel = new WorkPanel('agents')
+  const value: Activity = { processes: [], delegations: [tree] }
+  const shown = await frame(panel, value)
+  // The selected (first) child's detail says who stopped it in words.
+  expect(shown).toContain('stopped by you')
+  for (const [n, words] of [
+    [1, 'stopped by its parent'],
+    [2, 'stopped: chat closed'],
+    [3, 'stopped'],
+  ] as const) {
+    panel.key(value, key('j'))
+    const next = await frame(panel, value)
+    expect(next.split('\n').some(l => l.trim() === words || l.includes(` ${words}`))).toBe(true)
+    expect(next).toContain(tree.children[n]?.goal ?? '')
+  }
 })
 
 test("agents: a child's own agents hang under it and the parent's rail runs on past them", async () => {

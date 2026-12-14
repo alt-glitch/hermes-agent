@@ -13,7 +13,7 @@ import { textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import type { Theme } from '../view/theme'
-import { childRows, childStatus } from '../views/delegation'
+import { childRows, childStatus, stoppedBy } from '../views/delegation'
 import { duration, outputLines, processCounts, processPanelRow } from '../views/process'
 import { LineView, Lines } from './line'
 
@@ -169,7 +169,7 @@ function childDetail(f: WorkFrame, width: number): Line[] {
       : st.kind === 'failed' || st.kind === 'timed_out'
         ? wrapped(st.error, { fg: s.mark === '✗' ? t.error : t.warn }, width - 2, 3)
         : st.kind === 'interrupted'
-          ? wrapped(st.summary ?? 'stopped', { fg: t.warn }, width - 2, 3)
+          ? wrapped(st.summary || stoppedBy(st.by), { fg: t.warn }, width - 2, 3)
           : []
   const pad = sp(' ')
   return [
