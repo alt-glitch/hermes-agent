@@ -428,7 +428,7 @@ class Connection:
                                    section(result, "serverInfo"))
 
     def _list(self, session: Session, method: str, key: str, timeout: float) -> list[Mapping[str, Any]]:
-        def page(cursor: str | None) -> Mapping[str, Any]:
+        def page(cursor: str | None) -> Mapping[str, object]:
             self._check_owner()
             return session.request(method, {"cursor": cursor} if cursor else None, timeout=timeout) or {}
 
@@ -440,7 +440,7 @@ class Connection:
         return self._pages(method, key, lambda cursor: self.request(
             method, {"cursor": cursor} if cursor else None, timeout=timeout, cancel=cancel, caller=caller) or {})
 
-    def _pages(self, method: str, key: str, page: Callable[[str | None], Mapping[str, Any]]
+    def _pages(self, method: str, key: str, page: Callable[[str | None], Mapping[str, object]]
                ) -> list[Mapping[str, Any]]:
         """Every item of a paged list, following `nextCursor` (main `_paginate_full_list`): at most `MAX_PAGES`
         pages, and never a cursor already followed (a server that hands one back would page forever)."""
@@ -449,7 +449,8 @@ class Connection:
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
             answer = page(cursor)
-            items += [t for t in answer.get(key) or () if isinstance(t, Mapping)]
+            listed = answer.get(key)
+            items += [t for t in listed if isinstance(t, Mapping)] if isinstance(listed, list) else []
             nxt = answer.get("nextCursor")
             if not nxt:
                 return items
