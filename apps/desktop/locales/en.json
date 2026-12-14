@@ -2076,6 +2076,7 @@
         "providerDesc": "{name} adds its own recall to every session, on top of the built-in layer.",
         "providerNotReadyDesc": "{name} is the saved provider but adds no recall until it is ready. The built-in layer works either way.",
         "providerUnknownDesc": "{name} is the saved provider; Hermes couldn't read whether it is ready.",
+        "notInVersionDesc": "{name} is not available in this version of Hermes. Built-in memory is used instead; your {name} settings are kept.",
         "statusUnavailable": "Memory status unavailable",
         "statusUnavailableDesc": "Couldn't read which memory provider is active or whether it is ready.",
         "retry": "Retry",
@@ -2083,7 +2084,11 @@
           "ready": "ready",
           "needs_config": "needs setup",
           "unavailable": "unavailable",
-          "missing": "not installed"
+          "missing": "not installed",
+          "installed": "installed",
+          "disabled": "turned off",
+          "remote": "runs elsewhere",
+          "not_in_version": "not in this version"
         },
         "builtinLayer": "Built-in layer",
         "onByDefault": "On by default",

@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -32,8 +32,38 @@ if TYPE_CHECKING:
 
 __all__ = ["Display", "DisplayError", "Memory", "agent_action", "memory", "options"]
 
-_profiles: weakref.WeakValueDictionary[ProfileOwner, Display] = weakref.WeakValueDictionary()
-_registry = threading.Lock()
+class _Displays:
+    """The agent screen of each profile in this process: the desktop's viewer (the RPC server) and the agent's
+    tools reach the same `Display`. Held only while something uses it. The process's one instance owns the table."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._table: weakref.WeakValueDictionary[ProfileOwner, Display] = weakref.WeakValueDictionary()
+
+    def get(self, key: ProfileOwner, make: Callable[[], Display]) -> Display:
+        with self._lock:
+            if current := self._table.get(key):
+                return current
+            screen = make()
+            self._table[key] = screen
+            return screen
+
+    def drop(self, key: ProfileOwner, screen: Display) -> None:
+        """Forget *screen* as the profile's (a closed one), unless another has taken its place."""
+        with self._lock:
+            if self._table.get(key) is screen:
+                del self._table[key]
+
+    def adopt(self, key: ProfileOwner, screen: Display) -> bool:
+        """Make *screen* the profile's, unless another live one already is."""
+        with self._lock:
+            if self._table.get(key, screen) is not screen:
+                return False
+            self._table[key] = screen
+            return True
+
+
+DISPLAYS = _Displays()
 
 
 def _placement(config: Config, environ: Mapping[str, str]) -> None:
@@ -102,12 +132,8 @@ class Display:
             key = ProfileOwner.bind(Path(key))
         # A status probe and a tool may arrive in either order. Creating this
         # handle never starts a display or a timer.
-        with _registry:
-            if current := _profiles.get(key):
-                return current
-            screen = cls(key)
-            _profiles[key] = screen
-            return screen
+        owner = key
+        return DISPLAYS.get(owner, lambda: cls(owner))
 
     def _schedule(self, delay: float) -> None:
         if delay > 0:
@@ -145,10 +171,8 @@ class Display:
             if self.closed:
                 raise DisplayError("This gateway is closing.")
             if not self.process:
-                with _registry:
-                    if _profiles.get(self.key, self) is not self:
-                        raise DisplayError("This agent already has a screen.")
-                    _profiles[self.key] = self
+                if not DISPLAYS.adopt(self.key, self):
+                    raise DisplayError("This agent already has a screen.")
                 try:
                     self.process = Process(width, height)
                     self._idle = idle
@@ -230,9 +254,7 @@ class Display:
         with self.lock:
             self.closed = True
             self.stop()
-            with _registry:
-                if _profiles.get(self.key) is self:
-                    del _profiles[self.key]
+            DISPLAYS.drop(self.key, self)
 
     def _prepare(self, ctx: ToolContext, tool: str) -> Process | None:
         """Called under the display lock. Validate the route before starting anything."""
