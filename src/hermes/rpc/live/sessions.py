@@ -219,6 +219,9 @@ class Claim:
     admission: AdmissionId | None = None
     contributors: list[RequestId] = field(default_factory=list)
     stopped: bool = False   # a person stopped it (`turn.interrupt`), not a send that cut in
+    # Steers it took at a tool boundary and has not landed or handed back. Still queued in the ledger; once a
+    # person stops the turn they are held there too, so a process that dies before the turn ends never runs them.
+    taken: dict[RequestId, Entry] = field(default_factory=dict)
 
 
 type Unanswered = Literal["withdrawn", "expired"]
@@ -550,6 +553,8 @@ class Live:
             if claim is not None and (turn is None or claim.turn == turn):
                 claim.stopped = True
                 self._hold_locked(key, live, [e for e in live.inbox if hold or e.mode == "steer"])
+                if claim.taken:
+                    self._holds_changed_locked(key, live)
             return self._interrupt_locked(key, live, turn)
 
     def _hold_locked(self, key: SessionId, live: SessionLive, entries: Iterable[Entry]) -> None:
@@ -723,12 +728,16 @@ class Live:
             self._orphans, self._holds = found, holds
 
     def recover(self) -> None:
-        """Run every input a dead process queued that no resend has adopted yet, oldest first."""
+        """Run every input a dead process queued that no resend has adopted yet, oldest first. Each stays an orphan
+        until its own adoption, so a holds write meanwhile keeps what the dead process held of it."""
         with self._lock:
-            left, self._orphans = list(self._orphans.items()), {}
-        for (key, _request), admission in left:
+            left = list(self._orphans.items())
+        for (key, request), admission in left:
             live = self.session(key)
             with live.lock:
+                with self._lock:
+                    if self._orphans.pop((key, request), None) is None:
+                        continue   # a resend adopted it meanwhile
                 try:
                     self._adopt_locked(key, live, admission)
                 except (Busy, BusyElsewhere):
@@ -976,10 +985,16 @@ class Live:
         self.streams.emit(key, ev.QueueChanged(queue=queue, held=live.held))
 
     def _holds_changed_locked(self, key: SessionId, live: SessionLive) -> None:
-        """Store which of the session's inputs are held, so a restart holds them too."""
-        held = frozenset(e.request for e in live.inbox if e.held)
+        """Store which of the session's inputs are held, so a restart holds them too: those waiting here, the steers
+        a turn a person stopped has taken, and what a dead process held of the inputs not adopted yet
+        (`formal/held_queue`)."""
+        held = {e.request for e in live.inbox if e.held}
+        if live.claim is not None and live.claim.stopped:
+            held |= live.claim.taken.keys()
         with self._lock:
-            if self._holds.get(key, frozenset()) == held:
+            before = self._holds.get(key, frozenset())
+            held = frozenset(held | {request for request in before if (key, request) in self._orphans})
+            if before == held:
                 return
             self._holds[key] = held
         self.ledger.hold(key, held)
@@ -1006,7 +1021,6 @@ class TurnHost:
         self.total = Usage()
         self._offsets: dict[tuple[MessageId, str], int] = {}
         self._tool_clock: dict[ToolCallId, float] = {}   # a call's start (monotonic), for its duration
-        self._steers: dict[RequestId, Entry] = {}
 
     def _emit(self, event: ev.Event) -> None:
         with self.session.lock:
@@ -1125,14 +1139,14 @@ class TurnHost:
             if self.claim.job.cancel.is_set or entry is None or entry.mode != "steer":
                 return None
             self.session.inbox.remove(entry)
-            self._steers[entry.request] = entry
+            self.claim.taken[entry.request] = entry
             self.live._queue_changed_locked(self.key, self.session)
             return entry.request, entry.text
 
     def steer_landed(self, request: RequestId) -> None:
         """The steer is stored in this turn's transcript."""
         with self.session.lock:
-            if self._steers.pop(request, None):
+            if self.claim.taken.pop(request, None):
                 self.claim.contributors.append(request)
         admission = self.live.ledger.find(self.key, request)
         if admission is not None:
@@ -1145,11 +1159,11 @@ class TurnHost:
         """Steers the turn ended before delivering go back to the head of the inbox, in order: the
         next turn starts with them (after a person's Stop they are held). They belong to the running work, which
         `hermes pause` never stops (`main` runs a leftover steer straight after the turn, past its gate)."""
-        entries = [replace(self._steers.pop(request), pausable=False)
-                   for request, _text in steers if request in self._steers]
-        if not entries:
-            return
         with self.session.lock:
+            entries = [replace(self.claim.taken.pop(request), pausable=False)
+                       for request, _text in steers if request in self.claim.taken]
+            if not entries:
+                return
             self.session.inbox.extendleft(reversed(entries))
             if self.claim.stopped:   # a person's Stop: they wait, never a turn of their own
                 self.live._hold_locked(self.key, self.session, entries)

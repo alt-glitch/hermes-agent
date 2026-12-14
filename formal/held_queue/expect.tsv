@@ -1,0 +1,6 @@
+HeldQueue.tla HeldQueue.cfg pass
+HeldQueue.tla HeldQueueDesktop.cfg pass
+HeldQueue.tla HeldQueueOld_NoHold.cfg fail:HeldNeverRuns
+HeldQueue.tla HeldQueueOld_Memory.cfg fail:HeldNeverRuns
+HeldQueue.tla HeldQueueGap_Orphans.cfg fail:HeldNeverRuns
+HeldQueue.tla HeldQueueGap_Taken.cfg fail:HeldNeverRuns
