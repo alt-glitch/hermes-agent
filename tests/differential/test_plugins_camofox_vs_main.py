@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +37,12 @@ def _calls(*steps: tuple[str, dict[str, Any]]) -> list[dict]:
 
 
 def _run(tmp_path: Path, side: str, steps: list[dict], monkeypatch: pytest.MonkeyPatch, config: str = "",
-         env: str = "") -> dict[str, Any]:
-    """*env*: CAMOFOX_* lines; they reach each side as process variables (both read those after `.env`)."""
+         env: str = "", shape: Callable[[Camofox], None] | None = None) -> dict[str, Any]:
+    """*env*: CAMOFOX_* lines; they reach each side as process variables (both read those after `.env`). *shape*
+    sets up the side's stand-in (its snapshot, an override)."""
     server = Camofox()
+    if shape is not None:
+        shape(server)
     for name in ("CAMOFOX_URL", "CAMOFOX_API_KEY", "CAMOFOX_USER_ID", "CAMOFOX_SESSION_KEY",
                  "CAMOFOX_ADOPT_EXISTING_TAB", "CAMOFOX_REWRITE_LOOPBACK_URLS", "CAMOFOX_LOOPBACK_HOST_ALIAS"):
         monkeypatch.delenv(name, raising=False)
@@ -160,3 +164,65 @@ def test_settings_are_read_where_main_read_them(tmp_path: Path, monkeypatch: pyt
     created = [(r["body"]["userId"], r["body"]["listItemId"], r["body"]["url"])
                for side in (main, ours) for r in side["server"] if r["method"] == "POST" and r["path"] == "/tabs"]
     assert _same_shape(created[0]) == _same_shape(created[1]) == list(made), created  # an ephemeral id is per run
+
+
+LONG = "\n".join(f'- link "Item number {i} with a long label to fill the line" [e{i}]' for i in range(400))
+
+
+def _long(server: Camofox) -> None:
+    server.snapshot = LONG
+
+
+def _no_evaluate(server: Camofox) -> None:
+    server.overrides[("POST", "/tabs/tab-1/evaluate")] = (404, {"error": "Cannot POST /tabs/tab-1/evaluate"})
+
+
+def _blank(server: Camofox) -> None:
+    server.overrides[("POST", "/tabs")] = (200, {"tabId": "tab-1", "url": "about:blank"})
+
+
+def _blocked(server: Camofox) -> None:
+    server.overrides[("POST", "/tabs")] = (200, {"tabId": "tab-1", "url": "https://www.google.com/sorry",
+                                                 "ok": False, "googleBlocked": True})
+
+
+def _down(server: Camofox) -> None:
+    server.close()
+
+
+def _vnc(server: Camofox) -> None:
+    server.health = {"ok": True, "vncPort": 5901}
+
+
+@pytest.mark.parametrize(("name", "steps", "config", "shape"), [
+    ("cut snapshot", _calls(("browser_navigate", {"url": "https://example.com/"}), ("browser_snapshot", {})),
+     "browser:\n  snapshot_threshold: 2000\n", _long),
+    ("restricted evaluate", _calls(("browser_navigate", {"url": "https://example.com/"}),
+                                   *(("browser_console", {"expression": e}) for e in (
+                                       "document.cookie", 'document["coo" + "kie"]', "fetch('/x')",
+                                       "`coo${1}kie`", "localStorage.getItem('a')", "document.title",
+                                       "navigator.sendBeacon('/b')", "'\\x63ookie'"))),
+     "browser:\n  restrict_evaluate: true\n", None),
+    ("unsafe allowed", _calls(("browser_navigate", {"url": "https://example.com/"}),
+                              ("browser_console", {"expression": "document.cookie"})),
+     "browser:\n  restrict_evaluate: true\n  allow_unsafe_evaluate: true\n", None),
+    ("no evaluate route", _calls(("browser_navigate", {"url": "https://example.com/"}),
+                                 ("browser_console", {"expression": "1 + 1"})), "", _no_evaluate),
+    ("no tab yet", _calls(("browser_snapshot", {}), ("browser_click", {"ref": "e1"}), ("browser_console",
+                                                                                        {"expression": "1"}),
+                          ("browser_vision", {"question": "what?"}), ("browser_get_images", {})), "", None),
+    ("blank after navigation", _calls(("browser_navigate", {"url": "https://example.com/"})), "", _blank),
+    ("search engine block", _calls(("browser_navigate", {"url": "https://www.google.com/search?q=x"})), "",
+     _blocked),
+    ("server down", _calls(("browser_navigate", {"url": "https://example.com/"})), "", _down),
+    ("vnc", _calls(("browser_navigate", {"url": "https://example.com/"})), "", _vnc),
+])
+def test_edges_answer_as_on_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, steps: list[dict],
+                                 config: str, shape: Callable[[Camofox], None] | None) -> None:
+    main = _run(tmp_path, "main", steps, monkeypatch, config, shape=shape)
+    ours = _run(tmp_path, "ours", steps, monkeypatch, config, shape=shape)
+    assert _same_shape(ours["results"]) == _same_shape(main["results"]), name
+    if name == "cut snapshot":
+        assert "more lines truncated" in main["results"][1]["snapshot"]
+        stored = [Path(p) for p in re.findall(r'read_file path="([^"]+)"', ours["results"][1]["snapshot"])]
+        assert stored and stored[0].is_file() and stored[0].read_text().count("Item number") == 400
