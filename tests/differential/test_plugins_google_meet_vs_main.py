@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -382,3 +383,96 @@ def test_the_meet_commands_print_and_write_like_main(tmp_path: Path) -> None:
     for main, ours in zip(seen["main"], seen["ours"], strict=True):
         assert ours == main
     assert seen["main"][-1][1] == seen["main"][-2][1] == "0o600"
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _node_host(side: str, home: Path, stand_in: Path, port: int) -> subprocess.Popen[str]:
+    """`hermes meet node run` on *home* (the bot it starts imports the stand-in Playwright)."""
+    env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(home), TZ="UTC", NO_COLOR="1",
+               TERM="dumb", HERMES_NO_UPDATE_CHECK="1", PYTHONPATH=str(stand_in))
+    args = ["meet", "node", "run", "--host", "127.0.0.1", "--port", str(port), "--display-name", "studio"]
+    if side == "main":
+        bootstrap = ("import os,sys; os.environ['PYTHONPATH']=os.pathsep.join(filter(None, "
+                     "[sys.argv[1],os.environ.get('PYTHONPATH')])); os.execv(sys.argv[2],sys.argv[2:])")
+        argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN.parent / "python"), "-c", bootstrap, str(stand_in),
+                str(oneshot.MAIN_BIN)]
+    else:
+        argv = [str(Path(sys.executable).parent / "hermes")]
+    return subprocess.Popen([*argv, *args], env=env, cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+
+def _listening(port: int) -> bool:
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+@pytest.mark.parametrize("node_side", ["main", "ours"])
+def test_a_node_host_answers_mains_gateway_and_this_one_alike(tmp_path: Path, node_side: str) -> None:
+    """A node host of either build (`hermes meet node run`, token kept owner-only in node_token.json) answers a
+    gateway on main and a gateway on this tree with the same results: ping, a join that starts the bot on the node
+    host, a refused say (transcribe mode) and a stop. A person can upgrade the gateway and the node host apart."""
+    stand_in = tmp_path / "stand-in"
+    (stand_in / "playwright").mkdir(parents=True)
+    (stand_in / "playwright" / "__init__.py").write_text("")
+    (stand_in / "playwright" / "sync_api.py").write_text(STAND_IN)
+    info = stand_in / "playwright-1.64.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: playwright\nVersion: 1.64.0\n")
+    (info / "RECORD").write_text("")
+    node_home = tmp_path / "node"
+    shutil.copytree(OFFICIAL / PLUGIN, node_home / "plugins" / PLUGIN,
+                    ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache"))
+    (node_home / "config.yaml").write_text(f"plugins:\n  enabled: [{PLUGIN}]\n")
+    port = _free_port()
+    host = _node_host(node_side, node_home, stand_in, port)
+    seen: dict[str, list[tuple[str, int, Any]]] = {}
+    try:
+        assert _wait_for(lambda: _listening(port) or host.poll() is not None), "the node host never listened"
+        assert host.poll() is None, host.stdout.read() if host.stdout else ""
+        token_file = node_home / "workspace" / "meetings" / "node_token.json"
+        token = json.loads(token_file.read_text())["token"]
+        assert oct(token_file.stat().st_mode & 0o777) == "0o600"
+        for side in ("main", "ours"):
+            home = tmp_path / side
+            shutil.copytree(OFFICIAL / PLUGIN, home / "plugins" / PLUGIN,
+                            ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache"))
+            (home / "config.yaml").write_text(f"plugins:\n  enabled: [{PLUGIN}]\n")
+            seen[side] = []
+            for command in (("meet", "node", "approve", "studio", f"ws://127.0.0.1:{port}", token),
+                            ("meet", "node", "ping", "studio"),
+                            ("meet", "join", URL, "--node", "studio", "--guest-name", "Notes Bot"),
+                            ("meet", "say", "hello", "--node", "auto"),
+                            ("meet", "node", "ping", "nobody")):
+                code, out, err = _hermes(side, home, stand_in, *command)
+                text = re.sub(r'"(ts|pid|pid_start_time|started_at)": [0-9.]+', r'"\1": 0',
+                              out.replace(str(node_home), "$NODE_HOME"))
+                seen[side].append((command[1], code, text if code == 0 else (text, err.strip().splitlines()[-1:])))
+            record = node_home / "workspace" / "meetings" / ".active.json"
+            assert _wait_for(record.is_file), side
+            started = json.loads(record.read_text())
+            assert _wait_for((node_home / "workspace/meetings/abc-defg-hij/env.json").is_file), side
+            _kill_bot(started["pid"])
+            record.unlink()
+            if side == "main":
+                mains_gateway.stop(home)
+    finally:
+        os.killpg(host.pid, signal.SIGTERM)
+        host.wait(30)
+        if node_side == "main":
+            mains_gateway.stop(node_home)
+    assert seen["ours"] == seen["main"]
+    assert '"display_name": "studio"' in seen["main"][1][2]
+    joined = seen["main"][2]
+    assert joined[1] == 0 and '"node": "studio"' in joined[2] and '"ok": true' in joined[2], joined
+
+
+def _kill_bot(pid: int) -> None:
+    if _alive(pid):
+        os.kill(pid, signal.SIGKILL)
+        _wait_exited(pid)
