@@ -297,7 +297,8 @@ class Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone). For a one-time
         change of surface, *adopt* commits a fresh launch snapshot over the existing history.
-        Inspection alone (`reopen=False`) preserves the session's end mark."""
+        Inspection alone (`reopen=False`) preserves the session's end mark. A session whose messages are missing
+        from the file is refused (`hermes.store.HistoryMissing`, its message plain words) unless only inspected."""
         if options.curator:
             raise ValueError("A curator review cannot resume a chat.")
         require_local(home)
@@ -314,6 +315,8 @@ class Session:
             stored = store.load(sid)
             if stored is None:
                 raise SessionNotFound(sid)
+            if reopen:  # a turn may follow: never on a history with rows missing (`HistoryMissing`)
+                stored.require_history()
             if adopt is not None:
                 stored = replace(stored, model=None, provider=None, usage_anchor=None)
             setup = _open.setup(home, environ, options, packages or tool_packages.for_home(home.path, environ),

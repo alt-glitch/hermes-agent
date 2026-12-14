@@ -1,7 +1,8 @@
 """SQLite stores on the on-disk schema users already have.
 
 - `db`: `Database`, one file: its writer connection, its schema, the typed busy outcome.
-- `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`, `CompactionGuard`).
+- `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`, `CompactionGuard`) and
+  `HistoryMissing`, the refusal of a session whose rows are fewer than its row counts.
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
 - `session_dump`: whole sessions as stored (backups) and `SessionMatch`, the bulk verbs' selection.
 - `retention`: one selection for maintenance previews, estimates and rechecked writes.
@@ -22,13 +23,21 @@
 
 from hermes.store.db import Database, SchemaMismatch, StoreBusy, StoreError
 from hermes.store.identity import IdentityCollision, open_existing_state, purge_profile, rekey_profile
-from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.records import (
+    ChatColumns,
+    CompactionGuard,
+    HistoryMissing,
+    MessageRecord,
+    SessionRecord,
+    StoredSession,
+    UsageDelta,
+)
 from hermes.store.sessions import SessionStore, open_state
 
 __all__ = [
-    "ChatColumns", "CompactionGuard", "Database", "IdentityCollision", "MessageRecord", "SchemaMismatch",
-    "SessionRecord", "SessionStore", "StoreBusy", "StoreError", "StoredSession", "UsageDelta", "open_existing_state",
-    "open_state", "purge_profile", "rekey_profile",
+    "ChatColumns", "CompactionGuard", "Database", "HistoryMissing", "IdentityCollision", "MessageRecord",
+    "SchemaMismatch", "SessionRecord", "SessionStore", "StoreBusy", "StoreError", "StoredSession", "UsageDelta",
+    "open_existing_state", "open_state", "purge_profile", "rekey_profile",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

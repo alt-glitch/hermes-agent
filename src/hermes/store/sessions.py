@@ -413,7 +413,8 @@ _MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_na
 def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | None:
     row = conn.execute(
         "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-        " s.started_at, s.billing_provider, s.model_config, s.billing_base_url"
+        " s.started_at, s.billing_provider, s.model_config, s.billing_base_url, COALESCE(s.message_count, 0),"
+        " (SELECT COUNT(*) FROM messages WHERE session_id = s.id)"
         " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
         " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
     if row is None:
@@ -421,7 +422,7 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
     messages = _messages(conn, session_id)
     config = decode_metadata(row[7]) or {}
     return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
-                         billing_base_url=row[8] or None,
+                         billing_base_url=row[8] or None, counted=row[9], present=row[10],
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
                          preloaded_skills=as_str(config.get("_preloaded_skills")) or "")

@@ -555,6 +555,8 @@ def resume(call: Call[Host]) -> Reply:
                               t("cli.commands.resume.not_found_hint"))
     if found == host.session_id:
         return Reply.indented(t("cli.commands.resume.already_on"))
+    if (missing := _history_missing(host, found)) is not None:  # this chat stays: the other cannot continue
+        return Reply.indented(missing)
     host.set_setting("pending_title", None)
     return Reply((indent(_resumed_line(host, found)),), Effect.RESUME, found)
 
@@ -570,6 +572,23 @@ def _by_name(host: Host, name: str) -> str | None:
         return next((row.id for row in rows if row.title == name), None)
 
     return _reader_do(host, find, None)
+
+
+def _history_missing(host: Host, session_id: str) -> str | None:
+    """The refusal `Session.resume` would raise for *session_id* (`HistoryMissing`), in words; None when whole."""
+    from hermes.store import HistoryMissing
+    from hermes.store.sessions import SessionStore
+
+    def check(reader: SessionReader) -> str | None:
+        stored = SessionStore(reader.db).load(session_id)
+        try:
+            if stored is not None:
+                stored.require_history()
+        except HistoryMissing as missing:
+            return str(missing)
+        return None
+
+    return _reader_do(host, check, None)
 
 
 def _resumed_line(host: Host, session_id: str) -> str:
