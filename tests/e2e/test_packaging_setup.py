@@ -15,6 +15,10 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
   runs nothing; a finished install (`.hermes-bootstrap-complete`) is named and offered as a repair.
 - `--update` (`main`'s `Hermes-Setup --update`) runs `hermes update --yes` for its target in the window, with
   its output live; a failure names the exit code, a held update says what holds it, "Try again" reruns it.
+- Cancel (`main`'s cancel_bootstrap) stops the running stage and everything it started, no later stage
+  starts, the window says "cancelled by user", and "Try again" installs. A stage that leaves a process
+  holding its output (a started gateway) still finishes (`main` b94a1613e3). Every line the window shows is
+  also in `<home>/logs/bootstrap-installer.log`, named on the failure screen.
 
 The installer is the protocol stand-in `data/setup_installer.sh` (the real installers' protocol is held by
 test_packaging_install.py); `hermes` is the stand-in `data/setup_hermes.sh` (`hermes update` itself is held
@@ -59,9 +63,15 @@ STATES = "[...document.querySelectorAll('#stages li')].map(li => [li.dataset.sta
 class Window:
     """One WebDriver session on the Setup window."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, container: str) -> None:
         self.base = f"http://127.0.0.1:{port}"
         self.session = ""
+        self.container = container
+
+    def alive(self, pid: str) -> bool:
+        """Whether process `pid` of the window's container runs."""
+        return subprocess.run(["docker", "exec", self.container, "kill", "-0", pid], capture_output=True,
+                              timeout=60, check=False).returncode == 0
 
     def call(self, method: str, path: str, body: object = None) -> object:
         data = None if body is None else json.dumps(body).encode()
@@ -160,7 +170,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
             capture_output=True, text=True, timeout=120, check=False)
         assert started.returncode == 0, started.stderr
         _healthy(name, since)
-        window = Window(port)
+        window = Window(port, name)
         window.open(args or [])
         return window, work / "calls"
 
@@ -201,11 +211,52 @@ def test_a_failing_stage_stops_the_install_and_try_again_reruns_it(
     assert window.text("failure-reason") == "git clone failed: network unreachable"
     assert window.run("document.getElementById('output-box').open") is True
     assert [line.split()[1] for line in calls.read_text().splitlines()[1:]] == ["prerequisites", "repository"]
+    window.wait("!document.getElementById('log-path').hidden")
+    assert window.text("log-path") == "Log: /work/home/logs/bootstrap-installer.log"
+    log = (calls.parent / "home" / "logs" / "bootstrap-installer.log").read_text().splitlines()
+    assert any(line.endswith("  INFO bootstrap.log: stage=repository \x1b[1m→\x1b[0m running repository")
+               for line in log)
+    assert any(line.endswith("  WARN bootstrap.log: stage=repository stderr: a warning on stderr from repository")
+               for line in log)
     window.click("#retry")
     window.wait("document.querySelectorAll('#stages li[data-state=failed]').length === 1 && "
                 "!document.getElementById('failure').hidden && "
                 "document.querySelectorAll('#stages li').length === 4")
     assert calls.read_text().splitlines().count("-Manifest") == 2
+
+
+def test_cancel_stops_the_stage_and_what_it_started_and_try_again_installs(
+    start: Callable[..., tuple[Window, Path]],
+) -> None:
+    files["block-stage"] = "repository"
+    window, calls = start()
+    window.click("#install")
+    window.wait("document.getElementById('output').textContent.includes('waiting in repository')")
+    held = (calls.parent / "home" / "held-pid").read_text().strip()
+    assert window.alive(held)
+    window.click("#cancel")
+    window.wait("!document.getElementById('failure').hidden")
+    assert window.run(STATES) == [["prerequisites", "done"], ["repository", "failed"], ["setup", "waiting"],
+                                  ["complete", "waiting"]]
+    assert window.text("failure-reason") == "cancelled by user"
+    assert window.run("document.getElementById('cancel').hidden") is True
+    assert not window.alive(held), "the cancelled stage left a process running"
+    assert [line.split()[1] for line in calls.read_text().splitlines()[1:]] == ["prerequisites", "repository"]
+    (calls.parent / "home" / "block-stage").unlink()
+    window.click("#retry")
+    window.wait("!document.getElementById('success').hidden")
+    assert calls.read_text().splitlines().count("-Manifest") == 2
+
+
+def test_a_stage_that_leaves_a_process_holding_its_output_still_finishes(
+    start: Callable[..., tuple[Window, Path]],
+) -> None:
+    files["linger-stage"] = "prerequisites"
+    window, _calls = start()
+    window.click("#install")
+    window.wait("!document.getElementById('success').hidden")
+    assert window.run(STATES) == [["prerequisites", "done"], ["repository", "done"], ["setup", "skipped"],
+                                  ["complete", "done"]]
 
 
 def test_the_background_choice_reaches_the_installer(start: Callable[..., tuple[Window, Path]]) -> None:
@@ -323,6 +374,9 @@ def test_update_mode_runs_hermes_update_for_its_target(start: Callable[..., tupl
     assert "→ Fetching updates" in output and "✓ Update complete!" in output and "\x1b" not in output
     assert "a note on stderr from hermes" in output
     assert calls.read_text().splitlines() == ["hermes update --yes --branch feature/x"]
+    assert window.run("document.getElementById('cancel').hidden") is True  # main's Cancel never reached an update
+    log = (calls.parent / "home" / "logs" / "bootstrap-installer.log").read_text()
+    assert "  INFO bootstrap.log: stage=update ✓ Update complete!" in log
 
 
 def test_an_update_that_fails_says_why_and_try_again_runs_it_again(

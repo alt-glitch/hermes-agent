@@ -56,12 +56,21 @@ function append(text: string): void {
 }
 
 function fail(title: string | null, reason: string, heading = 'Hermes could not be installed'): void {
+  element('cancel').hidden = true
   element('progress-title').textContent = heading
   element('failure-stage').textContent = title === null ? '' : `The step “${title}” did not finish.`
   element('failure-reason').textContent = reason
   const output = element('output-box')
   if (output instanceof HTMLDetailsElement) output.open = true
   element('failure').hidden = false
+  void showLogPath()
+}
+
+/** Names the installer log under the failure (src-tauri/src/install_log.rs). */
+async function showLogPath(): Promise<void> {
+  const note = element('log-path')
+  note.textContent = `Log: ${await tauri.invoke<string>('log_path')}`
+  note.hidden = false
 }
 
 async function install(): Promise<void> {
@@ -69,6 +78,9 @@ async function install(): Promise<void> {
   element('output').textContent = ''
   element('progress-title').textContent = 'Installing Hermes'
   element('failure').hidden = true
+  const cancel = element('cancel')
+  if (cancel instanceof HTMLButtonElement) cancel.disabled = false
+  cancel.hidden = false
   show('progress')
   let manifest: Manifest
   try {
@@ -89,6 +101,7 @@ async function install(): Promise<void> {
   const options = { gatewayService: checkbox('gateway-service').checked }
   const later = await runStages(manifest.stages, rows, options)
   if (later === null) return
+  cancel.hidden = true
   const note = element('skipped')
   note.hidden = later.length === 0
   note.textContent = later
@@ -189,5 +202,10 @@ async function describe(): Promise<void> {
 let updating = false
 void describe()
 element('install').addEventListener('click', () => void install())
+element('cancel').addEventListener('click', () => {
+  const cancel = element('cancel')
+  if (cancel instanceof HTMLButtonElement) cancel.disabled = true
+  void tauri.invoke('cancel_install')
+})
 element('retry').addEventListener('click', () => void (updating ? update() : install()))
 element('open-desktop').addEventListener('click', () => void openDesktop())

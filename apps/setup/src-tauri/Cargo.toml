@@ -21,6 +21,10 @@ serde_json = "1"
 # run their work on blocking threads.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
 
+[target.'cfg(unix)'.dependencies]
+# Cancel ends a stage's whole process group (child.rs); already in the tree through tauri.
+libc = "0.2"
+
 [profile.release]
 codegen-units = 1
 lto = true

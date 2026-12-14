@@ -17,12 +17,20 @@
 //! install, and a finished install is recognised: `marker.rs`.
 //!
 //! `--update [--branch NAME | --channel NAME]`: the window runs `hermes update` instead (`update.rs`).
+//!
+//! Every child runs through `child.rs` (Cancel, a bounded read after exit) and every line it prints is
+//! also kept in the installer log (`install_log.rs`), named on the failure screen.
+//!
+//! Not carried from `main`'s commands: `get_bootstrap_status` and `get_hermes_home` (no screen of
+//! `main`'s showed what they returned), the retry of a stage that ended without a result line (a Windows
+//! PowerShell host crash, `main` d0bb377c96; no Windows here to see it).
 
+mod child;
+mod install_log;
 mod marker;
 mod pin;
 mod update;
 
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -122,6 +130,18 @@ impl Installer {
     }
 }
 
+/// The installer log, named on the failure screen.
+#[tauri::command]
+fn log_path() -> String {
+    install_log::path(&marker::home(env)).display().to_string()
+}
+
+/// Cancel: stops the stage running now and every later one of this attempt.
+#[tauri::command]
+fn cancel_install(cancel: State<'_, child::Cancel>) {
+    cancel.request();
+}
+
 /// Refuses while a live `hermes update` holds the install.
 fn not_held() -> Result<(), String> {
     match marker::update_hold(&marker::root(&marker::home(env)), &marker::System) {
@@ -162,7 +182,9 @@ async fn run_update(on_line: Channel<Line>) -> Result<(), String> {
     not_held()?;
     let args = update_arguments().ok_or_else(|| "Setup was not started with --update".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || {
+        let mut log = install_log::Log::open(&marker::home(env));
         update::run(&hermes(), &args, move |stderr, text| {
+            log.line("update", stderr, &text);
             let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
         })
     })
@@ -175,7 +197,12 @@ fn frame_of(line: &str) -> Option<Frame> {
 }
 
 #[tauri::command]
-async fn manifest(app: AppHandle, attempt: State<'_, Attempt>) -> Result<Manifest, String> {
+async fn manifest(
+    app: AppHandle,
+    attempt: State<'_, Attempt>,
+    cancel: State<'_, child::Cancel>,
+) -> Result<Manifest, String> {
+    cancel.clear();
     not_held()?;
     let locating = app.clone();
     let installer = tauri::async_runtime::spawn_blocking(move || Installer::locate(&locating))
@@ -200,6 +227,7 @@ async fn manifest(app: AppHandle, attempt: State<'_, Attempt>) -> Result<Manifes
 
 #[tauri::command]
 async fn run_stage(
+    app: AppHandle,
     attempt: State<'_, Attempt>,
     name: String,
     options: Options,
@@ -213,34 +241,31 @@ async fn run_stage(
         .clone()
         .ok_or_else(|| "the installer was not found for this attempt; press Install again".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || {
+        let cancel = app.state::<child::Cancel>();
+        if cancel.requested() {
+            return Err(child::CANCELLED.to_owned());
+        }
         let service = if options.gateway_service { "-InstallGatewayService" } else { "-NoGatewayService" };
-        let mut child = installer
-            .command(&["-Stage", &name, "-Json", "-NonInteractive", service])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("could not start the installer: {error}"))?;
-        let stderr = child.stderr.take().map(BufReader::new);
-        let errors = on_line.clone();
-        let reader = std::thread::spawn(move || {
-            for line in stderr.into_iter().flat_map(|stream| stream.lines().map_while(Result::ok)) {
-                let _ = errors.send(Line::Stderr(line));
-            }
-        });
+        let mut log = install_log::Log::open(&marker::home(env));
         let mut frame = None;
-        if let Some(stdout) = child.stdout.take() {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                match frame_of(&line) {
-                    Some(result) if result.stage == name => frame = Some(result),
+        let outcome = child::run(
+            installer.command(&["-Stage", &name, "-Json", "-NonInteractive", service]),
+            Some(&cancel),
+            |stderr, text| {
+                log.line(&name, stderr, &text);
+                match frame_of(&text) {
+                    Some(result) if !stderr && result.stage == name => frame = Some(result),
                     _ => {
-                        let _ = on_line.send(Line::Stdout(line));
+                        let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
                     }
                 }
-            }
+            },
+        )
+        .map_err(|error| format!("could not start the installer: {error}"))?;
+        if outcome.stopped {
+            return Err(child::CANCELLED.to_owned());
         }
-        let status = child.wait().map_err(|error| error.to_string())?;
-        let _ = reader.join();
-        frame.ok_or_else(|| format!("the installer stopped without a result for {name} ({status})"))
+        frame.ok_or_else(|| format!("the installer stopped without a result for {name} ({})", outcome.status))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -271,7 +296,16 @@ async fn open_desktop() -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Attempt::default())
-        .invoke_handler(tauri::generate_handler![install_state, manifest, run_stage, run_update, open_desktop])
+        .manage(child::Cancel::default())
+        .invoke_handler(tauri::generate_handler![
+            install_state,
+            manifest,
+            run_stage,
+            cancel_install,
+            log_path,
+            run_update,
+            open_desktop
+        ])
         .run(tauri::generate_context!())
         .expect("Hermes Setup could not start its window");
 }
