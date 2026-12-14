@@ -77,7 +77,7 @@ the comparisons with `main`, `main`'s own pinned tools (several GB).
 ```sh
 git clone --branch rewrite/first-principles https://github.com/alt-glitch/hermes-agent.git
 cd hermes-agent
-uv sync --frozen --all-extras --group dev
+uv sync --frozen --all-extras --group dev --python 3.14.9
 just install
 mkdir -p .tools && curl -fsSL -o .tools/tla2tools.jar \
   https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
@@ -85,7 +85,8 @@ just audit
 ```
 
 `uv sync` needs `--group dev`: the project installs no dependency group by default, and the dev group holds pytest,
-ruff and ty. `just audit` (`scripts/audit/run.sh`) prints one line per check and exits non-zero when any check
+ruff and ty. `--python 3.14.9` is the interpreter `main` pins; any 3.14 works for the checks, but `hermes version`
+prints the patch release, so one comparison with `main` differs on another one. `just audit` (`scripts/audit/run.sh`) prints one line per check and exits non-zero when any check
 fails or could not run. Logs stay in the directory it names (set `AUDIT_LOGS` to choose it).
 
 | Line | Check | Gate |

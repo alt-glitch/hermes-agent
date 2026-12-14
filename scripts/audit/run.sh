@@ -9,7 +9,8 @@
 # the contract check against main's captured outputs (reported only), the TypeScript type check, lint and format
 # check, and every formal model (formal/run.sh). Prints every count that rose, untruncated. Exits non-zero when any
 # check fails or could not run. Logs stay in $AUDIT_LOGS (default: a new temporary directory) for reading. Uses only
-# the checkout's own .venv and node_modules: run `uv sync --frozen --all-extras --group dev` and `just install` first.
+# the checkout's own .venv and node_modules: run `uv sync --frozen --all-extras --group dev
+# --python 3.14.9` and `just install` first.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 2
@@ -47,7 +48,7 @@ not_run() {
 
 echo "revision: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)   logs: $logs"
 if [ ! -x "$V/python" ] || [ ! -x "$V/ty" ] || [ ! -x "$V/ruff" ]; then
-  not_run python "no .venv with the dev tools: run uv sync --frozen --all-extras --group dev"
+  not_run python "no .venv with the dev tools: run uv sync --frozen --all-extras --group dev --python 3.14.9"
 else
   check ty 'tail -1 "$f"' "$V/ty" check src --python "$V/python" --extra-search-path sdk/python/src
   check ruff 'tail -1 "$f"' "$V/ruff" check src --select F,I001,TID251
