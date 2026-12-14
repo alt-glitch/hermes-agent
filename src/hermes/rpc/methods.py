@@ -33,6 +33,7 @@ from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
 from hermes.rpc import starmap_types as sm
+from hermes.rpc import terminal_types as tt
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -1907,6 +1908,11 @@ SKILLS_LOCK = Method("skills.lock", LockSkill, SkillDocument, "Set a skill's age
                      (ev.ConfigChanged,))
 SKILLS_ENABLE = Method("skills.enable", EnableSkill, Skill, "Turn a skill on or off.", Lane.WRITE, (ev.ConfigChanged,))
 TOOLS_LIST = Method("tools.list", Empty, Toolsets, "Toolsets and whether each is enabled.")
+TERMINAL_BACKENDS = Method("tools.terminal.backends", Empty, tt.TerminalBackends,
+                           "Where the agent can run commands, each with a readiness probe.", Lane.PLUGIN)
+TERMINAL_BACKEND_SELECT = Method("tools.terminal.select", tt.SelectTerminalBackend, tt.TerminalBackendSelected,
+                                 "Choose where the agent runs commands (terminal.backend).", Lane.WRITE,
+                                 (ev.ConfigChanged,))
 TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on or off for new sessions.", Lane.WRITE,
                       (ev.ConfigChanged,))
 MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files.")
@@ -2901,6 +2907,7 @@ METHODS: tuple[Method, ...] = (
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
+    TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
