@@ -198,6 +198,8 @@ class ToolSpec:
     - `render(schema, ctx) -> schema | None`: the per-surface schema; None drops the tool.
     - `deferred`: listed in the `tool_search` catalog instead of `tools[]`.
     - `parallel_safe`: may run concurrently with the other calls of the same round.
+    - `claims(args, ctx) -> tuple[rounds.Claim, ...]`: the paths a call reads or writes; it runs beside the
+      round's other calls unless a claim conflicts (`hermes.tools.registry.rounds`). Empty: it runs alone.
     - `guard`: names what the approval gate must clear before the handler runs (a command line,
       a script); None means the tool needs no consent.
     """
@@ -210,6 +212,7 @@ class ToolSpec:
     render: Ref | None = None
     deferred: bool = False
     parallel_safe: bool = False
+    claims: Ref | None = None
     max_result_chars: int | None = None
     guard: Ref | None = None           # guard(args, ctx) -> approval Request | None: what needs consent
     # an MCP server's or a plugin's tool: its schema is its author's promise, not a description of a handler of ours

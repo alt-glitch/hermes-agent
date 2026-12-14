@@ -12,7 +12,7 @@ from typing import Any
 from hermes.core import layout
 from hermes.core.config.views import SecuritySection
 from hermes.core.home import ProfileState
-from hermes.core.paths import expand_user, is_within, user_home
+from hermes.core.paths import anchored, expand_user, is_within, user_home
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.tools.files.review import Review
 from hermes.tools.registry.types import Mutation, ToolContext
@@ -64,8 +64,7 @@ def expand(raw: str, ctx: ToolContext) -> str:
 
 
 def resolve(raw: str, ctx: ToolContext) -> Path:
-    path = Path(expand(raw, ctx))
-    return (path if path.is_absolute() else ctx.workdir / path).resolve()
+    return anchored(raw, ctx.workdir, ctx.environ)
 
 
 def before_write(tool: str, raw: object, ctx: ToolContext) -> None:

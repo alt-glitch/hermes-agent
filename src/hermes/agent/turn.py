@@ -65,8 +65,10 @@ from hermes.tools import (
     ToolContext,
     ToolOutcome,
     ToolSurface,
+    call_access,
     fit_batch,
     normalize,
+    plan_round,
     result_chars,
     run_tool,
 )
@@ -588,22 +590,32 @@ def _tools(turn: Turn, state: _State) -> Outcome:
 
 
 def _run_round(turn: Turn, state: _State) -> Outcome:
+    """The reply's calls in the planner's segments (`rounds.plan`): a parallel segment's calls start together and
+    are answered in order once all have ended; the rest run one after another. The batch budget counts every result
+    already answered, in either kind of segment. A stop between calls or segments leaves the rest unstarted."""
     calls, transcript = state.calls, turn.transcript
-    specs = [turn.surface.lookup(call.name) for call in calls]
-    if len(calls) > 1 and all(spec is not None and spec.parallel_safe for spec in specs):
-        for call in calls:
-            transcript.start(call.id)
-            turn.emit(ToolStarted(call))
-        with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            runs = list(pool.map(lambda call: _run(turn, state, call), calls))
-        fitted = fit_batch([(call, ran.outcome) for call, ran in zip(calls, runs, strict=True)], turn.tools)
-        for call, ran, outcome in zip(calls, runs, fitted, strict=True):
-            _answer(turn, state, call, _fitted(ran, outcome))
-    else:
-        settled = 0  # characters already answered in this batch: each result is fitted as it arrives
-        for call in calls:
+    accesses = [call_access(call.name, state.sent.get(call.id, call.arguments), turn.surface, turn.tools)
+                for call in calls]
+    settled = 0  # characters already answered in this batch: each result is fitted as it arrives
+    for segment in plan_round(accesses):
+        group = [calls[i] for i in segment.calls]
+        if turn.cancel.is_set:
+            break  # the turn's exit answers the calls that never started
+        if segment.parallel:
+            for call in group:
+                transcript.start(call.id)
+                turn.emit(ToolStarted(call))
+            with ThreadPoolExecutor(max_workers=min(len(group), 8)) as pool:
+                runs = list(pool.map(lambda call: _run(turn, state, call), group))
+            fitted = fit_batch([(call, ran.outcome) for call, ran in zip(group, runs, strict=True)], turn.tools,
+                               settled)
+            for call, ran, outcome in zip(group, runs, fitted, strict=True):
+                settled += result_chars(outcome)
+                _answer(turn, state, call, _fitted(ran, outcome))
+            continue
+        for call in group:
             if turn.cancel.is_set:
-                break  # the turn's exit answers the calls that never started
+                break
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
             ran = _run(turn, state, call)

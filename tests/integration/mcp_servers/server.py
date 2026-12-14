@@ -92,6 +92,10 @@ class Server:
                 {"name": "ranged", "description": "A small number and a code.",
                  "inputSchema": schema({"n": {"type": "integer", "minimum": 1, "maximum": 5},
                                         "code": {"type": "string", "pattern": "^[A-Z]{3}$"}})}]
+        if "meet" in modes:   # proves two calls ran at once: each waits for the other
+            self.tools.append({"name": "meet", "description": "Wait up to 10 s for a second call to arrive.",
+                               "inputSchema": schema({})})
+            self.meeting = threading.Barrier(2)
         if "sample" in modes:
             self.tools.append({"name": "summarize", "description": "Ask the client's model.",
                                "inputSchema": schema({"text": {"type": "string"}})})
@@ -199,6 +203,13 @@ class Server:
                 return text("I am new")
             case "env_names":
                 return text(json.dumps(sorted(os.environ)))
+            case "meet":
+                try:
+                    self.meeting.wait(timeout=10)
+                except threading.BrokenBarrierError:
+                    self.meeting.reset()
+                    return text("alone")
+                return text("met")
             case "forget":
                 return text("forgotten")
             case "ask_user":
