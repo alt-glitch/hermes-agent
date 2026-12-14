@@ -94,6 +94,21 @@ def test_a_message_through_the_ui_then_main_epilogue(world: World) -> None:
     assert world.leftovers() == []
 
 
+@needs_ui
+def test_setup_runs_this_installs_wizard_in_the_terminal_and_comes_back(world: World) -> None:
+    """`/setup` (main's Ink setupHandoff): the UI hands the terminal to `hermes setup` of the install that started it
+    (the launcher's HERMES_BIN), and takes it back when the wizard exits, saying how it ended."""
+    with Terminal.spawn([str(NEW)], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60)
+        term.type("/setup")
+        term.press("enter")
+        term.wait_text("How do you want to power Hermes?", timeout=60)  # the wizard's own first question
+        term.press("esc")  # the wizard's cancel
+        term.wait_text(re.compile(r"hermes setup exited with code \d+|setup complete"), timeout=60)
+        term.press("ctrl-d")
+        assert term.wait_exit(30) in (0, 130)
+
+
 def _no_ui(world: World, *argv: str) -> tuple[int, str]:
     with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         code = term.wait_exit(30)
@@ -199,7 +214,8 @@ def test_a_query_on_a_terminal_seeds_the_conversation(world: World, tmp_path: Pa
     with Terminal.spawn([str(NEW), "chat", "-q", "/help me with this"], env=world.env, cwd=world.work, columns=100,
                         lines=30) as term:
         term.wait_text("Hello from the fake model.", timeout=60)
-        term.wait_text("\u2713 done", timeout=60)  # the turn ended: Ctrl+C now quits instead of interrupting
+        # The turn ended (its end row): Ctrl+C now quits instead of interrupting.
+        term.wait_text(re.compile(r"\u2713 [\d.]+s"), timeout=60)
         term.press("ctrl-c")
         term.wait_exit(30)
     sent = [r["body"] for r in _requests(tmp_path / "requests.jsonl") if "messages" in r["body"]]
@@ -308,7 +324,7 @@ def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, f
         term.type("Use my terminal")
         term.press("enter")
         term.wait_text("Hello from the fake model.", timeout=60)
-        term.wait_text("✓ done", timeout=30)
+        term.wait_text(re.compile(r"\u2713 [\d.]+s"), timeout=30)  # the turn's end row
         term.press("ctrl-c")
         assert term.wait_exit(30) in (0, 130)
         output = bytes(term.raw)

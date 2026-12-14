@@ -257,3 +257,67 @@ test('a live tool reusing an id cannot change a previous reply', () => {
   expect(line(2)).toMatch(/[◐◓◑◒]/)
   expect(line(2)).not.toContain('blocked')
 })
+
+test('a call waiting behind an earlier one of its step is queued, and an interrupted turn says it never ran', () => {
+  const [first, second] = [parseId('ToolCallId', 'slow'), parseId('ToolCallId', 'next')]
+  const turn = parseId('TurnId', 't1')
+  const request = parseId('RequestId', 'r1')
+  const session = parseId('SessionId', 'chat')
+  if (!session || !turn || !first || !second || !request) throw new Error('bad id')
+  const state = new SessionState(session)
+  const vp = new Viewport(state.store, {
+    tool: key => state.tool(key, 5),
+    calls: key => state.callsOf(key),
+    delegated: key => state.delegated(key, 5),
+    ended: key => state.endOf(key),
+  })
+  state.apply({ kind: 'turn.started', turn, request, message: message(0, 3) }, 1)
+  const step: Message = {
+    ...message(1, 0),
+    parts: [
+      { kind: 'tool_call', call: first, name: 'terminal', arguments: '{"command": "sleep 25"}' },
+      { kind: 'tool_call', call: second, name: 'read_file', arguments: '{"path": "/etc/hostname"}' },
+    ],
+  }
+  state.apply({ kind: 'message.committed', message: step, turn }, 2)
+  state.apply(
+    {
+      kind: 'tool.started',
+      message: id(1),
+      turn,
+      call: first,
+      name: 'terminal',
+      arguments: '{"command": "sleep 25"}',
+      labels: [],
+      preview: null,
+      started_at: 2,
+    },
+    2,
+  )
+  const rows = () => vp.rowsOf(1, OPTIONS, String(state.store.revision)).map(r => r.map(s => s.text).join(''))
+  const waiting = rows()
+  expect(waiting.find(l => l.includes('read_file'))).toMatch(/◌ read_file \/etc\/hostname\s+queued/)
+  expect(waiting.join('\n')).not.toContain('no result')
+  expect(state.running().map(r => r.name)).toEqual(['terminal'])
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    reasoning_tokens: 0,
+    api_calls: 1,
+    cost_usd: null,
+    context_tokens: 0,
+    model_seconds: 0,
+  }
+  state.apply({ kind: 'turn.finished', turn, request, outcome: 'interrupted', error: null, usage }, 4)
+  const after = rows()
+  expect(after.find(l => l.includes('terminal'))).toMatch(/■ terminal \$ sleep 25\s+interrupted/)
+  expect(after.find(l => l.includes('read_file'))).toMatch(
+    /■ read_file \/etc\/hostname\s+not run \(turn stopped\)/,
+  )
+  // The turn's last row says how it ended (SPEC §7.2), once, under its last message; the count is of the call
+  // that ran, not the one that never started.
+  expect(after.at(-1)).toBe('  ■ stopped by you · 3.0s')
+  expect(after.filter(l => l.includes('stopped by you'))).toHaveLength(1)
+  expect(rows().at(-1)).toBe('  ■ stopped by you · 3.0s')
+})

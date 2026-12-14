@@ -14,6 +14,8 @@ export interface Launch {
   readonly creation: NewSession
   /** The command that starts the backend on stdio. */
   readonly backend: readonly string[]
+  /** `hermes` for a command run in this terminal (`/setup`): the launcher's own executable (`HERMES_BIN`, as main). */
+  readonly hermesBin: string
   /** A session to open, or `latest` for the newest one (`--continue`). */
   readonly resume: string | null
   readonly activeSessionFile: string | null
@@ -195,6 +197,7 @@ export function parseLaunch(
     creation: creationOptions(env),
     cwd: env['HERMES_CWD'] ?? cwd,
     backend: parseBackend(env['HERMES_TUI_BACKEND'], env['HERMES_PYTHON'] ?? 'python3'),
+    hermesBin: env['HERMES_BIN']?.trim() || 'hermes',
     resume: parseResume(argv, env),
     activeSessionFile: env['HERMES_TUI_ACTIVE_SESSION_FILE'] ?? null,
     theme: theme === 'light' || theme === 'dark' ? theme : null,
