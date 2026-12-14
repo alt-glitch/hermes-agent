@@ -156,16 +156,17 @@ def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path,
     assert code == 0 and "gateway restart" not in (tree.root / ".hermes" / "calls").read_text()
 
 
+@pytest.mark.parametrize("state", ["running", "draining"])
 def test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeeds(
-    setup: tuple[Path, Path, Tree],
+    setup: tuple[Path, Path, Tree], state: str
 ) -> None:
     """The gateway asked to restart while turns run says so with exit 75 and restarts itself once idle: `main`'s
     restart left pending (f7cd1f45b2), never "did not restart" and never a failed update. A gateway already
-    draining toward a restart is still a running one."""
+    draining toward a restart is still a running one, asked the same way."""
     work, home, tree = setup
     gateway = subprocess.Popen(["sleep", "30"])
     try:
-        (home / "gateway_state.json").write_text(f'{{"gateway_state": "draining", "pid": {gateway.pid}}}')
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "{state}", "pid": {gateway.pid}}}')
         _commit(work, "gateway-busy", "second")
         code, out = _update(tree, home)
         assert code == 0, out
@@ -176,6 +177,7 @@ def test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeed
         assert "did not restart" not in out and "✓ Update complete!" in out
         receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
         assert receipt["steps"][-1]["name"] == "restart" and receipt["steps"][-1]["ok"] is True
+        assert receipt["steps"][-1]["pending"] is True  # restarts later: not done, not failed
     finally:
         gateway.kill()
         gateway.wait()
