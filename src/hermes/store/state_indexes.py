@@ -9,26 +9,29 @@ held up by them, and every reader answers without them, more slowly (`hermes.sto
 `hermes.store.catalog._newest_shown`).
 
 While a build runs no other connection can write the file. The build therefore runs only while its server has no
-turn running or waiting, and gives way as soon as one of the server's writers asks for the lock or a turn arrives: the
-statement is interrupted (SQLite rolls it back) and started again once the server is idle (a turn arrives through
-such a write: its admission). One process builds a
-file at a time (`<state.db>.indexes.lock`, never waited for: another server already building it is left to it).
-A writer in another process waits for the build like for any other writer, within its retry budget
-(`hermes.store.db.Database.write`).
+turn running or waiting, and gives way to every writer, in any process: a build holds `<state.db>.build.lock`, and a
+`Database.write` that finds it held holds `<state.db>.build-wanted.lock` for the length of its write
+(`hermes.store.db`); the build's progress handler sees that, interrupts the statement (SQLite rolls it back) and
+starts again once the file and the server have been quiet for a moment. A turn arrives through such a write (its
+admission). One process builds a file at a time (the build lock is never waited for: another server already
+building it is left to it). A Hermes that does not know these locks (`main`) waits for the build within its own
+busy budget, as for any writer.
 """
 
 import enum
 import logging
 import sqlite3
-import threading
 import time
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.fs import FileLock, LockTimeout
 from hermes.core.owner import Background, Job, Stop
+from hermes.core.proc import probe_held
 from hermes.core.units import Seconds
+from hermes.store.db import build_lock, wanted_lock
 from hermes.store.state_upgrade import LEDGER
 
 TIMESTAMP_INDEX = "hermes_messages_timestamp"
@@ -88,8 +91,8 @@ class IndexProgress:
 
 
 class IndexBuild:
-    """The build of one file's missing indexes, owned by one server: `start` once it serves, `wanted` from its
-    writers before they take the write lock, `close` when it stops (the build is interrupted and joined).
+    """The build of one file's missing indexes, owned by one server: `start` once it serves, `close` when it stops
+    (the build is interrupted and joined).
 
     *busy*: whether the server has work a build would hold up (a turn running or waiting). *report*: each phase,
     from the build's thread."""
@@ -100,7 +103,7 @@ class IndexBuild:
         self._report = report
         self._jobs = Background("state-indexes")
         self._stop = Stop()           # the job's own, once it runs
-        self._wanted = threading.Event()
+        self._wanted = wanted_lock(path)
         self._job: Job | None = None
         self._began: float | None = None   # when the first statement began
         self._last_report = 0.0
@@ -115,10 +118,6 @@ class IndexBuild:
         self._job = self._jobs.thread(self.path.name, self._run, pending)
         return True
 
-    def wanted(self) -> None:
-        """A writer of this server is about to take the write lock: a running build gives way."""
-        self._wanted.set()
-
     def wait(self, timeout: Seconds | None = None) -> bool:
         """Whether the build ended (built, failed, closed, or nothing to build) within *timeout*."""
         return self._job is None or self._job.wait(timeout) is not None
@@ -131,7 +130,7 @@ class IndexBuild:
         if not self.path.is_file():
             return ()
         try:
-            with sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, isolation_level=None) as conn:
+            with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, isolation_level=None)) as conn:
                 return missing(conn)
         except sqlite3.Error as error:
             log.warning("%s: cannot read which indexes it has (%s); readers work without them", self.path, error)
@@ -140,7 +139,7 @@ class IndexBuild:
     def _run(self, stop: Stop, pending: tuple[str, ...]) -> None:
         self._stop = stop
         try:
-            with FileLock(f"{self.path}.indexes.lock", timeout=0):
+            with FileLock(build_lock(self.path), timeout=0):
                 self._build(pending)
         except LockTimeout:
             log.info("%s: another Hermes process is building its indexes", self.path)
@@ -163,10 +162,9 @@ class IndexBuild:
     def _until_built(self, conn: sqlite3.Connection, statement: str) -> bool:
         """Build one index, starting again after each time it gave way; False when the server stopped first."""
         while True:
-            if self._busy() or self._wanted.is_set():
-                # Wait until the server has been quiet for a moment: a writer that made the build give way gets
-                # the file first, and a turn that is starting is not met by a build that started again.
-                self._wanted.clear()
+            if self._busy() or probe_held(self._wanted):
+                # Wait until the server is quiet for a moment: a writer that made the build give way gets the
+                # file first, and a turn that is starting is not met by a build that started again.
                 if self._stop.wait(IDLE_LOOK):
                     return False
                 continue
@@ -198,8 +196,8 @@ class IndexBuild:
     def _tick(self) -> int:
         """SQLite's progress handler: nonzero interrupts the statement. It never asks *busy*: that takes the
         server's session locks, and a thread holding one may be the writer waiting for this build's lock (a turn
-        arrives through a write: `wanted`)."""
-        if self._stop.stopped or self._wanted.is_set():
+        arrives through a write, which holds the wanted lock)."""
+        if self._stop.stopped or probe_held(self._wanted):
             return 1
         now = time.monotonic()
         if now - self._last_report >= REPORT_EVERY:

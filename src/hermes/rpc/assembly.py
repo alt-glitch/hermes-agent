@@ -211,7 +211,6 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
     indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams))
-    state.before_write = indexes.wanted
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes)

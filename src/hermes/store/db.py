@@ -15,10 +15,12 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Iterator
-from contextlib import closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+from hermes.core.fs import FileLock
+from hermes.core.proc import probe_held
 from hermes.core.units import Millis, Seconds, to_seconds
 
 if TYPE_CHECKING:
@@ -29,6 +31,16 @@ T = TypeVar("T")
 BUSY_TIMEOUT_MS = Millis(5000)
 INSPECT_TIMEOUT = Seconds(5.0)  # how long a diagnostic read waits on a live writer
 WRITE_ATTEMPTS = 4
+
+
+def build_lock(path: Path) -> str:
+    """Held while a long write that can give way runs on the file at *path* (`hermes.store.state_indexes`)."""
+    return f"{path}.build.lock"
+
+
+def wanted_lock(path: Path) -> str:
+    """Held by a writer waiting for such a build: the build gives way while anyone holds it."""
+    return f"{path}.build-wanted.lock"
 
 
 class StoreError(Exception):
@@ -122,9 +134,6 @@ class Database:
         self._conn = conn
         self._lock = threading.Lock()
         self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
-        self.before_write: Callable[[], None] = _nothing
-        """Told before each write takes the lock: a long write of the same process that would hold the writer
-        up gives way (`hermes.store.state_indexes.IndexBuild.wanted`)."""
         self._identity = _identity(path) if str(path) != ":memory:" else None
 
     def replaced(self) -> bool:
@@ -177,8 +186,7 @@ class Database:
 
     def write(self, change: Callable[[sqlite3.Connection], T]) -> T:
         """Run *change* in one immediate transaction; retry the lock a bounded number of times."""
-        self.before_write()
-        with self._lock:
+        with self._lock, self._giving_way():
             for attempt in range(WRITE_ATTEMPTS):
                 try:
                     self._conn.execute("BEGIN IMMEDIATE")
@@ -198,6 +206,13 @@ class Database:
                     return change(self._conn)
         raise StoreBusy(f"{self.path}: write lock held by another process")
 
+    def _giving_way(self) -> AbstractContextManager[object]:
+        """While a build that can give way holds this file (any process), say so for the length of this write:
+        the build stops and starts again later, so the write waits a moment, not the whole build."""
+        if self._identity is None or not probe_held(build_lock(self.path)):
+            return nullcontext()
+        return FileLock(wanted_lock(self.path), timeout=None)
+
     def read(self, query: Callable[[sqlite3.Connection], T]) -> T:
         with self._lock:
             return query(self._conn)
@@ -205,10 +220,6 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
-
-
-def _nothing() -> None:
-    pass
 
 
 def upgrade_existing(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir: Path | None) -> UpgradeReport | None:

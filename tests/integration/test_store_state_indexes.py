@@ -17,12 +17,13 @@ import pytest
 from hermes.core.fs import FileLock
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
+from hermes.core.proc import probe_held
 from hermes.core.units import seconds
 from hermes.rpc import assembly
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId as WireSessionId
 from hermes.store.catalog import Catalog
-from hermes.store.db import Database
+from hermes.store.db import Database, build_lock, wanted_lock
 from hermes.store.queries import SessionQuery, query
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import insert_message, insert_session, inspect_history, open_state, open_state_reader
@@ -136,33 +137,69 @@ def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home:
     again.close()
 
 
-def test_a_build_gives_way_to_its_servers_writer_and_finishes_when_idle(home: Path) -> None:
+def test_a_writer_says_it_waits_only_while_a_build_holds_the_file(home: Path) -> None:
+    """Any `Database.write`, in any process: the build gives way while someone holds the wanted lock."""
     db = open_state(home)
-    held, asked = threading.Event(), threading.Event()
+    path = home / "state.db"
+    seen: list[bool] = []
+    try:
+        db.write(lambda conn: seen.append(probe_held(wanted_lock(path))))
+        with FileLock(build_lock(path), timeout=0):     # a build (here: this test) holds the file
+            db.write(lambda conn: seen.append(probe_held(wanted_lock(path))))
+        db.write(lambda conn: seen.append(probe_held(wanted_lock(path))))
+    finally:
+        db.close()
+    assert seen == [False, True, False]
+
+
+def test_a_build_gives_way_while_a_writer_waits_and_finishes_when_quiet(home: Path) -> None:
     path = home / "state.db"
     said: list[IndexProgress] = []
+    waiting = FileLock(wanted_lock(path), timeout=0)
 
     def report(progress: IndexProgress) -> None:   # said from the build while it holds the file
         said.append(progress)
         if progress.phase is Phase.STARTED:
             assert _held_for_writing(path)
-            held.set()
-            asked.wait(WAIT)                          # the server's writer asks for the file meanwhile
+            waiting.acquire()                         # a writer elsewhere says it waits
+        if progress.phase is Phase.PAUSED:
+            assert not _held_for_writing(path)        # the file is free for that writer
+            waiting.release()
 
     build = IndexBuild(path, busy=lambda: False, report=report)
-    db.before_write = lambda: (build.wanted(), asked.set())
     try:
         assert build.start()
-        assert held.wait(WAIT)
-        db.write(lambda conn: insert_message(conn, "s001", MessageRecord("user", "sent mid-build", 1.0), None))
         assert build.wait(WAIT)
+    finally:
+        build.close()
+    assert [p.phase for p in said] == [Phase.STARTED, Phase.PAUSED, Phase.DONE]
+    assert _missing(home) == ()
+
+
+def test_a_write_from_a_connection_the_server_does_not_own_lands_mid_build(home: Path) -> None:
+    """The agent's own `open_state`, a `chat -q` in another process: no hook, only the locks."""
+    path = home / "state.db"
+    db = open_state(home)
+    wrote: list[threading.Thread] = []
+
+    def write() -> None:
+        db.write(lambda conn: insert_message(conn, "s001", MessageRecord("user", "sent mid-build", 1.0), None))
+
+    def report(progress: IndexProgress) -> None:
+        if progress.phase is Phase.STARTED and not wrote:
+            wrote.append(threading.Thread(target=write))
+            wrote[0].start()
+
+    build = IndexBuild(path, busy=lambda: False, report=report)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+        wrote[0].join(WAIT)
     finally:
         build.close()
         db.close()
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM messages WHERE content = 'sent mid-build'").fetchone() == (1,)
-    assert [p.phase for p in said].count(Phase.PAUSED) == 1
-    assert said[-1].phase is Phase.DONE
     assert _missing(home) == ()
 
 
@@ -187,7 +224,7 @@ def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> No
 def test_one_process_builds_a_file_at_a_time(home: Path) -> None:
     said: list[IndexProgress] = []
     build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
-    with FileLock(f"{home / 'state.db'}.indexes.lock", timeout=0):
+    with FileLock(build_lock(home / "state.db"), timeout=0):
         started = build.start()
         assert build.wait(WAIT)
     build.close()
