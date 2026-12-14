@@ -310,6 +310,7 @@ try {
     // Poll with a long per-call patience: while the stream renders the page can stop answering for seconds; the
     // longest answer time is the worst main-thread stall a person would feel.
     let stall = 0
+    let storedAt = 0
     const deadline = performance.now() + 900_000
     for (;;) {
       if (performance.now() > deadline)
@@ -318,6 +319,18 @@ try {
       if (stored?.display_kind === 'failed_turn') {
         store.close()
         throw new Error(`the turn ended without the reply: ${stored.content.slice(0, 120)}`)
+      }
+      if (stored?.content.includes('REPLYENDMARK') && storedAt === 0) storedAt = performance.now()
+      if (storedAt > 0 && performance.now() - storedAt > 60_000) {
+        // The backend finished the turn a minute ago and the screen still lacks its end: say what the screen shows.
+        store.close()
+        await win!.screenshot(join(runDir, 'long-reply.png')).catch(() => undefined)
+        const seen = await win!
+          .eval<string>(
+            `(() => { const t = document.querySelector('.thread-scroll')?.textContent ?? ''; return JSON.stringify({ chars: t.length, start: t.includes(${JSON.stringify(long.slice(0, 40))}), tail: t.slice(-160) }) })()`,
+          )
+          .catch(error => String(error))
+        throw new Error(`stored, not on screen 60 s later (worst stall ${stall} ms): ${seen}`)
       }
       const asked = performance.now()
       // textContent, not innerText: the probe must not lay out a thread of thousands of elements four times a second.
