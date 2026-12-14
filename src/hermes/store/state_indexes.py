@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.fs import FileLock, LockTimeout
+from hermes.core.owner import Background, Job, Stop
 from hermes.core.units import Seconds
 from hermes.store.state_upgrade import LEDGER
 
@@ -97,10 +98,10 @@ class IndexBuild:
         self.path = path
         self._busy = busy
         self._report = report
-        self._stop = threading.Event()
+        self._jobs = Background("state-indexes")
+        self._stop = Stop()           # the job's own, once it runs
         self._wanted = threading.Event()
-        self._finished = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._job: Job | None = None
         self._began: float | None = None   # when the first statement began
         self._last_report = 0.0
         self._current = ("", 0, 0)
@@ -110,10 +111,8 @@ class IndexBuild:
         or another process holds its build."""
         pending = self._pending()
         if not pending:
-            self._finished.set()
             return False
-        self._thread = threading.Thread(target=self._run, args=(pending,), name="hermes-state-indexes", daemon=True)
-        self._thread.start()
+        self._job = self._jobs.thread(self.path.name, self._run, pending)
         return True
 
     def wanted(self) -> None:
@@ -122,12 +121,11 @@ class IndexBuild:
 
     def wait(self, timeout: Seconds | None = None) -> bool:
         """Whether the build ended (built, failed, closed, or nothing to build) within *timeout*."""
-        return self._finished.wait(timeout)
+        return self._job is None or self._job.wait(timeout) is not None
 
     def close(self) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join()
+        """Interrupt a running build (SQLite rolls it back) and wait for it."""
+        self._jobs.close(timeout=None)
 
     def _pending(self) -> tuple[str, ...]:
         if not self.path.is_file():
@@ -139,14 +137,13 @@ class IndexBuild:
             log.warning("%s: cannot read which indexes it has (%s); readers work without them", self.path, error)
             return ()
 
-    def _run(self, pending: tuple[str, ...]) -> None:
+    def _run(self, stop: Stop, pending: tuple[str, ...]) -> None:
+        self._stop = stop
         try:
             with FileLock(f"{self.path}.indexes.lock", timeout=0):
                 self._build(pending)
         except LockTimeout:
             log.info("%s: another Hermes process is building its indexes", self.path)
-        finally:
-            self._finished.set()
 
     def _build(self, pending: tuple[str, ...]) -> None:
         statements = dict(INDEXES)
@@ -173,7 +170,7 @@ class IndexBuild:
                 if self._stop.wait(IDLE_LOOK):
                     return False
                 continue
-            if self._stop.is_set():
+            if self._stop.stopped:
                 return False
             try:
                 conn.execute("BEGIN IMMEDIATE")
@@ -194,7 +191,7 @@ class IndexBuild:
                     conn.execute("ROLLBACK")
                 if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
                     raise
-                if self._stop.is_set():
+                if self._stop.stopped:
                     return False
                 self._say(Phase.PAUSED)
 
@@ -202,7 +199,7 @@ class IndexBuild:
         """SQLite's progress handler: nonzero interrupts the statement. It never asks *busy*: that takes the
         server's session locks, and a thread holding one may be the writer waiting for this build's lock (a turn
         arrives through a write: `wanted`)."""
-        if self._stop.is_set() or self._wanted.is_set():
+        if self._stop.stopped or self._wanted.is_set():
             return 1
         now = time.monotonic()
         if now - self._last_report >= REPORT_EVERY:

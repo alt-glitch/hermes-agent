@@ -18,6 +18,7 @@
 - `projects`: a profile's `projects.db` (`open_projects`, `ProjectStore`, `Project`).
 - `repair`: a malformed or write-rejecting `state.db` healed on a snapshot, as `main` heals one.
 - `migrate`: the upgrade engine every store file uses; `state_upgrade_steps` holds `main`'s own steps for `state.db`.
+- `state_indexes`: this build's own `state.db` indexes, built beside a running server (`IndexBuild`), never on open.
 - `schema/`: the DDL of each file, as data.
 """
 
@@ -88,6 +89,7 @@ __all__ += [
     "session_rows",
     "sessions",
     "skill_turns",
+    "state_indexes",
     "state_meta",
     "sweep",
     "titles",
