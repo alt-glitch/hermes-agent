@@ -65,7 +65,8 @@ def test_a_directory_s_rules_join_the_first_result_that_reaches_it_and_again_aft
 
 
 def test_a_conversation_that_skips_context_files_gets_no_hints(tmp_path: Path) -> None:
-    with scripted(tmp_path, [READ, {"text": "Read."}], SessionOptions(toolsets=("file",), ignore_rules=True)) as session:
+    options = SessionOptions(toolsets=("file",), ignore_rules=True)
+    with scripted(tmp_path, [READ, {"text": "Read."}], options) as session:
         session.run_turn("Read backend/app.py.")
         [result] = results(session)
         assert "app = None" in result and HINT not in result and RULES not in result

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from hermes.agent.notices import neutralise
 from hermes.agent.prompt import context_files
+from hermes.core import units
 from hermes.tools.files.search import PRUNE_DIRS
 from hermes.tools.knowledge import threats
 
@@ -46,14 +47,14 @@ class Hints:
 
     root: Path                         # the working directory, resolved
     home: Path | None                  # the user's home (None: unknown, so every root counts as wide)
-    seconds: float                     # a hint file read that takes longer is skipped
+    seconds: units.Seconds             # a hint file read that takes longer is skipped
     denied: Callable[[Path], bool]     # the file tools' read deny-list
     off: bool = False                  # a home or container root: not a project, nothing is discovered
     loaded: set[Path] = field(default_factory=set)
     digests: set[str] = field(default_factory=set)
 
     @classmethod
-    def at(cls, cwd: Path, home: Path | None, seconds: float, denied: Callable[[Path], bool]) -> Hints:
+    def at(cls, cwd: Path, home: Path | None, seconds: units.Seconds, denied: Callable[[Path], bool]) -> Hints:
         """Discovery rooted at *cwd*: the root itself is taken as loaded (the prompt carries its file), and its
         file's text is not sent again when another directory holds the same."""
         root = cwd.resolve()
@@ -141,7 +142,7 @@ class Hints:
             logger.warning("Context file %s blocked: %s", path.name, ", ".join(findings))
             content = (f"[BLOCKED: {path.name} contained potential prompt injection ({', '.join(findings)}). "
                        "Content not loaded.]")
-        content = context_files.truncated(content, path.name, MAX_CHARS, read_path=shown)
+        content = context_files.truncate(content, path.name, MAX_CHARS, read_path=shown)
         return f"[Subdirectory context discovered: {shown}]\n{neutralise(content)}"
 
     def _first(self, directory: Path, root: Path, *, timed: bool) -> tuple[Path, str] | None:

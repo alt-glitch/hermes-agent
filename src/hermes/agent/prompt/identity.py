@@ -4,7 +4,7 @@ import logging
 import re
 
 from hermes.agent.prompt import texts as texts
-from hermes.agent.prompt.context_files import empty_file, read_text, scanned, truncate
+from hermes.agent.prompt.context_files import cap, empty_file, read_text, scanned, truncate
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import ContextFile
 
@@ -36,7 +36,7 @@ def soul(facts: Facts, files: list[ContextFile] | None = None) -> str | None:
             files.append(empty_file("SOUL.md", path))
         return None
     safe = scanned(content, "SOUL.md", facts, files, soul=True, user_authored=_user_authored(facts))
-    return truncate(safe, "SOUL.md", facts, read_path=str(path))
+    return truncate(safe, "SOUL.md", cap(facts), read_path=str(path))
 
 
 def _user_authored(facts: Facts) -> bool:

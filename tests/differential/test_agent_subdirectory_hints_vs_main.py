@@ -19,6 +19,7 @@ from pathlib import Path
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.agent.prompt.hints import Hints
+from hermes.core.units import seconds
 
 NAMES = ("AGENTS.override.md", "AGENTS.md", "agents.md", "CLAUDE.md", "claude.md", ".cursorrules")
 DIRS = ("", "backend", "backend/src", "frontend", "deep/nested/path", "deep", "node_modules/pkg", "docs")
@@ -96,7 +97,7 @@ def make_case(root: Path, rng: random.Random) -> dict[str, object]:
 
 def ours(case: dict[str, object]) -> list[str | None]:
     home = Path(os.environ["HOME"]) if os.environ.get("HOME") else None
-    hints = Hints.at(Path(str(case["cwd"])), home, 5.0, lambda path: path.name == ".env")
+    hints = Hints.at(Path(str(case["cwd"])), home, seconds(5.0), lambda path: path.name == ".env")
     calls = case["calls"]
     assert isinstance(calls, list)
     return [hints.after(name, args) for name, args in calls]
