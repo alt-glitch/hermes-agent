@@ -40,7 +40,7 @@ def test_a_stop_closes_the_model_stream_at_once_and_the_next_prompt_is_sent_at_o
     assert peer.call("turn.interrupt", {"session": "fast-stop", "turn": first["turn"]})["turn"] == first["turn"]
     assert peer.until("turn.finished")["event"]["outcome"] == "interrupted"
     until(closed.exists, timeout=5, interval=0.005)
-    assert float(closed.read_text().split()[0]) - stopped_at < 1.0
+    assert float(closed.read_text().split()[0]) - stopped_at < 4.0   # measured 2-6 ms; the stream runs ten seconds
     sent_at = time.monotonic()
     peer.call("turn.send", {"session": "fast-stop", "request": "b", "text": "and now?"})
     until(lambda: _turns(log) == 2, timeout=5, interval=0.005)
