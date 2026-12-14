@@ -129,6 +129,9 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         installed = Outcome(False, "the installer did not publish the new launcher")
     if installed.ok:
         saved.discard()
+        prepared = tree.prepare_plugins(request.home, environ, say)   # main's enabled plugins, before its gateway restarts
+        if not prepared.ok:
+            say(f"  ⚠ {prepared.detail}")
         # A chat `/update` (gateway_mode): `main`'s gateway is the caller and restarts itself afterwards.
         if request.restart_gateway and not request.gateway_mode:
             restarted = restart_gateway(tree.launcher, request.home, environ)

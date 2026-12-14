@@ -12,6 +12,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from hermes.core.units import Seconds, seconds
+
 Say = Callable[[str], None]
 
 #: Present in every launcher this tree's pm writes, absent from `main`'s: how a launcher is told apart.
@@ -32,6 +34,9 @@ class Outcome(NamedTuple):
 
 
 #: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
+# The new build preparing every profile's plugin packages (a playwright is large): applied, as the install's own,
+# once the step's output has ended.
+_PLUGINS_TIMEOUT = seconds(1800)
 _NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
 
 
@@ -83,7 +88,32 @@ class Tree(NamedTuple):
         """Run this tree's own `pm install` (tools, the Python environment, the launcher), the step a
         fresh install runs, streaming its output. `python` is any CPython that can run pm (stdlib)."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); from pm.cli import main; sys.exit(main(['install']))"
-        command = [python, "-I", "-c", code, str(self.root / "src")]
+        ran = self._stream([python, "-I", "-c", code, str(self.root / "src")], environ, say, seconds(timeout))
+        if isinstance(ran, str):
+            return Outcome(False, f"could not run the new version's installer: {ran}")
+        code_, lines = ran
+        if code_ != 0:
+            said = [line.strip() for line in lines if line.strip()]
+            last = next((line for line in reversed(said) if line.startswith("error")), said[-1] if said else "")
+            return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
+        return Outcome(True, "installed")
+
+    def prepare_plugins(self, home: Path, environ: Mapping[str, str], say: Say) -> Outcome:
+        """The new version prepares the enabled plugins' Python packages it has not prepared, in every profile of
+        *home*'s data root (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an
+        update (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
+        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"],
+                           {**environ, "HERMES_HOME": str(home)}, say, _PLUGINS_TIMEOUT)
+        if isinstance(ran, str):
+            return Outcome(False, f"plugin packages not prepared: {ran}")
+        if ran[0] != 0:
+            return Outcome(False, f"plugin packages not prepared: `hermes update --prepare-plugins` exited {ran[0]}")
+        return Outcome(True, "plugin packages prepared")
+
+    def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,
+                timeout: Seconds) -> tuple[int, list[str]] | str:
+        """Run *command* in this checkout, each output line said indented as it comes: (exit code, lines), or
+        why it could not run."""
         lines: list[str] = []
         try:
             with subprocess.Popen(
@@ -100,14 +130,9 @@ class Tree(NamedTuple):
                 for line in process.stdout:
                     lines.append(line.rstrip("\n"))
                     say("  " + line.rstrip("\n"))
-                code_ = process.wait(timeout=timeout)
+                return process.wait(timeout=timeout), lines
         except (OSError, subprocess.SubprocessError) as error:
-            return Outcome(False, f"could not run the new version's installer: {error}")
-        if code_ != 0:
-            said = [line.strip() for line in lines if line.strip()]
-            last = next((line for line in reversed(said) if line.startswith("error")), said[-1] if said else "")
-            return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
-        return Outcome(True, "installed")
+            return str(error)
 
     def answers(self, environ: Mapping[str, str], timeout: float = 120) -> Outcome:
         """The installed launcher starts and runs a command that loads the CLI and reads the home."""
