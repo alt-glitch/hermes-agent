@@ -79,6 +79,11 @@ class Computer:
             self.minted.clear()
         if params["grant"] not in self.minted:
             raise DeviceRequestError(4403, "unknown grant")
+        if "hang-forever" in params["command"]:  # an app that never answers: wait until the server gives up
+            gave_up = threading.Event()
+            while not cancelled():
+                gave_up.wait(0.05)
+            raise DeviceRequestError(0, "the request was stopped")
         env = {"HOME": str(self.root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
         done = subprocess.run(["bash", "-c", params["command"]], cwd=self.root, env=env, capture_output=True,
                               input=params.get("stdin", ""), text=True, timeout=params["timeout_s"])
@@ -259,3 +264,29 @@ def test_the_consent_card_gets_the_whole_action(tmp_path: Path, computer: Comput
     call("patch", path="a.txt", old_string="old", new_string="new", device="user")
     assert computer.sent[-1][1]["summary"] == "Edit a.txt"
     assert computer.sent[-1][1]["detail"] == "--- replace ---\nold\n--- with ---\nnew"
+
+
+def test_a_sandboxed_agent_still_asks_before_a_dangerous_command_on_the_users_computer(
+        tmp_path: Path, computer: Computer) -> None:
+    """The agent's docker sandbox clears dangerous commands for itself; the user's computer is no sandbox, so the
+    approval gate holds there (main: "the backend's own command approvals still apply")."""
+    (computer.root / "keep").mkdir()
+    ctx = _context(tmp_path, computer, TERMINAL_ENV="docker")
+    ctx = ToolContext(ctx.home, ctx.cwd, ctx.environ, ctx.config, ctx.session_id, ctx.platform, ctx.state,
+                      oneshot=True, user_device=computer)
+    result = _caller(ctx, _surface(ctx, computer.device))("terminal", command=f"rm -rf {computer.root}/keep",
+                                                          device="user")
+    assert "device.exec" not in computer.methods() and (computer.root / "keep").is_dir()
+    assert result["status"] == "blocked" and result["error"].startswith("BLOCKED: Command flagged as dangerous")
+
+
+def test_a_command_that_outlasts_its_timeout_is_stopped_there(tmp_path: Path, computer: Computer) -> None:
+    """A sent exec the app never answers may still be running on the user's computer: at its timeout it is cancelled
+    there (the same exec id) and reported as timed out, never as "did not run"."""
+    ctx = _context(tmp_path, computer)
+    result = _caller(ctx, _surface(ctx, computer.device))("terminal", command="hang-forever", timeout=1,
+                                                          device="user")
+    assert result["exit_code"] == 124 and "timed out after 1s" in result["output"]
+    sent = {method: params for method, params in computer.sent}
+    assert sent["device.cancel"]["exec_id"] == sent["device.exec"]["exec_id"]
+    close(ctx.state)

@@ -14,6 +14,7 @@ Off never gets one. Every `device.*` request goes to the declaring connection al
 import re
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 
 from hermes.core.json import JsonMapping
 from hermes.core.units import Seconds
@@ -58,6 +59,10 @@ class SessionDeviceRoute:
             self._withdrawn = False
             self._grants.drop()
         self.connection, self._device = connection, device
+
+    def move_to(self, connection_id: str) -> None:
+        """The saved connection whose per-agent setting judges this route now."""
+        self._device = replace(self._device, connection_id=connection_id)
 
     def connected(self) -> bool:
         declared = self.connection.device
@@ -130,7 +135,10 @@ class DeviceRoutes:
                 if isinstance(device, UserDevice) and not self._off(device):
                     route.redeclare(device, connection)   # a reconnect keeps the chat's grants
                 else:  # reconnected with the setting Off: the chat keeps the device, withdrawn
+                    # Its owner moves with it (the attaching connection's setting judges it now, main 7cc6e76ec7);
+                    # the facts stay, an Off declaration carries none.
                     route.connection = connection
+                    route.move_to(device.connection_id if isinstance(device, UserDevice) else "")
                     route.withdraw(device_off=isinstance(device, DeviceOff))
                 return
             if isinstance(device, UserDevice) and not self._off(device):

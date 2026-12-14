@@ -37,7 +37,9 @@ def terminal_guard(args: Mapping[str, object], ctx: ToolContext) -> Request | No
     command = args.get("command")
     if not isinstance(command, str) or not command.strip():
         return None
-    return Request(Kind.COMMAND, command, isolated=isolated(ctx.config, ctx.environ))
+    # A command for the user's own computer is never sandboxed, whatever the agent's own backend is.
+    on_device = args.get("device") == "user"
+    return Request(Kind.COMMAND, command, isolated=not on_device and isolated(ctx.config, ctx.environ))
 
 
 def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:

@@ -175,8 +175,26 @@ class Roster:
             f"You are `@{self.handle(self.me)}`. Your teammates (live roster; roles from their "
             "profiles):\n"
             + ("\n".join(lines) or "- (no teammates yet)")
+            + self._relay_paragraph()
             + self._peer_paragraph()
         )
+
+    def _relay_paragraph(self) -> str:
+        """The agents on the desktop's other connections, each under the one form that reaches it (main's
+        `_remote_paragraph`); "" while the relay roster is empty."""
+        from hermes.tools.bots import relay
+
+        me = self.member(self.me)
+        rows = relay.roster(me.path) if me else []
+        if not rows:
+            return ""
+        taken = set(self.names) | {self.handle(n) for n in self.names} | set(self.aliases())
+        lines = [" — ".join(p for p in (f"- `@{form}`", f"on {row.connection_label or row.connection_id}", row.title,
+                                        row.description) if p)
+                 for row, form in zip(rows, relay.forms(rows, taken), strict=True)]
+        return ("\n\nTeammates on OTHER connected machines (reachable through the Desktop relay — message them with "
+                "message_agent exactly like local teammates; replies arrive as completion notifications the same way, "
+                "or via reply_delivery=\"poll\" as below):\n" + "\n".join(lines))
 
     def _peer_paragraph(self) -> str:
         peers = self.peers()
