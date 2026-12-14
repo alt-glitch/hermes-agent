@@ -51,7 +51,7 @@ NODES = (
         A('--recover', action='store_true', help="Discover first; start (or replace an older Hermes's) gateway only when it is not ready", mutex=1),
         A('--timeout', default='60', help='Start deadline in seconds for --start/--recover (default: 60)'),
     )),
-    C(('gateway', 'service-status'),
+    C(('gateway', 'service-status'), handler=_gateway('service_status'),
       help='Report the login gateway service as one JSON line (read-only)',
       description='Print whether this host can run the gateway as a login service, whether it is installed, and the saved install choice. Never starts or installs anything.',
       arguments=(

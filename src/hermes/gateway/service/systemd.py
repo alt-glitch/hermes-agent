@@ -16,7 +16,7 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from hermes.core.home import account_home
 from hermes.gateway.service import DESCRIPTION, gateway_argv
@@ -85,7 +85,7 @@ def systemctl(environ: Mapping[str, str], *args: str, system: bool = False,
                           check=False, timeout=timeout)
 
 
-def manager() -> str:
+def manager() -> Literal["systemd", "launchd", "windows"]:
     return "launchd" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else "systemd"
 
 
@@ -213,7 +213,23 @@ def _uninstall_other(home: Home, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def uninstall(home: Home, environ: Mapping[str, str], *, keep_running: bool) -> int:
+def disable_login(home: Home, environ: Mapping[str, str]) -> None:
+    """Start at login off, nothing stopped: the user unit disabled (kept on disk), the launchd agent's plist
+    removed (no bootout), the Scheduled Task deleted (a running gateway keeps running)."""
+    from hermes.gateway.service import launchd_and_tasks as other
+
+    match manager():
+        case "launchd":
+            other.launchd_path(home, environ).unlink(missing_ok=True)
+        case "windows":
+            other.schtasks(environ, "/Delete", "/TN", other.task_name(home, environ), "/F")
+            other.task_path(home).unlink(missing_ok=True)
+        case _:
+            if unit_path(home, environ).exists():
+                systemctl(environ, "disable", unit_name(home, environ), timeout=30)
+
+
+def uninstall(home: Home, environ: Mapping[str, str]) -> int:
     if manager() != "systemd":
         return _uninstall_other(home, environ)
     path, name = unit_path(home, environ), unit_name(home, environ)
@@ -223,13 +239,9 @@ def uninstall(home: Home, environ: Mapping[str, str], *, keep_running: bool) -> 
         print("✓ User service uninstalled")
         return 0
     systemctl(environ, "disable", name)
-    if keep_running:
-        print(f"✓ {name} will no longer start at login")
-        return 0
     systemctl(environ, "stop", name)
     path.unlink()
     systemctl(environ, "daemon-reload")
     print(f"✓ Removed {path}")
     print("✓ User service uninstalled")
     return 0
-
