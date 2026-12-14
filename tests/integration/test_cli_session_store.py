@@ -45,6 +45,28 @@ def test_a_fork_marker_naming_another_row_lists_the_chat_once_at_its_tip(tmp_pat
     assert [line.split()[-1] for line in lines[2:]] == ["tip"]
 
 
+def test_the_listing_preview_reads_past_every_leading_compaction_carrier(tmp_path: Path) -> None:
+    """A listing reads its rows' previews in one statement, a few first rows per session; a session that opens
+    with more carriers than that (each a summary with nothing the user typed kept) still shows what they typed."""
+    home = tmp_path / "h"
+    open_state(home).close()
+    carrier = "[CONTEXT SUMMARY]: earlier turns, summarised"
+    firsts = {"three-carriers": [carrier, carrier, carrier, "typed after three summaries"],
+              "one-carrier": [carrier, "typed after one summary"], "plain": ["typed first", "typed second"],
+              "only-carriers": [carrier, carrier]}
+    with sqlite3.connect(home / "state.db") as conn:
+        for n, (ident, texts) in enumerate(firsts.items()):
+            conn.execute("INSERT INTO sessions (id, source, started_at, message_count) VALUES (?, 'cli', ?, ?)",
+                         (ident, 100 + n, len(texts)))
+            conn.executemany("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)",
+                             [(ident, text, 100 + n + i / 10) for i, text in enumerate(texts)])
+    shown = {line.split()[-1]: line for line in _run(home, "sessions", "list").stdout.splitlines()[2:]}
+    assert "typed after three summaries" in shown["three-carriers"]
+    assert "typed after one summary" in shown["one-carrier"]
+    assert "typed first" in shown["plain"]
+    assert "typed" not in shown["only-carriers"] and "SUMMARY" not in shown["only-carriers"]
+
+
 def _family(home: Path) -> None:
     open_state(home).close()
     with sqlite3.connect(home / "state.db") as conn:
