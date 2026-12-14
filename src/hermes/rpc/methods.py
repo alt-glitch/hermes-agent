@@ -901,8 +901,10 @@ class Send:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Receipt:
     request: RequestId
-    status: Literal["started", "queued", "steered", "redirected", "done"]
-    """"done": a duplicate of a request whose turn already finished."""
+    status: Literal["started", "queued", "steered", "redirected", "done", "unknown"]
+    """"done": a duplicate of a request whose turn already finished. "unknown": a duplicate of a request whose turn
+    was lost with a server that died while it ran; it is never run again here (what it did before is unknown), so a
+    person who wants it again sends it as a new request (harness 34; `main` fences such a turn `unknown`)."""
     turn: TurnId | None = None
     duplicate: bool = False
     """This request id was seen before; nothing new was done."""

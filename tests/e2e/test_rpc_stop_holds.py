@@ -164,6 +164,11 @@ def test_messages_queued_behind_a_turn_lost_with_the_server_wait_until_resumed(w
         assert state["turn"] is None and [(q["request"], q["held"]) for q in state["queue"]] == [("l-2", True)]
         peer.call("ping", {})
         assert _started(peer) == []
+        # A resend of the lost request (a client that never heard back) is answered unknown, not done, and runs
+        # nothing: what the lost turn did before the server died is unknown (main fences it `unknown`).
+        resent = peer.call("turn.send", {"session": "lost", "request": "l-1", "text": "Slow one."})
+        assert (resent["status"], resent["duplicate"]) == ("unknown", True)
+        assert _started(peer) == []
         mark = len(peer.events)
         assert peer.call("turn.resume", {"session": "lost"})["turn"] is not None
         assert peer.until("turn.finished", since=mark, timeout=30)["event"]["outcome"] == "answered"

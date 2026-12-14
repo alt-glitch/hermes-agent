@@ -553,7 +553,7 @@ class Live:
         if stored is None:
             # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
             stored_row = self.ledger.stored(params.session, params.request)
-            return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
+            return Receipt(request=params.request, status="unknown", duplicate=True) if stored_row else None
         return _receipt(params.request, stored, duplicate=True)
 
     def interrupt(self, key: SessionId, turn: TurnId | None, *, hold: bool = False) -> TurnId | None:
@@ -761,7 +761,7 @@ class Live:
         request = RequestId(admission.request)
         if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
             self.ledger.finish(admission.id, "unknown")
-            return Receipt(request=request, status="done", duplicate=True)
+            return Receipt(request=request, status="unknown", duplicate=True)
         payload = admission.payload
         if payload.get("completion") is True:   # the notification stays with its source; the next open runs it
             self.ledger.finish(admission.id, "unknown")
@@ -1016,9 +1016,11 @@ def _silent(claim: Claim) -> bool:
 
 
 def _receipt(request: RequestId, admission: Admission, *, duplicate: bool) -> Receipt:
-    status = admission.status.value
-    shown = "queued" if status == "queued" else "started" if status == "started" else "done"
-    return Receipt(request=request, status=shown, duplicate=duplicate)
+    match admission.status.value:
+        case "queued" | "started" | "unknown" as status:
+            return Receipt(request=request, status=status, duplicate=duplicate)
+        case _:
+            return Receipt(request=request, status="done", duplicate=duplicate)
 
 
 class TurnHost:
