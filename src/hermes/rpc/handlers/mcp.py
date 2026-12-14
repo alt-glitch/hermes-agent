@@ -2,6 +2,7 @@
 or starting a browser sign-in requires an explicit request against the reviewed revision."""
 
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
@@ -286,15 +287,30 @@ def set_key(call: Call[Services], params: mt.SetMcpKey) -> mt.McpKeySaved:
 
 
 _SEEN = ("connected", "connecting", "failed", "lazy")
+# main's desktop `isLoopbackPreviewUrl` (lib/local-preview.ts): the hosts that are this machine.
+_LOOPBACK = re.compile(r"^(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|::1)$")
 
 
-def _status_row(name: str, raw: Mapping[str, object], configured: bool) -> mt.McpServerStatus:
+def _local_server(raw: object) -> bool:
+    """A spawned command or a loopback URL (main's `isLocalMcpServer`)."""
+    url = raw.get("url") if isinstance(raw, Mapping) else None
+    if not isinstance(url, str):
+        return True
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(_LOOPBACK.match((parts.hostname or "").rstrip(".")))
+
+
+def _status_row(name: str, raw: Mapping[str, object], configured: object | None) -> mt.McpServerStatus:
     tools = raw.get("tools")
     return mt.McpServerStatus(
         name=name, transport=str(raw.get("transport", "")), tools=tools if isinstance(tools, int) else 0,
         connected=raw.get("connected") is True, disabled=raw.get("disabled") is True,
         status=str(raw.get("status", "configured")), needs_auth=raw.get("needs_auth") is True,
-        source="config" if configured else "plugin")
+        source="plugin" if configured is None else "config",
+        local=raw.get("transport") == "stdio" if configured is None else _local_server(configured))
 
 
 def status(call: Call[Services], params: m.Empty) -> mt.McpStatus:
@@ -310,11 +326,12 @@ def status(call: Call[Services], params: m.Empty) -> mt.McpStatus:
         disabled = not server_enabled(raw if isinstance(raw, Mapping) else {})
         rows[str(name)] = mt.McpServerStatus(
             name=str(name), transport=str(cfg.transport) if cfg else "", tools=0, connected=False,
-            disabled=disabled, status="disabled" if disabled else "configured", needs_auth=False, source="config")
+            disabled=disabled, status="disabled" if disabled else "configured", needs_auth=False, source="config",
+            local=_local_server(raw))
     for hub in call.services.engine.mcp_hubs():  # most recently used conversation first
         for raw in hub.status():
             name = str(raw.get("name", ""))
-            seen = _status_row(name, raw, name in configured)
+            seen = _status_row(name, raw, configured.get(name))
             known = rows.get(name)
             if known is None or (known.status not in _SEEN and (seen.status in _SEEN or seen.needs_auth)):
                 rows[name] = seen

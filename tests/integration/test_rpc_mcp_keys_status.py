@@ -96,13 +96,16 @@ def test_status_without_a_running_conversation_never_connects(tmp_path: Path, li
     port = listener.getsockname()[1]
     (tmp_path / "config.yaml").write_text(
         f"mcp_servers:\n  remote:\n    url: http://127.0.0.1:{port}/mcp\n  signin:\n    url: http://127.0.0.1:{port}/o\n"
-        f"    auth: oauth\n  off:\n    command: notes-mcp\n    enabled: false\n")
+        f"    auth: oauth\n  off:\n    command: notes-mcp\n    enabled: false\n  far:\n    url: https://example.org/mcp\n"
+        f"  six:\n    url: http://[::1]:{port}/mcp\n")
     with closing(Client(tmp_path)) as client:
         rows = {row["name"]: row for row in client.ok("mcp.status")["servers"]}
         assert not _connected(listener)
-    assert {name: (row["status"], row["connected"], row["disabled"], row["source"]) for name, row in rows.items()} == {
-        "remote": ("configured", False, False, "config"), "signin": ("configured", False, False, "config"),
-        "off": ("disabled", False, True, "config")}
+    assert {name: (row["status"], row["connected"], row["disabled"], row["source"], row["local"])
+            for name, row in rows.items()} == {
+        "remote": ("configured", False, False, "config", True), "signin": ("configured", False, False, "config", True),
+        "off": ("disabled", False, True, "config", True), "far": ("configured", False, False, "config", False),
+        "six": ("configured", False, False, "config", True)}
     assert rows["remote"]["transport"] == "http" and rows["off"]["transport"] == "stdio"
 
 

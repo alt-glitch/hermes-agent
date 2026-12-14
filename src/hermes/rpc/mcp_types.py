@@ -96,7 +96,8 @@ class McpServerStatus:
 
     `status`: connected, connecting, failed, lazy (registered, not started until a tool needs it), disabled,
     or configured (no running conversation has it). `needs_auth`: parked until someone signs in. `source`:
-    config (config.yaml) or plugin (declared by an enabled plugin)."""
+    config (config.yaml) or plugin (declared by an enabled plugin). `local`: it runs beside the agent (a command,
+    or a loopback URL), so a failure is usually an app that is not open, not an outage."""
 
     name: str
     transport: str
@@ -106,6 +107,7 @@ class McpServerStatus:
     status: str
     needs_auth: bool
     source: str
+    local: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
