@@ -83,6 +83,13 @@ class Calls:
         """The kernel's interface: answered inline, one call at a time, as main's execute_code does."""
         reply(self(tool, args))
 
+    def waited(self) -> float:
+        """Never: a call answered inline holds the kernel's loop, so the deadline is not read while it runs."""
+        return 0.0
+
+    def expired(self) -> None:
+        """Nothing to stop: an inline call has ended before the deadline is read."""
+
     def _run(self, tool: str, args: object) -> str:
         try:
             arguments = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)

@@ -3,17 +3,22 @@ path a direct call takes (an `approvals.deny` rule and the hardline floor refuse
 catches as `ToolError`), the call budget refuses at the call site, any tool of the conversation is reachable by name,
 and the run is published as values whose calls each end once."""
 
+import itertools
 import json
 import os
+import select
+import threading
 from pathlib import Path
 
 import pytest
 
+from hermes.agent.questions import Asking, OpenQuestion
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.program import Program, ProgramCallFailed
-from hermes.model import ToolCall
+from hermes.model import Cancel, ToolCall
 from hermes.tools.exec.code.handler import execute_code
+from hermes.tools.questions.types import ApprovalReply
 from hermes.tools.registry.dispatch import run
 from hermes.tools.registry.surface import build
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
@@ -194,3 +199,118 @@ def test_long_output_keeps_its_head_and_its_tail(tmp_path: Path) -> None:
     output = result["output"]
     assert output.startswith("FIRST-LINE") and output.rstrip().endswith("LAST-LINE"), output[-200:]
     assert len(output) < 60_000 and "truncated" in output.lower(), len(output)
+
+
+def _ended(pid_file: Path) -> int:
+    """A descriptor that becomes readable when the program's kernel process (pid in *pid_file*) has exited."""
+    return os.pidfd_open(int(pid_file.read_text()))
+
+
+class _HeldHook(_Hooks):
+    """A plugin `tool.before` hook that holds a terminal call until the program's kernel is gone (its timeout
+    killed it), so the call reaches the approval gate after the program's end."""
+
+    def __init__(self, pid_file: Path) -> None:
+        super().__init__()
+        self.pid_file = pid_file
+
+    def before(self, session_id: str, call_id: str, name: str, args: object) -> tuple[None, str]:
+        if name == "terminal":
+            ended = _ended(self.pid_file)
+            try:
+                select.select([ended], [], [], 60)
+            finally:
+                os.close(ended)
+        return super().before(session_id, call_id, name, args)
+
+
+def _asked_run(tmp_path: Path, code: str, host: object, hooks: _Hooks | None = None) -> tuple[threading.Thread, dict]:
+    """execute_code in code mode with a person to ask (`Asking`, as a session builds it), on its own thread. The
+    program's working directory has `build/` and a FIFO `ready`; its timeout is 1 s."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    (work / "build").mkdir(parents=True)
+    os.mkfifo(work / "ready")
+    (home / "config.yaml").write_text("code_execution:\n  code_mode: true\n  timeout: 1\napprovals:\n  mode: manual\n")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
+    config = ConfigStore(home).load(lookup=environ.get)
+    surface = build(SurfaceContext("cli", "fake-model", "custom", False, config, environ))
+    call = ToolCall("call_1", "execute_code", json.dumps({"code": code}))
+    turn = Cancel()
+    asking = Asking(host=host, cancel=turn, emit=lambda _event: None, ids=itertools.count(), session_id="s1")
+    seen: list[Program] = []
+    state = ConversationState(observe_program=seen.append)
+    ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=config, session_id="s1", platform="cli",
+                      state=state, cancel=turn, ask=asking.for_call(call), hooks=hooks)
+    out: dict = {"seen": seen, "work": work, "turn": turn}
+
+    def go() -> None:
+        try:
+            out["result"] = json.loads(run(call, surface, ctx).content)
+        finally:
+            state.close()
+
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    return thread, out
+
+
+_PID = "import os\nopen('pid', 'w').write(str(os.getpid()))\n"
+
+
+def test_time_at_a_prompt_does_not_count_against_the_programs_timeout(tmp_path: Path) -> None:
+    """A nested command waits for its approval while the program's own work runs past its 1 s timeout; the program
+    neither ends nor loses its kernel while the person decides, and runs on once they allow it (Claude Code's rule
+    for code mode: time at a prompt is not program time)."""
+    opened: list[OpenQuestion] = []
+    asked = threading.Event()
+
+    def host(question: OpenQuestion) -> None:
+        opened.append(question)
+        asked.set()
+
+    code = (_PID + "import threading, time\n"
+            "def work():\n    time.sleep(2)\n    open('ready', 'w').write('x')\n"   # the program's own 2 s of work
+            "threading.Thread(target=work).start()\n"
+            "from hermes_tools import terminal\nterminal('rm -rf build')\nprint('after the prompt')\n")
+    ready: int | None = None
+    thread, out = _asked_run(tmp_path, code, host)
+    try:
+        ready = os.open(out["work"] / "ready", os.O_RDONLY | os.O_NONBLOCK)
+        assert asked.wait(60), "the nested command was never put to the person"
+        ended = _ended(out["work"] / "pid")
+        try:   # the program's work is done (or, wrongly, its kernel was killed at the deadline)
+            select.select([ready, ended], [], [], 60)
+        finally:
+            os.close(ended)
+        opened[0].answer(ApprovalReply("once"))
+        thread.join(60)
+    finally:
+        out["turn"].set("test over")
+        thread.join(30)
+        if ready is not None:
+            os.close(ready)
+    result = out["result"]
+    assert result["status"] == "success" and result["output"].strip() == "after the prompt", result
+    assert not (out["work"] / "build").exists()
+    assert out["seen"][-1].state.kind == "succeeded"
+
+
+def test_a_call_that_reaches_its_prompt_after_the_program_timed_out_is_not_asked_and_does_not_run(
+        tmp_path: Path) -> None:
+    """A hook holds a nested command until the program's timeout has killed its kernel: the program ends `timeout`,
+    and the command is never put to the person nor run (no call acts after its program's end)."""
+    opened: list[OpenQuestion] = []
+
+    def host(question: OpenQuestion) -> None:   # a person who would allow it at once
+        opened.append(question)
+        question.answer(ApprovalReply("once"))
+
+    code = _PID + "from hermes_tools import terminal\nterminal('rm -rf build')\n"
+    thread, out = _asked_run(tmp_path, code, host, hooks=_HeldHook(tmp_path / "work" / "pid"))
+    thread.join(60)
+    assert not thread.is_alive()
+    result = out["result"]
+    assert result["status"] == "timeout", result
+    assert opened == [] and (out["work"] / "build").exists()
+    assert [c.state.kind for c in out["seen"][-1].calls] == ["interrupted"]

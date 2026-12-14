@@ -35,6 +35,14 @@ class Dispatch(Protocol):
 
     def submit(self, tool: str, args: object, reply: Callable[[str], None]) -> None: ...
 
+    def waited(self) -> float:
+        """Seconds the calls have spent waiting on a person: not counted against the cell's deadline."""
+        ...
+
+    def expired(self) -> None:
+        """The cell's deadline passed (told before the kernel is killed): no call it made may start or ask now."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Spec:
@@ -160,7 +168,8 @@ class Kernel:
             while True:
                 if cancelled():
                     return Settled("interrupted", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
-                if deadline is not None and time.monotonic() > deadline:
+                if deadline is not None and time.monotonic() - dispatch.waited() > deadline:
+                    dispatch.expired()
                     return Settled("timeout", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
                 if not sel.get_map():
                     return Settled("error", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
