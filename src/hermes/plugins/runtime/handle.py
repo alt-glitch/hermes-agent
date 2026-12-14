@@ -144,7 +144,8 @@ class PluginHandle:
     def sessions(self) -> StoredSessions:
         from hermes.plugins.runtime.sessions import StoredSessions
 
-        return StoredSessions(self._home.path)
+        return StoredSessions(self._home.path, profile=self._home.profile.name,
+                              sources=("cron", *(p.name for p in self._manifest.platforms)))
 
     @property
     def settings(self) -> Mapping[str, Any]:
