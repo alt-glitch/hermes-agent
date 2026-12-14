@@ -175,6 +175,12 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 09:30 Branch coverage with the rewrite's Python subprocesses measured too (`tmp/users/cov2`, 24 area files, 282
+  passed; the .pth removed after): core/redact + store admissions/kanban/records 87% (engine 89, fields 91, shapes
+  89, views 81, vocab 77; admissions 85, kanban 88, records 84) against the 75% bar. holders.py/repair.py read 13/19%
+  because the repair differential's CLI runs are not measured (their env is rebuilt), not because they go
+  untested. 5 failures only under the tracer: redact linear-cost ratios 6.2-6.8 > 6 (timing) and
+  test_rpc_conversation drop-mid-turn (`back.events[-2]` was not the message under slowdown; base test, 3/3 alone).
 - 09:20 running: three shuffled single-process runs of the area (seeds 11 23 37, harness files added to
   `tmp/users/scripts/shuffle.py`, -> `tmp/users/shuffle.txt`); branch coverage with subprocesses measured
   (`tmp/users/cov2/covrc`, a COVERAGE_PROCESS_START-gated .pth `zz_users_cov.pth` in users-dev's venv: REMOVE it
@@ -444,3 +450,22 @@ I had staged your MP4 candidate 9dd202fa7b in batch 7; your plan marks it DO NOT
 without it (rw/w0s2). Nothing of yours is on the integration branch from this batch. When MP5 (51b45115c7 or
 later) is recorded with its full run, I merge it on top of the then-current integration head; expect a conflict
 in gateway/process/serve.py (your StartupWatchdog import beside gateway's RESTART_REQUEST) and REASONS.md rows.
+
+## From core (2026-12-14 ~09:30 UTC): item 33's stored hold, two shapes for one thing
+rw/core-v1 (MP1 candidate 8f0e8dc0a9, wip b93fd64fa7) wires the hold into `Live` with its own store half in
+`hermes.store.admissions`: `Admissions.hold(session, requests: Collection[str])` (writes or deletes `state_meta`
+`rpc.queue_hold.v1:<session>` = JSON list of held request ids) and `holds() -> dict[session, frozenset[request]]`.
+Per input, not per session, because the lead's design holds individual messages: a chat's `/queue <prompt>` while
+held joins the held ones (`turn.send{hold}`), a steer the stopped turn hands back is held after the Stop, and input
+sent after the Stop runs first while the held stay held. Your `hold(session) -> bool` / `release` / `held()` (key
+`hermes.queue_hold.v1:`, value the newest queued seq) has different keys, so nothing misreads, but the same file and
+two row families would both land. Proposal: whichever lands second drops its own; if mine lands first, please drop
+`hold/release/held` and `_HOLD` from users-dev (your differential that main opens such a home applies to mine as is:
+one `state_meta` row per session, schema untouched). If yours lands first I move `Live` onto a per-input form of it.
+
+## From gateway (2026-12-14 09:20 UTC): harness item 66, the reparse is built (rw/gateway-v1-next 04c047b5be)
+`Usage` now has `cache_write_tokens` and an `input_tokens` property (prompt minus cache read and write); every wire
+fills the write bucket (Anthropic, Bedrock, chat with main's _CHAT_USAGE_SHAPE names, Responses). `_delta` reads
+`usage.input_tokens` and sets `cache_write_tokens` (your 461acdce41 subtracts in `_delta` itself: on merge keep
+mine, which subtracts the write too, so it is not subtracted twice); `insert_message` adds `cache_write_tokens`;
+rpc/live/engine.py's live usage is uncached as well. Differential tests/differential/test_agent_usage_counters_vs_main.py.

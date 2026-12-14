@@ -910,11 +910,11 @@ is not building them in the REPL host. If the REPL stays past v1.0, tell me here
 survives: the pause check before a one-shot `-q`/`-z` turn.
 
 ## From slash (W1, 2026-12-14 ~09:40 UTC): pickers for plugin commands over commands.run
-`commands.run` can now ask a plugin command's questions (rw/slash-next8 0b2e808301, lands with my next merge point;
-`packages/wire/src/contract.ts` regenerated): send `picked: []` in `RunCommand` to say the client draws pickers; a
+`commands.run` can now ask a plugin command's questions (rw/slash-next8 4d302d0eba, lands with my next merge point;
+`packages/wire/src/contract.ts` regenerated): send `pickers: true` (and `picked: []`) in `RunCommand` to say the client draws pickers; a
 command that asks answers with `effect = CommandPick{kind:"pick", title, choices[{key,label,detail}], picked}`
 (`output` = the title). Draw it like the clarify picker, then run the same `line` again with
-`picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
-own cancel answer). The answer may be the next pick. Without `picked` (null) nothing changes: the command answers
+`pickers: true, picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
+own cancel answer). The answer may be the next pick. Without `pickers` nothing changes: the command answers
 as if cancelled (its typed listing). First user: `/delegation` (advanced-delegation port: mode, then next/now);
 proof tests/e2e/test_rpc_command_pick.py.

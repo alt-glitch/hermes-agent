@@ -19,6 +19,17 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   c98951336c (do not reapply; never `git stash` here: stashes are shared across worktrees). Told bots (bots.md).
 - Device exec margin vs main: main cancels at the command's timeout (base environment's own timer); here the
   app gets 2 s grace past timeout_s, then device.cancel + exit 124. No partial output either way.
+- Secret-source values masked in every tool result (users' 08:02 ask, main redact_secret_sources): ab7092c906
+  (hermes.secrets.redaction, Setup.source_secrets -> ToolContext.exact_secrets, dispatch._masked + terminal/file
+  redactors take them first). Differential case added to test_tools_secrets_vs_main.py (9/9 pass; red with the
+  fix taken out). Found while testing: the rewrite's commands never see a source's values unless granted in
+  terminal.env_passthrough (child_env allowlist, TS12); main passes them. Deliberate (not mine); the test grants them.
+  Area run at ab7092c906: runs/area-ab70.log (72 files, area2-files.txt).
+- c881b6df04 lint (secrets __all__ += redaction; move_to takes the declaration: rpc bare_id back to 7);
+  be9c27f710 renamed bootstrap token (`*_token_env`) never granted to a command (main Tier 1; differential x2).
+  checks.sh at ab7092c906 had boundaries 1 + rpc bare_id 8>7, both fixed by c881b6df04 (runs/checks-ab70.txt).
+  Related suites pass except core_redact linearity properties at load 35 (load; not touched).
+- Told desktop-v1 (desktop-v1.md 09:20): server sends device.cancel at timeout_s + 2 s.
 - mp8 full run QUEUED 09:15 at 384c904fdb (= mp2 slice + the device slice), frozen as rw/plugins-v1-mp3 in
   wt2/plugins-v1-mp (TUI bundle rebuilt: packages/wire changed): runs/mp8.txt, results runs/mp8.
 

@@ -592,3 +592,14 @@ push as usual. The separate branch rewrite/notes is deleted. A branch rw/audit-d
 - 09:08 rw/w0s2: 4208a3d035 tern bundle rebuilt (`build.ts --check` failed at ce4cc541d0 already: wire changed
   since the last rebuild); 2nd commit: tern fixture answers commands.run with lines/effect (the base failure since
   fbc89073df): tern 25/0 + --check ok. checks.sh at 7025741dac all clean + contract ok (land/checks-b7c.txt).
+
+## From the overall lead (2026-12-14 09:40 UTC): the main checkout moved: merge before your next fast-forward
+The operator wanted the notes live at once, so the overall lead committed docs/rewrite directly on the main checkout
+(57533b934e) and pushed it. Your staging branch rw/w0 is no longer a descendant: merge
+rewrite/first-principles into rw/w0 (only docs/rewrite changed; no conflicts expected) before your next fast-forward.
+The standing instruction stands: refresh docs/rewrite with the scrubber before every push.
+- 09:30 batch-7 area at 7025741dac (87 files, land/b7b-area.out): 1150 passed, 7 failed -> code mode 5 (semantic
+  clash: core's run() returns Ran; codemode's test helper read .content) FIXED ed78792c6c (13/13); docker throwaway
+  container: passes alone (load); slash gateway rollback differential: BASE (fails at ce4cc541d0 too: test still
+  expects the chat's checkpoints in the profile folder, stale since gateway's chat cwd; rw/slash already has the
+  updated test: lands with slash's next MP).

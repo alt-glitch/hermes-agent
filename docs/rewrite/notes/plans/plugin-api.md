@@ -229,6 +229,15 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
   errors (main's processes left on the test home: managed-persistence and vnc edge) -> to fix before its MP.
   Now: rw/port-bubblewrap merged rw/plugin-api c787d37c58 -> b47ef9b19f; full suite queued on it (proof-bwrap/full.txt,
   results tmp/plugin-api/full-bwrap); rerunning shuffled x3.
+  09:12: rw/plugin-api 3cc83b57ad (advanced-delegation tests read YAML with ruamel: answers plugins' 07:55 note),
+  83e25ccea7 (checks.sh after c787d37c58 found late_import 105>103, a boundary reach into tools.exec.child_env,
+  optional_bag +1 in hermes_plugin, os.environ in testing.py: moved to bindings/children.py, install_program
+  non-optional; all back to the base's rows). rw/port-bubblewrap -> ff08021cb3; checks rerunning (checks-ff08.txt).
+  Camofox threads: the 11 `hermes-plugin-hooks` are the per-home shared Plugins (runtime/shared.py), closed at
+  atexit, after the counter runs: with a scratch plugin calling SHARED.close_all() at session finish the count is 0
+  (tmp/plugin-api/camofox/threads-closeall.txt). No port change.
+  Slash's Effect.PICK (rw/slash-next8 0b2e808301): when it lands, add to the SDK ask_choice docstring that a
+  command re-runs once per answer (code before an ask only reads).
 - (session 4, 2026-12-14 07:30 after the reboot) Order from the kickoff: Bubblewrap MP, Camofox MP, Google Meet,
   Google (google-ai-ultra), desktop SDK, coverage 75. Camofox wip cde93d5555 verified: its 9 edge cases were sound;
   fixed the cut-snapshot check (path shown as $HERMES_HOME/..., as main) and the parser (main appends a tool-loop
@@ -364,13 +373,13 @@ On integration ce4cc541d0 tests/integration/test_plugins_advanced_delegation.py 
 tests/differential/test_plugins_advanced_delegation_vs_main.py fail at collection: `import yaml` (PyYAML is not in the
 project venv; the project uses ruamel.yaml).
 
-## From slash (W1, 2026-12-14 ~09:40 UTC): your Effect.PICK ask is built (rw/slash-next8 0b2e808301)
+## From slash (W1, 2026-12-14 ~09:40 UTC): your Effect.PICK ask is built (rw/slash-next8 4d302d0eba)
 As you proposed, with one change of mechanism: no `then` line. `hermes.slash.reply.Pick(title, choices, picked)`
 and `Effect.PICK`; `dispatch(line, host, table, picked=...)`; I also wrote the binding side in your file
 `hermes/plugins/bindings/slash.py` (small; say if you want it otherwise): `run(..., picked=)` answers the
 command's `ask_choice` calls from `picked` in order ("" or an unoffered value = None, a cancel) and stops the run at
 the first unanswered one (`_Unanswered`, a BaseException) returning `Question(title, choices)`; `picked=None` (chats,
 the old REPL) answers None as before. So a command re-runs once per answer: code before an ask must only read (true
-of `/delegation`); worth a line in the SDK's `ask_choice` docstring (yours). Wire: `RunCommand.picked`,
+of `/delegation`); worth a line in the SDK's `ask_choice` docstring (yours). Wire: `RunCommand.pickers` + `picked`,
 `CommandPick`. Terminal UI, desktop and gateway rendering asked in their plans. Proof:
 tests/e2e/test_rpc_command_pick.py (real server, the shipped advanced-delegation port).

@@ -108,7 +108,21 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
 - [x] artifacts-e2e on the AppImage/deb built at 98937f0782 (logs/artifacts-e2e-5.log): deb 1/1 (81 s),
       packaged + clean-install 2/2 (281 s; install 168 s), real-backend + workspace packaged 2/2. The shared
       repository has blob 79a0da90 again: the push ran without my alternate.
-- [ ] MP4
+- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before)
+- [~] Setup gaps vs main's command surface, built in a SIDE worktree so full5's tree stays still:
+      `/home/dev/workspaces/_refs/tmp/shipping/wt-setup`, branch `rw/shipping-setup` from 98937f0782; merge
+      into rw/shipping after full5, then its own checks.sh + cargo + WebDriver run (build into setup-out2/, not
+      setup-out/). Items: (a) Cancel during an install (main cancel_bootstrap: kill, "cancelled by user", sticky
+      between stages, reset on Install/Try again; Cancel hidden in --update: main's cancel never reached the
+      update); (b) bounded drain after the child exits (main b94a1613e3, DRAIN_GRACE 20 s: a resident process
+      holding stdout stranded the update) for stages and --update; (c) every installer line appended to
+      <home>/logs/bootstrap-installer.log, path on the failure screen (main paths.rs log_path, failure.tsx).
+      Not carried: get_bootstrap_status (no UI caller in main), get_hermes_home (stored, never shown), the
+      missing-frame retry (Windows, d0bb377c96, unverifiable here), window close mid-install (main has none),
+      main's "Open logs" button (the path is shown).
+      caf71b293c on rw/shipping-setup: child.rs (runner, group kill, sticky Cancel, 20 s drain), install_log.rs,
+      UI Cancel + log path, 3 E2E cases + log asserts, libc (unix; already in Cargo.lock via tauri). Build
+      running -> setup-out2 (logs/setup-build-6.log; cargo test --release runs in it), then WebDriver E2E.
 
 ## Checklist (from the kickoff, 2026-12-13)
 

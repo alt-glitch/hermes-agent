@@ -232,3 +232,7 @@ can reach or is told, or departs from main.
 - 2026-12-14 08:55 resume after power loss (08:21): full-mp1.txt was empty (suite died before a slot ran it). No wip
   checkpoint (worktree clean at 5a4d9298ee; integration still ce4cc541d0). Re-queued the full suite on mpwt at
   5a4d9298ee -> full-mp1.txt / full-mp1/.
+- 09:2x integration moved to 57533b934e (docs/rewrite notes only). Merged -> ab1f1abe06 (diff vs 5a4d9298ee outside
+  docs/: empty, so the full suite on mpwt at 5a4d9298ee covers its code). checks.sh at ab1f1abe06: all clean
+  (`_refs/tmp/tokens/checks-mp1b.txt`). test_core_tools_surface.py 9/9 at the tokens head; the stock-cli surface
+  test also passes on integration ce4cc541d0 now. Proposals P1-P8 refreshed with MP1 figures, saving/risk/guide each.

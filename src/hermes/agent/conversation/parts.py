@@ -17,7 +17,7 @@ from hermes.agent.notices import Kind, Notice
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject
 from hermes.model import Finish
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 
 class Surface(enum.Enum):
@@ -406,6 +406,16 @@ class Output:
 
 
 @dataclass(frozen=True, slots=True)
+class Ending:
+    """How a call ended (the tools' `Status`), who refused it when it was denied, and how long it ran (None for a
+    synthetic answer, or a row recorded before durations were)."""
+
+    status: Status
+    denied_by: DeniedBy | None = None
+    took: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ToolResult:
     """One tool row: the call it answers, the tool's name, its body (as returned, or shortened by a
     compaction) and how the call ended (the tools lead's `Status`)."""
@@ -413,12 +423,16 @@ class ToolResult:
     call: str
     name: str
     body: Output | Stub
-    state: Status | None = None  # Older rows may have no recorded outcome.
+    ended: Ending | None = None  # Older rows may have no recorded outcome.
     edits: tuple[FileEdit, ...] = ()
 
     @property
     def content(self) -> str | tuple[JsonObject, ...]:
         return self.body.content
+
+    @property
+    def state(self) -> Status | None:
+        return self.ended.status if self.ended is not None else None
 
 
 Message = UserMessage | AssistantMessage | ToolResult

@@ -29,6 +29,7 @@ class Spec:
     cwd: str
     tools: frozenset[str]
     idle: Seconds
+    functions: str | None = None       # code mode: the generated tool functions (`runner.program_module`)
 
 
 @dataclass(slots=True)
@@ -46,7 +47,9 @@ class Kernel:
         root = shlex.quote(directory)
         job = None
         try:
-            remote.ship(backend, f"{directory}/hermes_tools.py", runner.tools_module(spec.tools, "files"))
+            library = runner.tools_module(spec.tools, "files") if spec.functions is None else \
+                runner.program_module(spec.functions, "files")
+            remote.ship(backend, f"{directory}/hermes_tools.py", library)
             remote.ship(backend, f"{directory}/kernel.py", runner.REMOTE_KERNEL)
             launch = (f"umask 077 && cd {shlex.quote(spec.cwd)} && exec python3 -Bu {root}/kernel.py "
                       f"{spec.idle} </dev/null >/dev/null 2>&1")

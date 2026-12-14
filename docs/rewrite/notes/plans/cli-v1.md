@@ -92,6 +92,15 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
   goes through the RPC server, which has them (core Live.completion, gateway OnHold). I do the surviving part:
   pause before a one-shot `-q`/`-z` turn. Note left in plans/terminal-v1.md "From cli".
 
+- (08:55 resume after the 08:21 power loss) wip 1d8be4cf3f (rw/cli-v1b, `hermes curator` parity: slash's ask 2)
+  verified: test_cli_curator_vs_main 19 passed. Completed in 52c0d8321a: shared interval/stale/archive readers in
+  tools/knowledge/skills/curator.py (was a getattr by key), two older tests moved to main's behaviour (locked skill
+  archivable by the person; status format). Curator suites 170 passed. full-mp1b died (empty file): rerun next.
+
+- 3318d6a61a typed curator_library.SkillRow (any_map back to 767), `usage --json` differential case (mutation:
+  drop _persisted -> red). checks.sh at 3318d6a61a all clean (tmp/cli-v1/checks-mp1c.txt). rw/cli-v1 ff'd to it;
+  full suite queued (scripts/full.sh full-mp1c; waits for a slot; 6+ runs ahead at 09:10).
+
 ## Intent notes (main's code and fix history)
 - doctor --fix (main hermes_cli/doctor_config.py `_drift_*`, doctor.py `run_doctor`): each drift step re-reads the raw
   file (a migration that already moved root `provider`/`base_url` leaves the stale-key step nothing to do); migrate

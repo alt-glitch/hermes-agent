@@ -10,7 +10,13 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 - 2026-12-14 09:00 resumed after the 08:21 power loss. At cb4c7a31ac (wt2/bots-mp): bots E2E whole file 13/13
   (tmp/bots/e2e-mp.log, 08:10), checks.sh clean (tmp/bots/checks-mp1f.txt). Full suite died at 08:21 (one shard of
   six had finished: 3 failed + 5 errors, tmp/bots/full-mp1-died-shard5.txt); requeued 08:55 -> tmp/bots/full-mp1b.
-  Worktree head 959102b867 = wip(power-checkpoint) of slice 6 backend (relay.py etc.): being verified.
+  Worktree head 959102b867 = wip(power-checkpoint) of slice 6 backend (relay.py etc.): verified and completed.
+- 09:35 slice 6a (relay backend) on rw/desktop-v1-bots: 1807218bdb bot_relay.* doors + target deliver, 9608ae7a82
+  differential vs main's bots/relay.py (roster/resolve/forms/stamp/drain; green), 01b316f2c1 wake = main's reply
+  waiter text + tests/e2e/test_bot_relay_gateway.py (two real installs, test plays the desktop; green 2/2).
+  MP2 teammate-waits Electron test failed twice at adf28648a8 (tmp/bots/e2e-mp2.log): the desktop backend dies
+  ~30 s after start on a 2-profile home = gateway-v1's launch-profile re-scan bug, fixed on rw/gateway-v1-next
+  7256f46de3 + 5bb8c21c94; cherry-picked (-x) as 4466335659, 0d4d4cfdd3. MP2 candidate moves to the head.
 - 2026-12-14 07:35 resumed after reboot: integration ce4cc541d0 merged (cb4c7a31ac; contract.ts regenerated). wt2/bots-mp
   moved to cb4c7a31ac; full suite (slot 2, tmp/bots/full-mp1), checks.sh (tmp/bots/checks-mp1f.txt) and bots E2E
   whole file (tmp/bots/e2e-mp.log) started there. MP1 candidate = cb4c7a31ac once those are green.

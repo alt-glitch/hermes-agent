@@ -30,7 +30,8 @@ from hermes.tools.connectors import bridge, gateway
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
-from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.types import Part, Ran, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.verdict import reads_failed
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +259,9 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
                           error_type="tool_result_contract", tool=spec.name, result_type=kind)
         return ToolOutcome(text, Status.ERROR)
-    return ToolOutcome(_bound_json_error(result), Status.OK, edits=tuple(edits))
+    # A result that says the call failed ends it failed, as main reads results (terminal request R9).
+    status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
+    return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
@@ -274,13 +277,13 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
         rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
         if blocked:
             return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
-                               Status.DENIED)
+                               Status.DENIED, denied_by="hook")
         args = dict(rewritten) if rewritten is not None else args
     scripts = ctx.shell_hooks
     if scripts is not None:
         args = dict(args)
         if denied := scripts.before(ctx, spec.name, call_id, args):
-            return ToolOutcome(tool_error(denied.message), Status.DENIED)
+            return ToolOutcome(tool_error(denied.message), Status.DENIED, denied_by=denied.by)
         refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
         if refusal is not None:
             return ToolOutcome(refusal, Status.INVALID)
@@ -302,7 +305,7 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
             with agent_action(ctx, spec.name) as target:
                 outcome = _handler_result(spec, args, target)
         except DisplayError as error:
-            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED)
+            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
     else:
         outcome = _handler_result(spec, args, ctx)
     if scripts is not None:
@@ -312,7 +315,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if ctx.hooks is not None:
         replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
                                    outcome.status.value, int((time.monotonic() - started) * 1000))
-        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status,   # text replaces all
+                                                               denied_by=outcome.denied_by)
     if outcome.parts:  # as `main`: only a text result is flagged
         return outcome
     return replace(outcome, content=_flag_unknown(outcome.content, spec.name, unknown, valid))
@@ -330,13 +334,13 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
     if isinstance(verdict, approval.Allow):
         return replace(ctx, approval_note=verdict.note) if verdict.note else ctx
     summary = approval.blocked_summary(verdict, request.kind, approval.Policy.read(
-        ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
+        ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot).timeout)
     extra = {"user_summary": summary} if summary else {}
     if request.kind is approval.Kind.CODE:
         body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
-        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED, denied_by=verdict.by)
     body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
-    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED, denied_by=verdict.by)
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
@@ -389,31 +393,35 @@ def _hosted(calls: list[tool_search._Call], surface: ToolSurface, ctx: ToolConte
     return ToolOutcome(bridge.envelope(results), Status.OK, deferred_tool=source)
 
 
-def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
+def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
     """The one result *call* gets. A deferred tool called by its own name runs as through `tool_call`."""
+    began = time.monotonic()
+
+    def ran(outcome: ToolOutcome, produced: int = 0, capped: bool = False) -> Ran:
+        return Ran(outcome, produced, capped, round(time.monotonic() - began, 3))
     name = call.name
     if name not in surface.names:
         normalized = normalize(call, surface)
         if normalized.name not in surface.names:
-            return ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL)
+            return ran(ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL))
         call = normalized
     args = parse_arguments(call.arguments)
     if isinstance(args, ToolOutcome):
-        return args
+        return ran(args)
     spec = surface.lookup(call.name)
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
-        return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
-                           Status.ERROR)
-    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
+        return ran(ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
+                               Status.ERROR))
+    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id, tools=surface), call.id)
     room = ctx.budget.per_result
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or room, room)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
         else len(outcome.content)
     if outcome.parts:
         capped = _capped_parts(outcome, call, threshold, ctx)
-        return replace(capped, produced=produced, capped=capped is not outcome)
+        return ran(capped, produced, capped is not outcome)
     content = spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path)
-    return replace(outcome, content=content, produced=produced, capped=content != outcome.content)
+    return ran(replace(outcome, content=content), produced, content != outcome.content)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
@@ -447,7 +455,7 @@ def _spill(call: ToolCall, outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcom
     home = ctx.home.path
     if not outcome.parts:
         content = spillover.cap(outcome.content, call.name, call.id, 0, home)
-        return replace(outcome, content=content, capped=content != outcome.content or outcome.capped)
+        return replace(outcome, content=content)
     texts = [(i, p) for i, p in enumerate(outcome.parts) if isinstance(p, TextPart)]
     if not texts:
         return outcome
@@ -456,7 +464,7 @@ def _spill(call: ToolCall, outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcom
     if saved == part.text:
         return outcome
     parts = (*outcome.parts[:index], TextPart(saved), *outcome.parts[index + 1:])
-    return replace(outcome, parts=parts, capped=True)
+    return replace(outcome, parts=parts)
 
 
 def fit_batch(results: list[tuple[ToolCall, ToolOutcome]], ctx: ToolContext, settled: int = 0) -> list[ToolOutcome]:

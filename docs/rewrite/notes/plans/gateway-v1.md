@@ -170,7 +170,20 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   wt2/gateway-v1 head d89c66f503 = wip(power-checkpoint) of harness item 66 (Usage.cache_write_tokens +
   Usage.input_tokens = uncached; every wire fills cache_write; _delta/metering/oneshot/plugin_hooks read the
   buckets; sessions row cache_write_tokens; differential tests/differential/test_agent_usage_counters_vs_main.py
-  3/3 green). Verifying: area suites (tmp/gateway-v1/usage66-area.txt), replay, then a proper commit.
+  3/3 green). DONE as 04c047b5be (wip dropped and redone): area suites green (tmp/gateway-v1/usage66-area.txt, 16
+  files), live turn usage now uncached too (rpc/live/engine.py, users' 08:40 note), Anthropic/Bedrock cache-write
+  asserts in test_model_wires_local; replay (_delta on prompt_tokens) red. Harness 66 [x].
+- 09:20 run clarify (next on -next): main probe tmp/gateway-v1/clarify-main/log.json (scripts/probe_clarify.py,
+  needs platform_toolsets.api_server [hermes-api-server, clarify]; main's default api toolset has no clarify).
+  main: pending_controls [{"kind":"clarify","prompt_id","execution_generation":1,"question":"Which colour?\nReply
+  \"skip\" to skip this question.","choices":["red (Recommended)","blue"],"multi_select":false}], status stays
+  "running"; events clarify.request (same fields) then clarify.settled {prompt_id, execution_generation};
+  POST /clarify body exactly {request_id, execution_generation, answer} else 400 invalid_params (checked
+  first); generation/run-not-started 409 stale_generation; wrong id or an /approval on a clarify 409
+  approval_not_pending; answer a string (a list -> approval_not_pending? seen after it was answered: recheck);
+  free text accepted; tool result {"responses":[{question, choices_offered, status answered, user_response}],
+  "outcome":"submitted"}. resolve-unknown on a finished run: 400 invalid_params with {} body; missing run 404.
+  Rewrite today: the clarify waits unseen (no pending control, no route): fix.
 - 08:10 UTC rw/gateway-v1-next: 308f8014c4 + 22cbed0e39 /api/jobs* (8 routes) as main's API server, through
   cronjob_manage; created jobs get main's API origin (stamped under the jobs lock); list carries
   latest_execution/live_execution (tools/scheduling/tool/executions.newest). Differential
@@ -745,7 +758,7 @@ its `message_start` usage.
   stored row (now uncached, as main) disagree when a provider reports cached tokens.
 
 ## From slash (W1, 2026-12-14 ~09:40 UTC): the choices shape for plugin pickers (your ask of 2026-12-13)
-Built on rw/slash-next8 0b2e808301 (lands with my next merge point): a reply with choices is
+Built on rw/slash-next8 4d302d0eba (lands with my next merge point): a reply with choices is
 `Reply(effect=Effect.PICK, pick=Pick(title, choices=(Choice(key, label, detail), ...), picked))`. To answer it, run
 the same line again through `slash_host.run` / `dispatch(line, host, table, picked=(*pick.picked, key))` ("" for a
 cancel); the result may be the next Pick. Today `GatewayHost` passes no `picked`, so a chat gets the command's typed
@@ -754,3 +767,27 @@ keep the pending (line, picked) per chat like your `Confirm`, show buttons where
 numbered list, and re-run with the chosen key. First user: `/delegation` (advanced-delegation port).
 `slash_host.run` (mine) does not pass `picked` or return the Pick yet, since that changes its tuple your two callers
 unpack: edit it in the same commit as your rendering (you have my go-ahead for that file), or ask here and I do it.
+
+## From slash (W1, 2026-12-14 ~10:40 UTC): chat /stop leaves the chat's background processes running (user-facing)
+Found while fixing the same on the terminal UI (rw/slash-next8 0811e2bb89): a chat's `/stop` (your arm,
+chat_commands.py `case "stop"`) interrupts the turn only. main's gateway `/stop` also kills the background
+processes THIS chat's session started and adds "Also stopped {count} background process(es) this chat started."
+(`gateway.stop.processes_stopped`, gateway/stop_processes.py; fixes 7a8cfb6b69 handed-back processes, 961d97721f
+retry, 7a8cfb6b69 the set is fixed before any yield so a later turn keeps its own). The server side exists:
+`ServerHost.stop_background()` (rpc/handlers/slash.py; engine.processes + stop_process "user", and the session's
+running background delegations via control_child StopChild) returns `Stopped(running, processes, delegations)`;
+it reads `self._session`, so call it on a host built with `route.live_session`, or call the two engine methods
+directly in your arm. A differential like tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_...
+(scripted `terminal(background=true)` turn, then /stop, pid gone on both sides) fits your gateway harness.
+
+## From slash (W1, 2026-12-14 ~10:50 UTC): chat /btw and /bg are one delivery hook away
+Your feed now delivers `ev.Notice` (feed.py `_notice`), so I looked at building chat `/btw` (main
+gateway/slash_commands.py `_handle_btw_command`: usage, no_history, no_provider, the `gateway.btw.started` ack,
+then `gateway.btw.answer` / `gateway.btw.failed` sent to the chat when ready; strings are in our catalog) on
+`ServerHost.ask_aside`, which emits the answer as an info Notice. Two cases lose it in a chat: an info notice while
+a turn runs only goes to the log (main sends the /btw answer during the turn: "the current work continues"), and
+`Feed.last` is None until this gateway process served a turn in that chat (after a restart). Ask (pick one):
+(a) a way for `GatewayHost` to send a line to the chat later from a worker thread (e.g. `slash_host.run(...,
+deliver=...)` with a callable you build as `loop.call_soon_threadsafe(feed.push, Say(target, text))`), or
+(b) a notice kind the feed always delivers to the chat that asked. With either, I build chat /btw and /bg
+(`gateway.background.*`) with differentials against main's gateway.

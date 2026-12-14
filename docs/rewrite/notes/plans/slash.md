@@ -90,9 +90,18 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 - For the lead: `git fsck` reports "refs/heads/rewrite/notes: invalid reflog entry 21d034f83e" (not my ref;
   left alone).
 - rw/slash-next8 (`_refs/tmp/slash/next`, runner `difft-next.sh`/`next5.sh`, from b2afa40e93):
-  0b2e808301 plugin `ask_choice` over `commands.run` (`Effect.PICK`/`Pick`, binding re-runs per answer,
-  `RunCommand.picked`, `CommandPick`; tests/e2e/test_rpc_command_pick.py 3 pass, 2 red without it). Notes written
+  4d302d0eba plugin `ask_choice` over `commands.run` (`Effect.PICK`/`Pick`, binding re-runs per answer,
+  `RunCommand.pickers`+`picked`, `CommandPick`; tests/e2e/test_rpc_command_pick.py 3 pass, 2 red without it). Notes written
   to terminal-v1, desktop-v1 (draw it), gateway-v1 (render; slash_host.run go-ahead), plugin-api (built).
+  checks.sh on next8 4d302d0eba (`checks-next8.log`): all clean (first try had rpc optional_bag 24 > 23 from an
+  optional `picked`: reshaped to `pickers: bool` + `picked: tuple`). Asks written: core-v1 (/reload: session MCP
+  reload + skills-reload note), desktop-v1 (yolo state needs a store column first).
+  0811e2bb89 /stop on terminal UI/desktop ends the conversation's background processes and background delegations
+  (reproduced: `sleep 300` left running, main's server kills it); terminal differential test_stop_ends_... red
+  without it; INTENDED words (main's worker cannot see the server's processes). Gateway asked for the chat half.
+- Asked gateway (~10:50): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
+  during a turn and before the process served a turn there). Then build both with differentials.
+- To do when full-6 ends: classify, record MP3 result; merge next8 into rw/slash; area + checks; MP4 candidate.
 - MP3 evidence at b2afa40e93 so far: checks-15 clean; shuffle run4 seed 11 pass, 0 threads; area run
   (`mp3c-area.log`) and full-6 (queued, `shards6`) pending.
 
@@ -510,6 +519,10 @@ What a user can now do that they could not (surface: proof):
   /init on terminal UI/desktop (prompt differential, 60 folders) with the profile-folder refusal (chat-level row);
   /history and /busy in main's terminal-UI forms (test_the_shared_commands..., test_history_with_a_tool_call...);
   /model --runtime refused plainly (test_slash_left_out.py); `²` crash in /resume /undo /help /rollback fixed.
+- Session 8 adds: a plugin command that asks (`ask_choice`, e.g. `/delegation`) gets its questions one at a time
+  over `commands.run` for a client that draws pickers (tests/e2e/test_rpc_command_pick.py); clients draw it once
+  terminal/desktop render `CommandPick`. `/stop` in the terminal UI and desktop now ends the conversation's background
+  processes and delegations (test_slash_terminal_vs_main.py::test_stop_ends_...); before, they kept running.
 Numbers: "not in this build" terminal UI 54 -> 34, gateway 40 -> 26 (REPL 48 -> 45; being deleted by terminal).
 hermes.slash branch coverage 66% (MP1) -> 81% (MP2, b91d118784).
 Left (with where): /version on server surfaces (install facts in hermes.cli: lead decision, see above); /bg /loop

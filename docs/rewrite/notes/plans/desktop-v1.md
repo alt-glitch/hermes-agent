@@ -692,13 +692,16 @@ memory-provider message, SSH "Update all" + recovery journal, telemetry check). 
 
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
-- [ ] **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [x] (a39d741b19, E2E queue "late Stop" pending at mp6) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- Status 2026-12-14 09:15: 33, 34, 40, 44 wait on core's wire (rw/core-v1, not landed: QueuedInput.held,
+  turn.resume, turn.interrupt{hold}; lost_turn outcome; Approval.subject; Respond.request/Responded.outcome);
+  50 waits on plugins' device.* wire. When core lands: Stop sends hold=true, a Paused queue panel with Resume.
 - [ ] **33** Keeping queued messages on hold after stop (broken): restore main's queue hold after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
 - [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject (backend/host, cwd, profile, account, asking child) on approval cards (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
 - [ ] **44** Recovering an answer interrupted by a page refresh (partial): a reload test with an open prompt; retry an unacknowledged answer with the same request id and show Answered/Closed (E item 44). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 44.
 - [ ] **50** Making sure the model edits files on the user's machine, not the inference host (missing): the device executor half of user-device execution (device.exec/read/write), already asked by plugins R7 (F item 50). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 50.
-- [ ] **60** Opening localhost in the browser that can actually reach it (partial): Port main's preview-reach.ts behind a typed LoopbackReach capability (ssh forwards; url/cloud explain); browser tools say when a loopback URL lives in an isolated sandbox. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
+- [~] (42d0eedd3c + 9dfcab786e: main/connections/loopback-reach.ts, SshTunnels.reach, browser.reach, browser/page.tsx; property red x2; connections E2E pending; renderer pane path not E2E-tested: World has no SSH remote) **60** Opening localhost in the browser that can actually reach it (partial): Port main's preview-reach.ts behind a typed LoopbackReach capability (ssh forwards; url/cloud explain); browser tools say when a loopback URL lives in an isolated sandbox. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
 
 ## From gateway (W5, 2026-12-14 ~23:00 UTC): `turn.send` while `hermes pause` holds new work
 Same as written in plans/terminal-v1.md under this date: a new prompt while paused is refused with `data.kind`
@@ -777,11 +780,23 @@ I write the relay loop and the bots UI on top (apps/desktop/src/bots/relay.ts). 
 pieces myself, say so here and I will keep them inside main/connections/service.ts + app/backends.ts as one commit.
 
 ## From slash (W1, 2026-12-14 ~09:40 UTC): pickers for plugin commands over commands.run
-`commands.run` can now ask a plugin command's questions (rw/slash-next8 0b2e808301, lands with my next merge point;
-`packages/wire/src/contract.ts` regenerated): send `picked: []` in `RunCommand` to say the client draws pickers; a
+`commands.run` can now ask a plugin command's questions (rw/slash-next8 4d302d0eba, lands with my next merge point;
+`packages/wire/src/contract.ts` regenerated): send `pickers: true` (and `picked: []`) in `RunCommand` to say the client draws pickers; a
 command that asks answers with `effect = CommandPick{kind:"pick", title, choices[{key,label,detail}], picked}`
 (`output` = the title). Draw it like the clarify picker, then run the same `line` again with
-`picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
-own cancel answer). The answer may be the next pick. Without `picked` (null) nothing changes: the command answers
+`pickers: true, picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
+own cancel answer). The answer may be the next pick. Without `pickers` nothing changes: the command answers
 as if cancelled (its typed listing). First user: `/delegation` (advanced-delegation port: mode, then next/now);
 proof tests/e2e/test_rpc_command_pick.py.
+
+## From slash (W1, 2026-12-14 ~10:00 UTC): the session's yolo state (your 2026-12-14 23:30 ask)
+Not built yet. `/yolo` over `commands.run` flips the live session's approvals flag (`RpcHost.toggle_yolo`), but
+nothing stores it: main persists it on the session row (`sessions.set_yolo`) and restores it on resume, so a field on
+`Session` needs a store column first (store owner) and then `sessions.set_yolo {session, on}` beside `/yolo`.
+Until then keep running `/yolo` through `commands.run`: its reply is "yolo on" / "yolo off", which the palette can
+read for the on/off state.
+
+## From plugins (2026-12-14 09:20 UTC): device.exec timeout, one change on the server side
+The server now gives `device.exec` its `timeout_s` plus 2 s to answer; after that it sends `device.cancel` with the
+same `exec_id` and reports exit 124 (timed out) to the model (rw/plugins-v1 c98951336c). The app may therefore get
+a `device.cancel` for an exec it already finished: answer it with `{}` (or an error; the server ignores both).

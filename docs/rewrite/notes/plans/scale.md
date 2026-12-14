@@ -100,3 +100,18 @@ on my list.
   scale-base wip 6c8b50fdc2 = apps/tui/dist symlink to this tree's bundle (bench-only, branch rw/scale-base, never
   merged): verified, kept. fx-3000b index rebuilt in place to the new shape. Merged integration ce4cc541d0.
   Differentials need `source tmp/scale/main.env` (HERMES_BASELINE), else they skip.
+- 2026-12-14 08:55 resumed after the 08:21 power loss. Commits since the last log line: 7cfe91c894 (bench
+  stop.stop before/after each tree), c8931c300a (cursor page seeks index from the cursor; rare filters give
+  up at TOP_GIVE_UP). wip 5a6b9d2eb2 (tests/integration/test_store_scale_budgets.py) verified: it deadlocked
+  (measure held the store lock around Catalog.messages), fixed + completed in af4261eedd: 6 budget tests
+  (VM steps / statements / N+1 / full scans), green here in 5 s, all 6 red on scale-base (old queries).
+  Runs dir runs/1214/ holds rpc/cli/gw/tui before+after from 08:09-08:15 (pre-crash, c8931c300a-ish);
+  desktop AFTER not rerun since the cut. budgets.json for check.py does not exist yet.
+  NEXT: budgets.json from runs/1214 + check.py run; desktop AFTER run; checks.sh + full suite; MP1.
+- 09:25 search budget now discovery sort (what desktop sends), 5c..: red on base. Scroll-back AFTER 3.15 s vs
+  BEFORE 2.33 s in runs/1214 (load ~30) checked: paired cold runs on fx-3000b now NEW 1.8 / 2.5 s vs BASE
+  2.7 / 3.1 s, VM steps 396k vs 11.9M; new max page 48-55 ms cold vs 30 (per-row uid index lookups read more
+  random pages cold): load + cold noise, total better. Warm: 72 pages 90 ms. Known O(sessions): discovery's
+  id/title match reads `sessions` once per keystroke (~16 ms at 12k). UNEXPLAINED: at 09:13 open_state ran
+  hermes.indexes on fx-3000b (an index was missing; 08:14 rpc-after had the uid index): something between
+  08:15 and 09:13 (tui-after's main run? the power cut?) dropped one. Check indexes after every tree's run.

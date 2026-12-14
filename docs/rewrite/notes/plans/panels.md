@@ -14,7 +14,12 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
   left planted). Its 8 tests pass. Verifying (contract regen, checks.sh, vault suites), then completing it.
 - MP4 candidate = 9bfdfa0403 (MP3 + splash cover, newcomer landing, messaging docs_url, vault card, splash fixes).
   Full suite queued in tmp/panels/mpwt at 9bfdfa0403 -> tmp/panels/full4.out (full3 at 07:38 died waiting).
-  9bfdfa0403 fails just fmt-check (vault.e2e wait over 4 lines): fixed 0b9060c1a9 (format only) -> MP4 = 0b9060c1a9.
+  9bfdfa0403 fails just fmt-check (vault.e2e wait over 4 lines): fixed 0b9060c1a9 (format only).
+  The queued full suite (still waiting for a slot) now runs mpwt at fa176f92b8 (vault + e2e fixes) -> full4.out,
+  so one run covers MP4 and the vault slice.
+  E2E vm1 at 02d808f638: vault-managers 1/1, vault, introduction pass; first-splash 1 fail = test's pointer rested
+  over the Artifacts row (hover outranks tap, as main); fixed in the test fa176f92b8, rerun pending (desktop-v1's
+  E2E running).
   E2E first-splash + introduction at this build: to run.
 
 

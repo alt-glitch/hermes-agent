@@ -11,13 +11,13 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate 44d5ad56d6 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 31 (steer with files queued), 33 (core side), 37, 38, 42, 57 part 1. Checks so far:
-  checks.sh all clean (ty 0, ruff, boundaries, patterns, slop 0 rows, types 0 rows, just typecheck/lint/fmt-check 0)
-  after making AgentEngine.completions a no-op default (optional_bag rise from the merge); delegation + approval +
-  rpc-live suites pass; tests/e2e/test_rpc_*.py pass; tern bundle --check passes. Pending: TS suites (tui, tern,
-  desktop), full suite (queued from snap worktree `_refs/tmp/core-v1/snap` at 44d5ad56d6, results
-  `_refs/tmp/core-v1/full/mp1`).
+- MP1 candidate 8f0e8dc0a9 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
+  cron pause, harness 4 (ids), 13 (read/skill/screenshot dedup per epoch), 31 (steer with files queued), 33 (Stop
+  holds per input, stored, new input first), 37, 38, 42, 57 part 1. Checks: checks.sh at 8f0e8dc0a9 all clean (ty,
+  ruff, boundaries, patterns, slop 0, types 0, just typecheck/lint/fmt-check 0); TS at b93fd64fa7 (no TS since): tui
+  0, desktop property+integration 0, renderer 0, tern 1 = base failure (low-disk dock, fails on ce4cc541d0 too).
+  Pending: tern bundle --check; full suite queued from snap (`_refs/tmp/core-v1/snap` at 8f0e8dc0a9, results
+  `_refs/tmp/core-v1/full/mp1`, log `full/mp1.out`).
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -223,7 +223,9 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **10** Paginating the tool catalog (holds-unproven): Add a paged mode to the test MCP server and assert the full catalog; warn at MAX_PAGES; stop on a repeated cursor. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 10.
 - [ ] **11** Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
 - [ ] **12** Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
-- [ ] **13** Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
+- [~] **13** (8f0e8dc0a9: `ConversationState.epoch` + `served(key, fresh)`; read, skill_view and screenshot
+      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. Left: (d)
+      subdirectory hints, MCP instructions on first tool_describe, a screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
 - [ ] **14** Keeping the prompt prefix stable across turns (broken): Per-turn instructions become a typed TURN_GUIDANCE part on the user row, not the system message; a RuntimeDelta at resume and route change makes /model a recorded reset with one marker row; persist the Anthropic split; a CacheBreak record. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): Hosted tools decided once on ToolSurface.hosted and rendered per api mode in the replaced tool's slot; property: tools[] bytes identical across turns and resume per route. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
 - [ ] **16** Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
@@ -440,3 +442,18 @@ agent loop is yours; I did not build it.
 - 34: `Admission.retry_of` (from the payload's `retry_of` key). `turn.retry` admits the new request with
   `{"text": ..., "retry_of": <lost request>}` in its payload. `unknown` is main's own status; no schema change.
 Test (the store side; main opens such a home): tests/differential/test_store_queue_hold_vs_main.py.
+
+## From slash (W1, 2026-12-14 ~10:00 UTC): two session entry points `/reload` needs (terminal UI, desktop, chats)
+`/reload mcp|skills` is "not built" on every server surface because a slash handler cannot reach the live session's
+tools. main (gateway/slash_commands.py `_handle_reload_mcp_command` / `_handle_reload_skills_command`, TUI
+`_mirror_reload_mcp` -> `agent.reload_mcp_tools()`):
+1. `/reload mcp`: reconnect the profile's MCP servers and rebuild this conversation's tools (one prompt-cache break;
+   asked first under `approvals.mcp_reload_confirm`, which slash already does through `Confirm`). In the rewrite
+   the hub is per session (agent/setup.py:432) and the only rebuild path is `Plugins.take_rebuild`
+   (agent/session.py:463). Ask: a `Session.reload_mcp()` (or a rebuild request any caller can make, not only a plugin
+   backend) that refreshes its hub from the config as saved now and repins tools[] at the next turn start.
+2. `/reload skills`: main rescans and puts one note on the NEXT user message ("[USER INITIATED SKILLS RELOAD: ...]"
+   with the added/removed `    - name: description` lines), nothing out of band. Ask: a model-copy notice kind for
+   it (notices.Kind is "add kinds, never rename") and a way to queue it on a live session (`Session.note_next(...)`).
+Slash builds the command on all three surfaces with differentials against main's gateway once these exist. Until
+then it keeps the plain "not in this build" refusal.
