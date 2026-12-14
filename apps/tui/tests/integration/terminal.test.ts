@@ -514,6 +514,27 @@ describe('the new terminal UI against the real backend', () => {
   }, 60_000)
 })
 
+test('a background process outlives a backend crash on screen: listed again, said so, and stoppable (#36)', async () => {
+  const { pty } = await start('restart-process', [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 900', background: true } }] },
+    { text: 'started it' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'start a sleeper\r')
+  await waitFor(pty, 'running in the background')
+  await waitFor(pty, 'started it')
+  await waitFor(pty, /✓ [\d.]+s · 1 tool/)
+  const children = readFileSync(`/proc/${pty.pid}/task/${pty.pid}/children`, 'utf8').trim().split(/\s+/)
+  for (const child of children) process.kill(Number(child), 'SIGKILL')
+  await waitFor(pty, 'Hermes is back')
+  await type(pty, '/ps\r')
+  // Reattached by the new backend: listed running, with words for the restart (never a silent loss).
+  await waitFor(pty, /Processes[\s\S]*sleep 900[^\n]*restarted/, 30_000)
+  await waitFor(pty, 'what it printed before Hermes restarted is not shown')
+  pty.write('x')
+  await waitFor(pty, 'stopped by you', 30_000)
+}, 90_000)
+
 test('background work: stop the selected process and open the delegated transcript', async () => {
   const { pty, world } = await start('background', [
     {
