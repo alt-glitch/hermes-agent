@@ -278,6 +278,9 @@ class _Engine:
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)
 
+    def open_keys(self) -> tuple[SessionId, ...]:
+        return self._engine.open_keys() if self._engine else ()
+
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         return None if self._engine is None else self._engine.stop_process(key, process)
 
