@@ -206,6 +206,7 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
             return _changed()
         child = spawn(home)
         deadline = time.monotonic() + timeout
+        upgraded = False  # seen at any point of the wait: the build can end seconds before the endpoint appears
         while time.monotonic() < deadline:
             if owner := marker(home):
                 return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
@@ -225,8 +226,9 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
                     pass
                 return _failed("inaccessible", "exited",
                                f"the server exited with {child.returncode}; see {home.path / 'logs' / 'rpc.log'}")
+            upgraded = upgraded or _upgrading(home)
             time.sleep(0.05)
-        if _upgrading(home):
+        if upgraded or _upgrading(home):
             return _failed("starting", "upgrading", UPGRADING)
         return _failed("starting", "deadline", f"no endpoint after {timeout:.0f} s")
 
