@@ -46,8 +46,10 @@ class Routines(Args):
 
 
 _agents = handlers('hermes.cli.commands.migrate.agents')
-_DESCRIBE = ("Import your {} setup into the active profile through the agent-importers plugin (installed from the "
-             "plugin catalog when missing). Always previews first and asks before changing anything.")
+# The agent-importers plugin is left out of this version (operator, 2026-12-13): the command says so and changes
+# nothing, so its help must not promise a catalog install (contracts/intended/cli, REASONS.md).
+_DESCRIBE = ("Import your {} setup into the active profile through the agent-importers plugin, which is not "
+             "available in this version: the command says so and changes nothing.")
 
 NODES = (
     C(('migrate',),
