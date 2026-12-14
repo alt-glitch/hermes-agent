@@ -147,3 +147,8 @@ terminal). If you settle either, the xfail turns red and I remove it.
   any rewrite venv that has faster_whisper (the stt-whisper extra; `just install` in a fresh worktree gives it):
   ours "✓ Speech-to-Text (Local Whisper)", main's environment lacks it -> "not installed". Passes in the main
   checkout only because its venv lacks the extra. Worth pinning the probe's environment in the test.
+- Also seen in shuffled runs at load ~55 (tmp/proofs/runs-mp1/shuf-services-{2,3}/junit.xml), passing in seed 1:
+  [model-custom-local] seed 2 "=== file auth.json ===" ours None vs main's empty pool; seed 3 "screen 9 (at
+  'Select reasoning effort')" ours marks "(●) medium  ← currently in use", main does not. In file order (coverage
+  run) [model-kimi-coding] failed instead. Different screens each time: looks timing-dependent (the endpoint at
+  127.0.0.1:9 refusing vs timing out?), not investigated further.

@@ -109,6 +109,16 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
   first-blank-walk, first-blank-finish]: "Speech-to-Text (Local Whisper) ✓" vs main's "not installed": this
   worktree's venv has faster_whisper (the stt-whisper extra), main's environment and the main checkout's venv do not.
   Environment, not code; the differential assumes both sides have the same optional packages. Told services-setup.
+- Results on mp1 so far: slash wide (24 files) 64.3 / 75.2 (branches / combined); cron shuffled s1 clean;
+  services s1-s3: 3/4/5 failed, all in the setup differential (env + timing, told services-setup) and one
+  kanban verbs clock-minute flake (fixed in the test, 50af0bf2d2); nothing left running.
+- Finding about the measure itself: the project tests most behaviour through a surface (rpc `commands.run`, the
+  CLI, the gateway), so a module is usually covered by tests named after another package. slash's automations
+  (12.5% in its wide set) is driven end to end by tests/integration/test_cron_blueprints.py through rpc; store's
+  delegation ledger by test_agent_delegation_delivery; store.approval_history by test_cli_approval_suggestions.
+  So own/wide figures are lower bounds. A whole-suite coverage run (every package at once, every Python child)
+  is armed to start through the host queue right after the MP1 full suite: bin/fullcov.sh -> fullcov/perpkg.txt.
+
 
 ## Measurement setup (scratch /home/dev/workspaces/_refs/tmp/proofs)
 - Frozen snapshot worktree `snap` (detached at 87288d4c0f, own venv + node_modules) so commits here do not move

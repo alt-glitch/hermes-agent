@@ -1286,3 +1286,10 @@ No contract change: the event type exists. Test: tests/integration/test_store_st
 ## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
 rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
 MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.
+
+## From core (2026-12-14 ~23:40 UTC): `turn.send` receipts can now say `unknown` (rw/core-v1 14ca923f34, lands with core MP5)
+`Receipt.status` gains `"unknown"` (contract.ts regenerated): the answer to a resend of a request whose turn was lost
+with a server that died while it ran (harness 34). It is never run again (what it did before is unknown); before, the
+same resend answered `"done"`. Worth showing as main's desktop does for a lost admission ("Hermes stopped while
+answering this"), with sending it again as a NEW request id as the retry. The queue behind it is already held at boot
+(`held: true` in `queue.changed`, lifted by `turn.resume`).

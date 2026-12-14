@@ -4,6 +4,17 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **batch 16 (23:4x UTC 12-14)**: desktop-v1 MP7 2a72e5aefe (8d82a4f75a; desktop only: windowed thread bounded
+  after scroll-back, flows scrolls as a reader = the flaky wheel test, Home/PageUp/scrollbar let go of the end,
+  sidebar search perf). checks.sh all clean incl. TS (land/checks-b16.txt); just desktop test 634/0 (desk-b16.log);
+  E2E flows + thread-reader + thread-scale + sidebar-search + desktop-plugins 40/0 (e2e-b16/s1.log). No Python change.
+- **79e6b92ee5 (batch 15, 23:14 UTC 12-14, pushed, 6 commits)**: 4e7a7c249d restore fsync (mine: `hermes import`
+  no longer calls sync(2), which hung every backup test and so every full run on this host since 19:12),
+  gateway-platforms MP1 9941a2ab7c. checks.sh all clean incl. TS (land/checks-b15b.txt; contract/tern --check 0 at
+  the trial with MP7); backup roundtrip/property/differential 56 passed (restore-fix2.log); area 107 files: 1039
+  passed, 4 failed = setup differential x3 (all-extras venv ENV, known) + model_auth[empty] (from plugin-api MP7,
+  which was then set aside: rw/w0-pluginapi7-trial). desktop test 633/0 (no apps change in the landed set).
+  Item 5 at 79e6b92ee5: full run 14 queued (tmp/w0/full14, out full14.out).
 - **afaa4c6fb6 (batch 14, 21:00 UTC 12-14, pushed, 26 commits)**: terminal-v1 MP15 127baed300 (MP13-15; MP14 fixes
   the pm-installed TUI that could not start), slash MP5 2b8968367f, shipping MP6 e7eee62211, scale MP4 ca2c6fc488;
   mine: 4cecd082cf tern bundle (stale after slash's wire). checks.sh all clean + contract/tern --check
@@ -1115,3 +1126,7 @@ the host's D-state hang.
   here).
 - Next (MP5, on rw/plugins-v1 now): device route released on delete/prune and not re-taken by a late send,
   secrets: unknown-source warning, masked token prompts + Ctrl-C, REASONS rows; skills search at main's semantics.
+- 23:14 LANDED BATCH 15 = 79e6b92ee5 (see Merge points). plugin-api MP7 4597b7a020 + port-google f00865d9ff SET
+  ASIDE (auth add gemini differs from main; told plugin-api). Workers whose full runs hung in `hermes import`
+  should merge 79e6b92ee5 (told users, proofs). FULL RUN 14 queued 23:15 (main checkout FROZEN once it starts;
+  next landings stage in w0s). Removed old full10/12/13 result dirs (copies in land/full13-keep).

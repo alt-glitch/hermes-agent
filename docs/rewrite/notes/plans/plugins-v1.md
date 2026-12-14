@@ -22,7 +22,22 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   secrets prompt exits 130 with nothing written (main: traceback). tests/differential/
   test_cli_secrets_setup_tty_vs_main.py 12 pty cases; replays red (no echo_char; no _asking). Told cli-v1 (its sites).
 - Replied plugin-api (default-plugin install: theirs) and harness-tools (Finished.recreated fine).
-- NEXT: `hermes skills search` parity (analysis below), then MP4 record at the head once area is in.
+- MP4 RECORDED at b9b31b4439 (Merge points; told W0 23:10). mp tree: branch rw/plugins-v1-mp5 at 78bfd3d246,
+  checks + area6 (113 files) running in background: runs/checks-78bf.txt, runs/area-mp5-{0,1,2}.log.
+- 2f1192ce5f turn.send to a deleted conversation takes no route back (red without). dffcee6ea3 REASONS rows.
+- Skills search at main's semantics (tests/differential/test_skills_search_vs_main.py, 16 cases, mutations red):
+  78bfd3d246 index hit (main's ranking/merge/limit, browse.sh live, optional tags, index identifiers; trust stays
+  derived: REASONS row), 64088c8f81 registry fallback/--source (new hub_search.py: skills.sh, ClawHub walker +
+  exact slug + listing, LobeHub; Budget-bounded pool), 293bea452f short-name resolution for install/inspect (CLI
+  + RPC). Not built: main's UrlSource search (a SKILL.md URL as the query), GitHub API search for --source github
+  (ours: index rows + taps), optional skills on live main not in this install (_list_remote_skill_dirs), the
+  human-readable search/browse screens (handed to cli-v1 23:40), RPC SkillOffer has no trust field.
+- Plugin-source overclaim corrected: the unknown-source warning fires only when secrets.sources lists the name and
+  a built-in source is on; a home whose only source is a plugin's sees the previous-API start-up notice (REPL and
+  desktop), nothing on plain CLI commands.
+- Device route residual: auto-prune runs in the maintenance process, not the RPC server, so a route of a session
+  pruned there stays in the server's memory until it exits (a send to it is refused and takes nothing back).
+- NEXT: MP5 record once area6 is in (then ff to 293bea452f + rerun skills files), queue full run after W0's fix.
 
 ## Earlier resume (session 2026-12-14 18:20-20:55 UTC)
 - State at 20:55: rw/plugins-v1 = 3c0e2911e5 (clean). MP4 candidate FROZEN in wt2/plugins-v1-mp at 612ba0a636 (branch
