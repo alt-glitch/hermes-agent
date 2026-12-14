@@ -428,29 +428,39 @@ class Connection:
                                    section(result, "serverInfo"))
 
     def _list(self, session: Session, method: str, key: str, timeout: float) -> list[Mapping[str, Any]]:
-        items: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(MAX_PAGES):
+        def page(cursor: str | None) -> Mapping[str, Any]:
             self._check_owner()
-            page = session.request(method, {"cursor": cursor} if cursor else None, timeout=timeout) or {}
-            items += [t for t in page.get(key) or () if isinstance(t, Mapping) and t.get("name" if key != "resources"
-                                                                                            else "uri")]
-            cursor = page.get("nextCursor")
-            if not cursor:
-                break
-        return items
+            return session.request(method, {"cursor": cursor} if cursor else None, timeout=timeout) or {}
+
+        named = "name" if key != "resources" else "uri"
+        return [t for t in self._pages(method, key, page) if t.get(named)]
 
     def list_all(self, method: str, key: str, *, timeout: float, caller: ToolContext | None = None,
                  cancel: Cancel | None = None) -> list[Mapping[str, Any]]:
+        return self._pages(method, key, lambda cursor: self.request(
+            method, {"cursor": cursor} if cursor else None, timeout=timeout, cancel=cancel, caller=caller) or {})
+
+    def _pages(self, method: str, key: str, page: Callable[[str | None], Mapping[str, Any]]
+               ) -> list[Mapping[str, Any]]:
+        """Every item of a paged list, following `nextCursor` (main `_paginate_full_list`): at most `MAX_PAGES`
+        pages, and never a cursor already followed (a server that hands one back would page forever)."""
         items: list[Mapping[str, Any]] = []
         cursor: str | None = None
+        seen: set[str] = set()
         for _ in range(MAX_PAGES):
-            page = self.request(method, {"cursor": cursor} if cursor else None, timeout=timeout, cancel=cancel,
-                                caller=caller) or {}
-            items += [t for t in page.get(key) or () if isinstance(t, Mapping)]
-            cursor = page.get("nextCursor")
-            if not cursor:
-                break
+            answer = page(cursor)
+            items += [t for t in answer.get(key) or () if isinstance(t, Mapping)]
+            nxt = answer.get("nextCursor")
+            if not nxt:
+                return items
+            if not isinstance(nxt, str) or nxt in seen:
+                logger.warning("MCP server '%s' repeated a %s cursor; listing stopped with %d items", self.name,
+                               method, len(items))
+                return items
+            seen.add(nxt)
+            cursor = nxt
+        logger.warning("MCP server '%s': %s stopped after %d pages with %d items", self.name, method, MAX_PAGES,
+                       len(items))
         return items
 
     def _notified(self, method: str, params: Mapping[str, Any]) -> None:
