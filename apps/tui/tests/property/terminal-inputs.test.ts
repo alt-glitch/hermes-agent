@@ -875,6 +875,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     outcome: 'interrupted',
     error: 'interrupted',
     failure: null,
+    stopped_by: 'user',
     usage,
   })
   t.emit({

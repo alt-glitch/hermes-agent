@@ -283,6 +283,7 @@ class _State:
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
     mutations: MutationLedger | None = None
     budget_warned: bool = False
+    refunded: int = 0                  # rounds whose only calls were execute_code: they do not use the budget
     stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
 
 
@@ -665,6 +666,10 @@ def _tools(turn: Turn, state: _State) -> Outcome:
 
 def _run_round(turn: Turn, state: _State) -> Outcome:
     calls, transcript = state.calls, turn.transcript
+    if calls and all(call.name == "execute_code" for call in calls):
+        # `main` refunds the iteration of a round that only ran programs (turn_tool_round.py: programmatic tool
+        # calling is cheap); the reported call count stays the true one.
+        state.refunded += 1
     specs = [turn.surface.lookup(call.name) for call in calls]
     if len(calls) > 1 and all(spec is not None and spec.parallel_safe for spec in specs):
         for call in calls:
@@ -717,9 +722,10 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     if turn.hints and (hint := _hint(turn, call, state.sent.get(call.id, call.arguments))) is not None:
         sent = replace(sent, content=f"{sent.content}{hint}", parts=_joined(sent.parts, hint))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
-            and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
+            and not turn.cancel.is_set and state.api_calls - state.refunded >= min(ratio * limit, limit - 1):
         state.budget_warned = True
-        notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls, maximum=limit)))
+        notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls - state.refunded,
+                                                                maximum=limit)))
         sent = replace(sent, content=f"{sent.content}\n\n{notice}",
                        parts=(*sent.parts, TextPart(notice)) if sent.parts else ())
     if turn.transcript.add_result(call.id, sent, took=ran.took):
