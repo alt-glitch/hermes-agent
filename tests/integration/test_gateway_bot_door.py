@@ -7,6 +7,8 @@ runner's output `{"outcome", status, reply, delivery_id}` is the sender's wake),
 """
 
 import json
+import threading
+import time
 from contextlib import ExitStack, closing
 from pathlib import Path
 
@@ -14,14 +16,18 @@ from tests.integration.test_gateway_reactions import Agent
 
 from hermes.core.config.views import GatewayBotLoopGuardSection
 from hermes.core.home import Home, ProfileId
+from hermes.core.units import Seconds
 from hermes.gateway.bots import botchat
 from hermes.gateway.bots.chain import Chains
 from hermes.gateway.bots.door import GatewayDoor, settle
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import App, Ended, Host, Job, start
+from hermes.rpc.types import Message, MessageId, TextPart
 from hermes.store import bot_deliveries
 from hermes.store.admissions import Status
 from hermes.store.bot_deliveries import Delivery
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionStore
 from hermes.tools.bots.message import Gate, Route
 
 
@@ -29,10 +35,26 @@ class Recording(Agent):
     def __init__(self, home: Path) -> None:
         super().__init__(home)
         self.texts: list[str] = []
+        self.started = threading.Event()
 
     def run(self, job: Job, host: Host) -> Ended:
         self.texts.append(job.text)
-        return super().run(job, host)
+        if "take your time" not in job.text:
+            return super().run(job, host)
+        # A long turn: it runs until it is stopped, as an engine returns soon after `job.cancel` is set.
+        store, now = SessionStore(self.db), time.time()
+        user = MessageRecord(role="user", content=job.text, timestamp=now, uid=job.request)
+        created = store.row(job.session) is None
+        if created:
+            store.create(SessionRecord(id=job.session, source="loopback", model="m", started_at=now, cwd="/",
+                                       profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                                       billing_provider="custom", billing_base_url="http://x"), user)
+        else:
+            store.append(job.session, user)
+        host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                           created_at=now), created)
+        self.started.set()
+        return Ended("interrupted") if job.cancel.wait(Seconds(10)) else Ended("answered")
 
 
 def _served(stack: ExitStack, root: Path, *names: str) -> tuple[dict[str, App], dict[str, Recording]]:
@@ -53,10 +75,10 @@ def _door(apps: dict[str, App], root: Path) -> GatewayDoor:
     return GatewayDoor(sender, session_ref(botchat.ensure(sender.services.state)), apps.get, root, lambda: None, chains)
 
 
-def _settled(apps: dict[str, App], root: Path) -> int:
+def _settled(apps: dict[str, App], root: Path, now: float = 0.0) -> int:
     for app in apps.values():
         app.services.live.join(5)
-    return settle(apps["default"], apps.get, root, 0.0)
+    return settle(apps["default"], apps.get, root, now)
 
 
 def _wake(engine: Recording) -> dict[str, object]:
@@ -178,3 +200,39 @@ def test_a_fast_first_answer_waits_for_the_teammates_named_with_it(tmp_path: Pat
         door.deliver(sam, "Message from 🤖 Dawn (@default): status?", True)
         assert _settled(apps, tmp_path) == 1
         assert _wake(engines["default"])["outcome"] == "@eve answered. @sam answered."
+
+
+def test_the_sender_withdraws_a_queued_request_and_stops_a_running_one(tmp_path: Path) -> None:
+    """main's `message_agent(cancel=<delivery_id>)` (bots/dm_coordination.cancel_own_delivery, gateway/
+    session_bot_cancel.py): a queued request never runs; a running one is told to stop; either way the sender is
+    woken with `cancelled`, and a stopped turn is not reported as a failure."""
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        door = _door(apps, tmp_path)
+        eve = Route("local", "eve", "@eve")
+        running = str(door.deliver(eve, "Message from 🤖 Dawn (@default): take your time", True)["delivery_id"])
+        assert engines["eve"].started.wait(10)
+        queued = str(door.deliver(eve, "Message from 🤖 Dawn (@default): then this", True)["delivery_id"])
+        assert door.cancel(queued, "@eve") == {"status": "cancelled", "delivery_id": queued,
+                                               "detail": "Withdrawn before it ran; it will not run."}
+        assert door.cancel(running, "")["status"] == "stopping"
+        assert _settled(apps, tmp_path, time.time()) == 2
+        apps["default"].services.live.join(5)
+        wakes = [json.loads(t.split("Output:\n", 1)[1].removesuffix("]")) for t in engines["default"].texts
+                 if t.startswith("[IMPORTANT: Your message to")]
+        assert sorted((w["delivery_id"], w["status"], w["outcome"]) for w in wakes) == sorted([
+            (running, "cancelled", "@eve never answered: the request was cancelled."),
+            (queued, "cancelled", "@eve never answered: the request was cancelled.")])
+        assert engines["eve"].texts == ["Message from 🤖 Dawn (@default): take your time"]   # the queued one never ran
+        assert door.cancel(queued, "")["detail"] == "That request already finished; nothing to cancel."
+
+
+def test_a_cancel_names_only_this_agents_own_requests(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, _ = _served(stack, tmp_path, "default", "eve", "sam")
+        door = _door(apps, tmp_path)
+        ack = door.deliver(Route("local", "eve", "@eve"), "Message from 🤖 Dawn (@default): hi", True)
+        assert door.cancel("123", "")["error"] == (
+            "cancel takes the delivery_id from your own message_agent ack. Do not retry.")
+        assert str(door.cancel(str(ack["delivery_id"]), "@sam")["error"]).startswith("No request with that delivery_id")
+        assert str(door.cancel("bot:" + "0" * 64, "")["error"]).startswith("No request with that delivery_id")

@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -31,6 +32,7 @@ from hermes.gateway.bots.botchat import DeliveryId, admit
 from hermes.gateway.bots.chain import Author, Chains
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import Busy, BusyElsewhere
+from hermes.rpc.types import RequestId
 from hermes.store import bot_chat, bot_deliveries
 from hermes.store.admissions import Reused, Status
 from hermes.store.bot_deliveries import Delivery, Failure
@@ -208,8 +210,47 @@ class GatewayDoor:
         return {"status": "queued", "delivery_id": delivery, "to": route.label, "detail": QUEUED_DETAIL}
 
     def cancel(self, delivery: str, target: str) -> JsonObject:
-        return {"error": "Cancelling a request is not available in this version; the request stands.",
-                "reason": "unknown", "delivery_id": delivery}
+        """Withdraw this agent's own queued request, or stop the turn it started (main's
+        `dm_coordination.cancel_own_delivery` + `session_bot_cancel`). The wait then wakes the sender with
+        `cancelled`, as for any other ending."""
+        if not _DELIVERY.fullmatch(delivery):
+            return _cancel_refused("cancel takes the delivery_id from your own message_agent ack. Do not retry.")
+        named = target.strip().lstrip("@")
+        receipt = next((r for r in bot_deliveries.pending(self.app.services.state) if r.id == delivery
+                        and (not named or named in (r.target, r.label.lstrip("@")))), None)
+        if receipt is None:
+            failed = next((f for f in bot_deliveries.failures(self.app.services.state, time.time())
+                           if f.delivery.id == delivery), None)
+            if failed is not None:
+                return {"status": failed.status, "delivery_id": delivery, "detail": ALREADY_FINISHED}
+            return _cancel_refused("No request with that delivery_id to a teammate on this install (requests to "
+                                   "another machine cannot be cancelled). Do not retry.")
+        teammate = self.peers(receipt.target)
+        if teammate is None:
+            return _cancel_refused(f"Cancel failed: {receipt.label} is not served by this gateway.")
+        session = receipt.target_session
+        admission = teammate.services.live.ledger.find(session, delivery) if session else None
+        if session is None or admission is None:
+            return _cancel_refused("That request has no admission to cancel (its outcome is unknown). Do not retry.")
+        if admission.status in (Status.TERMINAL, Status.UNKNOWN):
+            return {"status": "terminal", "delivery_id": delivery, "detail": ALREADY_FINISHED}
+        queued = admission.status is Status.QUEUED
+        if not teammate.services.live.cancel_request(session, RequestId(delivery)):
+            return {"status": "terminal", "delivery_id": delivery, "detail": ALREADY_FINISHED}
+        self.notify()
+        if queued:
+            return {"status": "cancelled", "delivery_id": delivery,
+                    "detail": "Withdrawn before it ran; it will not run."}
+        return {"status": "stopping", "delivery_id": delivery,
+                "detail": "Its turn was running and was told to stop; you will be woken with how it ended."}
+
+
+_DELIVERY = re.compile(r"bot:[0-9a-f]{64}")
+ALREADY_FINISHED = "That request already finished; nothing to cancel."
+
+
+def _cancel_refused(message: str) -> JsonObject:
+    return {"error": message, "reason": reason(message)}
 
 
 def _digest(parts: list[str]) -> str:
@@ -247,7 +288,9 @@ def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObje
         except KeyError:
             text = ""
         return entry | {"status": "settled", **({"reply": text} if text else {})}
-    if admission.outcome == "cancelled":
+    if admission.outcome in ("cancelled", "interrupted"):
+        # A turn stopped mid-run (the sender's cancel, or a Stop on the teammate) did not fail (main
+        # `_admission_outcome`): the sender hears `cancelled`, never a failure to retry.
         return entry | {"status": "cancelled"}
     return entry | {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})",
                     "reason": "unknown"}
