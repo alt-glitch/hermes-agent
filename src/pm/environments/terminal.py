@@ -55,7 +55,7 @@ def ready(root: Path, target: Target) -> bool:
     directory = Path("tui/dist")
     native = directory / "node_modules/@opentui" / f"core-{target.value}"
     library = {"linux": "libopentui.so", "darwin": "libopentui.dylib", "win32": "opentui.dll"}[target.os]
-    files = ("hermes-terminal.js", "hermes-tui.js", "node_modules/@opentui/core/index.node.js")
+    files = ("hermes-terminal.js", "node_modules/@opentui/core/index.node.js")
     return all(_file(root, directory / name) for name in files) and _file(root, native / library)
 
 

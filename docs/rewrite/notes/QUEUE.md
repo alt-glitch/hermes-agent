@@ -437,3 +437,7 @@ core (store/model/tools/agent), cli, pm (+packaging later), rpc (+packages/wire,
 - 2026-12-14T14:42:18Z DISK GUARD: / had 140 GB free (floor 150 GB); deleted 68 old pytest temp / full-suite result folders, now 139 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
 - 2026-12-14T15:45:18Z DISK GUARD: / had 132 GB free (floor 150 GB); deleted 68 old pytest temp / full-suite result folders, now 132 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
 - 16:21 14-12: machine restarted ~15:55; relaunching all workers via workflow resume.
+- 18:18 14-12: resumed workflow w04dzo7cy only reran integration (15 workers had cached results), so the machine sat idle. Launched round 2 (wbjmao509): 17 workers incl. NEW harness-tools (split from core), gateway-platforms (split from gateway), proofs (coverage/replays/formal per package), desktop-host (Electron main process). Integration still in w04dzo7cy.
+- 2026-12-14T18:24:35Z DISK GUARD: / had 147 GB free (floor 150 GB); deleted 1 old pytest temp / full-suite result folders, now 146 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
+- 2026-12-14T19:27:08Z DISK GUARD: / had 79 GB free (floor 150 GB); deleted 5 old pytest temp / full-suite result folders, now 79 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
+- 2026-12-14T20:31:07Z DISK GUARD: / had 98 GB free (floor 150 GB); deleted 16 old pytest temp / full-suite result folders, now 105 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.

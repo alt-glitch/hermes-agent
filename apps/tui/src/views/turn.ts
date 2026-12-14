@@ -66,15 +66,13 @@ export function ended(f: Finished, t: Theme): Line {
   }
 }
 
-/** What the terminal's title and a desktop notification say when *e* happens in the conversation called *name*. */
-export function signalOf(e: Event, name: string): { readonly title?: string; readonly notify?: string } {
-  if (e.kind === 'turn.started') return { title: `⏳ ${name}` }
-  if (e.kind === 'prompt.opened') return { title: `⚠ ${name}`, notify: 'Hermes is waiting for your answer' }
-  if (e.kind !== 'turn.finished') return {}
-  const notify = byPerson(e.outcome, e.error)
+/** What a desktop notification says when *e* happens in the conversation, or null (the title is `run/reports.ts`). */
+export function signalOf(e: Event): string | null {
+  if (e.kind === 'prompt.opened') return 'Hermes is waiting for your answer'
+  if (e.kind !== 'turn.finished') return null
+  return byPerson(e.outcome, e.error)
     ? 'Hermes stopped'
     : e.error === null && e.outcome === 'answered'
       ? 'Hermes finished'
       : 'Hermes stopped with an error'
-  return { title: `✓ ${name}`, notify }
 }
