@@ -166,11 +166,6 @@ export class SessionState {
   }
 
   /**
-   * The backend stopped while a turn ran (designer #28, SPEC §12): the turn ends as interrupted with that
-   * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
-   * user's message stays in the transcript and in the history (Up then Enter sends it again).
-   */
-  /**
    * The running turn's end: how long it ran and how many calls it made (`tools` holds this turn's only). Kept
    * under the turn's last message, so the transcript draws it as that turn's last row.
    */
@@ -178,9 +173,9 @@ export class SessionState {
     const took = this.turn.kind === 'running' ? Math.max(0, now - this.turn.startedAt) : 0
     const tools = [...this.tools.values()].filter(t => t.state !== 'queued').length
     const finished = { at: now, outcome, error, took, tools, output }
-    // A failure is said by its error block, a turn lost with the backend by its notice: no second row.
+    // A failure is said by its error block, a turn lost with the backend by its notice: no second row. A stop,
+    // a cut or a budget end carries words in `error` too, but has no block: its row says how it ended.
     const last = this.store.idAt(this.store.count - 1)
-    // (A stop carries its own words in `error`, `interrupted`: its row says who stopped it.)
     const failed = outcome === 'failed' || outcome === 'lost' || (outcome === 'answered' && error !== null)
     if (last !== undefined && !failed) this.ends.set(last, finished)
     return finished
@@ -191,6 +186,11 @@ export class SessionState {
     return this.ends.get(message)
   }
 
+  /**
+   * The backend stopped while a turn ran (designer #28, SPEC §12): the turn ends as interrupted with that
+   * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
+   * user's message stays in the transcript and in the history (Up then Enter sends it again).
+   */
   lost(now: number): boolean {
     if (this.turn.kind !== 'running') return false
     this.turn = { kind: 'idle', finished: this.ended(now, 'lost', null, 0) }
