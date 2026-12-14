@@ -361,7 +361,8 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
-                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None) -> TurnResult:
+                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
+                 unattended: bool = False) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -372,7 +373,9 @@ class Session:
         message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
         model's copy only, never in the system prompt, so the cached prefix holds). A caller that
         owns the work before the turn begins can supply its stop signal, including a stop already
-        requested."""
+        requested. *unattended*: nobody can answer a question during this turn (an HTTP
+        request/response client), so its tools ask no one and the approval policy's unattended rules
+        decide at once."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
@@ -395,7 +398,8 @@ class Session:
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
-            asking = (replace(self._channel, cancel=cancel) if self._channel is not None
+            asking = (None if unattended
+                      else replace(self._channel, cancel=cancel) if self._channel is not None
                       else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)
             self._turns += 1

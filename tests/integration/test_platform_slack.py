@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -251,3 +252,140 @@ def test_a_rejected_token_keeps_slack_down(world: World) -> None:
     assert "invalid_auth" in text and "SLACK_BOT_TOKEN" in text
     time.sleep(0.5)
     assert not standin.sent("apps.connections.open")
+
+
+# --- emoji reactions (`main`'s `_handle_slack_reaction`, 9c9b057b73 and 558dab0e3e) ------------------------------
+# A profile's hooks hear every reaction a person adds or takes back (`reaction:added`, `reaction:removed`), with
+# `main`'s context, whether or not it starts a turn; the bot's own reactions never reach them. Turns are opt-in with
+# `reaction_triggers`: off by default; `true` lets any emoji on the bot's own message start one, in that message's
+# thread, reading `reaction:added:<emoji>` from the reactor; a list lets those emoji start one on any message. The
+# reply goes to the reacted-to conversation's thread, never under the reaction's own id (no message has it).
+
+HOOK = """name: reactions
+events: ["reaction:*"]
+"""
+HANDLER = """import json, pathlib
+def handle(event_type, context):
+    with open(pathlib.Path(__file__).parent / "heard.jsonl", "a") as out:
+        out.write(json.dumps({"event": event_type, **{k: v for k, v in context.items() if k != "raw_event"},
+                              "raw_type": context["raw_event"]["type"]}) + "\\n")
+"""
+
+
+def _hooks(home: Path) -> Path:
+    folder = home / "hooks" / "reactions"
+    folder.mkdir(parents=True)
+    (folder / "HOOK.yaml").write_text(HOOK)
+    (folder / "handler.py").write_text(HANDLER)
+    return folder / "heard.jsonl"
+
+
+def _heard(path: Path, count: int, timeout: float = 30) -> list[dict]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        lines = path.read_text().splitlines() if path.exists() else []
+        if len(lines) >= count:
+            return [json.loads(line) for line in lines]
+        time.sleep(0.05)
+    raise AssertionError(f"the hook heard {path.read_text() if path.exists() else 'nothing'}")
+
+
+@pytest.mark.parametrize("triggers", ["", "  reaction_triggers: true\n"])
+def test_hooks_hear_every_reaction_and_true_routes_only_the_bots_own(world: World, triggers: str) -> None:
+    standin, home, log = world([{"text": "first answer"}, {"text": "about your thumbs up"}, {"text": "taken back"}],
+                               extra=triggers)
+    heard = _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    answer = next(m for m in list(standin.messages.values()) if m.get("user") == BOT_USER)
+    mine = standin.messages[("D1", asked)]
+    standin.react(mine, "eyes")                          # on the person's own message: heard, never a turn
+    standin.react(answer, "thumbsup")                    # on the bot's answer: a turn when triggers are on
+    got = _heard(heard, 2)
+    if triggers:
+        standin.wait(lambda: len(standin.sent()) == 2)
+    standin.react(answer, "thumbsup", removed=True)
+    got = _heard(heard, 3)
+    assert [(h["event"], h["reaction"], h["message_ts"]) for h in got] == [
+        ("reaction:added", "eyes", asked), ("reaction:added", "thumbsup", answer["ts"]),
+        ("reaction:removed", "thumbsup", answer["ts"])]
+    assert got[0] | {"event_ts": None} == {
+        "event": "reaction:added", "platform": "slack", "event_name": "reaction:added", "reaction": "eyes",
+        "user_id": "U1", "item_user_id": "U1", "item_type": "message", "channel_id": "D1", "message_ts": asked,
+        "team_id": "T1", "event_ts": None, "raw_type": "reaction_added"}
+    if not triggers:   # a later message in the same thread is answered after anything the reactions started
+        standin.user_says("next", thread_ts=asked)
+        standin.wait(lambda: len(standin.sent()) == 2)
+        assert _user_texts(log) == ["hi there", "next"]
+        return
+    standin.wait(lambda: len(standin.sent()) == 3)
+    assert _user_texts(log) == ["hi there", "reaction:added:👍", "reaction:removed:👍"]
+    replies = standin.sent()[1:]
+    assert {reply.get("thread_ts") for reply in replies} == {asked}   # the conversation's thread, not the reaction's
+
+
+def test_a_list_routes_those_emoji_on_any_message(world: World) -> None:
+    standin, home, log = world([{"text": "first answer"}, {"text": "on it"}],
+                               extra="  reaction_triggers: [white_check_mark]\n")
+    _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    mine = standin.messages[("D1", asked)]
+    standin.react(mine, "eyes")                          # not listed: no turn
+    standin.react(mine, "white_check_mark")              # listed, on the person's message: a turn
+    standin.wait(lambda: len(standin.sent()) == 2)
+    assert _user_texts(log) == ["hi there", "reaction:added:✅"]
+    assert standin.sent()[1].get("thread_ts") == asked
+
+
+# --- a captioned /queue or /steer keeps what it carries (harness 31; `main` cb77a97eef, 01c3262c4e) -------------------
+
+NOTES = {"id": "F9", "name": "notes.txt", "mimetype": "text/plain", "size": 17,
+         "url_private_download": "/files-pri/T1-F9/notes.txt"}
+
+
+def test_an_idle_queue_caption_keeps_its_file(world: World) -> None:
+    standin, home, log = world([{"text": "Summarised."}])
+    _connected(standin, home)
+    standin.files["/files-pri/T1-F9/notes.txt"] = b"call mom at five\n"
+    standin.user_says("!queue summarize this", files=[{**NOTES, "url_private_download":
+                                                      f"{standin.url}{NOTES['url_private_download']}"}])
+    standin.wait(lambda: len(standin.sent()) == 1)
+    asked = _user_texts(log)[0]
+    assert "summarize this" in asked and "call mom at five" in asked
+
+
+def test_a_busy_steer_with_a_file_is_queued_whole_never_steered(world: World) -> None:
+    release = threading.Event()
+    standin, home, log = world([{"text": "First done.", "until": release}, {"text": "Read the notes."}])
+    _connected(standin, home)
+    standin.files["/files-pri/T1-F9/notes.txt"] = b"call mom at five\n"
+    asked = standin.user_says("start something long")
+    standin.wait(lambda: len(_user_texts(log)) == 1)
+    standin.user_says("!steer and read this", thread_ts=asked,
+                      files=[{**NOTES, "url_private_download": f"{standin.url}{NOTES['url_private_download']}"}])
+    standin.wait(lambda: any("queued" in m.get("text", "").lower() for m in standin.sent()))
+    release.set()
+    standin.wait(lambda: len(_user_texts(log)) == 2)
+    first, second = _user_texts(log)
+    assert "call mom at five" not in first   # the running turn was not steered with the words alone
+    assert "and read this" in second and "call mom at five" in second
+
+
+def test_a_redelivered_reaction_is_heard_once(world: World) -> None:
+    """Slack sends an event again when its acknowledgement came late (a slow hook); the hooks hear it once."""
+    standin, home, _log = world([{"text": "first answer"}])
+    heard = _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    standin.react(standin.messages[("D1", asked)], "eyes")
+    _heard(heard, 1)
+    with standin.lock:
+        frame = next(f for f in standin.envelopes.values() if (f["payload"].get("event") or {}).get("reaction"))
+    again = standin.push(frame["type"], frame["payload"], retry=1)
+    standin.wait(lambda: any(a.get("envelope_id") == again for a in standin.acks))
+    standin.react(standin.messages[("D1", asked)], "tada")   # a later reaction is still heard
+    assert [h["reaction"] for h in _heard(heard, 2)] == ["eyes", "tada"]

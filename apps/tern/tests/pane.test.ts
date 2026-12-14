@@ -179,6 +179,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
             input_tokens: 4,
             output_tokens: 4,
             cache_read_tokens: 0,
+            cache_write_tokens: 0,
             reasoning_tokens: 0,
             api_calls: 1,
             cost_usd: null,

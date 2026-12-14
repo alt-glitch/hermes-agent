@@ -59,6 +59,7 @@ Question = Approval | Clarify | Secret
 @dataclass(frozen=True, slots=True)
 class ApprovalReply:
     decision: Decision
+    reason: str | None = None          # with a deny: the person's words for why, relayed to the model
 
 
 @dataclass(frozen=True, slots=True)

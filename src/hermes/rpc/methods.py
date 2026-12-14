@@ -890,6 +890,9 @@ class Send:
     """An explicitly confirmed widget prompt. Stored as a hidden user turn with visible provenance."""
     context_paths: tuple[str, ...] = ()
     """User-selected @file and @folder values in this prompt. Never expand implicit or relayed text."""
+    unattended: bool = False
+    """Nobody can answer a question during this turn (a request/response API client): nothing is
+    asked, and `approvals.unattended_mode` decides a flagged command at once, as `main`'s API server."""
     hold: bool = False
     """While a Stop holds inputs, this one joins them (a chat's `/queue <prompt>`) instead of running first; with
     nothing held it is sent as usual."""

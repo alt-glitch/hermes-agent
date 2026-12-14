@@ -720,8 +720,9 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
 def _delta(usage: Usage | None) -> UsageDelta | None:
     if usage is None:
         return None
-    return UsageDelta(api_calls=1, input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
-                      cache_read_tokens=usage.cache_read_tokens, reasoning_tokens=usage.reasoning_tokens)
+    return UsageDelta(api_calls=1, input_tokens=usage.input_tokens, output_tokens=usage.completion_tokens,
+                      cache_read_tokens=usage.cache_read_tokens, cache_write_tokens=usage.cache_write_tokens,
+                      reasoning_tokens=usage.reasoning_tokens)
 
 
 class Sink:

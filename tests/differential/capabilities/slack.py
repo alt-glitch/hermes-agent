@@ -216,7 +216,8 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             return {"ok": True}
         case "approval":
             row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            result = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), texts.approval_buttons_card(COMMAND, REASON),
+            card = texts.approval_buttons_card(COMMAND, REASON, "5 minutes")   # main's default approvals.timeout
+            result = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), card,
                                                  buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
             return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
