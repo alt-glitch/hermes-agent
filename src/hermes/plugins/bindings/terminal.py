@@ -25,6 +25,8 @@ from hermes.plugins.bindings.backends import BackendRow, backend_rows, unavailab
 from hermes.plugins.runtime.call import Failed, call
 from hermes.plugins.runtime.host import State
 from hermes.tools.exec.backends import Backend as CoreBackend
+from hermes.tools.exec.backends import Job as CoreJob
+from hermes.tools.exec.backends.local import LocalJob
 from hermes.tools.registry.types import PluginTerminals
 
 if TYPE_CHECKING:
@@ -40,9 +42,12 @@ def _failed(row: BackendRow, what: str, result: Failed) -> BackendError:
     return BackendError(f"the {row.label} terminal backend (plugin {row.plugin}) failed in {what}: {result.reason}")
 
 
-def _sandboxed(start: Callable[..., Job]) -> Callable[..., _SandboxJob]:
-    def started(*args: object, **kwargs: object) -> _SandboxJob:
-        return _SandboxJob(start(*args, **kwargs))
+def _sandboxed(start: Callable[..., Job]) -> Callable[..., CoreJob]:
+    """A job the plugin's own code made is kept with no host tree; one it got from `setup.host_shell` is Hermes'
+    own local job, kept as it is (its process tree is on this host: reattached after a restart, ended at close)."""
+    def started(*args: object, **kwargs: object) -> CoreJob:
+        job = start(*args, **kwargs)
+        return job if isinstance(job, LocalJob) else _SandboxJob(job)
 
     return started
 
@@ -51,7 +56,7 @@ class _Guarded:
     """A plugin's `Backend` with each of its calls through the plugin boundary (same signatures: `_bounded`)."""
 
     run: Callable[..., Finished]
-    start: Callable[..., _SandboxJob]
+    start: Callable[..., CoreJob]
     close: Callable[[], None]
 
     def __init__(self, plugins: Plugins, row: BackendRow, backend: Backend) -> None:
@@ -79,8 +84,8 @@ class _Guarded:
 
 
 class _SandboxJob:
-    """A plugin backend's background job as the tools keep one: its processes run inside the plugin's sandbox, so
-    there is no host process tree to reattach or end from another program (`tree` None, like `FileJob`)."""
+    """A background job the plugin's code made itself, as the tools keep one: Hermes cannot see where its processes
+    run, so there is no host process tree to reattach or end from another program (`tree` None, like `FileJob`)."""
 
     tree = None
 

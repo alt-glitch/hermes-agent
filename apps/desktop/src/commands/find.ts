@@ -1,9 +1,18 @@
 /** Search contiguous inline text as the reader sees it. Ranges leave the
  * rendered transcript intact, including nodes React updates during a reply. */
 
+import { createStore } from '../core/store'
+
 export interface FindRequest {
   readonly action: 'focus' | 'next' | 'previous'
 }
+
+/**
+ * What the find bar is searching, and where. A windowed list (the chat thread) draws only what is
+ * near its viewport; it keeps every part holding the query drawn while this names a scope around it,
+ * so the document the find reads holds every match.
+ */
+export const findQuery = createStore<{ readonly scope: HTMLElement; readonly query: string } | null>(null)
 
 export const findKey = (
   event: Pick<

@@ -61,7 +61,10 @@ export interface LiveSession {
   dismiss(request: RequestId): void
   restore(request: RequestId, buffer: ComposerBuffer): boolean
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }>
-  interrupt(turn?: TurnId): Promise<void>
+  /** Stop `turn` (or whatever runs); `hold`: a person's Stop, which holds what is queued. */
+  interrupt(turn?: TurnId, hold?: boolean): Promise<void>
+  /** Run the queue a Stop held. */
+  resume(): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
   /** A new chat holding this one's messages through `through` (all when null); its id. */
   branch(through: MessageId | null): Promise<SessionId>
@@ -383,7 +386,7 @@ export const openSession = (
       rerunning = true
       try {
         if (status(store.get()).running) {
-          await client.call('turn.interrupt', { session: id })
+          await client.call('turn.interrupt', { session: id, turn: store.get().turn?.id ?? null })
           await until(store, t => !status(t).running, STOP_WAIT_MS)
         }
         await rewind(from)
@@ -414,8 +417,11 @@ export const openSession = (
         return null
       }
     },
-    interrupt: async turn => {
-      await client.call('turn.interrupt', { session: id, turn: turn ?? null })
+    interrupt: async (turn, hold) => {
+      await client.call('turn.interrupt', { session: id, turn: turn ?? null, ...(hold === true && { hold }) })
+    },
+    resume: async () => {
+      await client.call('turn.resume', { session: id })
     },
     respond: async (prompt, answer) =>
       (await client.call('turn.respond', { session: id, prompt, answer })).accepted,

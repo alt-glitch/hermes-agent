@@ -1,5 +1,6 @@
 import type { WebviewTag } from 'electron'
-import { browserPartition } from '@hermes/desktop-ipc'
+import { browserPartition, loopbackTarget } from '@hermes/desktop-ipc'
+import type { Bridge } from '@hermes/desktop-ipc'
 import { useEffect, useRef, useState } from 'react'
 import { useServices } from '../app/services'
 import { UploadSourceLost } from '../composer/uploads'
@@ -15,6 +16,12 @@ const button = (icon: string, title: string, click: () => void, disabled = false
     <Codicon name={icon} />
   </button>
 )
+
+/** `url` as this machine can load it: a remote backend's loopback address through main's forward. */
+const reach = (bridge: Bridge, remote: boolean, page: BrowserPage, url: string): Promise<string> =>
+  remote && loopbackTarget(url) !== null
+    ? bridge.invoke('browser.reach', { url, profile: page.profile }).catch(() => url)
+    : Promise.resolve(url)
 
 export const BrowserView = ({
   page,
@@ -41,12 +48,21 @@ export const BrowserView = ({
   const location = useStore(page.location)
   const popped = useStore(page.popped)
   const mount = !!location.url && !popped
+  // Against a remote backend an agent's localhost is the host's: main forwards it over SSH
+  // (`browser.reach`); a URL or cloud backend leaves it as it is, and a failure says why.
+  const remote = backends.connection !== 'local'
+  const reachable = (url: string) => reach(bridge, remote, page, url)
   useEffect(() => {
     if (!mount || !host.current) return
     const view = document.createElement('webview')
     guest.current = view
     view.setAttribute('partition', browserPartition(page.profile))
-    view.setAttribute('src', page.location.get().url)
+    const first = page.location.get().url
+    const attach = (src: string) => {
+      if (guest.current !== view || !host.current) return
+      view.setAttribute('src', src)
+      host.current.append(view)
+    }
     const update = () => {
       if (guest.current !== view) return
       const url = addressOf(view.getURL())
@@ -98,7 +114,8 @@ export const BrowserView = ({
     view.addEventListener('console-message', event =>
       setLog(current => [...current.slice(-299), event.message]),
     )
-    host.current.append(view)
+    if (remote && loopbackTarget(first) !== null) void reach(bridge, remote, page, first).then(attach)
+    else attach(first)
     return () => {
       page.document.set(null)
       page.reload.set(null)
@@ -110,7 +127,7 @@ export const BrowserView = ({
       setLog([])
       setTools(false)
     }
-  }, [mount, page])
+  }, [mount, page, bridge, remote])
   useEffect(() => {
     if (visible && !mount && !popped) address.current?.focus()
     if (!visible || !mount || !ready) return
@@ -136,10 +153,13 @@ export const BrowserView = ({
     setProblem('')
     setFailed('')
     setValue(null)
-    if (guest.current)
-      void guest.current.loadURL(url).catch(reason => {
-        if (!String(reason).includes('ERR_ABORTED')) setFailed(String(reason))
-      })
+    const view = guest.current
+    if (view)
+      void reachable(url).then(target =>
+        view.loadURL(target).catch(reason => {
+          if (!String(reason).includes('ERR_ABORTED')) setFailed(String(reason))
+        }),
+      )
     else page.location.set({ url, title: '' })
   }
   const capture = () => {
@@ -260,6 +280,7 @@ export const BrowserView = ({
             <div className="preview-blank" role="alert">
               <strong>{t.t('preview.web.failedToLoad')}</strong>
               <p>{failed}</p>
+              {remote && loopbackTarget(location.url) !== null && <p>{t.t('preview.web.remoteLoopback')}</p>}
               <button type="button" onClick={navigate}>
                 {t.t('preview.web.tryAgain')}
               </button>

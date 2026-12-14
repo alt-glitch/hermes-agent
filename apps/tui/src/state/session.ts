@@ -5,7 +5,7 @@
  * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
  */
 
-import { isJsonObject, parseId, parseJson, SessionActivity, type Activity } from '@hermes/wire'
+import { parseId, SessionActivity, type Activity, type RefusedBy } from '@hermes/wire'
 import type {
   Event,
   Process,
@@ -66,6 +66,8 @@ interface Tool {
   end: ToolEnd | null
   /** How long it ran by the server's clock, once it ended. */
   duration: number | null
+  /** Why a refused call did not run (`tool.finished.refused_by`, core R7). */
+  refusedBy: RefusedBy | null
 }
 
 export interface NoticeRow {
@@ -79,6 +81,8 @@ export class SessionState {
   info: Session | null = null
   prompts: Prompt[] = []
   queue: readonly QueuedInput[] = []
+  /** A person's Stop holds the queue: nothing in it starts until new input or `turn.resume` (harness 33). */
+  held = false
   notices: NoticeRow[] = []
   usage: Usage | null = null
   private readonly tools = new Map<ToolCallId, Tool>()
@@ -128,27 +132,14 @@ export class SessionState {
       end: t.end,
       asking: this.prompts.some(p => p.call === call),
       expired: this.expired.has(call),
+      refusedBy: t.refusedBy,
       now,
     }
   }
 
-  /**
-   * The background process a `terminal` call started. The value does not name its call yet (designer R1),
-   * so it is found by its command: the only process of that command, or the one started nearest after the call
-   * did. Several and no start time (a reopened conversation), or a redacted command: no row is drawn.
-   */
-  processOf(call: ToolCallId, args: string): Process | undefined {
-    const value = parseJson(args)
-    if (!isJsonObject(value) || value['background'] !== true) return undefined
-    const command = value['command']
-    if (typeof command !== 'string') return undefined
-    const same = this.activity.processes.filter(p => p.command === command)
-    if (same.length <= 1) return same[0]
-    // Several runs of one command and no start time for this call (a reopened conversation): no guess.
-    const started = this.tools.get(call)?.startedAt
-    if (started === undefined) return undefined
-    const after = same.filter(p => p.started_at >= started - 1)
-    return after.toSorted((a, b) => a.started_at - b.started_at)[0]
+  /** The background process a tool call started (`Process.started_by.call`, core R1), to draw under the call. */
+  processOf(call: ToolCallId): Process | undefined {
+    return this.activity.processes.find(p => p.started_by.call === call)
   }
 
   /** The delegation a `delegate_task` call made, with the trees its children made, to draw under the call. */
@@ -223,6 +214,7 @@ export class SessionState {
         const s = event.state
         this.prompts = s === null ? [] : s.prompts.filter(p => !this.closed.has(p.id))
         this.queue = s?.queue ?? []
+        this.held = s?.held ?? false
         const turn = s?.turn ?? null
         if (turn === null) {
           if (this.turn.kind === 'running') this.turn = { kind: 'idle', finished: null }
@@ -249,6 +241,8 @@ export class SessionState {
               finishedAt: null,
               end: t.end,
               duration: null,
+              // A refused call's reason arrives with its stored row (`ending.refused_by`), not in the snapshot.
+              refusedBy: null,
             })
         }
         return
@@ -279,6 +273,7 @@ export class SessionState {
             progress: '',
             finishedAt: null,
             end: null,
+            refusedBy: null,
             duration: null,
           })
         this.store.revision++
@@ -299,6 +294,7 @@ export class SessionState {
           t.finishedAt = now
           t.end = event.end
           t.duration = event.duration_s
+          t.refusedBy = event.refused_by
           this.store.revision++
         }
         return
@@ -318,6 +314,7 @@ export class SessionState {
                 progress: '',
                 finishedAt: null,
                 end: null,
+                refusedBy: null,
                 duration: null,
               })
         return
@@ -363,6 +360,7 @@ export class SessionState {
         return
       case 'queue.changed':
         this.queue = event.queue
+        this.held = event.held
         return
       case 'session.updated':
         this.info = event.session

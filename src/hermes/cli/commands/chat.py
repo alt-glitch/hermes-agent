@@ -27,6 +27,10 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         return 1 if stream else code
     if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
         print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
+    if not ctx.ignores_user_config:  # before the first turn: enabled plugins' packages this build has not prepared
+        from hermes.plugins import prepare_at_start
+
+        prepare_at_start(ctx.home, ctx.environ)
     if stream is None and tui.interactive(ctx):
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):

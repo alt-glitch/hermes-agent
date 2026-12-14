@@ -95,3 +95,8 @@ git showed it clean, and tests on it failed for hours. When you put an old bug b
 in your own scratch copy or worktree, never in `_refs/hermes-baseline`, `_refs/bridge` or another worker's tree;
 restore it with git (checkout of the file) rather than by hand, and confirm with `git update-index --really-refresh &&
 git status` afterwards.
+
+## Formal models (added 2026-12-14 10:45 UTC)
+formal/run.sh no longer falls back to _refs/_tools (the repo must work from a fresh clone). On this machine run it as
+`JAVA=/home/dev/workspaces/_refs/_tools/java/bin/java TLA2TOOLS=/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar bash formal/run.sh`. AUDIT.md at the repo root (once landed) is the reading order and the
+`just audit` command for anyone auditing from a fresh clone.

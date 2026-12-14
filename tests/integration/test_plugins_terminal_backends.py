@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from tests.integration.test_agent_delegation import ONE_SHOT, provider, tool_results
+from tests.integration.waiting import until
 
 from hermes.agent import Session
 from hermes.core.home import Home
@@ -30,6 +31,10 @@ type = "boolean"
 default = false
 
 [settings.factory_fails]
+type = "boolean"
+default = false
+
+[settings.background]
 type = "boolean"
 default = false
 
@@ -72,6 +77,8 @@ class Boxed:
         return self.shell.run(script, cwd=cwd, timeout=timeout, stop=stop, stdin=stdin)
 
     def start(self, script, *, cwd, pty):
+        if self.plugin.settings["background"]:
+            return self.shell.start(script, cwd=cwd, pty=pty)
         raise BackendError("Boxed cannot keep background processes: each command's box ends with it")
 
     def close(self):
@@ -143,6 +150,32 @@ def test_commands_run_boxed_through_hermes_shell_and_the_backend_closes_with_the
     assert str(Path(environ["HOME"]).resolve() / ".ssh") + "/" in facts["write_denied_prefixes"]
     assert str((home.path / ".env").resolve()) in facts["write_denied"]
     assert facts["key"].endswith(facts["conversation"])
+
+
+def test_a_background_process_started_through_hermes_shell_is_kept_on_this_host_and_ends_with_the_session(
+        tmp_path: Path) -> None:
+    """A backend that hands background work to `setup.host_shell` gets Hermes' own local job back: the process tree
+    is on this host, so the process table records it as such (what a later Hermes needs to reattach or end it), and
+    closing the conversation ends it."""
+    queues = {"": [terminal("echo started; exec sleep 300", background=True), {"text": "done"}]}
+    with provider(tmp_path, queues) as (home, environ, work, _log):
+        install(home.path, "        background: true\n")
+        with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
+            session.run_turn("Run it.")
+            (started,) = tool_results(session)
+            rows = json.loads((home.path / "processes.json").read_text())
+        pid = started["pid"]
+        assert started["exit_code"] == 0 and isinstance(pid, int)
+        (row,) = [r for r in rows if r["session_id"] == started["session_id"]]
+        assert row["pid_scope"] == "host" and row["host_id"]
+        until(lambda: not Path(f"/proc/{pid}").exists() or _zombie(pid), why="the session's close ended it")
+
+
+def _zombie(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
 
 
 def test_a_backend_that_cannot_run_gives_no_terminal(tmp_path: Path) -> None:

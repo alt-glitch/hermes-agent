@@ -15,10 +15,26 @@ export const rowAge = (t: Translator, now: number, then: number): string => {
   return t.t('sidebar.row.ageNow')
 }
 
+/** One formatter pair per locale: building an Intl formatter per call (what `toLocaleTimeString`
+ * does) cost a long thread's every footer a fresh one. */
+const formats = new Map<string, { readonly time: Intl.DateTimeFormat; readonly day: Intl.DateTimeFormat }>()
+const formatsFor = (locale: string) => {
+  let found = formats.get(locale)
+  if (found === undefined) {
+    found = {
+      time: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }),
+      day: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }),
+    }
+    formats.set(locale, found)
+  }
+  return found
+}
+
 /** "11:38 AM" today, "Nov 29, 4:00 PM" on another day (main's message timestamps). */
 export const clockTime = (seconds: number | null, locale: string, now: number): string => {
   const at = new Date((seconds ?? 0) * 1000)
-  const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  const { time: timeFormat, day } = formatsFor(locale)
+  const time = timeFormat.format(at)
   if (at.toDateString() === new Date(now).toDateString()) return time
-  return `${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
+  return `${day.format(at)}, ${time}`
 }

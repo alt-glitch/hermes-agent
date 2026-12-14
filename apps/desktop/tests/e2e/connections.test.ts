@@ -200,6 +200,58 @@ describe('connections', () => {
     )
   }, 60_000)
 
+  test("the browser reaches an SSH host's localhost through a forward; a URL gateway keeps the address", async () => {
+    const dir = scratch()
+    // The host's dev server (the stand-in host is this machine, so it listens here).
+    const dev = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: request => new Response(`dev ${new URL(request.url).pathname}`),
+    })
+    cleanups.push(() => dev.stop(true))
+    writeList(
+      dir,
+      [
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.test' },
+        { id: 'gw', kind: 'remote', label: 'GW', url: 'http://127.0.0.1:9', authMode: 'token' },
+      ],
+      'box',
+    )
+    const { app, d, page } = await launch({ dir, env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}` } })
+    const connected = await d.invoke<Connect>('backend.connect', {})
+    if (!connected.ok) throw new Error(connected.failure.message)
+    const reach = (url: string) => d.invoke<string>('browser.reach', { url, profile: null })
+
+    const first = new URL(await reach(`http://localhost:${dev.port}/docs?q=1#top`))
+    expect(first.hostname).toBe('127.0.0.1')
+    expect(first.port).not.toBe(String(dev.port))
+    expect(`${first.pathname}${first.search}${first.hash}`).toBe('/docs?q=1#top')
+    expect(await page.eval<string>(`fetch(${JSON.stringify(first.toString())}).then(r => r.text())`)).toBe(
+      'dev /docs',
+    )
+    // Another page of the same server rides the same forward; https is carried as http.
+    const second = new URL(await reach(`https://0.0.0.0:${dev.port}/about`))
+    expect(second.port).toBe(first.port)
+    expect(second.protocol).toBe('http:')
+    // Not loopback: unchanged, nothing opened.
+    expect(await reach('https://example.com/x')).toBe('https://example.com/x')
+    const reachForwards = () =>
+      app.descendants().filter(pid => commandLine(pid).some(a => a.endsWith(`127.0.0.1:${dev.port}`)))
+    expect(reachForwards().length).toBe(1)
+
+    // A URL gateway has no tunnel to borrow: the address comes back as it is, and the forward into
+    // the SSH host closes with that connection.
+    const forwards = reachForwards()
+    await d.invoke('connections.select', { id: 'gw' })
+    await until(
+      () => (forwards.some(alive) ? null : true),
+      5000,
+      'the browser forward to close with its connection',
+    )
+    expect(await reach(`http://localhost:${dev.port}/docs`)).toBe(`http://localhost:${dev.port}/docs`)
+    await quit(app, page)
+  }, 60_000)
+
   test('a managed SSH update runs hermes update on the host and attaches its profile again', async () => {
     const dir = scratch()
     writeList(

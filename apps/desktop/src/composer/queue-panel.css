@@ -30,6 +30,17 @@
   color: var(--ui-text-primary);
 }
 
+/* main's StatusSection accessory: a quiet text button (Resume on a paused queue). */
+.composer-status-accessory {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--ui-text-tertiary);
+}
+
+.composer-status-accessory:hover {
+  color: var(--ui-text-primary);
+}
+
 .composer-status-label {
   overflow: hidden;
   text-overflow: ellipsis;

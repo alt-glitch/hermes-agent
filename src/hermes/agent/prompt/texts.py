@@ -111,13 +111,15 @@ PARALLEL_CALLS = (
     "Only serialize calls when a later call genuinely depends on an earlier call's result (e.g. you must "
     "read a file before you can patch it). When in doubt and the calls are independent, batch them."
 )
+KEEP_WORKING = ("Keep working until the task is actually complete. Do not stop with a summary of what you plan to do "
+                "next time. ")
 TOOL_USE_ENFORCEMENT = (
     "# Tool-use enforcement\n"
     "You MUST use your tools to take action — do not describe what you would do or plan to do without actually doing "
     "it. When you say you will perform an action (e.g. 'I will run the tests', 'Let me check the file', 'I will create "
     "the project'), you MUST immediately make the corresponding tool call in the same response. Never end your turn "
     "with a promise of future action — execute it now.\n"
-    "Keep working until the task is actually complete. Do not stop with a summary of what you plan to do next time. If "
+    f"{KEEP_WORKING}If "
     "you have tools available that can accomplish the task, use them instead of telling the user what you would do.\n"
     "Every response should either (a) contain tool calls that make progress, or (b) deliver a final result to the "
     "user. Responses that only describe intentions without acting are not acceptable."
@@ -126,20 +128,25 @@ TOOL_USE_ENFORCEMENT = (
 TOOL_USE_ENFORCEMENT_MODELS = ("gpt", "codex", "gemini", "gemma", "grok", "glm", "qwen", "deepseek", "muse")
 EXECUTION_GUIDANCE_MODELS = ("gpt", "codex", "grok", "deepseek", "kimi", "qwen", "glm", "minimax", "mimo",
                              "mistral", "muse")
+GOOGLE_VERIFY = (
+    "- **Verify first:** Use read_file/search_files to check file contents and "
+    "project structure before making changes. Never guess at file contents.\n"
+    "- **Dependency checks:** Never assume a library is available. Check "
+    "package.json, requirements.txt, Cargo.toml, etc. before importing.\n"
+)
+GOOGLE_KEEP_GOING = ("- **Keep going:** Work autonomously until the task is fully resolved. Don't stop with a plan — "
+                     "execute it.\n")
 GOOGLE_OPERATIONAL = (
     "# Google model operational directives\n"
     "Follow these operational rules strictly:\n"
     "- **Absolute paths:** Always construct and use absolute file paths for all "
     "file system operations. Combine the project root with relative paths.\n"
-    "- **Verify first:** Use read_file/search_files to check file contents and "
-    "project structure before making changes. Never guess at file contents.\n"
-    "- **Dependency checks:** Never assume a library is available. Check "
-    "package.json, requirements.txt, Cargo.toml, etc. before importing.\n"
+    f"{GOOGLE_VERIFY}"
     "- **Conciseness:** Keep explanatory text brief — a few sentences, not "
     "paragraphs. Focus on actions and results over narration.\n"
     "- **Non-interactive commands:** Use flags like -y, --yes, --non-interactive to prevent CLI tools from hanging on "
     "prompts.\n"
-    "- **Keep going:** Work autonomously until the task is fully resolved. Don't stop with a plan — execute it.\n"
+    f"{GOOGLE_KEEP_GOING}"
 )
 EXECUTION_DISCIPLINE = (
     "# Execution discipline\n"
@@ -422,6 +429,10 @@ EDIT_FORMAT_GUIDANCE: dict[str, tuple[tuple[str, ...], str]] = {
     ),
 }
 
+BATCH_LOOKUPS = ("- Batch independent lookups: when several reads/searches don't depend on each other, issue them "
+                 "together in one turn instead of one at a time.\n")
+WORKSPACE_RECHECK = (" The Workspace block below is a snapshot from session start — re-run `git status`/`git branch` "
+                     "before relying on it.")
 CODING_BRIEF = (
     "You are a coding agent pairing with the user inside their codebase. "
     "Operate like a careful senior engineer.\n"
@@ -430,8 +441,7 @@ CODING_BRIEF = (
     "- Read the relevant files with `read_file` and locate code with "
     "`search_files` before changing anything. Trace a symbol to its definition "
     "and usages rather than guessing its shape.\n"
-    "- Batch independent lookups: when several reads/searches don't depend on "
-    "each other, issue them together in one turn instead of one at a time.\n"
+    f"{BATCH_LOOKUPS}"
     "- Never invent files, symbols, APIs, or imports. If you haven't seen it in "
     "the repo, go look. Don't assume a library is available — check the project "
     "manifest (pyproject.toml / package.json / Cargo.toml / go.mod) and how "
@@ -466,9 +476,8 @@ CODING_BRIEF = (
     "\n"
     "Respect the user's repo: don't commit, push, or rewrite history unless "
     "asked, and never read, print, or commit secrets — leave `.env` and "
-    "credential files alone unless the user explicitly asks. The Workspace "
-    "block below is a snapshot from session start — re-run `git status`/"
-    "`git branch` before relying on it. Be concise: lead with the change or "
+    "credential files alone unless the user explicitly asks."
+    f"{WORKSPACE_RECHECK} Be concise: lead with the change or "
     "answer, not a preamble."
 )
 TODO_SENTENCE = (
@@ -476,3 +485,13 @@ TODO_SENTENCE = (
     "`path:line` instead of pasting whole files."
 )
 NO_TODO_SENTENCE = "- Reference code as `path:line` instead of pasting whole files."
+
+# A line that another section of the same prompt already says, left out where that section is present:
+# (section, line, the section that says it). Main's prompt sends each of these twice.
+SAID_ELSEWHERE: tuple[tuple[str, str, str], ...] = (
+    ("coding_brief", BATCH_LOOKUPS, "parallel_calls"),
+    ("coding_brief", WORKSPACE_RECHECK, "workspace"),
+    ("google_operational", GOOGLE_VERIFY, "coding_brief"),
+    ("google_operational", GOOGLE_KEEP_GOING, "tool_use_enforcement"),
+    ("tool_use_enforcement", KEEP_WORKING, "task_completion"),
+)

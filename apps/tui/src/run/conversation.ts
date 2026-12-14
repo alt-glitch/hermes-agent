@@ -76,7 +76,7 @@ export class Conversation {
       delegated: call => s.delegated(call, Date.now() / 1000),
       ended: message => s.endOf(message),
       background: call => {
-        const process = s.processOf(call.call, call.arguments)
+        const process = s.processOf(call.call)
         return process === undefined ? undefined : { process, now: Date.now() / 1000 }
       },
     })

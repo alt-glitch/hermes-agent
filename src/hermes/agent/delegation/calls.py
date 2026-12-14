@@ -33,6 +33,7 @@ from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopB
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
@@ -476,7 +477,7 @@ class Delegations:
         with self.lock:
             workers = self.units.copy()
         for unit in workers.values():
-            unit.cancel.set("the parent session was closed")
+            unit.cancel.set(Stop.by(StopIssuer.SESSION_CLOSED, "the parent session was closed"))
         for worker in workers:
             worker.join(_CLOSE_WAIT)
 

@@ -23,6 +23,7 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.model.cancel import Stop
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -102,7 +103,7 @@ def test_ts13_nothing_a_cell_started_survives_its_end(ending: str, setsid: bool,
             if ending == "timeout":
                 execute_code({"code": start + "import time\ntime.sleep(30)"}, ctx)
             elif ending == "interrupt":
-                threading.Timer(1.0, lambda: ctx.cancel.set("stop")).start()
+                threading.Timer(1.0, lambda: ctx.cancel.set(Stop("stop"))).start()
                 execute_code({"code": start + "import time\ntime.sleep(30)"}, ctx)
             else:
                 execute_code({"code": start + "import time\ntime.sleep(0.5)"}, ctx)

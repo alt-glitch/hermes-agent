@@ -3,7 +3,8 @@
  * (`queue-panel.tsx`, `status-section.tsx`): "2 Queued", folded by default; each row its words and
  * what can be done with it. The queue is the server's (`queue.changed`); a row is taken out with
  * `turn.unqueue` first, so Edit, Steer and Delete each act at most once: a row that already
- * started (unqueue answers false) is left alone.
+ * started (unqueue answers false) is left alone. After a person's Stop the server holds the queue:
+ * the header reads "2 Queued — paused" with Resume (`turn.resume`), as main's parked queue.
  */
 
 import type { QueuedInput } from '@hermes/wire'
@@ -13,7 +14,7 @@ import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
-import { queue as queued } from '../transcript/view'
+import { queue as queued, queueHeld } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import './queue-panel.css'
 
@@ -35,6 +36,7 @@ export const QueuePanel = ({
   const { t } = useServices()
   const { buffer } = useChatTab()
   const entries = useStore(live.transcript, queued)
+  const paused = useStore(live.transcript, queueHeld)
   const [open, setOpen] = useState(false)
   const interrupted = useStore(live.recovery)
   if (!entries.length && !interrupted.length) return null
@@ -81,9 +83,21 @@ export const QueuePanel = ({
             type="button"
           >
             <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
-            <Codicon name="layers" />
-            <span className="composer-status-label">{t.t('composer.queued', { count: entries.length })}</span>
+            <Codicon name={paused ? 'debug-pause' : 'layers'} />
+            <span className="composer-status-label">
+              {t.t(paused ? 'composer.queuedPaused' : 'composer.queued', { count: entries.length })}
+            </span>
           </button>
+          {paused && (
+            <button
+              className="composer-status-accessory"
+              onClick={() => void live.resume().catch(() => undefined)}
+              title={t.t('composer.queueResumeTip')}
+              type="button"
+            >
+              {t.t('composer.queueResume')}
+            </button>
+          )}
         </div>
       )}
       {open && entries.length > 0 && (
