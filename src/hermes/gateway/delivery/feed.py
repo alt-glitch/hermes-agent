@@ -21,7 +21,7 @@ import enum
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -49,6 +49,7 @@ from hermes.gateway.types import (
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
+from hermes.tools.approval.policy import timeout_of
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -363,8 +364,11 @@ class Feed:
             case ApprovalPrompt() if served.lane.caps.buttons:
                 labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
                 row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
-                window = (texts.approval_window(prompt.timeout, self.runtime.labels)
-                          if prompt.timeout is not None else None)
+                # worded from approvals.timeout as `main` words it, not from the time left (a late card)
+                section = self.runtime.tree.get("approvals")
+                limit = timeout_of(section if isinstance(section, Mapping) else {})
+                window = (texts.approval_window(limit, self.runtime.labels)
+                          if prompt.expires_at is not None else None)
                 await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
             case ApprovalPrompt():

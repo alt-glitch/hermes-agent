@@ -296,11 +296,12 @@ def test_a_secret_question_is_closed_as_undelivered_in_a_chat(tmp_path: Path) ->
 
 
 def test_an_approval_card_says_the_configured_time_limit(tmp_path: Path) -> None:
-    """Harness 43: the card said "5 minutes" whatever `approvals.timeout` was; it says the prompt's own limit."""
+    """Harness 43: the card said "5 minutes" whatever `approvals.timeout` was; it says the configured limit, as `main`
+    words it (not the time left when the card is drawn)."""
     class Ninety(Asking):
         def question(self, pid: PromptId, turn: TurnId) -> ApprovalPrompt | ClarifyPrompt:
             return ApprovalPrompt(id=pid, turn=turn, call=None, title="dangerous command", detail="rm -rf /tmp/x",
-                                  expires_at=time.time() + 90, timeout=90)
+                                  expires_at=time.time() + 90)
 
     async def scenario() -> None:
         sent: list[Outbound] = []
@@ -308,7 +309,8 @@ def test_an_approval_card_says_the_configured_time_limit(tmp_path: Path) -> None
         engine = Ninety(tmp_path)
         running = await start(Home.at(tmp_path), {"LOOPBACK_ALLOW_ALL_USERS": "true",
                                                   "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")},
-                              {"loopback": {"home_channel": "c0"}}, {"loopback": {}}, engine=engine,
+                              {"loopback": {"home_channel": "c0"}, "approvals": {"timeout": 90}}, {"loopback": {}},
+                              engine=engine,
                               adapters={"loopback": adapter})
         try:
             await _until(lambda: running.runtime.platforms["loopback"].identity is not None)
