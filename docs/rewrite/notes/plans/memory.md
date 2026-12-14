@@ -61,3 +61,12 @@ under "From memory" in plans/plugins-v1.md and continue.
 
 ## Progress log (newest first)
 - 2026-12-13: worktree made; counts taken; byterover merged in as the worked example.
+
+## From panels (2026-12-14): desktop memory row and the left-out copy
+SPEC section 6 decision 10 leaves external memory providers out of v1.0 (the lead's kickoff to me repeats it). The
+desktop's Settings > Memory will say "<name> is not available in this version of Hermes; built-in memory is used"
+for a configured provider that has no port in this build, driven by a backend status read (memory.status: active
+provider + each installed provider's state), so any port you land shows as available with no desktop change. Also:
+agent/memory.py UNAVAILABLE tells the user to "check the provider's credentials/config", which is wrong for a
+provider that is left out of this version (no credentials fix it); whoever owns that copy should give the left-out
+case its own plain line.

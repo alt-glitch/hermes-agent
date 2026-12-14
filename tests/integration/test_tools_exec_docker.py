@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -138,3 +139,33 @@ def test_skill_grant_reaches_an_existing_container(throwaway: ToolContext) -> No
     assert run(throwaway, command='echo "${DEMO_SECRET-unset}"')["output"] == "unset"
     grant(throwaway.state, {"DEMO_SECRET": "synthetic-demo"})
     assert run(throwaway, command='echo "$DEMO_SECRET"')["output"] == "«redacted-secret»"
+
+
+def test_a_process_whose_container_restarted_is_lost_not_running(tmp_path: Path) -> None:
+    """Harness invariant 57: a restarted (or stopped) container takes its processes with it and writes no exit
+    file; the next look ends it lost (main's words: `completion_reason: lost`, exit -1, as its `kill -0` poller
+    ends it), never `running` forever with a completion promised that cannot come."""
+    profile = "l" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        sleeper = run(ctx, command="echo up; sleep 600", background=True)["session_id"]
+        polled = until(lambda: (p := json.loads(process_manage({"action": "poll", "session_id": sleeper}, ctx)))
+                       .get("output_preview", "").strip() == "up" and p, why="the process never printed")
+        assert polled["status"] == "running"
+        (container,) = _containers(profile)
+        subprocess.run(["docker", "restart", "-t", "0", container], capture_output=True, check=True, timeout=60)
+        waited = json.loads(process_manage({"action": "wait", "session_id": sleeper, "timeout": 30}, ctx))
+        assert (waited["completion_reason"], waited["termination_source"], waited["exit_code"]) == \
+            ("lost", "exit_unseen", -1)
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def test_a_command_that_prints_the_daemons_words_runs_once(throwaway: ToolContext) -> None:
+    """Harness invariant 57: "is not running" in a command's own output, with exit 1, is that command's result; the
+    container is judged gone by the daemon (`docker inspect`), not by output, so the command never runs twice."""
+    done = run(throwaway, command="echo x >> /root/count; echo 'Error: container abc is not running'; exit 1")
+    assert done["exit_code"] == 1 and "is not running" in done["output"]
+    assert run(throwaway, command="wc -l < /root/count")["output"].strip() == "1"

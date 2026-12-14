@@ -85,6 +85,11 @@ class Assessment(NamedTuple):
     unmerged: int = 0
 
 
+#: A checkout installed from another branch (`install.sh --branch`) is parked on it: `hermes update` follows `main`
+#: unless told the branch, so the notices that leave the branch say how to keep following it.
+TRIAL_HINT = ("  To keep following '{current}' (a trial install of that branch), update with: "
+              "hermes update --branch {current}")
+
 _SKIP_WHY: dict[Verdict, str] = {
     Verdict.DIRTY: "the working tree has uncommitted changes",
     Verdict.DISABLED: "updates.auto_switch_parked_branch is set to false in config.yaml",
@@ -110,7 +115,8 @@ def decide(tree: Tree, current: str, branch: str, target: str, policy: Policy, e
         say(f"\n{BAR}\n⚠ Checkout was parked on '{current}' with {found.unmerged} commit(s) not merged into "
             f"origin/{branch}.")
         say(f"  Switching to {branch} so the update can proceed — your commit(s) are safe on '{current}'.\n")
-        say(f"  To pick the work back up later:\n    git checkout {current}\n{BAR}")
+        say(f"  To pick the work back up later:\n    git checkout {current}")
+        say(f"{TRIAL_HINT.format(current=current)}\n{BAR}")
         return Plan.SWITCH
     say(f"  ℹ On branch '{current}' — updating it in place from "  # noqa: RUF001
         f"origin/{branch} (no branch switch; local commits preserved).")
@@ -153,7 +159,8 @@ def _skip_warning(tree: Tree, current: str, branch: str, target: str, verdict: V
         f"\n  To resolve, inspect the branch and switch back yourself:\n"
         f"    git -C {tree.root} status\n"
         f"    git -C {tree.root} checkout {branch} && hermes update\n"
-        f"  (commit or stash your work on the branch first if you want to keep it)\n{BAR}"
+        f"  (commit or stash your work on the branch first if you want to keep it)\n"
+        f"{TRIAL_HINT.format(current=current)}\n{BAR}"
     )
 
 

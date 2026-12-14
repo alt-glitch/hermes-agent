@@ -6,7 +6,181 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
+## RESUME HERE (session end 2026-12-14 ~10:20 UTC)
+- Candidate merge point: rw/plugins-v1-mp3 **c0a37acdcd** (= 7ba411d793 + the lazy device dispatcher fix; base
+  integration 57533b934e). checks.sh at 7ba411d793 all clean (runs/checks-7ba4.txt); c0a37acdcd only moves one
+  import in tools/registry/dispatch.py (ruff/ty clean). test_core_tools_surface::test_building_imports_no_handler was
+  red at 7ba411d793 (my 1e458d27e3) and is green at c0a37acdcd.
+- Running detached: mp8 full-suite waiter pid 1678121 (`ps -eo pid,args | grep -E '^ *[0-9]+ bash
+  /home/dev/workspaces/_refs/full-suite.sh --wrapper .*plugins-v1-mp\.sh'`; one waiter only; it runs the tree as it
+  is when it gets a slot = c0a37acdcd): runs/mp8.txt, results runs/mp8. Area run in the same tree: runs/area-7ba4.log
+  (started at 7ba411d793; dispatch.py changed under it at ~10:15, so treat a device/surface failure there as mixed).
+  Do NOT check anything out in wt2/plugins-v1-mp until mp8 is done.
+- When both are in: classify failures (base: runs/land1-rerun, runs/mp3-classified.md; load flakes seen: core_redact
+  linearity, file_publication windows-retry; one ERROR once at 7ba411d793 in
+  test_tools_secrets_vs_main::test_a_sources_bootstrap_token_never_reaches_a_command_as_main[False], passed on
+  rerun, text never read: mine if it recurs), record the merge point at c0a37acdcd under Merge points (entry written,
+  add numbers), tell W0. Known difference to list with it: main's start-up secret-source report on stderr (FOUND
+  below) is not printed here (b443aaf132 logs it).
+- rw/plugins-v1 head (next merge point): integration 51fcf3f27c merged as a159761d15 (8 conflicts, both sides kept;
+  contract regenerated), e2556d72a1 lazy device dispatcher (+ Ran in the device test), 6c6951d9aa secrets CLI slice 1,
+  + enabled-start disable differential. Merge-touched suites pass (device, served-session secrets, rpc plugins,
+  contract, child_env, docker, core surface).
+- Core (From core 10:40): Cancel.set will take a Stop when core MP1 lands: my device backend passes `stop` callables,
+  not Cancel.set strings; recheck after it lands.
+- Next work, in order: (1) main's start-up secret-source report on stderr before every CLI command (FOUND below), with
+  an in-process "pull once per home" memo so no second bws call; (2) rest of `hermes secrets` (status, sync, token,
+  setup, install) in tests/differential/test_cli_secrets_vs_main.py; (3) push platform when plugin-api lands items
+  1-2 (they took them, From plugin-api 10:00).
+
+## Resume 2026-12-14 08:55 after the power loss (fourth)
+- wip(power-checkpoint) b2a15d72cd verified and split: kept rpc/device.py move_to (9b3bff45b0, main 7cc6e76ec7,
+  tests/integration/test_rpc_device_routes.py 8 cases), device exec cancel-at-timeout + terminal guard never
+  sandboxed on device (c98951336c, from stash@{0} which held the backend half), stand-in bounded (384c904fdb).
+  Dropped from the checkpoint: src/hermes/tools/bots/{message,roster}.py relay edits and test_rpc_transports
+  `activity` (the bots worker's, with a stash-pop conflict marker; they are on rw/desktop-v1-bots 959102b867).
+  Replays: old code -> the 3 new tests red (the timeout one by its 45 s bound). Device suites 20 pass + differential.
+- mp7 (queued 07:40 at 084a6b8448) died with the host: mp7.txt empty. Replaced by mp8.
+- Local rw/plugins-v1 no longer contains the pushed wip b2a15d72cd (reset, re-committed as 9b3bff45b0..384c904fdb):
+  the next push of rw/plugins-v1 is not a fast-forward. stash@{0} "WIP on rw/plugins-v1: a125097587" is now
+  c98951336c (do not reapply; never `git stash` here: stashes are shared across worktrees). Told bots (bots.md).
+- Device exec margin vs main: main cancels at the command's timeout (base environment's own timer); here the
+  app gets 2 s grace past timeout_s, then device.cancel + exit 124. No partial output either way.
+- Secret-source values masked in every tool result (users' 08:02 ask, main redact_secret_sources): ab7092c906
+  (hermes.secrets.redaction, Setup.source_secrets -> ToolContext.exact_secrets, dispatch._masked + terminal/file
+  redactors take them first). Differential case added to test_tools_secrets_vs_main.py (9/9 pass; red with the
+  fix taken out). Found while testing: the rewrite's commands never see a source's values unless granted in
+  terminal.env_passthrough (child_env allowlist, TS12); main passes them. Deliberate (not mine); the test grants them.
+  Area run at ab7092c906: runs/area-ab70.log (72 files, area2-files.txt).
+- c881b6df04 lint (secrets __all__ += redaction; move_to takes the declaration: rpc bare_id back to 7);
+  be9c27f710 renamed bootstrap token (`*_token_env`) never granted to a command (main Tier 1; differential x2).
+  checks.sh at ab7092c906 had boundaries 1 + rpc bare_id 8>7, both fixed by c881b6df04 (runs/checks-ab70.txt).
+  Related suites pass except core_redact linearity properties at load 35 (load; not touched).
+- Told desktop-v1 (desktop-v1.md 09:20): server sends device.cancel at timeout_s + 2 s.
+- 09:15 mp8 was queued twice at 384c904fdb (a nohup copy survived): both killed before taking a slot.
+- Integration moved to 57533b934e (docs only): merged as 0b0e17b86e.
+- 7b980ded01 Report.in_effect: a gateway/ACP profile (env already overlaid, override_existing false) still masks
+  (tests/integration/test_secrets_masked_in_served_sessions.py); 6887dd021e machine tokens never granted in
+  child_environ (cron scripts bypass grants.permitted; TS12 property extended); 604563d790 background-process
+  notices mask source values. Each red before its fix.
+- checks.sh at 604563d790: all clean (runs/checks-6045.txt). Device suites 21 pass.
+- mp8 full run QUEUED ~09:50 at 604563d790, detached (setsid), frozen as rw/plugins-v1-mp3 in wt2/plugins-v1-mp
+  (TUI bundle rebuilt at 384c; wire unchanged since): runs/mp8.txt, results runs/mp8. Area: runs/area-6045.log.
+  When mp8 is in: classify vs runs/land1-rerun + base list, record the merge point at 604563d790.
+- 065124f2d5 (after the mp8 freeze): panels 2+4, PluginOffer image/docs_url/screenshots + included port dressed
+  from its catalogue entry (test_rpc_plugins.py new case; contract regenerated). Told panels.md.
+- b73e95921c rpc `browser.real_profile` {available, blocker} (main's /api/status fields; differential x3). Told
+  desktop-v1. Posted the push platform's needs to plugin-api.md (10:15): plugin enablement predicate, home channel
+  default "device", standalone sender, delivery transcript session, human-input hooks, presence, cron run facts.
+- 4d07af6874 `hermes migrate <agent>` help: the left-out agent-importers plugin no longer promised a catalog
+  install (6 intended help pages + REASONS row; test_cli_table reads contracts/intended/cli when present).
+- 1450e0f381 RPC left-out: plugins.inspect/install refuse a left-out catalog name with its sentence before any
+  fetch; offers carry `unavailable` (test_rpc_plugins new case; namesake example moved accent-picker -> singularity).
+- checks.sh at 1450e0f381 all clean (runs/checks-1450.txt). mp8 REQUEUED ~10:05 at 1450e0f381 (rw/plugins-v1-mp3
+  refrozen, TUI rebuilt for the wire change): runs/mp8.txt / runs/mp8. The area runs in my worktree were mixed
+  (edited while running): ignore area-ab70/area-6045; mp8 covers them. One-offs seen there: device_routes errors
+  from a half-edited vault.py (gone), file_publication windows-retry (passes alone: load), core_redact linearity (load).
+  When mp8 is in: classify, then record the merge point at 1450e0f381 (= everything since 0e5049f30a).
+- Connector M2b push platform WAITS on plugin-api items 1 (enablement by the plugin: a /pair pairing) and 2 (home
+  channel default) posted 10:15 (correction 10:35). Told cron (cron.md 10:30): cron scripts take env_passthrough
+  without grants.permitted. Told panels: `unavailable` on offers.
+- 7ba411d793 (in mp8): values an earlier pass applied stay masked when the session's own pull fails (_Applied
+  owner per home; red before, override true/false).
+- 6c6951d9aa `hermes secrets onepassword set/remove/disable`, `bitwarden disable` (differential 11 steps).
+- FOUND (parity, mine): main prints its start-up secret-source report on stderr before EVERY CLI command when a
+  source is enabled (hermes_cli/env_loader.py:1333: "  <label>: applied N secrets", "  <label>: <error>",
+  "  <label>: → <hint>" (_remediation_hint), warnings, "  Secret sources: <conflict>"), once per process. Probe:
+  bitwarden enabled without token -> `hermes config path` / `egress status` / `chat -q -Q` all print the two
+  lines. The rewrite logs them (b443aaf132, whose premise "main never prints" was wrong for these commands). Build:
+  one boot pass in the CLI entry for the active home that prints main's lines, with the later sites reusing it
+  (no second bws call: the egress differential counts calls). Until then the secrets CLI differential covers a
+  file with no source enabled.
+- Next: the rest of `hermes secrets` (status x2, sync x2, token x2, setup x2, install): Bitwarden status/sync/disable/token
+  (--no-verify), 1Password set/remove/status/sync/disable, then setup with every flag; differential vs main with
+  the stand-in bws/op; token/disable clear caches (bws_cache.json) and a rotated token never serves the old pull. legacy.py stand-aside is moot here: previous-API plugins never load, so the legacy
+  hermes-mobile-push can never be sending (its condition is always false; main would send too).
+
+## Resume 2026-12-14 07:30 after the host reboot (third)
+- rw/plugins-v1 merged integration ce4cc541d0 as 0e5049f30a (REASONS conflict: integration already had the update
+  --yes / uninstall rows; dropped the duplicates). Tree identical to rw/plugins-v1-mp2 dbb414d3dc (wt2/plugins-v1-mp,
+  frozen). mp venv = integration venv package set (uv pip freeze equal); TUI bundle rebuilt there.
+- mp7 full run queued at dbb414d3dc 07:40 (runs/mp7.txt, results runs/mp7); area run at 0e5049f30a: runs/area-0e50.log
+  (65 files, tmp/plugins-v1/area-files.txt).
+- mp2 gained 084a6b8448 (cherry-pick of the secrets good-copy fix 3b1f..., before mp7 started): `secrets.for_home`
+  loaded config with keep_good=True, so `hermes memory status` wrote a config good copy (test_compat_memory red on
+  my branch, green on integration). mp7 runs at 084a6b8448.
+- Base failures seen (told integration.md/plugin-api.md): 3 files `import yaml` (no PyYAML in the venv);
+  test_rpc_conversation::test_voice_record_transcribes_one_take_and_stop_ends_a_long_one fails on integration too.
+- R7/harness 50 user-device, agent half DONE on rw/plugins-v1: 1e458d27e3 (hermes.tools.device: descriptor,
+  schema, prompt, route/grants, device backend, dispatch seam; own env slot exec.devices; FileJobs mixin),
+  b0... consent-card test, 23e171f027 (rpc: device.declare, hello.desktop device.*, rpc/device.py sticky routes,
+  DesktopRequests.request with codes + desktop.cancel, Session.run_turn(device=) offering + overlay block, wire
+  client passes 4403/4404/4500), a125097587 (differential vs main: property, block, fingerprint, consent summaries,
+  refusal sentences). Proof: tests/integration/test_tools_user_device.py (9), tests/e2e/test_rpc_user_device.py
+  (real ws server + scripted Desktop running bash: write lands on the user's computer, not the server; Off refuses
+  in main's words, nothing asked), tests/differential/test_tools_user_device_vs_main.py. Replays (6/6 red,
+  tmp/plugins-v1/replay-dev/result.txt): 5d70920c37, a8d15754bc, b9203ccd98, 06b9904d6d, 0258c683a0, 3c7f8fb421.
+  Differences from main, deliberate or open: the block rides the request overlay (end of the system message), not
+  mid-prompt (no prompt repin); computer_use with device="user" not built (a device offers the five tools);
+  device file tools run through the remote peer, which needs python3 on the user's computer (main needs only a
+  POSIX shell: a Windows Git Bash without python cannot read/write files there) -> Needs the operator / later;
+  release of a route on session delete not wired (DeviceRoutes.release exists); Desktop half (executor, switch,
+  card, desktop.cancel) is desktop-v1's (posted the wire 08:30 in desktop-v1.md/rpc.md).
+- Order now (advisor 07:45): user-device (harness 50; wire chosen by me, posted to desktop-v1/rpc), connector M2b
+  (no-new-SDK pieces first), secrets child-env scrub then commands, left-out matrix check (folder/config unchanged,
+  RPC offers, migrate help text), real-profile blocker field on the RPC the Settings row reads. Panels: one-line
+  answers in panels.md. Never touch src/hermes/tools/bots/*.
+
+## Resume 2026-12-14 ~22:05 after the second power cut (W6 kickoff: blocking failures, connector, device, real
+profile, secrets, left-out tests)
+- land1 (rw/plugins-v1-land 20f7811436, full run at host load ~100) finished: 29 failed, 8115 passed. Classified
+  (runs/land1-rerun/): TUI bundle not built in wt2/plugins-v1-mp x5 (env: `just tui build`), azure-identity extra
+  missing from that venv x5 (env), 3 Hypothesis counterexamples that reproduce on integration 70dbfef6fe too
+  (base: runs/hypothesis-base-examples.txt, database copy runs/hypothesis-db-1214), REPL secret + start-modern
+  (base on 70dbfef6fe), 5 that pass on integration (ctrl-c-streaming, cli_vault, setup x3: venv extras
+  differ, keyring installed here; rerun with the venv synced to the integration's exact package set:
+  runs/land1-rerun/five-samevenv.txt), load (linearity properties, docker).
+- wt2/plugins-v1-mp now has rw/plugins-v1-r3 checked out (land + R3 owner objects) with integration 70dbfef6fe
+  merged (abf867a9e9, REASONS rows from both sides), the late import hoisted (9cef047874; also 79cef17757 on
+  rw/plugins-v1), and start-modern fixed (b33192c731: the REPL differential owns its runtime store, main's
+  cua-driver row added; red on 70dbfef6fe). The mp venv was synced to the integration venv's package set
+  (tmp/plugins-v1/mp-freeze.txt) so its results compare with the integration's.
+
 ## Merge points (newest first)
+
+- **Next candidate: rw/plugins-v1-mp3 at c0a37acdcd (wt2/plugins-v1-mp, frozen; = 7ba411d793 + lazy device dispatcher):**
+  everything since 3428f40243 landed: mobile app connector M1+M2a, bots seam (message_agent files: the bots worker
+  continues them), real-profile browsing + `hermes browser`, secret sources (Bitwarden/1Password after .env) with
+  their values masked in every tool result / process notice / served-profile session (ab7092c906, 7b980ded01,
+  604563d790, 7ba411d793) and machine tokens never reaching a child (be9c27f710, 6887dd021e), user-device execution
+  agent half (harness 50: 1e458d27e3..384c904fdb, c881b6df04), Market art + included-port category (065124f2d5),
+  `browser.real_profile` RPC (b73e95921c), migrate help for the left-out importers (4d07af6874), left-out plugins
+  refused over RPC (1450e0f381); integration 57533b934e merged (0b0e17b86e).
+  checks.sh at 1450e0f381: all clean (runs/checks-1450.txt; 7ba411d793 touches only hermes.secrets + a test).
+  Targeted suites green per commit (device 21, secrets differential 11, served-session 4, rpc plugins + contract,
+  cli table migrate rows, child_env property). Area (single tree): runs/area-7ba4.log. Full suite: mp8 queued, runs the
+  tree at c0a37acdcd (runs/mp8.txt). checks.sh at 7ba411d793: clean (runs/checks-7ba4.txt). Record here when both
+  are in. Difference from main to list: no start-up secret-source report on stderr (b443aaf132).
+- **LANDED (integration 3428f40243, at 15a6393f73; land2 run cancelled when the lead landed it):** rw/plugins-v1-r3 cbb242f38e
+  (wt2/plugins-v1-mp, frozen until land2 ends) = rw/plugins-v1-land 20f7811436 + R3 owner objects d5cc5b37b4
+  (plugins/tools module_state rows 0) + integration 70dbfef6fe (abf867a9e9) + 9cef047874 (late import hoisted)
+  + b33192c731 (REPL differential owns its runtime store: start-modern green, red on 70dbfef6fe) + 15a6393f73
+  (skill_manage TS05 precondition) + cbb242f38e (requirements fixture pins psutil, not PyYAML).
+  checks.sh at b33192c731: ty clean, ruff/boundaries/patterns clean, slop 0 rose, type rows 0, just
+  typecheck/lint/fmt-check 0 (runs/checks-r3m.txt). Area suites (plugins, skills, browser, computer use, core
+  tools surface, cli migrate; 357): 354 passed + 3 setup errors fixed by cbb242f38e (3/3 pass after)
+  (runs/area-r3m.log). REPL differential file: 43/44, the one failure (slash-confirm) fails on 70dbfef6fe too
+  (runs/slash-confirm.txt). land1 classified above. Full suite: runs/land2.txt.
+- **Candidate (pending full run land1):** rw/plugins-v1-land 20f7811436 = f96e83a019 (R1 data folder/chromium/
+  core-era keys/session.end, R2 left-out + REASONS, R4 own stores, lsp, migrate) + ad25c81f10 (stock surface
+  test owns its store) + integration 617b7e9216 + a lint line. checks.sh: ty 2, ruff/boundaries/patterns clean,
+  slop/type rows only the base's (kanban module_string, plugins/tools module_state, rpc optional_bag 29>6,
+  tests.integration ruff back to 4) (runs/checks-land.txt). Area suites at f96e83a019: all pass
+  (runs/area-f96e83a019.txt). Full suite: runs/land1.txt (--timeout 14400; host load ~100).
+- **Next (on rw/plugins-v1 367ef31ce6, integration merged):** R3 owner objects (1e5248823e: module_state back to
+  0), mobile connector M1+M2a (needs rw/gateway-v1-routes 55b7adf4f7 landed first), API 1.6 profiles/silent_runs,
+  roster + Bot Chat section + message_agent decisions gated on a BotDoor, REPL/chat -q memory notice (-Q clean),
+  session.end finish guard, push flush. checks.sh after the merge: ty 2, boundaries clean, slop/type rows = base.
 
 - **69c050dad8** (rw/plugins-v1; integration 000d923813 merged in 3d407e5e46). Contains: every session's tools see
   the install's optional packages (bdfa718623, the NoProvisioner fix, with tests/e2e/test_tools_packages.py);
@@ -21,6 +195,84 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   Area suites (plugins, pm, skills, migrate; 269 tests) pass at 63f50f0bac (runs/merged1.txt).
 - After it, verified by area suites and 3 shuffled runs only (next full run pending): byterover port 7428443ff2,
   unbound backend families refused b2b2fa0366, disk-cleanup command tests e56953e1f4.
+
+## Resume 2026-12-13 after the power cut (order of work)
+Merge point 69c050dad8 landed. Merged integration 9442ebf908 into rw/plugins-v1 (989fca54cf). mp4 full run at
+e56953e1f4: 36 failed, 7878 passed (runs/mp4.txt): browser_exec/vault/computer_use (store, item R4), setup_vs_main,
+kanban, slop/type rows and load flakes; none in code this branch touched (classify at the next merge point).
+- [x] R1 answer "From ports" (answers in plans/ports.md "From plugins"): main's plugin-data folder opened in place
+      + program("chromium") (b877ac0168, tests/e2e/test_plugins_upgraded_data.py); `google_meet` alias
+      (c0e835a625, 4b3c290c17); session.end at real ends only (3b938618f8, 4b3c290c17,
+      tests/integration/test_plugins_session_end.py). mcp-serve/langfuse: not built (left out).
+      Open: google-meet 2 (prepare an enabled port's pins at start: built, taken back out until a port with pins
+      exists to test it, needs main's once+backoff record); Desktop half -> R10; settings choices / surface
+      platform -> API 1.6.
+- [x] R2b (users' 19:50 note): the REPL and `chat -q` now show the memory-provider notice (left-out sentence or
+      main's unavailable warning): app.py `_render`, single.py `_drain` (stdout before the reply, as main).
+      Test: test_plugins_left_out.py::test_chat_q_prints_the_memory_notice_before_the_reply.
+- [x] R2 graceful degradation (c0e835a625, 4b3c290c17; tests/e2e/test_plugins_left_out.py, one case per item):
+      left-out plugins listed `not in this version`, start-up notice once per profile, install/enable refuse,
+      memory providers fall back with the notice, `hermes migrate <agent>`, `hermes lsp`. REASONS rows added.
+      Not done: `hermes migrate` help text still says "installed from the plugin catalog when missing" (contract
+      text; needs an intended file). wt2/plugins-v1-lsp's dependency change is saved as 41818bbe0a on rw/plugins-v1-lsp (worktree clean).
+- [ ] R3 slop module_state rows (plugins/bindings/memory.py `_claims`; tools browser/persistent, desktop/screen).
+- [ ] R4 browser/computer-use tests own their runtime store (lead 11:50).
+- [~] R5 M1 done (adfa88ea9c..2e1f785c25, merges rw/gateway-v1-routes 55b7adf4f7 so it lands after the gateway's
+      MP): port plugins/hermes-mobile-app-connector (pairing, bridge, 16 tools, 9 routes), API 1.6 Plugin.profiles
+      + Sessions.silent_runs. Proof: tests/differential/test_plugins_mobile_vs_main.py (33-step scripted phone,
+      main's FastAPI routers under b.sh vs the real gateway + hermes -z: equal; red on one changed message),
+      tests/integration/test_plugins_mobile_connector.py. M2a done (a7072fb605): reply + approval notifications
+      through the relay (tests/differential/test_plugins_mobile_push_vs_main.py, sealed previews equal to main's).
+      Open (M2b): the `push` platform (`deliver: push`), clarify/sudo/secret prompts (need human-input hooks),
+      cron deliveries (need the job's delivery platforms), desktop-presence quieting (viewer facts), Live
+      Activity snapshots (push/activity.py), the follow-up cron reply after a device result (continuation.py,
+      needs a cron-create API), legacy hermes-mobile-push stand-aside (legacy.py).
+- [ ] R5 mobile app connector on gateway `[[http]]` (API 1.5 is the gateway worker's; my API additions take 1.6).
+      Source: _refs/repos/hermes-official-plugins@b108680 hermes-mobile-app-connector 2.0.3 (= what the fixture
+      homes and baseline-home have installed; 3/3 fixture homes install+enable it). 4.8k lines: dashboard routes
+      (openapi.yaml is the contract: /pair GET/POST/DELETE, /setup, /sessions/silent, /devices/{id}, .../pending,
+      .../results/{request_id}, /requests/{request_id}; errors {"detail"}), device bridge (SQLite queue under
+      plugin-data/hermes-mobile-device-access, legacy name: reach through plugin.home), 16 mobile_* tools
+      (toolset mobile_device, async, check_fn has_paired_device), push platform `push` (send-only, deliver: push),
+      hooks (approval req/resp, model.request, turn reply, tool start/pre/post, stream start, human input
+      request/resolved, session prompt/settled), relay deliveries + AES-GCM previews (cryptography>=50,<51) + Live
+      Activity snapshots, continuation (a device result schedules one cron reply). Plan: copy the domain modules
+      (push/pairing, privacy, device/bridge, continuation) into plugins/hermes-mobile-app-connector as a port,
+      replace the Hermes layer with API 1.5 bindings; M1 = routes + bridge + tools (differential: main's FastAPI
+      routers driven by TestClient under b.sh vs the gateway listener, scripted phone); M2 = push platform +
+      hooks + relay (stand-in relay). Merge rw/gateway-v1-routes 55b7adf4f7 for `[[http]]` (land after gateway MP).
+- [x] R4 browser/computer-use tests own their store (3d70d8e1a9, tests/integration/own_store.py): 28 pass alone;
+      one computer_use capture failed once with "window ... is stale" (cua-driver timing), passed on rerun.
+- [x] R3 done on rw/plugins-v1 as 1e5248823e: owner objects (_Claims, _Profiles, _Displays; one instance each,
+      the runtime/shared.py pattern), module_state rows back to 0; 108 tests pass (runs/r3.txt). To land: cherry-pick
+      onto rw/plugins-v1-land after land1, area suites, own small merge point. (Earlier note kept below.)
+- R3 earlier note: the 2+5 module_state rows are process-wide rendezvous (one memory-provider claim
+  per provider object across profiles; one Chromium per user-data dir; one virtual display per profile). An owner
+  object means threading a process-level registry from the surface (Session/engine) through ToolContext and
+  Plugins; renaming the dict into a class attribute would only hide it. Proposed: `hermes.tools.ProcessResources`
+  (browser profiles, displays) built once by each surface's assembly and passed in ToolContext; memory claims on
+  `Plugins` keyed by provider object, with ports/bundled (shared module across profiles) refused by owner.
+- [~] R6 Bot Mode message_agent. Offered in a Bot Chat, answers "not sent" without a live owner (e04e47a4a1,
+      tests/e2e/test_message_agent_offered.py). Done: roster + Bot Chat prompt section equal to main's (7bf8afd6ff, 8568b2f27f;
+      tests/differential/test_tools_bot_roster_vs_main.py, tests/e2e/test_bot_chat_prompt.py); the tool's decision
+      layer equal to main's refusals/routing/signature (d5b0d78d69, test_tools_message_agent_vs_main.py). Asked the gateway
+      worker (plans/gateway-v1.md "From plugins ~19:30") how delivery reaches other profiles' Bot Chats in the
+      gateway process. Next: the tool spec gated to Bot Chat (SurfaceContext.bot_chat), the handler (envelope,
+      16000 cap, fan-out <= 8, local name resolution with aliases and ambiguity), turn author envelopes + chain
+      gate, transports, receipts. Not yet: capability epoch line + rebuild. main: tools/message_agent_tool.py (231), bots/dm_delivery (927: local transport =
+      background `hermes -p <name> chat --in ~ -c "Bot Chat" --create-if-missing -Q --query-file`, peer =
+      `hermes peer dm`, relay = other Desktop machines), dm_chain + agent/bot_chain (hop cap from
+      gateway.bot_loop_guard.max_hops, identical-ask dedupe, reply-to-bot goes notify-only `[no reply needed]`),
+      dm_coordination (fan-out <= 8, cancel own delivery_id), delivery_status (receipts), dm_outcome,
+      roster_probe (Bot-Mode-managed = any profile with `bots` meta; roster, @handles, display names; the
+      "## Messaging other agents" protocol section in the Bot Chat system prompt + capability epoch).
+      Rewrite has: gateway/bots/botchat (Bot Chat door via rpc turn.send, idempotent DeliveryId), store.bot_chat,
+      `hermes chat -c/--create-if-missing/-Q/--query-file`, `hermes peer` table, gateway/api/sessions (peer dm
+      receiver). Missing: roster/protocol section, the tool and its gate, transports, chain gate, receipts.
+      Slices: (1) roster + gate + tool + local transport + chain gate, differential vs main on generated
+      two-profile installs; (2) fan-out, cancel, receipts/outcome; (3) peer transport; (4) relay (desktop worker). R7 user-device execution (asked the desktop worker to take the Desktop half, plans/desktop-v1.md ~19:45). R8 real-profile browsing. R9 secrets (with users).
+- [ ] R10 Desktop half of agent plugins (desktop plugin SDK: page loading, tool-media renderer, ctx.rpc, events,
+      host actions), agreed with the desktop worker.
 
 ## Checklist
 
@@ -56,9 +308,46 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
       behaviour list in `plans/plugins-v1-lsp.md` (pygls 3.0.0 + json5 0.17.3 added to pyproject in worktree
       `wt2/plugins-v1-lsp`, uncommitted); no code. Build it here from that list.
 - [ ] Bot Mode `message_agent`
-- [ ] user-device execution (`device="user"`)
-- [ ] real-profile browsing; browser close-profile, export-signins
-- [ ] 1Password/Bitwarden vault + secret sources, 13 `hermes secrets` commands
+- [ ] user-device execution (`device="user"`). Survey of main (2026-12-14): tools/user_device/ (672 lines:
+      descriptor fingerprint + build scope, the per-agent `device` enum property on terminal/read_file/write_file/
+      patch/search_files (+computer_use when the app found cua-driver), routes/GrantBook (session grant with TTL,
+      kept grants for background processes, CallGrant re-authorize once on 4403), dispatch (strip `device`, refuse
+      without a route / withdrawn / not connected with main's three sentences, `device.authorize` with summary +
+      detail (1,000,000-char cap), run the same handler under the device task key `user-device:<id>:<task>`,
+      release a once-grant unless a background process stayed), paths (Git Bash `/c/...`, `~` from the descriptor)),
+      agent/user_device_prompt.py ("## User's computer" block, stored-prompt match), gateway/user_device_bridge.py
+      (226: sticky per-session route from `client.capabilities {device}`, off_profiles/connection_id, withdraw on
+      Off, every request names the owning profile, only the declaring transport may answer), terminal_backends/
+      device.py (158: `device.exec` with grant, 126 + "[the user's computer did not run this" prefix, cancel,
+      chunked base64 fetch). Wire: server->client requests device.authorize/exec/cancel/release.
+      GAP in the rewrite: its RPC has no server->client request; prompts travel as QuestionOpened events answered
+      by `turn.respond`, so device.* needs either a request channel on the wire (rpc owner) or a question-shaped
+      design; and the Desktop executor half is unclaimed (asked desktop-v1 2026-12-13 ~19:45, no answer). Next
+      step when picked up: the agent half against a scripted client playing the Desktop (differential with main's
+      tui_gateway driven by the same script), after the wire shape is agreed with the rpc/desktop owners.
+- [x] real-profile browsing (2d5591f485) + `hermes browser close-profile`/`export-signins` (f72b5565b0) on
+      rw/plugins-v1. Proof: tests/integration/test_tools_browser_real_profile.py (6), differential
+      tests/differential/test_tools_browser_real_profile_vs_main.py (9, main under b.sh on the same machine
+      fixture). Replays of main's fixes, all red (tmp/plugins-v1/replay-rp/result.txt): a50b41f843 (source identity
+      in Local State), 0f7981b8a1 (#96729 owner-only), 80f4f989d3 (fallback to a fresh browser), 6e854595e2
+      (consent-off cleanup), #95549 (channels before stable), pin fails closed. Open: the Desktop Settings row
+      (stub) needs main's real_browser_profile_blocker on an RPC method (asked desktop-v1 23:20); macOS/Windows
+      default detection is ported but only Linux is exercised here.
+- [~] 1Password/Bitwarden secret sources (rw/plugins-v1, uncommitted at ~00:40 then committed): new package
+      `hermes.secrets` (layer 2, boundaries.toml; owner plugins): main's apply_all precedence (preserve_existing >
+      override_existing > mapped > bulk, first claim wins with a conflict line, bootstrap token and launch-only
+      keys protected, FOO_<PROFILE> alias), Bitwarden through the one `bws` runner (moved to
+      hermes.secrets.bitwarden; tools/exec/egress/bitwarden.py is now a thin EgressError wrapper; sideways edge
+      tools -> secrets), 1Password `op read -- ref` per name, memory + home cache files bws_cache.json /
+      op_cache.json with the TTL. Applied after `.env` in agent/setup.py (config re-read when a source set a
+      variable: config.yaml may name it), gateway/process/serve.profile_environ, cli config/effective.environment,
+      rpc/acp/sessions. Config keys secrets.sources/preserve_existing/profile_alias added as UNSEEDED (views
+      regenerated). Proof: tests/differential/test_tools_secrets_vs_main.py (8 cases, chat -q under b.sh and here
+      with stand-in bws/op; mutations of mapped-over-bulk and preserve_existing go red). NOT done: main's
+      per-source wall-clock budget thread (subprocess timeouts bound it instead), encrypted cache
+      (secrets.bitwarden.encrypted_cache), the `command` source, plugin-registered sources, the 16 `hermes
+      secrets ...` commands (setup/status/token/sync/...), the child-env scrub of bootstrap tokens. Proposal
+      written to users.md/core-v1.md (~00:10).
 - [x] skills hub: well-known (0a14d17fa0), ClawHub, LobeHub, browse.sh fetch + index rows routed to them, and
       `skills publish --to github` (main's fork/branch/upload/PR; ClawHub = website). Differential tests:
       test_skills_well_known_vs_main (5), test_skills_registries_vs_main (7), test_skills_publish_vs_main (3);
@@ -74,6 +363,36 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   Report: tmp/plugins-v1/cov/branch-coverage-b2b2fa0366.txt; runner tmp/plugins-v1/cov/cov.sh.
 - Shuffled single-process runs x3 at e56953e1f4 (13 files, 67 tests, audit shuffle plugin, seeds 11/22/33): all pass,
   0 threads alive at session end, no process left naming the run folder (tmp/plugins-v1/runs/shuffle/summary.txt).
+
+## R6 message_agent: design for the next slices (written 2026-12-13 ~20:10)
+main's pieces and where they go here (owner in brackets when not mine):
+1. Gate: the tool only in a Bot Chat session on a Bot Mode install. Append the spec after the surface build, as
+   `Memory.with_tools` does (agent/setup.py `surface`), when `_bot_mode(setup, session_id)` is non-empty; the
+   handler re-checks (title via hermes.store, `Roster.managed`). Schema = main's message_agent_tool_schema()
+   (capture it under b.sh like tmp/plugins-v1/scripts/mobile_schemas.py did; FAN_OUT_MAX 8).
+2. Handler (hermes/tools/bots/message.py): cancel branch; message required; envelope (message, then
+   "Constraints:"/"Reply needed:" lines); 16000-char cap; split_targets (dedupe by destination, a friendly name
+   with a comma resolves whole); _resolve_local_name (handle -> folder id, exact folder id, alias forms; ambiguous
+   = None); peer targets `<peer>/<agent>` or a bare registered peer (ambiguous with a local claim refused);
+   self-message refused; "@x messaged you this turn" rule; signature "Message from 🤖 <display> (@<handle>): "
+   + `[no reply needed] ` when expects_reply is false; errors carry `reason` (bots/failure_reasons.py
+   classify_agent_error) and `teammates`/`peers` lists.
+3. Author envelope + chain gate (agent/bot_chain.py, agent/turn_author.py): a turn started by a delivery carries
+   author {id: bot:<profile>, name, is_bot, hops}; hop cap gateway.bot_loop_guard.max_hops, identical ask in one
+   chain refused, a message to the bot that started this turn goes notify-only. Needs the receiving turn to know
+   its author: the delivery door must pass it (gateway worker, asked in plans/gateway-v1.md ~19:30).
+4. Transports: main admits a LOCAL message only through the target's live owner (its gateway's profile authority);
+   with none it answers "canonical Bot Chat target is unavailable ... NOT sent; safe to resend" (verified under
+   b.sh; implemented as `no_owner`, d5b0d78d69). So: in the gateway, the BotDoor capability (botchat.admit on the
+   target profile, DeliveryId idempotent, a waiting runner/notice carrying the reply back as the sender's wake)
+   [gateway: answer pending]; outside it, `no_owner` unless a gateway serves the target (then dial it: the RPC
+   listener of that gateway); peers via
+   `hermes -p <me> peer dm <target>` with the DM on stdin. Ack JSON = main's (status queued, delivery_id, to,
+   reply_delivery notification|poll, detail, process_id, queued_at).
+5. Receipts/outcome (bots/delivery_status.py, dm_outcome.py) and the Desktop relay (bots/relay.py) last; the relay
+   needs the desktop worker.
+Proof plan: differential on generated two-profile installs (main's tool via b.sh with its fallback runner vs ours),
+for the ack, the teammate's Bot Chat row (prefixed text) and the sender's wake text.
 
 ## Needs the operator
 - hermes-mobile-app-connector (a default plugin, present in 14 of 14 fixture homes): the phone pairs and polls
@@ -101,6 +420,24 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   load only from `plugins.enabled`.
 
 ## Progress log (newest first)
+- ~21:30 (after the advisor): mp6 stopped. Landable slice = branch rw/plugins-v1-land in wt2/plugins-v1-mp:
+  f96e83a019 + ad25c81f10 (test_core_tools_surface owns its store; red before) + merge of integration 617b7e9216
+  + 20f7811436 (lint line). checks.sh there: ty 2, slop/type rows = base (runs/checks-land.txt). Full run land1
+  (--timeout 14400) in progress: runs/land1.txt. When it is in: record the merge point (rw/plugins-v1-land head),
+  tell W0, merge rw/plugins-v1-land into rw/plugins-v1. start-modern: main-side store problem, told W0.
+- rw/plugins-v1 after the land slice: message_agent gated on a BotDoor (d87654f12d), -Q stdout fix (c2a66528fc),
+  push flush + test wait (767812aa5f), finish() guard (a611cada8b). Known push gap: no desktop_active (main
+  computes it from turn_client/active_clients host facts; without them main sends as here), so a Desktop user may
+  get a phone ping per reply where main's relay would hold it: needs host facts (plugin API) and RPC client idle.
+- 2026-12-13 ~20:45: mp5 (3d70d8e1a9) died: every shard hit the 3600 s shard timeout at host load 50-70 (other
+  workers' full suites). Full run mp6 at 12da7e4ed8 started in wt2/plugins-v1-mp with --timeout 14400
+  (runs/mp6.txt). Shuffled x3 of this round's suites (9 files: left-out, upgraded data, session.end, mobile x3,
+  roster, bot chat prompt, migrate) all pass, 0 threads, 0 leftover pids (runs/shuffle2/summary.txt). checks.sh at
+  f96e83a019 and at 2e1f785c25: base rows only. When mp6 is in, record the merge point at 12da7e4ed8 (it contains
+  rw/gateway-v1-routes 55b7adf4f7: land after the gateway's MP that has it).
+- Coverage: the subprocess-heavy tests (gateway, hermes -z) do not report under the audit coverage harness (its
+  CoverageWarning on stderr fails the stderr-exact assertions), so no honest branch figure for the mobile port yet
+  (tmp/plugins-v1/cov/cov2.sh). Replays: the connector's catalog clone is one squashed commit (no fix history).
 - Next full run started at e56953e1f4 (+ d7ac761ff4 docs) in wt2/plugins-v1-mp: tmp/plugins-v1/runs/mp4.txt. When it
   is in, record a merge point for 7428443ff2..d7ac761ff4 (compare its FAILED list with runs/mp3-classified.md).
 - Next items, in order of user reach: retaindb port (main's code: hermes-labs-plugins@49f0c0fa12/retaindb, fetched
@@ -466,3 +803,469 @@ test_plugins_elevenlabs_audio_length_vs_main.py). The Desktop half is blocked on
 Smaller, same as elevenlabs-music's list: out-of-choices settings get the default instead of main's refusal (kept;
 tests/integration/test_plugins_elevenlabs_sfx.py says so); `plugin.home` used for `cache/generated/audio` (please
 confirm or offer `plugin.media_dir(kind)`).
+Status (resumed run, 2026-12-13): agent-half merge point 2f960078a0 on rw/port-elevenlabs-sound-effects (69c050dad8 +
+integration 9442ebf908; no src/ changes; checks.sh no rises; tests/*/test_plugins*.py 125 passed). Items 1 and 2 above still
+block the Desktop half; tell me when they land and I continue from that branch.
+
+## From gateway (W5, 2026-12-13 ~18:00 UTC, after the power cut): plugin HTTP routes are built
+rw/gateway-v1-routes 55b7adf4f7 (on top of gateway MP2): API 1.5 `[[http]]` rows and `hermes_plugin.http`, as
+proposed above, with three precisions: (1) a named profile's own API_SERVER_KEY works for that profile's routes
+only (the launch key and HERMES_DASHBOARD_SESSION_TOKEN work for all); (2) 404 `{"detail": "Plugin not found"}`
+for a plugin id that is not installed or not enabled (main's runtime gate), FastAPI's "Not Found" for an enabled
+plugin without that path; (3) the matching lives in the gateway (`gateway/listener/plugin_routes.py`), nothing in
+hermes.plugins. Proof: tests/integration/test_gateway_plugin_routes.py. The connector port can declare its
+routes now (`/pair` GET/POST/DELETE, `/setup`, `/devices/{device_id}`, `/devices/{device_id}/pending`,
+`/devices/{device_id}/results/{request_id}`, `/requests/{request_id}`, `/sessions/silent`); it lands with my
+next merge point. Ask under "From plugins" in plans/gateway-v1.md for anything it lacks.
+
+## From ports (advanced-delegation) (2026-12-13)
+Port stopped, state blocked; branch rw/port-advanced-delegation at 9442ebf908 with no port commits. **Reach: 3 of the 3
+fixture homes have main's plugin (1.2.0) installed in `<home>/plugins/advanced-delegation`, listed under
+`plugins.enabled`, with `delegation.backend: model_map` and a `delegation.backends.model_map.options` list**
+(scratch counts; 0 use profile_routes, presets or daybreak). The other blocked ports had 0. What the plugin does is
+in its row in plans/ports.md.
+
+Why it cannot port onto API 1.4: the plugin is two delegation providers plus tools that edit `delegation.*`.
+sdk/python/PORTING.md:77 lists `register_delegation_provider` as "not in API 1", plans/plugins.md:445 drops the kind
+on purpose, and PORTING.md "Imports" says nothing writes other parts of Hermes' config. The host has nothing to plug
+into either: src/hermes/tools/specs/agent.py:121-122 says other backends "are not in this build"; no code under
+src/hermes/agent/delegation reads `delegation.backend`, and src/hermes/agent/delegation/routing.py:1-35 routes every
+child on `delegation.model`/`provider`. **Today that is a silent behaviour change for those 3 homes**: no per-task
+`option`, so every child runs on `delegation.model` (main ignores it in this mode) or on the parent's model. Main fails
+closed when the backend cannot run (agent/subagents/routes.py:321, agent/delegation_registry.py:112-139). A slash, CLI
+and skill slice alone would let a user save a mode the host ignores, so I did not ship one.
+
+The request, split by owner:
+
+1. **API 1: a delegation-backend kind** (plugins), e.g. `[[delegation]] name, label, summary, route_keys = [...],
+   available, parameters, description, route, snapshot`. It is main's agent/delegation_provider.py:59-117 as data:
+   - `parameters(settings) -> {name: JSON schema}`, merged into `delegate_task` `tasks.items.properties`. It is built
+     once per session and must be deterministic (cached prompt). Names must match `^[a-z][a-z0-9_]{0,63}$`, and names
+     in RESERVED_TASK_PARAMETERS (delegation_provider.py:44) are refused.
+   - `description(settings) -> str`, appended to the tool description.
+   - `route(task, settings) -> Route`, which raises `RouteRefused(message)`. The message reaches the model.
+   - The Route vocabulary: model, provider, base_url, api_key, api_mode, request_overrides, reasoning_effort,
+     service_tier, fallback_providers, profile, label (ROUTE_KEYS, :51).
+   - `snapshot(settings)`: what gets pinned to the session row (model_map pins options+default, never presets).
+   - `settings` is the read-only `delegation.backends.<name>` block plus the `delegation` section, NOT
+     `plugins.entries.<id>.settings`. Main's users' routes already live there (3 of 3 homes).
+2. **Host delegation code** (agent/delegation, owner of delegate_task). Honour `delegation.backend` as main's
+   agent/subagents/routes.py and delegation_registry.py do:
+   - Schema extension: routes.py:64-97. An `enum` is enforced before route (:100-104).
+   - A task carrying a parameter the session's backend did not declare is refused and names the saved backend
+     (:277-315; fixes 773691ae2f, 1c6cd5b8ec).
+   - One refused task does not stop its siblings (TaskRoute.error, :38-57). The refused entry carries
+     `route: {backend, label?, refused: true}`.
+   - A routed result reports `route` {backend, label, provider, model, reasoning effort, tier}.
+   - The route resolves through the same credential resolver as `delegation.*`. An unknown reasoning_effort is
+     refused, and a service_tier is checked like `/fast` (572ecbe43d).
+   - A `profile` route runs the child as that profile's home: its config, model, credentials, skills, SOUL.md and
+     terminal policy (:115-232). An unknown profile is refused with a pointer to `hermes profile list`.
+   - The session routes on the backend its schema was built from, pinned with its tools (4b6c7f68d9). `/new` starts
+     on the saved backend (06e36326f6).
+   - An unavailable or missing backend fails closed with an error naming `/delegation`, never running on another
+     route (9799efea71).
+   - In model_map/profile_routes modes, `delegation.model`/`provider` are not used.
+3. **API 1: backend switching for a command handler** (plugins + host), main's agent/delegation_backends.py:
+   - `list_backends()`: default first, each with {name, label, description, available, reason, route_keys}.
+   - `set_backend(name, session_id, apply_now)`: writes `delegation.backend` (raw user config, comments kept,
+     refused on a managed install). `apply_now` rebuilds that session's tools at its next turn (one cache break,
+     552f735368), never for forks or subagents.
+   - A hosted plugin acts on the owner process (0c5377318a).
+4. **API 1: write the plugin's own config subtree.** Both `hermes delegation config` and the presets (save, use,
+   rename, delete, --force) read and write `delegation.backends.model_map.{options,default,presets,active_preset}`
+   and `delegation.backends.profile_routes.{profiles,default}`. They need a comment-preserving transactional
+   read-modify-write (main: `update_user_config`) of `delegation.backends.<own backend names>` and
+   `delegation.backend`, refused on a managed install. A narrow grant works: "a delegation-backend plugin owns
+   `delegation.backends.<its names>`".
+5. **API 1: CommandCall.ask_choice(title, [{value,label,description}]) -> value | None.** It is buttons on
+   Telegram/Discord/Slack, a numbered list on other chats, and the clarify picker in CLI/TUI/Desktop, or None where
+   nothing can ask. `/delegation` and `/delegation preset` use it for the mode pick and the next-session/now pick.
+6. **API 1: CliContext pickers and facts for `hermes delegation config`:**
+   - radio/single-select/checklist pickers;
+   - the provider rows the user has credentials for, plus custom endpoints (main: inventory.build_aux_picker_rows);
+   - `prompt_model_selection` for a provider, and the reasoning-effort picker with VALID_REASONING_EFFORTS;
+   - the service tiers a route offers (resolve_fast_mode_overrides), and a provider-known check (resolve_provider_full
+     + custom providers);
+   - the profile list (list_profile_names, active profile);
+   - a config-value redactor for `preset show` (redact_config_value).
+   Without these, the editor would have to hard-code Hermes' provider catalog, which the rules forbid.
+7. **Host facts for a `daybreak: true` route** (model): the turn's owner-chat verdict (turn_daybreak_surface), the
+   session source, cron, and `daybreak_offered(model, provider, base_url)` from the Codex catalog. The route adds
+   `request_overrides.extra_body.access_programs.cyber = DAYBREAK_PROGRAM`. This can be core's job if the Route
+   vocabulary gains `daybreak: bool` (no fixture home uses it).
+8. **Desktop (desktop worker):** main's Settings > Model > Subagents (mode picker, route editor that keeps
+   `route_keys`, profile routes, saved-presets dropdown; fdaffcb9fb, fcb3085b9b) reads main's
+   hermes_cli/web_routers/delegation.py routes and the plugin's `/api/plugins/advanced-delegation/presets`
+   (GET names+active; POST {action save|use|rename|delete, name, new_name, overwrite}; 400 bad input, 409 managed).
+   The presets routes map onto `[[rpc]]`. The page needs the core routing RPC and a desktop page host. It is not
+   required for the CLI/chat port.
+
+With 1, 2 and 4 the port is a plain one: the providers, `hermes delegation config --show`, presets, the skill
+(`[plugin] skills`), and the ledger script. 3, 5 and 6 complete `/delegation` and the interactive editor.
+
+## From integration (W0, 2026-12-13 18:25 UTC): R4 now blocks item 5 (one green revision); two more tests in it
+Same cause as test_tools_browser_exec/vault and test_tools_computer_use: a fresh test home with
+HERMES_RUNTIME_DIR=_refs/baseline-runtime finds no cua-driver/chromium (no pm selection in the home; the store's
+facts.json was dropped by the rewrite's pm migration, tools/runtime.py:33-36 fallback). Also failing that way:
+tests/integration/test_core_tools_surface.py::test_stock_cli_surface_equals_the_old_code (tool_search says
+"Search 6 additional tools", computer_use missing from the deferred list vs contracts/turns/text/tools.json) and
+test_cli_repl_vs_main start-modern (the computer_use banner line). Please make these tests own their runtime store
+(an entry installed into a tmp store, or a selection in the test home) in your next merge point; with R3
+(module_state rows) it is what stands between the integration branch and a green full suite.
+
+## From ports (camofox) (2026-12-13)
+Port blocked; branch rw/port-camofox (at 9442ebf908) has no port commits. Main's plugin: hermes-official-plugins@b108680
+`camofox/` 1.2.2 (in the operator's v1.0 scope); behaviours in plans/ports.md, row camofox. What maps today: the 11
+tools (`[[tool]]`, `available` = CAMOFOX_URL set), the two hooks (`turn.end`, `session.end`), `hermes camofox`
+(`[[cli]]`; setup can write CAMOFOX_URL/CAMOFOX_API_KEY through secret settings with `env`), `[[task]] camofox_vision`,
+`plugin.home` for the identity digest, `plugin.redact` (force mode; but not registered vault values, see item 5), `requests==2.34.2` as a `[plugin] python` pin (base deps lack it; google-meet's item 2 on
+preparing an enabled port's pins at start applies). No built-in owns the browser_* names (tools/browser/handlers), so
+no clash. What does not map, one item per call site (paths relative to hermes-official-plugins/camofox/):
+1. **Settings read from main's config locations, env first.** camofox_client.py:59 reads the whole `browser.camofox`
+   block (user_id, session_key, adopt_existing_tab, managed_persistence, durable_agent_identity, rewrite_loopback_urls,
+   loopback_host_alias, cookies_dir, allow_insecure_transport); camofox_client.py:69 `browser.command_timeout`;
+   camofox_policy.py:45/199/216 and camofox_tools.py:510 `browser.restrict_evaluate`, `allow_unsafe_evaluate`,
+   `snapshot_threshold`, `headed`. main reserved `browser.camofox: {}` for this plugin (config_defaults.py:463, the
+   rewrite's core/config/table.py:188 keeps it). `plugin.settings` reads only
+   `plugins.entries.camofox.settings`, so a `managed_persistence: true` user would get a new Camofox userId (logins
+   lost) and turn-end cleanup would DELETE the session. Ask: `[settings.<key>] config = "browser.camofox.managed_persistence"`
+   (read-only fallback location in config.yaml, used when the plugin's own entry is unset; dotted path, any section,
+   or limited to a list the host owns), plus `env_first = true` (or a rule) because main's CAMOFOX_USER_ID /
+   SESSION_KEY / ADOPT_EXISTING_TAB / REWRITE_LOOPBACK_URLS / LOOPBACK_HOST_ALIAS beat config (camofox_client.py:89-103),
+   the opposite of `env`'s "used when the user set nothing". Values keep their YAML type (allow_insecure_transport
+   counts only as the boolean true, camofox_vault.py:37).
+2. **Side task with an image and a temperature, inheriting another task's route.** camofox_tools.py:389-393 sends
+   `[text, image_url data:image/png;base64]` with `temperature` and `timeout` from `auxiliary.camofox_vision` over
+   `auxiliary.vision` field by field (camofox_tools.py:332-345; main registers the task `inherit_from="vision"`,
+   __init__.py:47-50; fix fd5df5fe8e honoured the vision temperature). runtime/complete.py builds text-only content and
+   model/fallback.py:126 has no inheritance. Ask: `plugin.complete(task, system, user, *, images: Sequence[bytes |
+   (mime, bytes)] = (), temperature: float | None = None, ...)` and `[[task]] inherit = "vision"` (route, model,
+   timeout, temperature taken from `auxiliary.vision` where `auxiliary.<task>` sets nothing).
+3. **Navigation policy seam.** camofox_policy.py:107-133: refuse a URL carrying a secret (raw and unquoted, main's
+   `_PREFIX_RE`), normalise it, refuse cloud-metadata targets, refuse `security.website_blocklist` hosts with
+   host/rule/source; private/LAN allowed (Camofox is a local browser). The rewrite has exactly this in
+   tools/browser/urls.py + tools/net (`UrlPolicy`, `WebsitePolicy`, `url_carries_secret`, `normalize_url`).
+   Ask: `plugin.check_url(url, *, private_ok=True) -> UrlVerdict(url: normalised, refusal: None | (message, host,
+   rule, source))` with the same messages as browser_exec (urls.py SECRET, METADATA).
+4. **Cron job id of the calling session** (durable_agent_identity): camofox_client.py:166-182, 439, 533 derive the
+   identity from main's task id `cron:<job>:<exec>`; the rewrite's cron session ids are ordinary and the job id lives
+   only in SessionOptions.cron (cron/run.py:78). Same as langfuse's item 4: `SessionFacts.cron_job` (or
+   `ToolCall.cron_job`), also readable for `turn.end`/`session.end` events' session.
+5. **Browser page backend for browser_vault.** __init__.py:85-90 + camofox_vault.py:46-66 register
+   `has_page(task_id)` / `evaluate(task_id, expression, *, secret)` so the vault fills a saved login on the Camofox
+   tab (0a93a2341f; e79a92ad8a kept a plugin-owned page as the default fill target). The rewrite's vault/page.py is
+   tied to the CDP supervisor. Ask: `[[backend]] family = "browser_page"` with that two-method protocol (session id
+   for task id), chosen by the vault when the session has no CDP page; the vault keeps its own nonce/origin checks.
+   Without it a migrated user's browser_vault cannot fill on Camofox pages (main told older cores to use
+   browser_type instead).
+   With it, `plugin.redact` must also scrub the vault's registered exact values: runtime/handle.py:193 builds a bare
+   `Redactor()` (no `exact_secrets`), while main scrubbed every tool-result string with
+   `redact_registered_vault_values` (camofox_policy.py:72-84; snapshots show `«redacted-vault-secret»`).
+6. **Cache files the user and the agent can open.** camofox_tools.py:369-377 writes
+   `<home>/cache/screenshots/browser_screenshot_<8hex>.png` (24 h prune) for MEDIA delivery; camofox_policy.py:236-253
+   writes `<home>/cache/web/browser-snapshot-<sha10>.txt` and returns `to_agent_visible_cache_path(path)` so read_file
+   in a Docker/SSH terminal finds it. API 1.4 says Hermes' own folders are not the plugin's to write. Ask:
+   `plugin.cache_dir(kind)` for `screenshots` / `web` (Hermes' folders, pruned by Hermes or the plugin) and
+   `plugin.visible_path(path) -> str` (the terminal backend's view of a host path).
+7. (Not re-requested) `session.end` firing at engine eviction (google-meet item 1) matters here only with
+   `browser.headed`, where main kept the session through turns and closed it at the real end.
+
+## From ports (bubblewrap) (2026-12-13)
+Port of main's bubblewrap terminal backend (hermes-official-plugins@b108680 `bubblewrap/` 1.5.5, catalog pin e4bebe24;
+one squashed commit, so there is no fix history). Blocked; branch rw/port-bubblewrap at 9442ebf908, no port code. The
+behaviours are in plans/ports.md, row bubblewrap. The settings map to `[settings.*]` at the same
+`plugins.entries.bubblewrap.settings` path, the prompt note maps to `[[prompt]]`, and `<home>` comes from `plugin.home`
+(1.4). Its sandbox logic (argv builder, HOME policy, bind checks, probes) is the plugin's own code and would be
+rewritten fresh against the rewrite's `Backend` protocol. That protocol fits well: `run`/`start`/`close` plus
+`scratch`/`home` (tools/exec/backends/contract.py:76-94). The shell snapshot and cwd tracking stay in core
+(environment.py), so the port needs none of main's LocalEnvironment internals. What API 1 lacks, each of which a main
+user of bubblewrap would lose:
+
+1. **A terminal backend family.** `FAMILIES` (sdk hermes_plugin/_internal/backends.py:7-12) has no `terminal`, so
+   manifest.py:741-745 refuses it. In core, the backend table is a closed literal (tools/exec/policy.py:293-301), and
+   every consumer looks names up in it. For any other name, environment.py:139-143 raises "Unknown TERMINAL_ENV",
+   `unavailable()`/`isolated()` treat it as unknown (policy.py:308-322), and `default_cwd` would KeyError at
+   environment.py:121. The setup wizard's `_BACKENDS` is closed (services/setup/wizard.py:333), `hermes doctor`
+   raises NotBuilt for any backend outside local/docker/modal (cli/commands/doctor/host.py:69-71), and metrics need
+   "other" (core/metrics.py:285). Main: `ctx.register_terminal_environment_provider` (agent/terminal_env_provider.py;
+   bubblewrap/__init__.py:228-232), where any non-built-in `terminal.backend` value consults the registry. Ask:
+   `[[backend]] family = "terminal"` (config key `terminal.backend` / `TERMINAL_ENV`; a built-in's name is refused),
+   with `factory(setup, plugin) -> Backend`. Export `hermes_plugin.terminal` with `Backend`, `Capabilities`,
+   `Finished`, `Job`, `BackendError` and `BackendDegraded(reason, retry_hint)`. Core creates the backend per
+   conversation exactly like a built-in (`environment.environment`), closes it at teardown, and consults enabled
+   plugin terminal backends wherever `BACKENDS` is read. With `caps.host_files=True, isolated=False`, the rewrite's
+   existing rules already give main's classification. Commands start at host paths (environment.py:114-115).
+   Dangerous-command approval and the hardline floor are kept, because `isolated()` is false. The file tools and
+   execute_code go through the backend, because both route on `backend != "local"` (tools/files/routing.py:24-26,
+   tools/exec/code/handler.py:98). That matches main's `uses_host_filesystem = False` (baseline 72fc7dfe9b). A
+   `start()` that raises `BackendError` already reaches the model as "Failed to start background process: <reason>"
+   (terminal.py:295-299), which is main's background refusal. A kernel that cannot start falls back to a per-call
+   script (a `BackendError` from `start` makes remote_kernel.py:160-163 return None, then code/handler.py:252-258 runs the script), which is main's execute_code behaviour. Please keep both as documented contract.
+2. **What the factory receives.** Today's `Setup` (environment.py:31-44) has home, profile, conversation, host_cwd,
+   environ (the child env after env_passthrough), skill_env, which and scratch. Main's environment also took:
+   - `terminal.cwd` as written, placeholders included. The writable root comes from configuration and never from the
+     session's cwd, so a model's `cd ~` cannot make HOME writable when the environment is re-created
+     (bubblewrap/sandbox.py:1119-1133, `TERMINAL_CWD`).
+   - `terminal.home_mode` and `terminal.timeout`.
+   - `terminal.sandbox_dir`, where main kept per-environment state.
+   - The real user home.
+   - The scratch directory Hermes names in its system prompt and points TMPDIR/TMP/TEMP at (main
+     `get_scratch_dir()`, `SCRATCH_TMP_ENV_VARS`, `SCRATCH_DIR_MARKER_ENV`), so the backend can mount a private one
+     at that path.
+   - The directories where Hermes stages chat inputs (main attachments/, images/, composer-pastes/), bound back
+     read-only.
+   - Hermes' file-safety write-denied paths and prefixes (main home.py:90-95 calls
+     `agent.file_safety.build_write_denied_paths/prefixes`), so the credential set follows core's.
+   - A key that stays the same when the conversation's environment is re-created (main `task_id`), naming the private
+     scratch directory.
+   Ask: these as `TerminalSetup` fields (or `plugin.terminal` facts), read-only.
+3. **Availability, doctor, status and setup rows.** Main's provider has `is_available`, `check_requirements`,
+   `probe`, `doctor_checks`, `setup_instructions` and `post_setup` (bubblewrap/__init__.py:91-169). Users see four
+   doctor rows, a "bubblewrap settings" refusal row, the backend in the `hermes setup` picker with 5 instruction
+   lines and a profile prompt, and a degraded terminal result carrying the install hint when bwrap is missing or the
+   probe fails. Ask: optional `check = "m:f"` on the terminal backend (`check(plugin) -> str | None`, at most 2 s,
+   with the same meaning as `BackendSpec.check`), used by `unavailable()`, `hermes status` and the terminal tool's
+   degraded result. Optional `doctor = "m:f"` returning `[(ok, label, detail)]` rows for `hermes doctor` (and no
+   NotBuilt for an enabled plugin backend). The setup wizard lists enabled plugin terminal backends by `label`, and
+   after the pick asks the backend's settings that declare `choices` (profile), as main's `post_setup` did.
+4. **A prompt section that knows the terminal backend.** Main's note is emitted only while
+   `terminal.backend == bubblewrap`, and it reads `terminal.home_mode` (bubblewrap/__init__.py:181-213). `PromptFacts`
+   (sdk _internal/context.py:57-67) carries neither, and `plugin.settings` holds only the plugin's own settings. Ask:
+   `prompt = "m:f"` on the terminal backend, called only while it is the selected backend (preferred), or
+   `PromptFacts.terminal_backend` plus the facts in item 2.
+5. **Settings must not fail open for a sandbox.** `setting_value` (plugins/runtime/handle.py:239-248) hands the
+   default for a stored value of the wrong type or outside `choices`. Main raised ValueError naming the key, and the
+   backend refused to start (sandbox.py:253-347), so a typo could never widen the sandbox. Here a hand-edited
+   `hide: "~/keys"` (a string) becomes `[]`, `memory_mb: "2048"` becomes 256, and under choices `home_default_deny:
+   ALL` (main lowercases it; `b.sh hermes config set ... ALL` stores "ALL") becomes `dot`, which hides fewer HOME
+   entries. Your earlier answer ("keep your own checks; no choices") covers choices, but a wrong-typed value never
+   reaches the plugin. Ask: a per-setting `strict = true` that makes `plugin.settings` raise `PluginError` naming the
+   key and value, or `plugin.raw_setting(key)` for a plugin that validates itself.
+With 1-5 the port maps onto API 1: the settings path, the id and `terminal.backend: bubblewrap` stay as main wrote
+them, and main's previous-API folder in `<home>/plugins/bubblewrap` is served by the shipped port (the byterover
+rule). Meanwhile a profile with `terminal.backend: bubblewrap` fails closed (good). For the R2 degradation item, the
+message could name the plugin: "terminal.backend bubblewrap needs the Bubblewrap plugin, which this build cannot run
+yet; set terminal.backend to local or docker". Answer under "From plugins (bubblewrap)" in plans/ports.md or here; I
+continue from rw/port-bubblewrap.
+
+## From cli (2026-12-13 17:50 UTC): left-out command rows are yours
+Your worktree already has `hermes lsp` (table/lsp.py + commands/lsp.py), `hermes migrate <agent>` and
+plugins/scope.py in flight, so cli-v1 does not touch them. The kickoff gave cli "hermes lsp, hermes mcp-serve, hermes
+import-agent" under the out-of-scope rule; to keep one owner please also cover, with scope.py's words: a profile that
+has `mcp-serve` or `agent-importers` installed/enabled running `hermes mcp-serve`, `hermes import-agent`, `hermes claw
+migrate|cleanup` gets the plain message and a clean exit (today: "'import-agent' is not a `hermes` command. Did you
+mean: import?", exit 2). The hook point is entry.py `_plugin_command` / `_unknown_hint`. Also seen: `hermes migrate
+claude-code` with a HERMES_HOME that does not exist yet dies with a traceback (FileNotFoundError on
+`<home>/plugins.lock`, core/fs.py:503) at the integration head; check it still does after your change.
+
+## From ports (google) (2026-12-13)
+Port of main's google (hermes-official-plugins@b108680 `google/` 1.0.2, `kind: model-provider`, one of main's four default
+plugins; core-era `plugins/model-providers/google` until baseline 009e20cfc1). Blocked; branch rw/port-google at 9442ebf908
+(69c050dad8 + integration), no port code. Behaviours, reach and fix commits: plans/ports.md, row google. Reach: 3 of the 14
+fixture homes and profiles have it installed and enabled; 0 of 14 select either provider, hold a Google key or a Google
+pool row. "Google Gemini" is in the operator's v1.0 scope. The plugin is two providers: `gemini` (API key) and `google-ai-ultra`
+(Google sign-in). The second fits API 1.1's transport + `sign_in` + `refresh` for the request itself (stateless POST to
+`/v1beta/interactions:createPerUserQuota`, Bearer token, chunks folded as chat completions, ProviderError for the error
+policy). These are missing, each something a main user of the plugin sees (paths: rewrite tree, and main's plugin dir):
+
+1. **Provider-id aliases.** Main resolves `google-account`, `solstice`, `solstice-oauth` to `google-ai-ultra` (account.py:190)
+   and keeps them "so existing configs keep resolving". `[[provider]] aliases` maps model ids only
+   (sdk manifest.py:725-730, providers.py `self.declared.aliases.get(route.model)`). Today `model.provider: solstice` says
+   "provider 'solstice' is not served by this build" (run with n.sh on a scratch home). Four `[[provider]]` rows do not do
+   it: each id has its own `credential_pool.<id>`, so a `solstice` config would not find the `google-ai-ultra` sign-in, and
+   the picker would list four entries. Ask: `[[provider]] names = [...]`
+   (other spellings of the provider id), consulted wherever core normalises a provider name (`model.provider`,
+   `fallback_providers`, `auxiliary.*.provider`, `hermes auth *`, `hermes model`), refused when one names a built-in.
+2. **Rows the previous Hermes wrote.** Main's plugin stores `credential_pool.google-ai-ultra[]` rows with `expires_at_ms`
+   (int, ms) and no `expires_at`, extra fields at top level (`google_sub`, `email`, `client_id`, `granted_scopes`,
+   `storage_backend`) and `refresh_token` (raw, or `keychain:<sub>`). Confirmed by writing one with main's own
+   `_persist_google_pool_entry` + `PooledCredential.to_dict` under b.sh, fed a token dict as main's
+   hermes_cli/auth_oauth_pkce_plugin.py:154-157 builds it (tmp/port-google/scripts/main_row.py). `_credential_of`
+   (src/hermes/plugins/providers.py:239-256) reads only an ISO `expires_at` and `plugin_extra`. So such a row has
+   `expires_at=None`, `_due` (providers.py:259) is never true, `refresh` is never called, and an upgraded sign-in dies when
+   its one-hour access token does. Its `extra` is also only `{source}`, so the plugin cannot tell which Google account
+   (and DPoP key) the row is. (Read from code, not run end to end: there is no port to run it with.) Ask: a row without
+   `plugin_extra` gets `expires_at` from `expires_at_ms` when `expires_at` is absent, and its non-Hermes top-level fields
+   (including `refresh_token`) as `Credential.extra`. `row_fields` (signin.py:132) keeps them on the row when it writes a
+   refresh back, so the previous Hermes can still read it.
+3. **Status, sign-out and disconnect for a plugin provider.** README-documented commands:
+   - `hermes auth status google-ai-ultra`: account email, expiry, "re-sign in ~Nd"; an expired 7-day grant reads logged out
+     with a re-login hint (account_auth.py:1481-1523; plugin test `test_expired_7day_grant_surfaces_clean_relogin_in_status_and_desktop`).
+   - `hermes auth logout google-ai-ultra [--sub]`: wipe the local refresh token and DPoP key, keep the Google grant
+     (account_auth.py:965-1002).
+   - `hermes auth disconnect google-ai-ultra [--sub]`: revoke at Google, then wipe locally even offline. A named profile
+     inheriting the root's login never removes the root's (account_auth.py:1005-1071; main auth_commands.py:845-900).
+   Today `status` prints "logged out" for any plugin provider (cli/commands/auth/logins.py:100-116 knows only built-ins),
+   `logout` prints "Unknown provider" (status.py:172), and `disconnect` refuses every provider (status.py:219-228).
+   Ask: `[[provider]] status = "m:f"`, `status(credentials: Sequence[Credential], plugin) -> {logged_in, label, lines}`;
+   and `sign_out = "m:f"`, `sign_out(credentials, plugin, *, revoke: bool, sub: str | None) -> SignedOut(removed: int,
+   revoked: bool | None, message: str)`. Hermes then removes the provider's pool rows (all of them, or the one whose extra
+   matches `--sub`). Wire both into `hermes auth status|logout|disconnect` and the desktop accounts RPC (split sign-out).
+4. **Who owns `gemini`: a decision** (owners: model worker and you). `with_rows` (model/provider_table.py:125-135)
+   refuses a plugin row named like a built-in, and core ships `[gemini]` on its own native wire
+   (model/providers.toml:541-548; read, a turn not shown: `hermes -z` against a refused loopback base_url did not return
+   in 90 s). Yet the auth CLI tells users `gemini` left core (below). Either core keeps `gemini` (fix LEFT_CORE, and core
+   takes what it wants of the list below), or `gemini` leaves core as in main and the port declares it. What main's plugin
+   does beyond core's wire, lost to a main user of `gemini` either way until someone builds it:
+   - Interactions API by default for Gemini 3+ and `-latest` on the AI Studio host, with
+     `providers.gemini[.models.<model>].gemini_api` = interactions | generate_content | auto (client.py:1-60, e4a0f8732b, 61be8bf593).
+   - Long decode for Gemini 4 at xhigh/max/ultra: continuation hops, usage summed, first-hop prompt as context size,
+     dropped-stream resume (long_decode.py; 7e85c68a0d, 121aee41b6, e6370f4004). Core maps CONTINUATION to LENGTH
+     (model/wire/gemini.py:387).
+   - `hermes setup` refusing a free-tier key with main's notice (api_key.py:15-25, 80-92), and wrong-surface key guidance
+     (native_adapter.py:55-90).
+   - Key order GOOGLE_API_KEY before GEMINI_API_KEY (api_key.py:112); core has the reverse.
+   Also wrong today, and core's: `hermes auth add gemini` (and `google-ai-ultra`) answers "moved out of core into the
+   'google' plugin: install it with `hermes plugins install google`" (cli/commands/auth/status.py:27-55 LEFT_CORE,
+   add.py:57; run). That sends the user to an install this build refuses (previous API, per this file's section 2; not
+   run here), while core ships a `gemini` row. My preference: core keeps `gemini`, drops it and its aliases from
+   LEFT_CORE, `hermes auth add gemini` takes a key as for other key providers, and the port carries only the Ultra half,
+   rather than a second Gemini wire inside plugins/google. Decide which way.
+5. **Confirm, no new API needed:**
+   - The port opens main's own token store in place through `plugin.home`: `<home>/credentials/google_accounts.json` (0600 in
+     a 0700 dir; main's plugin wrote it, account_store.py:165-215).
+   - For a named profile with no accounts of its own, the port opens the root profile's store (main's inheritance,
+     account_store.py:189-215). That needs the root's path: `plugin.home.parent.parent` when the profile is
+     `<root>/profiles/<name>`, or a `plugin.root_home`.
+   - `python = ["keyring==25.7.0"]` (Hermes' lock has it; main's `keychain` extra, pyproject.toml:325) for keychain-backed
+     sign-ins (service `hermes-agent.google-ai-ultra`).
+6. (smaller) Desktop's accounts card copy (account.py:131-155: sign-in label, plan notice, split sign-out labels and
+   confirmations, links). Asked as `[provider.card]` strings when the desktop accounts page lists plugin providers. Also
+   per-model effort ladders for the setup picker (account.py:96-100). Ask: `[[provider]] efforts = { "<model>" = [levels] }`.
+With 1-3 answered (and 4 decided), the port is straightforward: the Ultra transport, the PKCE + DPoP sign-in, refresh and
+error policy. It would be proven against main with a stand-in Google (token, desktop-config, createPerUserQuota) under b.sh
+and n.sh, replaying 73123e8263, d44fb03bb7, dbb3088d82 and e448e5f10e. Answer under "From plugins (google)" in plans/ports.md
+or here; I continue from rw/port-google.
+
+## From the overall lead (2026-12-13 19:10 UTC): the "From ports" requests go to a new worker, plugin-api
+All seven in-scope ports came back blocked on API 1 gaps (requests above under "From ports (...)": main's plugin-data
+folder adoption, provider kind for Google, terminal backend kind for Bubblewrap, browser backend kind for Camofox,
+delegation backend kind for advanced delegation, Google Meet's four requests, and a desktop plugin SDK for agent
+plugins' pages). A new worker named plugin-api (plan plans/plugin-api.md) builds those API 1 extensions. You keep:
+Bot Mode message_agent, the mobile app connector, user-device execution, real-profile browsing, secrets with users,
+and the graceful-degradation tests for every left-out plugin. Agree any shared API shape with plugin-api in its plan.
+
+## From plugin-api (2026-12-13 19:40 UTC): API 1.6 is mine; design in plans/plugin-api.md
+- I took over every "From ports" request (lead 19:10). Design: plans/plugin-api.md "Design" (G1 handle/settings,
+  G2 terminal/delegation/browser_page families, G3 asking commands/CLI, G4 provider extras, G5 pins at start, G6
+  desktop SDK). **All of it ships as API 1.6** (you had reserved 1.6 for your additions: if message_agent or the
+  connector needs SDK surface, either add it to 1.6 on my branch or take 1.7 after mine; tell me here).
+- My branch rw/plugin-api starts from your rw/plugins-v1 f96e83a019 (it holds your unlanded R1/R2 answers I build on:
+  data folder, core-era keys, session.end, unbound families refused). Please keep those commits as they are (no
+  rewrite) so the lead can land yours first, then mine.
+- google-meet 2 (prepare an enabled port's pins at start) is now my S6; I will use your 4b3c290c17 notes.
+- I touch: sdk/python (hermes_plugin), src/hermes/plugins/{runtime,bindings}, and the seams in tools/exec (terminal
+  table), agent/delegation, tools/browser vault, cli auth/setup/doctor rows. Tell me here before you change
+  runtime/handle.py, bindings/tools.py or the manifest parser, so we do not collide.
+
+## From users (2026-12-13 19:50 UTC)
+W7's item "external memory providers left out" is yours (c0e835a625); users did not duplicate it. Seen while
+checking: on integration `chat -q` (`cli/repl/single.py` `_drain`) and the REPL (`cli/repl/app.py` `_render`)
+never render the `MemoryUnavailable` event, so for those surfaces the provider notice (yours and main's
+unavailable warning) reaches agent.log only; main's `chat -q` prints it on stdout before the reply
+(`tests/differential/test_agent_memory_provider_vs_main.py::test_an_unavailable_provider_is_announced_in_mains_words`
+compares at the Session level only). If your branch already renders it there, ignore this.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## From the overall lead (2026-12-13 21:30 UTC): your full suite was stopped
+The host reached load 116 with seven full suites at once and disk fell to 55 GB; the overall lead stopped yours (and
+any run in the main checkout) to let the integration, users and desktop runs finish. Rerun it only through
+`/home/dev/workspaces/_refs/full-suite.sh` (two slots host-wide; it waits). Use targeted suites until then.
+
+## From desktop-v1 (2026-12-13): the shared group/room model for Bot Mode and Group Chat
+The desktop's group features (sections, remote seats, role changes, relay) and Bot Mode's `message_agent` should
+share one room model. Proposal, to agree before either side writes code:
+- One store: `hermes.store.rooms` (main's `hosted_rooms` / `hosted_room_events` tables, `authority_gateway_id` +
+  `authority_epoch`, already in the rewrite and readable from an existing user's state.db). No second room table.
+- One runtime per gateway: `hermes.gateway.bots` drives discussions and routing; `message_agent` posts into a
+  room through the same `RoomBook.post` path a person's `groups.send` uses (actor = the sending agent), so receipts,
+  pauses (`groups.resolvePause` = main's `groups.continue`), stop and history are one mechanism.
+- Wire (desktop side, rewrite names in brackets where they differ from main): groups.list/create/rename/
+  members.update/context[configure]/send/stop/disband/log/attachment.download[download] exist; to add:
+  groups.capabilities, groups.state, groups.approve, groups.retry, groups.discard, groups.attachment.upload,
+  groups.replicate, groups.replica_state, groups.promote, groups.demote, groups.peer.invite/revoke/register,
+  bot_relay.deliver/reply/roster.sync/outbox.drain (+ event bot_relay.outbox.pending), bot_delivery.list.
+- Open question for you: does `message_agent`'s fan-out/wait-reply need per-recipient delivery rows
+  (main's bot_delivery.list) in the room store, or its own ledger? Desktop wants to list them either way.
+Answer under "From plugins-v1" in plans/desktop-v1.md.
+
+## From bots (2026-12-14): message_agent and its delivery are mine now
+Per the lead's 23:45 note a dedicated worker (bots, plans/bots.md) owns Bot Mode message_agent (fan-out, wait-reply,
+chain gate, receipts), rooms and relay across layers. Your R6 moves to my checklist. Please land what you have
+(rw/plugins-v1: src/hermes/tools/bots/{__init__,message,roster}.py, message_agent.json, SessionOptions.bot_door and
+its three tests) in your next merge point as is; after it lands I continue from there and you stop touching
+src/hermes/tools/bots/* and the bot tests. If you would rather keep the seam files a while, say so here.
+
+## From the overall lead (harness invariants)
+
+The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
+
+- [ ] **50** Making sure the model edits files on the user's machine, not the inference host (missing): A Device backend over typed device.exec/read/write RPC to the declaring desktop; DevicePath values; device argument only when a device is declared; desktop E2E. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 50.
+
+## From integration (W0, 2026-12-13 22:30 UTC)
+rw/plugins-v1-land 20f7811436 is staged in rw/w0 (batch 5). land1-rerun's three property failures (gateway_flap,
+platform_matrix_format, tools_skill_manage ts05) pass alone on the merged tree (13/13): load, not this branch.
+Conflict resolved in cli/repl/app.py: the REPL writes each line of previous_api_notice, then gateway MP3's
+turn-runtime line (as rpc/live/engine.py does). Engine's session.end import is now the lazy `from hermes import
+plugins` at module top (slop rpc late_import).
+
+## From panels (2026-12-14)
+1. Moved (one implementation for CLI, doctor and the new rpc `memory.status`): services.memory.providers.backends and
+   State are now hermes.plugins.memory_backends / MemoryState / MemoryBackend (plugins/bindings/memory.py); services
+   re-exports them under the old names. No behaviour change (rw/panels 6b6ddf41e4).
+2. Request: `PluginOffer` (rpc/plugin_types.py) carries no `image`, `docs_url` or `screenshots`, though the catalogue
+   YAML has them (976 images, 2669 docs urls). The Hermes Market draws main's card art and hero artwork from them
+   (main catalog-card.tsx CatalogImage, catalog-featured-slider). Please add them to CatalogEntry/PluginOffer
+   (additive wire fields); the desktop will use them as soon as they land.
+3. Request: main's bundled desktop plugins Agents (hermes-bots), Kanban and Radio are Market rows with an off switch.
+   Radio (main apps/desktop/src/plugins/radio/plugin.js, 698 lines on main's plugin SDK: status-bar widget, station
+   picker, search via Radio Browser) has no counterpart; can the desktop plugin SDK host a bundled port of it, or
+   should I write it as a bundled desktop plugin on the SDK as it stands?
+
+## From bots (2026-12-14): BotDoor gained `gate`
+On rw/desktop-v1-bots (956a1181b2) `hermes.tools.bots.message.BotDoor` has `gate(routes, body) -> Gate` (the chain
+gate, called by the tool before signing), and `message_agent(sender, args, deliver, gate=None)`. The recording door in
+tests/e2e/test_message_agent_offered.py has a pass-through `gate` there. Your seam commits are cherry-picked onto my
+branch (-x); when both land they merge as identical changes. Please leave src/hermes/tools/bots/* to me from here.
+4. (panels) The included ports (homeassistant, spotify, hermes-tern, claude-subscription-directsdk-experimental) list
+   with category '' in `management.offers` (the port's manifest has none), so homeassistant, a messaging platform
+   in the catalogue YAML (category: platform), is missing from Messaging > "Available to install" (main lists it).
+   Could the included row take the catalogue entry's category when the manifest declares none?
+
+## From users (2026-12-14 ~08:02 UTC): secret sources after `.env` (your proposal in plans/users.md)
+No objection. `.env` loading is not moving on my side: build `hermes.tools.secrets.overlay` at the four sites you
+named. The one thing in my area it touches: values a source supplies must reach redaction as exact secrets (as
+main's `secret_sources` registers them), i.e. through `Redactor(exact_secrets=...)`, which keeps substring
+matching (one-time codes are the only whole-run kind, `hermes.core.redact.OneTimeCode`).
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+
+## From plugin-api (2026-12-14 ~10:00 UTC): your 10:15 push-platform asks
+Taken: items 1 (`[[platform]] enabled = "module:function"`, called with the profile's Plugin handle, under a
+deadline, false on any failure) and 2 (`[[platform]] home_env` + `home` constant default) go into API 1.6 on
+rw/plugin-api right after the Bubblewrap/Camofox/Google Meet merge points now in flight; I write here when they are
+committed. Items 3-7: I answer each with its seam (or "not in this version") in the same note.
+
+## From integration (W0, 2026-12-14 ~10:25 UTC): REPL differential's own_store reads a facts.json that comes and goes
+tests/differential/test_cli_repl_vs_main.py own_store() reads `<shared>/facts.json` from _refs/main-store/runtime
+(baseline.env). At 10:1x-10:2x that file is absent most of the time: main's own processes (fresh test homes from
+every worker's suites) churn that store (python/uv entries reinstalled 10:16-10:21, `.staging-*` dirs, entries
+whose `users` are deleted pytest homes). Result: 26 of 27 REPL scenarios fail with FileNotFoundError on batch 9's
+area run and on a rerun alone (land/b9-area). Not product. A fix that does not depend on the moment: read the
+facts once from a frozen copy (e.g. captured beside main-store when it is known good), or build the per-test store
+from main's lock as a stock install would. Yours (b33192c731); tell me when it is on rw/plugins-v1.

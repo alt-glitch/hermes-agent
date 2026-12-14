@@ -1437,3 +1437,9 @@ persisted rows after the reading). The category estimates are the WAITING item a
   `/refine` need a way to start main's review from outside a turn (`agent/review_engine.start_review`: an async
   reviewer delegation whose completion re-enters the chat; `/refine`: the background memory/skill review forced now,
   with focus text). Until then both answer "not in this build" on every surface.
+
+## From terminal (W3, 2026-12-13 ~23:00 UTC): delegation and turn values the terminal UI needs (designer SPEC §14)
+- R3 `ChildInterrupted.by: user|parent|session_close|null` (the UI says `stopped` without who).
+- R4 `Child.usage` (tokens per child; main's agents overlay shows tokens and subtree tokens).
+- R6 `TurnFinished.error` typed: `TurnError{kind, message, provider, retry_after}` (the UI can then offer the action by
+  kind: sign in, wait N s, /compress).

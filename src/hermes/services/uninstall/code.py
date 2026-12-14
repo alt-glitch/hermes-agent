@@ -13,9 +13,12 @@ home, the dependency environments and the tool store (a reinstall at the same pa
 import os
 import shlex
 import shutil
+import signal
+import socket
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -75,6 +78,7 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
     _step(say, "Removing app caches and leftovers outside the install...", lambda: remove_leftovers(install, full),
           "Removed {}", "No app caches or leftovers found")
     say("→ Removing installation directory...")
+    stop_git_housekeeping(install.code, say)
     code_gone = _rmtree(install.code, say)
     _step(say, "Removing managed runtime trees...", lambda: remove_legacy_runtimes(install.home),
           "Removed {}", "No legacy runtime trees to remove")
@@ -314,6 +318,47 @@ def _rmtree(path: Path, say: Say, *, indent: str = "", quiet: bool = False) -> b
     if not quiet:
         say(f"✓ {indent}Removed {path}")
     return True
+
+
+def stop_git_housekeeping(code: Path, say: Say, wait: float = 10.0) -> None:
+    """Stop a `git gc --auto` running in the checkout about to be removed, and wait for it to end.
+
+    git forks it detached after a commit, merge or fetch made there (by the person, or an older Hermes) and
+    it keeps writing into `.git` while the removal runs ("Directory not empty"). `.git/gc.pid` names it
+    (`<pid> <host>`); it leads its own process group (repack, pack-objects). Only a process of this host
+    that works inside the checkout (Linux: its directory) is stopped, so a reused pid is left alone."""
+    if sys.platform == "win32":
+        return
+    try:
+        pid_text, _, host = (code / ".git" / "gc.pid").read_text(encoding="utf-8").strip().partition(" ")
+        pid = int(pid_text)
+    except (OSError, ValueError):
+        return
+    if pid <= 1 or host.strip() != socket.gethostname():
+        return
+    if sys.platform.startswith("linux"):
+        try:
+            where = Path(os.readlink(f"/proc/{pid}/cwd"))
+        except OSError:
+            return
+        if not where.is_relative_to(code):
+            return
+    try:
+        group = os.getpgid(pid)
+        if group == pid:
+            os.killpg(group, signal.SIGTERM)
+        else:
+            os.kill(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    say(f"✓ Stopped git's background housekeeping in the checkout (process {pid})")
 
 
 def strip_windows_path(install: Install) -> list[str]:
