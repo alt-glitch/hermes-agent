@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.differential import oneshot
+from tests.differential import mains_gateway, oneshot
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
 PLUGIN = "google-meet"
@@ -263,8 +263,8 @@ def test_a_reused_pid_is_never_signalled(tmp_path: Path, stand_in: Path) -> None
 def test_a_join_starts_the_bot_with_mains_environment_and_a_one_shot_run_hands_it_over(
         tmp_path: Path, stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """meet_join starts the bot (the stand-in records its environment and waits); the one-shot run ends and the bot
-    stays in the call. The bot sees the caption language, the guest name, the duration, the realtime key the profile holds,
-    and no other credential."""
+    stays in the call. The bot sees the caption language, the guest name, the duration, the realtime key the
+    profile holds, and no other credential."""
     steps = _calls(("meet_join", {"url": URL + "?authuser=1", "guest_name": "Notes Bot", "duration": "30m",
                                   "mode": "realtime"}), ("meet_status", {}))
     config = f"  entries:\n    {PLUGIN}:\n      settings:\n        caption_language: German\n"
@@ -293,3 +293,110 @@ def test_a_join_starts_the_bot_with_mains_environment_and_a_one_shot_run_hands_i
         env.pop("_HERMES_MEET_CHROMIUM", None)   # where each side found Chromium (main asked inside the bot)
     assert _shape(envs[1], ours["home"]) == _shape(envs[0], main["home"])
     assert envs[0]["HERMES_MEET_REALTIME_KEY"] == "sk-meet-realtime" and "ANTHROPIC_API_KEY" not in envs[0]
+
+
+AUTH_STAND_IN = '''\
+"""A stand-in for Playwright's sync API for `hermes meet auth`: a browser whose context holds one Google cookie."""
+
+
+class _Context:
+    def new_page(self):
+        return self
+
+    def goto(self, url, **_options):
+        return None
+
+    def storage_state(self):
+        return {"cookies": [{"name": "SID", "value": "sid-value", "domain": ".google.com", "path": "/"}],
+                "origins": []}
+
+
+class _Browser:
+    def new_context(self, **_options):
+        return _Context()
+
+    def close(self):
+        return None
+
+
+class _Chromium:
+    def launch(self, **_options):
+        return _Browser()
+
+
+class _Playwright:
+    chromium = _Chromium()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+def sync_playwright():
+    return _Playwright()
+'''
+
+COMMANDS = (
+    ("meet", "status"), ("meet", "transcript"), ("meet", "transcript", "--last", "2"), ("meet", "stop"),
+    ("meet", "say", "hello"),
+    ("meet", "node", "list"),
+    ("meet", "node", "approve", "mac", "ws://127.0.0.1:9/", "tok-abcdefghij"),
+    ("meet", "node", "approve", "linux", "ws://127.0.0.1:10/", "tok-klmnopqrst"),
+    ("meet", "node", "list"),
+    ("meet", "node", "remove", "nope"),
+    ("meet", "node", "remove", "linux"),
+    ("meet", "node", "list"),
+    ("meet", "join", "https://evil.example/abc-defg-hij"),
+    ("meet", "auth"),
+)
+
+
+def _hermes(side: str, home: Path, stand_in: Path, *args: str) -> tuple[int, str, str]:
+    env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(home), TZ="UTC",
+               NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1", PYTHONPATH=str(stand_in))
+    if side == "main":   # b.sh sets its own PYTHONPATH: the stand-in is put in front after it, as oneshot does
+        bootstrap = ("import os,sys; os.environ['PYTHONPATH']=os.pathsep.join(filter(None, "
+                     "[sys.argv[1],os.environ.get('PYTHONPATH')])); os.execv(sys.argv[2],sys.argv[2:])")
+        argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN.parent / "python"), "-c", bootstrap, str(stand_in),
+                str(oneshot.MAIN_BIN)]
+    else:
+        argv = [str(Path(sys.executable).parent / "hermes")]
+    proc = subprocess.run([*argv, *args], env=env, cwd=home, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=120)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def test_the_meet_commands_print_and_write_like_main(tmp_path: Path) -> None:
+    """`hermes meet ...` with no meeting, the node registry (bearer tokens: written owner-only, main's 588ec723d4)
+    and `meet auth` (a whole Google sign-in: owner-only, main's 1c36c6fa27) print and write what main's did."""
+    stand_in = tmp_path / "auth-stand-in"
+    (stand_in / "playwright").mkdir(parents=True)
+    (stand_in / "playwright" / "__init__.py").write_text("")
+    (stand_in / "playwright" / "sync_api.py").write_text(AUTH_STAND_IN)
+    info = stand_in / "playwright-1.64.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: playwright\nVersion: 1.64.0\n")
+    (info / "RECORD").write_text("")
+    seen: dict[str, list[Any]] = {}
+    for side in ("main", "ours"):
+        home = tmp_path / side
+        shutil.copytree(OFFICIAL / PLUGIN, home / "plugins" / PLUGIN,
+                        ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache"))
+        (home / "config.yaml").write_text(f"plugins:\n  enabled: [{PLUGIN}]\n")
+        seen[side] = []
+        for command in COMMANDS:
+            code, out, err = _hermes(side, home, stand_in, *command)
+            seen[side].append((command, code, out.replace(str(home), "$HERMES_HOME"),
+                               err.strip().splitlines()[-1:] if code else []))
+        if side == "main":
+            mains_gateway.stop(home)
+        meetings = home / "workspace" / "meetings"
+        for name in ("nodes.json", "auth.json"):
+            path = meetings / name
+            stored = re.sub(r'"added_at": [0-9.]+', '"added_at": 0', path.read_text())   # when each side ran
+            seen[side].append((name, oct(path.stat().st_mode & 0o777), json.loads(stored)))
+    for main, ours in zip(seen["main"], seen["ours"], strict=True):
+        assert ours == main
+    assert seen["main"][-1][1] == seen["main"][-2][1] == "0o600"
