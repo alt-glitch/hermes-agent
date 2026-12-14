@@ -32,6 +32,8 @@ import type { WindowLook } from './translucency.ts'
 import { shortcutFor } from './shortcuts.ts'
 import { KINDS, windowOptions } from './windows/kinds.ts'
 import { WindowRegistry } from './windows/registry.ts'
+import { WindowSizing } from './windows/sizing.ts'
+import type { SizeMode } from './windows/sizing.ts'
 
 /** Where the renderer comes from: a dev server URL, or the built `index.html`. */
 export type RendererSource =
@@ -80,6 +82,7 @@ export class Windows {
   readonly #registry = new WindowRegistry<BrowserWindow>()
   readonly #published = new Map<Subscriber, string>()
   readonly #dirty = new Set<number>()
+  readonly #sizing = new WindowSizing()
   readonly #appUrlPrefix: string
   #main: BrowserWindow | null = null
   #closing = false
@@ -494,8 +497,16 @@ export class Windows {
     })
   }
 
+  /** The setup chat's size for the main window (`window.size`); other windows are refused. */
+  size(windowId: number, mode: SizeMode): void {
+    const window = this.#main
+    if (window === null || window.isDestroyed() || window.id !== windowId) return
+    this.#sizing.size(window, mode, bounds => screen.getDisplayMatching(bounds).workArea)
+  }
+
   #persistGeometry(window: BrowserWindow): void {
     if (window !== this.#main || window.isDestroyed() || window.isMinimized()) return
+    if (this.#sizing.appSized(window)) return
     const { x, y, width, height } = window.getNormalBounds()
     void this.#deps.settings.window
       .update(() => ({

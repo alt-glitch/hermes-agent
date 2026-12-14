@@ -38,6 +38,29 @@ export function defaultBounds(workArea: Rect): Bounds {
   return { width: share(0.88, workArea.width, 1280, 1760), height: share(0.88, workArea.height, 820, 1100) }
 }
 
+/** The setup chat's size (first-run onboarding): half as wide, 85 % as tall, 760-960 x 760-1000. */
+export function onboardingBounds(workArea: Rect): Bounds {
+  return { width: share(0.5, workArea.width, 760, 960), height: share(0.85, workArea.height, 760, 1000) }
+}
+
+/**
+ * Where `window.size` puts the main window: `onboarding` sets the setup chat's size outright;
+ * `normal` grows each side to the normal size and never shrinks one the user made bigger. Centred
+ * on the work area; null when nothing changes.
+ */
+export function sizedFor(mode: 'normal' | 'onboarding', bounds: Rect, work: Rect): Rect | null {
+  const target = mode === 'onboarding' ? onboardingBounds(work) : defaultBounds(work)
+  const width = mode === 'onboarding' ? target.width : Math.max(bounds.width, target.width)
+  const height = mode === 'onboarding' ? target.height : Math.max(bounds.height, target.height)
+  if (mode === 'normal' && width === bounds.width && height === bounds.height) return null
+  return {
+    width,
+    height,
+    x: Math.round(work.x + (work.width - width) / 2),
+    y: Math.round(work.y + (work.height - height) / 2),
+  }
+}
+
 const overlap = (a: Rect, b: Rect): { width: number; height: number } => ({
   width: Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x),
   height: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y),

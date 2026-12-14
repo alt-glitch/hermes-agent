@@ -49,6 +49,7 @@ export function windowHandlers(f: WindowFeatures): HandlersOf<typeof windowChann
       f.windows.openBrowser(tabId)
     },
     'window.relay': ({ payload }, caller) => f.windows.relay(caller.windowId, payload),
+    'window.size': ({ mode }, caller) => f.windows.size(caller.windowId, mode),
     'window.publish': ({ to, state }, caller) => {
       const role = f.windows.roleOf(caller.windowId)
       if (role === null || KINDS[role.kind].surface !== 'app')

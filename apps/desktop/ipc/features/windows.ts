@@ -97,6 +97,11 @@ export const windowChannels = {
   // Pop-outs and peers of the main window.
   'window.openInstance': invoke(s.object({ profile: s.optional(profileId) }), out<void>()),
   'window.openBrowser': invoke(s.object({ tabId: id }), out<void>()),
+  /**
+   * From the main window's first-run onboarding: the setup chat's smaller size, then `normal` (which
+   * puts back where the window was before, or grows it to the normal size).
+   */
+  'window.size': send(s.object({ mode: s.literal('normal', 'onboarding') })),
   /** A browser pop-out closed: the tab id, so a window can dock the tab again. */
   'window.browserClosed': push(out<string>()),
   /** To every other window of ours. */

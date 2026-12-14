@@ -300,7 +300,7 @@ hermes:window:openInstance	kept	ipc:window.openInstance	guess	Same.
 hermes:window:openSession	kept	ipc:window.openSession	guess	Same.
 hermes:window:readBelow	missing		-	main reads what is below a window (for the HUD); not traced yet.
 hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	guess	Same.
-hermes:window:size	missing		-	main grows the window for chat onboarding (window-growth.ts); not traced yet.
+hermes:window:size	kept	ipc:window.size	test:apps/desktop/tests/property/window-size.test.ts	Same: onboarding's setup chat size, then normal puts back the bounds before onboarding; app-chosen bounds are not saved (main window-growth.ts).
 hermes:workspace:sanitize	missing		-	main sanitises a workspace cwd; not traced yet.
 hermes:writeClipboard	kept	ipc:clipboard.writeText	guess	Same.
 hermes:zoom:changed	merged	ipc:settings.changed	guess	zoomLevel is a desktop setting.
