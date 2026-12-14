@@ -273,49 +273,43 @@ class TelegramAdapter:
             inbound = await self._inbound(update)
             key = _album_key(update, inbound)
             if key is not None and inbound is not None:
-                await self._hold(albums, key, inbound, update.update_id, sink, group)
+                await self._hold(albums, key, inbound, update.update_id, sink)
             elif inbound is not None:
                 await sink(inbound)
             return Response(200)
 
-        albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]] = {}
-        async with asyncio.TaskGroup() as group:   # the albums being held end with the server
-            server = await serve_on(self.listener, handle, hook.host, hook.port)
-            log.info("telegram: webhook server listening on %s:%d%s",
-                     hook.host or "* (all interfaces, IPv4+IPv6)", hook.port, hook.path)
-            try:
-                await self._closed.wait()
-            finally:
-                server.close()
+        albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]] = {}   # held until given; ended with us
+        server = await serve_on(self.listener, handle, hook.host, hook.port)
+        log.info("telegram: webhook server listening on %s:%d%s", hook.host or "* (all interfaces, IPv4+IPv6)",
+                 hook.port, hook.path)
+        try:
+            await self._closed.wait()
+        finally:
+            server.close()
+            for _album, giving in albums.values():
+                giving.cancel()
 
-    async def _hold(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]], key: tuple[str, str],
-                    inbound: Inbound, update: int, sink: Sink, group: asyncio.TaskGroup) -> None:
-        """One pushed album item: held with its siblings; its push is answered once the album was given (so
-        Telegram pushes every item again if it never was)."""
+    async def _hold(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]], key: tuple[str, str],
+                    inbound: Inbound, update: int, sink: Sink) -> None:
+        """One pushed album item: held with its siblings; its push is answered once the album was given (a sink
+        that fails fails every item's push, so Telegram pushes the album again)."""
         if key in albums:
-            album, given = albums[key]
+            album, giving = albums[key]
             album.add(inbound, update)
         else:
-            album, given = Album.start(key, inbound, update), asyncio.get_running_loop().create_future()
-            albums[key] = (album, given)
-            group.create_task(self._give_when_due(albums, key, sink))
-        await asyncio.shield(given)
+            album = Album.start(key, inbound, update)
+            giving = asyncio.ensure_future(self._give_when_due(albums, album, sink))
+            albums[key] = (album, giving)
+        await asyncio.shield(giving)
 
-    async def _give_when_due(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]],
-                             key: tuple[str, str], sink: Sink) -> None:
-        album, given = albums[key]
+    async def _give_when_due(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]], album: Album,
+                             sink: Sink) -> None:
         while (left := album.due(self.album_wait)) > 0:   # each later item moves the album's wait on
             album.arrived.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(album.arrived.wait(), left)
-        del albums[key]
-        try:
-            await sink(album.inbound())
-        except Exception as error:   # every item's push answers 500: Telegram pushes the album again
-            given.set_exception(error)
-            given.exception()   # read here, so an album no push awaits any more is not reported as lost
-            return
-        given.set_result(None)
+        del albums[album.key]
+        await sink(album.inbound())
 
     # --- in: one typed update to one Inbound ---------------------------------------------------
 
