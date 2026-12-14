@@ -24,7 +24,7 @@ from tests.e2e import fake_provider
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 TOOL = {"reasoning": "I should look first.", "tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
-SCRIPT = [TOOL, {"text": "It said hi."}, TOOL, {"text": "It said hi again."}]
+SCRIPT = [TOOL, {"text": "It said hi.", "cached": 4}, TOOL, {"text": "It said hi again.", "cache_write": 3}]
 
 
 def _norm(value: Any) -> Any:

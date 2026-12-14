@@ -941,6 +941,7 @@ class TurnHost:
         self.total = Usage(input_tokens=total.input_tokens + usage.input_tokens,
                            output_tokens=total.output_tokens + usage.output_tokens,
                            cache_read_tokens=total.cache_read_tokens + usage.cache_read_tokens,
+                           cache_write_tokens=total.cache_write_tokens + usage.cache_write_tokens,
                            reasoning_tokens=total.reasoning_tokens + usage.reasoning_tokens,
                            api_calls=total.api_calls + usage.api_calls,
                            context_tokens=usage.context_tokens or total.context_tokens,

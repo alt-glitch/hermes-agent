@@ -225,6 +225,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
         input_tokens: 0,
         output_tokens: 0,
         cache_read_tokens: 0,
+        cache_write_tokens: 0,
         reasoning_tokens: 0,
         context_tokens: 0,
         model_seconds: 0,

@@ -561,7 +561,8 @@ def _chunk_id() -> str:
 
 
 def _usage(usage: Usage | None) -> dict[str, int]:
-    prompt = usage.input_tokens if usage is not None else 0
+    """`main`'s API counts the whole prompt (`session_prompt_tokens`: uncached input, cache reads and writes)."""
+    prompt = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens if usage is not None else 0
     completion = usage.output_tokens if usage is not None else 0
     return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
 

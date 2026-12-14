@@ -26,7 +26,7 @@ from tests.integration.waiting import until
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 RM = {"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf /tmp/hermes-runs-diff-nothing-here"}}]}
-SCRIPT = [RM, {"text": "Done."}, RM, {"text": "Denied then."}]
+SCRIPT = [RM, {"text": "Done.", "cached": 3, "cache_write": 2}, RM, {"text": "Denied then.", "cached": 4}]
 FINISHED = ("completed", "failed", "cancelled")
 
 
