@@ -102,6 +102,11 @@ export const windowChannels = {
    * puts back where the window was before, or grows it to the normal size).
    */
   'window.size': send(s.object({ mode: s.literal('normal', 'onboarding') })),
+  /**
+   * The page has a keybinding on F12 (or is recording one): F12 is the page's key, not DevTools,
+   * until it lets go (`main`'s `hermes:f12ShortcutActive`).
+   */
+  'window.claimF12': send(s.object({ claimed: s.boolean })),
   /** A browser pop-out closed: the tab id, so a window can dock the tab again. */
   'window.browserClosed': push(out<string>()),
   /** To every other window of ours. */

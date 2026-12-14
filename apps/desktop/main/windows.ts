@@ -83,6 +83,8 @@ export class Windows {
   readonly #published = new Map<Subscriber, string>()
   readonly #dirty = new Set<number>()
   readonly #sizing = new WindowSizing()
+  /** Pages that hold F12 for a keybinding of their own. */
+  readonly #f12Claims = new Set<number>()
   readonly #appUrlPrefix: string
   #main: BrowserWindow | null = null
   #closing = false
@@ -445,7 +447,7 @@ export class Windows {
       const action = shortcutFor(
         input,
         platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux',
-        !settings.get().disableF12,
+        !settings.get().disableF12 && !this.#f12Claims.has(contents.id),
       )
       if (action === null) return
       event.preventDefault()
@@ -495,6 +497,18 @@ export class Windows {
         errorPageUrl({ description: 'The desktop UI could not be loaded', code: description, url }),
       )
     })
+  }
+
+  /** A page claims F12 for its own keybinding, or lets it go. */
+  claimF12(windowId: number, claimed: boolean): void {
+    const window = this.window(windowId)
+    if (window === null) return
+    const id = window.webContents.id
+    if (!claimed) this.#f12Claims.delete(id)
+    else if (!this.#f12Claims.has(id)) {
+      this.#f12Claims.add(id)
+      window.webContents.once('destroyed', () => this.#f12Claims.delete(id))
+    }
   }
 
   /** The setup chat's size for the main window (`window.size`); other windows are refused. */

@@ -184,6 +184,8 @@ describe('the windows beyond the main one', () => {
 
     pressKeys('Control_L', 'Shift_L', 'space')
     await until(async () => ((await mapped(quick)) ? true : null), 5000, 'quick entry again')
+    // Brought back by the chord: told so, to start a fresh capture (main's hermes:quick-entry:shown).
+    expect(await pushed(quick, 'quickEntry.shown')).toEqual([null])
     pressKeys('Control_L', 'Shift_L', 'space')
     await until(async () => ((await mapped(quick)) ? null : true), 5000, 'the chord to put it away')
     expect(await pagesOf(app, 'quick-entry')).toHaveLength(1)

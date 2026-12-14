@@ -1,6 +1,6 @@
 import { expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { Page, until } from '../harness.ts'
+import { Page, pressKeys, until } from '../harness.ts'
 import type { App, Driver } from '../harness.ts'
 import type { Rows } from '../rows.ts'
 
@@ -209,6 +209,41 @@ export const windowRows = (d: () => Driver): Rows => ({
   },
   'quickEntry.submitted': async () => {
     // windows.test.ts
+  },
+  'quickEntry.shown': async () => {
+    // windows.test.ts (the chord brings the window back)
+  },
+  'window.size': async () => {
+    // window-size.test.ts; from a window that is not the main one it does nothing.
+    await d().send('window.size', { mode: 'normal' })
+    await d().refusedSend('window.size', { mode: 'tiny' })
+  },
+  'window.claimF12': async () => {
+    // A real F12 toggles DevTools and the page never sees it, until the page claims the key.
+    const page = d().page
+    await page.eval(
+      `window.f12 = 0; addEventListener('keydown', e => { if (e.key === 'F12') window.f12 += 1 })`,
+    )
+    await d().send('window.claimF12', { claimed: true })
+    pressKeys('F12')
+    await until(
+      async () => ((await page.eval<number>('window.f12')) === 1 ? true : null),
+      5000,
+      'F12 in the page',
+    )
+    await d().send('window.claimF12', { claimed: false })
+    await d().send('settings.set', { disableF12: false })
+    const devtools = async (): Promise<boolean> => {
+      const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
+      const list = (await response.json()) as { url: string }[]
+      return list.some(target => target.url.startsWith('devtools://'))
+    }
+    pressKeys('F12')
+    await until(async () => ((await devtools()) ? true : null), 10_000, 'DevTools to open on F12')
+    pressKeys('F12')
+    await until(async () => ((await devtools()) ? null : true), 10_000, 'DevTools to close on F12')
+    // Both went to DevTools; the page saw neither.
+    expect(await page.eval<number>('window.f12')).toBe(1)
   },
   'quickEntry.lateResult': async () => {
     // After 15 s: the property test drives the timeout (windows-submit-relay.test.ts).

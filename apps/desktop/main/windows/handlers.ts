@@ -50,6 +50,7 @@ export function windowHandlers(f: WindowFeatures): HandlersOf<typeof windowChann
     },
     'window.relay': ({ payload }, caller) => f.windows.relay(caller.windowId, payload),
     'window.size': ({ mode }, caller) => f.windows.size(caller.windowId, mode),
+    'window.claimF12': ({ claimed }, caller) => f.windows.claimF12(caller.windowId, claimed),
     'window.publish': ({ to, state }, caller) => {
       const role = f.windows.roleOf(caller.windowId)
       if (role === null || KINDS[role.kind].surface !== 'app')

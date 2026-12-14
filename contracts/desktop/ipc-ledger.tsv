@@ -66,8 +66,8 @@ hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	guess	Same.
 hermes:devtools:disable-f12	merged	ipc:settings.set	guess	disableF12 is a desktop setting.
 hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
 hermes:external-open-failed	merged	ipc:shell.openExternal	guess	shell.openExternal answers false when the OS refused.
-hermes:f12-shortcut	missing		-	main forwards F12 to the page when DevTools is off; not traced yet.
-hermes:f12ShortcutActive	missing		-	main lets a page claim F12; not traced yet.
+hermes:f12-shortcut	merged	ipc:window.claimF12	read:main electron/main.ts:6353	main forwarded the swallowed F12 to the page; here the claimed F12 is never swallowed, so the page gets the real keydown.
+hermes:f12ShortcutActive	kept	ipc:window.claimF12	read:main electron/main.ts:14760	Same: a page with an F12 keybinding holds the key; F12 then reaches the page, not DevTools (main f12-shortcut.ts:14).
 hermes:feature-flags	merged	boot:flags	guess	Launch flags are boot facts.
 hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
 hermes:find-in-page	kept	ipc:window.find	guess	Same.

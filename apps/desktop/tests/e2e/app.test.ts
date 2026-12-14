@@ -285,7 +285,13 @@ describe('the app', () => {
       ).toBe('boolean')
     },
     'notify.clicked': async () => {
-      // A click needs a notification server; the push type is checked by the contract tests.
+      // notifications.test.ts (a stand-in notification service clicks it).
+    },
+    'notify.supported': async () => {
+      expect(typeof (await invoke<boolean>('notify.supported'))).toBe('boolean')
+    },
+    'notify.action': async () => {
+      // notifications.test.ts (a stand-in notification service presses a button).
     },
     'permission.microphone': async () => {
       expect(await invoke<boolean>('permission.microphone')).toBe(true)
