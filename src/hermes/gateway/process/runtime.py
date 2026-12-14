@@ -10,6 +10,7 @@ reads nothing ambient (GD-16).
 """
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 import time
@@ -17,6 +18,8 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config import layers
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
@@ -626,12 +629,28 @@ class Runtime:
         now = time.monotonic()
         if now - self.acked.get(session, -ACK_EVERY) < ACK_EVERY:
             return
-        text = (texts.STEERED if status == "steered" else texts.REDIRECTED if status == "redirected"
-                else texts.INTERRUPTING if mode == "interrupt" else None)
-        if text is None:  # `main` never acks queued text: the reply follows in order
+        kind = ("steer" if status == "steered" else "redirect" if status == "redirected"
+                else "interrupt" if mode == "interrupt" else None)
+        if kind is None:  # `main` never acks queued text: the reply follows in order
             return
         self.acked[session] = now
+        text = {"steer": texts.STEERED, "redirect": texts.REDIRECTED, "interrupt": texts.INTERRUPTING}[kind]
+        if await asyncio.to_thread(self._first_busy_ack):
+            text += "\n\n" + texts.BUSY_TIPS[kind]
         await self.say(session, target, text)
+
+    def _first_busy_ack(self) -> bool:
+        """True once per profile: the first busy acknowledgement carries `main`'s tip about `/busy`, and
+        `onboarding.seen.busy_input_prompt` in config.yaml records that it was shown."""
+        store = ConfigStore(self.home.path)
+        try:
+            if layers.get(store.user(), "onboarding", "seen", "busy_input_prompt") is True:
+                return False
+        except Unreadable:   # a config.yaml that does not parse is never written: no tip, as no latch
+            return False
+        with contextlib.suppress(OSError, ValueError, Unreadable):   # unwritable: the tip shows again next time
+            store.set(("onboarding", "seen", "busy_input_prompt"), True)
+        return True
 
     async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""

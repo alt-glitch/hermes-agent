@@ -19,6 +19,23 @@ QUEUED = "⏳ Queued for the next turn. I'll respond once the current task finis
 STEERED = "⏩ Steered into current run. Your message arrives after the next tool call."  # busy.steered_*
 REDIRECTED = "↪ Redirected current run. I'll adjust using your correction."   # busy.redirected_*
 INTERRUPTING = "⚡ Interrupting current task. I'll respond to your message shortly."     # busy.interrupting_*
+# `main`'s one-time hint appended to the first busy acknowledgement a profile ever sends (`agent/onboarding.py`
+# `_BUSY_INPUT_HINTS_GATEWAY`, latched as `onboarding.seen.busy_input_prompt` in config.yaml), by what the
+# message did.
+BUSY_TIPS = {
+    "queue": ("💡 First-time tip — I queued your message instead of interrupting. Send `/busy interrupt` to make new "
+              "messages stop the current task immediately, or `/busy status` to check. This notice won't appear "
+              "again."),
+    "steer": ("💡 First-time tip — I steered your message into the current run; it will arrive after the next tool "
+              "call instead of interrupting. Send `/busy interrupt` or `/busy queue` to change this, or `/busy "
+              "status` to check. This notice won't appear again."),
+    "redirect": ("💡 First-time tip — I redirected the current run using your message. Completed work stays in "
+                 "context, and `/stop` still cancels the task. Send `/busy queue` to wait for a separate turn, or "
+                 "`/busy status` to check. This notice won't appear again."),
+    "interrupt": ("💡 First-time tip — I just interrupted my current task to answer you. Send `/busy queue` to queue "
+                  "follow-ups for after the current task instead, `/busy steer` to inject them mid-run without "
+                  "interrupting, or `/busy status` to check. This notice won't appear again."),
+}
 STEER_QUEUED = "⏩ Steer queued into current run — arrives after the next tool call: '{preview}'"
 INVALID_SESSION = ("This chat has an invalid session ID. Your message was not processed. "
                    "Ask the gateway administrator to repair the chat route, then resend it.")
