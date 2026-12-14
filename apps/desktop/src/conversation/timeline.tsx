@@ -3,12 +3,12 @@
 
 import { IconArrowDown } from '@tabler/icons-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { StickToBottomInstance } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { historyBefore, type LiveSession } from '../session/live'
+import { historyBefore, historyBeforeReader, type LiveSession } from '../session/live'
 import type { PromptBlock } from './project'
 import { useSearchTarget } from './search-target'
 import type { ThreadWindow } from './thread-window'
@@ -21,7 +21,8 @@ export const useHistoryNavigation = (
   thread: ThreadWindow,
 ) => {
   const { t } = useServices()
-  const before = useStore(live.transcript, historyBefore)
+  const readBefore = useMemo(historyBeforeReader, [live])
+  const before = useStore(live.transcript, readBefore)
   const search = useSearchTarget(live, scroll, thread)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -80,8 +81,17 @@ export const useHistoryNavigation = (
   }
 }
 
+/** How much of a prompt a tick's title reads before it falls back to the whole text: a prompt can
+ * be 200,000 characters, and the rail draws its titles on every streamed redraw. */
+const PREVIEW_READ = 4096
+
 const preview = (prompt: PromptBlock): string => {
-  const text = prompt.text.trim().replace(/\s+/g, ' ') || prompt.attachments.map(file => file.name).join(', ')
+  // The first 120 characters of the collapsed prompt come from its start alone, once the collapsed
+  // start ends in text past them.
+  const start = prompt.text.slice(0, PREVIEW_READ).trim().replace(/\s+/g, ' ')
+  const whole =
+    start.length > 120 || prompt.text.length <= PREVIEW_READ ? start : prompt.text.trim().replace(/\s+/g, ' ')
+  const text = whole || prompt.attachments.map(file => file.name).join(', ')
   return text.length > 120 ? text.slice(0, 119) + '…' : text
 }
 

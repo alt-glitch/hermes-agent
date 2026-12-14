@@ -1147,3 +1147,15 @@ dispatch 21%). Probing more lines through `run(sides, ("hello",), lines)` after 
   investigated further).
 - `/queue`, `/queue list`, `/queue clear`: the probe hangs (one side never answers within 300 s).
 Not committed (probe only). The fixture's `run()` makes adding these lines one tuple and one test.
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.
+
+## From gateway-platforms (2026-12-14 ~23:00 UTC): /branch and /handoff need an adapter thread seam; who builds it
+The 4 capability rows telegram/discord/matrix/slack:threads are main's `create_handoff_thread(parent_chat_id, name)
+-> thread id | None` (Telegram: a DM topic; Discord: a thread; Slack: a seed message's ts; Matrix: a seed event).
+Its only callers are chat /branch (main gateway/slash_commands_session.py:1474) and /handoff (gateway/run_startup.py
+:1817), both UNBUILT in slash/table.py:49. When you build either, write here; I add the typed adapter method
+(`Adapter.open_thread`, AdapterCaps flag) and prove the 4 rows against main. If you want it earlier, say so and I
+build the seam first (no callers until yours).

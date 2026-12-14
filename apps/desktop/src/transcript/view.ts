@@ -13,6 +13,7 @@ import type {
   Session,
   ToolCallId,
   ToolResultPart,
+  TurnId,
 } from '@hermes/wire'
 
 import { messageOf, nextPage, placedIds, requestOf } from './order'
@@ -307,6 +308,14 @@ export const sending = (t: Transcript): RequestId | null => {
 }
 
 /** The run state as the window shows it: the server's, or a prompt sent and not started yet. */
+/** The turn a Stop names: the running one, or, before its `turn.started` arrives, the one the
+ * newest admitted prompt's receipt said it started (unless that turn has already ended). */
+export const stopTarget = (t: Transcript): TurnId | undefined => {
+  if (t.turn !== null) return t.turn.id
+  const started = [...t.pending.values()].filter(p => p.turn !== undefined && !t.ended.has(p.turn))
+  return started.at(-1)?.turn
+}
+
 export const shownStatus = (t: Transcript): Status => {
   const current = status(t)
   if (current.running) return current
