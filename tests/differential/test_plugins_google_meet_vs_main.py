@@ -15,11 +15,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-
 from tests.differential import oneshot
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
@@ -115,10 +115,12 @@ def _shape(value: Any, home: Path) -> Any:
 
 def _stop_leftover(home: Path) -> None:
     """A bot the side left running (its stand-in waits for a signal) is stopped here, never left behind."""
-    for status in (home / "workspace" / "meetings").glob("*/status.json"):
-        pid = json.loads(status.read_text()).get("pid")
+    meetings = home / "workspace" / "meetings"
+    for record in (meetings / ".active.json", *meetings.glob("*/status.json")):
+        pid = json.loads(record.read_text()).get("pid") if record.is_file() else None
         if pid and _alive(pid):
             os.kill(pid, signal.SIGKILL)
+            _wait_exited(pid)
 
 
 def _alive(pid: int) -> bool:
@@ -128,6 +130,15 @@ def _alive(pid: int) -> bool:
         return False
     state = Path(f"/proc/{pid}/stat")
     return not (state.is_file() and state.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
+
+def _wait_for(condition: Callable[[], bool], seconds: float = 60.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def _wait_exited(pid: int, seconds: float = 20.0) -> bool:
@@ -249,10 +260,10 @@ def test_a_reused_pid_is_never_signalled(tmp_path: Path, stand_in: Path) -> None
     assert sides["main"]["results"][0]["alive"] is False
 
 
-def test_a_join_starts_the_bot_with_mains_environment_and_the_conversations_end_stops_it(
+def test_a_join_starts_the_bot_with_mains_environment_and_a_one_shot_run_hands_it_over(
         tmp_path: Path, stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """meet_join starts the bot (the stand-in records its environment and waits); the conversation's end leaves the
-    call. The bot sees the caption language, the guest name, the duration, the realtime key the profile holds,
+    """meet_join starts the bot (the stand-in records its environment and waits); the one-shot run ends and the bot
+    stays in the call. The bot sees the caption language, the guest name, the duration, the realtime key the profile holds,
     and no other credential."""
     steps = _calls(("meet_join", {"url": URL + "?authuser=1", "guest_name": "Notes Bot", "duration": "30m",
                                   "mode": "realtime"}), ("meet_status", {}))
@@ -262,20 +273,23 @@ def test_a_join_starts_the_bot_with_mains_environment_and_the_conversations_end_
     for side in ("main", "ours"):
         sides[side] = _run(tmp_path, side, steps, stand_in, config=config,
                            dotenv="HERMES_MEET_REALTIME_KEY=sk-meet-realtime\nHERMES_MEET_REALTIME_VOICE=verse\n")
-    for run in sides.values():
-        _stop_leftover(run["home"])
     main, ours = sides["main"], sides["ours"]
+    meeting = "workspace/meetings/abc-defg-hij"
+    for run in (main, ours):
+        assert _wait_for((run["home"] / meeting / "env.json").is_file), "the bot never started"
+    # Both builds hand a one-shot run's call over: the bot is still in the meeting after the run, its record kept
+    # for a later meet_status/meet_leave (main: -z ran in its gateway, which did not finalize the conversation).
+    records = [json.loads((s["home"] / "workspace/meetings/.active.json").read_text()) for s in (main, ours)]
+    alive = [_alive(record["pid"]) for record in records]
+    for run in (main, ours):
+        _stop_leftover(run["home"])
+    assert alive == [True, True]
+    assert _shape(records[1], ours["home"]) == _shape(records[0], main["home"])
     joined = [s["results"][0] for s in (main, ours)]
     assert _shape(joined[1], ours["home"]) == _shape(joined[0], main["home"])
     assert joined[0]["success"] is True and joined[0]["meeting_id"] == "abc-defg-hij"
-    envs = [json.loads((s["home"] / "workspace/meetings/abc-defg-hij/env.json").read_text()) for s in (main, ours)]
+    envs = [json.loads((s["home"] / meeting / "env.json").read_text()) for s in (main, ours)]
     for env in envs:
         env.pop("_HERMES_MEET_CHROMIUM", None)   # where each side found Chromium (main asked inside the bot)
     assert _shape(envs[1], ours["home"]) == _shape(envs[0], main["home"])
     assert envs[0]["HERMES_MEET_REALTIME_KEY"] == "sk-meet-realtime" and "ANTHROPIC_API_KEY" not in envs[0]
-    # This tree: the one-shot's conversation ended, so session.end left the call (the bot got SIGTERM, its stand-in
-    # import failed, the record is gone). main hands a `-z` conversation to its gateway, which kept the bot running
-    # past the run (PORTING.md "Known differences").
-    status = json.loads((ours["home"] / "workspace/meetings/abc-defg-hij/status.json").read_text())
-    assert status["exited"] is True and status["error"] == "playwright not installed: stand-in stopped"
-    assert not (ours["home"] / "workspace/meetings/.active.json").exists()
