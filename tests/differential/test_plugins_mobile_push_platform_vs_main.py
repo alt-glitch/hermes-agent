@@ -15,7 +15,6 @@ import os
 import sqlite3
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +23,7 @@ from typing import Any
 import pytest
 from test_plugins_mobile_push_vs_main import HERE, INSTALL_KEY, PLUGIN, Relay, _paired, opened
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 HERMES = str(Path(sys.executable).parent / "hermes")
 JOB, NAME = "a1b2c3d4e5f6", "disk report"
@@ -104,10 +104,7 @@ def _ours(tmp_path: Path, relay: Relay) -> tuple[dict[str, Any], tuple[str, str,
                                stderr=subprocess.DEVNULL)
     try:
         assert relay.arrived.wait(120), "the job's result never reached the relay"
-        deadline = time.monotonic() + 10   # the run is booked after its delivery
-        while time.monotonic() < deadline and not _delivered(home):
-            time.sleep(0.1)
-        assert _delivered(home), "the run was not booked as delivered"
+        until(lambda: _delivered(home), timeout=10, why="the run was not booked as delivered")  # booked after it
     finally:
         gateway.terminate()
         gateway.wait(timeout=60)
