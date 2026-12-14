@@ -111,10 +111,11 @@ def sign_in(ui: SignIn) -> Credential:
 
         def authorize(redirect_uri: str) -> str:
             redirects.append(redirect_uri)
+            # main's `_authorize_url` (auth_oauth_pkce_plugin): these parameters, in this order.
             return GOOGLE_AUTHORIZE_URL + "?" + urlencode({
-                "response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
-                "scope": " ".join(GOOGLE_OAUTH_SCOPES), "state": state, "code_challenge": challenge,
-                "code_challenge_method": "S256", "access_type": "offline", "nonce": nonce})
+                "client_id": client_id, "response_type": "code", "redirect_uri": redirect_uri, "state": state,
+                "code_challenge": challenge, "code_challenge_method": "S256", "nonce": nonce,
+                "scope": " ".join(GOOGLE_OAUTH_SCOPES)})
 
         try:
             answer = ui.redirect(authorize, callback=GOOGLE_REDIRECT_PATH, timeout=SIGN_IN_TIMEOUT, label=LABEL)

@@ -52,5 +52,9 @@ per account; the file lock covers other processes.
 - **Thinking for an id outside the list.** main fell back to the generic Gemini thinking mapping for an id a user
   typed outside the five listed models; the per-user-quota method serves only those five, so the port sends no
   thinking config for any other id (the request fails with Google's own unsupported-model error, as in main).
+- **Sign-in words.** main printed one line, "Signed in to Google AI Ultra plan (<email>); credential <id> added to
+  the pool."; here the plugin prints "Signed in to Google AI Ultra plan (<email>)." and Hermes' line for every
+  sign-in follows ("Added google-ai-ultra credential #1: ..."). `hermes auth add --force-consent` does not reach
+  the plugin's sign-in (the protocol carries no CLI flags), so a repeat sign-in never forces Google's consent page.
 - **Desktop card.** The Accounts card shows Sign in, signed-in state and Disconnect (revoke) through the plugin;
   main's split "Sign out on this device" button is `hermes auth logout google-ai-ultra` here.
