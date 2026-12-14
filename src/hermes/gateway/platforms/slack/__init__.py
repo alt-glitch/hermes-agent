@@ -32,15 +32,15 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.secret import Secret
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
-from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Recent, Workspace
 from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.options import Options
 from hermes.gateway.platforms.slack.socket_mode import Envelope, Socket
@@ -75,6 +75,7 @@ _REJECTED_BLOCKS = frozenset({"invalid_blocks", "msg_too_long", "too_many_blocks
 _EMOJI = {"👀": "eyes", "✅": "white_check_mark", "❌": "x", "👍": "+1", "👎": "-1", "🔥": "fire", "❤️": "heart",
           "🎉": "tada", "🤔": "thinking_face", "⚠️": "warning", "⏳": "hourglass_flowing_sand", "🙏": "pray"}
 _MESSAGES = ("message", "app_mention")   # a mention arrives as both, with one ts
+_REACTIONS = ("reaction_added", "reaction_removed")
 _TS = re.compile(r"^\d+\.\d+$")
 _KEEP = 5000
 CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True, typing=True, typing_every=4.0,
@@ -103,6 +104,12 @@ class SlackAdapter:
         self._typing: OrderedDict[tuple[str, str], float] = OrderedDict()
         self._reacted: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._dms: dict[tuple[str, str], str] = {}
+        self._reaction_turns: Recent[str] = Recent()   # ids of reaction turns: no message has them
+        self._observer: ReactionObserver | None = None
+
+    def observe_reactions(self, observer: ReactionObserver) -> None:
+        """The gateway's hooks see every reaction (`reaction:added`/`reaction:removed`), routed or not."""
+        self._observer = observer
 
     # --- connection ---------------------------------------------------------------------------
 
@@ -177,9 +184,27 @@ class SlackAdapter:
             event = payload.get("event")
             if envelope.kind == "events_api" and isinstance(event, dict) and event.get("type") in _MESSAGES:
                 return await reader.message(event, payload)
+            if envelope.kind == "events_api" and isinstance(event, dict) and event.get("type") in _REACTIONS:
+                return await self._reaction(reader, event, payload)
         except Exception:
             log.exception("slack: an %s envelope could not be read and was skipped", envelope.kind)
         return None
+
+    async def _reaction(self, reader: Reader, event: dict[str, Any], payload: Mapping[str, Any]) -> Inbound | None:
+        """The hooks hear the reaction first (their errors never block it); the turn it starts, if any, is a
+        message under the reaction's own id, which no reply threads under and no reaction marks."""
+        context, synthetic = await reader.reaction(event, payload)
+        if context is not None and self._observer is not None:
+            try:
+                await self._observer(context)
+            except Exception:
+                log.debug("slack: a reaction hook failed", exc_info=True)
+        if synthetic is None:
+            return None
+        inbound = await reader.message(synthetic, payload, force=True)
+        if inbound is not None:
+            self._reaction_turns.add(inbound.message_id)
+        return inbound
 
     async def _command(self, socket: Socket, envelope: Envelope, sink: Sink) -> None:
         """A slash command: acknowledged at once with "Running" (its reply replaces that line, so it
@@ -247,6 +272,8 @@ class SlackAdapter:
         opens one under it), else the message answered. With `reply_in_thread: false` a thread that
         is only the answered message itself is no thread (`main`'s rule)."""
         thread, reply_to = target.chat.thread_id, target.reply_to
+        if reply_to in self._reaction_turns:
+            reply_to = None
         if not self.options.reply_in_thread:
             return None if thread and thread == reply_to else thread
         if thread:
@@ -339,7 +366,7 @@ class SlackAdapter:
             log.debug("slack: the status line could not be set: %s", error)
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
-        if not self.options.reactions:
+        if not self.options.reactions or message_id in self._reaction_turns:
             return
         space = await self._space_for(chat.chat_id, chat.scope_id)
         key = (chat.chat_id, message_id)

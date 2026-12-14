@@ -25,9 +25,9 @@ A platform is registered as a `PlatformSpec` (data). Its module is imported only
 platform is configured, so a gateway with no platform imports no adapter.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from hermes.gateway.config import PlatformSettings
     from hermes.gateway.listener.server import Handler
 
-__all__ = ["Adapter", "Command", "Factory", "Fatal", "PlatformSpec", "Sink"]
+__all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink"]
 
 
 class Bound(Protocol):
@@ -69,6 +69,18 @@ class Listener(Protocol):
     async def serve(self, handler: Handler, host: str, port: int) -> Bound: ...
 
     def route(self, handler: Handler) -> Bound: ...
+
+
+type ReactionObserver = Callable[[dict[str, Any]], Awaitable[None]]
+"""Hears one emoji reaction as the profile's hooks read it (`reaction:added`/`reaction:removed`, `main`'s
+context keys), whether or not the reaction starts a turn."""
+
+
+@runtime_checkable
+class ObservesReactions(Protocol):
+    """An adapter whose platform reports reactions (Slack): the gateway hands it its hooks' observer."""
+
+    def observe_reactions(self, observer: ReactionObserver) -> None: ...
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]

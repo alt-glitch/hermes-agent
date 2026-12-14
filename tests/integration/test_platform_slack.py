@@ -251,3 +251,89 @@ def test_a_rejected_token_keeps_slack_down(world: World) -> None:
     assert "invalid_auth" in text and "SLACK_BOT_TOKEN" in text
     time.sleep(0.5)
     assert not standin.sent("apps.connections.open")
+
+
+# --- emoji reactions (`main`'s `_handle_slack_reaction`, 9c9b057b73 and 558dab0e3e) ------------------------------
+# A profile's hooks hear every reaction a person adds or takes back (`reaction:added`, `reaction:removed`), with
+# `main`'s context, whether or not it starts a turn; the bot's own reactions never reach them. Turns are opt-in with
+# `reaction_triggers`: off by default; `true` lets any emoji on the bot's own message start one, in that message's
+# thread, reading `reaction:added:<emoji>` from the reactor; a list lets those emoji start one on any message. The
+# reply goes to the reacted-to conversation's thread, never under the reaction's own id (no message has it).
+
+HOOK = """name: reactions
+events: ["reaction:*"]
+"""
+HANDLER = """import json, pathlib
+def handle(event_type, context):
+    with open(pathlib.Path(__file__).parent / "heard.jsonl", "a") as out:
+        out.write(json.dumps({"event": event_type, **{k: v for k, v in context.items() if k != "raw_event"},
+                              "raw_type": context["raw_event"]["type"]}) + "\\n")
+"""
+
+
+def _hooks(home: Path) -> Path:
+    folder = home / "hooks" / "reactions"
+    folder.mkdir(parents=True)
+    (folder / "HOOK.yaml").write_text(HOOK)
+    (folder / "handler.py").write_text(HANDLER)
+    return folder / "heard.jsonl"
+
+
+def _heard(path: Path, count: int, timeout: float = 30) -> list[dict]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        lines = path.read_text().splitlines() if path.exists() else []
+        if len(lines) >= count:
+            return [json.loads(line) for line in lines]
+        time.sleep(0.05)
+    raise AssertionError(f"the hook heard {path.read_text() if path.exists() else 'nothing'}")
+
+
+@pytest.mark.parametrize("triggers", ["", "  reaction_triggers: true\n"])
+def test_hooks_hear_every_reaction_and_true_routes_only_the_bots_own(world: World, triggers: str) -> None:
+    standin, home, log = world([{"text": "first answer"}, {"text": "about your thumbs up"}, {"text": "taken back"}],
+                               extra=triggers)
+    heard = _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    answer = next(m for m in list(standin.messages.values()) if m.get("user") == BOT_USER)
+    mine = standin.messages[("D1", asked)]
+    standin.react(mine, "eyes")                          # on the person's own message: heard, never a turn
+    standin.react(answer, "thumbsup")                    # on the bot's answer: a turn when triggers are on
+    got = _heard(heard, 2)
+    if triggers:
+        standin.wait(lambda: len(standin.sent()) == 2)
+    standin.react(answer, "thumbsup", removed=True)
+    got = _heard(heard, 3)
+    assert [(h["event"], h["reaction"], h["message_ts"]) for h in got] == [
+        ("reaction:added", "eyes", asked), ("reaction:added", "thumbsup", answer["ts"]),
+        ("reaction:removed", "thumbsup", answer["ts"])]
+    assert got[0] | {"event_ts": None} == {
+        "event": "reaction:added", "platform": "slack", "event_name": "reaction:added", "reaction": "eyes",
+        "user_id": "U1", "item_user_id": "U1", "item_type": "message", "channel_id": "D1", "message_ts": asked,
+        "team_id": "T1", "event_ts": None, "raw_type": "reaction_added"}
+    if not triggers:   # a later message in the same thread is answered after anything the reactions started
+        standin.user_says("next", thread_ts=asked)
+        standin.wait(lambda: len(standin.sent()) == 2)
+        assert _user_texts(log) == ["hi there", "next"]
+        return
+    standin.wait(lambda: len(standin.sent()) == 3)
+    assert _user_texts(log) == ["hi there", "reaction:added:👍", "reaction:removed:👍"]
+    replies = standin.sent()[1:]
+    assert {reply.get("thread_ts") for reply in replies} == {asked}   # the conversation's thread, not the reaction's
+
+
+def test_a_list_routes_those_emoji_on_any_message(world: World) -> None:
+    standin, home, log = world([{"text": "first answer"}, {"text": "on it"}],
+                               extra="  reaction_triggers: [white_check_mark]\n")
+    _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    mine = standin.messages[("D1", asked)]
+    standin.react(mine, "eyes")                          # not listed: no turn
+    standin.react(mine, "white_check_mark")              # listed, on the person's message: a turn
+    standin.wait(lambda: len(standin.sent()) == 2)
+    assert _user_texts(log) == ["hi there", "reaction:added:✅"]
+    assert standin.sent()[1].get("thread_ts") == asked

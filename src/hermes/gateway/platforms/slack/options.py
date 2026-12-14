@@ -45,6 +45,11 @@ class Options:
     markdown_blocks: bool = False
     reactions: bool = True
     status_text: str | None = None
+    reaction_triggers: frozenset[str] | None = None
+    """Reactions that start a turn (`main`'s opt-in): None, off (the default); empty, any emoji on the
+    bot's own messages; else these emoji names on any message."""
+    reaction_target: tuple[str, str] = ("", "")
+    """Where a reaction's turn goes instead of the reacted-to thread: (channel, thread), thread optional."""
 
     def free(self, channel: str) -> bool:
         """A channel whose messages need no mention."""
@@ -104,7 +109,35 @@ class Options:
             markdown_blocks=extra_flag("markdown_blocks", False),
             reactions=str(env_first("reactions", "SLACK_REACTIONS") or "true").lower() not in ("false", "0", "no"),
             status_text=settings.typing_text,
+            reaction_triggers=_triggers(extra.get("reaction_triggers"), settings.env("SLACK_REACTION_TRIGGERS")),
+            reaction_target=_target(extra.get("reaction_trigger_target"),
+                                    settings.env("SLACK_REACTION_TRIGGER_TARGET", "")),
         )
+
+
+def _triggers(configured: Any, env: str | None) -> frozenset[str] | None:
+    """`main`'s `_slack_reaction_triggers`: the file's value, else the variable; a boolean, a list, or text
+    ("all"/"true"/"*", "false"/"off", or names split on commas and spaces, colons stripped)."""
+    raw = configured if configured is not None else (env or None)
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return frozenset() if raw else None
+    if isinstance(raw, list | tuple | set):
+        return frozenset(name for part in raw if (name := str(part).strip().strip(":")))
+    text = str(raw).strip()
+    if not text or text.lower() in ("false", "0", "no", "off"):
+        return None
+    if text.lower() in ("true", "1", "yes", "on", "all", "*"):
+        return frozenset()
+    return frozenset(name for part in re.split(r"[,\s]+", text) if (name := part.strip().strip(":")))
+
+
+def _target(configured: Any, env: str | None) -> tuple[str, str]:
+    """`main`'s `_slack_reaction_trigger_target`: `C123` or `C123:<thread ts>`, the file's value first."""
+    raw = configured if configured is not None else env
+    channel, _, thread = str(raw or "").strip().partition(":")
+    return channel.strip(), thread.strip()
 
 
 def _patterns(configured: Any, env: str | None) -> tuple[re.Pattern[str], ...]:
