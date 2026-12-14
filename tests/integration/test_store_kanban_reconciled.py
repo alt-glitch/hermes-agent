@@ -73,3 +73,19 @@ def test_an_owner_checks_a_board_once_and_a_plain_open_every_time(tmp_path: Path
         conn.execute("INSERT INTO task_events (task_id, kind, payload, created_at) VALUES ('t9', 'ready', NULL, 2)")
     open_board(path, reconciled=other).close()
     assert _kinds(path) == ["promoted", "promoted"]
+
+
+def test_a_board_deleted_under_the_owner_is_created_again(tmp_path: Path) -> None:
+    """`main` fa72a1edf8 (#83445): a path the process had initialized lost its file, and the next open handed back
+    an empty database with no tables. Here an empty file is created on `main`'s schema whatever the owner saw."""
+    path = tmp_path / "kanban.db"
+    seen = Reconciled()
+    open_board(path, reconciled=seen).close()
+    path.unlink()
+    board = open_board(path, reconciled=seen)
+    try:
+        assert board.tasks() == []
+    finally:
+        board.close()
+    with closing(sqlite3.connect(path)) as conn:
+        assert "tasks" in {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
