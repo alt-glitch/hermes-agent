@@ -6,7 +6,28 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
-(none yet)
+- MP1 CANDIDATE (not yet recorded green) rw/cli-v1 = b8d98a12b5 (curator parity, debug/doctor/usage/portal of
+  rw/cli-v1b, version fixture, merged integration 01cb94757f). Passed: checks.sh at b8d98a12b5 all clean
+  (tmp/cli-v1/checks-mp1-b8d9.txt); curator suites 170 + differential 21 cases. PENDING: full suite
+  tmp/cli-v1/full-mp1c (queued via scripts/full.sh under setsid; tests wt2/cli-v1 as it is: DO NOT move wt2/cli-v1
+  until it ends) and the area set tmp/cli-v1/area-mp1c.txt (setsid, in wt2/cli-v1; at 46% 10:55 with E/F around
+  29-34%: compare each with the integration head before recording; E = mostly "processes left running" under load).
+- MP2 CANDIDATE tip rw/cli-v1b ee08782fb3 (CLI file logging, lazy files; pause holds -z/-Q/-q; stream-json
+  Session line, new or continued). checks.sh clean at 7876b9e5c3 (rerun at the tip). Lifecycle files rerun green except
+  test_plugins_cli[terminal-ui] (fails at b8d98a12b5 too: base). Needs: area set + full suite after MP1's run.
+
+
+## For the overall lead (cli, 2026-12-14 11:05 UTC)
+- REASONS rows added on my authority (rw/cli-v1b): `curator usage` with a text counter prints where main stops
+  with a ValueError; CLI log files are lazy (a read-only command leaves the home untouched; main leaves empty
+  agent.log/errors.log); a turn held by `hermes pause` stores nothing (main stores the person's message).
+- To decide: compat row log-lines-are-the-implementations: `hermes logs` on a display-only profile says not found
+  where main shows its own boot INFO line.
+- Handed back: users' resume-route ask (2026-12-13 20:05): agent/setup.py `_session_route` resolves a stored
+  provider that has no credentials (nous) and the resumed turn fails 402; main keeps the ambient credentials.
+  Route selection, not CLI code.
+- Base, one line: tests/e2e/test_plugins_cli.py::test_a_plugin_slash_command_in_the_chat_repl[terminal-ui] fails at
+  b8d98a12b5 too (pty timeout); not yet checked at the integration head alone.
 
 ## For the overall lead (cli, 2026-12-14 after the power cut): push protection fixed, both branches ready to push
 - tests/integration/test_debug_diagnostics.py builds its fake credentials at run time ("-".join(("xoxb", ...)), same
@@ -130,6 +151,23 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - For the lead: users' resume-route ask (2026-12-13 20:05) is agent/setup.py `_session_route` (route selection:
   a stored provider with no credentials still resolves, so resume goes there and fails 402; main keeps the ambient
   credentials). Not CLI code; core's/model's. Handing it back to the lead.
+
+- 10:45 ddce2f8b02 log files lazy (core.log setup eager=False for the CLI): life-mp2 had 52 profile-list
+  failures ("new code wrote") + test_cli_entry because logs/ appeared in every home; now a file is made by its
+  first record; REASONS row (main leaves empty agent.log/errors.log). test_cli_entry assertions restored.
+  Rerun of the failed files: tmp/cli-v1/life-mp2b.txt. Also red in life-mp2 (check in mp2b): backup_roundtrip x4,
+  property profile_clone (clone-all 0644: maybe base), plugins_cli terminal-ui slash. oneshot paused tests had
+  teardown "processes left running" (main's gateway) under load 55; passed alone.
+- Next leaves: `cloud` blocked like portal info/tools (main cloud_agents/* need the Nous account/portal session
+  layer). `computer-use screen` (main bots/desktop 2231 lines) clashes with the rewrite's design (tools/desktop/screen:
+  one display per serving process, address only to its children): a CLI `screen start` must ask the running
+  server/gateway; needs a decision with bots/desktop owners before building.
+
+- 10:55 7876b9e5c3 core.log later setups honour eager=False (clone property found empty logs in a source home).
+  NEXT (in order): read full-mp1c + area-mp1c, record MP1 or fix; ff wt2/cli-v1 to rw/cli-v1b, area set + full
+  suite for MP2; then leaves: verify, console (main console_engine.py 890 lines), webapp (gateway-served desktop:
+  check desktop/gateway plans), peer (main 544-line parser), MP-C gateway service verbs, proxy, serve; cloud and
+  portal info/tools blocked on the Nous account layer; computer-use screen needs a design decision (above).
 
 ## Intent notes (main's code and fix history)
 - doctor --fix (main hermes_cli/doctor_config.py `_drift_*`, doctor.py `run_doctor`): each drift step re-reads the raw

@@ -4,20 +4,28 @@ Worktree `/home/dev/workspaces/_refs/wt2/audit-docs`, branch `rw/audit-docs` (fr
 Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
 
 ## Merge points
-(none yet)
+- **MP1 `7510452421`** (rw/audit-docs; contains rewrite/first-principles e0b0476329). Checks at d437050202 (later
+  commits are AUDIT.md text only): _refs/checks.sh ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, type
+  counts 0, just typecheck/lint/fmt-check exit 0; tmp/audit-docs/checks-mp1.txt); `just audit` every gated line ok
+  incl. formal 15/15 (tmp/audit-docs/audit-mp1.txt). Final literal AUDIT.md run on a fresh clone of 7510452421 in
+  the sandbox (_refs, main checkout, ~/.hermes hidden): uv sync, just install, jar curl, just audit rc=0
+  (tmp/audit-docs/literal-final.out). Edited tests: sandbox without main 14 passed / 26 skipped with reasons (run-a);
+  sandbox with main-setup.sh's main via shards --main 97 passed, 1 telemetry flake that passed 10/10 on rerun
+  (run-b, run-c); host with host main: --lf rerun 24 passed, 1 psutil pidfd_open EINVAL flake (host-edited2.out).
+  Not run: a full suite in the sandbox (queue busy; cancelled), Electron E2E.
 
 ## Task (from the lead, 2026-12-14)
-1. [ ] AUDIT.md at the repo root: what the rewrite is (GOAL.md paragraph); where the truth lives (code, tests,
+1. [x] AUDIT.md at the repo root: what the rewrite is (GOAL.md paragraph); where the truth lives (code, tests,
    contracts, formal) and reading order (GOAL.md; contracts/intended/REASONS.md; docs/rewrite/notes/SPEC-v1.md;
    docs/rewrite/notes/harness-ledger.md; docs/rewrite/audit-1213 and harness-1213; docs/rewrite/notes/plans;
    decisions.tsv and DECISIONS.md); which root documents are stale and why (audit-1213/intent.md: WORK_SPEC,
    RELEASE, ARCHITECTURE, DECISIONS); exactly how to run every check from a fresh clone.
-2. [ ] `just audit` + scripts/audit/run.sh: ty, ruff (project selects), boundaries, patterns, slop --check,
+2. [x] `just audit` + scripts/audit/run.sh: ty, ruff (project selects), boundaries, patterns, slop --check,
    py_types --check, just typecheck/lint/fmt-check, formal/run.sh; prints how to run the full suite and the parity
    ledger. Port _refs/checks.sh with no path outside the repo.
-3. [ ] Comparison tests vs main: document env vars (HERMES_MAIN, HERMES_BASELINE, others) and how to set them for a
+3. [x] Comparison tests vs main: document env vars (HERMES_MAIN, HERMES_BASELINE, others) and how to set them for a
    checkout of main at 770108ef16; tests needing them skip cleanly with a clear reason when unset.
-4. [ ] Prove it: clone to scratch, follow AUDIT.md literally (uv sync, just install, just audit) with _refs hidden
+4. [x] Prove it: clone to scratch, follow AUDIT.md literally (uv sync, just install, just audit) with _refs hidden
    (bwrap --tmpfs over _refs), fix every failing step; note network / tools a fresh machine lacks.
 
 ## Notes
@@ -52,3 +60,11 @@ Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
   a0383b18e8 merged rewrite/first-principles 51fcf3f27c: every path AUDIT.md names now exists (notes scrub landed).
 - Running: no-main sandbox run of tests/differential + host-path files (nomain-diff.out); small shards run for the
   parity ledger command (run-small).
+- 10:20 no-main sandbox run of tests/differential + host-path files (472 skipped): failures fixed in f13cf3de15:
+  slash (8) and session_rows (6) lacked requires_main; metrics_consent/telemetry read main's schema from this
+  host (now contracts/telemetry/, byte-identical); test_stock_cli_surface needs cua-driver (now from
+  HERMES_RUNTIME_DIR, skip naming it). main-setup.sh writes HERMES_RUNTIME_DIR. ad879ebb06: main-setup.sh +x
+  (fresh clone got Permission denied).
+- Host with host main, edited files: 29 passed, 10 failed, all from a host race (main-store/runtime/facts.json
+  briefly missing while another process converts the store; FileNotFoundError in own_store) + 1 OSError EINVAL
+  in telemetry rejected-oneshot; rerunning --lf (host-edited2.out).
