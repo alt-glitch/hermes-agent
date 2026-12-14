@@ -59,3 +59,19 @@ def test_serve_points_at_the_gateway(tmp_path: Path, flags: tuple[str, ...]) -> 
                            "Desktop and remote clients (`hermes gateway run`, or let Hermes Desktop start it), and the "
                            "web dashboard is not part of this build. Nothing was started or stopped.\n")
     assert files(tmp_path) == before
+
+
+@pytest.mark.parametrize("argv", [("webapp",), ("webapp", "--status"), ("webapp", "--no-open", "--port", "9200"),
+                                  ("webapp", "register", "--lan"), ("webapp", "password", "--username", "me")])
+def test_webapp_says_it_is_left_out(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    """`hermes webapp` and its `register`/`password` (main's browser-hosted desktop behind the dashboard's
+    sign-in): one sentence, exit 1, config.yaml's webapp settings and the home left as they were."""
+    (tmp_path / "h").mkdir()
+    (tmp_path / "h" / "config.yaml").write_text("webapp:\n  enabled: true\n  host: 127.0.0.1\n  port: 9120\n")
+    before = files(tmp_path)
+    done = run(tmp_path, *argv)
+    assert (done.returncode, done.stderr) == (1, "")
+    assert done.stdout == ("The Webapp (Hermes Desktop in a browser) is not part of this build of Hermes: use Hermes "
+                           "Desktop or `hermes --tui`. Nothing was changed; the webapp settings in config.yaml are "
+                           "kept.\n")
+    assert files(tmp_path) == before

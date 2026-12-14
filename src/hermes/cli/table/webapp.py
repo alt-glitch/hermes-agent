@@ -3,7 +3,7 @@
 from hermes.cli.spec import A, C, S
 
 NODES = (
-    C(('webapp',),
+    C(('webapp',), handler='hermes.cli.commands.dashboard:webapp',
       help='Open the Hermes Desktop workspace in a browser',
       description='Open the Hermes Desktop workspace in a browser. The gateway serves it when webapp.enabled is true in config.yaml; this command turns that on when it is off, builds the bundle when needed, starts the gateway (restarting it once when it runs from before the change) and opens a one-use sign-in link.',
       groups=(False, ),
@@ -18,7 +18,7 @@ NODES = (
         A('--sign-out', action='store_true', help='Sign out every Webapp tab (each needs a new link from hermes webapp)', mutex=1),
         S(),
     )),
-    C(('webapp', 'register'),
+    C(('webapp', 'register'), handler='hermes.cli.commands.dashboard:webapp',
       help='Register the gateway Webapp with Nous Portal for OAuth sign-in',
       description='Register a Nous Portal OAuth client for the gateway-served Webapp and save its registration under the gateway home (webapp/sign-in-registration.json). Never overwrites HERMES_DASHBOARD_OAUTH_CLIENT_ID in .env. Requires being logged into Nous Portal (hermes setup or hermes auth add nous).',
       groups=(False, ),
@@ -29,7 +29,7 @@ NODES = (
         A('--name', help='Human-readable label for the Webapp client (default: auto-generated webapp_<adj>_<noun>)'),
         A('--portal-url', help='Override the Nous Portal base URL (default: the portal you logged into or HERMES_DASHBOARD_PORTAL_URL)', metavar='URL'),
     )),
-    C(('webapp', 'password'),
+    C(('webapp', 'password'), handler='hermes.cli.commands.dashboard:webapp',
       help='Set or change the Webapp username and password',
       description='Set or change the username and password for the gateway Webapp sign-in gate. Stores only an scrypt password hash (config.yaml, dashboard.basic_auth) and creates a signing secret when missing. Reads the password from a hidden prompt, or from standard input with --password-stdin; never from the command line. Restart the gateway to apply changes.',
       arguments=(
