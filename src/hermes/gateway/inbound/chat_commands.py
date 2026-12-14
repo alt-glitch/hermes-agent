@@ -17,12 +17,15 @@ import datetime
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.ids import SessionId
 from hermes.gateway.config import HomeChannel
+from hermes.gateway.delivery.feed import Say
 from hermes.gateway.inbound import slash_host
 from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.slash_access import policy, shown
@@ -163,7 +166,8 @@ class Commands:
             case _:
                 answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
                                                              f"/{typed} {rest}".rstrip(), running=running,
-                                                             admin=self._admin(served, inbound))
+                                                             admin=self._admin(served, inbound),
+                                                             deliver=self._deliverer(session, target))
                 if asked is not None:
                     await self._ask(served, inbound, target, route, Confirm(
                         secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
@@ -279,8 +283,18 @@ class Commands:
             return
         running = rt.app.services.live.running(route.live_session) is not None
         answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
-                                                        running=running)
+                                                        running=running, deliver=self._deliverer(route.session, target))
         await rt.say(route.session, target, answer + suffix)
+
+    def _deliverer(self, session: SessionId, target: ReplyTarget) -> Callable[[str], None]:
+        """A line for the chat that sent a command, sent later from any thread (a `/btw` answer, a `/background`
+        result): it goes through the conversation's feed, in its order, to that chat, whatever turn runs then."""
+        loop, feed = asyncio.get_running_loop(), self.runtime.feed(session)
+
+        def deliver(text: str) -> None:
+            loop.call_soon_threadsafe(feed.push, Say(target, text))
+
+        return deliver
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:
