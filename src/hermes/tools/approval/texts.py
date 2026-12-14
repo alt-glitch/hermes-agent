@@ -34,6 +34,11 @@ SCAN_INCOMPLETE_BLOCK = ("BLOCKED: this command is too long or complex for the a
                          "check.")
 NO_REVIEWER_BYPASS = "approvals are bypassed (--yolo, /yolo or approvals.mode: off)"
 NO_REVIEWER_PRESENT = "no human is present to review it"
+# A delegated child working after its call returned (a dispatched background child): nothing can show its prompt.
+# main's words (approval/notify_lease.py `stranded_denial`, #133514).
+STRANDED = ("BLOCKED: no approval channel is available to ask the user — the gateway turn that delivers approval "
+            "prompts has ended, so this {noun} did not run and no prompt can be answered from this context. Do NOT "
+            "retry or rephrase; run it from an interactive turn instead.")
 
 STOP_COMMAND = (" The user has NOT consented to this action. Do NOT retry this command, do NOT rephrase it, and do "
                 "NOT attempt the same outcome via a different command. Stop the current workflow and wait for the "

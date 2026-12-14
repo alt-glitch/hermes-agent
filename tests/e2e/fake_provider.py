@@ -22,6 +22,7 @@ whose prompts differ see the same counts for the same conversation.
 
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
+    {"tool_calls": [{"id": "call_0", "name": "terminal", ...}]}   a call keeps the id given (chat wire)
     {"status": 429, "error": "rate limited"}            an API error
 
 Agents that run at once (a parent and the children it delegated to) race for steps; a step with
@@ -31,7 +32,8 @@ is its brief), so each gets its own script. Steps are otherwise served in order.
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
-Any step may carry `delay` (seconds before the reply starts), `finish` (the chat wire's
+Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
+for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
 provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
 
@@ -130,7 +132,7 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
     finish = "stop"
     if calls := step.get("tool_calls"):
         message["tool_calls"] = [
-            {"id": f"call_{seq}_{i}", "type": "function",
+            {"id": call.get("id", f"call_{seq}_{i}"), "type": "function",
              "function": {"name": call["name"], "arguments": json.dumps(call.get("arguments", {}))}}
             for i, call in enumerate(calls)]
         finish = "tool_calls"
@@ -163,7 +165,7 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
         chunks.append(chunk({"content": text[start:start + 7]}))
     for i, call in enumerate(step.get("tool_calls") or []):
         arguments = json.dumps(call.get("arguments", {}))
-        chunks.append(chunk({"tool_calls": [{"index": i, "id": f"call_{seq}_{i}", "type": "function",
+        chunks.append(chunk({"tool_calls": [{"index": i, "id": call.get("id", f"call_{seq}_{i}"), "type": "function",
                                              "function": {"name": call["name"], "arguments": ""}}]}))
         for start in range(0, len(arguments), 11):
             chunks.append(chunk({"tool_calls": [{"index": i, "function": {"arguments": arguments[start:start + 11]}}]}))
@@ -240,6 +242,8 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             if "status" in step:
                 self.send_json(step["status"], {"error": {"message": step.get("error", "error"), "type": "api_error"}})
                 return
+            if (until := step.get("until")) is not None and not until.wait(90):
+                raise TimeoutError("the test did not release the step")
             if delay := step.get("delay"):
                 time.sleep(delay)
             model = body.get("model", "fake-model")

@@ -26,3 +26,16 @@ Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
   "one branch holds everything", 09:25). AUDIT.md names those paths; root decisions.tsv exists already.
 - Stale-doc claims of intent.md rechecked at ce4cc541d0: ARCHITECTURE.md:22,29,53-57; DECISIONS.md:103-104,131,138;
   RELEASE.md:3 (checkpoint 4ce4e89c1d); WORK_SPEC.md:9,113; decisions.tsv last row 2026-12-11.
+
+## Progress (2026-12-14 ~09:45 UTC)
+- 6f2b8d3e41 tooling: scripts/audit/{run.sh,env.sh,main-setup.sh}, `just audit`, shards.py sets HERMES_MAIN_BSH/BIN
+  from --main, formal/run.sh defaults to java on PATH + .tools/tla2tools.jar, .gitignore /.tools/.
+- b3d39a25cb AUDIT.md draft.
+- Sandbox: _refs/tmp/audit-docs/sandbox.sh (bwrap: _refs and the main checkout hidden and read-only, ~/.hermes
+  masked, uv cache bound warm). In it: uv sync --frozen --all-extras --group dev (plain `uv sync` installs no dev
+  tools: default-groups = []), just install (builds node-pty: needs make/g++; fetches Electron), all static checks ok.
+- TLA: v1.7.4 jar fails (-noGenerateSpecTE unknown); v1.8.0 rolling (sha a44d1d01... on 12-14) passes all 15.
+- main-setup.sh in sandbox with cold caches: 3 min, provisions main via its setup-hermes.sh; hermes_cli imports.
+- Contract check at HEAD: MATCH 484 of 497 (13 differ) -> reported only.
+- Running: sandbox full suite without main (queued, results _refs/tmp/audit-docs/run-nomain-1); smoke comparisons
+  against sandbox main.

@@ -100,3 +100,31 @@ on my list.
   scale-base wip 6c8b50fdc2 = apps/tui/dist symlink to this tree's bundle (bench-only, branch rw/scale-base, never
   merged): verified, kept. fx-3000b index rebuilt in place to the new shape. Merged integration ce4cc541d0.
   Differentials need `source tmp/scale/main.env` (HERMES_BASELINE), else they skip.
+- 2026-12-14 08:55 resumed after the 08:21 power loss. Commits since the last log line: 7cfe91c894 (bench
+  stop.stop before/after each tree), c8931c300a (cursor page seeks index from the cursor; rare filters give
+  up at TOP_GIVE_UP). wip 5a6b9d2eb2 (tests/integration/test_store_scale_budgets.py) verified: it deadlocked
+  (measure held the store lock around Catalog.messages), fixed + completed in af4261eedd: 6 budget tests
+  (VM steps / statements / N+1 / full scans), green here in 5 s, all 6 red on scale-base (old queries).
+  Runs dir runs/1214/ holds rpc/cli/gw/tui before+after from 08:09-08:15 (pre-crash, c8931c300a-ish);
+  desktop AFTER not rerun since the cut. budgets.json for check.py does not exist yet.
+  NEXT: budgets.json from runs/1214 + check.py run; desktop AFTER run; checks.sh + full suite; MP1.
+- 09:25 search budget now discovery sort (what desktop sends), 5c..: red on base. Scroll-back AFTER 3.15 s vs
+  BEFORE 2.33 s in runs/1214 (load ~30) checked: paired cold runs on fx-3000b now NEW 1.8 / 2.5 s vs BASE
+  2.7 / 3.1 s, VM steps 396k vs 11.9M; new max page 48-55 ms cold vs 30 (per-row uid index lookups read more
+  random pages cold): load + cold noise, total better. Warm: 72 pages 90 ms. Known O(sessions): discovery's
+  id/title match reads `sessions` once per keystroke (~16 ms at 12k). UNEXPLAINED: at 09:13 open_state ran
+  hermes.indexes on fx-3000b (an index was missing; 08:14 rpc-after had the uid index): something between
+  08:15 and 09:13 (tui-after's main run? the power cut?) dropped one. Check indexes after every tree's run.
+- 09:50 0682b54076 CLI list previews batched (one statement; was 1 per row, 2,001 for --all --limit 2000),
+  f79a70c965 carrier test (red with the fallback dropped). 58...: budgets.json for rpc/cli/gateway/tui/desktop,
+  check.py longest-prefix budgets, tui case, desktop waits for the Electron slot. Dry run on runs/1214: after
+  breaks only the CLI N+1 (now fixed), base breaks 15 RPC budgets. Handed to users (their plan, "From scale"
+  09:50): kanban open_board re-runs PRAGMA table_info per open (216 in gateway start). TUI: one
+  sqlite_master index check per page (catalog._newest_shown): cheap, left.
+  RUNNING: check.py rpc,cli,gateway,tui on fx-3000b -> runs/check1, log logs/check1.log.
+- 10:10 merged integration 01cb94757f (b5ac53602b). checks.sh at b5ac53602b ALL CLEAN (logs/checks1.txt).
+  check.py rpc,cli,gateway,tui on fx-3000b (runs/check1, load ~55): all budgets met except CLI list: the
+  compression chain walk was still per compressed root (88 of one shape for --all --limit 2000). UNCOMMITTED
+  edit in sessions.py: _compression_chains (one recursive statement), tips + nearest titles batched: CLI
+  --all --limit 2000 now 22 statements (was 2,195; main 97), 0.8-0.9 s. Its tests running (logs/cli2.log).
+  Area run logs/area1.log running; desktop AFTER queued behind desktop-v1's Electron (runs/desk1, logs/desk1.log).

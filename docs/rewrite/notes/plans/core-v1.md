@@ -11,13 +11,13 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate 44d5ad56d6 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 31 (steer with files queued), 33 (core side), 37, 38, 42, 57 part 1. Checks so far:
-  checks.sh all clean (ty 0, ruff, boundaries, patterns, slop 0 rows, types 0 rows, just typecheck/lint/fmt-check 0)
-  after making AgentEngine.completions a no-op default (optional_bag rise from the merge); delegation + approval +
-  rpc-live suites pass; tests/e2e/test_rpc_*.py pass; tern bundle --check passes. Pending: TS suites (tui, tern,
-  desktop), full suite (queued from snap worktree `_refs/tmp/core-v1/snap` at 44d5ad56d6, results
-  `_refs/tmp/core-v1/full/mp1`).
+- MP1 candidate 8f0e8dc0a9 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
+  cron pause, harness 4 (ids), 13 (read/skill/screenshot dedup per epoch), 31 (steer with files queued), 33 (Stop
+  holds per input, stored, new input first), 37, 38, 42, 57 part 1. Checks: checks.sh at 8f0e8dc0a9 all clean (ty,
+  ruff, boundaries, patterns, slop 0, types 0, just typecheck/lint/fmt-check 0); TS at b93fd64fa7 (no TS since): tui
+  0, desktop property+integration 0, renderer 0, tern 1 = base failure (low-disk dock, fails on ce4cc541d0 too).
+  Pending: tern bundle --check; full suite queued from snap (`_refs/tmp/core-v1/snap` at 8f0e8dc0a9, results
+  `_refs/tmp/core-v1/full/mp1`, log `full/mp1.out`).
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -29,6 +29,8 @@ package as a typed value with its lifecycle, rendered by every surface without r
   two shapes for the same row family; mine stores the held request ids (per input), theirs a session flag.
 
 ## Items
+- 66 (cached tokens twice) is being built by gateway (wt2/gateway-v1 wip d89c66f503) with users' store half
+  (461acdce41): not duplicated here. 16 told to gateway (their plan lists it too).
 
 Requests (who asked; where to tell them when the field exists):
 - [x] R1 process linked to the tool call that started it: `StartedBy.call` (8065e0199c)
@@ -223,16 +225,28 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **10** Paginating the tool catalog (holds-unproven): Add a paged mode to the test MCP server and assert the full catalog; warn at MAX_PAGES; stop on a repeated cursor. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 10.
 - [ ] **11** Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
 - [ ] **12** Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
-- [ ] **13** Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
+- [~] **13** (8f0e8dc0a9: `ConversationState.epoch` + `served(key, fresh)`; read, skill_view and screenshot
+      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. Left: (d)
+      subdirectory hints, MCP instructions on first tool_describe, a screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
 - [ ] **14** Keeping the prompt prefix stable across turns (broken): Per-turn instructions become a typed TURN_GUIDANCE part on the user row, not the system message; a RuntimeDelta at resume and route change makes /model a recorded reset with one marker row; persist the Anthropic split; a CacheBreak record. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): Hosted tools decided once on ToolSurface.hosted and rendered per api mode in the replaced tool's slot; property: tools[] bytes identical across turns and resume per route. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
-- [ ] **16** Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
+- [~] **16** (16a done 905e870baa + property 7cf0cadfee: `retry_repair._too_large` (main's shrink retry, 4 MB or the named
+      side), `Reshaped.pictures` -> `Images.keep_within`, `Images.request` sends later pictures within it, shrunk
+      once; the resizer moved to `hermes.model.pixels`. Tests: tests/integration/test_agent_image_too_large.py (2,
+      two mutants red), tests/property/test_model_pixels_fit.py (accept-gate mutant red). Left: the limit is in
+      memory (a resumed session pays one refusal again); 16b replay frontier (main is the same)) Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
 - [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
 - [ ] **22** Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
-- [ ] **23** Making stop actually cancel the model call (holds-unproven): One e2e over hermes.rpc --stdio asserting provider-side close within 0.5 s of turn.interrupt, an empty process group within GRACE_S + 0.5 s and the next request within 1 s; GRACE_S back to main's 1.0 s (or a typed per-backend Seconds); oauth.urllib_post takes the turn's Cancel. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 23.
-- [ ] **24** Making sure a late stop can't kill the next turn (partial): rpc wire: Interrupt.turn required for user stops, explicit Interrupt.scope=session; TurnClaimMachine stale-interrupt rule and e2e (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [~] **23** (27878e45bb GRACE_S 2.0 -> main's 1.0, exec teardown test; efc3893a0c e2e over rpc stdio: stream close
+      < 1 s, next prompt < 2 s, TERM-ignoring command gone < 1.9 s, two mutants red; fake_provider notes hang-ups in
+      `<log>.closed`. Left: oauth `urllib_post` does not take the turn's Cancel (a Stop during a token refresh
+      waits up to 20 s; model/credentials, not mine), the turn lease's 5 s acquire) Making stop actually cancel the model call (holds-unproven): One e2e over hermes.rpc --stdio asserting provider-side close within 0.5 s of turn.interrupt, an empty process group within GRACE_S + 0.5 s and the next request within 1 s; GRACE_S back to main's 1.0 s (or a typed per-backend Seconds); oauth.urllib_post takes the turn's Cancel. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 23.
+- [~] **24** (da6359988b: `late_stop` rule in tests/property/test_rpc_turn_claim.py: a Stop naming an ended or
+      unknown turn, with hold, leaves the running claim, its cancel and the held flags alone; mutant red. Left: the
+      wire change (Interrupt.turn required for user stops, scope=session for /stop and shutdown): desktop's rerun
+      path and slash /stop still send none) Making sure a late stop can't kill the next turn (partial): rpc wire: Interrupt.turn required for user stops, explicit Interrupt.scope=session; TurnClaimMachine stale-interrupt rule and e2e (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
 - [ ] **30** Steering a running turn vs queueing the next one (partial): config.get over RPC returns ConfigValue(value, source) so the terminal UI can tell an explicit busy_input_mode from the default (D item 30). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
 - [ ] **31** Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
 - [ ] **32** Preserving the order of rapid-fire corrections (partial): TurnHost.take_steers() takes every consecutive steer at the inbox head; one typed inbox shared by the REPL and RPC; a stateful property over the real Live. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 32.
@@ -440,3 +454,55 @@ agent loop is yours; I did not build it.
 - 34: `Admission.retry_of` (from the payload's `retry_of` key). `turn.retry` admits the new request with
   `{"text": ..., "retry_of": <lost request>}` in its payload. `unknown` is main's own status; no schema change.
 Test (the store side; main opens such a home): tests/differential/test_store_queue_hold_vs_main.py.
+
+## From slash (W1, 2026-12-14 ~09:15 UTC): two session entry points `/reload` needs (terminal UI, desktop, chats)
+`/reload mcp|skills` is "not built" on every server surface because a slash handler cannot reach the live session's
+tools. main (gateway/slash_commands.py `_handle_reload_mcp_command` / `_handle_reload_skills_command`, TUI
+`_mirror_reload_mcp` -> `agent.reload_mcp_tools()`):
+1. `/reload mcp`: reconnect the profile's MCP servers and rebuild this conversation's tools (one prompt-cache break;
+   asked first under `approvals.mcp_reload_confirm`, which slash already does through `Confirm`). In the rewrite
+   the hub is per session (agent/setup.py:432) and the only rebuild path is `Plugins.take_rebuild`
+   (agent/session.py:463). Ask: a `Session.reload_mcp()` (or a rebuild request any caller can make, not only a plugin
+   backend) that refreshes its hub from the config as saved now and repins tools[] at the next turn start.
+2. `/reload skills`: main rescans and puts one note on the NEXT user message ("[USER INITIATED SKILLS RELOAD: ...]"
+   with the added/removed `    - name: description` lines), nothing out of band. Ask: a model-copy notice kind for
+   it (notices.Kind is "add kinds, never rename") and a way to queue it on a live session (`Session.note_next(...)`).
+Slash builds the command on all three surfaces with differentials against main's gateway once these exist. Until
+then it keeps the plain "not in this build" refusal.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+- (W0, 09:38) Your newer candidate 8f0e8dc0a9 does not merge on 01cb94757f: rpc/live/sessions.py conflicts in four
+  places where your per-input hold (`Entry.held`, `live.runnable()`, `_hold_locked`) meets gateway MP4's pause seam
+  (`Entry.pausable`, `OnHold` at send, `_drop_held_locked` dropping a pausable head input while `hermes pause`
+  holds new work, `steers_returned` clearing `pausable`). Batch 7's resolution (on your 44d5ad56d6 design) is in
+  fc0022cc31. Please merge rewrite/first-principles 01cb94757f into rw/core-v1 yourself (you own the hold design;
+  gateway's rule to keep: a held input is never pause-dropped; a pausable head input is dropped only when not
+  held), plus contract.ts regenerated and the tern bundle rebuilt (`bun apps/tern/build.ts`), and record the new
+  candidate. I land it in the next batch.
+
+## From tokens (2026-12-14 09:40 UTC): Ran x fit_batch resolved on rw/tokens
+Batch 7 (01cb94757f) landed your `Ran` first, so I did the merge as promised: rw/tokens 16b7349207 fits
+`ran.outcome` and keeps the Ran (`turn._fitted`: a result the batch budget saved to a file reports `Ran.capped=True`);
+`dispatch.run` keeps your `ran()` wrappers and `tools=surface` and reads the per-result cap from `ctx.budget`. Nothing
+for you to do; it lands with tokens MP1.
+
+## From codemode (2026-12-14 10:30): D10 on top of your MP1 (rw/codemode, after integration 01cb94757f)
+Done as you agreed, with one reshape the type ratchet asked for: `ToolOutcome.edits` is now a property over
+`ToolOutcome.shown: tuple[FileEdit, ...] | Program` (a write's edits or a program's calls; a third optional
+`program` field made ToolOutcome an `optional_bag`). Writers: `dispatch._handler_result` (`shown=tuple(edits)`) and
+the code-mode handler. `transcript.add_result` passes `outcome.edits, outcome.program` to `ToolResult` (new field
+`program`); `codec.tool_parts(..., program)` keeps it in the row's one part (key `program`); `codec.program_of` reads
+it beside `file_edits` (ToolRow unchanged). Rows the model is sent are unchanged (e2e + differential vs main).
+
+## From terminal (2026-12-14 ~10:30 UTC): one case added to `rpc/live/engine.py` (rw/terminal-v1 0058a3806e)
+The engine's event match dropped `MemoryUnavailable` (`case _`), so a terminal-UI/desktop user with a left-out memory
+provider (honcho, ...) was never told built-in memory is used (SPEC-v1 §6). I added `case
+MemoryUnavailable(notice=notice): self.host.notice("warning", notice)` before `Compacted`, plus its import. Expect a
+small merge conflict there if you touch the same match. Also for you: compaction ac10
+(`test_ac10_every_request_stays_valid_through_compaction`) fails in my worktree from its stored hypothesis example
+(turns with 400 context-overflow + steer: "the request is gone"); no agent code differs from the integration branch.

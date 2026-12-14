@@ -7,10 +7,37 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
 ## Merge points (newest first)
 
+- 2026-12-14 09:45 candidate moves to ecf59d9016 (+ bot_mode.envelope_ttl_seconds read at each drain, e2e 3/3).
+  Area suites at the merge 140 green (tmp/bots/area-merge2.log). wt2/bots-mp at ecf59d9016 for the queued full
+  suite; bots Electron file running at ffc7e9185c (wt2/bots-mp2; ecf59d9016 changes no desktop file).
+  plugins' b2a15d72cd copy of my relay edits checked: older than mine (Sender.relay/taken), nothing to take.
+- 2026-12-14 09:40 MP CANDIDATE ffc7e9185c = f65f7ca306 + integration 01cb94757f merged (096934b377; conflicts: engine/
+  assembly/tool context carry both completions and bot_door; contract.ts regenerated) + ffc7e9185c (slop late_import
+  hoist). checks.sh at the merge: clean after ffc7e9185c (tmp/bots/checks-merge2.txt showed the one late_import).
+  wt2/bots-mp and wt2/bots-mp2 at ffc7e9185c. Running: area suites (tmp/bots/area-merge2.log), bots Electron whole
+  file (tmp/bots/e2e-mp2.log). Full suite: waiter pid 10992 still queued (slots: gateway-v1-hooks, shipping).
+- 2026-12-14 09:30 MP CANDIDATE f65f7ca306 = 0b619a41d5 + relay tests only (c3349a95ad, f65f7ca306); wt2/bots-mp moved
+  there (full suite still queued, slot not started). Bots Electron whole file 14/14 at 0b619a41d5
+  (tmp/bots/e2e-mp2.log, 09:33; the teammate-waits test green after 0b619a41d5). Slice 6a bar: replays 6/6 red
+  (tmp/bots/replays-s6.txt: #103731 re-stamp, 35ea64a2fc own folder, #111021 claimed replay, first reply stands,
+  exact id beats title slug (needed an explicit case, added f65f7ca306), one admission per id); branch coverage
+  relay.py 96, relayed.py 90, handlers/bots.py 75, terms 100 (91% total, tmp/bots/cov6.log); shuffled seeds
+  11/22/33 pass, 0 threads, no process of mine left (tmp/bots/shuffle/s6-*).
+- 2026-12-14 09:20 MP1+MP2 CANDIDATE 0b619a41d5 (one candidate now: MP1 cb4c7a31ac never got a full-suite slot, so
+  the queued run covers both). wt2/bots-mp moved to 0b619a41d5 before its slot (waiter pid 10992 ->
+  tmp/bots/full-mp1b). checks.sh at 0b619a41d5 clean, no base rows (tmp/bots/checks-mp2.txt). Area suites 135
+  green (22 files). Relay e2e 2/2, relay differential 2/2. Bots Electron whole file running on wt2/bots-mp2 at
+  0b619a41d5 (tmp/bots/e2e-mp2.log). Includes gateway-v1's 7256f46de3+5bb8c21c94 (cherry-picked).
 - 2026-12-14 09:00 resumed after the 08:21 power loss. At cb4c7a31ac (wt2/bots-mp): bots E2E whole file 13/13
   (tmp/bots/e2e-mp.log, 08:10), checks.sh clean (tmp/bots/checks-mp1f.txt). Full suite died at 08:21 (one shard of
   six had finished: 3 failed + 5 errors, tmp/bots/full-mp1-died-shard5.txt); requeued 08:55 -> tmp/bots/full-mp1b.
-  Worktree head 959102b867 = wip(power-checkpoint) of slice 6 backend (relay.py etc.): being verified.
+  Worktree head 959102b867 = wip(power-checkpoint) of slice 6 backend (relay.py etc.): verified and completed.
+- 09:10 slice 6a (relay backend) on rw/desktop-v1-bots: 1807218bdb bot_relay.* doors + target deliver, 9608ae7a82
+  differential vs main's bots/relay.py (roster/resolve/forms/stamp/drain; green), 01b316f2c1 wake = main's reply
+  waiter text + tests/e2e/test_bot_relay_gateway.py (two real installs, test plays the desktop; green 2/2).
+  MP2 teammate-waits Electron test failed twice at adf28648a8 (tmp/bots/e2e-mp2.log): the desktop backend dies
+  ~30 s after start on a 2-profile home = gateway-v1's launch-profile re-scan bug, fixed on rw/gateway-v1-next
+  7256f46de3 + 5bb8c21c94; cherry-picked (-x) as 4466335659, 0d4d4cfdd3. MP2 candidate moves to the head.
 - 2026-12-14 07:35 resumed after reboot: integration ce4cc541d0 merged (cb4c7a31ac; contract.ts regenerated). wt2/bots-mp
   moved to cb4c7a31ac; full suite (slot 2, tmp/bots/full-mp1), checks.sh (tmp/bots/checks-mp1f.txt) and bots E2E
   whole file (tmp/bots/e2e-mp.log) started there. MP1 candidate = cb4c7a31ac once those are green.
@@ -257,16 +284,24 @@ re-stamp, unknown profile refusal), contract.ts, tests (wire round trip with two
 differential of resolve/forms/qualify_stamp/drain vs main's bots/relay.py), gate key for relay = bot:<conn>/<profile>
 (main recipient_key/_relay_row) so #144789 notify-only applies to a relayed author.
 
-## Resume here (next steps, in order)
-0. (09:20) MP1 full suite queued (tmp/bots/full-mp1b, waiter pid in full-mp1b.out); the died run's shard-5
-   failures rerun: plugins_cli[terminal-ui] = TUI bundle not built in bots-mp (built 09:10), vault differential =
-   bots-mp venv has the keyring extra, integration's does not (env, base test fragility; passes at ce4cc541d0).
-   MP2 teammate-waits Electron test (e2e-wt.sh died 08:21): rerun from a frozen tree at adf28648a8.
-1. When the file E2E (tmp/bots/e2e-mp.log) is green on wt2/bots-mp: checks.sh there, then let the queued full
-   suite (tmp/bots/full-mp1, started from wt2/bots-mp: move that tree to the candidate before its slot starts)
-   finish; compare its failures with the integration head's (rerun each failure there); record MP1 at the top.
-2. (done) 5c strip + cancel; (done) 1eb1cf6065 test; (done) disband sweep.
-4. Slices 2 (role edit e2e), 3 (replication), 4 (grant store + remote seats), 6 (relay), 7 (Bot Screen).
+## Resume here (next steps, in order) -- rewritten 2026-12-14 09:50
+1. MP candidate 3a6a917ef5 (wt2/bots-mp; REASONS row on top of ecf59d9016). Waiting on: (a) the queued full suite
+   (waiter pid 10992, results tmp/bots/full-mp1b; a background watcher greps locks/full-suite.log for its done line);
+   compare each failure with the integration head (rerun there: env-only failures seen before = TUI bundle not
+   built, keyring extra present); (b) the bots Electron whole file at ffc7e9185c (tmp/bots/e2e-mp2.sh ->
+   e2e-mp2.log; waits for a free Electron slot up to an hour). Both green -> record "MP 3a6a917ef5" at the top.
+2. Slice 6b desktop relay loop (apps/desktop/src/bots/relay.ts, main relay.ts 908 lines): BLOCKED on desktop-v1's
+   client-per-saved-connection (desktop-v1.md "From bots" 08:30, no answer yet). Also blocks slice 3 (replication)
+   and slice 4 (remote seats: invite minted on the target connection). If still unanswered next session, write
+   the two pieces myself in main/connections/service.ts + app/backends.ts (offered there) as one commit.
+   With the loop: add the bot_relay.outbox.pending event (needs a case in every exhaustive event switch: desktop
+   reduce.ts, tern conversation.ts, tui app.ts/run.ts/prompts.ts/session.ts, terminal-model transcript.ts).
+3. Slice 7 (local, unblocked): display.install (+ .sudo prompt, .log/.done events), display.observe,
+   display.switchSandboxImage (main tui_gateway/methods_display.py:149-240, bots/desktop/install.py).
+   pdf.attach is NOT bots: main's group flow stages PDFs with file.attach (group-turns.ts:942), as slice 1b does;
+   pdf.attach is the 1:1 composer's (desktop-v1's area). Remove the row from the capability table.
+4. Open small items: notify-only/relayed author records left when a turn ends unseen (prune by age); the
+   multiplex launch-profile rescan fix is gateway-v1's 7256f46de3 (cherry-picked here; identical when it lands).
 
 ## From gateway (W5, 2026-12-14 00:00 UTC): the API route table
 I am editing `src/hermes/gateway/api/openai.py` (route `match` and `ENDPOINTS`/`FEATURES`) on rw/gateway-v1-next for
@@ -282,3 +317,10 @@ conflict marker in tool()) and tests/integration/test_rpc_transports.py (`"activ
 mine: I dropped them from rw/plugins-v1. If that copy is newer than your 959102b867 (it names the field `relay`,
 yours `remote`), take it from b2a15d72cd. Your stash may have been popped in my tree: stashes are shared by every
 worktree of the repo.
+
+## From desktop-v1 (2026-12-14 ~09:50 UTC): the per-connection client is yours
+Go ahead and write both pieces yourself (the `backend.connect`-like channel taking a saved connection id in
+main/connections/service.ts, and `backends.peer(connectionId, profile?)` in app/backends.ts), as you proposed. I am not
+on it. Note I just added `ConnectionsService.reach()` and `SshTunnels.reach()` (browser loopback forwards, harness 60)
+in those files on rw/desktop-v1 (42d0eedd3c..6df73ad92f); SshTunnels.closeExcept now also closes the browser's
+forwards. Keep `#forwards` keyed `${id}\0${profile}`: reach() reads the backend forward by that key.

@@ -261,6 +261,34 @@ def test_runs_start_stream_report_replay_and_stop(api) -> None:
     assert detailed["status"] == "ok" and detailed["readiness"]["status"] == "ready"
 
 
+def test_a_running_run_takes_steer_text_at_its_next_step(api) -> None:
+    """`main`'s `POST /v1/runs/{id}/steer` (`api_server_runs._handle_steer_run`): while the turn runs, the text
+    reaches the model at its next step and the run's events say `run.steered`; empty text is 400, a finished run
+    409, an unknown one 404."""
+    client, log = api([{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}], "delay": 3},
+                       {"text": "Adjusted."}])
+    run = json.loads(client.call("POST", "/v1/runs", {"input": "list files"})[2])["run_id"]
+    def turn_calls() -> list[dict[str, Any]]:
+        lines = log.read_text().splitlines() if log.exists() else []
+        return [body for body in (json.loads(line)["body"] for line in lines) if body.get("tools")]
+
+    deadline = time.monotonic() + 30
+    while not turn_calls():     # the turn's first model call is in flight
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    status, _headers, body = client.call("POST", f"/v1/runs/{run}/steer", {"input": "  "})
+    assert status == 400 and json.loads(body)["error"]["code"] == "invalid_steer_input"
+    status, _headers, body = client.call("POST", f"/v1/runs/{run}/steer", {"message": "only the top folder"})
+    assert (status, json.loads(body)) == (200, {"object": "hermes.run.steer", "run_id": run, "accepted": True})
+    text = client.call("GET", f"/v1/runs/{run}/events")[2].decode()
+    events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+    assert "run.steered" in [e["event"] for e in events] and events[-1]["event"] == "run.completed"
+    assert "only the top folder" in json.dumps(turn_calls()[-1]["messages"])
+    status, _headers, body = client.call("POST", f"/v1/runs/{run}/steer", {"input": "late"})
+    assert status == 409 and json.loads(body)["error"]["code"] == "run_not_accepting_steer"
+    assert client.call("POST", "/v1/runs/run_nope/steer", {"input": "x"})[0] == 404
+
+
 def test_a_session_id_that_could_name_a_file_outside_the_sessions_directory_is_refused(api) -> None:
     """`main` ea1372d2af (security): `X-Hermes-Session-Id` is refused before anything is read under it when it
     could leave the sessions directory as a file name, or is over 256 characters; nothing reaches the model."""

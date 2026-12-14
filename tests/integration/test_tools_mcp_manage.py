@@ -63,7 +63,8 @@ class Session:
     def manage(self, surface: ToolSurface, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
         ctx = ToolContext(home=self.home, cwd=self.path, environ=self.environ, config=self.config(), session_id="s",
                           platform="cli", state=ConversationState(), ask=self.ask, mcp=self.hub, **kw)
-        return json.loads(dispatch.run(ToolCall("m1", "manage_connections", json.dumps(args)), surface, ctx).content)
+        call = ToolCall("m1", "manage_connections", json.dumps(args))
+        return json.loads(dispatch.run(call, surface, ctx).outcome.content)
 
 
 @pytest.fixture
@@ -116,7 +117,7 @@ def test_install_asks_then_saves_and_its_tools_are_callable_at_once(session: Any
     call = dispatch.run(ToolCall("c", "tool_call", json.dumps({"calls": [{"name": "mcp__beta__echo",
                                                                          "arguments": {"text": "now"}}]})),
                         surface, ToolContext(home=s.home, cwd=s.path, environ=s.environ, config=s.config(),
-                                             session_id="s", platform="cli", state=ConversationState()))
+                                             session_id="s", platform="cli", state=ConversationState())).outcome
     assert json.loads(call.content) == {"result": "now"} and surface.wire == before
 
 

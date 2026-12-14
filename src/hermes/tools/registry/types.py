@@ -15,16 +15,18 @@ from hermes.model import Cancel
 from pm import InstallError
 
 if TYPE_CHECKING:
-    from hermes.core.background import Process
+    from hermes.core.background import OutputChunk, Process
     from hermes.core.config.store import Config
     from hermes.core.delegation import Delegation
     from hermes.core.edits import FileEdit
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
+    from hermes.core.program import Program
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.device.route import DeviceCall, DeviceRoute
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
+    from hermes.tools.registry.surface import ToolSurface
     from hermes.tools.shell_hooks import Live
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
@@ -155,12 +157,19 @@ class Status(enum.Enum):
     """How a call ended. The transcript picks the wire shape and the synthetic wording from it."""
 
     OK = "ok"                          # the handler ran and returned
-    ERROR = "error"                    # the handler ran and failed (its error text is the content)
+    ERROR = "error"                    # the handler ran and failed: raised, or said so (`verdict.reads_failed`)
     DENIED = "denied"                  # blocked by a policy, plugin or approval decision
     INVALID = "invalid"                # refused before the handler: bad JSON, missing arguments
     UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
     NOT_RUN = "not_run"                # never started (stop, failed save): synthetic result
     OUTCOME_UNKNOWN = "outcome_unknown"  # started, result lost (stop while running): synthetic
+
+
+type DeniedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook"]
+"""Who refused a `DENIED` call: the person asked (`person`), nobody answered in time (`expired`), the question was
+withdrawn (the turn was interrupted, or no surface could take it: `withdrawn`), the approval policy or a rule
+(`policy`: approvals off for this surface, a deny rule, an unattended scope), a command that is never allowed
+(`hard_block`), or a plugin or shell hook (`hook`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,10 +208,20 @@ class ToolOutcome:
     @property
     def pictures(self) -> bool:
         return any(isinstance(part, ImagePart) for part in self.parts)
+    denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
-    produced: int | None = None  # characters the handler returned (text parts summed), before the result cap
-    capped: bool = False         # the result cap saved the full text to a file and sent a summary
+
+
+@dataclass(frozen=True, slots=True)
+class Ran:
+    """A call as the registry ran it (`run`): its outcome, with the result cap applied, and what was measured on
+    the way."""
+
+    outcome: ToolOutcome
+    produced: int        # characters the handler returned (text parts summed), before the result cap
+    capped: bool         # the result cap saved the full text to a file and sent a summary
+    took: float          # seconds the registry spent on it, from its arguments to its result (approval included)
 
 
 @dataclass(slots=True)
@@ -251,10 +270,20 @@ class ConversationState:
     observe_process: Callable[[Process], None] | None = None
     """Told each background process's value when it starts, when it ends and at each watch match: the host that
     shows the conversation (the rpc server) sets it; None: nobody is watching."""
+    observe_notice: Callable[[], None] | None = None
+    """Told each time a background process leaves a notice for the conversation (its completion, a watch match, a
+    heartbeat; `Session.notices` hands them over): the host that runs turns between the user's runs them. None:
+    nobody runs them."""
+    observe_output: Callable[[OutputChunk], None] | None = None
+    """Told what a running background process printed, at most twice a second per process, in whole lines, redacted
+    (`OutputChunk`); the last one at its end has `done`. None: nobody follows output."""
     delegations: dict[str, Delegation] = field(default_factory=dict)
     """The newest value of each delegation this conversation made (`hermes.agent.delegation.tree`)."""
     observe_delegation: Callable[[Delegation], None] | None = None
     """Told a delegation's whole value each time one of its children starts, changes tool or ends."""
+    observe_program: Callable[[Program], None] | None = None
+    """Told a code-mode program's whole value each time one of its calls starts or ends, and when it ends
+    (`hermes.tools.exec.code.program`); None: nobody is watching."""
 
     profile_owner: ProfileOwner | None = None
     """The profile directory attached to this conversation before its first turn."""
@@ -388,7 +417,20 @@ class ToolContext:
     plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
-    delegated: bool = False            # a child keeps its interpreter between cells until its task ends
+    # a delegated child: the platform of the conversation it works for, whose approval settings it is judged under
+    # (None: a conversation of the user's)
+    delegated_for: str | None = None
+    tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
+
+    @property
+    def delegated(self) -> bool:
+        """A delegated child (it keeps its interpreter between cells until its task ends)."""
+        return self.delegated_for is not None
+
+    @property
+    def approvals_platform(self) -> str:
+        """The platform the approval settings read: a child's parent's (its cron or unattended context goes with it)."""
+        return self.delegated_for or self.platform
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""

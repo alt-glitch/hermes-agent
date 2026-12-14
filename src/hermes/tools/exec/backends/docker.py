@@ -58,13 +58,21 @@ class Docker(FileJobs):
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
         done = self._exec(script, timeout, stop, stdin)
-        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
+        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE) \
+                and not self._running():
+            # The daemon refused the exec (the container stopped): the command never ran, so it runs once more after
+            # a start. A command that printed those words itself, in a running container, is its own result.
             if _call([self._docker, "start", self.container], self._env, 30)[0] != 0:
                 raise BackendDegraded(f"the Docker container {self.container[:12]} is gone")
             done = self._exec(script, timeout, stop, stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
+
+    def _running(self) -> bool:
+        """The daemon's word on the container (`docker inspect`), never a command's output."""
+        code, out = _call([self._docker, "inspect", "-f", "{{.State.Running}}", self.container], self._env, 30)
+        return code == 0 and out.strip() == "true"
 
     def close(self) -> None:
         if not self._keep:

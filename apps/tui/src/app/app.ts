@@ -542,6 +542,8 @@ export class App {
       case 'sessions.changed':
       case 'delegation.changed':
       case 'process.changed':
+      case 'process.output':
+      case 'program.changed':
       case 'text.delta':
       case 'tool.finished':
       case 'tool.progress':

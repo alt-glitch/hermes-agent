@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-import yaml
+from ruamel.yaml import YAML
 from tests.integration.local_models_rig import Files
 from tests.integration.test_rpc_settings import Client
 
@@ -68,13 +68,13 @@ def test_a_profile_browses_downloads_and_deletes_a_model_over_the_wire(tmp_path:
         failed = client.until("local_models.job", lambda job: job["status"] != "running", activation)
         assert failed["status"] == "error"
         assert failed["error"] == "The local server could not start — check the runtime is installed"
-        assert yaml.safe_load((profile / "config.yaml").read_text())["model"]["provider"] == "openrouter"
+        assert YAML(typ="safe").load((profile / "config.yaml").read_text())["model"]["provider"] == "openrouter"
         # The switch is the profile's: off is durable, on is attempted and explained.
         assert client.ok("local_models.server", {"action": "stop"}) == {"ok": True}
-        assert yaml.safe_load((profile / "config.yaml").read_text())["local_runtime"]["enabled"] is False
+        assert YAML(typ="safe").load((profile / "config.yaml").read_text())["local_runtime"]["enabled"] is False
         refused = client.call("local_models.server", {"action": "start"})
         assert refused["error"]["data"]["kind"] == "unsupported"
-        assert yaml.safe_load((profile / "config.yaml").read_text())["local_runtime"]["enabled"] is True
+        assert YAML(typ="safe").load((profile / "config.yaml").read_text())["local_runtime"]["enabled"] is True
         assert not (root / "config.yaml").exists()
         for bad in ("../escape", "", "a/b"):
             assert client.call("local_models.delete", {"model_id": bad})["error"]["data"]["kind"] == "invalid_params"
@@ -100,7 +100,7 @@ def test_the_default_model_is_written_to_the_asking_profile_in_mains_keys(tmp_pa
         assert settings.active_model() is None
         settings.assign(LocalModelId("Qwen3.8-27B-UD-Q4_K_M"))
         settings.set_enabled(True)
-        written = yaml.safe_load((profile / "config.yaml").read_text())
+        written = YAML(typ="safe").load((profile / "config.yaml").read_text())
         # E18: the profile's own file; the custom endpoint's route goes with the provider change.
         assert written["model"] == {"default": "Qwen3.8-27B-UD-Q4_K_M", "provider": "llamacpp"}
         assert written["local_runtime"] == {"enabled": True}

@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
@@ -503,6 +503,14 @@ class StopProcess:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class FollowProcess:
+    session: SessionId
+    process: ProcId
+    after: int = 0
+    """The offset (characters printed) to read from: 0 for all that is held, a chunk's `next` to catch up."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReadMessages:
     session: SessionId
     before: MessageId | None = None
@@ -587,6 +595,10 @@ PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
                         "Stop a running background process (SIGTERM, then SIGKILL after the grace): it ends"
                         " `Signalled` with `stopped_by: user`. A finished one is returned as it is.",
                         Lane.CONTROL, (ev.ProcessChanged,))
+PROCESSES_FOLLOW = Method("processes.follow", FollowProcess, OutputChunk,
+                          "What a background process printed from `after` to its last whole line, redacted (the newest"
+                          " 200,000 characters are held: older output is a `gap`); live output then arrives as"
+                          " `process.output` events on the session's stream.")
 DELEGATIONS_LIST = Method("delegations.list", SessionRef, DelegationList,
                            "The session's delegations as trees of typed children (state, activity, result).")
 DELEGATIONS_CONTROL = Method("delegations.control", ControlChild, ChildReceipt,
@@ -847,6 +859,21 @@ class Interrupt:
     session: SessionId
     turn: TurnId | None = None
     """Stop only this turn; None stops whichever is running."""
+    hold: bool = False
+    """A person's Stop that holds what is queued: nothing queued starts by itself after this turn ends, until new
+    input or `turn.resume` (main's desktop: Stop pauses the queue). Steers the stopped turn hands back are held
+    whatever this says: they never start a turn the person did not send (main #159085)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Resume:
+    session: SessionId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Resumed:
+    turn: TurnId | None
+    """The turn the held queue started with, or None when nothing was held (or a turn runs)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -905,6 +932,8 @@ TURN_INTERRUPT = Method("turn.interrupt", Interrupt, Interrupted, "Stop the runn
                         Lane.CONTROL, (ev.TurnStopping, ev.TurnFinished, ev.PromptClosed))
 TURN_UNQUEUE = Method("turn.unqueue", Unqueue, Unqueued, "Take a queued input back before it runs.", Lane.CONTROL,
                       (ev.QueueChanged,))
+TURN_RESUME = Method("turn.resume", Resume, Resumed, "Run the queue a person's Stop held, oldest first.",
+                     Lane.CONTROL, (ev.QueueChanged, ev.TurnStarted))
 TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, clarify or secret prompt.",
                       Lane.CONTROL, (ev.PromptClosed,))
 
@@ -2370,8 +2399,11 @@ class RunCommand:
     line: str
     """The whole line as typed, starting with "/"."""
     session: SessionId | None = None
-    answer: str | None = None
-    """The key of the choice the user made when `line` answered with `CommandResult.confirm`."""
+    answer: str = ""
+    """The key of the choice the user made when `line` answered with `CommandResult.confirm` (empty: none made)."""
+    create: NewSession | None = None
+    """A conversation not stored yet (a draft, `session` null): how a turn the command starts creates it (the
+    draft's model, title...), and `cwd` the folder the command reads (`/init`, `/diff`) until it is stored."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2723,12 +2755,13 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,
-    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
+    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, PROCESSES_FOLLOW,
+    DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
-    TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
+    TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESUME, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

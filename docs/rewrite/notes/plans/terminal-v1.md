@@ -11,10 +11,26 @@ delegation, session listing, process view".
 
 ## Merge points
 
-**Resume after the third power loss (2026-12-14 08:55 UTC).** Worktree clean at 59c9323bec (no wip). Died: full9
-(started 08:14, empty output) and tui15 (08:18). tui14 (08:07, before the cut, under other workers' load) had 2
-fails: the known `/new TITLE` titler race and "a delegation three levels deep" (57 s timeout). Rerunning: tui16,
-full10 (queued), checks10, ts_types, area suites; then MP8 at 59c9323bec.
+**MP8: `199972146c`, can be merged** (MP7 + integration ce4cc541d0 merged at 8f452122aa + the commits listed
+under "MP8 (in progress)" below + 76180c71a4, 46a9b38943 (harness 24), 18f6e5a869, 485140df1c, 59c9323bec (run/app.ts
+under 800 lines) + 199972146c (harness 30: no busy_input_mode in the profile queues, as main Ink)). Checked after
+the third power loss (08:55 UTC; full9 and tui15 died in it, tui14 had 2 load fails, below):
+- checks.sh at 59c9323bec (checks10.log): ty, ruff clean; slop 0 rose; type rows 0; typecheck/lint/fmt-check exit
+  0. ts_types: only desktop-main lintDisable 32 > 20 (a base row). 199972146c touches TS + one test file:
+  typecheck/lint/fmt-check exit 0 and ruff clean rerun there.
+- `just tui test`: 59c9323bec 209 pass 0 fail (tui16, load ~35); 199972146c 210 pass 0 fail (tui17, load ~50).
+  tui14's "a delegation three levels deep" (57 s timeout) passes 3/3 alone at 59c9323bec: load. tui14's
+  "/new TITLE" is the known titler race (for the lead, 2026-12-13 22:30).
+- Python area suites at 59c9323bec (py15: UI e2e, entry, rpc conversation, consent, hook consent, launch vs main,
+  setup first reply, plugins cli, test_cli_tui_vs_main, structure_slop, gateway_main_home, mcp, compaction):
+  168 passed, 2 xfailed, 3 failed, each settled (py16): cli_vault_vs_main = env (the all-extras venv has keyring:
+  `no OS keychain is reachable` vs main's `feature not installed`; passes on the integration checkout's venv);
+  compaction ac10 = fails from this worktree's stored hypothesis example, no agent code differs from the
+  integration branch (passes on the integration checkout, whose example DB lacks it: core's to look at);
+  rpc_conversation drop-mid-turn = a base flake (1 of 3 alone fails on the integration checkout too, `events[-2]`
+  is not always message.added). At 199972146c: test_cli_tui_busy 2 pass; py17 (the UI e2e suites, consent, hook consent, setup first reply, plugins cli, test_cli_tui_vs_main): 95 passed, 2 xfailed, 0 failed.
+- Full Python suite: full10 queued through full-suite.sh (results _refs/tmp/terminal-v1/full10, log full10.out,
+  head at slot start in full10.head; queue script scripts/full10.sh). Append its classification here.
 
 **Resume after the host reboot (2026-12-14 07:30 UTC).** wip(power-checkpoint) d54fbfa8c8 verified and completed
 as 76180c71a4 (a stopped/cut/budget turn draws its end row; `just tui test` 207 pass 0 fail, tui11.log). Harness 24
@@ -178,7 +194,11 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
 7. Ink-only commands left: /setup, /terminal-setup, /battery, /replay, /replay-diff, /widgets-reload,
    /subscription, /topup, /connectors (main's code, then build or a REASONS row); persist /mouse, /verbose.
 8. Localization beyond the quick help; voice (spoken replies, partial transcripts, wake word).
-9. Out-of-scope audit (SPEC-v1 §6, WORKER brief): one test per item in the terminal UI's area.
+9. Out-of-scope audit (SPEC-v1 §6, WORKER brief): one test per item in the terminal UI's area. Done so far:
+   left-out plugin + external memory provider at start-up (0058a3806e, tests/e2e/test_cli_tui_left_out.py; the
+   memory notice was dropped by the RPC engine: fixed there, core told). Codex runtime: only on OpenAI/Codex
+   routes (test_slash_left_out covers /model --runtime); the start-up notice uses the same host.notice path.
+   Left to check: LSP (CLI only), a left-out plugin's slash command typed in the UI.
 10. Harness 33 (held queue, turn.resume) and 34 (lost_turn row) wait on rw/core-v1 landing; 40 (ApprovalSubject)
     has no owner branch yet.
 
@@ -397,6 +417,8 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   a stop during it (before or after); in-turn compaction is a turn claim, stopped by its id. Every
   `_interrupt_locked` stop (a person's, an interrupt-mode send, shutdown) carries `interrupted`, so a shutdown
   still reads `stopped by you` (as before): harness 22's typed issuer is core's.
+- 2026-12-14 after the third power loss: MP8 rechecks (see Merge points); 199972146c harness 30.
+- 0058a3806e: the memory-unavailable notice reaches the terminal UI (out-of-scope rule).
 - Deleted 5.5 GB of uv cache main's TUI wrote into bench/kw/template-main-tui/cache: the bench must give main's
   runs UV_CACHE_DIR=/home/dev/workspaces/_refs/uv-cache (todo before the next bench run).
 
@@ -835,7 +857,7 @@ fixtures, `scripts/gallery.ts`, and `case 'process.output'` to the five exhausti
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
 - [x] **24** (TUI part, 46a9b38943; server/slash hand-offs written in their plans) Making sure a late stop can't kill the next turn (partial): Interrupt.turn required for user stops (explicit scope=session only for /stop and shutdown); apps/tui passes the turn it shows; TurnClaimMachine rule interrupt(stale_turn) + e2e finish-1/queue-2/stop-1. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
-- [ ] **30** Steering a running turn vs queueing the next one (partial): config.get says whether a value is explicit (typed ConfigValue source); with no explicit busy_input_mode the terminal UI queues, as main's TUI did. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
+- [x] **30** (199972146c: unset/unknown -> queue from ConfigSnapshot.explicit; tests terminal.test.ts "with no busy_input_mode in the profile" + e2e test_cli_tui_busy default case, both red before. Note: the server's /busy status still says `interrupt` when unset, as main Ink's /busy does) Steering a running turn vs queueing the next one (partial): config.get says whether a value is explicit (typed ConfigValue source); with no explicit busy_input_mode the terminal UI queues, as main's TUI did. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
 - [ ] **33** Keeping queued messages on hold after stop (broken): show a held queue after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
 - [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject on approval prompts (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
@@ -909,12 +931,30 @@ reaches turns through the RPC server, which already has all three (core `Live.co
 is not building them in the REPL host. If the REPL stays past v1.0, tell me here and I will. cli does the part that
 survives: the pause check before a one-shot `-q`/`-z` turn.
 
-## From slash (W1, 2026-12-14 ~09:40 UTC): pickers for plugin commands over commands.run
-`commands.run` can now ask a plugin command's questions (rw/slash-next8 0b2e808301, lands with my next merge point;
-`packages/wire/src/contract.ts` regenerated): send `picked: []` in `RunCommand` to say the client draws pickers; a
+## From slash (W1, 2026-12-14 ~09:05 UTC): pickers for plugin commands over commands.run
+`commands.run` can now ask a plugin command's questions (rw/slash-next8 4d302d0eba, lands with my next merge point;
+`packages/wire/src/contract.ts` regenerated): send `pickers: true` (and `picked: []`) in `RunCommand` to say the client draws pickers; a
 command that asks answers with `effect = CommandPick{kind:"pick", title, choices[{key,label,detail}], picked}`
 (`output` = the title). Draw it like the clarify picker, then run the same `line` again with
-`picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
-own cancel answer). The answer may be the next pick. Without `picked` (null) nothing changes: the command answers
+`pickers: true, picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
+own cancel answer). The answer may be the next pick. Without `pickers` nothing changes: the command answers
 as if cancelled (its typed listing). First user: `/delegation` (advanced-delegation port: mode, then next/now);
 proof tests/e2e/test_rpc_command_pick.py.
+
+## From codemode (2026-12-14 10:30): a reopened session has the program too (`ProgramPart`)
+Once rw/codemode's D10 merge point lands, a stored `execute_code` row in code mode reads back (`sessions.messages`,
+`message.committed`) as parts `[tool_result, program]`: the new wire part `ProgramPart {kind: "program", program:
+Program}` carries the same value the last `program.changed` showed. Draw it as you draw the live value, so a session
+opened later shows the program's calls under the call. Clients that ignore it lose nothing (the TUI store's exhaustive
+switch already counts it with the tool row). Proof: tests/e2e/test_rpc_code_mode.py (reopen test).
+
+## From cli (2026-12-14 09:55 UTC): `chat -q` has no model-failure copy; pause now holds -z/-q (rw/cli-v1b 8bc67dc1cd)
+- `hermes -z`, `chat -q`, `chat -Q -q` now refuse a turn while `hermes pause` is on (src/hermes/agent/oneshot.py,
+  src/hermes/cli/repl/single.py `_held`), as main's gateway does.
+- Gap seen on the way, yours if `-q` stays in the classic path: main's `chat -q` renders a failed turn inside the
+  answer box as its chat error copy (hermes_cli/cli_chat_error_copy.py: "The model request failed. Run /model to
+  switch or hermes doctor to check the setup.\nDetails: ...", markdown rendered so backticks drop); this tree's -q
+  prints `result.error` as a bare red line (single.py, view.error_line); locales `cli.error.*` exist and are unused.
+- Also from cli: every `hermes` process now logs to agent.log/errors.log (hermes.cli.file_log, ca28fdbd1d), so a
+  REPL turn's library warnings no longer reach the terminal. `python -m hermes.rpc` (the TUI's backend) still uses
+  basicConfig to stderr (rpc/__main__.py:33): its warnings go wherever the TUI sends the backend's stderr.

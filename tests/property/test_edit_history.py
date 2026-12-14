@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 
 from hermes.agent.conversation import codec
+from hermes.agent.conversation.parts import Ending
 from hermes.core.edits import FileEdit
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.types import ToolResultPart
@@ -30,7 +31,7 @@ def test_patches_need_landed_edits_and_exclude_unified_diff_headers() -> None:
     text = json.dumps({"diff": "--- a/a\n+++ b/a\n@@\n-one\n+other\n", "path": "a"})
     for status in Status:
         row = StoredMessage(1, "id", "chat", "tool", text, (), (), "call", "patch", None, None, 1,
-                            display_metadata=codec.tool_parts(status, None, text))
+                            display_metadata=codec.tool_parts(Ending(status), None, text))
         result, = message_of(row).parts
         assert isinstance(result, ToolResultPart)
         assert result.edits == ((FileEdit("a", 1, 1, False),) if status is Status.OK else ())
@@ -38,7 +39,7 @@ def test_patches_need_landed_edits_and_exclude_unified_diff_headers() -> None:
 
 def test_changed_or_malformed_metadata_cannot_claim_another_edits_counts() -> None:
     counts = (FileEdit("a", 3, 2, False),)
-    metadata = codec.tool_parts(Status.OK, None, "{}", counts)
+    metadata = codec.tool_parts(Ending(Status.OK), None, "{}", counts)
     assert metadata
     assert codec.file_edits("write_file", "{}", metadata, Status.OK) == counts
     assert codec.file_edits("write_file", "changed", metadata, Status.OK) == ()
