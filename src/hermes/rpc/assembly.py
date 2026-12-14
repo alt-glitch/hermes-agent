@@ -274,6 +274,9 @@ class _Engine:
         """The conversation ended (`reset`, `deleted`, `expired`): its plugins hear `session.end`."""
         self._loaded().ended(key, reason)
 
+    def end(self, key: SessionId, reason: str) -> bool:
+        return self._loaded().end(key, reason)
+
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
 
@@ -341,7 +344,17 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
 
     @handlers.add(methods.SESSION_UNFOLLOW)
     def unfollow(call: Call[Services], params: methods.Unfollow) -> methods.Ok:
-        call.services.streams.unfollow(params.session, call.connection)
+        services = call.services
+        services.streams.unfollow(params.session, call.connection)
+        if params.session is not None and params.end_reason is not None:
+            row = services.catalog.get(params.session)
+            key = SessionId(row.id) if row is not None else params.session
+            # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
+            # session.detach); only a terminal UI conversation, never a chat or a desktop one
+            if (row is not None and row.source == "tui" and not row.ended
+                    and not services.streams.followed(params.session) and not services.streams.followed(key)
+                    and services.live.idle(key)):
+                services.engine.end(key, params.end_reason)
         return methods.Ok()
 
 

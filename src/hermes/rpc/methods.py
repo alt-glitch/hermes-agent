@@ -836,6 +836,10 @@ class Following:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unfollow:
     session: SessionId | None
+    end_reason: Literal["tui_close", "tui_shutdown"] | None = None
+    """The terminal UI leaves this conversation for good (`tui_close`: /new or a switch; `tui_shutdown`: exit): once
+    no other client follows it and nothing runs or waits in it, it is ended with this reason (`sessions.end_reason`,
+    `main`'s `session.detach` stamp). Ignored for a conversation another surface owns (a chat, the desktop)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -378,6 +378,12 @@ class Live:
         running = self.running_request(key)
         return running[0] if running else None
 
+    def idle(self, key: SessionId) -> bool:
+        """No turn runs, nothing waits to run and no summary is being made in *key* in this process."""
+        live = self.session(key)
+        with live.lock:
+            return live.claim is None and not live.inbox and live.compacting is None
+
     def working(self) -> list[SessionId]:
         """The sessions with a turn running or input waiting to run: what a restart when idle waits for."""
         with self._lock:

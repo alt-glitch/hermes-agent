@@ -464,6 +464,17 @@ class AgentEngine:
                 entry.session.finish("closed")
             entry.session.close()
 
+    def end(self, key: SessionId, reason: str) -> bool:
+        """End the stored conversation *key* with *reason* (`sessions.end_reason`; its plugins hear `session.end`)
+        and let it go from this server; a later message resumes it, which clears the stamp. False when it had ended
+        already or holds no message yet."""
+        try:
+            ended = self.use(key, lambda session: session.end(reason))
+        except KeyError:
+            return False
+        self._forget(key)
+        return ended
+
     def ended(self, key: SessionId, reason: str) -> None:
         """The conversation *key* ended (`reset`, `deleted`, `expired`): its plugins hear `session.end` once,
         from its open Session or, when it is not open, from the profile's plugins directly."""
