@@ -40,7 +40,8 @@ export function over(
   const width = Math.max(1, f.cols - 1)
   const prompt = f.session.prompts[0]
   const { theme, now, session } = f
-  const help = f.help === null ? null : helpRows(theme, f.help, width, s.body.height)
+  // Never over the composer: a body shorter than the box shows its top rows, as the transcript's rows did.
+  const help = f.help === null ? null : helpRows(theme, f.help, width, s.body.height).slice(0, s.body.height)
   return {
     top: s.body.top,
     // Over the bottom of the transcript, just above the composer.

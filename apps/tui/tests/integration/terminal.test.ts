@@ -810,6 +810,17 @@ test('a lone ? shows the quick help over the transcript; Backspace takes it away
   await waitFor(pty, screen => !screen.includes('Common commands'))
 }, 60_000)
 
+test('on a short terminal the quick help keeps off the composer and the status line', async () => {
+  const { pty } = await start('help-short', [], {}, [80, 12])
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Common commands')
+  const rows = help.split('\n')
+  // The draft and the status line are still the last rows drawn: the box is cut at the transcript's bottom.
+  expect(rows.some(r => /^❯ \?\s*$/.test(r.trimEnd()))).toBe(true)
+  expect(rows.some(r => r.startsWith('● '))).toBe(true)
+}, 60_000)
+
 test("the quick help speaks the profile's language with main's TUI pack", async () => {
   const { pty } = await start('help-de', [], {}, [100, 30], 'display:\n  language: de\n')
   await waitFor(pty, '● ')
