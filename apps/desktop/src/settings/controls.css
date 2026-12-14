@@ -246,6 +246,25 @@
   background: oklab(0.696 -0.162114 0.0511766 / 0.1);
 }
 
+/* The saved memory provider and its status pill (main's ProviderName). */
+.s-memory-provider {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* main's Badge `warn` (amber-600 on amber-500/10) and `destructive`. */
+.s-pill[data-tone='warn'] {
+  color: oklch(0.666 0.179 58.318);
+  background: oklch(0.769 0.188 70.08 / 0.1);
+}
+
+.s-pill[data-tone='bad'] {
+  color: var(--color-destructive);
+  background: color-mix(in srgb, var(--color-destructive) 10%, transparent);
+}
+
 .s-button {
   display: flex;
   align-items: center;
