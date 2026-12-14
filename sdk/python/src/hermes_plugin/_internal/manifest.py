@@ -185,12 +185,22 @@ class CliCommand:
 @dataclass(frozen=True, slots=True)
 class Platform:
     """A chat platform the gateway can serve. `factory(setup) -> Adapter`; `env` names the variables
-    whose presence turns it on (the first is its token)."""
+    whose presence turns it on (the first is its token). (1.6) `enabled(plugin) -> bool` also turns it on (a
+    pairing the plugin keeps itself) when config.yaml has no `enabled` for it; `home_env` names the variable of
+    its home channel (default `<NAME>_HOME_CHANNEL`) and `home` is the home when nothing sets one."""
 
     name: str
     label: str
     factory: Ref
     env: tuple[str, ...] = ()
+    enabled: Ref | None = None
+    home_env: str = ""
+    home: str = ""
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        """Whether it sets a key added in 1.6."""
+        return self.enabled is not None or bool(self.home_env or self.home)
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,11 +301,21 @@ class SessionEnv:
 
 @dataclass(frozen=True, slots=True)
 class Task:
-    """A side task with its own model, configured under `auxiliary.<name>` like Hermes' own."""
+    """A side task with its own model, configured under `auxiliary.<name>` like Hermes' own. (1.6) `inherit` names
+    one of Hermes' own side tasks (`HERMES_TASKS`): where `auxiliary.<name>` sets no timeout or temperature, that
+    task's are used (`auxiliary.vision.temperature` for a browser's screenshot task). The route itself is never
+    inherited: an unset route follows the conversation's model, as for any plugin task."""
 
     name: str
     label: str
     description: str = ""
+    inherit: str = ""
+
+
+HERMES_TASKS = ("vision", "compression", "approval", "mcp", "title_generation", "review", "memory_query_rewrite",
+                "tts_audio_tags", "voice_chat", "triage_specifier", "kanban_decomposer", "profile_describer",
+                "curator", "group_router")
+"""(1.6) Hermes' own side tasks (`auxiliary.<name>`), which a plugin's `[[task]]` may `inherit`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,13 +636,20 @@ class _Reader:
         if api is not None and api < ApiVersion(1, 5) and fields["http"]:
             self.problem("http", 'requires api = "1.5" or later')
         if api is not None:
-            self.newer(api, fields["settings"], fields["backends"])
+            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"])
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
 
-    def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...]) -> None:
+    def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...],
+              tasks: tuple[Task, ...], platforms: tuple[Platform, ...]) -> None:
         """What a manifest uses from a later API than it declares (1.6 on)."""
+        for index, platform in enumerate(platforms):
+            if api < ApiVersion(1, 6) and platform.uses_newer_keys:
+                self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
+        for index, task in enumerate(tasks):
+            if api < ApiVersion(1, 6) and task.inherit:
+                self.problem(f"task[{index}].inherit", 'requires api = "1.6" or later')
         for setting in settings:
             if api < ApiVersion(1, 6) and setting.uses_newer_keys:
                 self.problem(f"settings.{setting.key}", 'strict, config and env_first require api = "1.6" or later')
@@ -773,7 +800,8 @@ class _Reader:
     def platform(self, t: _Table) -> Platform | None:
         name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
         platform = Platform(name, t.text("label", required=True), t.handler("factory"),
-                            t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"))
+                            t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("enabled"),
+                            t.text("home_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.text("home"))
         return platform if name and platform.factory else None
 
     def provider(self, t: _Table) -> ModelProvider | None:
@@ -859,7 +887,11 @@ class _Reader:
 
     def task(self, t: _Table) -> Task | None:
         name = t.text("name", required=True, pattern=_IDENT, rule="letters, digits and '_'")
-        return Task(name, t.text("label", required=True), t.text("description")) if name else None
+        inherit = t.text("inherit")
+        if inherit and inherit not in HERMES_TASKS:
+            self.problem(f"{t.where}.inherit", f"must be one of Hermes' side tasks: {', '.join(HERMES_TASKS)}")
+            inherit = ""
+        return Task(name, t.text("label", required=True), t.text("description"), inherit) if name else None
 
     def page(self, t: _Table) -> Page | None:
         surface = t.text("surface", required=True)

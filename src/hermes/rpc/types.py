@@ -16,6 +16,7 @@ from typing import Literal, NewType
 from hermes.core.edits import FileEdit
 from hermes.core.ids import SessionId as SessionId  # the kernel's brand is the wire's
 from hermes.core.ids import TurnId as TurnId
+from hermes.core.program import Program
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
 from hermes.store.queries import IdentifierMatch, Span, TitleMatch
@@ -195,7 +196,16 @@ class AttachmentPart:
     mime: str
 
 
-type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProgramPart:
+    """After an `execute_code` row's `tool_result` in code mode: the program's calls as its last `program.changed`
+    showed them, so a session opened later draws them under the call. The model never sees them."""
+
+    kind: Literal["program"] = "program"
+    program: Program
+
+
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart | ProgramPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

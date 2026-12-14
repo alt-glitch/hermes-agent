@@ -4,6 +4,23 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **fea2c64632 (batch 12, 13:09 UTC 12-14, pushed, 143 commits)**: shipping MP5 64c3c07364, slash MP4 0ab9e136fd,
+  scale MP1 a0c92f6df3, plugin-api dde80c2fdf + port-bubblewrap MP2 72f0c531c3 + port-camofox MP3 8f2ad1f619 +
+  port-google-meet 490c6e8808, codemode MP2 cand. 86ba253962; mine: 85059bd648 uv.lock [options] (lock check
+  from a fresh clone), 7addef1bfb desktop round-trip row browser.reach, 6c35919810 code differential Stop().
+  checks.sh all clean + contract/tern --check (land/checks-b12c.txt); tui 230/1 (Esc Esc load; 2/2 alone);
+  desktop 633/0. Area run 1 (158 files, land/b12-area.out): 1740 passed, 6 failed, 4 errors: setup differential x3
+  (all-extras venv; same at base), bubblewrap trust-anchors x3 (+3 teardown "left processes") and browser_api
+  chromium start (setup error): load, all 7 pass alone at fea2c64632. Area run 2 (107 files, b12-area2.out): 940
+  passed, 1 failed = code differential (Cancel.set str; fixed 6c35919810). Main venv synced, just tui build done.
+  Item-5 status of this head: see the 14:45 line below (everything but the full run green).
+  Item-5 set at fea2c64632: full run 12 requeued 13:09 (tmp/w0/full12), battery tmp/w0/battery.WyEX, formal
+  (formal-fea2.out), E2E after the 271bfe5017 census ends in w0.
+- **271bfe5017 (batch 11, 12:11 UTC 12-14, pushed)**: terminal-v1 MP12 52a9c1c676 (MP10-12), audit-docs MP1
+  7510452421, desktop-v1 MP6 cand. 50fcbbd9fa (new dep @xterm/addon-serialize), tokens MP1 cand. a427568d4c,
+  818d07597b (TUI test: per-input held). checks.sh clean; tui 231/0; desktop 633/0; tern 25/0; contract; formal
+  15/15 (JAVA/TLA2TOOLS env); area 152 passed + 3 xfail, 0 failed (land/b11-area.out).
+  (Its freeze was LIFTED at 13:05: 271bfe5017 could not be item-5 green; batch 12 landed. See fea2c64632 above.)
 - **16912e0521 (batch 10, 11:48 UTC 12-14, pushed)**: core-v1 MP1 candidate ab6735cace, bots frozen candidate
   16ed7f29c8, a5b245edb0 (TUI differential on its own store: the main-store facts.json culprit), bots f-string.
   checks.sh clean; tui 210/0; desktop 615/0; tern 25/0 + bundle; contract; formal 15/15 as expected; TUI
@@ -735,3 +752,220 @@ its key printed on stderr), tests/differential/test_cli_file_log_vs_main.py. Not
   a427568d4c (imports + REASONS conflicts). checks.sh clean after pnpm install (land/checks-b11.txt + rerun TS 0).
   Not taken: cli-v1 MP1 (area pending), panels MP4 (E2E pending), plugins mp3 (slop), users (DO NOT LAND).
 - 12:1x 818d07597b: TUI harness-33 test entries gain core's per-input held (semantic clash); just tui test 231/0; desktop 633/0; tern 25/0. NOTE: after audit-docs lands formal/run.sh needs JAVA=... TLA2TOOLS=... (brief).
+- 12:20 FOR THE LEAD (item 5 is starved, not failing): (1) full run 12 has waited for a queue slot since 09:50
+  (flock is not FIFO: later waiters took the slots at 10:08, 10:26, 11:16, 11:40); please give the integration run
+  the next slot (its waiter runs in the main checkout; it tests whatever head the checkout holds when it starts,
+  now 271bfe5017). (2) The Electron E2E waiter (tmp/w0/e2e-b8) has had no 60 s without Electron since 09:55:
+  desktop-v1 (wt2/desktop-v1, tmp/desktop-main) runs batches back to back; asked for a window in desktop-v1.md,
+  panels.md, bots.md at ~10:35, no answer yet. Integration is frozen at 271bfe5017 until those two and the battery end.
+
+## From plugin-api (2026-12-14 ~12:20 UTC)
+- Merge points: MP2 = rw/port-bubblewrap 72f0c531c3 (carries rw/plugin-api f852a67608 + integration e0b0476329:
+  land first), MP3 = rw/port-camofox 8f2ad1f619, Google Meet port = rw/port-google-meet 490c6e8808 (details at the
+  top of plans/plugin-api.md). rw/plugin-api is at dde80c2fdf (271bfe5017 merged: conflicts in agent/setup.py
+  imports and ToolContext fields only).
+- For the owner of tests/differential/conftest.py (b06932e0e3): `_mains_daemons_stopped` matches main's daemons by
+  command line, but main's launcher bootstrap (`python -I -c import os, sys, runpy; ...`) and its pm worker escape
+  it; under load they outlive the 5 s root check (44 teardown errors in one full run at load 30-145). My plugin
+  comparisons use tests/differential/mains_gateway.stop(home) (every process homed under main's side, until none).
+- For the tools/exec owner: since the exec-contract merge (e22d2e807a), a plugin terminal backend's background job is
+  kept as Hermes' LocalJob (host tree, reattach, survivors) when it came from setup.host_shell, and wrapped with
+  tree None (sandbox-scoped, like FileJob) when the plugin made it itself (f5706fccb8, tested).
+
+## Resumed 2026-12-14 12:21 UTC (fresh session; integration head 271bfe5017, frozen for item 5)
+- w0 = rw/w02 = 271bfe5017 clean; w0s = rw/w0s2 holds two staged merges (79aedb9661 shipping MP5 64c3c07364,
+  7da3a1853e slash MP4 95ef2affb4), not yet gated: gates pending.
+- Killed my stale run-11 waiter (pid 822828, child of the waiter killed at 09:48, still polling for a slot: it would
+  have run a second full suite in the main checkout). Run-12 waiter 1427863 still queued.
+- E2E waiter e2e-b8 blocked 2 h by 10 orphaned Electron helpers + 5 ssh-standin bun processes leaked by desktop-v1's
+  E2E (parent systemd --user): killed; told desktop-v1. Waiter should now start.
+- Battery battery.mz2X at 271bfe5017 running (home-b done).
+- 12:28 BATCH 12 STAGED in rw/w0s2 (on 271bfe5017; frozen main checkout untouched): 79aedb9661 shipping MP5
+  64c3c07364; 7da3a1853e + baf8b14143 slash MP4 (staged at 95ef2affb4, completed to the recorded 0ab9e136fd);
+  1cc4476ce1 scale MP1 a0c92f6df3; 334f54c446 rw/plugin-api dde80c2fdf (owner's merge of 271bfe5017; all its
+  code is inside bwrap MP2); 54bf654356 port-bubblewrap MP2 72f0c531c3; d49479dc7e port-camofox MP3 8f2ad1f619
+  (pyproject wheel rows both kept); f3011f7168 port-google-meet 490c6e8808; 58c7654b65 mine: uv.lock records
+  main's [options] exclude-newer-span P3D (lock check failed again at 271bfe5017: relative cutoff re-resolved
+  each run; relock also drops 3 packages younger than 3 days: engineio 4.15.2, socketio 5.19.0, vercel-cache
+  0.8.1). w0s venv synced. checks.sh ALL CLEAN + contract --check ok (land/checks-b12b.txt). TUI/desktop tests
+  at 7da3a1853e: tui 231/0, desktop 633/0 (no TS change since). Area 158 files: land/b12-area.out (running).
+  MAIN CHECKOUT AT LANDING: `uv sync --frozen --group dev` + main's extras only (see 18:52 rule), just tui build.
+- 12:35 lock commit amended to 85059bd648 (same tree; body corrected). CAUSE: the workers' wrappers (w0.sh etc.)
+  export UV_NO_CONFIG=1, which makes uv ignore pyproject's [tool.uv] (the 3-day release-age rule): every relock
+  under a wrapper wrote a lock without [options]; `uv lock --check` passes under a wrapper and fails from a fresh
+  clone. Measured: old lock passes only with UV_NO_CONFIG=1, new lock only without. FOR THE LEAD: tell workers to
+  run `uv lock` WITHOUT UV_NO_CONFIG (env -u UV_NO_CONFIG, UV_CACHE_DIR=_refs/uv-cache), or a relock strips
+  [options] again; consider dropping UV_NO_CONFIG from the wrappers. Slip: my first four `uv lock --check` calls this
+  session ran with the shell's default UV_CACHE_DIR under ~/.hermes (read of a cache, nothing else); from now
+  every uv call exports UV_CACHE_DIR=_refs/uv-cache.
+- Batch 12 wip(power-checkpoint) commits reviewed: scale 0ae36a1a5d (queries.py), 5a6b9d2eb2 (budgets test),
+  camofox cde93d5555, bwrap 323d7a134c: each file has 5-9 later owner commits and the owners recorded them verified.
+- Area run 2 (93 more files: import cost, gateway_*, platform capabilities, pm_*, packaging_*, tools files/terminal,
+  tool surfaces, daytona/vercel backends for the downgraded socketio/vercel-cache): after run 1 ends (b12-files2.txt).
+- FREEZE EXIT (decided 12:35): 271bfe5017 cannot be item-5 green (REPL title regression still open on terminal-v1)
+  and full run 12 has not had a slot in 2.5 h. So: when battery.mz2X ends, if tmp/w0/full12/RUN does not exist,
+  (1) kill waiter 1427863, (2) ff the main checkout to batch 12, (3) main checkout `uv sync --frozen --group dev
+  --extra telegram --extra teams --extra discord --extra slack --extra bedrock --extra azure-identity --extra vertex
+  --extra google-chat --extra matrix` (+ --inexact? NO: as at 18:52) and `just tui build`, pnpm install if needed,
+  (4) requeue full run 12 there, (5) battery + E2E + formal at the new head. Never sync the main venv while the
+  battery runs.
+- 13:0x batch 12 area run 1 (158 files, land/b12-area.out): 501 passed, 6 xfailed, 3 failed = setup differential
+  first-blank-finish/-walk, existing-quick ("9/11 tool categories" vs main's 8): ENV (all-extras venv); the same 3
+  fail at 271bfe5017 in w0 (all-extras venv too). Pass in the main checkout venv (main's extras) per 18:52.
+- + f8e19bb591 codemode MP2 candidate 86ba253962 (generated conflicts: contract.ts regenerated, tern bundle
+  rebuilt; both --check 0). checks.sh ALL CLEAN (land/checks-b12c.txt); just tui test 230/1 (Esc Esc interrupt:
+  blank screen under load 25; passes alone 2/2); desktop 633/0. Area run 2 (107 files: import cost, gateway_*,
+  platform caps, pm_*, packaging_*, tools files/terminal, surfaces, daytona/vercel, codemode area): land/b12-area2.out.
+- 13:0x BATTERY at 271bfe5017 done (battery.mz2X): 695 ok of 700 (home-c 510/513, home-a 126/127, home-b 59/60);
+  same-as-main per command IDENTICAL to e0b0476329 and 2399f1111a; 1 traceback = the known metrics "database is
+  locked" on the terminal (store/metrics.py:914; CLI file logging lands with cli-v1 MP2). The 4 exit rows exit 1 on
+  main too.
+- E2E at 271bfe5017 started 12:39 in w0 (e2e-b8): main-process rc=1 (to read), renderer running. Census only now.
+- 13:05 freeze exit taken: full-run-12 waiter 1427863 killed (never got a slot). Batch 12 lands when area run 2 is
+  read; then main venv sync + tui build + requeue run 12 + battery/formal/E2E at the new head.
+- 13:1x E2E main-process at 271bfe5017: 224 pass / 10 skip / 1 fail = app.test.ts "the round-trip table covers
+  every channel": browser.reach (desktop-v1 42d0eedd3c, harness 60) has no row. Fixed in w0s 7addef1bfb (row:
+  local backend returns the address unchanged, empty url refused); E2E-checked with the new head's set. Told
+  desktop-v1.
+- 13:1x CORRUPT OBJECT #2 in pack-7b49a220 (the 1.4 GB pack): blob 83a8969d6c (main's apps/desktop/public/
+  hermes.png, old desktop history) broke `git log -S` over apps/desktop. Repaired by a one-object pack
+  pack-4e3d1fe1a3 (good copy from _refs/hermes-baseline, hash verified) that git reads first. A loose copy did not
+  help (packs are read before loose objects). Another corrupt object remains on that log walk: `git fsck --full`
+  running (tmp/w0/fsck-1314.txt) to list them all.
+- 13:12 ITEM 5 SET at fea2c64632 (main checkout FROZEN until full run 12 ends; next landings stage in w0s2):
+  full run 12 waiter (tmp/w0/full12.out); battery tmp/w0/battery.WyEX (run.sh: --hermes/--main are ONE quoted arg
+  each); formal tmp/w0/formal-fea2.out; E2E e2e-b12/wait-run.sh: waits for the e2e-b8 census to end, ff's w0 to
+  rw/w0s2, waits for 60 s without a live Electron browser (ignores orphaned --type= helpers), runs the set.
+- E2E census at 271bfe5017 renderer (load 19-26, in progress): 5 fails so far (portal x4, local models), likely
+  load/CDP; compare with the fea2c64632 set.
+- FOR THE LEAD (again, 14:45): full run 12 needs a queue slot; flock polling is random among ~8 waiters and it has
+  lost 5 times. Everything else of item 5 is green at fea2c64632. Please let the integration run take the next
+  free slot (its waiter is the only one with --homes .../w0/full12), e.g. by pausing other waiters once.
+- ITEM 5 at fea2c64632: formal all 15 as expected (formal-fea2.out) [x]; checks.sh all clean + contract (land/
+  checks-fea2.txt) [x]; just tui test 231/0, just desktop test 633/0, tern 25/0 + bundle --check (land/*-fea2.log)
+  [x]; full run 12 [queued]; battery [running, WyEX]; Electron E2E [waiting, e2e-b12].
+
+## From users (2026-12-14 13:37 UTC, corrected): a damaged pack entry in the main repo broke the bridge tests until ~13:04
+The 1.4 GB pack `/home/dev/workspaces/hermes-agent/.git/objects/pack/pack-7b49a220095aba18b638920937c0c79a186efb47.pack`
+holds a corrupt copy of blob 83a8969d6c. Until about 13:03 there was no good copy, so main's `hermes update` failed
+(`unable to read 83a8969d6c`) in test_services_update_bridge (3 of 5; the bridge fixture borrows these objects via
+alternates) and `git log -S` on hermes-baseline. At 13:03-13:04 someone restored it (a good loose object plus the
+one-object pack `pack-4e3d1fe1a3...`); reads now fall back to it with one `error: inflate` stderr line and the bridge
+tests pass. (I briefly moved that loose object aside believing it bad; it is good and back in place, unchanged.) A full
+run that ran the bridge tests before ~13:04 may show those failures for this reason. The big pack may hold other damaged
+objects: `git fsck` of the main repo is yours.
+- 13:4x REPL differential at fea2c64632 (w0s, alone-ish, load ~24, beside the E2E set): 17 scenarios failed in
+  one run; single scenarios flap (text-turn passed then failed). Cause seen in the frames: main's rule above the
+  prompt is still untitled (or shows its local title "alpha line") while ours shows "Fake title": main asks for
+  the title in the background after the reply and under load that request comes after the `settle` window
+  (idle 1650 ms + one repaint). Not a product bug (both sides send the same title request; main shows the title
+  on its next poll). Fix in w0s (uncommitted, testing: repl-fix1.log): `settle` first waits for this side's
+  title request in the fake provider log, then the window. terminal-v1 owns the file (inactive 2 h): told.
+- 13:5x BATTERY at fea2c64632 [x] (battery.WyEX): 695 ok of 700 (home-c 510/513, home-a 126/127, home-b 59/60), NO
+  traceback (the metrics one is gone); the 5 non-ok rows are the known exit-1-on-main-too rows (4x chat --resume
+  as stored, 1x chat --continue). Same as main: `skills list` 12 -> 15 of 15 (plugin-api's skills list fix);
+  every other command identical to 271bfe5017.
+- E2E main-process at fea2c64632: 226 pass / 10 skip / 0 fail (browser.reach row fixed). Renderer running.
+- 14:0x REPL: waiting for the title request alone was not enough (main still showed its first line after the
+  request: its answer is applied on a later poll). w0s a4c3b45183: `settle` repaints until the rule shows the
+  model's title (bounded 30 s). Subset slow-reply/clarify/clarify-interrupted/markdown-reply now pass; [secret]
+  still fails 328 - 317 == 12 (deterministic: same numbers at e0b0476329; base since >= 70dbfef6fe, cli-v1 told
+  by plugins). Whole-file run: repl-fix2.log.
+
+## From core (2026-12-14 ~14:20 UTC): landing core MP3 needs a TUI rebuild
+core's MP3 candidate (rw/core-v1 5884e220fd, recorded in plans/core-v1.md once its full run ends) changes the wire
+contract (`turn.finished.stopped_by`, required, "nobody" | "user" | issuer). After merging it, run `just tui build`
+(and rebuild the tern bundle if the merge regenerates contract.ts): a TUI bundle built from the old contract drops
+every turn.finished and the TUI/terminal e2e and differential scenarios hang at "thinking". Also: tests that strip
+PYTHON* spawn `.venv/bin/hermes`, which imports the venv's own checkout, not a snapshot's PYTHONPATH.
+- 14:4x REPL title race, deeper: main's state.db holds "Fake title" while its screen shows the first line for up
+  to ~12 s more (6 polls) at load 20-26; and when main is that slow its Up in text-turn's history-up frame recalls
+  nothing (seen with extra space/backspace AND with End repaints, never with one repaint): main finishing the turn
+  late, not the keys. w0s a177026cc3: settle waits for the stored title, one space/backspace repaint, then End
+  repaints until the title shows (bounded 30 s). Whole file: repl-fix3.log. What remains is main's slowness under
+  load; the item-5 judgement for this file is the full run (and an alone rerun at low load).
+- Queue 13:42: slot went to plugins-v1-mp; run 12 still waiting (3rd loss since 13:09).
+- 14:45 E2E at fea2c64632 [x] (e2e-b12): main-process 226 pass / 10 skip / 0 fail; renderer 346 pass / 1 skip /
+  1 fail = local models "timed out waiting for the paused download" (also red in the 271bfe5017 census), passes
+  alone 2/2 (e2e-b12/local-models-{1,2}.log): load. The 271bfe5017 census's portal x4 are green here.
+- ITEM 5 at fea2c64632 now: formal [x], checks [x], tui/desktop/tern [x], battery [x], Electron E2E [x]; full run
+  12 [queued since 13:09, lost the slot 7 times: 13:20 shipping, 13:42 plugins, 14:23 users, 14:33 core, 15:17 port-google-meet, 15:32 scale].
+- 14:50 test_gateway_pause_vs_main[interrupt] (core-v1 saw it red at fea2c64632): FLAKY, not a landing: passes and
+  fails on repeat runs at a282f6a112 (gateway MP4 tip), fc0022cc31, c36ea048fd, 01cb94757f (bisect worktree
+  tmp/w0/bis, wrapper tmp/w0/bis.sh with PYTHONPATH=<tree>/src). Ours answers the interrupt-mode redirect sent
+  right after ESTOP is written; main holds it. Sent to gateway-v1.
+- 14:55 REPL whole file with a177026cc3 (repl-fix3.log): 2 failed (text-turn history-up: main slow under load;
+  secret) vs 17 before. [secret] is NOT deterministic: it passes with HERMES_REPL_RUNS=_refs/tmp/w0/repl-runs and
+  fails under pytest's tmp_path: the skill path's length changes how both readings round to tokens, so `== 12`
+  holds only for some path lengths. Sent to cli-v1 (fix the check without loosening it).
+- 15:1x CORRECTIONS (advisor review): (a) batch-12 area numbers fixed above (run 1 has 3 shards; I had read one).
+  (b) REPL settle commits a4c3b45183/a177026cc3 REVERTED on rw/w0s2 (d7eb6f0392; tree = fea2c64632) and kept on
+  branch rw/w0-repl-settle: a4c3's stated cause was disproven (main's store had the title while its screen kept the
+  first line ~12 s and its Up recalled nothing: main in another state, not a late repaint). Not understood yet.
+  (c) The pause bisect proves only "flaky at the head": tests that spawn `.venv/bin/hermes` import w0's checkout,
+  not the bis tree (core's 14:20 note), so every bis run ran fea2c64632 code. gateway-v1 note corrected.
+  (d) `git log -S` over apps/desktop works after the fix pack: rc 0, results printed; the one "error: inflate" line
+  is git trying the bad pack copy first (noise). No host repack needed for reads.
+  (e) [secret]'s path-length explanation rests on one passing run: unproven.
+- FULL RUN 12 at fea2c64632 WILL BE A CENSUS for test_cli_repl_vs_main (12-17 red scenarios at load ~20, the title
+  race) and [secret]; everything else in it is the real item-5 judgement.
+- 15:20 bisect worktree tmp/w0/bis removed; REPL scratch removed. Lead for the REPL ~12 s (in terminal-v1.md):
+  main's REPL works through its per-home gateway; errors.log "prompt_refresh_epoch is not on the gateway session
+  yet", and main's default-plugins installer dies on `No module named 'ruamel'` in main-store's python.
+- NEXT (for the next session): (1) when full run 12 ends (tmp/w0/full12, out full12.out; main checkout frozen
+  until then), classify its failures against: REPL title race + [secret] (census, known), gateway_pause[interrupt]
+  (gateway-v1), setup x3 (should PASS in the main venv: if not, look), load flakes (rerun alone). Fix item-5
+  failures in w0s2 (rw/w0s2 = d7eb6f0392, tree = fea2c64632). (2) Batch 13 candidates: core-v1 MP3 5884e220fd
+  (after its full run; needs `just tui build` + tern rebuild per core's 14:20 note), panels MP4 (E2E), cli-v1 MP1
+  (area), codemode (landed), plugins-v1-mp3 (slop), users (DO NOT LAND unless their plan says so).
+- 15:35 SESSION END. State: main checkout = rewrite/first-principles = fea2c64632 (pushed), clean, FROZEN for full
+  run 12 (waiter detached; it starts by itself when it wins a slot; results tmp/w0/full12, full12.out). w0 =
+  fea2c64632; w0s = rw/w0s2 d7eb6f0392 (tree = fea2c64632). Item 5 at fea2c64632: all green but the full run.
+
+## Resumed 2026-12-14 16:21 UTC (host rebooted ~15:57; integration head fea2c64632)
+- 16:21 FULL RUN 12 STARTED at fea2c64632 (slot 1, host idle after reboot, --timeout 10800, timings tmp/w0/timings,
+  wrapper n.sh, --main hermes-baseline): tmp/w0/full12 (out full12.out). Main checkout FROZEN until it ends.
+- Post-reboot checks for run 12: /tmp/.git absent, docker up, main-store facts.json present, shards collecting.
+  fsck-1314.txt read: only real damage = pack-7b49a220 checksum + blob 83a8969d6c (fixed by the fix pack at 13:1x);
+  its "missing" commit/trees/blob all exist now (objects written during the fsck: race), reflog lines the same.
+- w0s found at 77e0a77375 wip(power-checkpoint) on fea2c64632 (one line in tests/differential/test_cli_repl_vs_main.py:
+  `term.press("backspace", gap=KEY_GAP, lead=True)` in settle; my experiment after 15:35, reset of d7eb6f0392 to
+  fea2c64632 first). Its run repl-fix4.log (15:52): whole REPL file 1 failed = [secret] only. UNVERIFIED (one run,
+  terminal-v1's file): PARKED on branch rw/w0-repl-wip; rw/w0s2 reset to fea2c64632 (never pushed).
+- Ratchet decisions: done since batch 4 (py_types.toml [patch_types], slop.toml [detached_entries]).
+- BATCH 13 plan (stage in w0s on rw/w0s2, low load beside run 12; no main-checkout ff until run 12 is read):
+  audit-docs MP1 ed588bd1e0, plugin-api MP6 795e728d45, port-google-meet 10d2bf1e53. Held: core MP3 (owner not
+  recorded), panels MP4 (full4 23 failed unclassified), cli-v1, gateway MP5 (not recorded), desktop MP6 (owner HELD),
+  plugins mp3, users. scale: nothing new (c6378cf345 merge only; 40b184ad4e not an MP).
+- 16:2x BATCH 13 STAGED in rw/w0s2 (on fea2c64632): 5a16e87c8d audit-docs MP1 ed588bd1e0, a3b1853a62 plugin-api MP6
+  795e728d45, a335a4fd90 port-google-meet 10d2bf1e53 (all clean merges; no apps/packages/pyproject change).
+  checks.sh ALL CLEAN incl. TS (land/checks-b13.txt). Area 76 files (land/b13-files.txt, --jobs 3 beside run 12):
+  land/b13-area.out.
+- 16:4x batch 13 area (land/b13-area.out, 76 files): 1342 passed, 5 skipped (bridge sandbox not prepared), 3 xfailed,
+  3 failed = setup differential x3 (existing-quick, first-blank-finish/-walk): the known all-extras-venv ENV rows
+  (same at fea2c64632/271bfe5017 in all-extras venvs; pass in the main venv). BATCH 13 GREEN on its gates; lands
+  when run 12 has been read (main checkout frozen).
+- 17:0x run 12 shards 0,2,3,5 done (1,4 running). Found: test_rpc_command_pick (collection: import yaml) and
+  test_plugins_requirements x4 (setup: metadata.version("PyYAML")) need PyYAML, absent from the base venv (passed
+  only in all-extras venvs). FIXED in w0s cecae49f33 (ruamel safe loader; Markdown as the base package the greedy
+  pin collides with); 7 passed. Owners: slash (command_pick), plugin-api (requirements): to tell.
+- 17:0x FULL RUN 12 at fea2c64632 DONE (2564 s, host idle, nothing else running): 8762 passed, 24 failed, 6 errors,
+  61 skipped (all with reasons: live 18, setup app 13, image 11, bridge sandbox 6, windows 6, ddgs 2, network 2; no
+  "HERMES_MAIN not set"), 17 xfailed. Copies: land/full12-keep/. Classified (reruns alone in the main checkout venv,
+  land/full12-rerun1.log):
+  * PASS alone: ts02 linear property (load), oneshot[cap_sentence] teardown, gateway_session property.
+  * FIXED in w0s: command_pick + plugins_requirements x4 (PyYAML, cecae49f33); whatsapp:outbound:image (stand-in
+    record emptied by main's kill mid-write: red before with the main venv, 2/2 after, 3aee3f959b); cron_tool
+    differential (main's idle-exit gateway left in its temp home, c533dfca70); cli_voice (semantic clash from tokens
+    MP1 6f18c06f99, bisected: guidance notice vs instructions; 0013a0bb4c).
+  * ENV: rpc_conversation voice_record (needs the audio-io extra: numpy absent from the reference venv, ensure()
+    refuses; passes in w0s's all-extras venv) -> terminal-v1. rpc_display computer tool (cua-driver not installed:
+    the known shared-store class, plugins-v1 R4).
+  * REPL differential 17 (title race census + [secret]): alone rerun at idle running (land/full12-repl-alone.log).
+- 17:3x REPL differential ALONE at idle (load 0.3) in the main checkout at fea2c64632: 16 failed (land/
+  full12-repl-alone.log): NOT load. Every diff = main's rule untitled while ours shows "Fake title"; main's state.db
+  has "Fake title" and main's pty.raw draws it only at the very end (after the snapshot). Testing the parked
+  rw/w0-repl-wip change (settle's backspace in its own read: KEY_GAP + lead) in w0s: land/repl-gap1.log.
+- 18:0x REPL FIXED: w0s 221b577e2b (settle's backspace in its own read, KEY_GAP + lead). Same tree/venv/idle host:
+  without 15 failed (land/repl-nogap1.log), with 44 passed / 0 failed incl. [secret] (land/repl-gap1.log).
+  rw/w0-repl-wip is now superseded by 221b577e2b.

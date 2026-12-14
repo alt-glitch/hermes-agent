@@ -263,7 +263,7 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
     status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
     # One that came back because the turn was stopped (`[Command interrupted]`, exit 130) ended interrupted: the
     # wire says so (terminal W3), while the status stays main's reading for every main-parity reader.
-    return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits), stopped=ctx.cancel.is_set)
+    return ToolOutcome(_bound_json_error(result), status, shown=tuple(edits), stopped=ctx.cancel.is_set)
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,

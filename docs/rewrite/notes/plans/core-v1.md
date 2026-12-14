@@ -11,14 +11,78 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate fb52cfa1d5 (rw/core-v1; ab6735cace + harness 68 and 9 tests, harness 10 MCP pager, 11 cache write; integration 51fcf3f27c merged in f0b36324a2): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 13, 16a, 22, 23, 24 (property), 31 (steer with files queued), 33, 37, 38, 42, 54,
-  57 part 1, 10, 68. Checks at ab6735cace (bc8a48e86f: ty, ruff, boundaries, patterns, slop, type counts clean again): checks.sh all clean (ty, ruff, boundaries, patterns, slop 0 rows, type counts 0,
-  just typecheck/lint/fmt-check 0). TS after the merge (1288a85a86, no TS since): tui 0, tern 0, desktop 0,
-  typecheck 0. Area suites + differentials with HERMES_MAIN (`_refs/tmp/core-v1/area-mp1.log`, 1288a85a86): all
-  pass except test_cli_repl_vs_main under load 65; standalone it passes but clarify-interrupted, which was the
-  Status.INTERRUPTED change (152fddbd67), reverted in 85606932fa; rerun at 85606932fa (`repl2.log`): 23 cases hit FileNotFoundError on `_refs/main-store/runtime/facts.json` (another worker re-staging main's runtime at that moment; they pass once it is back), and `secret` reads 11 vs 12 tokens: fails the same on base 51fcf3f27c (base, not mine). Full suite
-  queued from snap at ab6735cace (`full/mp1c.out`, results `full/mp1c`).
+- MP1 LANDED as ab6735cace (batch 10, integration 16912e0521). Its later candidate fb52cfa1d5 (harness 68, 9, 10,
+  11) folds into MP2 below; the old mp1c instructions (snap pinned at fb52cfa1d5, base 51fcf3f27c) are void.
+- MP2 ccbc669afe (superseded by MP3, which contains it): checks.sh clean; area 2351 passed / 2 (one fixed in MP3,
+  one load flake). Full suite (12:40-13:42, `full/mp1c.out`): 5307 passed, 40 failed, 2 shards TIMED OUT at 3600 s
+  (host load, and probably the isolation hole: wt2/core-v1 changed under the run, contract + stale TUI dist at
+  ~13:20-13:40, and TUI/CLI e2e spawn wt2's code, so their failures/timeouts are suspect). None of the 40 is in
+  core's area or from core's changes as far as checked at the MP3 head:
+  gateway_pause[interrupt] fails the same on integration fea2c64632; cli_vault (keychain extra) and
+  cli_version[shallow] (git clone) are environment; gateway_telegram photo and cli_config[0] pass when rerun;
+  code differential fixed (d320bfdc6e); code-mode e2e is a load flake; cli_status/services_setup/cli_voice/plugins_cli
+  are other areas (not rerun). No integration full run to diff against yet (W0's full12 had not run).
+- MP3 candidate 5884e220fd (rw/core-v1; integration 271bfe5017 merged in ccbc669afe): c05008aa37 (31 slice A:
+  steers carry files), dd494e0313 (37 residual: waiting results run when the conversation is opened), cf123cd840
+  (33 TLA model), abe3de5a1a + 073cd64fb2 + ff8e984fa8 (13d subdirectory hints: differential vs main's tracker +
+  integration), d320bfdc6e (codemode differential's Cancel.set), 584cee925f + 0bdc723aa6 + 2d41b7db2e (22 wire:
+  `turn.finished.stopped_by` nobody|user|issuer incl. the agent's own stops), c38ad88d91 (cancelled clarify without
+  notice: terminal's clarify-interrupted xfail removed), 2d41b7db2e (a mid-turn message yields a running foreground
+  command to the background, main 463292351f: terminal's busy-interrupt xfail removed), b7cdd2057a (AC10: a
+  request restated on its own row survives the next compaction; base bug), 1f62c5a8be (harness 1: execute_code-only
+  rounds refunded, differential vs main; TUI fixture stopped_by), 5884e220fd (refund after the round as main: the
+  first version moved the warning off a program round at the threshold, caught by a new differential case; a
+  yielded command's first output filtered; hint -> .env link refused, tested). 5884e220fd: ruff, ty, type counts,
+  slop clean (Python-only change after 1f62c5a8be's full TS checks).
+  Checks at 1f62c5a8be: ty, ruff, boundaries, patterns, slop 0, type counts 0, just typecheck/lint/fmt-check 0,
+  contract --check 0, tern bundle --check 0 (b7cdd2057a log: tmp/core-v1/checks/b7cdd2057a.log). TS tests: tui
+  231/231 after the fixture fix, renderer 396/396, desktop 632/633 (connections-store lock race at 14.5 s: desktop's
+  store, not core), tern 25/25. Area suites at 2d41b7db2e (tmp/core-v1/area-mp3b.log): 2392 passed, 3 failed: AC10
+  (fixed b7cdd2057a), test_rpc_code_mode stop + test_rpc_conversation drop-mid-turn (load flakes: both pass twice at
+  the head). Targeted suites after 2d41b7db2e: compaction (property, regressions, differential) pass; budget
+  differential 10/10; TUI differential busy x3 + clarify x2 pass vs main (after `just tui build`).
+  Full suite QUEUED (not started at 14:21): snap = 5884e220fd (wt2/core-v1 fast-forwarded to the same commit), `full/mp3.out`, results `full/mp3`. Do not move snap
+  once `ps -eo args | grep '[p]ython3 scripts/test/shards.py --jobs 6 --wrapper .*core-v1/snap'` shows it running.
+  When it ends: compare with integration's full run (none yet); list test files with no junit testcase (a shard
+  that hit 3600 s leaves files unrun) and run those; then mark MP3.
+  FREEZE wt2/core-v1 at 5884e220fd until `full/mp3.out` ends: snap/arena share wt2's .venv, and tests that strip
+  PYTHON* (tests/e2e/test_cli_tui*.py, CLI e2e) spawn `.venv/bin/hermes`, which imports wt2/core-v1/src and runs
+  wt2's apps/tui/dist. MP4 work goes on in scratch worktree `_refs/tmp/core-v1/w4` (branch rw/core-v1-w4, now at
+  5884e220fd = wt2, wrapper w4.sh); fast-forward wt2 after the full run.
+
+## Next (core, 14:00 UTC; kickoff items: 42 done (residual parity), 37/38 done (+ reopen delivery), 31 slice A done,
+## 33 done (+TLA), 4 done, 16 mostly, 66 gateway's (not landed: their MP5), 13 epoch + 13d done, 22 done (wire too),
+## 23 mine done (oauth refresh not mine), 24 core rule done (wire needs desktop/slash), cron estop done)
+1. Record MP3 (5884e220fd) when `full/mp3.out` ends. Then merge integration again before MP4 (rebuild the TUI
+   bundle after merging).
+1b. Cron without a workdir must skip context files in the prompt AND the hints (main cron/scheduler.py:2375
+   `skip_context_files=not bool(workdir)`, #9441: a cron job relaying stdout leaked AGENTS.md). Here cron/run.py:80
+   sets nothing, so a no-workdir run (cwd = HERMES_HOME) loads the home's context files and hints from
+   e.g. plugins/*/AGENTS.md. Fix: SessionOptions.skip_context_files (bool) folded into setup.context_files; cron passes
+   it when no usable workdir. Check main's gateway auto-resume (run_auto_resume.py:69 skip_context_files=True) too.
+2. Port main's tool-loop guardrails (plugin-api found `tool_loop_guardrails.*` configured but never applied: a
+   silent behaviour change). main agent/tool_guardrails.py (820 lines) + run_agent.py:1308-1370 call sites. Intent
+   from its history: warnings appended to the tool result ([Tool loop warning: <code>; count=N; ...]) never stop a
+   call: exact failure (same args) warn at 2, same tool failing with different args warn at 3, idempotent tools
+   (read_file, search_files, web_search, ...) with no progress warn at 2; an IDENTICAL call (tool, args, result)
+   past 5 is not run but answered with a 'Tool loop steer' naming the attempt number (11da2bebc7, b44fec404d,
+   7959b8b116) on every surface; same_tool_failure halts the turn only with hard_stop_enabled (default on for
+   unattended platforms: not cli/tui/desktop/acp/subagent/api_server; ee2147f9e6, 384fc4bf83, 76648a7faf);
+   pollers (process_manage, *_poll, *_get_result) never count (5fe3154766); rate-limited/throttled retries are
+   not replays (455e0a7402, 7d0fb393b7, f398febd54); a harness refusal is not a failure (c962c698f8, 9814fb9286);
+   a landed edit resets progress for reads (5f692637c0; PROGRESS_RESET_TOOL_NAMES); repeating 2-4 call cycles are
+   caught (1fec70ea48); byte-identical repeat results >= 512 chars become a reference stub from the 2nd repeat;
+   execute_code metadata ignored in the result hash (0cc43227d9); notices land on multimodal results (49c1b8bbfe);
+   JSON results judged by top-level shape (32fe390d6d, 28734be0e5); per-turn caps web_search 50, subagents 50.
+   Plan: a pure controller in hermes.agent (decisions as typed values), wired in turn._answer / _run; differential
+   vs main's controller on generated call sequences (like the hints differential), plus an e2e.
+3. 31 slice B (honest steer receipts) and 24 wire (Interrupt.turn required, scope=session) need desktop/slash/
+   gateway: propose under "From core" in their plans first. 42 residual (background child asks while a later
+   parent turn runs) needs session-level prompts on the wire. 16: persist the learned picture limit.
+4. Other asks still open: /review /refine entry points, /compress here/--keep/--preview, personality pivot row,
+   /context details, sessions.update{cwd}, slash's /billing /login backends, /reload mcp|skills seams,
+   users' 49 vault side (OneTimeCode in tools/browser/handlers/vault.py:243 and exec.py:171), item 1 refund
+   (execute_code-only rounds), 57 rest (SDK default code 1, paused container, ssh 255).
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -219,7 +283,7 @@ the session), 3. 19 (resume with history missing), 4. 57 (lost exit code read as
 
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
-- [ ] **1** Batching tool calls (partial): Restore main's iteration refund for execute_code-only rounds (or add a REASONS row); answer the report's 10 code-mode questions before building general code mode. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 1.
+- [~] **1** (refund for execute_code-only rounds DONE 1f62c5a8be, budget differential vs main; general code mode is codemode's) Batching tool calls (partial): Restore main's iteration refund for execute_code-only rounds (or add a REASONS row); answer the report's 10 code-mode questions before building general code mode. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 1.
 - [ ] **2** Parallelizing independent reads (partial): Replace ToolSpec.parallel_safe with typed Access = Exclusive | Shared(claims); a pure segment planner; tool_call takes its access from the resolved target; Hypothesis property on plan(). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 2.
 - [ ] **3** Keeping dependent writes in order (holds-unproven): Move the scratch write-then-read E2E into tests/e2e and add the planner property from 2. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 3.
 - [~] **4** (EndReason.ERROR catch-all not built: a new EndReason member touches every exhaustive match on it
@@ -235,19 +299,23 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [x] **11** (hub writes the schema cache on the offering thread; three clean runs) Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
 - [x] **12** (built by tokens, rw/tokens b422f1d606; `fit_batch` keeps `Ran` when it lands second) Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
 - [~] **13** (8f0e8dc0a9: `ConversationState.epoch` + `served(key, fresh)`; read, skill_view and screenshot
-      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. Left: (d)
-      subdirectory hints, MCP instructions on first tool_describe, a screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
+      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. (d) DONE
+      abe3de5a1a/073cd64fb2: `prompt.hints.Hints`, differential vs main's tracker + integration, reset per epoch
+      (REASONS row). Left: MCP instructions on first tool_describe (main does not send them either: skip), a
+      screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
 - [ ] **14** Keeping the prompt prefix stable across turns (broken): Per-turn instructions become a typed TURN_GUIDANCE part on the user row, not the system message; a RuntimeDelta at resume and route change makes /model a recorded reset with one marker row; persist the Anthropic split; a CacheBreak record. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): Hosted tools decided once on ToolSurface.hosted and rendered per api mode in the replaced tool's slot; property: tools[] bytes identical across turns and resume per route. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
 - [~] **16** (16a done 905e870baa + property 7cf0cadfee: `retry_repair._too_large` (main's shrink retry, 4 MB or the named
       side), `Reshaped.pictures` -> `Images.keep_within`, `Images.request` sends later pictures within it, shrunk
-      once; the resizer moved to `hermes.model.pixels`. Tests: tests/integration/test_agent_image_too_large.py (2,
-      two mutants red), tests/property/test_model_pixels_fit.py (accept-gate mutant red). Left: the limit is in
+      once; 1288a85a86: the resizer stays in `hermes.tools.media.vision.pixels` (+ `fit`), the model keeps
+      `hermes.model.pictures.PictureLimit`/`Fitter`, the session hands `fit` to `Caller(pictures=)`. Tests:
+      tests/integration/test_agent_image_too_large.py (2, two mutants red), tests/property/test_tools_pixels_fit.py
+      (accept-gate mutant red). Left: the limit is in
       memory (a resumed session pays one refusal again); 16b replay frontier (main is the same)) Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
 - [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
-- [~] **22** (80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
+- [~] **22** (wire half DONE 584cee925f: `TurnFinished.stopped_by` user | StopIssuer value; 80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
       stays), every producer typed (kanban, cron, profile, delegation, review, web_extract, Live.close =
       gateway_shutdown), exit reasons as main's; tests/integration/test_agent_stop_cause.py. Left: the cause on the
       rpc wire (`turn.finished` says `interrupted` for all; a field would need the TS fixtures touched)) Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
@@ -259,8 +327,8 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
       unknown turn, with hold, leaves the running claim, its cancel and the held flags alone; mutant red. Left: the
       wire change (Interrupt.turn required for user stops, scope=session for /stop and shutdown): desktop's rerun
       path and slash /stop still send none) Making sure a late stop can't kill the next turn (partial): rpc wire: Interrupt.turn required for user stops, explicit Interrupt.scope=session; TurnClaimMachine stale-interrupt rule and e2e (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
-- [ ] **30** Steering a running turn vs queueing the next one (partial): config.get over RPC returns ConfigValue(value, source) so the terminal UI can tell an explicit busy_input_mode from the default (D item 30). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
-- [ ] **31** Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
+- [x] **30** (terminal solved the default with `ConfigSnapshot.explicit`, ffb2561379; tests/e2e/test_cli_tui_busy.py no-mode case passes) Steering a running turn vs queueing the next one (partial): config.get over RPC returns ConfigValue(value, source) so the terminal UI can tell an explicit busy_input_mode from the default (D item 30). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
+- [~] **31** (slice A DONE c05008aa37: steers carry files into the running turn; slice B honest receipts left) Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
 - [ ] **32** Preserving the order of rapid-fire corrections (partial): TurnHost.take_steers() takes every consecutive steer at the inbox head; one typed inbox shared by the REPL and RPC; a stateful property over the real Live. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 32.
 - [~] **33** (2026-12-14 rework on rw/core-v1, the lead's 23:20 design: per-input hold `Entry.held` set at the
       Stop itself (every queued input with `hold`, a leftover steer always, a steer returned by the stopped turn);
@@ -295,7 +363,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **49** Redacting verification codes without redacting PR numbers (broken): hermes.tools.browser.vault registers codes as the typed OneTimeCode with origin and expiry, not as an ExactSecret (E item 49). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 49.
 - [ ] **51** Making bash, file uploads and file reads agree on the working directory (broken): ctx.workdir() returns the active environment's cwd for file tools, @file and checkpoints; ctx.project_root stays for containment; a Staging value mounts attachments into sandboxes. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 51.
 - [ ] **52** Preserving concurrent edits to the same file (partial): Add the remote twin of the publication test (peer stage hook rewrites the target). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 52.
-- [ ] **53** Turning timed-out commands into background jobs (partial): Processes.adopt hands a live foreground child to the background on a steer (main 463292351f) or, opt-in, at the deadline; typed Backgrounded result. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 53.
+- [~] **53** (the steer/redirect half DONE 2d41b7db2e: main 463292351f yield; the opt-in deadline half left) Turning timed-out commands into background jobs (partial): Processes.adopt hands a live foreground child to the background on a steer (main 463292351f) or, opt-in, at the deadline; typed Backgrounded result. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 53.
 - [x] **54** (183940f7af: tests/integration/test_tools_exec_local.py one wait, exit 3) Waiting on a job by id instead of polling in a loop (holds-unproven): Test only: wait on a slow job (sleep 0.5; exit 3) and assert status exited and exit_code 3 from a single wait. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 54.
 - [ ] **55** Limiting how many background jobs can run at once (missing): Typed JobLimits read once from a new terminal.max_background_processes (generous default); Processes.start returns LimitReached; prune finished Procs past 64. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 55.
 - [ ] **56** Telling truncated output from complete output (partial): Typed Spill(host, sandbox) naming a path the file tools can open inside the sandbox; docker integration test. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 56.
@@ -536,3 +604,17 @@ rewrite/first-principles = 16912e0521 (pushed) holds your candidate (core-v1 ab6
 before your next merge point. Fixes at the merge: bots' delivery-status differential uses an f-string (ruff UP031
 pushed tests.differential to 14 > 13); REASONS rows from core and bots both kept; contract regenerated. Full run 12
 (tmp/w0/full12, queued) covers it; failures it finds go to their owner here.
+
+## From users (2026-12-14 12:35 UTC): item 33, your hold kept, mine dropped
+Your per-input `Admissions.hold(session, requests)` / `holds()` landed first, so my per-session `hold/release/held`
+(`hermes.queue_hold.v1:`) is dropped on rw/users-dev 6325bdd1e9 (MP6 candidate 717bdc4015). One store change touches
+your row: `store/retirement.delete` now removes `rpc.queue_hold.v1:<session>` when the session is deleted (it removed
+my old key before; red with the old key). `tests/differential/test_store_queue_hold_vs_main.py` runs on your API: main
+opens, lists and exports a home with your row and leaves it as it was. Nothing for you to do.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+- For core: test_tools_code_vs_main called cancel.set("interrupted") (a str) and failed since your Stop type (80e54b7e04); fixed at integration 6c35919810 (cancel.set() = a person's Stop).

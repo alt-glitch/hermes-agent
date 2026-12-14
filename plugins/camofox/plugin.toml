@@ -1,0 +1,264 @@
+[plugin]
+id = "camofox"
+name = "Camofox"
+version = "1.2.2"
+api = "1.6"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/camofox"
+description = """Camofox for Hermes Agent: drives a self-hosted camofox-browser server (Camoufox, a Firefox fork with \
+fingerprint spoofing) over its REST API. Provides the browser_navigate, browser_snapshot, browser_click, browser_type, \
+browser_scroll, browser_back, browser_press, browser_get_images, browser_vision and browser_console tools (toolset \
+camofox), cookie import from a cookies.txt file (browser_import_cookies, with CAMOFOX_API_KEY), plus `hermes camofox \
+setup|status|signed-in` (signed-in: read-only, which cookie names a site still holds and when the first expires), and \
+lets browser_vault fill saved logins on the Camofox tab. Hermes does not install or start the server; set CAMOFOX_URL. \
+Formerly built into Hermes core."""
+setup = "client:setup"
+python = ["requests==2.34.2"]
+secrets = [
+  { name = "CAMOFOX_URL", description = "URL of your camofox-browser server (e.g. http://localhost:9377). The camofox tools appear once it is set.", url = "https://github.com/jo-inc/camofox-browser" },
+  { name = "CAMOFOX_API_KEY", description = "Bearer token for a Camofox server started with CAMOFOX_API_KEY" },
+]
+
+[settings.url]
+type = "secret"
+env = "CAMOFOX_URL"
+label = "Camofox server URL"
+description = "e.g. http://localhost:9377 (`hermes camofox setup` saves it to this profile's .env)."
+
+[settings.api_key]
+type = "secret"
+env = "CAMOFOX_API_KEY"
+label = "Camofox API key"
+description = "Only for a server started with CAMOFOX_API_KEY (cookie import and signed-in status need it)."
+
+# Every setting is read where the previous plugin read it: `browser.camofox.*` and `browser.*` in config.yaml (the
+# plugin's own entry wins when set), and the CAMOFOX_* variables ahead of config for the ones main read from them.
+[settings.user_id]
+type = "string"
+default = ""
+env = "CAMOFOX_USER_ID"
+env_first = true
+config = "browser.camofox.user_id"
+label = "Camofox user ID"
+description = "Work in the browser profile of an integration that owns the visible Camofox browser."
+
+[settings.session_key]
+type = "string"
+default = ""
+env = "CAMOFOX_SESSION_KEY"
+env_first = true
+config = "browser.camofox.session_key"
+label = "Camofox session key"
+
+[settings.adopt_existing_tab]
+type = "boolean"
+default = false
+env = "CAMOFOX_ADOPT_EXISTING_TAB"
+env_first = true
+config = "browser.camofox.adopt_existing_tab"
+label = "Adopt an open tab"
+description = "After a restart, take over the tab this session's key already has open."
+
+[settings.rewrite_loopback_urls]
+type = "boolean"
+default = false
+env = "CAMOFOX_REWRITE_LOOPBACK_URLS"
+env_first = true
+config = "browser.camofox.rewrite_loopback_urls"
+label = "Rewrite loopback URLs"
+description = "For a Camofox in Docker: open localhost pages through the host alias."
+
+[settings.loopback_host_alias]
+type = "string"
+default = ""
+env = "CAMOFOX_LOOPBACK_HOST_ALIAS"
+env_first = true
+config = "browser.camofox.loopback_host_alias"
+label = "Loopback host alias"
+description = "The host name a Docker-hosted Camofox reaches this machine by (default host.docker.internal)."
+
+[settings.managed_persistence]
+type = "boolean"
+default = false
+config = "browser.camofox.managed_persistence"
+label = "Keep logins"
+description = "One stable Camofox profile for this Hermes profile, so cookies and logins survive restarts."
+
+[settings.durable_agent_identity]
+type = "boolean"
+default = false
+config = "browser.camofox.durable_agent_identity"
+label = "A profile per scheduled job"
+
+[settings.allow_insecure_transport]
+type = "boolean"
+default = false
+config = "browser.camofox.allow_insecure_transport"
+label = "Allow plain HTTP to a remote server"
+
+[settings.cookies_dir]
+type = "string"
+default = ""
+config = "browser.camofox.cookies_dir"
+label = "Cookies folder"
+description = "Where browser_import_cookies reads cookies.txt files (default ~/.camofox/cookies)."
+
+[settings.command_timeout]
+type = "integer"
+default = 30
+config = "browser.command_timeout"
+label = "Command timeout (seconds)"
+
+[settings.snapshot_threshold]
+type = "integer"
+default = 15000
+config = "browser.snapshot_threshold"
+label = "Snapshot size before cutting (characters)"
+
+[settings.restrict_evaluate]
+type = "boolean"
+default = false
+config = "browser.restrict_evaluate"
+label = "Restrict page scripts"
+
+[settings.allow_unsafe_evaluate]
+type = "boolean"
+default = false
+config = "browser.allow_unsafe_evaluate"
+label = "Allow sensitive page scripts"
+
+[settings.headed]
+type = "boolean"
+default = false
+config = "browser.headed"
+label = "Someone watches the browser"
+description = "Keep the tab open between turns."
+
+[[task]]
+name = "camofox_vision"
+label = "Camofox browser vision"
+description = "Screenshot analysis for browser_vision on the Camofox backend"
+inherit = "vision"
+
+[[backend]]
+family = "browser_page"
+name = "camofox"
+label = "Camofox"
+summary = "browser_vault fills saved logins on the Camofox tab."
+factory = "vault:pages"
+
+[[hook]]
+event = "turn.end"
+handler = "tools:on_turn_end"
+
+[[hook]]
+event = "session.end"
+handler = "tools:on_session_end"
+
+[[cli]]
+name = "camofox"
+help = "Set up and check the Camofox browser server"
+description = "Camofox browser backend: point Hermes at a camofox-browser server and check it."
+arguments = "cli:arguments"
+handler = "cli:run"
+
+[[tool]]
+name = "browser_navigate"
+toolset = "camofox"
+emoji = "🌐"
+description = "Navigate to a URL in the browser. Initializes the session and loads the page. Must be called before other browser tools. For simple information retrieval, prefer a lightweight retrieval tool when one is available (faster, cheaper). For plain-text endpoints — URLs ending in .md, .txt, .json, .yaml, .yml, .csv, .xml, raw.githubusercontent.com, or any documented API endpoint — prefer an available text-extraction or terminal-fetch tool; the browser stack is overkill and much slower for these. Use browser tools when you need to interact with a page (click, fill forms, dynamic content). Returns a compact page snapshot with interactive elements and ref IDs — no need to call browser_snapshot separately after navigating."
+parameters = "schemas/browser_navigate.json"
+handler = "tools:navigate"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_snapshot"
+toolset = "camofox"
+emoji = "📸"
+description = "Get a text-based snapshot of the current page's accessibility tree. Returns interactive elements with ref IDs (like @e1, @e2) for browser_click and browser_type. Snapshots over 15000 chars are truncated; when that happens the complete snapshot is saved to a file and the output includes its path so you can page through the rest with read_file. Requires browser_navigate first. Note: browser_navigate already returns a snapshot — use this to refresh after interactions that change the page."
+parameters = "schemas/browser_snapshot.json"
+handler = "tools:snapshot"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_click"
+toolset = "camofox"
+emoji = "👆"
+description = "Click on an element identified by its ref ID from the snapshot (e.g., '@e5'). The ref IDs are shown in square brackets in the snapshot output. Requires browser_navigate and browser_snapshot to be called first."
+parameters = "schemas/browser_click.json"
+handler = "tools:click"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_type"
+toolset = "camofox"
+emoji = "⌨️"
+description = "Type text into an input field identified by its ref ID. Clears the field first, then types the new text. Requires browser_navigate and browser_snapshot to be called first."
+parameters = "schemas/browser_type.json"
+handler = "tools:type_into"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_scroll"
+toolset = "camofox"
+emoji = "📜"
+description = "Scroll the page in a direction. Use this to reveal more content that may be below or above the current viewport. Requires browser_navigate to be called first."
+parameters = "schemas/browser_scroll.json"
+handler = "tools:scroll"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_back"
+toolset = "camofox"
+emoji = "◀️"
+description = "Navigate back to the previous page in browser history. Requires browser_navigate to be called first."
+parameters = "schemas/browser_back.json"
+handler = "tools:back"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_press"
+toolset = "camofox"
+emoji = "⌨️"
+description = "Press a keyboard key. Useful for submitting forms (Enter), navigating (Tab), or keyboard shortcuts. Requires browser_navigate to be called first."
+parameters = "schemas/browser_press.json"
+handler = "tools:press"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_get_images"
+toolset = "camofox"
+emoji = "🖼️"
+description = "Get a list of all images on the current page with their URLs and alt text. Useful for finding images to analyze with the vision tool. Requires browser_navigate to be called first."
+parameters = "schemas/browser_get_images.json"
+handler = "tools:get_images"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_vision"
+toolset = "camofox"
+emoji = "👁️"
+description = "Take a screenshot of the current page so you can inspect it visually. Use this when you need to understand what the page looks like - especially for CAPTCHAs, visual verification challenges, complex layouts, or cases where the text snapshot misses important visual information. An auxiliary vision model analyzes the screenshot and returns a text answer to your question. Includes a screenshot_path that you can share with the user by including MEDIA:<screenshot_path> in your response. Requires browser_navigate to be called first."
+parameters = "schemas/browser_vision.json"
+handler = "tools:vision"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_console"
+toolset = "camofox"
+emoji = "🖥️"
+description = "Evaluate JavaScript in the page context and return the result when 'expression' is provided — use this for DOM inspection, reading page state, or extracting data programmatically. Console log and JavaScript error capture are not available with the Camofox backend, so a call without 'expression' returns an empty result. Requires browser_navigate to be called first."
+parameters = "schemas/browser_console.json"
+handler = "tools:console"
+available = "tools:configured"
+
+[[tool]]
+name = "browser_import_cookies"
+toolset = "camofox"
+emoji = "🍪"
+description = "Import cookies from a Netscape-format cookies.txt file into the current browser session. Use to authenticate to sites without interactive login. Files must live under browser.camofox.cookies_dir (default ~/.camofox/cookies/). Requires CAMOFOX_API_KEY for bearer-token authentication."
+parameters = "schemas/browser_import_cookies.json"
+handler = "tools:import_cookies"
+available = "tools:cookie_import_available"
+

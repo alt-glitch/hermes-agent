@@ -12,85 +12,34 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
+
+from hermes_plugin.terminal import EXIT_UNSEEN, BackendDegraded, BackendError, Capabilities, ExitUnseen, Finished
+from hermes_plugin.terminal import Job as PluginJob
 
 from hermes.core.units import Seconds
-from hermes.tools.exec.spawn import Finished, Tree
+from hermes.tools.exec.spawn import Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
-
-class BackendError(Exception):
-    """The environment cannot be created or reached; the message is shown to the model."""
-
-
-_RETRY_HINT = ("This is an infrastructure failure, not a command failure. Verify the backend is reachable (network, "
-               "service running, credentials), then retry the same command — recovery is automatic once the backend "
-               "is back.")
-
-
-class BackendDegraded(BackendError):
-    """The backend's host or daemon does not answer (docker daemon down, ssh host unreachable)."""
-
-    def __init__(self, reason: str, retry_hint: str = _RETRY_HINT) -> None:
-        super().__init__(reason)
-        self.reason, self.retry_hint = reason, retry_hint
+# The values a backend exchanges are the plugin API's (`hermes_plugin.terminal`), so a plugin's terminal backend and a
+# built-in one return and raise the same types.
+__all__ = ["EXIT_UNSEEN", "Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities",
+           "ExitUnseen", "FileJob", "Finished", "Job", "blocking", "sdk", "with_input"]
 
 
 class BackendMissing(BackendError):
     """A package the backend needs is not installed and cannot be installed now."""
 
 
-@dataclass(frozen=True, slots=True)
-class Capabilities:
-    isolated: bool              # cannot read or write the host's files or signal its processes
-    host_files: bool            # paths mean the same as on the host (the file tools see what commands see)
-    pty: bool                   # background processes may run on a pseudo-terminal
-    stdin: bool                 # a background process can be written to
-
-
-@dataclass(frozen=True, slots=True)
-class ExitUnseen:
-    """A job's process ended where nobody could collect its exit status (it was reattached after the program that
-    started it died, so it is not this program's child)."""
-
-
-EXIT_UNSEEN: Final = ExitUnseen()
-
-
-class Job(Protocol):
-    """A background process. `read` and `poll` never block."""
-
-    pid: int | None
-    stdin: str | None           # "pty", "pipe" or None (no input channel)
-    interval: float             # how often the monitor reads it when it has no descriptor
+class Job(PluginJob, Protocol):
+    """A background process as the tools keep it: the plugin API's `Job` and where its processes run."""
 
     @property
     def tree(self) -> Tree | None:
         """The process tree on this host, for a job whose processes run here (what a later program needs to find
         and end it again); None for one inside a sandbox."""
         ...
-
-    def fileno(self) -> int | None: ...
-
-    def read(self) -> bytes | None:
-        """Output that arrived since the last read (b"" when none); None once it is all read."""
-        ...
-
-    def poll(self) -> int | ExitUnseen | None:
-        """The exit status once it has ended (`EXIT_UNSEEN` when it ended but the status cannot be had); None while
-        it runs."""
-        ...
-
-    def kill(self, grace: float) -> bool:
-        """End the process tree; True when it is proven gone."""
-        ...
-
-    def write(self, data: bytes) -> int: ...
-
-    def close_stdin(self) -> None: ...
-
-    def release(self) -> None: ...
 
 
 class Backend(Protocol):

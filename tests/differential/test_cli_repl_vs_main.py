@@ -535,7 +535,7 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
         # erase a space after the poll interval so both frames include the final title.
         term.wait_idle(1650, timeout=90)
         term.type(" ", per_key=KEY_GAP)
-        term.press("backspace")
+        term.press("backspace", gap=KEY_GAP, lead=True)
         term.wait_idle(400, timeout=60)
     elif verb == "sleep":
         time.sleep(float(arg))
