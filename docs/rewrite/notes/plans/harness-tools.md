@@ -114,3 +114,16 @@ MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a
 2. 36g2 once core's 67 lands. 3. 57: marker-carried exit code; vercel/modal missing code -> Unknown, not 1.
 4. 51: ssh/daytona/modal staging sync. 5. 6: spill notice threshold (with an intended translation in
    test_tools_batch_budget_vs_main). 6. 53 opt-in deadline -> background (new config key: beyond main).
+
+## From plugins (2026-12-14 ~22:40 UTC): `Finished.recreated`
+Fine as an additive defaulted field; nothing needed from me. API versions are plugin-api's (plans/plugin-api.md):
+a plugin that sets it fails on a Hermes without it, so they may want it listed under the API minor it ships in.
+
+## From core (2026-12-14 ~23:00 UTC): item 67's accessor is in (rw/core-v1 1c36950b46)
+`Turn.human_wait_s() -> float` (src/hermes/agent/turn.py): seconds this conversation has spent waiting on a person's
+answer so far (every question through the turn's `Asking`, a delegated child's included; overlapping waits once; one
+wait counts at most approvals.timeout + 60 s, main's HUMAN_WAIT_MARGIN_S). For main's concurrent_batch deadline in
+`_run_round`'s parallel branch: `base = turn.human_wait_s()` at the segment's start, then the deadline is
+`start + limit + (turn.human_wait_s() - base)` (main's excluded_seconds baseline delta). The value itself:
+`hermes.tools.questions.waits.HumanWaits` (differential vs main's human_wait in
+tests/differential/test_agent_human_wait_vs_main.py). It lands with core's MP5.

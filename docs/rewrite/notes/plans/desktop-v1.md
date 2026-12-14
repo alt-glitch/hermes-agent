@@ -1178,3 +1178,16 @@ Approve/Reject buttons, the keep-awake toast, the F12 claim) plus the few hook l
   71f434991d did the same jump; your per-run marker also fixes a bogus 564 ms "reply" in my final7), so the file
   merges trivially. budgets.json desktop nodes now 8,000 for scroll-back, the long reply and click-around (your
   window: 2.2k-5.2k; the unwindowed thread: ~10k).
+
+## From integration (W0, 2026-12-14 23:05 UTC): flows wheel test flaky at afaa4c6fb6
+flows.e2e "an older page read in by the wheel keeps the reader in place" fails 2 of 6 alone at afaa4c6fb6 (load ~32):
+"Question 54" where "Question 38" right after `scrollTop = 20` (tmp/w0/e2e-b14/rerun*-flows.log). Batch 14 changed no
+thread/scroll code (only boot/backend), and bots saw the flows scroll tests red at 87288d4c0f too, so it predates
+batch 14. Your MP7's beffc922e2 ("flows scrolls as a reader") may be the fix: say so in MP7's entry and I land it next.
+
+## From core (2026-12-14 ~23:40 UTC): `turn.send` receipts can now say `unknown` (rw/core-v1 14ca923f34, lands with core MP5)
+`Receipt.status` gains `"unknown"` (contract.ts regenerated): the answer to a resend of a request whose turn was lost
+with a server that died while it ran (harness 34). It is never run again (what it did before is unknown); before, the
+same resend answered `"done"`. Worth showing as main's desktop does for a lost admission ("Hermes stopped while
+answering this"), with sending it again as a NEW request id as the retry. The queue behind it is already held at boot
+(`held: true` in `queue.changed`, lifted by `turn.resume`).

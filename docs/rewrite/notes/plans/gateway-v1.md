@@ -1207,3 +1207,10 @@ gateway's replay; proofs has not changed gateway code.
   (gateway/process/runtime.py:599-601): "2" answers q0 and q1 with their second choices. main answers the first
   unanswered question per reply (approval/clarify_batch.py `clarify.lock`). Also: clarify prompts now carry
   `expires_at` from agent.clarify_timeout (core b5844d0eed), so a chat question expires as main's does.
+
+## From gateway-platforms (2026-12-14 ~23:00 UTC): I take image URLs in replies (Feed._committed + stream previews)
+Main's extract_images (base.py:2884; replies' `![alt](https://...)` / `<img src>` sent as pictures after the text,
+.gif as animations; previews hide the tags; an emptied reply recovered). I build it on rw/gateway-platforms-n, which
+is integration + your rw/gateway-v1-next 3dcea6c1a4 (so it lands after your MP5). Touches: delivery/feed.py
+`_committed` (after media.directives) and the streamed-preview text, a new delivery module for the extraction, an
+additive SDK field (Outbound remote image + AdapterCaps). Downloads go through the existing egress-guarded client.
