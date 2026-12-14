@@ -9,6 +9,7 @@ import json
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hermes.plugins import requirements
 from hermes.plugins.installation.commands import (
     check_updates,
     doctor,
@@ -23,14 +24,16 @@ from hermes.plugins.scope import left_out
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hermes_plugin import Manifest
+
     from hermes.cli.context import Context
     from hermes.core.home import Home
     from hermes.plugins.runtime.host import Plugins
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
-    "enable_plugin", "idle_tasks", "install", "install_plugin", "interactive", "list_", "pack", "remove", "search",
-    "show", "trust_update_url", "update", "update_plugins", "validate",
+    "enable_plugin", "idle_tasks", "install", "install_plugin", "interactive", "list_", "pack", "prepare", "remove",
+    "search", "show", "trust_update_url", "update", "update_plugins", "validate",
 ]
 
 GATEWAY_HINT = ("No running gateway answered. If one is running, restart it for this to take effect:\n"
@@ -66,9 +69,26 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
-                     "; ".join(entry.problems) if entry.problems or not manifest else manifest.description,
+                     "; ".join(entry.problems) if entry.problems or not manifest else
+                     _unprepared(plugins, entry.id, manifest) or manifest.description,
                      "source": entry.source})
     return rows
+
+
+def _unprepared(plugins: Plugins, plugin_id: str, manifest: Manifest) -> str:
+    """Why an enabled plugin does not load: its Python packages are not prepared for this build ("" when they are,
+    or it is not enabled)."""
+    from hermes.plugins.installation import prepared
+
+    entry = plugins.entry(plugin_id)
+    if entry is None or not entry.usable or not requirements.pins(manifest):
+        return ""
+    missing = requirements.unmet(manifest, plugins.home, plugins.environ)
+    if not missing:
+        return ""
+    failed = prepared.failure(plugins.home, plugin_id)
+    why = f"; the last try failed: {failed.reason}" if failed is not None else ""
+    return f"not loaded: needs {', '.join(missing)}{why}. Run `hermes plugins enable {plugin_id}` to prepare them."
 
 
 def list_(ctx: Context) -> int:
@@ -167,10 +187,10 @@ def enable_plugin(home: Home, environ: Mapping[str, str], name: str, *, allow_to
         return 1
     if allow_tool_override:
         print("Note: plugin API 1 has no tool overrides; a plugin's tools never replace built-in ones.")
-    if entry.state.value == "enabled":
+    if entry.state.value == "enabled" and not (entry.manifest and requirements.unmet(entry.manifest, home, environ)):
         print(f"Plugin '{name}' is already enabled.")
         return 0
-    try:
+    try:  # (an enabled plugin whose packages were never prepared for this build gets them here, as its error says)
         turn_on(home, name, environ)
     except PluginOpError as error:
         print(f"Error: {error}")
@@ -294,6 +314,19 @@ def capabilities(ctx: Context) -> int:
         assert entry.manifest is not None
         offers = entry.manifest.contributions()
         print(f"  {entry.id}: " + (", ".join(f"{n} {kind}" for kind, n in offers.items()) or "nothing"))
+    return 0
+
+
+def prepare(ctx: Context) -> int:
+    """`hermes plugins prepare [--all-profiles]` (unlisted): what an update runs with the new build."""
+    from hermes.plugins.installation import prepared
+
+    def say(line: str) -> None:
+        print(line, flush=True)
+
+    if getattr(ctx.args, "all_profiles", False):
+        return prepared.every_profile(ctx.home, ctx.environ, say)
+    prepared.prepare_enabled(ctx.home, ctx.environ, say)
     return 0
 
 

@@ -161,10 +161,15 @@ class Builder:
         before = spec.arguments[:next(i for i, a in enumerate(spec.arguments) if not isinstance(a, Arg))]
         if not any(not a.flags[0].startswith("-") for a in before if isinstance(a, Arg)):
             options.setdefault("prog", parser.prog)  # what argparse would format, without a formatter
+        rows = list(children(spec.path))
+        if "metavar" not in options and any(row is None for _name, _aliases, row, _child in rows):
+            # An unlisted command stays out of the usage line's choices too, not only out of the list.
+            listed = [word for name, aliases, row, _child in rows if row is not None for word in (name, *aliases)]
+            options["metavar"] = "{" + ",".join(listed) + "}"
         action = parser.add_subparsers(**options)
         assert isinstance(action, _LazySubParsers)
         action.builder = self
-        for name, aliases, row, child in children(spec.path):
+        for name, aliases, row, child in rows:
             if row is not None:
                 action._choices_actions.append(action._ChoicesPseudoAction(name, aliases, self._value(row)))
             pending = _Pending(child, f"{action._prog_prefix} {name}")

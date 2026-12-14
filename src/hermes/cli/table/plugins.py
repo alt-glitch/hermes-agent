@@ -133,6 +133,12 @@ NODES = (
         A('--pause', help='Stop running TASK until resumed', metavar='TASK', mutex=1),
         A('--resume', help='Resume a paused TASK', metavar='TASK', mutex=1),
     )),
+    C(('plugins', 'prepare'),
+      handler=_plugins('prepare'),
+      description="Prepare the Python packages of every enabled plugin whose pins this build has not prepared (what `hermes update` runs with the new version). Unlisted.",
+      arguments=(
+        A('--all-profiles', action='store_true', help='Every profile of this data root, not only the active one'),
+    )),
     C(('plugins', 'doctor'),
       handler=_plugins('doctor'),
       help='Validate a plugin with the real runtime contracts',

@@ -3,7 +3,8 @@
     lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
     park local edits -> move the checkout ->
     the new tree's own `pm install` -> its launcher answers -> restore local edits -> the profiles'
-    post-update migrations -> restart a running gateway -> receipt
+    post-update migrations -> the new tree prepares enabled plugins' packages -> restart a running gateway ->
+    receipt
 
 The checkout moves only forward and only by fast-forward. pm builds the new environment beside the
 old one and switches the selection whole, and the old generation stays until `pm gc`, so a failed
@@ -40,6 +41,7 @@ class Phase(Enum):
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
     MAINTENANCE = "post_update_maintenance"
+    PLUGINS = "plugin_dependencies"
     RESTART = "restart"
     ROLLBACK = "rollback"
 
@@ -229,6 +231,9 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
             receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
             say(f"  ⚠ Post-update migration failed: {error}")
+    prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.environ, say))
+    if not prepared.ok:
+        say(f"  ⚠ {prepared.detail}")
     if run.restart_gateway:
         for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
             receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
