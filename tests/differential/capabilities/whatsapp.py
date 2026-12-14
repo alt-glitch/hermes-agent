@@ -34,7 +34,7 @@ from typing import Any
 
 from tests.integration.whatsapp_standin import SCRIPT, StandIn, free_port, recorded
 
-from capabilities.harness import FILES, TYPING, Rig, Step, digest, file, inbound, linked
+from capabilities.harness import FILES, TYPING, Rig, Step, digest, downloaded, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.whatsapp import WhatsAppAdapter, create
@@ -180,8 +180,9 @@ _QUIET = {("GET", "/health"), ("GET", "/messages"), ("POST", "/read")}
 
 
 def received(bridge: BridgeDir, step: Step) -> list[dict[str, Any]]:
-    return [{"method": c["method"], "path": c["path"], "body": c["body"]} for c in recorded(bridge.session)
-            if (c["method"], c["path"]) not in _QUIET]
+    calls = [{"method": c["method"], "path": c["path"], "body": c["body"]} for c in recorded(bridge.session)
+             if (c["method"], c["path"]) not in _QUIET]
+    return [downloaded(c, step) for c in calls] if step.op == "linked" else calls
 
 
 def ours(bridge: BridgeDir) -> WhatsAppAdapter:

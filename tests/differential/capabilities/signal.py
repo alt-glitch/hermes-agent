@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.integration.signal_standin import StandIn
 
-from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound, linked
+from capabilities.harness import FILES, REACT, TYPING, Rig, Step, downloaded, file, inbound, linked
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.signal import SignalAdapter, create
 from hermes.gateway.platforms.signal.inbound import translate
@@ -91,9 +91,21 @@ def prepare(standin: StandIn, step: Step, files: Path) -> None:
 def received(standin: StandIn, step: Step) -> list[dict[str, Any]] | dict[str, Any]:
     calls = [{"method": c["method"], "params": c["params"]} for c in list(standin.calls)
              if c["method"] != "listAccounts"]
+    if step.op == "linked":
+        calls = [_alt_kept(downloaded(c, step), step) for c in calls]
     if step.op != "react":
         return calls
     return {"shown": reactions_shown(calls), "other": [c for c in calls if c["method"] != "sendReaction"]}
+
+
+def _alt_kept(call: dict[str, Any], step: Step) -> dict[str, Any]:
+    """`main` sends a reply's linked pictures as one batch with one empty body, so a picture's alt text
+    is dropped; the rewrite sends each picture with its alt as the message. Asserted: `main`'s empty
+    body on the attachment send reads as the alt."""
+    params = call["params"]
+    if call["method"] == "send" and params.get("attachments") and params.get("message") == "":
+        return {**call, "params": {**params, "message": step.args["alt"]}}
+    return call
 
 
 def reactions_shown(calls: list[dict[str, Any]]) -> list[tuple[str, int, str]]:

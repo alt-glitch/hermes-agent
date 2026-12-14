@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound, linked
+from capabilities.harness import FILES, REACT, TYPING, Rig, Step, downloaded, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.photon import PhotonAdapter, create
@@ -146,7 +146,20 @@ def prepare(standin: Sidecar, step: Step, files: Path) -> None:
 
 
 def received(standin: Sidecar, step: Step) -> list[dict[str, Any]]:
+    if step.op == "linked":
+        return [downloaded(_declared(call), step) for call in standin.calls()]
     return standin.calls()
+
+
+def _declared(call: dict[str, Any]) -> dict[str, Any]:
+    """`main` declares a downloaded picture's type from its cache name (`img_<hex>.jpg`: `image/jpeg`
+    for the PNG the case serves); the rewrite from the bytes. Asserted: `main`'s JPEG label on a file of
+    its image cache reads as the served PNG's type."""
+    body = call.get("body")
+    if isinstance(body, dict) and body.get("mimeType") == "image/jpeg" and \
+            str(body.get("path", "")).endswith(".jpg") and "/cache/images/img_" in str(body.get("path")):
+        return {**call, "body": {**body, "mimeType": "image/png"}}
+    return call
 
 
 def ours(standin: Sidecar) -> PhotonAdapter:

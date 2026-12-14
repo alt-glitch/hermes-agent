@@ -335,9 +335,8 @@ class Feed:
                     served.speech.reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
-        for index, image in enumerate(linked):
-            sent = await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher(),
-                                     index=index)
+        for image in linked:
+            sent = await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher())
             served.shown = served.shown or sent is not images.Sent.NOTHING
         for directive in files:
             served.speech.sent.add(directive.path)

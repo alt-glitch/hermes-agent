@@ -24,7 +24,7 @@ from typing import Any
 from PIL import Image
 from tests.integration.simplex_standin import ALICE, StandIn
 
-from capabilities.harness import FILES, Rig, Step, file, inbound, linked
+from capabilities.harness import FILES, Rig, Step, downloaded, file, inbound, linked
 from hermes.gateway import (
     ChatRef,
     ChatType,
@@ -151,7 +151,8 @@ def _command(command: str) -> Any:
 
 def received(standin: FolderStandIn, step: Step) -> list[Any]:
     with standin.lock:
-        return [_command(c) for c in standin.commands]
+        commands = [_command(c) for c in standin.commands]
+    return [downloaded(c, step) for c in commands] if step.op == "linked" else commands
 
 
 def ours(standin: FolderStandIn) -> SimplexAdapter:

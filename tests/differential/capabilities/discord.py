@@ -18,6 +18,11 @@ is one). Inbound: the media kind, the mime type, the text the model reads, and t
 cached file, the rewrite's `fetch`).
 
 Kept out (`PENDING`): `threads` and `buttons`, see there.
+
+Different on purpose, and asserted: a picture the reply links is downloaded and attached on both sides;
+`main` names it `image_<n>.<ext>` (its place in the reply's batch), the rewrite by the URL's file name
+(`main`'s Matrix and Mattermost rule, one rule for every platform). `received` reads `main`'s batch name
+on a `linked` case as the URL's file name.
 """
 
 import asyncio
@@ -170,10 +175,25 @@ def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
                 entry["files"] = [(a["filename"], a["content_type"],
                                    hashlib.sha256(files[a["url"].split("/attachments/")[1]]).hexdigest()[:16])
                                   for a in message["attachments"]]
+                if step.op == "linked":
+                    entry = _batch_named(entry, step.args["name"])
         if out and entry == out[-1] and path.endswith("/typing"):
             continue
         out.append(entry)
     return out
+
+
+_BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
+
+
+def _batch_named(entry: dict[str, Any], name: str) -> dict[str, Any]:
+    def named(value: str) -> str:
+        return name if _BATCH_NAME.fullmatch(value) else value
+
+    body = entry.get("body", {})
+    if "attachments" in body:
+        body = {**body, "attachments": [{**a, "filename": named(a["filename"])} for a in body["attachments"]]}
+    return {**entry, "body": body, "files": [(named(n), mime, data) for n, mime, data in entry.get("files", [])]}
 
 
 class _Home:

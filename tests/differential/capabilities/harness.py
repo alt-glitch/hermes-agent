@@ -23,7 +23,10 @@ the terms the gateway uses on each side:
   found; the rewrite: `delivery.images.send` with the adapter's `send` as the write. What the
   platform received is the comparison (`main`'s result folds a picture and a text link into one
   flag); `ok` says the step ran. Private URLs are allowed on both sides
-  (`HERMES_ALLOW_PRIVATE_URLS`): the server is on this host.
+  (`HERMES_ALLOW_PRIVATE_URLS`): the server is on this host. Where a platform is handed the
+  downloaded file's path (a local sidecar reads it), each side's path is in its own cache: `downloaded`
+  reads both as `<downloaded>/<name>`, and `main`'s cache name (`img_<12 hex>.jpg`, whatever the
+  picture) as the rewrite's name for it (the URL's file name; REASONS row "a picture a reply links").
 
 Each side gets its own instance of the same stand-in, so nothing one side does is seen by the other.
 """
@@ -33,6 +36,7 @@ import contextlib
 import functools
 import hashlib
 import http.server
+import re
 import threading
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -118,6 +122,25 @@ def serving(directory: Path) -> Iterator[str]:
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+_MAIN_CACHE = re.compile(r".*/cache/images/img_[0-9a-f]{12}\.jpg")
+_OUR_DOWNLOAD = re.compile(r".*/linked-cache/link_[0-9a-f]{12}/(?P<name>[^/]+)")
+
+
+def downloaded(value: Any, step: Step) -> Any:
+    """*value* (a recorded call) with each side's downloaded-picture path read as `<downloaded>/<name>`."""
+    if isinstance(value, str):
+        if _MAIN_CACHE.fullmatch(value):
+            return f"<downloaded>/{step.args['name']}"
+        if (ours := _OUR_DOWNLOAD.fullmatch(value)) is not None:
+            return f"<downloaded>/{ours['name']}"
+        return value
+    if isinstance(value, dict):
+        return {k: downloaded(v, step) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return type(value)(downloaded(v, step) for v in value)
+    return value
 
 
 def served_url(files: Path, name: str) -> str:

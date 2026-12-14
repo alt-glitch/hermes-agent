@@ -13,9 +13,9 @@ when the agent starts on it: a gateway timing, not this capability).
 
 Different on purpose, and asserted: a picture the reply links is downloaded and attached on both sides,
 but `main` names every downloaded picture as its image cache does, `img_<12 hex>.jpg` (a GIF too,
-so iMessage is told a JPEG), and the rewrite names it `image_<n>.<ext>` from its content type, as
-`main`'s Discord did. `received` reports `main`'s cache name as `MAIN_CACHE_NAME` says, and only that
-name on an attachment upload.
+so iMessage is told a JPEG), and the rewrite by the URL's file name (`main`'s Matrix and Mattermost
+rule). `received` reads `main`'s cache name (`MAIN_CACHE_NAME`) on a `linked` case's attachment upload
+as the URL's file name.
 """
 
 import asyncio
@@ -127,13 +127,12 @@ def _form(raw: bytes) -> dict[str, Any]:
     return fields
 
 
-# `main`'s cache name for a downloaded picture, and the rewrite's name for the same picture (`dance.gif`).
-MAIN_CACHE_NAME = (re.compile(r"img_[0-9a-f]{12}\.jpg"), "image_0.gif")
+# `main`'s cache name for a downloaded picture.
+MAIN_CACHE_NAME = re.compile(r"img_[0-9a-f]{12}\.jpg")
 
 
-def _named(body: dict[str, Any]) -> dict[str, Any]:
-    pattern, ours = MAIN_CACHE_NAME
-    if not pattern.fullmatch(str(body.get("name", ""))):
+def _named(body: dict[str, Any], ours: str) -> dict[str, Any]:
+    if not MAIN_CACHE_NAME.fullmatch(str(body.get("name", ""))):
         return body
     _name, mime, data = body["attachment"]
     return {**body, "name": ours, "attachment": (ours, mime, data)}
@@ -151,7 +150,7 @@ def received(standin: StandIn, step: Step) -> list[Any]:
         else:
             body = _form(body) if body else None
         if step.op == "linked" and path == "/api/v1/message/attachment" and isinstance(body, dict):
-            body = _named(body)
+            body = _named(body, step.args["name"])
         out.append((method, path, body))
     return out
 

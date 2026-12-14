@@ -9,8 +9,8 @@ write each, in the platform's way (`AdapterCaps.image_links`):
 - `TEXT`: a message with the alt text and the URL (`main`'s base `send_image`).
 - `FILE`: the gateway downloads the picture (the SSRF guard on the URL and every redirect, the
   inbound media cap, `main`'s retries; a body that is not an image, such as an error page, is
-  refused as `main`'s cache refused it) and sends it as an image file named as `main`'s Discord
-  named a reply's downloaded pictures (`image_<n>.<ext>`, the extension from the content type); a
+  refused as `main`'s cache refused it) and sends it as an image file named as `main`'s Matrix and
+  Mattermost named it: the URL's last path segment, else `image.<ext>` from the content type; a
   picture that cannot be fetched goes as `TEXT`.
 - `NATIVE`: the adapter gets `Outbound.image` and the platform fetches the URL (Telegram); a
   refused write falls back to `FILE` where the platform takes images, then to `TEXT`.
@@ -140,7 +140,7 @@ class Fetcher:
             log.warning("linked image refused by the URL guard (%s)", refusal)
         return refusal is not None
 
-    async def fetch(self, image: Linked, index: int = 0) -> Path | None:
+    async def fetch(self, image: Linked) -> Path | None:
         """The picture on disk, or None (logged) when the guard refuses it or it cannot be had."""
         http = Http(self.environ, self.policy, timeout=TIMEOUT, user_agent=_USER_AGENT)
         for attempt in range(RETRIES + 1):
@@ -165,18 +165,27 @@ class Fetcher:
                 if sniff(response.body) is None:
                     log.warning("linked image is not an image (%d bytes)", len(response.body))
                     return None
-                return await asyncio.to_thread(self._keep, index, response.body,
+                return await asyncio.to_thread(self._keep, image, response.body,
                                                response.headers.get("content-type", "image/png"))
             await self.pause(1.5 * (attempt + 1))
         return None
 
-    def _keep(self, index: int, data: bytes, mime: str) -> Path:
+    def _keep(self, image: Linked, data: bytes, mime: str) -> Path:
         directory = self.cache / f"link_{uuid.uuid4().hex[:12]}"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path = directory / f"image_{index}.{extension(mime)}"
+        path = directory / file_name(image.url, mime)
         path.write_bytes(data)
         path.chmod(0o600)
         return path
+
+
+def file_name(url: str, content_type: str) -> str:
+    """The name a downloaded picture is sent under: the URL's last path segment (`main`'s Matrix and
+    Mattermost `url.rsplit("/", 1)[-1].split("?")[0]`), else `image.<ext>`."""
+    name = url.rsplit("/", 1)[-1].split("?")[0]
+    if name in ("", ".", "..") or any(c in name for c in "\\\x00"):
+        return f"image.{extension(content_type)}"
+    return name
 
 
 def extension(content_type: str) -> str:
@@ -196,9 +205,8 @@ class Sent(enum.Enum):
     NOTHING = "nothing"
 
 
-async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher, *,
-               index: int = 0) -> Sent:
-    """One linked picture to *target* in the platform's way; *index* is its place among the reply's."""
+async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher) -> Sent:
+    """One linked picture to *target* in the platform's way."""
     caption = image.alt or None
     mode = caps.image_links
     if mode is ImageLinks.NATIVE and not image.animated and await fetcher.refused(image):
@@ -210,7 +218,7 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
             return Sent.PICTURE
         log.warning("%s: the platform refused the linked image: %s", target.chat.platform, sent.error)
         mode = ImageLinks.FILE if MediaKind.IMAGE in caps.files else ImageLinks.TEXT
-    path = await fetcher.fetch(image, index) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
+    path = await fetcher.fetch(image) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
     if path is not None:
         file = OutFile(str(path), MediaKind.IMAGE, caption)
         sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
