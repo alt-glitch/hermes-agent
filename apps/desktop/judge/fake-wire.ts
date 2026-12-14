@@ -694,8 +694,6 @@ export class FakeBackend {
         const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
-      case 'plugins.list':
-        return { plugins: [] }
       case 'vault.list':
         return { items: [] }
       // The scenarios' chats run no background process (main's stand-in lists none either).
