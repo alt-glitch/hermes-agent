@@ -57,7 +57,8 @@ def _dispatch(tmp_path: Path, code: str, *, disabled: tuple[str, ...] = (),
     ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=config, session_id="s1", platform="cli",
                       state=state, hooks=hooks)
     try:
-        return json.loads(run(ToolCall("call_1", "execute_code", json.dumps({"code": code})), surface, ctx).content)
+        ran = run(ToolCall("call_1", "execute_code", json.dumps({"code": code})), surface, ctx)
+        return json.loads(ran.outcome.content)
     finally:
         state.close()
 
@@ -246,7 +247,7 @@ def _asked_run(tmp_path: Path, code: str, host: object, hooks: _Hooks | None = N
 
     def go() -> None:
         try:
-            out["result"] = json.loads(run(call, surface, ctx).content)
+            out["result"] = json.loads(run(call, surface, ctx).outcome.content)
         finally:
             state.close()
 
