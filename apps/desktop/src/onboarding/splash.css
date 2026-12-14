@@ -405,7 +405,8 @@
    18695:17488): the only place marked is the one a row points at, by the rename splash's ring or
    the first-time splash's rail-button glow. Main's Chats button is not a page destination
    (no aria-current), so it stays lit under a splash: this rail's is, and is kept lit to match. */
-:root[data-shell='portal'][data-discovery-splash] [data-nav-spot]:not([data-nav-spot='chat'])[aria-current='page'] {
+:root[data-shell='portal'][data-discovery-splash]
+  [data-nav-spot]:not([data-nav-spot='chat'])[aria-current='page'] {
   background-color: var(--portal-rail-fill);
   color: var(--portal-rail-ink);
 }
