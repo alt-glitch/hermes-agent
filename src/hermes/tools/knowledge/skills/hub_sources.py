@@ -19,7 +19,7 @@ from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
 
-_TRUSTED = frozenset({"openai/skills", "anthropics/skills", "huggingface/skills", "nvidia/skills",
+TRUSTED_REPOS = frozenset({"openai/skills", "anthropics/skills", "huggingface/skills", "nvidia/skills",
                       "wandb/skills", "qdrant/skills", "pinecone-io/skills", "makenotion/skills",
                       "airtable/skills", "shopify/shopify-ai-toolkit"})
 
@@ -34,12 +34,16 @@ class Offer:
     path: str = ""
     source: str = "official"
     metadata: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)  # lock row `metadata`
+    tags: tuple[str, ...] = dataclasses.field(default=(), compare=False)   # `metadata.hermes.tags`
+    rated: str = ""   # the trust a search source states for it (the Skills index, a registry); "" to derive it
 
     @property
     def trust(self) -> str:
+        if self.rated:
+            return self.rated
         if self.source == "official":
             return "trusted" if self.upstream else "builtin"
-        return "trusted" if self.upstream.lower() in _TRUSTED else "community"
+        return "trusted" if self.upstream.lower() in TRUSTED_REPOS else "community"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,8 +118,10 @@ def _offer(optional: Path, path: Path) -> Offer | None:
     repo, folder = "", ""
     if isinstance(raw, dict) and raw.get("repo") and raw.get("path"):
         repo, folder = str(raw["repo"]).strip("/"), str(raw["path"]).strip("/")
+    tags = manifest.hermes.get("tags")
     return Offer(f"official/{rel}", manifest.name or path.parent.name, manifest.description,
-                 rel.rpartition("/")[0], repo, folder)
+                 rel.rpartition("/")[0], repo, folder,
+                 tags=tuple(str(t) for t in tags) if isinstance(tags, list) else ())
 
 
 def catalog(optional: Path) -> Iterator[Offer]:

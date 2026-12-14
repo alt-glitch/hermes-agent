@@ -9,13 +9,14 @@ import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
 from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.hub_sources import (
+    TRUSTED_REPOS,
     Offer,
     catalog,
     contained,
@@ -164,15 +165,134 @@ def _remote(rows: Iterable[Any], source: str, query: str) -> Iterable[Offer]:
             continue
 
 
-def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all",
+# `main`'s tools/skills_hub_models.py TRUST_RANK, and the most each source gives one search (`unified_search` asks
+# every source for 50).
+TRUST_RANK = {"builtin": 2, "trusted": 1, "community": 0}
+SOURCE_IDS = frozenset({"all", "official", "hermes-index", "skills-sh", "well-known", "url", "github", "clawhub",
+                        "lobehub", "browse-sh"})
+_EACH = 50
+_BROWSE_SH = "https://browse.sh/api/skills"
+_REGISTRY_TTL = 3600   # `main`'s INDEX_CACHE_TTL for a registry's catalog in the shared index cache
+
+
+def _matches(text: str, *fields: object) -> bool:
+    """`main`'s _matches_query: a substring of the fields joined (a list joined by spaces), case-insensitive."""
+    return text in " ".join(" ".join(map(str, f)) if isinstance(f, list | tuple) else str(f) for f in fields).lower()
+
+
+def _official(optional: Path, text: str) -> list[Offer]:
+    """`main`'s OptionalSkillSource.search over this install's optional skills: name, description (its first 200
+    characters, as listed) and tags."""
+    found = []
+    for offer in catalog(optional):
+        offer = replace(offer, description=offer.description[:200])
+        if _matches(text, offer.name, offer.description, offer.tags):
+            found.append(offer)
+        if len(found) >= _EACH:
+            break
+    return found
+
+
+def _provider(row: Mapping[str, Any]) -> str:
+    extra = row.get("extra")
+    return str(extra.get("provider") or "").strip().lower() if isinstance(extra, dict) else ""
+
+
+def _trust(row: Mapping[str, Any], official: frozenset[str]) -> str:
+    """What this build trusts an index row as. The index names packages; it cannot grant trust: an official skill
+    this install ships is builtin, a skill from a repository on the trusted list (`main`'s skills_guard
+    TRUSTED_REPOS) is trusted, the rest community. The index `main` reads states the same for the same rows."""
+    identifier, repo = str(row.get("identifier", "")), str(row.get("repo") or "").lower()
+    if row.get("source") == "official":
+        return "builtin" if identifier in official else "community"
+    if row.get("source") in ("github", "skills.sh", "skills-sh") and repo in TRUSTED_REPOS:
+        return "trusted"
+    return "community"
+
+
+def _indexed(rows: Iterable[Any], text: str, official: frozenset[str]) -> list[Offer]:
+    """`main`'s HermesIndexSource.search: the rows naming *text* in their name, description, tags, identifier or
+    provider, exact name first, then name prefix, provider, a whole word, a name substring, the rest (index order
+    within each); under the identifier and source the index gives them (`hermes skills install` takes each)."""
+    scored: list[tuple[int, int, Offer]] = []
+    for i, row in enumerate(r for r in rows if isinstance(r, dict) and r.get("identifier")):
+        name, provider = str(row.get("name", "")).lower(), _provider(row)
+        tags = tuple(map(str, row["tags"])) if isinstance(row.get("tags"), list) else ()
+        if text and not _matches(text, name, str(row.get("description", "")).lower(), tags,
+                                 str(row.get("identifier", "")).lower(), provider):
+            continue
+        ranks = (name == text, name.startswith(text), provider == text,
+                 text in name.split() or text in provider.split(), text in name, True)
+        offer = Offer(str(row.get("identifier", "")), str(row.get("name", "")), str(row.get("description", "")), "",
+                      str(row.get("repo") or ""), str(row.get("path") or ""),
+                      source=str(row.get("source") or "hermes-index"), tags=tags,
+                      rated=_trust(row, official))
+        scored.append((ranks.index(True) if text else 0, i, offer))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    return [offer for _, _, offer in scored[:_EACH]]
+
+
+def _memo(cache: Path, fetch: Callable[[], bytes]) -> Any:
+    """A registry's catalog in the shared index cache for an hour (`main`'s _memo_json); None when it cannot be read
+    and nothing fresh is cached."""
+    with suppress(OSError, ValueError):
+        if time.time() - cache.stat().st_mtime <= _REGISTRY_TTL:
+            return json.loads(cache.read_bytes())
+    try:
+        data = fetch()
+        value = json.loads(data)
+    except (Blocked, HttpError, TooLarge, ValueError, OSError):
+        return None
+    with suppress(OSError):
+        cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        atomic_write(cache, data)
+    return value
+
+
+def _browse_sh(local: Path, text: str, http: Http, endpoints: Endpoints) -> list[Offer]:
+    """`main`'s BrowseShSource.search: browse.sh's live catalog, matched on name, title, description, hostname,
+    category and tags, in catalog order."""
+    data = _memo(contained(local, ".hub/index-cache/browse_sh_catalog.json"),
+                 lambda: http.get(endpoints.url(_BROWSE_SH), timeout=20).body)
+    items = data.get("skills") if isinstance(data, dict) else None
+    found: list[Offer] = []
+    for item in items if isinstance(items, list) else ():
+        if not isinstance(item, dict):
+            continue
+        slug, name = str(item.get("slug") or ""), str(item.get("name") or "")
+        tags = item.get("tags") if isinstance(item.get("tags"), list) else []
+        if not _matches(text, name, item.get("title", ""), item.get("description", ""), item.get("hostname", ""),
+                        item.get("category", ""), tags) or not slug or not name:
+            continue
+        description = str(item.get("description", item.get("title", name)))
+        if len(description) > 1024:
+            description = description[:1021] + "..."
+        found.append(Offer(f"browse-sh/{slug}", name, description, "", source="browse-sh", rated="community",
+                           tags=tuple(map(str, tags))))
+        if len(found) >= _EACH:
+            break
+    return found
+
+
+def merged(found: Iterable[Offer], limit: int | None) -> tuple[Offer, ...]:
+    """`main`'s unified_search merge: one row per identifier (the higher trust kept, the first on a tie), stably
+    sorted by trust, cut to *limit*."""
+    kept: dict[str, Offer] = {}
+    for offer in found:
+        seen = kept.get(offer.identifier)
+        if seen is None or TRUST_RANK.get(offer.trust, 0) > TRUST_RANK.get(seen.trust, 0):
+            kept[offer.identifier] = offer
+    rows = sorted(kept.values(), key=lambda o: -TRUST_RANK.get(o.trust, 0))
+    return tuple(rows if limit is None else rows[:max(limit, 0)])
+
+
+def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
            policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT) -> Results:
-    text = query.strip().casefold()
-    matches: dict[str, Offer] = {}
-    stale = False
-    if source in ("all", "official"):
-        for offer in catalog(optional_skills_dir(environ)):
-            if text in f"{offer.identifier} {offer.name} {offer.description}".casefold():
-                matches[offer.identifier] = offer
+    """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
+    index and browse.sh's live catalog; the registries the index covers are not asked. Without it: the optional
+    skills, browse.sh and the taps. *limit* None keeps every row (a caller pages them)."""
+    text = query.lower()
+    optional = optional_skills_dir(environ)
     if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
         http = Http(environ, policy=policy or UrlPolicy())
         try:
@@ -180,23 +300,30 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         except (Blocked, HttpError, TooLarge) as error:
             raise ValueError(f"Unable to read {index}: {error}") from None
         base = index.removesuffix("/index.json")
-        for row in rows:
-            if isinstance(row.get("name"), str) and row["name"]:
-                offer = well_known_offer(base, row)
-                matches[offer.identifier] = offer
-        return Results(tuple(matches.values()), False)
+        found = [o for o in _official(optional, text) if source == "all"]
+        found += [well_known_offer(base, row) for row in rows if isinstance(row.get("name"), str) and row["name"]]
+        return Results(merged(found, limit), False)
+    # `main` asks the optional skills alongside any source id; a provider (`--source nvidia`) narrows to that
+    # provider's rows, which the optional skills never carry.
+    found = _official(optional, text) if source in SOURCE_IDS else []
+    shipped = frozenset(o.identifier for o in catalog(optional))
+    stale = False
     if source != "official":
         http = Http(environ, policy=policy or UrlPolicy())
         issues = []
+        index_rows: list[Any] = []
         try:
             cache = contained(local, ".hub/index-cache/hermes-index.json")
-            rows, stale = _read(cache, lambda: http.get(endpoints.url(_URL), timeout=15).body)
+            index_rows, stale = _read(cache, lambda: http.get(endpoints.url(_URL), timeout=15).body)
         except ValueError as error:
             issues.append(str(error))
+        if source == "all":
+            found += _indexed(index_rows, text, shipped)
         else:
-            for entry in _remote(rows, source, text):
-                matches.setdefault(entry.identifier, entry)
-        if source in ("all", "github"):
+            found += _remote(index_rows, source, text.strip())
+        if source in ("all", "browse-sh"):
+            found += _browse_sh(local, text, http, endpoints)
+        if source == "github" or (source == "all" and not index_rows):
             for tap in taps(local):
                 try:
                     rows, old = _read_tap(local, tap, http, endpoints)
@@ -204,17 +331,8 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
                     issues.append(str(error))
                     continue
                 stale |= old
-                for entry in _remote(rows, source, text):
-                    matches.setdefault(entry.identifier, entry)
-        if issues and not matches:
+                found += _remote(rows, "github", text.strip())
+        if issues and not found:
             raise ValueError("; ".join(issues))
         stale |= bool(issues)
-
-    def rank(row: Offer) -> int:
-        name = row.name.casefold()
-        return (name == text, name.startswith(text), text in name.split(), text in name, True).index(True)
-
-    found = list(matches.values())
-    if text:
-        found.sort(key=rank)
-    return Results(tuple(found), stale)
+    return Results(merged(found, limit), stale)

@@ -22,12 +22,12 @@ if TYPE_CHECKING:
     from hermes.tools.knowledge.skills.hub_sources import Offer, Package
 
 
-def _rows(ctx: Context[object], source: str, query: str = "") -> list[Offer]:
+def _rows(ctx: Context[object], source: str, query: str = "", limit: int | None = None) -> list[Offer]:
     from hermes.tools.knowledge.skills.hub_index import search
     from hermes.tools.net import UrlPolicy
 
     policy = UrlPolicy.from_settings(_config(ctx), ctx.environ)
-    result = search(ctx.home.path / "skills", ctx.environ, query, source=source, policy=policy)
+    result = search(ctx.home.path / "skills", ctx.environ, query, source=source, limit=limit, policy=policy)
     if result.stale:
         print("Could not refresh the Skills Hub index. Showing local and previously saved results.", file=sys.stderr)
     return list(result.rows)
@@ -48,7 +48,7 @@ def _print(ctx: Context[object], rows: list[Offer], title: str) -> int:
 def search(ctx: Context[SkillsSearch]) -> int:
     args = ctx.args
     try:
-        rows = _rows(ctx, args.source, args.query)[:max(args.limit, 0)]
+        rows = _rows(ctx, args.source, args.query, args.limit)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

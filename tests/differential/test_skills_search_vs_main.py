@@ -1,0 +1,155 @@
+"""`hermes skills search --json`, differential: one recording stand-in answers for every host either side reaches
+(the Hermes skills index, browse.sh, skills.sh, clawhub.ai, chat-agents.lobehub.com, GitHub), and both sides read
+the same optional-skills folder (`HERMES_OPTIONAL_SKILLS`). `main` runs its own `do_search(..., as_json=True)` with
+its HTTP moved there by host (paths kept); this tree runs `hub_index.search` with `Endpoints`.
+
+`main` (tools/skills_hub_search.py `unified_search`): every source searched at once with up to 50 results each; with
+the index answering, the registries it covers (GitHub, skills.sh, ClawHub, LobeHub, well-known) are skipped, but
+the optional skills, browse.sh's live catalog and the URL source are searched too; results are deduplicated by
+identifier (the higher trust kept), stably sorted by trust and cut to `--limit`. Within one trust level `main`'s
+order is the order its sources finished in, so rows are compared in order of trust and as a set within each level.
+"""
+
+import json
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from main_tree import launcher, requires_main, venv
+from tests.integration.standin_http import Reply, StandIn
+
+from hermes.tools.knowledge.skills import hub_index
+from hermes.tools.net import Endpoints, UrlPolicy
+
+pytestmark = [pytest.mark.platforms("linux"), requires_main]
+HOSTS = ("hermes-agent.nousresearch.com", "browse.sh", "skills.sh", "www.skills.sh", "clawhub.ai",
+         "chat-agents.lobehub.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com",
+         "github.com")
+TRUST = {"builtin": 2, "trusted": 1, "community": 0}
+
+DRIVER = r"""
+import json, os, sys
+from urllib.parse import urlsplit
+STAND = os.environ["STANDIN"]
+import httpx
+_sync = httpx.HTTPTransport.handle_request
+def sync(self, request):
+    p = urlsplit(str(request.url))
+    if not p.netloc.startswith("127.0.0.1"):
+        request.url = httpx.URL(f"{STAND}/{p.netloc}{p.path}" + (f"?{p.query}" if p.query else ""))
+        request.headers["Host"] = request.url.netloc.decode()
+    return _sync(self, request)
+httpx.HTTPTransport.handle_request = sync
+from hermes_cli.skills_hub import do_search
+case = json.load(sys.stdin)
+do_search(case["query"], source=case["source"], limit=case["limit"], as_json=True)
+"""
+
+
+def _row(name: str, source: str, identifier: str, trust: str, description: str = "", **more: Any) -> dict[str, Any]:
+    return {"name": name, "description": description or f"{name} does things", "source": source,
+            "identifier": identifier, "trust_level": trust, "repo": more.pop("repo", ""), "path": more.pop("path", ""),
+            "tags": more.pop("tags", []), "extra": more.pop("extra", {}), **more}
+
+
+INDEX = {"version": 3, "skill_count": 9, "skills": [
+    _row("pdf-reader", "official", "official/research/pdf-reader", "builtin", "Read PDF files",
+         repo="NousResearch/hermes-agent", path="optional-skills/research/pdf-reader"),
+    _row("pdf", "github", "anthropics/skills/skills/pdf", "trusted", "Work with PDF documents",
+         repo="anthropics/skills", path="skills/pdf", extra={"provider": "Anthropic"}),
+    _row("pdf-tables", "github", "K-Dense-AI/agent-skills/skills/pdf-tables", "community", "Tables out of a PDF",
+         repo="K-Dense-AI/agent-skills", path="skills/pdf-tables"),
+    _row("pdf-merge", "skills.sh", "skills-sh/acme/docs/pdf-merge", "community", "Merge PDFs",
+         repo="acme/docs", path="pdf-merge", resolved_github_id="acme/docs/skills/pdf-merge"),
+    _row("PDF Signer", "clawhub", "pdf-signer", "community", "Sign a pdf"),
+    _row("pdf-helper", "lobehub", "lobehub/pdf-helper", "community", "Answers questions about a PDF",
+         tags=["pdf", "documents"]),
+    _row("compress", "browse-sh", "browse-sh/ilovepdf.com/compress-abc123", "community",
+         "Compress a PDF on ilovepdf.com"),
+    _row("weather-now", "clawhub", "weather-now", "community", "Today's weather"),
+    _row("spreadsheet", "github", "openai/skills/skills/spreadsheet", "trusted", "Edit a pdf export of a sheet",
+         repo="openai/skills", path="skills/spreadsheet", extra={"provider": "OpenAI"}),
+]}
+BROWSE = {"skills": [
+    {"slug": "ilovepdf.com/compress-abc123", "name": "compress", "hostname": "ilovepdf.com",
+     "description": "Compress a PDF on ilovepdf.com", "category": "documents", "tags": ["pdf"]},
+    {"slug": "smallpdf.com/merge-def456", "name": "merge", "hostname": "smallpdf.com",
+     "description": "Merge PDF files on smallpdf.com", "category": "documents"},
+    {"slug": "airbnb.com/search-ghi789", "name": "search-listings", "hostname": "airbnb.com",
+     "description": "Search Airbnb"},
+]}
+OPTIONAL = {
+    "research/pdf-reader": "---\nname: pdf-reader\ndescription: Read PDF files\nmetadata:\n  hermes:\n"
+                           "    tags: [pdf, documents]\n---\n\n# PDF reader\n",
+    "productivity/notes": "---\nname: notes\ndescription: Keep notes\n---\n\n# Notes\n",
+}
+ROUTES = {
+    "/hermes-agent.nousresearch.com/docs/api/skills-index.json": Reply(INDEX),
+    "/browse.sh/api/skills": Reply(BROWSE),
+}
+
+
+@pytest.fixture
+def stand() -> Iterator[StandIn]:
+    with StandIn(ROUTES) as server:
+        yield server
+
+
+@pytest.fixture
+def optional(tmp_path: Path) -> Path:
+    root = tmp_path / "optional-skills"
+    for relative, text in OPTIONAL.items():
+        (root / relative).mkdir(parents=True)
+        (root / relative / "SKILL.md").write_text(text)
+    return root
+
+
+def _main(stand: StandIn, optional: Path, root: Path, query: str, source: str, limit: int) -> list[dict[str, Any]]:
+    home = root / "main-home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "BENCH_HOME": str(home), "BENCH_CWD": str(root),
+           "STANDIN": stand.url, "HERMES_OPTIONAL_SKILLS": str(optional), "HERMES_ALLOW_PRIVATE_URLS": "1"}
+    done = subprocess.run([str(launcher()), str(venv() / "bin" / "python"), "-c", DRIVER],
+                          input=json.dumps({"query": query, "source": source, "limit": limit}), capture_output=True,
+                          text=True, env=env, timeout=300, check=False)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads(done.stdout)
+
+
+def _ours(stand: StandIn, optional: Path, root: Path, query: str, source: str, limit: int) -> list[dict[str, Any]]:
+    local = root / "ours-home" / "skills"
+    local.mkdir(parents=True, exist_ok=True)
+    result = hub_index.search(local, {"HERMES_OPTIONAL_SKILLS": str(optional)}, query, source=source, limit=limit,
+                              policy=UrlPolicy(allow_private=True),
+                              endpoints=Endpoints(stand.rebase(f"https://{host}" for host in HOSTS)))
+    return [{"name": r.name, "identifier": r.identifier, "source": r.source, "trust_level": r.trust,
+             "description": r.description} for r in result.rows]
+
+
+def _by_trust(rows: list[dict[str, Any]]) -> list[tuple[str, list[str]]]:
+    """The trust levels in order, each with its rows as a sorted set (`main`'s order within a level is a race)."""
+    levels: list[tuple[str, list[str]]] = []
+    for row in rows:
+        if not levels or levels[-1][0] != row["trust_level"]:
+            levels.append((row["trust_level"], []))
+        levels[-1][1].append(json.dumps(row, sort_keys=True))
+    return [(trust, sorted(items)) for trust, items in levels]
+
+
+CASES = {
+    "index-hit-with-official-and-browse-sh": ("pdf", "all", 50),
+    "exact-name-first-within-the-index": ("compress", "all", 50),
+    "a-provider-word": ("openai", "all", 50),
+    "cut-to-the-limit-keeps-the-higher-trust": ("pdf", "all", 3),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_search_finds_what_main_finds(stand: StandIn, optional: Path, tmp_path: Path, case: str) -> None:
+    query, source, limit = CASES[case]
+    theirs = _main(stand, optional, tmp_path, query, source, limit)
+    ours = _ours(stand, optional, tmp_path, query, source, limit)
+    assert theirs, "main found nothing: the fixture does not exercise the case"
+    assert _by_trust(ours) == _by_trust(theirs), json.dumps({"main": theirs, "ours": ours}, indent=1)

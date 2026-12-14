@@ -22,6 +22,7 @@ def source(home: Path) -> Path:
     index = home / "skills/.hub/index-cache/hermes-index.json"
     index.parent.mkdir(parents=True)
     index.write_text('{"skills":[]}')
+    (index.parent / "browse_sh_catalog.json").write_text('{"skills":[]}')  # browse.sh's live catalog, fresh
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")
     (path / "scripts").mkdir(parents=True)
@@ -135,20 +136,33 @@ def test_hub_search_uses_profile_cache_and_never_grants_trust_from_catalog(tmp_p
     index = tmp_path / "skills/.hub/index-cache/hermes-index.json"
     index.write_text(json.dumps({"skills": [
         {"name": "walk-guide", "source": "github", "description": "A guide", "extra": {"provider": "Example"},
-         "repo": "examples/library", "path": "guides/walk", "trust_level": "builtin"},
-        {"name": "walk", "source": "skills.sh", "description": "Exact", "resolved_github_id": "other/repo/apps/walk"},
+         "identifier": "examples/library/guides/walk", "repo": "examples/library", "path": "guides/walk",
+         "trust_level": "builtin"},
+        {"name": "walk", "source": "skills.sh", "description": "Exact", "identifier": "skills-sh/other/repo/walk",
+         "repo": "other/repo", "resolved_github_id": "other/repo/apps/walk", "trust_level": "community"},
         {"name": "walk", "source": "github", "repo": "bad/evil", "path": "../escape"},
     ]}))
     client = Client(tmp_path)
     try:
+        # main's order: the trust level first (the shipped optional skill is builtin), then the index's own rank
+        # (the exact name before a name prefix). The index's "builtin" for a GitHub row is not taken: community.
+        # A row without an identifier is not offered.
         first = client.ok("skills.search", {"query": "walk", "limit": 1})
         assert first["more"] and not first["stale"]
-        assert first["skills"][0]["identifier"] == "github/other/repo/apps/walk"
+        assert first["skills"][0]["identifier"] == IDENT
+        rows = client.ok("skills.search", {"query": "walk", "limit": 10})["skills"]
+        assert [row["identifier"] for row in rows] == [IDENT, "skills-sh/other/repo/walk",
+                                                       "examples/library/guides/walk"]
+        listed = json.loads(cli(tmp_path, "search", "walk", "--json").stdout)
+        assert [(r["identifier"], r["trust_level"]) for r in listed] == [
+            (IDENT, "builtin"), ("skills-sh/other/repo/walk", "community"),
+            ("examples/library/guides/walk", "community")]
         result = client.ok("skills.search", {"query": "walk", "source": "example"})
         assert [row["identifier"] for row in result["skills"]] == ["github/examples/library/guides/walk"]
         assert client.fails("skills.search", {"query": "", "limit": 0}) == "invalid_params"
+        # A source filter still lists the optional skills beside that source's rows, as main does.
         remote = json.loads(cli(tmp_path, "search", "walk", "--source", "github", "--json").stdout)
-        assert len(remote) == 1 and remote[0]["trust_level"] == "community"
+        assert [(r["source"], r["trust_level"]) for r in remote] == [("official", "builtin"), ("github", "community")]
     finally:
         client.close()
 
