@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import sqltrace  # noqa: E402
+from stop import stop  # noqa: E402
 
 
 class Server:
@@ -70,6 +71,7 @@ class Server:
 def run(home: Path, out: Path, python: str = sys.executable) -> dict:
     trace = Path(tempfile.mkdtemp(prefix="rpc-trace-", dir=out.parent))
     actions: list[dict] = []
+    stop(home)
     server = Server(home, trace, python)
 
     def act(name: str, fn):
@@ -121,6 +123,7 @@ def run(home: Path, out: Path, python: str = sys.executable) -> dict:
                 server.call("sessions.messages", {"session": r["id"], "limit": 50})))
     finally:
         server.close()
+        stop(home)
 
     events = [e for f in trace.glob("*.jsonl") for e in sqltrace.load(f)]
     db = home / "state.db"

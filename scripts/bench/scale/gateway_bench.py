@@ -24,6 +24,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import sqltrace  # noqa: E402
 from cli_bench import environment  # noqa: E402
+from stop import stop  # noqa: E402
 
 KEY = "bench-key-0123456789abcdef"
 PAGES = 40
@@ -67,6 +68,7 @@ def giant(home: Path) -> str:
 
 
 def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
+    stop(home)
     trace = Path(tempfile.mkdtemp(prefix="gw-", dir=scratch))
     port = free_port()
     env = environment(home, main, trace) | {"API_SERVER_KEY": KEY, "API_SERVER_PORT": str(port),
@@ -141,6 +143,7 @@ def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
+        stop(home)
     for a in actions:
         a["ms"] = round((a["end"] - a["start"]) * 1000, 1)
     attributed = sqltrace.attribute(actions, trace, home / "state.db")

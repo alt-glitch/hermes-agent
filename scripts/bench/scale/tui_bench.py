@@ -22,6 +22,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import sqltrace  # noqa: E402
 from cli_bench import environment  # noqa: E402
+from stop import stop  # noqa: E402
 
 TERMCTRL = str(Path.home() / ".cargo" / "bin" / "termctrl")
 
@@ -65,6 +66,7 @@ CONFIG = ("model:\n  provider: custom\n  default: fake-model\n  base_url: http:/
 
 
 def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
+    stop(home)
     (home / "config.yaml").write_text(CONFIG, encoding="utf-8")
     sid, needle = longest(home)
     trace = Path(tempfile.mkdtemp(prefix="tui-", dir=scratch))
@@ -97,6 +99,7 @@ def bench(home: Path, hermes: str, main: bool, scratch: Path) -> dict:
                         "end": time.time(), "note": f"{changed} moved", "rss_mb": rss_mb(pid) if pid else -1})
     finally:
         subprocess.run([TERMCTRL, "stop", name], check=False, capture_output=True)
+        stop(home)
     for a in actions:
         a["ms"] = round((a["end"] - a["start"]) * 1000, 1)
     attributed = sqltrace.attribute(actions, trace, home / "state.db")

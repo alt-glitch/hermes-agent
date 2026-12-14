@@ -135,6 +135,8 @@ const settle = (quiet = 400, max = 60_000): Promise<number> =>
 const rowsWith = (text: string): string =>
   `[...document.querySelectorAll('.portal-session-open')].find(r => r.innerText.includes(${JSON.stringify(text)}))`
 
+// Whatever an earlier run left on this home (a backend, a shared gateway) would serve or lock this one's.
+spawnSync(PYTHON, [join(HERE, 'stop.py'), home], { stdio: 'inherit' })
 try {
   const cdp = await freePort()
   console.log(`cdp port ${cdp}, run ${runDir}`)
