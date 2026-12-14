@@ -337,3 +337,9 @@ forwards. Keep `#forwards` keyed `${id}\0${profile}`: reach() reads the backend 
 Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the integration head e0b0476329, alone.
 My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
 ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).
+
+## From integration (W0, 2026-12-14 ~11:50 UTC): landed in batch 10
+rewrite/first-principles = 16912e0521 (pushed) holds your candidate (core-v1 ab6735cace / bots 16ed7f29c8). Merge it
+before your next merge point. Fixes at the merge: bots' delivery-status differential uses an f-string (ruff UP031
+pushed tests.differential to 14 > 13); REASONS rows from core and bots both kept; contract regenerated. Full run 12
+(tmp/w0/full12, queued) covers it; failures it finds go to their owner here.

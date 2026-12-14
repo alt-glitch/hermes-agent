@@ -4,15 +4,25 @@ Worktree `/home/dev/workspaces/_refs/wt2/audit-docs`, branch `rw/audit-docs` (fr
 Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
 
 ## Merge points
-- **MP1 `7510452421`** (rw/audit-docs; contains rewrite/first-principles e0b0476329). Checks at d437050202 (later
-  commits are AUDIT.md text only): _refs/checks.sh ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, type
-  counts 0, just typecheck/lint/fmt-check exit 0; tmp/audit-docs/checks-mp1.txt); `just audit` every gated line ok
-  incl. formal 15/15 (tmp/audit-docs/audit-mp1.txt). Final literal AUDIT.md run on a fresh clone of 7510452421 in
-  the sandbox (_refs, main checkout, ~/.hermes hidden): uv sync, just install, jar curl, just audit rc=0
-  (tmp/audit-docs/literal-final.out). Edited tests: sandbox without main 14 passed / 26 skipped with reasons (run-a);
-  sandbox with main-setup.sh's main via shards --main 97 passed, 1 telemetry flake that passed 10/10 on rerun
-  (run-b, run-c); host with host main: --lf rerun 24 passed, 1 psutil pidfd_open EINVAL flake (host-edited2.out).
-  Not run: a full suite in the sandbox (queue busy; cancelled), Electron E2E.
+- **MP1 `ed588bd1e0`** (rw/audit-docs; contains rewrite/first-principles 16912e0521). Supersedes the 7510452421
+  entry. Checks at ed588bd1e0: _refs/checks.sh ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, type counts
+  0, just typecheck/lint/fmt-check exit 0; tmp/audit-docs/checks-mp1.txt); `just audit` every gated line ok incl.
+  formal 15/15 (tmp/audit-docs/audit-mp1.txt).
+  Fresh-clone proof (sandbox: _refs, the main checkout and ~/.hermes hidden): literal AUDIT.md steps on a clone of
+  7510452421, uv sync / just install / jar curl / just audit rc=0 (literal-final.out). main-setup.sh: 3 min cold.
+  Without main: tests/differential + host-path files, 0 failures after f13cf3de15 (all comparisons skip with
+  reasons). With --main and no extras, 36 extras files + slash + session_rows (run-y, TMPDIR=/tmp): 536 passed,
+  189 skipped with reasons, 3 main-home errors (fixed after: skip naming SDK sites), 8 differ (computer_use in the
+  rewrite's banner only; handed to plans/slash.md). TS: desktop 608/0, tui 196/0 with DESKTOP_TEST_TMP and
+  HERMES_TUI_JUDGE_ROOT.
+  Host (work machine) with host main, every edited differential file (run-host): 410 passed, 0 skipped,
+  10 failed; rerun alone via n.sh: 7 pass, 3 test_services_setup cases differ "9/11 vs 8/11 tool categories" =
+  venv extras (main checkout .venv 235 packages passes, --all-extras worktree venv 518 fails; no src diff vs base
+  16912e0521; the edit there is a skipif that is false on this host). REPL slash cases on host hit the
+  main-store/runtime/facts.json race (own_store) in all runs.
+  Not run: a full suite in the sandbox (queue busy), Electron E2E.
+  For the lead: formal/run.sh no longer defaults to _refs/_tools java and jar: set JAVA and TLA2TOOLS (COMMON.md
+  form) or put the jar at .tools/tla2tools.jar.
 
 ## Task (from the lead, 2026-12-14)
 1. [x] AUDIT.md at the repo root: what the rewrite is (GOAL.md paragraph); where the truth lives (code, tests,

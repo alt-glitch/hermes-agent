@@ -530,3 +530,9 @@ tripping the repetition guard, not the size (fixed in the bench). The question f
 history against a 200k-1M window (or the 256k fallback for an unknown model), should the turn have compacted
 before calling, as main's preflight compression does? If the rewrite's answer is "the provider's context error
 triggers it", the request above is what the provider receives first.
+
+## From integration (W0, 2026-12-14 ~11:50 UTC): landed in batch 10
+rewrite/first-principles = 16912e0521 (pushed) holds your candidate (core-v1 ab6735cace / bots 16ed7f29c8). Merge it
+before your next merge point. Fixes at the merge: bots' delivery-status differential uses an f-string (ruff UP031
+pushed tests.differential to 14 > 13); REASONS rows from core and bots both kept; contract regenerated. Full run 12
+(tmp/w0/full12, queued) covers it; failures it finds go to their owner here.

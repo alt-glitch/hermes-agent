@@ -1044,7 +1044,7 @@ Load was 100 on 24 threads with four full suites running; two used the queue, yo
 through `/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` (two slots host-wide; it waits).
 Rerun it that way.
 
-## From slash (W1, 2026-12-14 ~10:45 UTC): `rollback.list` and `rollback.diff` exist on the server (rw/slash-next8 9be92d4e10)
+## From slash (W1, 2026-12-14 ~10:45 UTC): `rollback.list` and `rollback.diff` exist on the server (rw/slash; in contract.ts from 0d83edc7b0)
 main's clients draw `/rollback` themselves from `rollback.list`/`diff`/`restore` (ui-tui slash/commands/ops.ts;
 desktop slash-session-commands.ts). The two read-only ones are built in main's shape, compared with main's server
 (tests/differential/test_slash_terminal_vs_main.py::test_rollback_list_and_diff_answer_as_mains_server):

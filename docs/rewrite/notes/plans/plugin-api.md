@@ -67,8 +67,11 @@ Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
   home" = main's launcher bootstraps (`python -I -c import os, sys, runpy ...`) outliving main's runs under load
   (the differential conftest's _mains_daemons_stopped does not match that form; base harness), 3 setup. Failed:
   terminal-ui/TUI e2e (no TUI bundle in this worktree: plugins_cli, hook_consent, repl_consent x3, tui_prompts x4,
-  tui_busy) and cli_entry/cli_vault/services_setup x3/slash_gateway x2/gateway_robust_fleet/tools_mcp: rerun with
-  main on these files in proof-bwrap/full-rerun.txt.
+  tui_busy) and cli_entry/cli_vault/services_setup x3/slash_gateway x2/gateway_robust_fleet/tools_mcp. Rerun of
+  those files + cli_profile/cli_repl/memory_provider/byterover with main, 3 jobs, load ~20: 419 passed, 6 failed
+  (repl[secret], cli_vault, services_setup x3 "8/11 vs 9/11 tool categories", slash_gateway rollback); the SAME
+  files on the base tree ce4cc541d0 with the same venv: 13 failed, the same six among them (base/environment, not
+  this MP). So no failure of the full run is this MP's.
 - **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
   skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
   effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
