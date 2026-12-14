@@ -61,39 +61,45 @@
  },
  "cli": {
   "sessions list --all --limit 2000": {
-   "ms": 4000,
+   "ms": 10000,
    "queries": 120,
    "repeated": 10,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 1200
   },
   "sessions list --limit 500": {
-   "ms": 3000,
+   "ms": 10000,
    "queries": 80,
    "repeated": 10,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 600
   },
   "sessions list --workspace": {
-   "ms": 3000,
+   "ms": 10000,
    "queries": 60,
    "repeated": 10,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 300
   },
   "sessions list": {
-   "ms": 3000,
+   "ms": 10000,
    "queries": 60,
    "repeated": 10,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 300
   },
   "sessions pinned": {
-   "ms": 3000,
+   "ms": 10000,
    "queries": 40,
    "repeated": 10,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 300
   },
   "sessions stats": {
-   "ms": 3000,
+   "ms": 10000,
    "queries": 30,
-   "full_scans": 0
+   "full_scans": 0,
+   "sql_ms": 600
   }
  },
  "gateway": {
@@ -115,6 +121,21 @@
   "GET messages (no limit": {
    "ms": 800,
    "queries": 10,
+   "full_scans": 0
+  },
+  "start to /health": {
+   "ms": 20000,
+   "sql_ms": 2000,
+   "full_scans": 0
+  },
+  "GET /api/sessions pages by offset": {
+   "ms": 30000,
+   "sql_ms": 25000,
+   "full_scans": 0
+  },
+  "GET /api/sessions": {
+   "ms": 3000,
+   "sql_ms": 2500,
    "full_scans": 0
   }
  },

@@ -4,10 +4,13 @@
     .venv/bin/python scripts/bench/scale/check.py <home> [--out DIR] [--surfaces rpc,cli,gateway,tui,desktop]
 
 Budgets live in `budgets.json` beside this file, per surface and action (an action takes the budget whose name is
-the longest start of its own): `ms` (wall time), `queries` (statements), `repeated` (the most any one statement
+the longest start of its own): `ms` (wall time), `sql_ms` (time in SQLite: what load inflates least),
+`queries` (statements), `repeated` (the most any one statement
 runs in the action: the N+1 detector), `nodes` and `heap_mb` (desktop), and `full_scans: 0` (no SCAN of `messages`
 or a full-text table without an index). A budget no action matched, and an action whose note says it failed, are
 breaches too. Exit 1 on any breach, with one line per breach; the reports stay in --out.
+
+Each desktop run sends one turn to the fixture's longest chat (the long reply), so the fixture grows two rows a run.
 
 Every surface runs by default. The desktop run is an Electron E2E run: it waits until no other Electron runs on
 the host (one E2E set at a time), needs `just desktop build renderer`, and takes ~5 minutes on the scale fixture.
@@ -74,7 +77,8 @@ def breaches(surface: str, found: list[dict], budgets: dict[str, dict]) -> list[
         name = max(names, key=len)
         used.add(name)
         checks = {
-            "ms": a.get("ms"), "queries": a.get("queries"), "nodes": a.get("nodes"), "heap_mb": a.get("heap_mb"),
+            "ms": a.get("ms"), "sql_ms": a.get("sql_ms"), "queries": a.get("queries"), "nodes": a.get("nodes"),
+            "heap_mb": a.get("heap_mb"),
             "repeated": max(a.get("repeated", {}).values(), default=0),
             "full_scans": len(a.get("full_scans", ())),
         }
