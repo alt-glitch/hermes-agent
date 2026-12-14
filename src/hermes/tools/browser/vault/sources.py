@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.text import strip_ansi
+from hermes.core.units import Seconds, seconds
 from hermes.tools.browser.vault.keys import VaultError
 from hermes.tools.browser.vault.store import normalize_origin
 
@@ -97,7 +98,7 @@ class Sessions:
     __slots__ = ("_clock", "_generations", "_guard", "_idle", "_start_timer", "_timer", "_tokens")
 
     def __init__(self, *, idle: float = IDLE_SECONDS, clock: Callable[[], float] = time.monotonic,
-                 start_timer: Callable[[float, Callable[[], None]], threading.Timer] | None = None) -> None:
+                 start_timer: Callable[[Seconds, Callable[[], None]], threading.Timer] | None = None) -> None:
         self._guard = threading.Lock()
         self._tokens: dict[Manager, _Token] = {}
         self._generations: dict[Manager, int] = {}
@@ -169,7 +170,7 @@ class Sessions:
         # nothing expired and arm again.
         if self._timer is None and self._tokens:
             due = min(t.last_used for t in self._tokens.values()) + self._idle - self._clock()
-            self._timer = self._start_timer(max(due, 0.0), self.expire)
+            self._timer = self._start_timer(seconds(max(due, 0.0)), self.expire)
 
     def _settle(self) -> None:
         if not self._tokens and self._timer is not None:
@@ -177,7 +178,7 @@ class Sessions:
             self._timer = None
 
 
-def _daemon_timer(delay: float, run: Callable[[], None]) -> threading.Timer:
+def _daemon_timer(delay: Seconds, run: Callable[[], None]) -> threading.Timer:
     timer = threading.Timer(delay + 0.01, run)
     timer.daemon = True
     timer.start()
