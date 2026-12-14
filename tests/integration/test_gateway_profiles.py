@@ -637,7 +637,7 @@ def test_the_launch_profile_keeps_serving_after_a_config_change_rescan(root) -> 
     log = work / "logs" / "gateway.log"
     _until(lambda: "Re-scanned profile 'work'" in _read(path / "logs" / "gateway.log") + _read(log), 45)
     assert host.poll() is None
-    assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    _until(lambda: _state(path)["served_profiles"] == ["default", "home", "work"])   # published after the log line
     assert _state(path)["parked_profiles"] == {}
     default_chat = Chat(path)
     default_chat.send("still there?", "m2")
