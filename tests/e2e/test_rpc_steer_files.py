@@ -131,3 +131,26 @@ def test_a_steer_whose_file_is_gone_is_not_sent_bare_and_says_why(stdio: Any, tm
     ended = [e["event"] for e in peer.events if e["event"]["kind"] == "turn.finished"][-1]
     assert ended["request"] == "b" and ended["outcome"] != "answered"
     assert "Attach the file again" in json.dumps(ended)
+
+
+def test_corrections_sent_together_during_one_command_land_together_in_order(stdio: Any) -> None:
+    """Harness 32: three steers sent while one command runs all join the turn at its next boundary, in the order
+    sent, in one row (main joins buffered steers with newlines, interrupt_control.py:128). Before, one steer was
+    taken per finished tool: the first joined, the other two ran as turns of their own though each was told
+    `steered`."""
+    peer, log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo slept"}}]},
+                       {"text": "Using c, and logging it."}, {"text": "never asked"}, {"text": "never asked"}])
+    peer.call("session.follow", {"session": "q"})
+    peer.call("turn.send", {"session": "q", "request": "r-1", "text": "Run it with a.", "create": {}})
+    peer.until("tool.started")
+    for request, text in (("r-2", "no, use b"), ("r-3", "no, use c"), ("r-4", "and log it")):
+        assert peer.call("turn.send", {"session": "q", "request": request, "text": text,
+                                       "mode": "steer"})["status"] == "steered"
+    peer.pump(lambda: _outcomes(peer) == ["answered"], timeout=60)
+    peer.call("ping", {})
+    assert _started(peer) == ["r-1"]
+    bodies = _bodies(log)
+    assert len(bodies) == 2
+    steer = json.dumps(bodies[1]["messages"][-1]["content"])
+    assert steer.index("no, use b") < steer.index("no, use c") < steer.index("and log it")
+    assert [m["id"] for m in _users(peer, "q")] == ["r-1", "r-2"]   # one row, under the first steer's id

@@ -749,15 +749,15 @@ class _Relay:
             self.catalog.auto_title(row.id, derived, "derived")
 
     def _push_steer(self) -> None:
-        taken = self.host.take_steer()
-        if taken is None:
-            return
-        files = self.files(taken)
-        if files is not None and self.session.steer(taken.text, uid=taken.request, uploads=files[0],
-                                                    pictures=files[1]):
+        """Every steer at the inbox head joins the turn, in order: they land together at its next boundary, in one
+        row (harness 32; `main` joins its buffered steers). One the turn cannot take goes back and ends the run."""
+        while (taken := self.host.take_steer()) is not None:
+            files = self.files(taken)
+            if files is None or not self.session.steer(taken.text, uid=taken.request, uploads=files[0],
+                                                       pictures=files[1]):
+                self.host.steers_returned([taken])
+                return
             self.pushed.append(taken)
-        else:
-            self.host.steers_returned([taken])
 
     def _ask(self, question: OpenQuestion) -> None:
         call = ToolCallId(question.call.id) if question.call is not None else None
