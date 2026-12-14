@@ -54,6 +54,15 @@ const CONTAINER = cn(
   '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>*+*]:mt-(--paragraph-gap)',
 )
 
+/** A streaming reply's blocks skip layout and paint while out of view: a long reply grows at the
+ * bottom, so every block was drawn once and keeps its size (`contain-intrinsic-size: auto`); the
+ * reader scrolling up through it sees no jumps. Settled replies lay out whole as before. Halves the
+ * main thread's time while a 200,000-character reply streams (stress.ts). */
+const LIVE_CONTAINER = cn(
+  CONTAINER,
+  '[&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_1.5rem]',
+)
+
 /** Past this a reply shows as plain text: parsing it would hold the window. `main`'s limit. */
 const MAX_MARKDOWN_CHARS = 200_000
 
@@ -393,7 +402,7 @@ export const Markdown = memo(
     return (
       <ReplyBoundary text={text}>
         <Streamdown
-          className={CONTAINER}
+          className={live ? LIVE_CONTAINER : CONTAINER}
           components={live ? LIVE : (components ?? SETTLED)}
           controls={false}
           isAnimating={live}
