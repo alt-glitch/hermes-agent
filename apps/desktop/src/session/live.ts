@@ -383,7 +383,7 @@ export const openSession = (
       rerunning = true
       try {
         if (status(store.get()).running) {
-          await client.call('turn.interrupt', { session: id })
+          await client.call('turn.interrupt', { session: id, turn: store.get().turn?.id ?? null })
           await until(store, t => !status(t).running, STOP_WAIT_MS)
         }
         await rewind(from)

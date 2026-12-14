@@ -92,3 +92,40 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
     expect(userWords(w)).toContain('Redirect words')
   })
 })
+
+test(`portal: a Stop that reaches the server after its turn ended leaves the next turn running`, async () => {
+  const w = await World.create(
+    [
+      { delay: 2.5, text: 'First answer.' },
+      { delay: 2, text: 'Queued answer.' },
+    ],
+    { aux: 'Late stop' },
+  )
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `late-stop`, async () => {
+    await sendPrompt(window, 'First prompt')
+    await window.waitFor(busy, 'the first turn to run')
+    await typeInto(window, 'Queued prompt')
+    await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
+    await window.click('[aria-label="Queue message"]')
+    await window.waitFor(has('1 Queued'), 'the queue stack')
+    // The network holds the Stop (main's race: completion wins the RPC, a218e81c0d) until the
+    // first turn has ended and the queued one runs; then it arrives.
+    await window.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.heldStops = []
+      window.releaseStops = () => { for (const [socket, raw] of window.heldStops) send.call(socket, raw); return window.heldStops.length }
+      WebSocket.prototype.send = function(raw){
+        if (JSON.parse(raw).method === 'turn.interrupt') { window.heldStops.push([this, raw]); return }
+        return send.call(this, raw)
+      }
+    })()`)
+    await window.click('[aria-label="Stop"]')
+    await window.waitFor('window.heldStops.length === 1', 'the Stop on the wire')
+    await window.waitFor(has('First answer.'), 'the first answer')
+    await window.waitFor(`!${has('1 Queued')} && ${busy}`, 'the queued prompt to run')
+    expect(await window.eval<number>('window.releaseStops()')).toBe(1)
+    await window.waitFor(has('Queued answer.'), 'the queued answer, not stopped by the late Stop')
+  })
+})
