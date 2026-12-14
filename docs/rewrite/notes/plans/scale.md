@@ -115,3 +115,16 @@ on my list.
   id/title match reads `sessions` once per keystroke (~16 ms at 12k). UNEXPLAINED: at 09:13 open_state ran
   hermes.indexes on fx-3000b (an index was missing; 08:14 rpc-after had the uid index): something between
   08:15 and 09:13 (tui-after's main run? the power cut?) dropped one. Check indexes after every tree's run.
+- 09:50 0682b54076 CLI list previews batched (one statement; was 1 per row, 2,001 for --all --limit 2000),
+  f79a70c965 carrier test (red with the fallback dropped). 58...: budgets.json for rpc/cli/gateway/tui/desktop,
+  check.py longest-prefix budgets, tui case, desktop waits for the Electron slot. Dry run on runs/1214: after
+  breaks only the CLI N+1 (now fixed), base breaks 15 RPC budgets. Handed to users (their plan, "From scale"
+  09:50): kanban open_board re-runs PRAGMA table_info per open (216 in gateway start). TUI: one
+  sqlite_master index check per page (catalog._newest_shown): cheap, left.
+  RUNNING: check.py rpc,cli,gateway,tui on fx-3000b -> runs/check1, log logs/check1.log.
+- 10:10 merged integration 01cb94757f (b5ac53602b). checks.sh at b5ac53602b ALL CLEAN (logs/checks1.txt).
+  check.py rpc,cli,gateway,tui on fx-3000b (runs/check1, load ~55): all budgets met except CLI list: the
+  compression chain walk was still per compressed root (88 of one shape for --all --limit 2000). UNCOMMITTED
+  edit in sessions.py: _compression_chains (one recursive statement), tips + nearest titles batched: CLI
+  --all --limit 2000 now 22 statements (was 2,195; main 97), 0.8-0.9 s. Its tests running (logs/cli2.log).
+  Area run logs/area1.log running; desktop AFTER queued behind desktop-v1's Electron (runs/desk1, logs/desk1.log).

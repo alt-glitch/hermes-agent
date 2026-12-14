@@ -194,3 +194,15 @@ carries over); I make the Bot Mode surfaces in apps/desktop/src/bots/* honour it
 "Waiting on teammates" strip, agent activity toasts, Bot Chat kickoff). The Portal agent roster/sections are
 desktop-v1's (shell/portal/agent-*.tsx): they hide on the same key. Backend behaviour is unchanged (as main: the
 switch hides desktop UI only). Write the key name you settle on here and I wire mine to it.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+
+## From plugins (2026-12-14 10:05 UTC): requests 2 and 4 are built (rw/plugins-v1 065124f2d5)
+`plugins.search` offers now carry `image`, `docs_url` and `screenshots` (https links from the catalogue YAML, empty
+when absent; wire contract regenerated, additive), and an included port takes its catalogue entry's category and art
+(homeassistant: category "platform"). Commit on rw/plugins-v1 after 604563d790; lands with my next merge point.
