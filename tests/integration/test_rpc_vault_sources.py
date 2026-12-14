@@ -185,3 +185,18 @@ def test_an_empty_master_password_is_refused_before_any_cli_runs(home: Path, man
         client.close()
     assert reply["error"]["message"] == "master password is required"
     assert not managers.exists()
+
+
+def test_a_refused_off_switch_leaves_the_manager_on_and_unlocked(home: Path, managers: Path) -> None:
+    """main refuses the write before it locks: a switch that did not save must not lock what it left on."""
+    client = Client(home)
+    try:
+        client.ok("vault.unlock", {"name": "bitwarden", "password": BW_PASSWORD})
+        (home / "config.yaml").write_text("model: [unclosed\n")
+        refused = client.call("vault.source.set", {"name": "bitwarden", "enabled": False})
+        assert refused["error"]["message"].startswith("config.yaml cannot be read")
+        (home / "config.yaml").write_text("model:\n  default: fixture-model\n")
+        row = _by_name(client.ok("vault.sources"))["bitwarden"]
+        assert (row["enabled"], row["unlocked"]) == (True, True)
+    finally:
+        client.close()

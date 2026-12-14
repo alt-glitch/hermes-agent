@@ -12,7 +12,6 @@ argv, never this process's environment, never a log.
 This module lists logins (metadata only). Filling one into a page is the browser tool's.
 """
 
-
 import json
 import os
 import shutil
@@ -298,8 +297,9 @@ class OnePassword:
         self._binary = section.binary_path or shutil.which("op", path=environ.get("PATH", "")) or ""
         self._account = section.account or ""
         self._service = secrets.get(section.service_account_token_env or "OP_SERVICE_ACCOUNT_TOKEN", "")
-        # Connect credentials outrank a service token inside op, so they come from the profile's own
-        # secrets like the service token does, never from the launch environment.
+        # Connect credentials outrank a service token inside op, so they are read from `secrets` (the
+        # profile's .env over this process's environment, as main's get_secret in a one-profile process)
+        # like the service token, never copied over by the environment allowlist.
         self._connect = {k: secrets[k] for k in ("OP_CONNECT_HOST", "OP_CONNECT_TOKEN") if secrets.get(k)}
         self._environ = environ
         self._sessions = sessions

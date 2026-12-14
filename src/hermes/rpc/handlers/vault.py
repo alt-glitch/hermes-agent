@@ -105,7 +105,9 @@ def sources(call: Call[Services], params: m.Empty) -> m.VaultSources:
 
 
 def switch(call: Call[Services], params: m.VaultSourceSwitch) -> m.VaultSourceSwitch:
-    """On removes the opt-out (detected managers are on by default); off writes it and locks the manager."""
+    """On removes the opt-out (detected managers are on by default); off writes it, then locks the manager.
+    The write goes first: a refused write (busy, unreadable) leaves the manager on and still unlocked, as
+    main refuses an ignored write before it locks."""
     _, managers, _ = _package()
     if params.name not in managers.Manager:
         raise Fail("invalid_params", f"unknown vault source: {params.name}")
@@ -113,8 +115,8 @@ def switch(call: Call[Services], params: m.VaultSourceSwitch) -> m.VaultSourceSw
     if params.enabled:
         config_files.write(call.services.home, lambda doc: doc.delete(path))
     else:
-        _sessions(call.services).lock(manager)
         config_files.write(call.services.home, lambda doc: doc.set(path, False))
+        _sessions(call.services).lock(manager)
     config_files.changed(call.services, "vault")
     return m.VaultSourceSwitch(name=params.name, enabled=params.enabled)
 
