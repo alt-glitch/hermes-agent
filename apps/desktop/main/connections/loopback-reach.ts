@@ -106,9 +106,9 @@ export class LoopbackLeases {
     clearTimeout(lease.timer)
     void lease.forward.then(
       opened => {
-        if (opened === null) return
+        if (opened === null) return undefined
         this.#locals.delete(opened.localPort)
-        opened.close()
+        return opened.close()
       },
       () => undefined,
     )
