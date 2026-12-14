@@ -101,7 +101,7 @@ def tool_end(status: Status) -> ToolEnd:
             return "refused"
         case Status.NOT_RUN:
             return "not_run"
-        case Status.OUTCOME_UNKNOWN:
+        case Status.OUTCOME_UNKNOWN | Status.INTERRUPTED:
             return "interrupted"
         case _:
             assert_never(status)

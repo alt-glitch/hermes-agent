@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from tests.integration.test_agent_session import provider
 
-from hermes.agent import EndReason, Event, MessageStarted, Session, ToolStarted
+from hermes.agent import EndReason, Event, MessageStarted, Session, ToolFinished, ToolStarted
 from hermes.model.cancel import Stop, StopIssuer
+from hermes.tools import Status
 
 CRON = Stop.by(StopIssuer.CRON, "cron run stopped")
 SLEEP = {"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}
@@ -54,3 +55,20 @@ def test_a_stop_during_a_command_names_who_stopped_it(tmp_path: Path, stop: Stop
 def test_a_shutdown_after_a_persons_stop_does_not_relabel_it(tmp_path: Path) -> None:
     shutdown = Stop.by(StopIssuer.SHUTDOWN, "the server is shutting down")
     assert stopped(tmp_path, [SLEEP], ToolStarted, Stop(), shutdown) == ("interrupted_by_user", "interrupted")
+
+
+def test_a_command_cut_by_a_stop_ends_interrupted_with_its_output_kept(tmp_path: Path) -> None:
+    """terminal (W3)'s R9 case: Esc during `sleep` answers `[Command interrupted]` (exit 130), and the call read
+    `succeeded`. It ended because of the stop: interrupted, and the words the model is sent are unchanged."""
+    events: list[Event] = []
+    with (provider(tmp_path, [SLEEP]) as (home, environ, _log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        def stop(event: Event) -> None:
+            events.append(event)
+            if isinstance(event, ToolStarted):
+                session.interrupt()
+
+        assert session.run_turn("go", stop).reason is EndReason.INTERRUPTED
+    [finished] = [e for e in events if isinstance(e, ToolFinished)]
+    assert finished.status is Status.INTERRUPTED
+    assert "[Command interrupted]" in finished.content

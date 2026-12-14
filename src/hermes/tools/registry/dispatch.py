@@ -256,8 +256,10 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
                           error_type="tool_result_contract", tool=spec.name, result_type=kind)
         return ToolOutcome(text, Status.ERROR)
-    # A result that says the call failed ends it failed, as main reads results (terminal request R9).
-    status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
+    # A result that says the call failed ends it failed, as main reads results (terminal request R9); one that came
+    # back because the turn was stopped (`[Command interrupted]`, exit 130) ended interrupted, not succeeded.
+    status = Status.INTERRUPTED if ctx.cancel.is_set else Status.ERROR if reads_failed(spec.name, result) \
+        else Status.OK
     return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits))
 
 
