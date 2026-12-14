@@ -297,6 +297,64 @@ def test_stop_then_new(gateway, tmp_path: Path) -> None:
     assert mirror_file.stat().st_mode & 0o777 == 0o600
 
 
+HELD_TWO = ("⚡ Stopped. You can continue this session.\n2 messages are on hold: /queue runs them in order, "
+            "/queue clear drops them. A new message goes first.")
+
+
+def _answered(chat: Chat, message: str) -> dict[str, Any]:
+    return chat.until(lambda f: f["op"] == "send" and f.get("reply_to") == message)
+
+
+def _two_held(gateway: Gateway, steps: list[dict[str, Any]]) -> tuple[Chat, Path]:
+    """A running turn, two messages `/queue`d behind it, then `/stop`: both are held."""
+    chat, log = gateway([{"text": "never shown", "delay": 3}, *steps])
+    chat.send("long task")
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
+    for text in ("first later", "second later"):
+        assert _answered(chat, chat.send(f"/queue {text}"))["text"] == "Queued for the next turn."
+    assert _answered(chat, chat.send("/stop"))["text"] == HELD_TWO
+    return chat, log
+
+
+def test_stop_holds_the_queue_until_queue_runs_it(gateway) -> None:
+    """The operator's item 33: after `/stop` nothing the chat queued runs by itself (`main`'s gateway cancelled
+    it silently, e69cda137a; the rewrite used to run it at once). A new message goes first; `/queue <text>`
+    joins the held ones; bare `/queue` runs them, oldest first, each as its own turn."""
+    chat, log = _two_held(gateway, [{"text": "fresh answer"}, {"text": "a1"}, {"text": "a2"}, {"text": "a3"}])
+    assert _answered(chat, chat.send("/queue third later"))["text"] == (
+        "Queued behind the messages on hold: /queue runs them in order.")
+    chat.send("new question")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
+    calls = model_calls(log)
+    assert len(calls) == 2 and last_user(calls[1]).endswith("new question")   # (after the stopped message)
+    assert _answered(chat, chat.send("/queue"))["text"] == "Running 3 messages on hold, oldest first."
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "a3")
+    assert [last_user(body) for body in model_calls(log)[2:]] == ["first later", "second later", "third later"]
+    assert "never shown" not in chat.said()
+
+
+def test_queue_clear_drops_what_a_stop_held(gateway) -> None:
+    chat, log = _two_held(gateway, [{"text": "must not run"}])
+    assert _answered(chat, chat.send("/queue clear"))["text"] == "Cleared 2 queued prompts."
+    assert _answered(chat, chat.send("/queue"))["text"] == "Usage: /queue <prompt>"
+    assert _answered(chat, chat.send("/queue clear"))["text"] == "Queue is empty."
+    assert len(model_calls(log)) == 1
+
+
+def test_a_restart_keeps_what_a_stop_held(gateway) -> None:
+    """The hold is stored: the next process holds the same messages, and `/queue` runs them there."""
+    chat, log = _two_held(gateway, [{"text": "a1"}, {"text": "a2"}])
+    first = gateway.procs[-1]
+    first.terminate()
+    first.wait(timeout=30)
+    back = gateway.relaunch()
+    assert _answered(back, back.send("/queue", message="after-restart"))["text"] == (
+        "Running 2 messages on hold, oldest first.")
+    back.until(lambda f: f["op"] == "send" and f["text"] == "a2")
+    first_held, second_held = (last_user(body) for body in model_calls(log)[1:])
+    assert first_held.endswith("first later") and second_held == "second later"   # (after the stopped message)
+
+
 def test_tool_progress_lines_then_the_answer(gateway) -> None:
     """A platform of `main`'s high display tier shows each tool call as a progress line (one
     message, edited as calls accumulate), the terminal command as a code block, before the answer."""

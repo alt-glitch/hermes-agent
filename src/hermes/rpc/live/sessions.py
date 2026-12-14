@@ -365,15 +365,22 @@ class Live:
         return running[0] if running else None
 
     def working(self) -> list[SessionId]:
-        """The sessions with a turn running or input waiting to run: what a restart when idle waits for."""
+        """The sessions with a turn running or input waiting to run: what a restart when idle waits for. Input a
+        Stop holds waits for its person, not for this process (the hold is stored: the next process holds it too)."""
         with self._lock:
             sessions = list(self._sessions.items())
         busy: list[SessionId] = []
         for key, live in sessions:
             with live.lock:
-                if live.claim is not None or live.inbox:
+                if live.claim is not None or live.runnable() is not None:
                     busy.append(key)
         return busy
+
+    def queued(self, key: SessionId) -> tuple[QueuedInput, ...]:
+        """The inputs waiting, as `queue.changed` last said them: what no Stop holds, then what is held."""
+        live = self.session(key)
+        with live.lock:
+            return _waiting(live)
 
     def running_request(self, key: SessionId) -> tuple[TurnId, RequestId] | None:
         """Snapshot a request and its exact turn together for later conditional interruption."""
@@ -975,10 +982,7 @@ class Live:
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """The inputs waiting, in the order they will run: what no Stop holds, then what is held (in arrival order
         each)."""
-        shown = [e for e in live.inbox if e.note is None and not e.completion]
-        queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments,
-                                  held=e.held) for e in sorted(shown, key=lambda e: e.held))
-        self.streams.emit(key, ev.QueueChanged(queue=queue, held=live.held))
+        self.streams.emit(key, ev.QueueChanged(queue=_waiting(live), held=live.held))
 
     def _holds_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """Store which of the session's inputs are held, so a restart holds them too."""
@@ -988,6 +992,14 @@ class Live:
                 return
             self._holds[key] = held
         self.ledger.hold(key, held)
+
+
+def _waiting(live: SessionLive) -> tuple[QueuedInput, ...]:
+    """A session's inputs in the order they will run (what no Stop holds, then what is held; arrival order each).
+    Under `live.lock`."""
+    shown = [e for e in live.inbox if e.note is None and not e.completion]
+    return tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments, held=e.held)
+                 for e in sorted(shown, key=lambda e: e.held))
 
 
 def _silent(claim: Claim) -> bool:

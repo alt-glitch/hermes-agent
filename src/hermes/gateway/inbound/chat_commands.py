@@ -116,11 +116,7 @@ class Commands:
             case "start":
                 return
             case "stop":
-                stopped = await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
-                if stopped is not None:
-                    self.stopping[session] = stopped
-                key = "gateway.stop.stopped" if stopped else "gateway.stop.no_active"
-                await rt.say(session, target, rt.labels(key))
+                await self._stop(served, target, route)
             case "new":
                 await self._new(served, inbound, target, route, typed, rest, running=running)
             case "queue":
@@ -305,18 +301,67 @@ class Commands:
         # the old conversation's answer may still be on the wire: the new one's writes come after it
         rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 
-    # --- queue and steer ------------------------------------------------------------------------
+    # --- stop, queue and steer ------------------------------------------------------------------
+
+    async def _stop(self, served: Platform, target: ReplyTarget, route: Route) -> None:
+        """Stop the running turn; what the chat queued is held, never run by itself, until `/queue` runs it or
+        `/queue clear` drops it (`main` cancelled it: REASONS.md); a new message goes first."""
+        rt, live = self.runtime, self.runtime.app.services.live
+        stopped = await asyncio.to_thread(live.interrupt, route.live_session, None, hold=True)
+        if stopped is None:
+            await rt.say(route.session, target, rt.labels("gateway.stop.no_active"))
+            return
+        self.stopping[route.session] = stopped
+        said = rt.labels("gateway.stop.stopped")
+        held = sum(item.held for item in await asyncio.to_thread(live.queued, route.live_session))
+        if held:
+            prefix = served.adapter.caps.command_prefix
+            said += "\n" + rt.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
+                                     count=held, prefix=prefix)
+        await rt.say(route.session, target, said)
 
     async def _queue(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
         if not rest and not inbound.media:   # a bare caption on a photo is a turn (`main` cb77a97eef)
-            await rt.say(route.session, target, rt.labels("gateway.queue.usage"))
+            await self._release(target, route)
+            return
+        if rest.lower() == "clear" and not inbound.media:   # the verb in its exact form only (`main`'s registry)
+            await self._clear(target, route)
             return
         text, attachments = await rt.prepared(served, inbound, rest) if inbound.media else (rest, ())
-        receipt = await rt._send(route, inbound, target, [request], text, "queue", attachments)
-        if running and receipt is not None and receipt.status == "queued" and not receipt.duplicate:
+        # while a Stop holds the chat's queue, this joins it (held too); with nothing held it is sent as usual
+        receipt = await rt._send(route, inbound, target, [request], text, "queue", attachments, hold=True)
+        if receipt is None or receipt.status != "queued" or receipt.duplicate:
+            return
+        if running:
             await rt.say(route.session, target, rt.labels("gateway.queue.queued"))
+        elif any(item.request == receipt.request and item.held
+                 for item in await asyncio.to_thread(rt.app.services.live.queued, route.live_session)):
+            await rt.say(route.session, target, rt.labels("gateway.queue.queued_held",
+                                                          prefix=served.adapter.caps.command_prefix))
+
+    async def _release(self, target: ReplyTarget, route: Route) -> None:
+        """Bare `/queue`: run what a Stop held, oldest first; with nothing held, `main`'s usage line."""
+        rt, live = self.runtime, self.runtime.app.services.live
+        held = sum(item.held for item in await asyncio.to_thread(live.queued, route.live_session))
+        if not held:
+            await rt.say(route.session, target, rt.labels("gateway.queue.usage"))
+            return
+        await rt.say(route.session, target, rt.labels(
+            "gateway.queue.released_one" if held == 1 else "gateway.queue.released_other", count=held))
+        await asyncio.to_thread(live.resume, route.live_session)
+
+    async def _clear(self, target: ReplyTarget, route: Route) -> None:
+        """`/queue clear`: drop every message the chat queued, held or not (`main`'s terminal UI words)."""
+        rt, live = self.runtime, self.runtime.app.services.live
+        waiting = await asyncio.to_thread(live.queued, route.live_session)
+        dropped = 0
+        for item in waiting:
+            dropped += await asyncio.to_thread(live.unqueue, route.live_session, item.request)
+        key = ("cli.queue.empty" if not dropped else "cli.queue.cleared_one" if dropped == 1
+               else "cli.queue.cleared_other")
+        await rt.say(route.session, target, rt.labels(key, count=dropped))
 
     async def _steer(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:

@@ -557,10 +557,11 @@ class Runtime:
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
                     mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False,
                     skill_revision: str = "", skill_replay: str | None = None,
-                    pausable: bool = True) -> Receipt | None:
+                    pausable: bool = True, hold: bool = False) -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order. Return the receipt if the live session accepted it.
-        *pausable*: `hermes pause` holds it when its turn would start (a person's message; not a wake)."""
+        *pausable*: `hermes pause` holds it when its turn would start (a person's message; not a wake).
+        *hold*: while a Stop holds the session's queue, it joins the held messages (a chat's `/queue`)."""
         from hermes.rpc.host import Busy, BusyElsewhere, OnHold
 
         if not await self._accept_route(route, requests, target):
@@ -582,7 +583,7 @@ class Runtime:
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
                         create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
-                        attachments=tuple(AttachmentId(a) for a in attachments))
+                        attachments=tuple(AttachmentId(a) for a in attachments), hold=hold)
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None,
