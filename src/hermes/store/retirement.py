@@ -256,6 +256,8 @@ def delete(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float,
     _retire(conn, targets, now)
     ids = (json.dumps(targets),)
     conn.execute("DELETE FROM session_turn_leases WHERE conversation_id IN (SELECT value FROM json_each(?))", ids)
+    # A held queue (`admissions.Admissions.hold`) goes with its session.
+    conn.execute("DELETE FROM state_meta WHERE key IN (SELECT 'hermes.queue_hold.v1:' || value FROM json_each(?))", ids)
     conn.execute("DELETE FROM compression_locks WHERE session_id IN (SELECT value FROM json_each(?))", ids)
     conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
                  " (SELECT value FROM json_each(?))", ids)

@@ -234,9 +234,12 @@ class Admissions:
         every later process until `release`. False (nothing written) when nothing is queued: an empty hold would
         only gate input that arrives later."""
         def write(conn: sqlite3.Connection) -> bool:
-            if not _queued(conn, session):
+            (last,) = conn.execute("SELECT MAX(seq) FROM session_admissions WHERE principal_id = ?"
+                                   " AND target_session_id = ? AND status = 'queued'", (PRINCIPAL, session)).fetchone()
+            if last is None:
                 return False
-            conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, '1')", (_HOLD + session,))
+            # The hold names what was queued at the Stop (up to this seq), never input admitted after it.
+            conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, ?)", (_HOLD + session, str(last)))
             return True
 
         return self.db.write(write)
@@ -249,10 +252,11 @@ class Admissions:
     def held(self) -> frozenset[str]:
         """The sessions whose queued inputs a person's Stop holds: a restart must not start them (`queued` still
         returns their rows, so new input can run them first, in order). A hold whose rows all left the queue
-        (finished, discarded, their session deleted) holds nothing."""
+        (finished, discarded) holds nothing, and input queued after the Stop never revives it."""
         rows = self.db.read(lambda conn: conn.execute(
             "SELECT substr(m.key, ?) FROM state_meta m WHERE m.key GLOB ? AND EXISTS (SELECT 1 FROM session_admissions"
-            " a WHERE a.principal_id = ? AND a.target_session_id = substr(m.key, ?) AND a.status = 'queued')",
+            " a WHERE a.principal_id = ? AND a.target_session_id = substr(m.key, ?) AND a.status = 'queued'"
+            " AND a.seq <= CAST(m.value AS INTEGER))",
             (len(_HOLD) + 1, _HOLD + "*", PRINCIPAL, len(_HOLD) + 1)).fetchall())
         return frozenset(session for (session,) in rows)
 
@@ -266,13 +270,9 @@ class Admissions:
 _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"
 # A held queue, one `state_meta` row per session (`main`'s table; `main` reads none of this build's keys). `main`
 # keeps the hold in memory, so its restart lets the queue run (gateway/session_queue_hold.py); here a Stop outlives
-# the process that took it (harness invariant 33).
+# the process that took it (harness invariant 33). The value is the newest queued `seq` the Stop held.
 _HOLD = "hermes.queue_hold.v1:"
 
-
-def _queued(conn: sqlite3.Connection, session: str) -> bool:
-    return conn.execute("SELECT 1 FROM session_admissions WHERE principal_id = ? AND target_session_id = ?"
-                        " AND status = 'queued' LIMIT 1", (PRINCIPAL, session)).fetchone() is not None
 
 
 def _admission(row: tuple[Any, ...]) -> Admission:
