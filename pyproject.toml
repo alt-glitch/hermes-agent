@@ -284,6 +284,15 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/bubblewrap/*.toml",
   "plugins/bubblewrap/LICENSE",
 ]
+"share/hermes-agent/plugins/camofox" = [
+  "plugins/camofox/*.py",
+  "plugins/camofox/*.md",
+  "plugins/camofox/*.toml",
+  "plugins/camofox/LICENSE",
+]
+"share/hermes-agent/plugins/camofox/schemas" = [
+  "plugins/camofox/schemas/*.json",
+]
 "share/hermes-agent/plugins/elevenlabs-music" = [
   "plugins/elevenlabs-music/*.py",
   "plugins/elevenlabs-music/*.md",
