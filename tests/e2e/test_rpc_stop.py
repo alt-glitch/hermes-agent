@@ -4,6 +4,7 @@ conversation started, and the answer says so in main's words. Between turns it i
 tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_the_conversations_background_processes_...
 """
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -28,16 +29,20 @@ def _sleepers() -> list[int]:
 
 
 def test_stop_during_a_turn_stops_the_turn_then_its_background_process(stdio: Any) -> None:
-    peer, _log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": SLEEPER, "background": True}}]},
-                        {"text": "Still thinking.", "delay": 120}])
-    peer.call("session.follow", {"session": "busy"})
-    peer.call("turn.send", {"session": "busy", "request": "s-1", "text": "start it", "create": {"source": "tui"}})
-    assert peer.until("tool.finished", since=0)["event"]["end"] == "succeeded"
-    assert len(_sleepers()) == 1
-    reply = peer.call("commands.run", {"session": "busy", "request": "s-2", "line": "/stop"})
-    assert reply["output"] == ("  ⚡ Interrupting agent...\n  Stopping 1 background process(es)...\n"
-                               "  ✅ Stopped 1 process(es).")
-    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
-    assert _sleepers() == []
-    again = peer.call("commands.run", {"session": "busy", "request": "s-3", "line": "/stop"})
-    assert again["output"] == "  No running background processes."
+    held = threading.Event()   # the model's second answer waits until the test ends
+    try:
+        start = {"name": "terminal", "arguments": {"command": SLEEPER, "background": True}}
+        peer, _log = stdio([{"tool_calls": [start]}, {"text": "Still thinking.", "until": held}])
+        peer.call("session.follow", {"session": "busy"})
+        peer.call("turn.send", {"session": "busy", "request": "s-1", "text": "start it", "create": {"source": "tui"}})
+        assert peer.until("tool.finished", since=0)["event"]["end"] == "succeeded"
+        assert len(_sleepers()) == 1
+        reply = peer.call("commands.run", {"session": "busy", "request": "s-2", "line": "/stop"})
+        assert reply["output"] == ("  ⚡ Interrupting agent...\n  Stopping 1 background process(es)...\n"
+                                   "  ✅ Stopped 1 process(es).")
+        assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
+        assert _sleepers() == []
+        again = peer.call("commands.run", {"session": "busy", "request": "s-3", "line": "/stop"})
+        assert again["output"] == "  No running background processes."
+    finally:
+        held.set()
