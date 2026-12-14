@@ -42,11 +42,12 @@ def _containers(profile: str) -> list[str]:
     return out.stdout.split()
 
 
-def _context(tmp: Path, yaml: str, session: str = "conv-a", profile: str | None = None) -> ToolContext:
+def _context(tmp: Path, yaml: str, session: str = "conv-a", profile: str | None = None,
+             image: str = IMAGE) -> ToolContext:
     home_dir = tmp / "root" / "profiles" / profile if profile else tmp / "home"
     home_dir.mkdir(parents=True, exist_ok=True)
     (tmp / "work").mkdir(exist_ok=True)
-    (home_dir / "config.yaml").write_text(f"terminal:\n  backend: docker\n  docker_image: {IMAGE}\n{yaml}",
+    (home_dir / "config.yaml").write_text(f"terminal:\n  backend: docker\n  docker_image: {image}\n{yaml}",
                                           encoding="utf-8")
     environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": str(tmp)}
     home = Home.at(home_dir)
@@ -195,3 +196,32 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
         ctx.state.close()
         for cid in _containers(profile):
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+# The file tools run a Python worker inside the container; this repo's conformance image has python3 (build it with
+# the ssh conformance suite); debian:trixie-slim has none.
+PYTHON_IMAGE = "hermes-conformance-sshd:1"
+
+
+@pytest.mark.skipif(subprocess.run(["docker", "image", "inspect", PYTHON_IMAGE], capture_output=True,
+                                   check=False).returncode != 0 if _daemon() else True,
+                    reason=f"{PYTHON_IMAGE} is not built here")
+def test_files_handed_to_the_agent_open_inside_the_container(tmp_path: Path) -> None:
+    """Harness items 51 and 56. An attachment the user dropped and a long command's saved whole output are files in
+    the profile home; on docker, read_file of either path answered "File not found" (the path is a host path and
+    nothing was mounted). As `main` (`_CACHE_DIRS`, #76577), the staged directories are mounted read-only into the
+    container and the file tools open such a path there."""
+    from hermes.tools.files.read import read_file
+
+    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n", image=PYTHON_IMAGE)
+    try:
+        note = Path(os.fspath(ctx.home)) / "attachments" / "a1" / "note.txt"
+        note.parent.mkdir(parents=True)
+        note.write_text("dropped by the user\n")
+        assert "1|dropped by the user" in read_file({"path": str(note)}, ctx)
+        long = run(ctx, command="seq 1 30000")
+        assert long["output_total_chars"] > len(long["output"]), long.keys()
+        page = json.loads(read_file({"path": long["full_output_path"], "offset": 29999, "limit": 2}, ctx))
+        assert page["content"] == "29999|29999\n30000|30000", page
+    finally:
+        ctx.state.close()

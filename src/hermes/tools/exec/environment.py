@@ -6,6 +6,7 @@ first, then the backend). The directory the last command ended in is `Conversati
 import contextlib
 import importlib
 import os
+import posixpath
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from hermes_plugin.terminal import BackendError, TerminalSetup
 
-from hermes.core import platform
+from hermes.core import layout, platform
 from hermes.core.background import OutputChunk, Process
 from hermes.core.paths import user_home
 from hermes.core.redact import Redactor, RedactPolicy
@@ -116,9 +117,6 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  scratch=scratch)
 
 
-# Where Hermes stages what the user hands the agent: desktop attachments (`attachments/<id>/<name>`) and the gateway's
-# media cache (gateway/inbound/media.py).
-_STAGING = ("attachments", "cache/images", "cache/audio", "cache/videos", "cache/documents")
 
 
 def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolicy, built: Setup) -> Backend:
@@ -137,7 +135,7 @@ def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolic
         configured_cwd=policy.cwd, home_mode=policy.home_mode, timeout=float(policy.timeout),
         sandbox_dir=os.path.expanduser(policy.sandbox_dir) if policy.sandbox_dir else str(built.home / "sandboxes"),
         user_home=_account_home(ctx.environ, built.home), scratch_dir=built.environ.get("TMPDIR") or built.scratch,
-        staging_dirs=tuple(str(built.home / name) for name in _STAGING), write_denied=denied,
+        staging_dirs=tuple(str(built.home / name) for name in layout.SANDBOX_STAGING), write_denied=denied,
         write_denied_prefixes=prefixes, environ=built.environ, which=built.which, host_shell=host_shell,
         rebase=shell.rebase)
     return row.create(terminal_setup)
@@ -150,6 +148,17 @@ def _account_home(environ: Mapping[str, str], home: Path) -> str:
     if named and os.path.realpath(named) != os.path.realpath(home / "home"):
         return named
     return user_home({}) or os.path.expanduser("~")
+
+
+def in_sandbox(path: Path, home: Path) -> str | None:
+    """Where a docker sandbox sees *path*, a file under one of the home's staged directories
+    (`layout.SANDBOX_STAGING`, mounted at `layout.SANDBOX_HOME`), else None. Matched as spelled and through symlinks
+    (a staged path may arrive resolved while the home is spelled through a link: `main` #103147)."""
+    for candidate, root in ((path, home), (path.resolve(), home.resolve())):
+        for name in layout.SANDBOX_STAGING:
+            if candidate.is_relative_to(base := root / name):
+                return posixpath.join(layout.SANDBOX_HOME, name, candidate.relative_to(base).as_posix())
+    return None
 
 
 def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:

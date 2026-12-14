@@ -20,6 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core import layout
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
 from hermes.tools.exec.egress import daemon, sandbox
@@ -193,7 +194,10 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
     for volume in policy.docker_volumes:
         argv += ["-v", os.path.expanduser(volume) if volume.startswith("~") else volume]
     if (skills := setup.home / "skills").is_dir():
-        argv += ["-v", f"{skills}:/root/.hermes/skills:ro"]
+        argv += ["-v", f"{skills}:{layout.SANDBOX_HOME}/skills:ro"]
+    for name in layout.SANDBOX_STAGING:   # what the agent is handed opens inside too (`environment.in_sandbox`)
+        (staged := setup.home / name).mkdir(parents=True, exist_ok=True)
+        argv += ["-v", f"{staged}:{layout.SANDBOX_HOME}/{name}:ro"]
     argv += [*egress.volumes, *egress.hosts]
     argv += [a for name in container_env for a in ("-e", name)]
     return [*argv, *policy.docker_extra_args, policy.docker_image, "sleep", "infinity"]

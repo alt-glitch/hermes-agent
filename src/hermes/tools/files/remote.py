@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import layout
-from hermes.tools.exec.environment import Environment, where
+from hermes.tools.exec.environment import Environment, in_sandbox, where
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
@@ -64,9 +64,11 @@ class Peer:
     def _name(self, raw: str) -> str:
         if denied := paths.nt_namespace_error(raw, "Access"):
             raise ValueError(denied)
-        if self.env.policy.backend == "docker" and self.env.policy.docker_mount_cwd_to_workspace:
+        if self.env.policy.backend == "docker":
             local = Path(raw)
-            if local.is_relative_to(self.ctx.cwd):
+            if local.is_absolute() and (staged := in_sandbox(local, Path(os.fspath(self.ctx.home)))) is not None:
+                return staged
+            if self.env.policy.docker_mount_cwd_to_workspace and local.is_relative_to(self.ctx.cwd):
                 return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
         return raw
 
