@@ -119,9 +119,15 @@ def _kind_of(stage: str, message: str) -> str:
     return "APITimeoutError" if message == "Request timed out." else "APIConnectionError"
 
 
+def doubling(base: float, exponent: int, cap: float) -> float:
+    """`min(base * 2^exponent, cap)`, never computing a power too large to represent: `main`'s guard
+    (`agent/retry_utils.py` `jittered_backoff`, since e1befe5077) takes the cap from exponent 63 on."""
+    return cap if exponent >= 63 or base <= 0 else min(base * 2 ** max(exponent, 0), cap)
+
+
 def backoff(attempt: int, rng: random.Random, *, base: float = 2.0, cap: float = 60.0, jitter: float = 0.5) -> float:
     """`min(base * 2^(attempt-1), cap)` plus up to `jitter` of itself; `attempt` counts from 1."""
-    delay = min(base * 2 ** max(attempt - 1, 0), cap)
+    delay = doubling(base, attempt - 1, cap)
     return delay + rng.uniform(0, jitter * delay)
 
 
@@ -463,7 +469,7 @@ class Caller:
             return None
         attempt.delivered = False
         attempt.stream_retries += 1
-        delay = min(STREAM_RETRY_BASE * 2 ** (attempt.stream_retries - 1), STREAM_RETRY_CAP)
+        delay = doubling(STREAM_RETRY_BASE, attempt.stream_retries - 1, STREAM_RETRY_CAP)
         notify(Dropped(error.classified.reason, delay, attempt.stream_retries, limit + 1, provider=self.route.provider,
                        kind=_kind(error), after=max(0.0, self.clock() - attempt.started)))
         return delay
@@ -839,7 +845,7 @@ class Caller:
         if found.reason not in RATE_LIMIT_REASONS or self.on_fallback:
             return None
         level, self._backoff_level = self._backoff_level, self._backoff_level + 1
-        seconds = math.ceil(found.retry_after) if found.retry_after else min(60 * 2 ** level, 14400)
+        seconds = math.ceil(found.retry_after) if found.retry_after else int(doubling(60, level, 14400))
         self._rate_limited_until = self.clock() + seconds
         return seconds
 
