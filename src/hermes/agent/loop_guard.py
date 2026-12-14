@@ -19,7 +19,6 @@ becomes (a note on the result, a refusal in place of the call, the turn's end).
 import enum
 import hashlib
 import json
-import re
 import threading
 from collections import deque
 from collections.abc import Mapping
@@ -27,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.config.store import Config
+from hermes.tools.registry.verdict import landed, throttled
 
 IDEMPOTENT_TOOLS = frozenset({
     "read_file", "search_files", "web_search", "web_extract", "session_search", "skill_view", "skills_list",
@@ -60,8 +60,6 @@ _NO_EFFECT = frozenset({
 # Interactive surfaces and supervised loops keep the warn-only default for same_tool_failure.
 _ATTENDED = frozenset({"cli", "tui", "desktop", "acp", "subagent", "api_server"})
 REFUSAL_KEY = "guardrail_refusal"
-_RATE_LIMIT = re.compile(r"rate[\s_-]?limit|too many requests|\b429\b", re.IGNORECASE)
-_RETRY_AFTER_KEYS = ("retry_after", "retryAfter", "retry_after_seconds", "retry_after_ms")
 
 
 class Action(enum.StrEnum):
@@ -358,7 +356,7 @@ class LoopGuard:
             self._success_sig, self._success_count = NO_CALL, 0
             if self._progressed.pop(signature, False):
                 self._exact.pop(signature, None)
-            throttled = rate_limited(result)
+            rate_limited = throttled(result)
             exact = self._exact[signature] = self._exact.get(signature, 0) + 1
             failing = self._same_tool.setdefault(tool, set())
             failing.add(signature)
@@ -367,7 +365,7 @@ class LoopGuard:
             if self.config.hard_stop and tool not in FAILURE_TOLERANT \
                     and same >= self.config.same_tool_failure_halt_after:
                 return self._decide(Action.HALT, Code.SAME_TOOL_FAILURE_HALT, signature, same)
-            if warnings and not throttled and exact >= self.config.exact_failure_warn_after:
+            if warnings and not rate_limited and exact >= self.config.exact_failure_warn_after:
                 return self._decide(Action.WARN, Code.REPEATED_EXACT_FAILURE_WARNING, signature, exact)
             if warnings and same >= self.config.same_tool_failure_warn_after:
                 return self._decide(Action.WARN, Code.SAME_TOOL_FAILURE_WARNING, signature, same,
@@ -478,29 +476,8 @@ def repeatable(tool: str) -> bool:
     return tool in _REPEATABLE or tool.endswith(_REPEATABLE_SUFFIXES)
 
 
-def landed(tool: str, result: str) -> bool:
-    """A file mutation whose result proves the write landed."""
-    if tool not in ("write_file", "patch"):
-        return False
-    data = _loads(result.strip())
-    if not isinstance(data, dict) or data.get("error"):
-        return False
-    return "bytes_written" in data if tool == "write_file" else data.get("success") is True
 
 
-def rate_limited(result: str) -> bool:
-    """A failed result that says the backend throttled the call."""
-    data = _loads(result.strip())
-    if data is None:
-        return bool(_RATE_LIMIT.search(result[:500]))
-    if not isinstance(data, dict):
-        return False
-    if any(data.get(k) for k in _RETRY_AFTER_KEYS) or 429 in (data.get("status"), data.get("status_code"),
-                                                              data.get("code")):
-        return True
-    error = data.get("error")
-    text = error.get("message") or error.get("code") if isinstance(error, dict) else error
-    return isinstance(text, str) and bool(_RATE_LIMIT.search(text))
 
 
 def _unattended(platform: str) -> bool:
