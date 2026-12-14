@@ -291,11 +291,13 @@ class Session:
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
                options: SessionOptions = _DEFAULTS, packages: Provisioner | None = None,
                ask: Ask | None = None, adopt: Callable[[SessionRecord], None] | None = None,
-               reopen: bool = True) -> Session:
+               reopen: bool = True, reprompt: bool = False) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone). For a one-time
         change of surface, *adopt* commits a fresh launch snapshot over the existing history.
-        Inspection alone (`reopen=False`) preserves the session's end mark."""
+        Inspection alone (`reopen=False`) preserves the session's end mark. *reprompt*: the conversation moved to
+        another model, so its prompt and tools[] are rebuilt for the route it runs on now and stored as its pins
+        (`main` drops its cached prompt at a switch); the history is kept."""
         if options.curator:
             raise ValueError("A curator review cannot resume a chat.")
         require_local(home)
@@ -321,7 +323,13 @@ class Session:
             if cwd is None:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
-            if adopt is None:
+            prefix = None
+            if reprompt and adopt is None:
+                pinned = _open.pin(setup, sid, cwd.resolve(), stored.started_at or time.time(), time.time())
+                surface, prefix = pinned.surface, pinned.prefix
+                stored = replace(stored, system_prompt=pinned.prompt, tool_surface=pinned.tools_document)
+                store.repin(sid, pinned.prompt, pinned.tools_document)
+            elif adopt is None:
                 fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
             else:
@@ -345,6 +353,7 @@ class Session:
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            session._system_prefix = prefix
             if anchor is not None:
                 session._readings[0] = Reading(anchor.prompt + anchor.completion, anchor.rows,
                                                transcript.uids[anchor.rows - 1])

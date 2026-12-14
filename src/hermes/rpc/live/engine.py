@@ -67,7 +67,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
-from hermes.agent.notices import Notice, model_switched
+from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
@@ -521,8 +521,10 @@ class AgentEngine:
         # A later /resume in the same terminal keeps that other conversation's own workspace.
         if key == self.environ.get("HERMES_TUI_RESUME") and (pinned := self.environ.get("HERMES_TUI_RESUME_CWD")):
             cwd = Path(pinned)
+        with self._lock:
+            switched = any(n.kind is Kind.MODEL_SWITCH for n in self._ahead.get(key, ()))
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 cwd=cwd, adopt=adopt,
+                                 cwd=cwd, adopt=adopt, reprompt=switched,
                                  options=SessionOptions(source=source, platform=self._platform(source),
                                                         metrics=self.metrics, bot_door=self._door(key)))
         if adopt is not None:

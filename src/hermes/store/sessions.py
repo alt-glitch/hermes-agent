@@ -246,6 +246,19 @@ class SessionStore:
             self._pricing = updated
         return True
 
+    def repin(self, session_id: str, system_prompt: str, tool_surface: str) -> None:
+        """Point the session at a new prompt and tools[] (rebuilt for another model), stored content-addressed like
+        the others; its rows are untouched."""
+        prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
+
+        def change(conn: sqlite3.Connection) -> None:
+            conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                             [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
+            conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?"
+                         " WHERE id = ?", (prompt_hash, tools_hash, session_id))
+
+        self.db.write(change)
+
     def repin_tools(self, session_id: str, tool_surface: str) -> None:
         """Point the session at a new tools[] pin (a rebuild between turns), stored content-addressed like the
         others; its rows are untouched."""

@@ -2,8 +2,9 @@
 with `sessions.update{model}`), the model is told at the next message, in `main`'s words, and only there: `main`
 prepends "[Note: model was just switched from A to B via P. Adjust your self-identification accordingly.]" to the
 next user message's model input (hermes_cli/cli_model_switch_mixin.py:177, gateway/slash_commands_model.py:244)
-and the person's stored message stays their own words. Through `python -m hermes.rpc --stdio` and
-`tests/e2e/fake_provider.py`."""
+and the person's stored message stays their own words; main also rebuilds the system prompt for the new model
+(agent/agent_runtime_helpers.py: `_cached_system_prompt = None` at the switch). Through
+`python -m hermes.rpc --stdio` and `tests/e2e/fake_provider.py`."""
 
 import json
 from pathlib import Path
@@ -41,5 +42,10 @@ def test_the_next_message_after_a_switch_tells_the_model_and_only_that_one(stdio
     assert NOTE in told and told.endswith("Two.")
     assert "Adjust your self-identification accordingly.]" in told
     assert NOTE not in _last_user(bodies[2])
+    # The prompt is rebuilt for the new model once, at the switch (main drops its cached prompt), then held again.
+    systems = [b["messages"][0]["content"] for b in bodies]
+    assert "fake-model" in systems[0] and "other-model" not in systems[0]
+    assert "other-model" in systems[1] and systems[2] == systems[1]
+    assert bodies[2]["messages"][:len(bodies[1]["messages"])] == bodies[1]["messages"]   # the new prefix holds
     stored = [m for m in peer.call("sessions.messages", {"session": "switch"})["messages"] if m["role"] == "user"]
     assert [json.dumps(m["parts"]) for m in stored if NOTE in json.dumps(m["parts"])] == []
