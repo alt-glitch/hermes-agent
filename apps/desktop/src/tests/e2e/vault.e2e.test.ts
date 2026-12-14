@@ -17,10 +17,7 @@ test(`portal: local vault adds, edits and deletes an encrypted login across rest
       env: { HOME: world.dir },
     })
     await window.eval("location.hash='#/settings?tab=vault&page=credentials'")
-    await window.waitFor(
-      "!!document.querySelector('.s-vault .s-add-row:enabled')",
-      'vault loaded',
-    )
+    await window.waitFor("!!document.querySelector('.s-vault .s-add-row:enabled')", 'vault loaded')
     return window
   }
   try {
