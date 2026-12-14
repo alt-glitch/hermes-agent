@@ -239,9 +239,7 @@ const Credentials = ({ profile }: { readonly profile: string }) => {
         title={t.t('features.settingsPages.vault.credentials')}
         description={t.t('features.settingsPages.vault.credentialsDesc')}
         aside={
-          <Button disabled={inventory.disabled} onClick={() => setEdit(null)}>
-            {t.t('settings.vault.add')}
-          </Button>
+          inventory.value?.length ? t.t('settings.vault.count', { n: inventory.value.length }) : undefined
         }
       >
         {inventory.error && (
@@ -249,12 +247,11 @@ const Credentials = ({ profile }: { readonly profile: string }) => {
             {inventory.error} <Button onClick={() => void inventory.refresh()}>{t.t('common.retry')}</Button>
           </div>
         )}
-        {inventory.value?.length === 0 && (
-          <div className="s-empty-text">
-            <strong>{t.t('settings.vault.empty')}</strong> {t.t('settings.vault.emptyDesc')}
-          </div>
-        )}
+        {/* main RedesignVault: one card, the empty line or the rows, ending in "+ Add". */}
         <Card>
+          {inventory.value?.length === 0 && (
+            <div className="s-empty-row">{t.t('settings.vault.emptyDesc')}</div>
+          )}
           {inventory.value?.map(item => (
             <SettingRow
               key={item.id}
@@ -287,6 +284,16 @@ const Credentials = ({ profile }: { readonly profile: string }) => {
               }
             />
           ))}
+          {inventory.value !== null && inventory.value !== undefined && (
+            <button
+              className="s-add-row"
+              disabled={inventory.disabled}
+              onClick={() => setEdit(null)}
+              type="button"
+            >
+              <span aria-hidden>+</span> {t.t('settings.vault.add')}
+            </button>
+          )}
         </Card>
       </Section>
       {edit !== undefined && (

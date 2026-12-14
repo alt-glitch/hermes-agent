@@ -18,7 +18,7 @@ test(`portal: local vault adds, edits and deletes an encrypted login across rest
     })
     await window.eval("location.hash='#/settings?tab=vault&page=credentials'")
     await window.waitFor(
-      "!!document.querySelector('.s-vault .s-section-aside button:enabled')",
+      "!!document.querySelector('.s-vault .s-add-row:enabled')",
       'vault loaded',
     )
     return window
@@ -27,7 +27,7 @@ test(`portal: local vault adds, edits and deletes an encrypted login across rest
     const window = await launch()
     const save = '.s-vault-form button[type=submit]'
     const waitForForm = "!!document.querySelector('.s-vault-form input[name=label]')"
-    await window.click('.s-vault .s-section-aside button')
+    await window.click('.s-vault .s-add-row')
     await window.waitFor(waitForForm, 'add a login')
     await fill(window, 'label', 'Development')
     await fill(window, 'origin', 'https://APP.example:443/login')
@@ -69,7 +69,7 @@ test(`portal: local vault adds, edits and deletes an encrypted login across rest
       'remove confirmation',
     )
     await next.click('.app-dialog-button[data-variant=danger]')
-    await next.waitFor("!!document.querySelector('.s-vault .s-empty-text')", 'vault emptied')
+    await next.waitFor("!!document.querySelector('.s-vault .s-empty-row')", 'vault emptied')
     next.close()
   } finally {
     world.close()
