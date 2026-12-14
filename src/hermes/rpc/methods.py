@@ -1861,6 +1861,8 @@ class VaultItem:
     identifier: str | None
     has_otp: bool
     created_at: str
+    backend: str = "local"
+    """Where it lives: the local vault, or the password manager that lists it (`onepassword`, `bitwarden`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1911,7 +1913,57 @@ class VaultRef:
     id: str
 
 
-VAULT_LIST = Method("vault.list", Empty, VaultItems, "List this profile's encrypted vault items.")
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultSource:
+    """A login source: the local vault, or a password manager (main methods_vault.py `vault.sources`)."""
+
+    name: str
+    display_name: str
+    enabled: bool
+    needs_unlock: bool
+    unlocked: bool
+    installed: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultSources:
+    sources: tuple[VaultSource, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultSourceSwitch:
+    name: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, repr=False)
+class VaultUnlock:
+    """The master password is handed to the manager's CLI and dropped: never stored, never logged."""
+
+    name: str
+    password: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultUnlocked:
+    name: str
+    unlocked: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultLock:
+    """One manager, or every one when omitted."""
+
+    name: str | None = None
+
+
+VAULT_LIST = Method("vault.list", Empty, VaultItems, "List this profile's vault items and unlocked managers' logins.")
+VAULT_SOURCES = Method("vault.sources", Empty, VaultSources, "Status of every login source.")
+VAULT_SOURCE_SET = Method("vault.source.set", VaultSourceSwitch, VaultSourceSwitch,
+                          "Turn a detected password manager on or off for this profile.", Lane.WRITE)
+VAULT_UNLOCK = Method("vault.unlock", VaultUnlock, VaultUnlocked,
+                      "Unlock a password manager for this session with its master password.", Lane.WRITE)
+VAULT_LOCK = Method("vault.lock", VaultLock, Ok, "Forget a password manager's session (or every one).", Lane.WRITE)
 VAULT_ADD = Method("vault.add", AddVaultItem, VaultItem, "Store an encrypted browser credential.", Lane.WRITE)
 VAULT_UPDATE = Method("vault.update", UpdateVaultItem, VaultItem, "Edit a saved browser credential.", Lane.WRITE)
 VAULT_REMOVE = Method("vault.remove", VaultRef, Ok, "Remove an encrypted browser credential.", Lane.WRITE)
@@ -2711,7 +2763,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     MEMORY_STATUS,
-    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
+    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, VAULT_SOURCES, VAULT_SOURCE_SET, VAULT_UNLOCK, VAULT_LOCK,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,

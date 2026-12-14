@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
     from hermes.store.metrics import Metrics
     from hermes.tools import ConversationState
+    from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
     from hermes.tools.toolsets import Selection
 
@@ -69,6 +70,9 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    # Password managers unlocked in this process (handlers/vault.py); created on first use.
+    vault_sessions: Sessions | None = None
+    vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
