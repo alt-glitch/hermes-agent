@@ -26,11 +26,13 @@ the gateway's: one call here is one write, never retried.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 import datetime
 import hmac
 import json
 import logging
+import math
 import urllib.parse
 import warnings
 import zlib
@@ -70,6 +72,7 @@ from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.telegram import location
+from hermes.gateway.platforms.telegram.album import WAIT_SECONDS, Album, wait_seconds
 from hermes.gateway.platforms.telegram.location import LiveShares
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.platforms.telegram.menu import Menu
@@ -152,13 +155,15 @@ class TelegramAdapter:
     listener: Listener | None = None   # set by `create` from the settings (another profile's webhook shares a port)
 
     def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False,
-                 menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False) -> None:
+                 menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False,
+                 album_wait: float = WAIT_SECONDS) -> None:
         self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
         self.bot = bot
         self.menu = menu or Menu()
         self.require_mention = require_mention
         self.webhook = webhook
         self.drop_pending = drop_pending
+        self.album_wait = album_wait
         self.me: User | None = None   # who `getMe` says we are, once connected
         self.offset: int | None = None
         self._booted = False   # a later connect is a reconnect: it never drops what Telegram queued
@@ -206,9 +211,12 @@ class TelegramAdapter:
         if self.webhook is not None:
             await self._serve(self.webhook, sink)
             return
+        album: Album | None = None   # held until its wait is over; its updates are acknowledged once it is given
         while not self._closed.is_set():
+            # While an album is held, the long poll lasts only until its wait is over (whole seconds: Telegram's).
+            wait = POLL_SECONDS if album is None else math.ceil(album.due(self.album_wait))
             poll = asyncio.create_task(self.bot.get_updates(
-                offset=self.offset, timeout=POLL_SECONDS, read_timeout=POLL_SECONDS + 10, allowed_updates=_ALLOWED))
+                offset=self.offset, timeout=wait, read_timeout=wait + 10, allowed_updates=_ALLOWED))
             closed = asyncio.create_task(self._closed.wait())
             try:
                 await asyncio.wait({poll, closed}, return_when=asyncio.FIRST_COMPLETED)
@@ -220,10 +228,29 @@ class TelegramAdapter:
             if self._closed.is_set():
                 return
             for update in poll.result():
+                if album is not None and update.update_id <= album.updates[-1]:
+                    continue   # an item of the held album, sent again until it is acknowledged
                 inbound = await self._inbound(update)
+                key = _album_key(update, inbound)
+                if album is not None and key != album.key:
+                    album = await self._give(album, sink)
+                if key is not None and inbound is not None:
+                    if album is None:
+                        album = Album.start(key, inbound, update.update_id)
+                    else:
+                        album.add(inbound, update.update_id)
+                    continue
                 if inbound is not None:
                     await sink(inbound)
                 self.offset = update.update_id + 1
+            if album is not None and not album.due(self.album_wait):
+                album = await self._give(album, sink)
+
+    async def _give(self, album: Album | None, sink: Sink) -> None:
+        """The held album to the sink as one message; its updates acknowledged after."""
+        if album is not None:
+            await sink(album.inbound())
+            self.offset = album.updates[-1] + 1
 
     async def _serve(self, hook: Webhook, sink: Sink) -> None:
         """Telegram's pushes, each answered 200 once the sink admitted it (anything else: Telegram retries)."""
@@ -244,17 +271,51 @@ class TelegramAdapter:
             if update is None:
                 return Response(400)
             inbound = await self._inbound(update)
-            if inbound is not None:
+            key = _album_key(update, inbound)
+            if key is not None and inbound is not None:
+                await self._hold(albums, key, inbound, update.update_id, sink, group)
+            elif inbound is not None:
                 await sink(inbound)
             return Response(200)
 
-        server = await serve_on(self.listener, handle, hook.host, hook.port)
-        log.info("telegram: webhook server listening on %s:%d%s", hook.host or "* (all interfaces, IPv4+IPv6)",
-                 hook.port, hook.path)
+        albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]] = {}
+        async with asyncio.TaskGroup() as group:   # the albums being held end with the server
+            server = await serve_on(self.listener, handle, hook.host, hook.port)
+            log.info("telegram: webhook server listening on %s:%d%s",
+                     hook.host or "* (all interfaces, IPv4+IPv6)", hook.port, hook.path)
+            try:
+                await self._closed.wait()
+            finally:
+                server.close()
+
+    async def _hold(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]], key: tuple[str, str],
+                    inbound: Inbound, update: int, sink: Sink, group: asyncio.TaskGroup) -> None:
+        """One pushed album item: held with its siblings; its push is answered once the album was given (so
+        Telegram pushes every item again if it never was)."""
+        if key in albums:
+            album, given = albums[key]
+            album.add(inbound, update)
+        else:
+            album, given = Album.start(key, inbound, update), asyncio.get_running_loop().create_future()
+            albums[key] = (album, given)
+            group.create_task(self._give_when_due(albums, key, sink))
+        await asyncio.shield(given)
+
+    async def _give_when_due(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Future[None]]],
+                             key: tuple[str, str], sink: Sink) -> None:
+        album, given = albums[key]
+        while (left := album.due(self.album_wait)) > 0:   # each later item moves the album's wait on
+            album.arrived.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(album.arrived.wait(), left)
+        del albums[key]
         try:
-            await self._closed.wait()
-        finally:
-            server.close()
+            await sink(album.inbound())
+        except Exception as error:   # every item's push answers 500: Telegram pushes the album again
+            given.set_exception(error)
+            given.exception()   # read here, so an album no push awaits any more is not reported as lost
+            return
+        given.set_result(None)
 
     # --- in: one typed update to one Inbound ---------------------------------------------------
 
@@ -557,6 +618,14 @@ def _media(message: Message) -> tuple[MediaRef, ...]:
     return tuple(found)
 
 
+def _album_key(update: Update, inbound: Inbound | None) -> tuple[str, str] | None:
+    """(chat id, `media_group_id`) when *update* is a new item of an album (an edit of one is its own message)."""
+    message = update.message
+    if inbound is None or message is None or message.media_group_id is None:
+        return None
+    return (str(message.chat_id), str(message.media_group_id))
+
+
 def build(token: Secret, base_url: str, proxy: str | None) -> Bot:
     """The library's client for *token* at *base_url* (a local Bot API server, or Telegram's), through *proxy*.
     Long polls get their own connection, so a write never waits behind one."""
@@ -582,7 +651,8 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
                               reactions=reactions, menu=Menu.parse(settings.extra.get("command_menu")),
                               webhook=_webhook(settings),
                               drop_pending=parse_bool(str(settings.extra.get("drop_pending_on_cold_boot", "")),
-                                                      default=False))
+                                                      default=False),
+                              album_wait=wait_seconds(settings.extra.get("media_group_wait_seconds", WAIT_SECONDS)))
     adapter.listener = settings.listener
     return adapter
 
