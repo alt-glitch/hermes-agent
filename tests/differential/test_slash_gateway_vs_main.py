@@ -387,8 +387,6 @@ def test_pause_answers_as_mains_gateway(paused: dict[bool, list[list[str]]]) -> 
     assert [paused[False][n] for n in slash] == [paused[True][n] for n in slash]
 
 
-@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~16:30'): the gateway never reads the "
-                          "emergency stop", strict=True)
 def test_a_message_while_paused_is_held_as_in_main(paused: dict[bool, list[list[str]]]) -> None:
     assert paused[True][3][0].startswith("⏸️ Hermes is paused (maintenance).")
     assert paused[False] == paused[True]
