@@ -204,4 +204,7 @@ def test_a_deleted_conversation_lets_go_of_its_device(app: App, tmp_path: Path, 
                                              "reviewed": plan.reviewed})["result"]["deleted"] == 1
     assert _route(app) is None
     assert route.withdrawn and route.grants.standing() is None and not route.connected()
+    # A late send from the same window (a retry after the delete) is refused and takes no route back.
+    late = window.call("turn.send", {"session": CHAT, "text": "again", "request": "late-1"})
+    assert late["error"]["data"]["kind"] == "not_found" and _route(app) is None
     assert _route(app, SessionId("kept")) is not None and not _route(app, SessionId("kept")).withdrawn
