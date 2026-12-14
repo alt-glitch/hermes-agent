@@ -168,8 +168,16 @@ def test_a_build_gives_way_to_its_servers_writer_and_finishes_when_idle(home: Pa
 
 def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> None:
     said: list[IndexProgress] = []
-    build = IndexBuild(home / "state.db", busy=lambda: True, report=said.append)
+    asked = threading.Semaphore(0)
+
+    def busy() -> bool:   # a turn is running the whole time
+        asked.release()
+        return True
+
+    build = IndexBuild(home / "state.db", busy=busy, report=said.append)
     assert build.start()
+    for _ in range(2):    # asked, waited for the server to be quiet, asked again: still busy
+        assert asked.acquire(timeout=WAIT)
     build.close()
     assert build.wait(seconds(0))
     assert said == []
