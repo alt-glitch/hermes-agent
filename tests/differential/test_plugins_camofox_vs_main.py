@@ -61,20 +61,24 @@ def _run(tmp_path: Path, side: str, steps: list[dict], monkeypatch: pytest.Monke
     finally:
         server.close()
     assert code == 0, (side, out[-3000:])
-    results = [json.loads(m["content"]) if m["content"].startswith("{") else m["content"]
-               for m in requests[-1]["messages"] if m["role"] == "tool"]
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
     side_requests = [r for r in requests if not r.get("tools")]
     return {"results": _unwrap(results), "server": server.requests, "side": side_requests,
             "home": tmp_path / side / "home"}
 
 
 def _unwrap(results: list[Any]) -> list[Any]:
-    """A tool result as the tool returned it: a browser tool's data boundary (this tree's) taken off."""
+    """A tool result as the tool returned it: a browser tool's data boundary (this tree's) taken off, and the
+    host's tool-loop note after the JSON (a repeated failure; core's guard, not the plugin's) kept apart as
+    `{"result": ..., "note": ...}` so both sides' notes are still compared."""
     out = []
     for result in results:
         if isinstance(result, str) and result.startswith("<untrusted_tool_result"):
-            body = result.removesuffix("</untrusted_tool_result>").partition(">")[2].strip().partition("\n\n")[2]
-            result = json.loads(body) if body.startswith("{") else body
+            result = result.removesuffix("</untrusted_tool_result>").partition(">")[2].strip().partition("\n\n")[2]
+        if isinstance(result, str) and result.startswith("{"):
+            value, end = json.JSONDecoder().raw_decode(result)
+            note = result[end:].strip()
+            result = {"result": value, "note": note} if note else value
         out.append(result)
     return out
 
@@ -202,7 +206,8 @@ def _vnc(server: Camofox) -> None:
                                        "document.cookie", 'document["coo" + "kie"]', "fetch('/x')",
                                        "`coo${1}kie`", "localStorage.getItem('a')", "document.title",
                                        "navigator.sendBeacon('/b')", "'\\x63ookie'"))),
-     "browser:\n  restrict_evaluate: true\n", None),
+     # main's tool-loop warning (core's guard; the rewrite has none yet) would follow the third refusal
+     "browser:\n  restrict_evaluate: true\ntool_loop_guardrails:\n  warnings_enabled: false\n", None),
     ("unsafe allowed", _calls(("browser_navigate", {"url": "https://example.com/"}),
                               ("browser_console", {"expression": "document.cookie"})),
      "browser:\n  restrict_evaluate: true\n  allow_unsafe_evaluate: true\n", None),
@@ -222,7 +227,10 @@ def test_edges_answer_as_on_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     main = _run(tmp_path, "main", steps, monkeypatch, config, shape=shape)
     ours = _run(tmp_path, "ours", steps, monkeypatch, config, shape=shape)
     assert _same_shape(ours["results"]) == _same_shape(main["results"]), name
+    assert len(main["results"]) == len(steps) - 1, name          # every call reached the plugin's tool on main
+    assert all(isinstance(r, dict) and ("success" in r or "error" in r) for r in main["results"]), main["results"]
     if name == "cut snapshot":
         assert "more lines truncated" in main["results"][1]["snapshot"]
-        stored = [Path(p) for p in re.findall(r'read_file path="([^"]+)"', ours["results"][1]["snapshot"])]
+        shown = re.findall(r'read_file path="([^"]+)"', ours["results"][1]["snapshot"])   # as main: $HERMES_HOME/..
+        stored = [Path(p.replace("$HERMES_HOME", str(ours["home"]))) for p in shown]
         assert stored and stored[0].is_file() and stored[0].read_text().count("Item number") == 400
