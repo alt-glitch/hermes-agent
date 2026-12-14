@@ -103,7 +103,7 @@ class Messaging:
         return msg.MessagingChannel(spec.name, card.name if card else spec.label, enabled, configured, ready,
                                     blocked, restart, revision, fields, mode,
                                     description=card.description if card else "",
-                                    docs_url=(card.docs_url or None) if card else None)
+                                    docs_url=card.docs_url if card else "")
 
     def _values(self, env: EnvFile) -> dict[str, str]:
         """Resolve edits over the original process environment, excluding stale profile overrides."""

@@ -32,7 +32,8 @@ class MessagingChannel:
     fields: tuple[ChannelField, ...]
     relay: Literal["shared", "exclusive"] | None = None
     description: str = ""
-    docs_url: str | None = None
+    docs_url: str = ""
+    """main's setup page for the platform; "" where main links none."""
 
 
 @dataclass(frozen=True, slots=True)

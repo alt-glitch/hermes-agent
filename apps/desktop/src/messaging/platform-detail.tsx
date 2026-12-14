@@ -347,7 +347,7 @@ export const PlatformDetail = ({ data, editor }: { readonly data: Channels; read
                     href={row.docs_url}
                     onClick={event => {
                       event.preventDefault()
-                      void bridge.invoke('shell.openExternal', { url: row.docs_url ?? '' })
+                      void bridge.invoke('shell.openExternal', { url: row.docs_url })
                     }}
                     rel="noreferrer"
                     target="_blank"

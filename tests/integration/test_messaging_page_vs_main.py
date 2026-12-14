@@ -43,7 +43,7 @@ def test_each_platform_has_mains_copy_and_settings(tmp_path: Path) -> None:
         if channel is None:
             continue
         assert channel.description == platform["description"]
-        assert channel.docs_url == (platform["docs_url"] or None)
+        assert channel.docs_url == platform["docs_url"]
         expected = [(f["key"], f["prompt"], f["description"], f["url"] or None, f["required"], f["advanced"])
                     for f in platform["env_vars"]]
         if expected:
