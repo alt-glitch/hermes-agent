@@ -126,6 +126,11 @@ def _homes(tmp_path: Path) -> dict[str, Path]:
         home = tmp_path / side / "home"
         home.mkdir(parents=True)
         homes[side] = home
+    # main's first command on a home hands an hourly scratch prune to a detached process (hermes_constants.py
+    # `prune_scratch_dir_if_due`); on a loaded host it starts after the command, `stop_daemons` and the test's own
+    # process check, and outlives the run. Stamped as just pruned, main starts none; nothing compared lives there.
+    (homes["main"] / "cache" / "scratch").mkdir(parents=True)
+    (homes["main"] / "cache" / "scratch" / ".last_prune").touch()
     return homes
 
 
