@@ -141,8 +141,9 @@ class FakePlugin:
         return Path(found) if found else None
 
     def python_child(self) -> ChildPython:
-        """This test's interpreter and environment (the plugin's packages are what the test has installed)."""
-        return ChildPython((sys.executable, "-P"), dict(os.environ))
+        """This test's interpreter with the test's import path (the plugin's packages are what the test has
+        installed)."""
+        return ChildPython((sys.executable, "-P"), {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
 
     def on_close(self, callback: Callable[[], None]) -> None:
         self.closers.append(callback)

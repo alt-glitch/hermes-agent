@@ -66,7 +66,7 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
                              environ=dict(environ), home=home.path,
                              new_worktree=lambda cwd: worktrees.chat(environ, cwd),
                              ui=TerminalUI() if sys.stdin.isatty() and sys.stdout.isatty() else None,
-                             install_program=lambda name: install_program(home, environ, name))
+                             install_program=lambda name: _install_program(home, environ, name))
         result = plugins.call(entry.id, command.handler, namespace, context)
         if isinstance(result, Failed):
             if isinstance(result.error, SystemExit):
@@ -82,17 +82,7 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
         plugins.close()
 
 
-def install_program(home: Home, environ: Mapping[str, str], name: str) -> Path:
-    """pm's tool *name* for this install, installed now when missing (the person ran a setup command)."""
-    from hermes_plugin import PluginError
+def _install_program(home: Home, environ: Mapping[str, str], name: str) -> Path:
+    from hermes.plugins.bindings.children import install_program  # pm and the tools layer: only when asked
 
-    import pm
-
-    layout = pm.Layout.resolve({**environ, "HERMES_HOME": str(home.path)})
-    try:
-        tool = pm.ensure_tool(layout, name)
-    except (pm.InstallError, KeyError) as failed:
-        raise PluginError(f"could not install {name}: {failed}") from None
-    if not tool.binary:
-        raise PluginError(f"{name} was installed but has no program to run")
-    return Path(tool.binary)
+    return install_program(home, environ, name)

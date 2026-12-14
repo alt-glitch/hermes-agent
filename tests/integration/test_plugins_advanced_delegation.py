@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 from hermes_plugin import RpcCall, RpcError
+from ruamel.yaml import YAML
 
 from hermes.core.home import Home
 from hermes.plugins import Plugins
@@ -62,7 +62,7 @@ def command(home: Home, args: str, session_id: str = "") -> str:
 
 
 def delegation(home: Home) -> dict:
-    return yaml.safe_load((home.path / "config.yaml").read_text())["delegation"]
+    return YAML(typ="safe").load((home.path / "config.yaml").read_text())["delegation"]
 
 
 def test_the_listing_marks_the_saved_mode_and_says_how_to_switch(home: Home) -> None:
