@@ -1,8 +1,9 @@
 """A person's Stop holds a session's queued inputs, and the hold outlives the process (harness invariant 33).
 
-The hold is a `state_meta` row (`hermes.store.admissions.Admissions.hold`, the JSON list of the held request ids):
-the inputs stay `queued`, the next process reads `holds()` and starts none of them until the person releases them;
-input sent after the Stop is not held, a damaged row holds nothing, and deleting the session drops its row. `main` keeps the hold in memory
+The hold is a `state_meta` row (`hermes.store.admissions.Admissions.hold`, the JSON list of the held
+request ids): the inputs stay `queued`, the next process reads `holds()` and starts none of them until the
+person releases them; input sent after the Stop is not held, a damaged row holds nothing, and deleting the
+session drops its row. `main` keeps the hold in memory
 (gateway/session_queue_hold.py: its restart lets the queue run); it opens, lists and continues a home that carries
 the row, and leaves the row as it found it. A turn lost with its process stays `unknown` (main's own status), and
 a Retry links its new request to it in the payload (harness invariant 34), which main reads past.
