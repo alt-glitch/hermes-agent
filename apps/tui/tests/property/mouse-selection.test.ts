@@ -15,7 +15,8 @@ function harness(rows: readonly Line[]) {
   const screen = { rows, body: { top: 0, height: rows.length } } as unknown as Screen
   const sel = new MouseSelection({
     screen: () => screen,
-    hold: () => {},
+    hold: () => false,
+    follow: () => {},
     copy: text => (copies.push(text), true),
     render: () => {},
     theme: () => NIGHT,

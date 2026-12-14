@@ -15,8 +15,11 @@ import type { Screen } from '../views/screen'
 export interface SelectHost {
   /** The screen last drawn: its rows, top first, and the transcript's part of them. */
   screen(): Screen | null
-  /** Stop following new text, so the rows under the selection hold still (*height*: the transcript's rows). */
-  hold(height: number): void
+  /** Stop following new text, so the rows under the selection hold still (*height*: the transcript's rows); true
+   * when it was following. */
+  hold(height: number): boolean
+  /** Follow new text again (what `hold` stopped). */
+  follow(): void
   copy(text: string): boolean
   render(): void
   theme(): Theme
@@ -44,6 +47,8 @@ export class MouseSelection {
   private selection: Selection | null = null
   private dragging = false
   private last = { at: 0, line: -1, col: -1, count: 0 }
+  /** This selection stopped the transcript following new text: it follows again when the selection goes. */
+  private holding = false
 
   constructor(private readonly host: SelectHost) {}
 
@@ -78,19 +83,20 @@ export class MouseSelection {
     if (button !== 0) return false
     const again = now - this.last.at < MULTI_MS && this.last.line === y && this.last.col === x
     this.last = { at: now, line: y, col: x, count: again ? this.last.count + 1 : 1 }
-    this.host.hold(body.height)
     const cells = cellsOf(this.rows()[y] ?? [])
     if (this.last.count === 2) this.selection = wordAt(cells, y, x)
     else if (this.last.count >= 3) this.selection = lineAt(cells, y)
     else this.selection = null
     this.dragging = this.last.count === 1
     if (this.dragging) this.selection = { anchor: { line: y, col: x }, focus: { line: y, col: x } }
+    else this.hold() // a word or a line is selected at once
     this.host.render()
     return true
   }
 
   drag(x: number, y: number): void {
     if (!this.dragging || this.selection === null) return
+    this.hold() // only a real drag stops the transcript following: a click to focus the window does not
     const body = this.body()
     const line = Math.max(body.top, Math.min(body.top + body.height - 1, y))
     this.selection = { anchor: this.selection.anchor, focus: { line, col: Math.max(0, x) } }
@@ -115,10 +121,22 @@ export class MouseSelection {
   }
 
   clear(): void {
+    if (this.holding) this.host.follow()
+    this.holding = false
     if (this.selection === null) return
     this.selection = null
     this.dragging = false
     this.host.render()
+  }
+
+  /** A scroll: the reader has moved the view themselves, so it is theirs to bring back (End). */
+  scrolled(): void {
+    this.holding = false
+    this.clear()
+  }
+
+  private hold(): void {
+    if (!this.holding) this.holding = this.host.hold(this.body().height)
   }
 
   /** *rows* with the selected cells on the selection's background. */

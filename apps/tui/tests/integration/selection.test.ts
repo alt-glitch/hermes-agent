@@ -84,4 +84,21 @@ describe('mouse selection', () => {
     await waitFor(() => copied(pty).length === 2, 'the word copy')
     expect(copied(pty)[1]).toBe('line')
   }, 60_000)
+
+  test('a click on a streaming reply does not stop it following; a copied selection lets it follow again', async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `streamed line ${i}`).join('\n\n')
+    const world = await makeWorld('it-select-follow', [{ text: lines, chunk_delay: 0.03 }], '')
+    worlds.push(world)
+    const pty = new Pty({ ...launchFor('new', world, [], [80, 24]), argv: NEW })
+    ptys.push(pty)
+    await waitFor(async () => (await pty.screen()).text.join('\n').includes('● '), 'ready')
+    for (const char of 'stream please\r') pty.write(char)
+    await waitFor(async () => (await pty.screen()).text.join('\n').includes('streamed line 10'), 'streaming')
+    pty.write(mouse(0, 10, 5))
+    pty.write(mouse(0, 10, 5, true)) // a click, no drag (focusing the window)
+    await waitFor(
+      async () => (await pty.screen()).text.join('\n').includes('streamed line 59'),
+      'the end, still followed',
+    )
+  }, 60_000)
 })

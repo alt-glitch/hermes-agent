@@ -240,11 +240,13 @@ export class Viewport {
   }
 
   /** Stop following new text: the rows on screen stay where they are (a selection is being made over them). */
-  hold(height: number, o: LayoutOptions, optionsKey: string): void {
-    if (this.anchor.kind !== 'bottom') return
+  hold(height: number, o: LayoutOptions, optionsKey: string): boolean {
+    if (this.anchor.kind !== 'bottom') return false
     const { index, row } = this.top(height, o, optionsKey)
     const id = this.store.idAt(index)
-    if (id !== undefined) this.anchor = { kind: 'at', id, row }
+    if (id === undefined) return false
+    this.anchor = { kind: 'at', id, row }
+    return true
   }
 
   /** Forget cached rows (theme or density changed). */

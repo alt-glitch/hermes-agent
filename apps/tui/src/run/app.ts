@@ -110,6 +110,7 @@ export class TerminalApp {
   private readonly selecting = new MouseSelection({
     screen: () => this.drawn,
     hold: height => this.viewport.hold(height, this.layout(), optionsKey(this.look)),
+    follow: () => this.viewport.toBottom(),
     copy: text => this.chrome.copy(text),
     render: () => this.render(),
     theme: () => this.look.theme,
@@ -411,7 +412,7 @@ export class TerminalApp {
   }
 
   wheel(direction: 'up' | 'down'): void {
-    this.selecting.clear()
+    this.selecting.scrolled()
     if (this.overlays.current !== null) return
     this.viewport.scroll(direction === 'up' ? 3 : -3, this.size().rows, this.layout(), optionsKey(this.look))
     this.render()
