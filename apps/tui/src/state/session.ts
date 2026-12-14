@@ -5,7 +5,7 @@
  * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
  */
 
-import { parseId, SessionActivity, type Activity } from '@hermes/wire'
+import { parseId, SessionActivity, type Activity, type RefusedBy } from '@hermes/wire'
 import type {
   Event,
   Process,
@@ -66,6 +66,8 @@ interface Tool {
   end: ToolEnd | null
   /** How long it ran by the server's clock, once it ended. */
   duration: number | null
+  /** Why a refused call did not run (`tool.finished.refused_by`, core R7). */
+  refusedBy: RefusedBy | null
 }
 
 export interface NoticeRow {
@@ -128,6 +130,7 @@ export class SessionState {
       end: t.end,
       asking: this.prompts.some(p => p.call === call),
       expired: this.expired.has(call),
+      refusedBy: t.refusedBy,
       now,
     }
   }
@@ -235,6 +238,8 @@ export class SessionState {
               finishedAt: null,
               end: t.end,
               duration: null,
+              // A refused call's reason arrives with its stored row (`ending.refused_by`), not in the snapshot.
+              refusedBy: null,
             })
         }
         return
@@ -265,6 +270,7 @@ export class SessionState {
             progress: '',
             finishedAt: null,
             end: null,
+            refusedBy: null,
             duration: null,
           })
         this.store.revision++
@@ -285,6 +291,7 @@ export class SessionState {
           t.finishedAt = now
           t.end = event.end
           t.duration = event.duration_s
+          t.refusedBy = event.refused_by
           this.store.revision++
         }
         return
@@ -304,6 +311,7 @@ export class SessionState {
                 progress: '',
                 finishedAt: null,
                 end: null,
+                refusedBy: null,
                 duration: null,
               })
         return
