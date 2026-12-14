@@ -1,0 +1,129 @@
+"""Pictures a reply links, through the real gateway process to a Telegram stand-in (`telegram_standin.py`), with
+`tests/e2e/fake_provider.py` as the model.
+
+What a Telegram user sees when the model answers with `![alt](url)` (`main`'s `extract_images`): the text
+without the tag, then the picture as a photo and a GIF as an animation, each by its URL with the alt text as
+its caption; while the reply streams, no preview shows a tag (or the start of one) that the final message
+then drops. The pictures are served on this host, so the profile allows private URLs
+(`security.allow_private_urls`); without that the photo's URL is refused and goes as its link.
+"""
+
+import functools
+import http.server
+import importlib.util
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from telegram_standin import StandIn
+from waiting import until
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_linked", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+HERMES = str(Path(sys.executable).parent / "hermes")
+TOKEN = "123456:TEST-token"
+GIF = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00"
+       b"\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+pytestmark = pytest.mark.platforms("posix")
+
+
+@pytest.fixture
+def pictures(tmp_path: Path) -> Iterator[str]:
+    """A file server on this host with `cat.png` and `dance.gif`."""
+    root = tmp_path / "pictures"
+    root.mkdir()
+    (root / "dance.gif").write_bytes(GIF)
+    (root / "cat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.fixture
+def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+    closers: list[Callable[[], None]] = []
+    standin = StandIn(TOKEN)
+    closers.append(standin.close)
+
+    def start(steps: list[dict[str, Any]], config: str) -> tuple[StandIn, Path]:
+        home = tmp_path / "home"
+        home.mkdir()
+        server = fake_provider.serve(steps, tmp_path / "requests.jsonl")
+        closers.append(lambda: (server.shutdown(), server.server_close()))
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            f"telegram:\n  base_url: {standin.url}\n{config}")
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nTELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ALLOWED_USERS=111\n"
+                                   "TELEGRAM_HOME_CHANNEL=999\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_"))}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, cwd=home,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        log = home / "logs" / "gateway.log"
+        until(lambda: log.exists() and "telegram connected as" in log.read_text(), timeout=30,
+              why=lambda: log.read_text() if log.exists() else "no gateway log")
+        return standin, home
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+    for close in reversed(closers):
+        close()
+
+
+def _writes(standin: StandIn) -> list[tuple[str, dict[str, Any]]]:
+    with standin.lock:
+        return [(name, params) for name, params in standin.calls
+                if name in ("sendMessage", "editMessageText", "sendPhoto", "sendAnimation", "sendMessageDraft")]
+
+
+def test_linked_pictures_follow_the_text_as_a_photo_and_an_animation(gateway, pictures: str) -> None:
+    reply = f"Here is the cat:\n\n![a cat]({pictures}/cat.png)\n\n\n\nAnd a dance <img src=\"{pictures}/dance.gif\">"
+    standin, _home = gateway([{"text": reply}], "security:\n  allow_private_urls: true\n")
+    standin.user_says("show me")
+    standin.wait(lambda: standin.sent("sendAnimation"))
+    writes = _writes(standin)
+    assert [name for name, _ in writes] == ["sendMessage", "sendPhoto", "sendAnimation"]
+    assert writes[0][1]["text"] == "Here is the cat:\n\nAnd a dance"
+    assert (writes[1][1]["photo"], writes[1][1]["caption"]) == (f"{pictures}/cat.png", "a cat")
+    assert writes[2][1]["animation"] == f"{pictures}/dance.gif" and "caption" not in writes[2][1]
+
+
+def test_a_photo_url_the_guard_refuses_goes_as_its_link(gateway, pictures: str) -> None:
+    standin, _home = gateway([{"text": f"Look\n![a cat]({pictures}/cat.png)"}], "")
+    standin.user_says("show me")
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    assert [p["text"] for p in standin.sent()] == ["Look", f"a cat\n{pictures}/cat.png"]
+    assert not standin.sent("sendPhoto")
+
+
+def test_no_streamed_preview_shows_a_tag_the_final_message_drops(gateway, pictures: str) -> None:
+    reply = (f"First a few words so the preview starts, then the picture ![a cat]({pictures}/cat.png) and "
+             f"after it more words, enough for another frame or two of the preview to be shown.")
+    config = ("security:\n  allow_private_urls: true\n"
+              "streaming:\n  enabled: true\n  transport: edit\n  edit_interval: 0.05\n  buffer_threshold: 5\n")
+    standin, _home = gateway([{"text": reply, "chunk_delay": 0.03}], config)
+    standin.user_says("show me")
+    standin.wait(lambda: standin.sent("sendPhoto"))
+    texts = [params["text"] for name, params in _writes(standin) if name in ("sendMessage", "editMessageText")]
+    assert len(texts) >= 3, texts   # previews were shown while it streamed
+    for text in texts:
+        assert "![" not in text and "](" not in text and "cat.png" not in text, text
+    assert texts[-1].startswith("First a few words") and texts[-1].endswith("frame or two of the preview to be shown.")
