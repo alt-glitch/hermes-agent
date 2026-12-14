@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from hermes import secrets as secret_sources
 from hermes.cli.context import NotBuilt
+from hermes.core.config.env import EnvFile
+from hermes.core.profiles.ownership import marker
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -23,16 +25,25 @@ def secrets(ctx: Context[object]) -> dict[str, str]:
 
 def environment(home: Home, environ: Mapping[str, str]) -> tuple[dict[str, str], Marker | None]:
     """Report the same ownership decision used to withhold a remote profile's keys."""
-    from hermes.core.config.env import EnvFile
-    from hermes.core.profiles.ownership import marker
-
     if owner := marker(home):
         return dict(environ), owner
+    return secret_sources.for_home(home.path, _with_dotenv(home, environ)), None
+
+
+def source_report(home: Home, environ: Mapping[str, str]) -> list[str]:
+    """`main`'s start-up lines for the home's secret sources (none for a profile that runs elsewhere, whose keys
+    this machine never loads); the pull serves the command's own `environment` too."""
+    if marker(home):
+        return []
+    return secret_sources.startup_report(home.path, _with_dotenv(home, environ))
+
+
+def _with_dotenv(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
     try:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except (FileNotFoundError, NotADirectoryError):
         dotenv = {}
-    return secret_sources.for_home(home.path, {**environ, **dotenv}), None
+    return {**environ, **dotenv}
 
 
 def config(ctx: Context[object], what: str, seen: dict[str, str] | None = None) -> Config:

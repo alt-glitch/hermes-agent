@@ -51,8 +51,8 @@ STEPS = [
     ["secrets", "bw", "disable"],
 ]
 def test_mapping_and_disabling_the_sources_reads_and_writes_as_main(tmp_path: Path) -> None:
-    """From a file with no source switched on (an enabled one makes `main` print its start-up source report on
-    stderr before every command, which this build does not yet: plans/plugins-v1.md)."""
+    """From a file with no source switched on (an enabled one adds the start-up report on stderr:
+    test_cli_secrets_report_vs_main.py)."""
     for side in ("main", "new"):
         (tmp_path / side / "home").mkdir(parents=True)
         (tmp_path / side / "home" / "config.yaml").write_text("model:\n  default: some-model\n")
@@ -65,13 +65,13 @@ def test_mapping_and_disabling_the_sources_reads_and_writes_as_main(tmp_path: Pa
 
 @pytest.mark.parametrize("section", ["bitwarden", "onepassword"])
 def test_disabling_a_source_that_is_on_writes_enabled_false_as_main(tmp_path: Path, section: str) -> None:
-    """Where the file turned the source on, disable writes `enabled: false` and keeps the rest of the block. stderr
-    is left out: with a source on, `main` prints its start-up source report there first (not built yet here,
-    plans/plugins-v1.md)."""
+    """Where the file turned the source on, disable writes `enabled: false` and keeps the rest of the block; stderr
+    starts with the start-up report of the source that was still on (no token, no project), as `main`'s."""
     start = f"model:\n  default: some-model\nsecrets:\n  {section}:\n    enabled: true\n    cache_ttl_seconds: 0\n"
     for side in ("main", "new"):
         (tmp_path / side / "home").mkdir(parents=True)
         (tmp_path / side / "home" / "config.yaml").write_text(start)
     theirs, ours = (_run(main, tmp_path, ["secrets", section, "disable"]) for main in (True, False))
-    assert (ours[0], ours[1], ours[3]) == (theirs[0], theirs[1], theirs[3]), (theirs, ours)
+    assert ours == theirs, (theirs, ours)
+    assert ours[2].startswith(("  1Password: ", "  Bitwarden Secrets Manager: "))
     assert ours[3] == {section: {"enabled": False, "cache_ttl_seconds": 0}}

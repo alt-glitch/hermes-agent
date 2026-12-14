@@ -30,6 +30,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import SecretsBitwardenSection, SecretsOnepasswordSection, SecretsSection
 from hermes.core.units import Seconds, seconds
 from hermes.secrets import bitwarden as bws
+from hermes.secrets.bitwarden import ErrorKind
 
 logger = logging.getLogger(__name__)
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -51,6 +52,7 @@ class Fetched:
     secrets: Mapping[str, str] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     error: str | None = None
+    kind: ErrorKind | None = None   # why, when *error* is set
 
 
 @dataclass
@@ -64,6 +66,7 @@ class Outcome:
     kept_existing: list[str] = field(default_factory=list)   # `.env`/shell won
     claimed: list[str] = field(default_factory=list)         # an earlier source won
     protected: list[str] = field(default_factory=list)       # a bootstrap token or a launch-only key
+    hint: str = ""                                            # the next step for a failed pull ("" for none)
 
 
 @dataclass
@@ -81,6 +84,19 @@ class Report:
                     for name, value in o.fetched.secrets.items() if environ.get(name) == value}
         earlier = {name: value for name, value in self.earlier.items() if environ.get(name) == value}
         return earlier | supplied | {name: environ[name] for name in self.provenance if name in environ}
+
+    def startup_lines(self) -> list[str]:
+        """What `main` prints on stderr when a process first applies the sources (hermes_cli/env_loader.py)."""
+        lines: list[str] = []
+        for o in self.sources:
+            if o.applied:
+                lines.append(f"  {o.label}: applied {len(o.applied)} secret{'s' if len(o.applied) != 1 else ''}")
+            if o.fetched.error:
+                lines.append(f"  {o.label}: {o.fetched.error}")
+                if o.hint:
+                    lines.append(f"  {o.label}: \u2192 {o.hint}")
+            lines += [f"  {o.label}: {w}" for w in o.fetched.warnings]
+        return lines + [f"  Secret sources: {c}" for c in self.conflicts]
 
     def warnings(self) -> list[str]:
         """One plain line per problem, for the log and the status commands."""
@@ -177,6 +193,33 @@ class Source:
     section: Callable[[SecretsSection], Section]
     token_env: Callable[[Section], str]   # its bootstrap token's variable: never overwritten by a source
     fetch: Callable[[Section, Path, Mapping[str, str]], Fetched]
+    hints: Mapping[ErrorKind, str] = field(default_factory=dict)   # its own next steps, over `_HINTS`
+
+    def remediation(self, section: Section, kind: ErrorKind | None) -> str:
+        """One line saying what to do about a failed pull (`main`'s SecretSource.remediation)."""
+        if kind is None:
+            return ""
+        template = self.hints.get(kind) or _HINTS.get(kind, "")
+        return template.format(name=self.name, token_env=self.token_env(section))
+
+
+_HINTS: dict[ErrorKind, str] = {
+    ErrorKind.NOT_CONFIGURED: "Run `hermes secrets {name} setup` to finish configuration.",
+    ErrorKind.BINARY_MISSING: "Run `hermes secrets {name} setup` to install the helper CLI.",
+    ErrorKind.AUTH_FAILED: "Credentials rejected \u2014 run `hermes secrets {name} setup` to re-authenticate.",
+    ErrorKind.AUTH_EXPIRED: "Credentials expired \u2014 run `hermes secrets {name} setup` to re-authenticate.",
+    ErrorKind.NETWORK: "Network problem reaching the secrets backend \u2014 check connectivity and retry.",
+    ErrorKind.TIMEOUT: "Backend was slow \u2014 raise secrets.{name}.timeout_seconds if this recurs.",
+    ErrorKind.RATE_LIMITED: "Backend rate-limited the fetch \u2014 stagger restarts of profiles sharing one account.",
+}
+"""`main`'s generic next step per failure (agent/secret_sources/base.py `_GENERIC_REMEDIATION`)."""
+_BITWARDEN_AUTH = ("Run `hermes secrets bitwarden token` to paste a fresh access token (create one in the Bitwarden "
+                   "web app: Secrets Manager \u2192 Machine accounts \u2192 Access tokens).  Wrong region?  Re-run "
+                   "`hermes secrets bitwarden setup` and pick EU/self-hosted.")
+_ONEPASSWORD_AUTH = ("Run `hermes secrets onepassword token` to paste a fresh service-account token ({token_env}), or "
+                     "`op signin` for an interactive session.")
+_ONEPASSWORD_MISSING = ("Install the 1Password CLI (https://developer.1password.com/docs/cli/get-started/) or set "
+                        "secrets.onepassword.binary_path.")
 
 
 def _bitwarden_token(section: Section) -> str:
@@ -190,13 +233,14 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
     token = environ.get(token_env, "").strip()
     if not token:
         return Fetched(error=f"secrets.bitwarden.enabled is true but {token_env} is not set.  "
-                             "Run `hermes secrets bitwarden setup`.")
+                             "Run `hermes secrets bitwarden setup`.", kind=ErrorKind.NOT_CONFIGURED)
     if not section.project_id:
-        return Fetched(error="secrets.bitwarden.project_id is empty.  Run `hermes secrets bitwarden setup`.")
+        return Fetched(error="secrets.bitwarden.project_id is empty.  Run `hermes secrets bitwarden setup`.",
+                       kind=ErrorKind.NOT_CONFIGURED)
     try:
         project = bws.project(section.project_id)
     except bws.SecretsError as error:
-        return Fetched(error=str(error))
+        return Fetched(error=str(error), kind=error.kind)
     server = section.server_url.strip()
     ttl = seconds(section.cache_ttl_seconds)
     key = "|".join((_fingerprint(token), project, server))
@@ -204,16 +248,15 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
         return Fetched(cached)
     if not section.auto_install and not shutil.which("bws", path=environ.get("PATH")):
         return Fetched(error="bws binary not available and auto-install is disabled.  "
-                             "Run `hermes secrets bitwarden setup` to install.")
+                             "Run `hermes secrets bitwarden setup` to install.", kind=ErrorKind.BINARY_MISSING)
     try:
         secrets = bws.fetch(home, environ, access_token=token, project=project, server_url=server)
     except bws.SecretsError as error:
         message = str(error)
-        if any(s in message.lower() for s in ("unauthorized", "invalid token", "access token", "invalid_client",
-                                              "invalid_grant")):
+        if error.kind is ErrorKind.AUTH_FAILED:  # say what the raw OAuth reject means first, as `main` does
             message = (f"Bitwarden rejected the machine-account access token ({token_env}) — it was likely revoked, "
                        f"expired, or belongs to another region.  ({message})")
-        return Fetched(error=message)
+        return Fetched(error=message, kind=error.kind)
     CACHE.put(home, "bws_cache.json", key, ttl, secrets)
     return Fetched(secrets, () if secrets else ("bws returned no output (empty project?)",))
 
@@ -263,7 +306,7 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
     if not valid:
         return Fetched(warnings=tuple(warnings), error=None if warnings else (
             "secrets.onepassword.enabled is true but the env: map is empty.  Add ENV_VAR: op://vault/item/field "
-            "entries."))
+            "entries."), kind=None if warnings else ErrorKind.NOT_CONFIGURED)
     pinned = section.binary_path
     op = pinned if pinned and os.access(pinned, os.X_OK) else (None if pinned else shutil.which(
         "op", path=environ.get("PATH")))
@@ -271,7 +314,8 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
         return Fetched(warnings=tuple(warnings), error=(
             f"secrets.onepassword.binary_path ({pinned!r}) is not an executable op binary." if pinned else
             "secrets.onepassword.enabled is true but the op CLI was not found on PATH.  Install it "
-            "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path."))
+            "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path."),
+            kind=ErrorKind.BINARY_MISSING)
     token = environ.get(_onepassword_token(section), "").strip()
     sessions = {k: v for k, v in environ.items() if k.startswith("OP_SESSION_")}
     auth = "\n".join([f"token={token}", f"account={environ.get('OP_ACCOUNT', '')}",
@@ -301,8 +345,10 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
 
 # Registration order is the default apply order within a shape.
 SOURCES = (Source("bitwarden", "Bitwarden Secrets Manager", "bulk", lambda s: s.bitwarden, _bitwarden_token,
-                  _bitwarden),
-           Source("onepassword", "1Password", "mapped", lambda s: s.onepassword, _onepassword_token, _onepassword))
+                  _bitwarden, {ErrorKind.AUTH_FAILED: _BITWARDEN_AUTH, ErrorKind.AUTH_EXPIRED: _BITWARDEN_AUTH}),
+           Source("onepassword", "1Password", "mapped", lambda s: s.onepassword, _onepassword_token, _onepassword,
+                  {ErrorKind.AUTH_FAILED: _ONEPASSWORD_AUTH, ErrorKind.AUTH_EXPIRED: _ONEPASSWORD_AUTH,
+                   ErrorKind.BINARY_MISSING: _ONEPASSWORD_MISSING}))
 
 
 def enabled(section: SecretsSection) -> list[Source]:
@@ -353,7 +399,7 @@ def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> 
         return True
 
     for source, own, fetched in pulls:
-        outcome = Outcome(source.name, source.label, fetched)
+        outcome = Outcome(source.name, source.label, fetched, hint=source.remediation(own, fetched.kind))
         report.sources.append(outcome)
         if fetched.error is not None:
             continue
@@ -376,23 +422,59 @@ def any_enabled(section: SecretsSection) -> bool:
     return section.bitwarden.enabled or section.onepassword.enabled
 
 
+class _Pulled:
+    """The pull each home's sources made in this process, by what it was made from (`main` marks a home once its
+    start-up pull ran, `_APPLIED_HOMES`): the CLI's start-up report and the command's own environment then share one
+    call to the vault, whatever the cache settings."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._made: dict[tuple[str, str, tuple[tuple[str, str], ...]], tuple[dict[str, str], Report]] = {}
+
+    def pull(self, home: Path, section: SecretsSection, environ: Mapping[str, str]) -> tuple[dict[str, str], Report]:
+        key = (str(home), repr(section), tuple(sorted(environ.items())))
+        with self._lock:
+            if (made := self._made.get(key)) is not None:
+                return dict(made[0]), made[1]
+        applied, report = overlay(home, section, environ)
+        with self._lock:
+            self._made.setdefault(key, (applied, report))
+        return dict(applied), report
+
+
+PULLED = _Pulled()
+
+
+def _switched_on(home: Path, environ: Mapping[str, str]) -> SecretsSection | None:
+    try:
+        section = ConfigStore(home).load(lookup=environ.get).view(SecretsSection)  # a read: no good copy
+    except (OSError, Unreadable):   # a broken config.yaml is reported by whoever loads it for real
+        return None
+    return section if any_enabled(section) else None
+
+
 def for_home(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
     """*environ* (with the home's `.env` over it) with the home's enabled sources applied: for the places that
     build a profile's environment without its loaded config (the gateway's profiles, the CLI's commands, ACP).
     A config that does not parse, or no source enabled, leaves it as it is; problems go to the log."""
-    try:
-        section = ConfigStore(home).load(lookup=environ.get).view(SecretsSection)  # a read: no good copy
-    except (OSError, Unreadable):   # a broken config.yaml is reported by whoever loads it for real
+    if (section := _switched_on(home, environ)) is None:
         return dict(environ)
-    if not any_enabled(section):
-        return dict(environ)
-    applied, report = overlay(home, section, environ)
+    applied, report = PULLED.pull(home, section, environ)
     for line in report.warnings():
         logger.info("secret source: %s", line)
     return applied
 
 
-__all__ = ["CACHE", "SOURCES", "Fetched", "Outcome", "Report", "Source", "any_enabled", "enabled", "for_home",
-           "overlay"]
+def startup_report(home: Path, environ: Mapping[str, str]) -> list[str]:
+    """The lines `main` prints on stderr before a command runs when a source is switched on: what each applied, each
+    failure with its next step, warnings and conflicts. *environ* is the launch environment with the home's `.env`
+    over it; the pull is kept for the command's own `for_home`."""
+    if (section := _switched_on(home, environ)) is None:
+        return []
+    return PULLED.pull(home, section, environ)[1].startup_lines()
+
+
+__all__ = ["CACHE", "PULLED", "SOURCES", "ErrorKind", "Fetched", "Outcome", "Report", "Source", "any_enabled",
+           "enabled", "for_home", "overlay", "startup_report"]
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["bitwarden", "redaction"]

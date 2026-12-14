@@ -60,7 +60,8 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
         from hermes.cli import table
 
-        return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+        return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True),
+                     sources=False)
     if invocation.command_word is not None and not invocation.command_path:
         _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)
@@ -323,10 +324,17 @@ def _not_built(what: str) -> int:
 
 
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
-          args: object, *, config_ignored: bool = False) -> int:
+          args: object, *, config_ignored: bool = False, sources: bool = True) -> int:
+    """*sources*: print the secret sources' start-up report first, as `main` does before every command but
+    `--version` (a file that `--ignore-user-config` leaves unread switches none on)."""
     import importlib
 
+    from hermes.cli.commands.config.effective import source_report
     from hermes.cli.context import Context, NotBuilt
+
+    if sources and not config_ignored:
+        for line in source_report(home, environ):
+            print(line, file=sys.stderr)
 
     module_name, _, function = handler.partition(":")
     try:

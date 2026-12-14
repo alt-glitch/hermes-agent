@@ -10,14 +10,72 @@ import re
 import shutil
 import subprocess
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Final, NewType
 
 from pm import InstallError, Layout, ensure_tool, find_tool
 
 
+class ErrorKind(StrEnum):
+    """Why a source could not answer (`main`'s agent/secret_sources/base.py ErrorKind): picks the one-line hint."""
+
+    NOT_CONFIGURED = "not_configured"    # enabled but missing token/project/map
+    BINARY_MISSING = "binary_missing"    # helper CLI not found / not installed
+    AUTH_FAILED = "auth_failed"          # bad credentials
+    AUTH_EXPIRED = "auth_expired"        # credentials were valid, aren't now
+    REF_INVALID = "ref_invalid"          # a secret reference failed validation
+    NETWORK = "network"                  # transport-level failure
+    EMPTY_VALUE = "empty_value"          # backend returned nothing for a ref
+    TIMEOUT = "timeout"                  # fetch exceeded its wall-clock budget
+    RATE_LIMITED = "rate_limited"        # server throttled the request (429)
+    INTERNAL = "internal"                # anything else (bug, unexpected shape)
+
+
 class SecretsError(RuntimeError):
-    """A secret backend cannot answer; the message says what to do."""
+    """A secret backend cannot answer; the message says what to do, *kind* why."""
+
+    def __init__(self, message: str, kind: ErrorKind) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+# How `main` reads a failed `bws` run (agent/secret_sources/bitwarden.py): an HTTP status in its error chain first
+# (a revoked or expired machine-account token is OAuth's `[400 Bad Request] {"error":"invalid_client"}`), then its
+# text; the first rule that matches wins.
+_HTTP_STATUS: Final = re.compile(r"(?:^|[:;]\s*)\[(\d{3})(?=[ \]])", re.MULTILINE)
+_STATUS_RULES: Final = ((ErrorKind.AUTH_FAILED, lambda code: code in (400, 401, 403)),
+                        (ErrorKind.RATE_LIMITED, lambda code: code == 429),
+                        (ErrorKind.NETWORK, lambda code: 500 <= code <= 599))
+_TEXT_RULES: Final = ((ErrorKind.BINARY_MISSING, ("binary not available", "failed to invoke")),
+                      (ErrorKind.AUTH_FAILED, ("unauthorized", "invalid token", "access token", "invalid_client",
+                                               "invalid_grant")),
+                      (ErrorKind.RATE_LIMITED, ("too many requests", "slow down", "rate limit")),
+                      (ErrorKind.TIMEOUT, ("timed out",)),
+                      (ErrorKind.NETWORK, ("network", "connection", "resolve", "download", "dns")))
+
+
+def _summary(raw: str) -> str:
+    """A `bws` (color-eyre) error dump reduced to its numbered cause lines joined with `; `, `Location:` and the
+    backtrace hint dropped; the raw text when it has no such lines (`main`'s `_summarize_bws_stderr`)."""
+    text = raw.replace("\x1b", "").strip()
+    causes: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("Location:", "Backtrace omitted", "Run with ")):
+            break
+        if stripped not in ("", "Error:") and (cause := re.sub(r"^\d+:\s*", "", stripped)):
+            causes.append(cause)
+    return "; ".join(causes) if causes else text
+
+
+def _failed_run(output: str) -> ErrorKind:
+    codes = {int(code) for code in _HTTP_STATUS.findall(output)}
+    for kind, matches in _STATUS_RULES:
+        if any(matches(code) for code in codes):
+            return kind
+    lowered = output.lower()
+    return next((kind for kind, words in _TEXT_RULES if any(word in lowered for word in words)), ErrorKind.INTERNAL)
 
 
 _UUID: Final = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -33,11 +91,11 @@ def project(raw: str) -> ProjectId:
     """A Bitwarden project id from config (it goes into `bws`'s argv, so anything but a UUID is refused here)."""
     candidate = raw.strip()
     if not candidate:
-        raise SecretsError("Bitwarden project_id is empty")
+        raise SecretsError("Bitwarden project_id is empty", ErrorKind.NOT_CONFIGURED)
     if not _UUID.match(candidate):
         raise SecretsError(f"secrets.bitwarden.project_id {candidate!r} is not a project UUID "
                           "(xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).  Run `hermes secrets bitwarden setup` to pick a "
-                          "project.")
+                          "project.", ErrorKind.NOT_CONFIGURED)
     return ProjectId(candidate)
 
 
@@ -51,14 +109,14 @@ def _binary(home: Path, environ: Mapping[str, str]) -> Path:
     except InstallError as error:
         raise SecretsError("bws binary not available — auto-install failed and `bws` is not on PATH.  Install "
                           "manually from https://github.com/bitwarden/sdk-sm/releases or re-run "
-                          f"`hermes secrets bitwarden setup`. ({error})") from error
+                          f"`hermes secrets bitwarden setup`. ({error})", ErrorKind.BINARY_MISSING) from error
 
 
 def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
           server_url: str = "") -> dict[str, str]:
     """name -> value for every secret of *project* whose name is a valid variable name."""
     if not access_token:
-        raise SecretsError("Bitwarden access token is empty")
+        raise SecretsError("Bitwarden access token is empty", ErrorKind.NOT_CONFIGURED)
     env = {name: environ[name] for name in _ENV_ALLOW if name in environ}
     env["BWS_ACCESS_TOKEN"] = access_token
     if server_url:
@@ -68,17 +126,18 @@ def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project:
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                               stdin=subprocess.DEVNULL, timeout=60, check=False)
     except subprocess.TimeoutExpired as error:
-        raise SecretsError("bws timed out after 60s fetching secrets") from error
+        raise SecretsError("bws timed out after 60s fetching secrets", ErrorKind.TIMEOUT) from error
     except OSError as error:
-        raise SecretsError(f"could not run bws: {error}") from error
+        raise SecretsError(f"could not run bws: {error}", ErrorKind.BINARY_MISSING) from error
     if done.returncode != 0:
-        raise SecretsError(f"bws exited {done.returncode}: {(done.stderr or done.stdout).strip()[:200]}")
+        summary = _summary(done.stderr or done.stdout or "")
+        raise SecretsError(f"bws exited {done.returncode}: {summary[:200]}", _failed_run(summary))
     try:
         payload = json.loads(done.stdout or "[]")
     except ValueError as error:
-        raise SecretsError(f"bws returned non-JSON output: {error}") from error
+        raise SecretsError(f"bws returned non-JSON output: {error}", ErrorKind.INTERNAL) from error
     if not isinstance(payload, list):
-        raise SecretsError(f"bws returned unexpected shape: {type(payload).__name__}")
+        raise SecretsError(f"bws returned unexpected shape: {type(payload).__name__}", ErrorKind.INTERNAL)
     return {item["key"]: item["value"] for item in payload
             if isinstance(item, dict) and isinstance(item.get("key"), str) and isinstance(item.get("value"), str)
             and _NAME.match(item["key"])}
