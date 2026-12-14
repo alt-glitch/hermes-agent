@@ -242,3 +242,24 @@ can reach or is told, or departs from main.
   (fit `ran.outcome`, keep the Ran via `turn._fitted`, batch-saved => Ran.capped=True; `_spill` no longer sets
   ToolOutcome.capped, which moved to Ran). ty + ruff(F,I001,TID251) clean. Targeted run -> targeted-mp1c.txt.
   Next: checks.sh, then full suite on mpwt moved to 16b7349207 (full-mp1.txt).
+- 10:05 checks.sh at 16b7349207: all clean (checks-mp1c.txt). Targeted at 16b7349207 (18 files touching
+  fit_batch/Budget/run_tool/Ran.capped/ToolFinished/GUIDANCE: batch budget diff+property, notices, notices cache,
+  session, live, code mode, tools surface, stream-json, rpc display, patch batch, edit counts, steer, questions,
+  delegation tree, code program order, mcp, approval gate): all pass, 1 teardown ERROR at load ~90 = main's own
+  pm-runtime child still alive 5 s after main's oneshot exited (conftest `_reap` timeout 5); the file reran alone
+  twice at load ~50: 5/5 pass, no leftovers. (The full 183-file targeted set ran ~3 dots/min under load 46-90; killed
+  in favour of the queued full suite.) Full suite queued on mpwt at 16b7349207, waiting for a slot.
+- 10:2x integration moved to 51fcf3f27c (slash MP3, shipping MP4). Merged clean -> 5cfe27a572 (turn.py, registry/,
+  agent/prompt unchanged by it). checks.sh at 5cfe27a572 all clean (checks-mp1d.txt). mpwt moved to 5cfe27a572 before
+  the queued suite got a slot, so the full suite runs at 5cfe27a572.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.

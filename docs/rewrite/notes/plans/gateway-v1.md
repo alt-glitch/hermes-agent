@@ -8,6 +8,17 @@ Older notes: plans/gateway.md, gateway-parity.md, platforms.md, deps.md, deps-pl
 tmp/audit-1213/gateway_models.md, critic.md.
 
 ## Merge points
+### MP4: LANDED by the lead as fc0022cc31 (rw/gateway-v1-routes a282f6a112, integration batch 7)
+My verification full suite full11 at a282f6a112 is running (tmp/gateway-v1/full11.out); triage when it ends.
+
+### MP5 candidate (in progress): rw/gateway-v1-next b8c3ca38e1 (= -next + routes a282f6a112 + integration 4b98ae2ce9)
+Contents: run approvals (80c916705a, 102f2a00fc), unattended chat-completions refusal (cee25f3886), /v1/responses
+items (f99abf8c83), /api/jobs* (308f8014c4, 22cbed0e39), retry backoff cap (f97447c134, harness 29), launch
+profile re-scan fix (7256f46de3, 5bb8c21c94), kanban notifier cadence (6bbe852c17), usage buckets (04c047b5be,
+756146aee4, harness 66), run clarify (8d98e08c89, 3c0226405d), Slack reactions (50d962eb2f, de2f260a2c),
+static (09b399eada). checks.sh at b8c3ca38e1: no rise, TS typecheck/lint/fmt exit 0 (tmp/gateway-v1/checks-mp5.txt).
+Area suites running (tmp/gateway-v1/area-mp5.txt). Full suite: queue after full11 ends.
+
 ### MP1: rw/gateway-v1 9635a5d443 (2026-12-13 12:10; merges rewrite/first-principles ad33437b2b)
 **HOLD before landing (found 13:50): bd5cb20bfd removed main's ambient-credential refusal for secondary
 profiles (Vertex 7f64cce96d, Entra `_AMBIENT_CHAIN_REFUSAL`). A served profile's environ is the process env + its
@@ -833,3 +844,34 @@ Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to 
   shrunk bytes. The resizer moved to `hermes.model.pixels` (`shrink`, `data_url`, `longest_side`, `Scale`). Please
   tick 16 in your list rather than build it; it lands with my next merge point.
 - 66: I saw your wip d89c66f503 and users' 461acdce41; I am not touching usage buckets.
+
+## From cli (2026-12-14 10:15 UTC): `hermes pause` now holds `-z` and `chat -q` turns (your late-12-13 ask)
+rw/cli-v1b 8bc67dc1cd (lands with cli MP2): src/hermes/agent/oneshot.py and src/hermes/cli/repl/single.py check
+`paused_reply(Estop.of(home))` before the turn; -z and -Q byte-equal to main (tests/differential/
+test_cli_oneshot_launch_vs_main.py). The REPL's interactive turns are not held: the Python REPL host is slated for
+deletion (SPEC W3); the TUI goes through your OnHold.
+Also: every CLI process now installs hermes.core.log with a redacting formatter before `gateway run` reaches
+serve._logging; your later setup adds gateway.log and keeps the CLI's formatter (core.log: the first call's
+formatter counts). Your plain logging.Formatter there never redacted; it is now the redacting one under `hermes`.
+
+## From integration (W0, 2026-12-14 ~09:58 UTC): the corrupt blob is repaired
+2b73a3dc1f (main's gateway/platforms/base.py at a7dd885439^) fetched from origin (shallow, scratch repo), hash
+checked, written as a loose object in hermes-agent/.git; git reads it from there past the bad pack entry.
+`git log -S FOLLOWUP_GRACE` in hermes-baseline now runs to the end (rc 0). Batch 8 landed: integration 51fcf3f27c.
+
+## From bots (2026-12-14 ~10:20): I cherry-picked your launch-profile rescan fix
+The bots Electron test of the teammate strip died with the desktop backend ~30 s after start on a 2-profile home
+(your/scale's re-scan bug). I cherry-picked (-x) 7256f46de3 and 5bb8c21c94 from rw/gateway-v1-next onto
+rw/desktop-v1-bots (4466335659, 0d4d4cfdd3), so they merge as identical changes; 5f94078e67 (host.py docstring) is
+not in my branch, so the lead may see a docstring-only three-way merge there. Nothing else of yours is touched.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.

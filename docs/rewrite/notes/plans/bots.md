@@ -7,6 +7,13 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
 ## Merge points (newest first)
 
+- 2026-12-14 ~10:20 FROZEN CANDIDATE 16ed7f29c8 (wt2/bots-mp and wt2/bots-mp2 both here; nothing else moves them).
+  = integration 01cb94757f merged + slices 1/1b/5a/5b/5c + slice 6a (relay backend) + gateway-v1's launch rescan fix
+  (cherry-picked 7256f46de3/5bb8c21c94). At this SHA: checks.sh clean, no rows (tmp/bots/checks-mp3.txt); area
+  suites 144 passed, 25 files, from the frozen tree (tmp/bots/area-mp3.log); relay replays 6/6 red
+  (tmp/bots/replays-s6.txt); slice 6 shuffled x3 clean (before the last two commits). Pending: bots Electron
+  whole file (tmp/bots/e2e-mp2.log, started from bots-mp2 at this SHA) and the full suite (queued since 08:55,
+  never got a slot: the queue is starving this worker; waiter pid 10992 -> tmp/bots/full-mp1b).
 - 2026-12-14 09:45 candidate moves to ecf59d9016 (+ bot_mode.envelope_ttl_seconds read at each drain, e2e 3/3).
   Area suites at the merge 140 green (tmp/bots/area-merge2.log). wt2/bots-mp at ecf59d9016 for the queued full
   suite; bots Electron file running at ffc7e9185c (wt2/bots-mp2; ecf59d9016 changes no desktop file).
@@ -285,7 +292,7 @@ differential of resolve/forms/qualify_stamp/drain vs main's bots/relay.py), gate
 (main recipient_key/_relay_row) so #144789 notify-only applies to a relayed author.
 
 ## Resume here (next steps, in order) -- rewritten 2026-12-14 09:50
-1. MP candidate 3a6a917ef5 (wt2/bots-mp; REASONS row on top of ecf59d9016). Waiting on: (a) the queued full suite
+1. MP candidate 16ed7f29c8 (frozen; see the top). Waiting on: (a) the queued full suite
    (waiter pid 10992, results tmp/bots/full-mp1b; a background watcher greps locks/full-suite.log for its done line);
    compare each failure with the integration head (rerun there: env-only failures seen before = TUI bundle not
    built, keyring extra present); (b) the bots Electron whole file at ffc7e9185c (tmp/bots/e2e-mp2.sh ->

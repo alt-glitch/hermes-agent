@@ -108,7 +108,9 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
 - [x] artifacts-e2e on the AppImage/deb built at 98937f0782 (logs/artifacts-e2e-5.log): deb 1/1 (81 s),
       packaged + clean-install 2/2 (281 s; install 168 s), real-backend + workspace packaged 2/2. The shared
       repository has blob 79a0da90 again: the push ran without my alternate.
-- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before)
+- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before). The lead
+      already landed it as a candidate (integration 88e17c2e33). Integration 51fcf3f27c merged into the side
+      branch (a828473258); after full5, fast-forward rw/shipping to the side branch.
 - [~] Setup gaps vs main's command surface, built in a SIDE worktree so full5's tree stays still:
       `/home/dev/workspaces/_refs/tmp/shipping/wt-setup`, branch `rw/shipping-setup` from 98937f0782; merge
       into rw/shipping after full5, then its own checks.sh + cargo + WebDriver run (build into setup-out2/, not
