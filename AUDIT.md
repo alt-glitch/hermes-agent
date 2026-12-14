@@ -161,8 +161,9 @@ toolchain it finds, and a different `python3` alone makes the two prompts differ
 git diff --stat PARITY.md PARITY.json
 ```
 
-The second command rewrites `PARITY.md` and `PARITY.json` from that suite run (use one with `--main`, or every
-comparison counts as unproven) and refuses to drop a row the ratchet holds unless told to.
+The second command rewrites `PARITY.md` and `PARITY.json` from that suite run. Use a full run with `--main`: a row
+the ratchet holds whose test was skipped or not run counts as no longer proven, and the command then lists those rows
+and exits 1 (the ratchet itself is kept unless `--accept-loss` is given).
 
 ### The TypeScript tests
 
