@@ -16,11 +16,11 @@
 //! downloaded, every stage gets `-Commit` / `-Branch`). Nothing runs while `hermes update` holds the
 //! install, and a finished install is recognised: `marker.rs`.
 //!
-//! `--update` (`main`'s desktop handed its updates to Setup this way) is not a Setup mode in this version:
-//! the app updates itself through `hermes update`; the window says so and installs nothing on its own.
+//! `--update [--branch NAME | --channel NAME]`: the window runs `hermes update` instead (`update.rs`).
 
 mod marker;
 mod pin;
+mod update;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -137,8 +137,8 @@ struct InstallState {
     installed: Option<marker::Installed>,
     /// Why Setup will not change anything now (an update holds the install).
     held: Option<String>,
-    /// Setup was started for something it does not do in this version, and what to do instead.
-    notice: Option<String>,
+    /// Started with `--update`: the window updates Hermes instead of installing it.
+    update: bool,
 }
 
 #[tauri::command]
@@ -148,12 +148,26 @@ fn install_state() -> InstallState {
     InstallState {
         installed: marker::installed(&install),
         held: not_held().err(),
-        notice: std::env::args().skip(1).any(|arg| arg == "--update").then(|| {
-            "Hermes Setup does not run updates in this version: Hermes updates itself from the app, or run \
-             `hermes update` in a terminal. Installing again here repairs the install."
-                .to_owned()
-        }),
+        update: update_arguments().is_some(),
     }
+}
+
+fn update_arguments() -> Option<Vec<String>> {
+    update::arguments(&std::env::args().skip(1).collect::<Vec<_>>(), Pin::resolve(env).branch.as_deref())
+}
+
+/// `--update`: `hermes update` for the target Setup was started with, its output streamed as it comes.
+#[tauri::command]
+async fn run_update(on_line: Channel<Line>) -> Result<(), String> {
+    not_held()?;
+    let args = update_arguments().ok_or_else(|| "Setup was not started with --update".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        update::run(&hermes(), &args, move |stderr, text| {
+            let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn frame_of(line: &str) -> Option<Frame> {
@@ -232,15 +246,19 @@ async fn run_stage(
     .map_err(|error| error.to_string())?
 }
 
-/// Starts the installed desktop app (`hermes desktop`), detached from Setup.
-#[tauri::command]
-async fn open_desktop() -> Result<(), String> {
+/// The `hermes` command the installer publishes (`HERMES_SETUP_HERMES` overrides it), else the one on PATH.
+fn hermes() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let launcher = std::env::var_os("HERMES_SETUP_HERMES").map(PathBuf::from).or_else(|| {
         home.map(|home| home.join(".local").join("bin").join(if cfg!(windows) { "hermes.cmd" } else { "hermes" }))
     });
-    let launcher = launcher.filter(|path| path.exists()).unwrap_or_else(|| PathBuf::from("hermes"));
-    Command::new(launcher)
+    launcher.filter(|path| path.exists()).unwrap_or_else(|| PathBuf::from("hermes"))
+}
+
+/// Starts the installed desktop app (`hermes desktop`), detached from Setup.
+#[tauri::command]
+async fn open_desktop() -> Result<(), String> {
+    Command::new(hermes())
         .arg("desktop")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -253,7 +271,7 @@ async fn open_desktop() -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Attempt::default())
-        .invoke_handler(tauri::generate_handler![install_state, manifest, run_stage, open_desktop])
+        .invoke_handler(tauri::generate_handler![install_state, manifest, run_stage, run_update, open_desktop])
         .run(tauri::generate_context!())
         .expect("Hermes Setup could not start its window");
 }

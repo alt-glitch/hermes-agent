@@ -12,11 +12,13 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
   (`<source>/<revision>/packaging/install.sh`) on every attempt, so "Try again" after a failed download
   fetches it again.
 - While a live `hermes update` holds the install (`.hermes-update-in-progress`) the window says so and
-  runs nothing; a finished install (`.hermes-bootstrap-complete`) is named and offered as a repair;
-  `--update` says Setup does not run updates in this version.
+  runs nothing; a finished install (`.hermes-bootstrap-complete`) is named and offered as a repair.
+- `--update` (`main`'s `Hermes-Setup --update`) runs `hermes update --yes` for its target in the window, with
+  its output live; a failure names the exit code, a held update says what holds it, "Try again" reruns it.
 
 The installer is the protocol stand-in `data/setup_installer.sh` (the real installers' protocol is held by
-test_packaging_install.py). Opt-in: `HERMES_TEST_SETUP=<folder holding the built hermes-setup binary>`,
+test_packaging_install.py); `hermes` is the stand-in `data/setup_hermes.sh` (`hermes update` itself is held
+by the update tests). Opt-in: `HERMES_TEST_SETUP=<folder holding the built hermes-setup binary>`,
 with `HERMES_TEST_SETUP_IMAGE` the builder image (default hermes-setup-builder:1, `just setup builder`).
 """
 
@@ -39,6 +41,7 @@ import pytest
 BUILT = os.environ.get("HERMES_TEST_SETUP", "")
 IMAGE = os.environ.get("HERMES_TEST_SETUP_IMAGE", "hermes-setup-builder:1")
 INSTALLER = Path(__file__).parent / "data" / "setup_installer.sh"
+HERMES = Path(__file__).parent / "data" / "setup_hermes.sh"
 pytestmark = [
     pytest.mark.platforms("linux"),
     pytest.mark.skipif(not BUILT or shutil.which("docker") is None, reason="set HERMES_TEST_SETUP to the built app"),
@@ -130,6 +133,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
         work = tmp_path / f"run{len(names)}"
         work.mkdir()
         shutil.copy(INSTALLER, work / "install.sh")
+        shutil.copy(HERMES, work / "hermes")
         (work / "calls").touch()
         os.chmod(work, 0o777)
         os.chmod(work / "calls", 0o666)
@@ -143,7 +147,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
             (work / "home" / relative).parent.mkdir(parents=True, exist_ok=True)
             (work / "home" / relative).write_text(text)
         variables = {"SETUP_CALLS": "/work/calls", "HERMES_SETUP_INSTALLER": "/work/install.sh",
-                     "HERMES_HOME": "/work/home", **env}
+                     "HERMES_SETUP_HERMES": "/work/hermes", "HERMES_HOME": "/work/home", **env}
         started = subprocess.run(
             # --init: xvfb-run as PID 1 never sees Xvfb's ready signal, so it never starts the driver.
             ["docker", "run", "-d", "--init", "--name", name, "--network", "host",
@@ -310,11 +314,42 @@ def test_a_finished_install_is_named_and_offered_as_a_repair(start: Callable[...
     assert window.text("install") == "Repair"
 
 
-def test_update_mode_is_not_in_this_version_and_says_what_updates_hermes(
+def test_update_mode_runs_hermes_update_for_its_target(start: Callable[..., tuple[Window, Path]]) -> None:
+    window, calls = start(args=["--update", "--branch", "feature/x"])
+    window.wait("!document.getElementById('success').hidden")
+    assert window.run(STATES) == [["update", "done"]]
+    assert window.text("ready-title") == "Hermes is up to date"
+    output = window.text("output")
+    assert "→ Fetching updates" in output and "✓ Update complete!" in output and "\x1b" not in output
+    assert "a note on stderr from hermes" in output
+    assert calls.read_text().splitlines() == ["hermes update --yes --branch feature/x"]
+
+
+def test_an_update_that_fails_says_why_and_try_again_runs_it_again(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
+    files["update-exit"] = "1"
     window, calls = start(args=["--update"])
-    window.wait("!document.getElementById('state').hidden")
-    assert window.text("state").startswith("Hermes Setup does not run updates in this version: Hermes updates")
-    assert "`hermes update`" in window.text("state")
+    window.wait("!document.getElementById('failure').hidden")
+    assert window.run(STATES) == [["update", "failed"]]
+    assert window.text("progress-title") == "Hermes could not be updated"
+    assert window.text("failure-stage") == "The step “Update Hermes Agent” did not finish."
+    assert window.text("failure-reason") == "hermes update failed (exit 1). The output shows what went wrong."
+    held = "✗ Another `hermes update` is running on this install. Wait for it to finish, then run it again."
+    (calls.parent / "home" / "update-exit").write_text("2")
+    window.click("#retry")
+    window.wait(f"document.getElementById('failure-reason').textContent === {json.dumps(held)}")
+    (calls.parent / "home" / "update-exit").unlink()
+    window.click("#retry")
+    window.wait("!document.getElementById('success').hidden")
+    assert calls.read_text().splitlines() == ["hermes update --yes --branch main"] * 3
+
+
+def test_an_update_holding_the_install_stops_update_mode_before_it_runs(
+    start: Callable[..., tuple[Window, Path]],
+) -> None:
+    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
+    window, calls = start(args=["--update"])
+    window.wait("!document.getElementById('failure').hidden")
+    assert "An update is still finishing (process 1)." in window.text("failure-reason")
     assert calls.read_text() == ""
