@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from hermes.model import Cancel
     from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.handlers.bots import BotHost
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
     from hermes.rpc.handlers.pet_studio import Studio
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
     from hermes.store.metrics import Metrics
     from hermes.tools import ConversationState
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.desktop.screen import Display
     from hermes.tools.toolsets import Selection
 
@@ -65,6 +67,7 @@ class Services:
     metrics: Metrics
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
+    bots: BotHost | None = None
     messaging: MessagingHost | None = None
     pet_studio: Studio | None = None
     screen: Display | None = None
@@ -77,7 +80,7 @@ class Services:
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "session.context_breakdown", "sessions.artifacts",
                    "sessions.read_artifact", "sessions.download_artifact", "attachments.preview",
-                   "bots.get", "bots.open",
+                   "bots.get", "bots.open", "bots.deliveries",
                    "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
                    "display.detach", "display.input", "display.paste", "display.lease.acquire", "display.lease.release",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
@@ -147,7 +150,7 @@ class App:
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
-          environ: Mapping[str, str] | None = None) -> App:
+          environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
@@ -191,6 +194,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     # also answers `session.info` beside a stand-in
     agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion)
+    agent.bot_door = bot_door
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -236,6 +240,8 @@ class _Engine:
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
+        self.bot_door: Callable[[SessionId], BotDoor] | None = None
+        """Bot Mode's door per conversation (`start(bot_door=)`), handed to the engine when it loads."""
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
@@ -295,6 +301,8 @@ class _Engine:
                             background=self.background, completions=self.completions, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
+                if self.bot_door is not None:
+                    self._engine.bot_door = self.bot_door
             return self._engine
 
     def close(self) -> None:

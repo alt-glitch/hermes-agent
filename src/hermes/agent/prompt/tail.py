@@ -113,14 +113,17 @@ def _zone_bits(now: datetime, facts: Facts) -> list[str]:
     return bits
 
 
-def session_block(facts: Facts) -> str:
+def session_block(facts: Facts, *, timeless: bool = False) -> str:
     """Date only, so the prompt is byte-stable for the day. A rebuild on a later day (compression)
-    adds an "as of" line: the cache prefix is already being invalidated there."""
+    adds an "as of" line: the cache prefix is already being invalidated there. A *timeless* prompt (a Bot Chat,
+    which lasts months) names only the time zone: a start date pinned that long is misinformation."""
     now, start = facts.now.at(facts.zone), facts.started.at(facts.zone)
     bits = _zone_bits(now, facts)
     suffix = f" ({', '.join(bits)})" if bits else ""
     text = f"Conversation started: {clock.safe_strftime(start, '%A, %B %d, %Y')}{suffix}"
-    if now.strftime("%Y%m%d") != start.strftime("%Y%m%d"):
+    if timeless:
+        text = f"Timezone: {', '.join(bits)}" if bits else ""
+    elif now.strftime("%Y%m%d") != start.strftime("%Y%m%d"):
         text += (f"\nToday's date (as of the last context rebuild): {clock.safe_strftime(now, '%A, %B %d, %Y')} "
                  "— trust this over the start date for what day it is now; query tools for exact time.")
     i = facts.inputs

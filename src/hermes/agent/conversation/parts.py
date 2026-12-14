@@ -266,8 +266,11 @@ class UserMessage:
 
     @property
     def kind(self) -> Kind | None:
-        """The notice kind this row is (its first notice's or bare form's), None for a person's row."""
-        for part in self.parts:
+        """The notice kind this row is (its first notice's or bare form's), None for a person's row. A
+        notice that only rides on the model's copy (`Notice.rides`) beside other parts does not make
+        the row Hermes'."""
+        parts = [p for p in self.parts if not (isinstance(p, Notice) and p.rides)] or self.parts
+        for part in parts:
             if isinstance(part, Notice | Bare):
                 return part.kind
             if isinstance(part, Earlier):

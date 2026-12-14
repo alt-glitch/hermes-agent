@@ -10,6 +10,7 @@
 import type { Element, ElementContent } from 'hast'
 import { toText } from 'hast-util-to-text'
 import {
+  type ComponentProps,
   Component,
   memo,
   useContext,
@@ -30,6 +31,7 @@ import { EmbeddedLink } from '../media/embed'
 import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
+import { InPageScroll } from './in-page'
 import { alertQuote, writtenNumbers } from './markdown-structure'
 import { MarkdownHeading, MarkdownTable } from './markdown-table'
 import { SessionLink } from './session-link'
@@ -166,6 +168,32 @@ const CodeCard = ({
   return <RichFence code={code} language={language.toLowerCase()} fallback={fallback} />
 }
 
+/**
+ * A link within the reply (a footnote and its way back, `[x](#heading)`): it keeps the attributes
+ * GFM gives it (main passes them through: the backref's "Back to reference 1", the ids the two ends
+ * point at) and moves to its target in the reply. The app's own routes live in the location's hash,
+ * so the browser's default jump is never taken.
+ */
+const InPageLink = ({ href, children, ...attributes }: ComponentProps<'a'> & { readonly href: string }) => {
+  const move = useContext(InPageScroll)
+  return (
+    <a
+      {...attributes}
+      className="text-primary underline-offset-2 hover:underline"
+      href={href}
+      onClick={event => {
+        event.preventDefault()
+        const id = decodeURIComponent(href.slice(1))
+        const scope = event.currentTarget.closest('.response-text, .markdown-preview') ?? document
+        const target = [...scope.querySelectorAll<HTMLElement>('[id]')].find(element => element.id === id)
+        if (target) move(target)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
 export const Link = ({
   href,
   children,
@@ -224,7 +252,14 @@ const elementsOf = (live: boolean): Components => ({
   p: ({ className, node: _node, ...props }) => (
     <p className={cn('wrap-anywhere leading-(--dt-line-height)', className)} {...props} />
   ),
-  a: ({ href, children }) => <Link href={href}>{children}</Link>,
+  a: ({ href, children, node: _node, ...rest }) =>
+    href?.startsWith('#') ? (
+      <InPageLink href={href} {...rest}>
+        {children}
+      </InPageLink>
+    ) : (
+      <Link href={href}>{children}</Link>
+    ),
   inlineCode: ({ className, node: _node, ...props }) => <code className={className} dir="ltr" {...props} />,
   // `---` as quiet spacing, not a full-width rule.
   hr: () => <div aria-hidden className="my-3" />,
@@ -290,10 +325,16 @@ export const withDeliveries = (
   InlineDelivery: ComponentType<{ readonly href: string; readonly children?: ReactNode }>,
 ): Components => ({
   ...SETTLED,
-  a: ({ href, children, node }) => {
+  a: ({ href, children, node, ...rest }) => {
     const target = href && referenceTarget(href)
     if (target) return <SessionLink target={target} />
     if (href?.startsWith('#media:')) return <InlineDelivery href={href}>{children}</InlineDelivery>
+    if (href?.startsWith('#'))
+      return (
+        <InPageLink href={href} {...rest}>
+          {children}
+        </InPageLink>
+      )
     const link = (
       <Link href={href} label={node && toText(node)}>
         {children}

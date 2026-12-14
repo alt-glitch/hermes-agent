@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
 from hermes.model.cancel import Stop, StopIssuer
+from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
     from hermes.core.program import Program
+    from hermes.tools.bots.message import BotDoor
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.registry.surface import ToolSurface
@@ -424,6 +426,7 @@ class ToolContext:
     desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
+    bots: BotDoor | None = None        # Bot Mode's delivery into teammates' Bot Chats; None: no live owner here
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
@@ -435,6 +438,7 @@ class ToolContext:
     # (None: a conversation of the user's)
     delegated_for: str | None = None
     tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
+    budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
 
     @property
     def delegated(self) -> bool:

@@ -230,23 +230,22 @@ export async function checkWorktreeUsers(tree: string, uses: readonly WorktreeUs
     const suffix = relative(tree, path)
     return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep)
   }
+  // Two nested aliases can place the visible name and final file outside the folder being
+  // moved, even though the editor relies on a link in it: walk the visible name's parents and
+  // stop at the first canonical one.
+  const linkedParent = async (shown: string): Promise<boolean> => {
+    if (dirname(shown) === shown) return false
+    const entry = await entryPath(shown, home)
+    if (entry.path === shown) return false
+    if (inside(entry.path)) return true
+    return linkedParent(dirname(shown))
+  }
   const protectedPath = async ({ path }: WorktreeUse) => {
-    let shown = lexical(path, home)
+    const shown = lexical(path, home)
     if (inside(shown)) return true
     const real = await canonical(path, home)
     if (inside(real)) return true
-    // Two nested aliases can place the visible name and final file outside
-    // the folder being moved, even though the editor relies on a link in it.
-    if (real !== shown) {
-      while (dirname(shown) !== shown) {
-        // oxlint-disable-next-line no-await-in-loop -- stop at the first canonical parent
-        const entry = await entryPath(shown, home)
-        if (entry.path === shown) break
-        if (inside(entry.path)) return true
-        shown = dirname(shown)
-      }
-    }
-    return false
+    return real !== shown && linkedParent(shown)
   }
   const active = await Promise.all(uses.map(protectedPath))
   const use = uses.find((_, index) => active[index])

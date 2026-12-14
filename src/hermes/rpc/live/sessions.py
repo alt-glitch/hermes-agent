@@ -890,7 +890,10 @@ class Live:
                 queued = self.ledger.find(key, claim.job.request)
                 admission = queued.id if queued is not None and queued.status.value == "queued" else None
             if admission is not None:
-                self.ledger.finish(admission, ended.outcome)
+                # A turn this server's shutdown stopped ended, but nobody stopped it: `shutdown`, not `interrupted`
+                # (main's owner_stopped), so a teammate waiting on it is not told it was cancelled.
+                stopped = ended.outcome == "interrupted" and self.closed
+                self.ledger.finish(admission, "shutdown" if stopped else ended.outcome)
             if live.claim is claim:
                 live.claim = None
             notes, held = [], []

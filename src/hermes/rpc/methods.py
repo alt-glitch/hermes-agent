@@ -20,10 +20,12 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import bot_types as bt
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
 from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
+from hermes.rpc import group_types as gt
 from hermes.rpc import kanban_types as kt
 from hermes.rpc import local_model_types as lm
 from hermes.rpc import mcp_types as mt
@@ -1552,6 +1554,8 @@ class GroupLog:
     events: tuple[GroupEvent, ...]
     pending: tuple[str, ...] = ()
     pauses: tuple[GroupPause, ...] = ()
+    activity: gt.GroupActivity | None = None
+    """The turn the group waits on now."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1568,6 +1572,8 @@ class GroupPost:
     revision: int
     request: RequestId
     text: str
+    files: tuple[str, ...] = ()
+    """Attachment ids from groups.upload: bound to this message and the members in the group now."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1596,6 +1602,12 @@ GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observe
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
 GROUPS_DOWNLOAD = Method("groups.download", DownloadGroupAttachment, ArtifactChunk,
                          "Read one verified block of a file published in group history.")
+GROUPS_RETRY = Method("groups.retry", gt.GroupTurn, Ok, "Run a held turn again as a new attempt.", Lane.WRITE)
+GROUPS_DISCARD = Method("groups.discard", gt.GroupTurn, Ok, "End a held turn without its answer.", Lane.WRITE)
+GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
+                       "Keep a composer file for the next message.", Lane.WRITE)
+GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
+                        "Allow once or deny a member's pending tool call.", Lane.WRITE)
 
 
 # Agent Screen.
@@ -1630,6 +1642,17 @@ BOTS_GET = Method("bots.get", Empty, BotChat, "Read the profile's permanent conv
 BOTS_ACTIVITY = Method("bots.activity", RosterRead, BotActivity, "Read the profile's latest visible activity.")
 BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent chat, creating it if needed.",
                    Lane.WRITE, (ev.SessionsChanged,))
+BOTS_DELIVERIES = Method("bots.deliveries", Empty, bt.TeammateDeliveries,
+                         "This agent's requests to its teammates that are not answered yet.")
+BOT_RELAY_ROSTER = Method("bot_relay.roster.sync", bt.RelayRoster, bt.RelayCount,
+                          "Replace this profile's view of the agents on the desktop's other connections.", Lane.WRITE)
+BOT_RELAY_DRAIN = Method("bot_relay.outbox.drain", Empty, bt.RelayEnvelopes,
+                         "Claim the messages this profile's agents queued for agents on other connections.", Lane.WRITE)
+BOT_RELAY_DELIVER = Method("bot_relay.deliver", bt.RelayDeliver, bt.RelayReceipt,
+                           "Carry one relayed message into a Bot Chat on this gateway, once per id; where it stands.",
+                           Lane.WRITE)
+BOT_RELAY_REPLY = Method("bot_relay.reply", bt.RelayReply, Ok,
+                         "Keep the answer to a relayed message for the agent that sent it.", Lane.WRITE)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2736,9 +2759,10 @@ METHODS: tuple[Method, ...] = (
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
-    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
-    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD,
-    GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
+    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
+    BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
+    GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
+    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

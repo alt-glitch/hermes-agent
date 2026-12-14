@@ -5,7 +5,25 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
-(none yet)
+- MP1 = rw/scale 3f0ab76391 (2026-12-14 11:31 UTC; contains integration e0b0476329; src identical to 3c2bff1617,
+  later commits are tests and bench only). Lands: store indexes step (hermes.indexes: hermes_messages_timestamp
+  (timestamp, session_id), hermes_messages_uid), freshest-first sidebar pages from an index-only read with cursor
+  seek, pinned list without every conversation's activity, lineage.roots_of (search: no per-session lineage walk),
+  catalog._newest_shown (history page costs its rows), per-segment gateway message pages, CLI list previews +
+  compression chains in one statement each; the scale bench (scripts/bench/scale: fixture, sqltrace, rpc/cli/
+  gateway/tui/desktop drivers, check.py + budgets.json) and tests/integration/test_store_scale_budgets.py (7
+  budgets, all red on the integration tree / with the per-row preview put back).
+  Checks: checks.sh ALL CLEAN at 3f0ab76391 (ty, ruff, boundaries, patterns, slop 0, types 0, just typecheck/
+  lint/fmt-check 0; tmp/scale/logs/checks3.txt). Area at 3c2bff1617 (same src): 37 files (store, sessions, CLI
+  session reads/rows/differentials vs main with HERMES_BASELINE, rpc history, structure slop/boundaries): 733
+  passed, 0 failed, 0 skipped (logs/area2.log); the two test files changed since: 22 passed. Budget check on
+  fx-3000b: rpc/gateway/tui 0 breaches (runs/check1), cli 0 breaches live (runs/check2: --all --limit 2000 612 ms,
+  22 statements; main 1,486 ms, 97). Mutations (each restored from git): budgets red on base; preview fallback
+  dropped -> red; per-row previews -> 2,044 statements, red; chain step rotated/open swapped -> red (new test;
+  the differential alone stayed green).
+  NOT YET: full suite (queued in full-suite.sh since 10:25: tmp/scale/full1, logs/full1.out; it runs whatever
+  HEAD is checked out when a slot frees: record that HEAD); desktop rerun after the bench fix (detached:
+  tmp/scale/scripts/desk-run.sh desk3 -> logs/desk3.log, waits for the Electron slot).
 
 ## Operator's goal (verbatim, abridged)
 "what if I had 3,000 of my largest chats and I open desktop? ... Is everything paginated fine? ... There shouldn't be
@@ -19,19 +37,19 @@ output shows its end state until opened; nothing loads everything. Repeatable be
 fails on regression. Owners: users (store, query service), desktop-v1 (chat, windowing), terminal-v1.
 
 ## Checklist
-1. [ ] Fixture generator `scripts/bench/` (store's own write path; operator's shape as counts; 3,000 long + many
+1. [x] Fixture generator `scripts/bench/` (store's own write path; operator's shape as counts; 3,000 long + many
        short; tool calls, images, delegations, compaction lineage + in-place compaction, FTS; <= 15 GB).
 2. [ ] Benchmarks, rewrite vs main where main can open it:
-   - [ ] SQL tracer (per action: query count, time, full scans via EXPLAIN QUERY PLAN, N+1)
-   - [ ] RPC server: sessions.list / query / search / messages / get
-   - [ ] CLI: sessions list, search (rewrite vs main)
-   - [ ] gateway /api/sessions (rewrite vs main)
-   - [ ] terminal UI via termctrl (resume picker, open long chat)
-   - [ ] desktop via Playwright (cold start, sidebar paint + scroll all, search typing, open long chat -> newest
+   - [x] SQL tracer (per action: query count, time, full scans via EXPLAIN QUERY PLAN, N+1)
+   - [x] RPC server: sessions.list / query / search / messages / get
+   - [x] CLI: sessions list, search (rewrite vs main)
+   - [x] gateway /api/sessions (rewrite vs main)
+   - [x] terminal UI via termctrl (resume picker, open long chat)
+   - [~] desktop via Playwright (all steps measured; long reply rerun pending, desk2) (cold start, sidebar paint + scroll all, search typing, open long chat -> newest
          turns, scroll back, long reply after scroll back, click around fast): time, heap, DOM nodes, SQL
-3. [ ] Fixes in owning layer or handoffs with evidence.
-4. [ ] Budget script failing on regression.
-5. [ ] Merge point(s), numbers before/after, rewrite vs main.
+3. [~] Fixes in owning layer (store done; kanban reopen -> users; thread windowing -> desktop-v1 11:30) or handoffs with evidence.
+4. [x] Budget script failing on regression (check.py + budgets.json; test_store_scale_budgets.py).
+5. [~] Merge point(s): MP1 recorded (full suite queued), numbers before/after, rewrite vs main.
 
 ## Shape (counts only, from scratch copies; shape.py)
 All copies: 391 sessions, 27,717 messages. msgs/session p50 23, p75 74, p90 168, p95 264, p99 602, max 3,595
@@ -128,3 +146,52 @@ on my list.
   edit in sessions.py: _compression_chains (one recursive statement), tips + nearest titles batched: CLI
   --all --limit 2000 now 22 statements (was 2,195; main 97), 0.8-0.9 s. Its tests running (logs/cli2.log).
   Area run logs/area1.log running; desktop AFTER queued behind desktop-v1's Electron (runs/desk1, logs/desk1.log).
+- 10:25 b66dd9d8a8 chain batching committed (CLI tests green; one transient main-store facts.json miss,
+  passes alone). FULL SUITE queued detached at b66dd9d8a8: full-suite.sh -> tmp/scale/full1, out
+  logs/full1.out. DO NOT edit src/tests in wt2/scale while it runs (mutation checks in a scratch copy only).
+  Mutation still to do (scratch copy): chain step order (rotated-first) -> test_cli_sessions_vs_main red?
+- 10:15 AFTER numbers (fx-3000b; before = runs/1214 *-before at load ~30 with scale-base, after = runs/check1
+  at load ~55 + cli3; ms noisy, statements exact):
+  RPC: first sidebar page 4,299 -> 331 ms; search keystroke 92-596 ms / 179-568 statements (up to 512 of one
+  shape) -> 169-374 ms / 57 statements (50 = the page's snippets); message search 320 -> 26 statements; open
+  longest chat newest page 765 -> 126 ms; scroll back 72 pages 2.3 s -> 5.6 s at load 55 (paired cold runs at
+  equal load: new 1.8-2.5 s vs base 2.7-3.1 s, VM steps 30x fewer: load, see 09:25); all 180 sidebar pages
+  31.8 -> 32.4 s at load 55 (12.9 s cold at load ~30, 07:30 line).
+  Gateway: GET /api/sessions 6,334 -> 799 ms (main 4,065); messages latest page 1,080 -> 13 ms (main 193);
+  71 older pages 492 -> 284 statements; offset pages: whole-table query per page as main (~100 ms warm both
+  trees, same ids; 11.2 s vs 6.2 s for 40 pages is load: offset.py paired run equal).
+  CLI: list --all --limit 2000 2,189 -> 22 statements (main 97), 0.8-0.9 s (main 1.5 s); list 41 -> 21.
+  TUI: start 2.8-3.3 s (main 10.1 s); 40 Page Ups 66 -> 27 statements.
+- 10:20 area run (28 store/session files, main.env sourced) at b5ac53602b+: exit 0, no skips (logs/area1.log).
+  Desktop AFTER running (runs/desk1): cold start 6.9 s at load ~115 (before 3.9 s at ~30), chat list to end
+  193 s / 850 clicks / 33 rows mounted, keystrokes 331-510 ms (before 305-1,261), open longest 334 ms,
+  scroll back 73 pages 34.8 s with 6,613 thread elements mounted (not windowed; before 6,600: desktop-v1's).
+- 10:28 desktop AFTER (runs/desk1, load ~115): cold start 6.9 s, chat list to end 193 s (850 clicks, 33 rows
+  mounted, heap 34 MB), keystrokes 331-510 ms, open longest 334 ms, scroll back 73 pages 34.8 s (6,613 thread
+  elements: not windowed, as before: desktop-v1's), click around fast 2.8 s 15 clicks OK (before: renderer
+  lost). Long reply FAILED: the bench's repeated sentence tripped the repetition guard (correct product
+  behaviour); repro through RPC (tmp/scale/repro/test_long_reply.py): prose 200k chars streams in 2.7 s.
+  Bench fixed in 6c5ac28377 (prose, store-read failure, textContent probe). Rerun desktop when the slot frees.
+  Kanban notifier during that run: 33,264 PRAGMA table_info(tasks) in 900 s (925 board opens): users' handoff.
+- 10:40 merged integration e0b0476329 (terminal-v1 MP9 etc.) -> 3c2bff1617. checks.sh ALL CLEAN
+  (logs/checks2.txt). Area run #2 at 3c2bff1617 (37 files incl. CLI session + structure tests): logs/area2.log.
+  Full suite still queued (13 waiting for 2 slots). Desktop rerun desk2 waits for desktop-v1's Electron.
+  CORRECTED 11:30: main DOES bound the thread (TRANSCRIPT_WINDOW_BUDGET 1,200 + content-visibility): handed to
+  desktop-v1 ("From scale" 11:30). Old note: thread not virtualized after scrolling back (6,613 elements, 10k nodes, heap
+  70 MB): main does not window it either (no virtualizer in main's chat), parity; numbers acceptable.
+- 11:31 handoffs written: desktop-v1 "From scale" (thread not bounded after scroll back; main: 1,200-message window
+  + content-visibility), core-v1 "From scale" (resumed 3,597-row chat sent whole, 11.6 MB, no compaction first),
+  users (kanban reopen; per-open upgrade-plan checks: 90 sqlite_master + 28 version reads at TUI start).
+  Correction on scroll-back: in-process paired cold runs favour new (1.8-2.5 s vs 2.7-3.1 s), but the RPC traces
+  show the older-page statement at 2.8-3.3 s SQL after vs 1.3 s before (different load). Unresolved: possibly a
+  cold-read trade of the per-row uid lookups (first page 765 -> 126 ms; older pages maybe slower cold; 90 ms warm).
+  NEXT: full suite result -> record; desk3 result (long reply, stall); if scroll-back cold is worse at equal load,
+  read each segment's page then filter shown rows in one pass instead of two uid lookups per row.
+- 12:00 RESOLVED scroll-back: paired RPC runs at equal load (runs/pair base/new x2) showed new no faster cold
+  (uid index keyed by a random uid). a0c92f6df3: hermes_messages_session_uid (session_id, message_uid, active,
+  compacted, _compressed_summary), INDEXED BY in _SHOWN_ROW. Paired again (new3/base3/new4/base4, load ~20,
+  SQL ms): scroll back 738/804 vs base 1,114/1,174; first sidebar page 331/310 vs 3,073/3,129; all 180 pages
+  14.6/16.2 s vs 21.4/21.1 s; common-word search 132/166 vs 249/309; newest page 21/31 vs 32/46.
+  One-time index build on first open after upgrade: 82 s on the 5.4 GB fixture (load ~20). fx-3000b rebuilt
+  (old hermes_messages_uid dropped). checks.sh at a0c92f6df3 ALL CLEAN (logs/checks4.txt); area run 3
+  detached -> logs/area3.log. Then record MP1 at a0c92f6df3.

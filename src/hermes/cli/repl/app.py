@@ -568,7 +568,7 @@ class Repl:
         self._turn = _Turn(started=now, asked=now, text=full, spoken=spoken)
         self._meter.prompt_started = now
         if spoken:
-            host.submit(full, instructions="Voice input. Respond conversationally in two or three short sentences. "
+            host.submit(full, guidance="Voice input. Respond conversationally in two or three short sentences. "
                         "Avoid code blocks and Markdown.")
             self.speech.submitted()
         else:

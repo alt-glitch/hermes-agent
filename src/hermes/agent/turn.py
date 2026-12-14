@@ -59,7 +59,17 @@ from hermes.model import (
 )
 from hermes.model.cancel import Stop
 from hermes.model.pictures import PictureLimit
-from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import (
+    Ran,
+    TextPart,
+    ToolContext,
+    ToolOutcome,
+    ToolSurface,
+    fit_batch,
+    normalize,
+    result_chars,
+    run_tool,
+)
 
 
 class Phase(enum.Enum):
@@ -585,16 +595,21 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
-        for call, outcome in zip(calls, outcomes, strict=True):
-            _answer(turn, state, call, outcome)
+            runs = list(pool.map(lambda call: _run(turn, state, call), calls))
+        fitted = fit_batch([(call, ran.outcome) for call, ran in zip(calls, runs, strict=True)], turn.tools)
+        for call, ran, outcome in zip(calls, runs, fitted, strict=True):
+            _answer(turn, state, call, _fitted(ran, outcome))
     else:
+        settled = 0  # characters already answered in this batch: each result is fitted as it arrives
         for call in calls:
             if turn.cancel.is_set:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, state, call, _run(turn, state, call))
+            ran = _run(turn, state, call)
+            outcome = fit_batch([(call, ran.outcome)], turn.tools, settled)[0]
+            settled += result_chars(outcome)
+            _answer(turn, state, call, _fitted(ran, outcome))
     state.calls = ()
     return Continue(Phase.REQUEST)
 
@@ -602,6 +617,11 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
 def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
     return run_tool(written, turn.surface, _context(turn, call))
+
+
+def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
+    """*ran* with the batch budget's outcome: a result the batch saved to a file counts as capped."""
+    return ran if outcome is ran.outcome else replace(ran, outcome=outcome, capped=True)
 
 
 def _context(turn: Turn, call: ToolCall) -> ToolContext:
