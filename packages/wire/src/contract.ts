@@ -2476,7 +2476,10 @@ export interface Profile {
   /** The profile new commands use (the sticky default). */
   readonly active: boolean;
   readonly model: string | null;
-  /** What to call it (`profile.yaml` `display_name`); null: the client names it (`Hermes` for default). */
+  /**
+   * What to call it: its Bot Mode title (`profile.yaml` `ui_meta.hermes-bots.title`), else `display_name` (main's
+   * friendly-name order, `bots/roster_probe._display_name`); null: the client names it (`Hermes` for default).
+   */
   readonly display_name: string | null;
   /** Its role in a sentence or two (`profile.yaml` `description`). */
   readonly description: string | null;
