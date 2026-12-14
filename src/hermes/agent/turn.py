@@ -77,6 +77,7 @@ from hermes.tools import (
     run_tool,
 )
 from hermes.tools.files.paths import read_block_error
+from hermes.tools.registry import tool_search
 
 
 class Phase(enum.Enum):
@@ -717,7 +718,7 @@ def _guard_halt(turn: Turn, halt: loop_guard.Decision) -> TurnResult:
 
 def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
-    decision = state.guard.before(call.name, _arguments(written.arguments))
+    decision = state.guard.before(*_target(turn, call.name, _arguments(written.arguments)))
     if not decision.runs:   # a replay refused with a steer, or a per-turn cap reached: the call is not run
         state.guarded.add(call.id)
         steer = decision.action is loop_guard.Action.STEER
@@ -735,15 +736,27 @@ def _arguments(text: str) -> dict[str, object]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _guarded(state: _State, call: ToolCall, outcome: ToolOutcome) -> ToolOutcome:
+def _target(turn: Turn, name: str, args: dict[str, object]) -> tuple[str, dict[str, object]]:
+    """The tool the guard counts: a `tool_call` bridge call is the tool it names (`main` peels the bridge before its
+    guardrails, `_unwrap_tool_search_call`), when that tool is on the surface; anything else is itself."""
+    if name != tool_search.CALL:
+        return name, args
+    resolved = tool_search.resolve_call(args, turn.surface)
+    if isinstance(resolved, tuple) and turn.surface.lookup(resolved[0]) is not None:
+        return resolved[0], dict(resolved[1])
+    return name, args
+
+
+def _guarded(state: _State, turn: Turn, call: ToolCall, outcome: ToolOutcome) -> ToolOutcome:
     """*outcome* with what the loop guard adds to a call that ran: a stub for a byte-identical repeat, the warning
     or halt line, the identical-call notice (`main` observes the result as the tool returned it). A call that never
     reached its tool (stopped, refused by a hook or by the guard itself) is not observed."""
     if call.id in state.guarded or outcome.status in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN) \
             or outcome.denied_by == "hook":
         return outcome
-    added = state.guard.answer(call.name, _arguments(state.sent.get(call.id, call.arguments)), outcome.content,
-                               failed=outcome.status is not Status.OK, call_id=call.id, pictures=bool(outcome.parts))
+    name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
+    added = state.guard.answer(name, args, outcome.content, failed=outcome.status is not Status.OK, call_id=call.id,
+                               pictures=bool(outcome.parts))
     if added.stub is None and not added.notes:
         return outcome
     tail = "".join("\n\n" + note for note in added.notes)
@@ -769,7 +782,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
-    sent = for_model(call.name, _guarded(state, call, outcome))
+    sent = for_model(call.name, _guarded(state, turn, call, outcome))
     if turn.hints and (hint := _hint(turn, call, state.sent.get(call.id, call.arguments))) is not None:
         sent = replace(sent, content=f"{sent.content}{hint}", parts=_joined(sent.parts, hint))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
