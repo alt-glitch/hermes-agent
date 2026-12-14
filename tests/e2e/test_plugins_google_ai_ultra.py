@@ -182,3 +182,51 @@ def test_a_named_profile_uses_the_root_profiles_sign_in(tmp_path: Path, google: 
     out = run(work, google, "auth", "logout", "google-ai-ultra")
     assert "inherited from the default profile" in out.stdout
     assert json.loads((root / "credentials" / "google_accounts.json").read_text())["accounts"]
+
+
+def configured(home: Path, model: str, extra: str = "") -> None:
+    (home / "config.yaml").write_text(f"plugins:\n  enabled: [google]\nmodel:\n  provider: google-ai-ultra\n"
+                                      f"  default: {model}\n{extra}")
+
+
+def test_retired_and_prefixed_ids_and_thinking_without_an_effort(tmp_path: Path, google: StandIn) -> None:
+    """main 73123e8263 (a retired saved id is sent as the default), d44fb03bb7 (thinking levels keyed on the id
+    sent, prefix stripped), dbb3088d82 (thinking is sent with no effort set, so thoughts and titles reach)."""
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    configured(home, "gemini-3.1-pro")
+    assert run(home, google, "-z", "Hi.").returncode == 0
+    retired = google.requests[-1]["body"]
+    assert retired["model"] == "gemini-4-hydrogen"
+    assert retired["generation_config"]["thinking_level"] == "high"
+    assert retired["generation_config"]["thinking_summaries"] == "auto"
+    configured(home, "google/gemini-4-carbon", "agent:\n  reasoning_effort: xhigh\n")
+    assert run(home, google, "-z", "Hi.").returncode == 0
+    prefixed = google.requests[-1]["body"]
+    assert prefixed["model"] == "gemini-4-carbon" and prefixed["generation_config"]["thinking_level"] == "high"
+
+
+def test_an_account_without_the_plan_is_sent_to_ai_dev_ultra(tmp_path: Path, google: StandIn) -> None:
+    """main e448e5f10e: a 403 for an account without the plan links https://ai.dev/ultra (not AI Studio billing),
+    and Hermes does not retry it."""
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    google.replies = [(403, {"error": {"code": 403, "message": "The caller does not have permission",
+                                       "status": "PERMISSION_DENIED"}})] * 3
+    turn = run(home, google, "-z", "Hi.")
+    assert turn.returncode != 0
+    said = turn.stdout + turn.stderr
+    assert "doesn't have an active Google AI Ultra plan" in said and "https://ai.dev/ultra" in said
+    assert len(google.requests) == 1
+
+
+def test_a_call_without_a_signature_is_replayed_with_the_skip_marker(tmp_path: Path, google: StandIn) -> None:
+    """main 5c3421082d: a replayed tool call Gemini sent no thought signature for carries Google's documented skip
+    marker, else the next request is a 400."""
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    unsigned = [e for e in call_reply("todo", {"todos": []}) if e.get("step", {}).get("type") != "thought"]
+    google.replies = [unsigned, text_reply("Done.")]
+    turn = run(home, google, "-z", "List todos.", "--toolsets", "todo")
+    assert turn.returncode == 0, turn.stderr
+    assert "skip_thought_signature_validator" in json.dumps(google.requests[1]["body"]["input"])
