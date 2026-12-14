@@ -11,7 +11,7 @@ import os
 import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hermes.core.paths import expand_user
@@ -240,7 +240,7 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if done.recreated and ended is None and not request.workdir and cwd != env.default_cwd \
-                and _gone(env, cwd, ctx):
+                and _gone(env, PurePosixPath(cwd), ctx):
             # The directory went with the old environment, so the script stopped at entering it and the command
             # never ran: it runs once in the new environment's own directory, and the conversation moves there.
             fallback, ctx.state.workdir, cwd = {"requested": cwd, "used": env.default_cwd}, None, env.default_cwd
@@ -263,9 +263,10 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                          recreated=done.recreated))
 
 
-def _gone(env: environment.Environment, directory: str, ctx: ToolContext) -> bool:
+def _gone(env: environment.Environment, directory: PurePosixPath, ctx: ToolContext) -> bool:
     """Whether *directory* is missing in *env* now (asked of the environment itself, never read from output)."""
-    probe = env.backend.run(f"test -d {shlex.quote(directory)}", cwd="/", timeout=15, stop=lambda: ctx.cancel.is_set)
+    probe = env.backend.run(f"test -d {shlex.quote(str(directory))}", cwd="/", timeout=15,
+                            stop=lambda: ctx.cancel.is_set)
     return probe.returncode == 1
 
 
