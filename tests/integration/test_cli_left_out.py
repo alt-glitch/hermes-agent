@@ -42,3 +42,20 @@ def test_codex_runtime_migrate_says_the_runtime_is_left_out(tmp_path: Path, flag
                            "nothing to migrate: ~/.codex/config.toml was not changed. Turns use Hermes' own "
                            "runtime.\n")
     assert files(tmp_path) == before
+
+
+@pytest.mark.parametrize("flags", [(), ("--port", "0"), ("--status",), ("--stop",),
+                                   ("--host", "0.0.0.0", "--insecure")])
+def test_serve_points_at_the_gateway(tmp_path: Path, flags: tuple[str, ...]) -> None:
+    """`hermes serve` (main's headless web server): one sentence naming the gateway as the desktop's backend,
+    exit 1, nothing started, stopped or written; the dashboard's settings stay as they were."""
+    (tmp_path / "h").mkdir()
+    (tmp_path / "h" / "config.yaml").write_text(
+        "dashboard:\n  port: 9119\n  sessions: gateway\nwebapp:\n  enabled: true\n")
+    before = files(tmp_path)
+    done = run(tmp_path, "serve", *flags)
+    assert (done.returncode, done.stderr) == (1, "")
+    assert done.stdout == ("`hermes serve` is not part of this build of Hermes: the gateway is the backend for Hermes "
+                           "Desktop and remote clients (`hermes gateway run`, or let Hermes Desktop start it), and the "
+                           "web dashboard is not part of this build. Nothing was started or stopped.\n")
+    assert files(tmp_path) == before
