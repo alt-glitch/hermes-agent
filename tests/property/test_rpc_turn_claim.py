@@ -34,7 +34,7 @@ from hermes.rpc.live.busy import SessionLeases
 from hermes.rpc.live.sessions import Ended, Host, Job, Live
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart
+from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart, TurnId
 from hermes.store.admissions import Admissions, Reused
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
@@ -107,6 +107,7 @@ class TurnClaims(RuleBasedStateMachine):
         self.world = World(Path(self.dir.name))
         self.sent: dict[RequestId, str] = {}
         self.withdrawn: set[RequestId] = set()
+        self.ended: list[TurnId] = []   # turns that were running when a rule ended or stopped them
         self.generation = 0
         self._boot()
 
@@ -148,8 +149,24 @@ class TurnClaims(RuleBasedStateMachine):
 
     @rule()
     def interrupt(self) -> None:
+        if (claim := self.live.session(SESSION).claim) is not None:
+            self.ended.append(claim.turn)
         self.live.interrupt(SESSION, None)
         self._wait_idle_or_parked_after_stop()
+
+    @rule(which=st.integers(0, 3))
+    def late_stop(self, which: int) -> None:
+        """A Stop that names a turn which already ended (the client saw it running; the reply raced the end), or
+        one this process never ran, touches nothing: not the turn running now, not the queue (harness 24)."""
+        live = self.live.session(SESSION)
+        claim = live.claim
+        stale = [t for t in self.ended if claim is None or t != claim.turn] + [TurnId("t-never-ran")]
+        cancelled = claim is not None and claim.job.cancel.is_set
+        queue = [(e.request, e.held) for e in live.inbox]
+        assert self.live.interrupt(SESSION, stale[which % len(stale)], hold=True) is None
+        assert live.claim is claim
+        assert claim is None or claim.job.cancel.is_set == cancelled
+        assert [(e.request, e.held) for e in live.inbox] == queue
 
     def _wait_idle_or_parked_after_stop(self) -> None:
         deadline = time.monotonic() + 5
@@ -166,6 +183,7 @@ class TurnClaims(RuleBasedStateMachine):
         claim = self.live.session(SESSION).claim
         if claim is None:
             return
+        self.ended.append(claim.turn)
         self.agent.gates.setdefault(claim.job.request, threading.Event()).set()
         until(lambda: self.live.session(SESSION).claim is not claim, timeout=5, interval=0.002)
         self._settle()
