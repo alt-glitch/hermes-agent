@@ -23,6 +23,8 @@ CASES = {
     "clean": (VERSION, ["config", "path"]),
     "unset-env-ref": (VERSION + 'model:\n  default: "${env:HERMES_TEST_UNSET_REF}"\n', ["config", "path"]),
     "secret-source-ref": (VERSION + 'model:\n  default: "${vault:model_name}"\n', ["config", "path"]),
+    # A command that reads config.yaml itself as well: the warning is written once, as main's.
+    "unset-env-ref-curator": (VERSION + 'model:\n  default: "${env:HERMES_TEST_UNSET_REF}"\n', ["curator", "status"]),
 }
 
 

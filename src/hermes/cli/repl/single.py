@@ -45,11 +45,11 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         return 1
     if stream:
         stream.session = host.session.id
-        if not conversation.resumed:   # `main` names a new session on stderr as its gateway creates it
-            print(f"Session: {host.session.id}", file=sys.stderr, flush=True)
+        # `main` names the session on stderr as its gateway opens it, new or continued (hermes_cli/gateway_chat.py)
+        print(f"Session: {host.session.id}", file=sys.stderr, flush=True)
     if (held := paused_reply(Estop.of(conversation.home))) is not None:
         return _held(host, conversation, quiet, stream, held)
-    if conversation.resumed and (line := conversation.resumed_line()):
+    if conversation.resumed and not stream and (line := conversation.resumed_line()):
         if quiet:
             print(line.plain, file=sys.stderr)
         else:

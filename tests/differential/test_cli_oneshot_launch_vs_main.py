@@ -216,3 +216,16 @@ def test_a_stream_json_query_names_its_new_session_on_stderr_like_main(tmp_path:
             side.close()
         sides.append((code, re.sub(r"local-[0-9a-f]+", "<id>", err)))
     assert sides[1] == sides[0] == (0, "Session: <id>\n\nsession_id: <id>\n")
+
+
+def test_a_continued_stream_json_query_says_on_stderr_what_main_does(tmp_path: Path) -> None:
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            side.run("-z", "first question")
+            code, _out, err = side.run("chat", "-q", "again", "--continue", "--format", "stream-json")
+        finally:
+            side.close()
+        sides.append((code, re.sub(r"local-[0-9a-f]+", "<id>", err)))
+    assert sides[1] == sides[0]
