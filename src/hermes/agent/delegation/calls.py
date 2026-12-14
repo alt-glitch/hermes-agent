@@ -27,7 +27,7 @@ from hermes.agent.delegation.tree import Tree, queued, relay
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
-from hermes.agent.questions import CallAsker
+from hermes.agent.questions import CallAsker, Channel, Relay, RelayedAsker
 from hermes.core import metrics as m
 from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopBy
 from hermes.core.proc import ProcessId
@@ -191,9 +191,8 @@ class Delegations:
             at_capacity = (len({u.tree.value.id for u in self.units.values()})
                            >= knob(self.family.config, "max_concurrent_children", 10))
         dispatch = background and not at_capacity
-        channel = asker.asking if isinstance(asker, CallAsker) and not dispatch else None
         for child in children:
-            child.session.ask_through(channel)
+            child.session.ask_through(self._channel(asker, dispatch))
         tree = Tree(delegation_id, self.family.parent_id, "background" if dispatch else "sync",
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
                      for c in children], state, call)
@@ -210,6 +209,16 @@ class Delegations:
         if self.family.depth == 0:
             combined["note"] = text("notes", "no_async")
         return json.dumps(combined, ensure_ascii=False)
+
+    def _channel(self, asker: Asker | None, dispatch: bool) -> Channel | None:
+        """How a child reaches the person: a waiting child asks through the parent's turn it works for (the asker
+        of this call: the turn's own, or the relay it runs on); a background child through whichever parent turn
+        runs when it asks (`Relay`, `main`'s notify lease); None when the parent has nobody to ask."""
+        if not dispatch:
+            return asker.asking if isinstance(asker, CallAsker) else \
+                asker.relay if isinstance(asker, RelayedAsker) else None
+        showing = self.family.showing()
+        return None if showing is None else Relay(self.family.showing, Cancel(), showing.asking.waits)
 
     def _sees_pictures(self, child: Child) -> bool:
         """`agent.image_input_mode`, else whether the child's route takes pictures (the parent's rule)."""

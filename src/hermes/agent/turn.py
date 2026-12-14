@@ -39,7 +39,7 @@ from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt.context_files import read_seconds
 from hermes.agent.prompt.hints import Hints
-from hermes.agent.questions import Asking
+from hermes.agent.questions import Channel
 from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
 from hermes.core import ids, units
@@ -229,7 +229,7 @@ class Turn:
     cancel: Cancel
     compactor: Compactor | None = None
     inbox: Inbox | None = None
-    asking: Asking | None = None       # None: no host can answer a question
+    asking: Channel | None = None      # None: no host can answer a question
     session_id: str | None = None      # sticky routing and cache keys on the provider's side
     instructions: str = ""           # per-turn suffix, never pinned or reused on another turn
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)

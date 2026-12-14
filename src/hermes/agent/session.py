@@ -59,7 +59,7 @@ from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
-from hermes.agent.questions import Ask, Asking
+from hermes.agent.questions import TURN_ENDED, Ask, Asking, Channel, Showing
 from hermes.agent.redirect import Live
 from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
@@ -231,7 +231,8 @@ class Session:
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
-        self._channel: Asking | None = None   # a delegated child's: the asker of the turn it works for
+        self._channel: Channel | None = None   # a delegated child's: how it reaches the parent's person
+        self._showing: Showing | None = None   # the running turn, where a background child's question shows
         self._question_ids = itertools.count(1)
         self._waits = HumanWaits.for_config(setup.config)
         self._listener: Callable[[CompletionReady], None] | None = None
@@ -434,6 +435,8 @@ class Session:
             asking = (replace(self._channel, cancel=cancel) if self._channel is not None
                       else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._waits, self._fired)
                       if self._ask is not None else None)
+            if isinstance(asking, Asking):
+                self._showing = Showing(asking, Cancel())
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
@@ -477,6 +480,9 @@ class Session:
                                     request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
                                                                             system_prefix=self._system_prefix))
         finally:
+            if (showing := self._showing) is not None:
+                self._showing = None
+                showing.ended.set(TURN_ENDED)   # a background child's question shown in this turn closes with it
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
             self.last_stop = self._cancel.stop if self._cancel is not None else None
@@ -708,11 +714,17 @@ class Session:
         owners = set(self._setup.store.db.read(lambda conn: lineage.conversation(conn, self.id)))
         return reattach(self._tools, owners)
 
-    def ask_through(self, channel: Asking | None) -> None:
-        """A delegated child's questions go to *channel*, the asker of the parent's turn it works for (None: nobody
-        can answer them). Each of its turns asks through it bound to that turn's stop, so stopping the child
-        withdraws its open question; the question shows where the parent's turn shows its own."""
+    def ask_through(self, channel: Channel | None) -> None:
+        """A delegated child's questions go to *channel*: the asker of the parent's turn a waiting child works for,
+        or a background child's `Relay` to whichever parent turn runs when it asks (None: nobody can answer them).
+        Each of its turns asks through it bound to that turn's stop, so stopping the child withdraws its open
+        question; the question shows where the parent's turn shows its own."""
         self._channel = channel
+
+    def showing(self) -> Showing | None:
+        """This conversation's running turn, as the place a background child's question is shown; None between
+        turns or when nobody can answer one."""
+        return self._showing
 
     @property
     def tool_state(self) -> ConversationState:
@@ -968,7 +980,8 @@ class Session:
                 self._built = Delegations(
                     Family(setup.home, setup.environ, setup.config, setup.route, setup.options, self._cwd, self.id,
                            child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers,
-                           setup.plugins, lambda: self.surface.delegation_backend, setup.launch_environ),
+                           setup.plugins, lambda: self.surface.delegation_backend, setup.launch_environ,
+                           self.showing),
                     setup.store.db, self._completion_ready)
             return self._built
 
