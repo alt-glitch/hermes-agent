@@ -80,11 +80,13 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
     Outbound,
+    OutImage,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -112,7 +114,7 @@ _GONE: Final = ("bot was blocked", "chat not found", "bot was kicked", "user is 
 _NOT_SENT: Final = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 CAPS: Final = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, typing=True, typing_every=4.0,
                           reactions=True, threads=True, buttons=True, max_parts=8, settle=Settle(), drafts=True,
-                          inline_text_files=True,
+                          inline_text_files=True, image_links=ImageLinks.NATIVE,
                           files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
                                            MediaKind.VIDEO}))
 
@@ -378,6 +380,8 @@ class TelegramAdapter:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out)
+        if out.image is not None:
+            return await self._send_linked(out, out.image)
         chat, thread = _where(out.target.chat)
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(b.label, callback_data=b.data[:64]) for b in row]
                                        for row in out.buttons]) if out.buttons else None
@@ -413,6 +417,19 @@ class TelegramAdapter:
                 and not result.gone:
             return await self._one(lambda: upload.send(self.bot, MediaKind.DOCUMENT))
         return result
+
+    async def _send_linked(self, out: Outbound, image: OutImage) -> SendResult:
+        """A picture the reply links, by its URL (Telegram fetches it): `sendAnimation` for a GIF, else
+        `sendPhoto`, the caption plain and cut to 1024 characters, as `main` sends them."""
+        chat, thread = _where(out.target.chat)
+        caption, reply = image.alt[:CAPTION_CHARS] or None, _reply_to(out.target)
+        if image.animated:
+            return await self._one(lambda: self.bot.send_animation(
+                chat, image.url, caption=caption, disable_notification=out.silent, message_thread_id=thread,
+                reply_parameters=reply))
+        return await self._one(lambda: self.bot.send_photo(
+            chat, image.url, caption=caption, disable_notification=out.silent, message_thread_id=thread,
+            reply_parameters=reply))
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         """`sendMessageDraft` (Bot API 9.5): private chats only, as `main` streams DMs."""
