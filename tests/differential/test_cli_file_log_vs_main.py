@@ -3,8 +3,8 @@
 Every subcommand logs to `<home>/logs` (`main`'s `hermes_logging.setup_logging` at hermes_cli/main.py import):
 agent.log and errors.log for a terminal command, gui.log too for the commands that serve the desktop. A config
 warning raised while the command reads config.yaml reaches errors.log (and, read before any handler exists, the
-terminal). Compared: the files `logs/` holds, errors.log's records as level and message (logger names are
-module paths and differ), stdout and stderr.
+terminal). Compared: the files `logs/` holds (none here when nothing was logged), errors.log's records as level
+and message (logger names are module paths and differ), stdout and stderr.
 """
 
 import re
@@ -44,7 +44,8 @@ def test_log_files_match_main(tmp_path: Path, case: str) -> None:
     config, argv = CASES[case]
     main_ran, main_files, main_records = _side(tmp_path, "main", config, argv)
     new_ran, new_files, new_records = _side(tmp_path, "new", config, argv)
-    assert new_files == main_files == ["agent.log", "errors.log"]
+    # A file is made by its first record here; main leaves both, empty, in every home (REASONS.md).
+    assert main_files == ["agent.log", "errors.log"] and new_files == (main_files if main_records else [])
     assert new_records == main_records
     assert new_ran.code == main_ran.code and new_ran.out == main_ran.out
     # main reads config.yaml twice before its handler exists and says each warning twice; this tree once.

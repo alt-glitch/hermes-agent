@@ -5,6 +5,9 @@ The home gets `logs/agent.log` (`logging.level`, `logging.max_size_mb` x `loggin
 masked by the redaction engine (`security.redact_secrets`) before they reach a file. Without this a library
 warning in a CLI process (a locked metrics store, a retried request) reached the terminal as a bare line through
 Python's last-resort handler, and `hermes logs` found nothing for a profile only the CLI had used.
+
+A file is made by the first record written to it: a command that logs nothing writes nothing to the home (`main`
+leaves an empty agent.log and errors.log in every home it runs in; contracts/intended/REASONS.md).
 """
 
 import logging
@@ -63,10 +66,12 @@ def start(home: Home, environ: Mapping[str, str], command: str | None, *, config
                           max_bytes=(options.max_size_mb or 5) * log.MB, backups=options.backup_count or 3)
     policy = RedactPolicy(enabled=config.view(SecuritySection).redact_secrets)
     try:
-        log.setup(home, files, RedactingFormatter(Redactor(policy)), root_level=level)
-    except OSError:
-        pass
+        log.setup(home, files, RedactingFormatter(Redactor(policy)), root_level=level, eager=False)
+    except OSError:   # a home that cannot hold logs yet: the held warnings go where they would have gone
+        logging_to_files = False
+    else:
+        logging_to_files = True
     for record in held.records:
-        if unhandled:
+        if unhandled and logging_to_files:
             print(record.getMessage(), file=log.safe_stderr())
         root.handle(record)

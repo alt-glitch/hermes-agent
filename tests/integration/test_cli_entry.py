@@ -30,15 +30,6 @@ def clean_env(**extra: str) -> dict[str, str]:
     return env
 
 
-# What every command writes, as `main`'s does: the home's log files (`hermes_logging.setup_logging`), and no
-# profile, config or state.
-ONLY_LOGS = ["logs", "logs/agent.log", "logs/errors.log"]
-
-
-def _written(home: Path) -> list[str]:
-    return sorted(path.relative_to(home).as_posix() for path in home.rglob("*"))
-
-
 def run(args: list[str], home: Path, **extra: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(NEW), *args], env=clean_env(HERMES_HOME=str(home), **extra), cwd=REPO,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -141,7 +132,7 @@ def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str] | str, w
     proc = run(argv, home, OPENAI_BASE_URL="http://127.0.0.1:9/v1")
     assert (proc.returncode, proc.stdout) == (NOT_BUILT, "")
     assert proc.stderr == f"`{what}` is not in this build of Hermes yet.\n"
-    assert _written(home) == ONLY_LOGS
+    assert list(home.iterdir()) == []
 
 
 @pytest.mark.parametrize("argv", [[], ["--tui", "--model", "m"]])
@@ -153,7 +144,7 @@ def test_unconfigured_chat_without_a_terminal_explains_setup(argv: list[str], tm
     assert "No interactive TTY detected for the first-run setup prompt." in proc.stdout
     assert "Run 'hermes setup' in an interactive terminal" in proc.stdout
     assert "Run setup now?" not in proc.stdout
-    assert _written(tmp_path) == ONLY_LOGS
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_unknown_commands_get_three_lines(tmp_path: Path) -> None:
