@@ -43,10 +43,13 @@ TENANT = "11111111-2222-4333-8444-555555555555"
 SECRET = "client-secret"
 KID = "standin-key"
 LOGIN_HOST = "login.microsoftonline.com"
+CONNECTOR_HOST = "smba.trafficmanager.net"   # the connector's public host; its service URL is `/teams/` on it
+CONNECTOR = f"https://{CONNECTOR_HOST}/teams/"
 
 
 def _certificates(folder: str) -> tuple[str, ssl.SSLContext]:
-    """A CA (its PEM file) and a server context presenting a certificate it signed for Azure AD's host."""
+    """A CA (its PEM file) and a server context presenting a certificate it signed for Azure AD's and the
+    connector's hosts."""
     def name(common: str) -> x509.Name:
         return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common)])
 
@@ -64,7 +67,8 @@ def _certificates(folder: str) -> tuple[str, ssl.SSLContext]:
     leaf = (x509.CertificateBuilder().subject_name(name(LOGIN_HOST)).issuer_name(ca.subject)
             .public_key(leaf_key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(hours=1)).not_valid_after(now + datetime.timedelta(days=1))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName(LOGIN_HOST)]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(LOGIN_HOST), x509.DNSName(CONNECTOR_HOST)]),
+                           critical=False)
             .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
             .sign(ca_key, hashes.SHA256()))
@@ -110,8 +114,10 @@ class StandIn:
         self._folder.cleanup()
 
     def proxy_env(self) -> dict[str, str]:
-        """The environment that sends a process's HTTPS to Azure AD through the stand-in, trusting its CA."""
-        return {"HTTPS_PROXY": self.url, "NO_PROXY": "127.0.0.1,localhost", "REQUESTS_CA_BUNDLE": self.ca_file}
+        """The environment that sends a process's HTTPS to Azure AD and the connector through the stand-in,
+        trusting its CA (msal's requests reads `REQUESTS_CA_BUNDLE`, httpx `SSL_CERT_FILE`)."""
+        return {"HTTPS_PROXY": self.url, "NO_PROXY": "127.0.0.1,localhost", "REQUESTS_CA_BUNDLE": self.ca_file,
+                "SSL_CERT_FILE": self.ca_file}
 
     def refuse(self, status: int, code: str, message: str, retry_after: str | None = None,
                when: Callable[[str], bool] = lambda _conversation: True) -> None:
@@ -141,7 +147,7 @@ class StandIn:
                 pass
 
             def do_CONNECT(self) -> None:
-                if self.path != f"{LOGIN_HOST}:443":
+                if self.path not in (f"{LOGIN_HOST}:443", f"{CONNECTOR_HOST}:443"):
                     self.send_error(403)
                     return
                 self.send_response(200, "Connection established")
@@ -190,6 +196,7 @@ class StandIn:
                         self.answer(200, {"token_type": "Bearer", "expires_in": 3599, "access_token": standin.token})
                     return
                 prefix, suffix = "/v3/conversations/", "/activities"
+                self.path = self.path.removeprefix("/teams")   # the connector's service URL, reached by name
                 if not (self.path.startswith(prefix) and self.path.endswith(suffix)):
                     self.answer(404, {})
                     return

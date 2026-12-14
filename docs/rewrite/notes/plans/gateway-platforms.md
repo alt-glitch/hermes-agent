@@ -7,8 +7,47 @@ Row count: `.venv/bin/python /home/dev/workspaces/_refs/tmp/gateway-v1-caps/coun
 Context: plans/gateway-v1.md (checklist item 2/3, status log, "From gateway-caps"), gateway-v1-caps.md.
 NEVER export BENCH_CWD. Kill by pid, never pkill -f. Full suite only via _refs/full-suite.sh.
 
+## Progress board (updated each slice; 2026-12-14 22:45 UTC)
+- Capability rows   [#########-] 192/218 on line B (188 on A; 26 left: relay 12, buttons 7, threads 4, sticker,
+                                 discord:voice, slack:drafts, api_server)
+- Merge points      [###-------] MP1 recorded (not landed), MP2 candidate ffab4d520e (checks clean, full3 queued)
+- Telegram depth    [#####-----] location, albums, text batching done; stickers, animations, photo bursts,
+                                 text+photo pairing, DM topics, clarify buttons left
+- Approval buttons  [#---------] Telegram measured; per-platform card on Outbound.approval (lands after gateway MP5)
+- Relay (12 rows)   [----------] owner asked in bots.md 19:30, no answer
+- Image URLs/anim.  [#######---] line B e592598938+: extract/preview vs main (300 cases), Telegram NATIVE,
+                                 Discord/BlueBubbles FILE, Google Chat TEXT, 4 animation rows green, gateway E2E 3/3;
+                                 left: the other adapters' modes (slack, matrix, whatsapp*, mattermost, signal,...)
+- Discord voice     [----------] OPERATOR ITEM: no released library decrypts DAVE on receive (see intent)
+- Slack leftovers   [----------] after gateway MP5 lands (reaction markers, grace follow-ups)
+
 ## Merge points
-### MP2 (full suite pending): rw/gateway-platforms 147c01cdff (2026-12-14 ~19:45 UTC; on integration 87288d4c0f)
+### MP2 candidate (full suite queued): rw/gateway-platforms ffab4d520e (2026-12-14 22:35 UTC; = 147c01cdff + integration afaa4c6fb6)
+Same content as the MP2 block below, merged with integration afaa4c6fb6 (one conflict: contracts/intended/REASONS.md,
+both rows kept: ntfy long reply + terminal UI bundle).
+- checks.sh at ffab4d520e WITH TypeScript (just install done): ty/ruff clean, slop 0, types 0, typecheck/lint/
+  fmt-check exit 0 (tmp/gateway-platforms/checks-mp2b.txt).
+- Area at ffab4d520e: album integration + album differential + sms + ntfy + teams + test_gateway_telegram: all pass
+  (1 strict xfail, sms item 13). Capability differential (whole file, tmp/gateway-platforms/caps-mp2b.txt): 164
+  passed, 1 failed = whatsapp:inbound:location on main's side ("Port 41175 is held by a WhatsApp bridge": another
+  process on the port); -k whatsapp alone: 22 passed.
+- full2 at 147c01cdff (pre-merge) never finished: shards 1-4 done (5+4+1+1 failed, 2+4+0+2 errors), shards 0 and 5
+  stalled > 1 h in kernel D state (wchan request_wait_answer): shard 0 inside `hermes import .../
+  test_backup_and_import_screens0/main.zip` (tests/differential/test_services_backup_vs_main.py), shard 5 itself.
+  Killed by pid 22:38 (the two D-state pids 135342, 3950444 cannot be killed; they hold no slot). Host problem:
+  ~35 D-state processes across every worker's trees (hermes import, main's pm generations); proofs found the cause
+  (os.sync() on a stuck FUSE/virtiofs mount, overall.md 22:50; rewrite fix rw/proofs bd4c883ee1). full3 will lose
+  the backup shard the same way until that lands or the host is reset. Finished shards' failures, none in this area:
+  test_cli_tui_prompts x4 F + 2 E, test_plugins_cli[terminal-ui], test_cli_hook_consent[terminal-ui],
+  test_tern_surface x2, test_cli_vault_vs_main (base set), test_cli_profile_vs_main create_respects_marked_home_keys,
+  test_gateway_session TestGatewaySessions (base failure, reported by proofs and core), ERRORs: skills_well_known
+  [url], packaging_msix combine, agent_compaction second-compaction, structure_root update_completion, edit_history
+  legacy_guest_patch. Shard 0 showed 13 F then "FF..F" before stalling (unnamed; counts fit the base set
+  browser_exec 9 / browser_vault 4 / computer_use 3): confirm in full3.
+- full3 QUEUED 22:36 at ffab4d520e from wt2/gateway-platforms-b (tmp/gateway-platforms/full3.out, results full3,
+  timings tmp/w0/timings). DO NOT edit wt2/gateway-platforms-b while it runs. Watch its shard logs for one that
+  stops advancing (a stall at the same place = a hang to chase).
+### (old) MP2 candidate: rw/gateway-platforms 147c01cdff (superseded by ffab4d520e above) (2026-12-14 ~19:45 UTC; on integration 87288d4c0f)
 Contents beyond MP1: aeda291694 sms row (differential + strict xfail item 13), 8effc9b560 ntfy row (+ REASONS row:
 a long reply is sent whole), 0757295b00 + 39ba54f5bd + a8319380d8 + 147c01cdff Telegram albums (src: telegram/
 only: album.py, __init__.py; stand-in can send album items and slow downloads). Rows 186 -> 188 of 218.
@@ -71,6 +110,18 @@ Start (integration 87288d4c0f): 173/218 rows proven.
        one message more (strict xfail in test_platform_sms_vs_main.py). Told gateway-v1.md.
 12. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
+## Lines (2026-12-14 22:55)
+- Line A: rw/gateway-platforms (wt2/gateway-platforms), from integration: lands now. Own dirs only.
+- Line B: rw/gateway-platforms-n (wt2/gateway-platforms-n, wrapper wt2/gateway-platforms-n.sh) = integration +
+  gateway MP5 candidate rw/gateway-v1-next 3dcea6c1a4 (contract.ts regenerated) + line A. LANDS AFTER gateway MP5.
+  For delivery/feed.py work: image URLs in replies (item 8), approval cards (6b).
+- Line B's base is gateway's MP5 CANDIDATE: if gateway amends it after its full14 triage, re-merge
+  rw/gateway-v1-next into line B before any merge point there.
+- Threads rows (telegram/discord/matrix/slack:threads) are main's create_handoff_thread, whose only callers are
+  /handoff and /branch (UNBUILT in slash/table.py:49, slash's): told slash.md; the adapter half waits for that seam.
+- Relay: `git log --all --since=2026-12-13 -- src/hermes/gateway/platforms/relay.py` is empty: nobody works on it;
+  bots never answered (19:30). Mine after line B's slice.
+
 ## Intent notes (main's behaviours and fix commits, per feature)
 - Albums (main telegram_media_group.py, 74965/150720, base _merge_caption): one album, one turn; wait 1.5 s after
   the last item (extra.media_group_wait_seconds, ceiling 10); captions merged once each ("\n\n"); in-flight
@@ -109,6 +160,21 @@ Start (integration 87288d4c0f): 173/218 rows proven.
   discord.py 2.x); unknown: DAVE E2EE support. OPERATOR ITEM if no maintained library decrypts DAVE: options are
   (a) the extension library if it handles DAVE, (b) voice OUT only (TTS playback via discord.py, no listening),
   (c) out of v1.0 with the standing degrade rule.
+  22:50 checked: discord-ext-voice-recv's last release is 0.5.2a179 (2025-06-18, pre-release); DAVE receive exists
+  only as unmerged PRs (#54, #56, #58, #62, #65, 2026-03..10) and issue #61 ("DAVE not decrypted on receive path").
+  Discord enforces DAVE on voice channels since 2026-03-01, so no released library can listen. OPERATOR ITEM:
+  (a) pin a PR branch of discord-ext-voice-recv, (b) voice out only (/voice join + TTS playback through discord.py,
+  which speaks DAVE via davey; no listening), (c) out of v1.0 with the degrade rule. Default if no answer: (b) plus
+  the degrade message for listening.
+- Image URLs in replies (main base.py extract_images 2884, send_multiple_images 2826, _is_animation_url 2879,
+  stream_consumer_directives.strip_image_tags_for_display): `![alt](https?://...)` whose URL ends in an image
+  extension or contains fal.media/fal-cdn/replicate.delivery, and `<img src=https?://...>`, are taken out of the
+  reply (only the extracted tags; 3+ newlines collapsed to 2; text stripped) and sent one by one after the text:
+  `.gif` (path before `?`) -> send_animation, else send_image; caption = alt or None. Per adapter: Telegram passes
+  the URL to the Bot API (sendPhoto/sendAnimation); Discord downloads and attaches image.<ext>/animation.gif (URL
+  as text on failure); BlueBubbles downloads (cache_image_from_url) and attaches; Google Chat posts "alt\nurl" text;
+  base default (no override) posts "caption\nurl" text. Streaming previews hide complete image tags (and a tag
+  still being written) so a preview is never later retracted. An emptied reply with no attachment is recovered.
 
 ## Status log
 - 18:30 created worktree; plan written.
@@ -149,3 +215,11 @@ Start (integration 87288d4c0f): 173/218 rows proven.
 - `Runtime._answer_prompt` returns `inbound.answers.Answered` (YES/NO/MOVED_ON); typed approvals go through
   `Runtime.answer_approvals` (main's confirmations); a button press (`ea:`) keeps the silent path.
 - The profile re-scan compares settings without `onboarding` (host.signature), not mtimes.
+- 22:30 new session. MP1/MP2 not landed. full2 (147c01cdff) stalled (host D-state in a backup test), killed by pid.
+  Merged integration afaa4c6fb6 -> ffab4d520e; checks clean; area suites pass; full3 queued from -b. Progress
+  board added at top. Next: relay ownership check, Discord voice library question, then a slice inside my own
+  dirs (Telegram animations / photo bursts / threads rows); buttons on a line from gateway MP5 3dcea6c1a4.
+- 23:59 line B (wt2/gateway-platforms-n): image URLs in replies built (SDK OutImage/ImageLinks, delivery/images.py,
+  feed wiring, previews), 4 animation rows pass (bites: TEXT mode, wrong method, Discord TEXT, extension), gateway
+  E2E tests/integration/test_gateway_linked_images.py 3/3 (bites: preview hide, pending hold). LESSON: commit before
+  any mutation check (git checkout restored an uncommitted Telegram edit once; redone in 88b0fad2f2).

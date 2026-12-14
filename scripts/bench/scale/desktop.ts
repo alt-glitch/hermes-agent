@@ -90,7 +90,9 @@ const prose = (chars: number): string => {
   }
   return out.join(' ').slice(0, chars)
 }
-const long = prose(Number(replyArg) - 13) + ' REPLYENDMARK'
+// The end marker is this run's own: a home an earlier run streamed into already holds that run's reply.
+const MARK = `REPLYEND${Date.now().toString(36)}`
+const long = prose(Number(replyArg) - MARK.length - 1) + ' ' + MARK
 writeFileSync(join(runDir, 'steps.json'), JSON.stringify([{ text: long }]))
 const provider = spawn(
   PYTHON,
@@ -307,6 +309,10 @@ try {
     await win!.eval("document.querySelector('[data-composer-input]').focus()")
     await win!.type('Write the long answer.')
     await win!.press('Enter')
+    // A reader in history who sends stays there (main's run-start snap needs the end within 64 px), and the
+    // windowed thread draws only the turns in view: go to the end to watch the reply, as a person would.
+    await win!.waitFor("!!document.querySelector('.thread-jump-bottom')", 'the jump to the end', 30_000)
+    await win!.click('.thread-jump-bottom')
     // Poll with a long per-call patience: while the stream renders the page can stop answering for seconds; the
     // longest answer time is the worst main-thread stall a person would feel.
     let stall = 0
@@ -345,7 +351,7 @@ try {
       // oxlint-disable-next-line no-await-in-loop -- one probe at a time
       const done = await win!
         .eval<boolean>(
-          "document.querySelector('.thread-scroll')?.textContent.includes('REPLYENDMARK') ?? false",
+          `document.querySelector('.thread-scroll')?.textContent.includes('${MARK}') ?? false`,
         )
         .catch(() => false)
       stall = Math.max(stall, Math.round(performance.now() - asked))

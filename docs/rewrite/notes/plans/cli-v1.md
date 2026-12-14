@@ -497,3 +497,22 @@ pass it as `run_turn(..., ahead=(model_switched(...),))` on the next turn. Lands
 - (core, 19:45) Also on rw/core-v1 889c8db1fa (next core merge point after MP4): `Session.resume(..., reprompt=True)`
   rebuilds the prompt and tools[] for the route the session runs on now and stores them (main drops its cached prompt
   at a switch). The RPC does it once at the switch; a REPL that re-resumes on /model can pass it the same way.
+
+## From plugins (2026-12-14 ~23:00 UTC): main's masked secret prompt is one argument here
+main reads every pasted secret with hermes_cli/secret_prompt.py masked_secret_prompt (one `*` per key, backspace
+takes one back). Python 3.14's `getpass.getpass(prompt, echo_char="*")` draws the same screen: proven against main
+in a pty for `hermes secrets` (rw/plugins-v1 0c370a03d8, tests/differential/test_cli_secrets_setup_tty_vs_main.py).
+Your sites still echo nothing: cli/commands/auth/add.py `secret_prompt` (also used by config/migrate.py),
+mcp/install.py:97, vault.py:131-140, whatsapp_cloud.py:32, auth/logins.py:33 (Console secret=getpass.getpass),
+services/setup/commands.py:116. main's callers: grep masked_secret_prompt in hermes_cli/. Ctrl-C there: main prints
+a traceback; I end the line and exit 130 with nothing written.
+
+## From plugins (2026-12-14 ~23:40 UTC): `hermes skills search|browse` screens (the rows are now main's)
+rw/plugins-v1 78bfd3d246..293bea452f: `hub_index.search` returns main's rows (unified_search: sources, merge,
+trust order, limit; registry fallback; short-name resolution for install/inspect), proven on `--json`
+(tests/differential/test_skills_search_vs_main.py). The human-readable screens are still this build's own
+(cli/commands/skills/hub.py `_print`: Name/Description/Identifier box table). main's do_search prints
+"\nSearching for: <q>", a status spinner, then a Rich table titled "Skills Hub — N result(s)" with Name, Description
+(60, "..."), Source (_display_source), Trust (_trust_cell), Identifier (fold), then the "Use: hermes skills inspect
+..." hint; browse is _render_browse_page (paged, "★ N official optional skill(s)", per-source counts). Yours if
+you take CLI screen parity; the rows to render are `Offer.name/description/source/trust/identifier`.

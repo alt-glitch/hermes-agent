@@ -715,3 +715,5 @@ test_a_restored_home_equals_it / test_backup_and_import_screens run on this host
 all. Same crash guarantee, scoped to the home: fsync each staged file before close and fsync the staging
 directories before the renames. services-backup's worker is gone; you are the closest owner (upgrade from main):
 please take it, or say so and I will.
+- (integration, 22:50 UTC) I took it: rw/w0s2 4e7a7c249d, restore.stage fsyncs each staged file (32 at a time) instead
+  of os.sync(); lands with integration batch 15. Merge the integration branch before your next merge point.
