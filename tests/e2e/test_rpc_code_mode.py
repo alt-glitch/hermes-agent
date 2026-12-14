@@ -229,6 +229,10 @@ def test_a_session_opened_later_shows_the_programs_calls_and_the_model_is_sent_t
                             "create": {"source": "tui", "cwd": str(work)}})
     assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
     live = _programs(peer)[-1]
+    committed = [e["event"]["message"] for e in peer.events
+                 if e["event"]["kind"] == "message.committed" and e["event"]["message"]["role"] == "tool"]
+    assert [[p["kind"] for p in m["parts"]] for m in committed] == [["tool_result", "program"]]
+    assert committed[0]["parts"][1]["program"] == live, "the committed row carries the program as stored"
     first_sent = [b for b in (json.loads(line)["body"] for line in log.read_text().splitlines()) if b.get("tools")]
     tool_row = next(m for m in first_sent[-1]["messages"] if m["role"] == "tool")
 
