@@ -31,7 +31,8 @@ is its brief), so each gets its own script. Steps are otherwise served in order.
 
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
-and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
+and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream; a client that
+closes the stream meanwhile is noticed within 5 ms and the moment appended to `<log>.closed`).
 Any step may carry `delay` (seconds before the reply starts), `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
 provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
@@ -220,6 +221,27 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(data)
 
+        def hung_up(self, pause: float) -> bool:
+            """Wait *pause* seconds, watching the socket: True (and the moment written to `<log>.closed`) when the
+            client closed it meanwhile."""
+            import select
+            import socket
+
+            until = time.monotonic() + pause
+            while (left := until - time.monotonic()) > 0:
+                readable, _, _ = select.select([self.connection], [], [], min(left, 0.005))
+                if readable:
+                    try:
+                        gone = self.connection.recv(1, socket.MSG_PEEK) == b""
+                    except OSError:
+                        gone = True
+                    if gone:
+                        with script.log.with_name(script.log.name + ".closed").open("a") as fh:
+                            fh.write(f"{time.time()}\n")
+                        self.close_connection = True
+                        return True
+            return False
+
         def do_GET(self) -> None:
             script.record(self.path, {})
             if self.path.rstrip("/").endswith("/models"):
@@ -255,8 +277,8 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             pause = float(step.get("chunk_delay") or 0)
             for item in stream_chunks(step, model, seq, prompt):
-                if pause:
-                    time.sleep(pause)
+                if pause and self.hung_up(pause):
+                    return
                 self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
                 self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")
