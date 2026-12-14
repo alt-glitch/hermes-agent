@@ -473,6 +473,17 @@ class Host:
     def runtimes(self) -> list[Any]:
         return [scope.running.runtime for scope in self.scopes.values()]
 
+    def work(self) -> list[str]:
+        """What a restart when idle waits for, in every served profile (another profile's named so)."""
+        launch = self.launch.profile.name
+        return [unit if name == launch else f"{name}:{unit}"
+                for name, scope in self.scopes.items() for unit in scope.running.runtime.work()]
+
+    def close_admission(self) -> None:
+        """The restart's idle verdict: what arrives from now on waits for the next process."""
+        for runtime in self.runtimes():
+            runtime.closing = True
+
     async def api(self, request: Request) -> Response | Stream:
         """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a
         profile's adapters mounted (`listener.platform_routes`) answers first; then the API routes."""

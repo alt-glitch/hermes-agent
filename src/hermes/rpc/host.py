@@ -7,17 +7,19 @@ busy owner and one queue (`live.sessions`).
   `App.services.catalog` reads conversations; *observer* is told every event, typed.
 - `serve_ws(app, host, port, token, ready)`: the WebSocket transport, as a coroutine on the host's
   loop; `record(home, ws_url, token)` publishes the endpoint `hermes gateway ensure/attach` reuse.
-- `Busy`, `BusyElsewhere`, `Reused`: `Live.send` refused a manual summary in progress, another
-  process holding the session, or a request id reused for other content.
+- `Busy`, `BusyElsewhere`, `Reused`, `OnHold`: `Live.send` refused a manual summary in progress, another
+  process holding the session, a request id reused for other content, or (a pausable input) `hermes pause`.
+- `spawn(home)`: start the gateway serving *home* in the background without waiting for it (a restarting
+  gateway's successor).
 """
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from hermes.rpc.assembly import App, start
-from hermes.rpc.live.sessions import Busy, BusyElsewhere, Ended, Engine, Host, Job, Live
+from hermes.rpc.live.sessions import Busy, BusyElsewhere, Ended, Engine, Host, Job, Live, OnHold
 from hermes.rpc.live.streams import Observer
-from hermes.rpc.transport.daemon import record
+from hermes.rpc.transport.daemon import record, spawn
 from hermes.store.admissions import Reused
 
 if TYPE_CHECKING:
@@ -37,5 +39,5 @@ async def serve_ws(app: App, host: str, port: int, token: str, ready: Callable[[
     await websocket.run(app.dispatcher, host, port, token, ready, routed=routed)
 
 
-__all__ = ["App", "Busy", "BusyElsewhere", "Ended", "Engine", "Host", "Job", "Live", "Observer", "Reused", "record", "serve_ws",
-           "start"]
+__all__ = ["App", "Busy", "BusyElsewhere", "Ended", "Engine", "Host", "Job", "Live", "Observer", "OnHold", "Reused", "record",
+           "serve_ws", "spawn", "start"]

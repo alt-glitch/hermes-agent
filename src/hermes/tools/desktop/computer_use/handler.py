@@ -128,7 +128,8 @@ def _unattended(ctx: ToolContext) -> list[tuple[str, bool]]:
     approvals = ctx.config.get("approvals")
     approvals = approvals if isinstance(approvals, dict) else {}
     names = (["single_query"] if ctx.oneshot else []) + (
-        ["cron"] if ctx.platform == "cron" else ["unattended"] if ctx.platform in _UNATTENDED_PLATFORMS else [])
+        ["cron"] if ctx.approvals_platform == "cron" else ["unattended"]
+        if ctx.approvals_platform in _UNATTENDED_PLATFORMS else [])
     words = ("approve", "off", "allow", "yes")
     return [(n, str(approvals.get(_UNATTENDED[n][0], "deny")).strip().lower() in words) for n in names]
 
@@ -159,7 +160,7 @@ def _approve(ctx: ToolContext, scope: str, args: dict[str, Any]) -> str | None:
             if denial == "unattended":   # main words the platform contexts generically
                 subject, noun, advice = (f"approval required ({description})", "flagged actions",
                                          "Find an alternative approach that avoids this action.")
-            return _dump({"error": f"BLOCKED: {subject} but {why.format(platform=ctx.platform)}. {advice} To allow "
+            return _dump({"error": f"BLOCKED: {subject} but {why.format(platform=ctx.approvals_platform)}. {advice} To allow "
                                    f"{noun} {where}, set approvals.{setting}: approve in config.yaml.",
                           "action": scope})
         if contexts:

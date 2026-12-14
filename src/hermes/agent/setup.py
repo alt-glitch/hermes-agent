@@ -563,7 +563,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                        config=setup.config, session_id=session_id, platform=options.platform,
                        surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins),
-                       delegated=options.child is not None,
+                       delegated_for=options.child.surface_platform if options.child else None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        shell_hooks=None if options.curator else shell_hooks.activate(
                            setup.home, setup.config, setup.environ, cwd,
@@ -662,7 +662,7 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
     metadata = meta.metadata if meta else None
     tool = meta.message if meta and isinstance(meta.message, ToolResult) else None
     if tool is not None and isinstance(stored, str):
-        metadata = codec.tool_parts(tool.state, stub_of(tool), stored, tool.edits)
+        metadata = codec.tool_parts(tool.ended, stub_of(tool), stored, tool.edits)
     return MessageRecord(
         role=row["role"], content=stored, timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),

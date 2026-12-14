@@ -61,7 +61,7 @@ class Live:
             from hermes.tools.approval.gate import hook_approval
 
             if refused := hook_approval(name, first.message, first.rule or name, ctx):
-                return Block(refused.message)
+                return Block(refused.message, by=refused.by)
         return None
 
 
