@@ -163,7 +163,8 @@ def test_an_unoffered_choice_never_answers_or_dismisses_a_question(tmp_path: Pat
                 assert "/approve" not in card.text and "/deny" in card.text
                 assert (await send("invalid", "/approve")).text == "Invalid choice."
                 assert not engine.answers
-                assert (await send("valid", "/deny")).text == "decided:deny"
+                assert (await send("valid", "/deny")).text == "❌ Command denied."   # `main`'s confirmation first
+                await _until(lambda: any(out.text == "decided:deny" for out in sent))
                 return
             if case == "plain":
                 assert "/approve session" not in card.text and "/approve always" not in card.text
@@ -177,7 +178,8 @@ def test_an_unoffered_choice_never_answers_or_dismisses_a_question(tmp_path: Pat
                 await send("valid", "blue")
                 assert engine.answers == [ClarifyAnswer(answers={"q": "blue"})]
             else:
-                assert (await send("valid", "/approve")).text == "decided:once"
+                assert (await send("valid", "/approve")).text == "✅ Command approved. The agent is resuming..."
+                await _until(lambda: any(out.text == "decided:once" for out in sent))
                 assert len(engine.answers) == 1
         finally:
             await stop(running)

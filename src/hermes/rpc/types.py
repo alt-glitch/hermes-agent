@@ -300,6 +300,8 @@ type ApprovalDecision = Literal["once", "session", "always", "deny"]
 class ApprovalAnswer:
     kind: Literal["approval"] = "approval"
     decision: ApprovalDecision
+    reason: str | None = None
+    """With a deny: the person's words for why (a chat's `/deny <reason>`), relayed to the agent."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

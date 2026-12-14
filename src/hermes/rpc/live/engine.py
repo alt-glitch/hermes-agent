@@ -773,8 +773,8 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
 
 def _reply(answer: Answer | Unanswered) -> Reply:
     match answer:
-        case ApprovalAnswer(decision=decision):
-            return ApprovalReply(decision)
+        case ApprovalAnswer(decision=decision, reason=reason):
+            return ApprovalReply(decision, reason)
         case ClarifyAnswer(answers=answers):
             return ClarifyReply(dict(answers))
         case SecretAnswer(value=value):

@@ -27,7 +27,6 @@ from hermes.core.ids import SessionId
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.delivery.feed import Say
 from hermes.gateway.inbound import slash_host
-from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
@@ -128,13 +127,18 @@ class Commands:
                 await self._queue(served, inbound, target, route, request, rest, running=running)
             case "steer":
                 await self._steer(served, inbound, target, route, request, rest, running=running)
-            case "approve" | "deny":
-                word = "approve" if name == "approve" else "deny"
-                if rest.lower() in ("session", "always") and name == "approve":
-                    word = rest.lower()
-                if await rt._answer_prompt(session, served, inbound, target, word) is not Answered.YES:
-                    key = "gateway.approve.no_pending" if name == "approve" else "gateway.deny.no_pending"
-                    await rt.say(session, target, rt.labels(key))
+            case "approve":
+                # `main`'s arguments: "all", "session", "always" in any order ("always" beats "session")
+                words = rest.lower().split()
+                choice = "always" if "always" in words else "session" if "session" in words else "once"
+                await rt.answer_approvals(session, served, inbound, target, choice, every="all" in words)
+            case "deny":
+                # a leading "all" denies every open approval; the rest is the reason relayed to the agent
+                tokens = rest.split()
+                every = bool(tokens) and tokens[0].lower() == "all"
+                reason = (rest[len(tokens[0]):].strip() if every else rest)[:280].strip()
+                await rt.answer_approvals(session, served, inbound, target, "deny", every=every,
+                                          reason=reason or None)
             case "voice" if served.voice is not None:
                 reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest)
                 await rt.say(session, target, reply)

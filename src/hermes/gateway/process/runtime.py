@@ -697,21 +697,67 @@ class Runtime:
             )
             if decision is None:
                 return Answered.NO
+            if prompt is None:   # typed: `main` sends it through its /approve and /deny handlers (#46866)
+                await self.answer_approvals(session, served, inbound, target, decision)
+                return Answered.YES
             if decision not in question.choices:
                 await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
                 return Answered.YES
-            answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)
+            rule = policy(served.settings.extra, origin.chat.chat_type)
             command = "deny" if decision == "deny" else "approve"
-        elif isinstance(question, ClarifyPrompt):
-            return await self._clarified(session, served, inbound, target, feed, question, text)
-        else:
-            return Answered.NO
-        rule = policy(served.settings.extra, origin.chat.chat_type)
-        if refusal := self.settings.approvals.refusal(rule, inbound.sender, requester, command, self.labels):
-            await self.say(session, target, refusal)
+            if refusal := self.settings.approvals.refusal(rule, inbound.sender, requester, command, self.labels):
+                await self.say(session, target, refusal)
+                return Answered.YES
+            await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id),
+                                    ApprovalAnswer(decision=decision))
             return Answered.YES
-        await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id), answer)
-        return Answered.YES
+        if isinstance(question, ClarifyPrompt):
+            return await self._clarified(session, served, inbound, target, feed, question, text)
+        return Answered.NO
+
+    async def answer_approvals(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
+                               decision: ApprovalDecision, *, every: bool = False, reason: str | None = None) -> None:
+        """A typed approval answer (`/approve [all] [session|always]`, `/deny [all] [reason]`, or a bare "yes"):
+        the oldest open approval, or with *every* each one, answered with *decision*, then `main`'s confirmation
+        (`gateway.approve.<choice>_singular|plural`, `gateway.deny.denied[_reason]_singular|plural`), said before
+        the agent goes on so it reads first. *reason* (a deny's) is relayed to the agent."""
+        feed = self.feeds.get(session)
+        approvals = [(pid, question, origin, requester)
+                     for pid, (question, origin, requester) in (feed.prompts.items() if feed else ())
+                     if isinstance(question, ApprovalPrompt)]
+        no_pending = "gateway.deny.no_pending" if decision == "deny" else "gateway.approve.no_pending"
+        if not approvals:
+            await self.say(session, target, self.labels(no_pending))
+            return
+        chosen: list[str] = []
+        for pid, question, origin, requester in approvals if every else approvals[:1]:
+            if not self.same_chat(served, origin.chat, inbound):
+                await self.say(session, target, texts.APPROVAL_EXPIRED)
+                return
+            if decision not in question.choices:
+                if every:
+                    continue   # `main`'s answerable ids: only the approvals that offer this answer
+                await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
+                return
+            rule = policy(served.settings.extra, origin.chat.chat_type)
+            command = "deny" if decision == "deny" else "approve"
+            if refusal := self.settings.approvals.refusal(rule, inbound.sender, requester, command, self.labels):
+                await self.say(session, target, refusal)
+                return
+            chosen.append(pid)
+        if not chosen:
+            await self.say(session, target, self.labels(no_pending))
+            return
+        count = len(chosen)
+        number = "plural" if count > 1 else "singular"
+        key = (f"gateway.deny.denied_reason_{number}" if decision == "deny" and reason
+               else f"gateway.deny.denied_{number}" if decision == "deny"
+               else f"gateway.approve.{decision}_{number}")
+        await self.say(session, target, self.labels(key, count=count, reason=reason or ""))
+        live = self._app().services.live
+        for pid in chosen:
+            await asyncio.to_thread(live.respond, live_session(session), PromptId(pid),
+                                    ApprovalAnswer(decision=decision, reason=reason if decision == "deny" else None))
 
     async def _clarified(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
                          feed: Feed, prompt: ClarifyPrompt, text: str) -> Answered:
