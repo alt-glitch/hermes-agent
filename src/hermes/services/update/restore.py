@@ -37,19 +37,20 @@ _UNSET: Final = (None, "", {}, [])
 
 def restore(root: Path, home: Path, saved: Saved, say: Say) -> None:
     """Run the three nets for `home` (against `saved.snapshot`), then for each sibling (against its own)."""
-    homes = [("", home, saved.snapshot)] + [(name, path, saved.siblings.get(name)) for name, path in
-                                             siblings(root, home)]
-    for net in (_cron_jobs, _cron_prompts, _model_settings):
-        for name, path, snapshot in homes:
-            if not snapshot:
-                continue
-            try:
-                line = net(path, snapshot)
-            except (OSError, StoreError, Unreadable, ValueError):  # a net that fails never fails the update
-                continue
-            if line:
-                say("")
-                say(f"  ⚠️  {f'Profile {name!r}: ' if name else ''}{line}")
+    nets = (_cron_jobs, _cron_prompts, _model_settings)
+    # main's order: the invoking home's three nets, then each net's sweep over the sibling profiles
+    steps = [(net, "", home, saved.snapshot) for net in nets]
+    steps += [(net, name, path, saved.siblings.get(name)) for net in nets for name, path in siblings(root, home)]
+    for net, name, path, snapshot in steps:
+        if not snapshot:
+            continue
+        try:
+            line = net(path, snapshot)
+        except (OSError, StoreError, Unreadable, ValueError):  # a net that fails never fails the update
+            continue
+        if line:
+            say("")
+            say(f"  ⚠️  {f'Profile {name!r}: ' if name else ''}{line}")
 
 
 def _snapshot_jobs(home: Path, snapshot: str) -> Jobs | None:

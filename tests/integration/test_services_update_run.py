@@ -30,6 +30,8 @@ def main(argv):
     if mode == "fail-install":
         print("error: the environment could not be built")
         return 1
+    if mode == "drop-jobs":  # a writer in the update window: the home's scheduled jobs emptied
+        (root.parent / "cron" / "jobs.json").write_text('{"jobs": []}')
     launcher = root / ".hermes" / "bin" / "hermes"
     launcher.parent.mkdir(parents=True, exist_ok=True)
     code = 1 if mode == "fail-verify" else 0
@@ -762,3 +764,27 @@ def test_an_app_that_does_not_exit_leaves_the_code_alone_and_is_started_again(
             pass
     assert hand_off(_run(tree, home), None, str(home / "no-such-app"), (), lines.append) == 0
     assert lines[-1].startswith(f"⚠ Could not start the desktop app again ({home / 'no-such-app'}): "), lines
+
+
+def test_jobs_lost_while_the_code_moved_come_back_from_this_updates_snapshot(setup: tuple[Path, Path, Tree]) -> None:
+    """The pre-update backup runs before any code moves and main's safety nets once the new code answers, so a
+    writer in between (here the install itself) cannot cost the person their scheduled jobs."""
+    from hermes.services.update.backups import Mode, PreUpdate
+    from hermes.services.update.restore import restore
+
+    work, home, tree = setup
+    jobs = {"jobs": [{"id": f"j{i}", "name": f"job {i}", "prompt": f"do {i}", "schedule": "every 1h"}
+                     for i in range(3)]}
+    (home / "cron").mkdir()
+    (home / "cron" / "jobs.json").write_text(json.dumps(jobs))
+    backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(home.parent)})
+    _commit(work, "drop-jobs", "second")
+    lines: list[str] = []
+    run = _run(tree, home)._replace(snapshot=backup.take,
+                                    maintenance=lambda say: restore(home, home, backup.saved, say)
+                                    if backup.saved is not None else None)
+    assert update(run, lines.append) == 0, lines
+    assert [job["id"] for job in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]] == ["j0", "j1", "j2"]
+    assert backup.saved is not None and backup.saved.snapshot is not None
+    assert (f"  ⚠️  cron/jobs.json lost jobs during this update — restored 3 job(s) from pre-update snapshot "
+            f"{backup.saved.snapshot}.") in lines
