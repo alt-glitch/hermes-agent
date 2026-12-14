@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
-import { SHOWN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
+import { BUILT_IN_FEATURES, SHOWN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
 import { DesktopInventory } from '../../plugins/inventory'
 import { Button } from '../../ui/button'
 import {
@@ -22,6 +22,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog'
 import { Codicon } from '../../ui/icon'
 import { PageStickySecondaryControls, PageStickyTabTrailing } from '../../ui/page/page-search-shell'
 import { type Inventory } from '../inventory'
@@ -205,9 +206,11 @@ export const PluginsMarket = ({
         {labeled && t.t('catalog.install')}
       </Button>
     ) : null
+  const [feature, openFeature] = useState<BuiltInFeature | null>(null)
   const open = useCallback(
     (entry: CatalogEntry) => {
-      if (entry.installed) show({ kind: 'about', plugin: entry.installed })
+      if (entry.feature) openFeature(entry.feature.id)
+      else if (entry.installed) show({ kind: 'about', plugin: entry.installed })
       else if (entry.offer) show({ kind: 'install', offer: entry.offer })
     },
     [show],
@@ -304,6 +307,19 @@ export const PluginsMarket = ({
           )}
         </div>
       </div>
+      {feature && (
+        <Dialog onOpenChange={next => !next && openFeature(null)} open>
+          <DialogContent closeLabel={t.t('common.close')}>
+            <DialogTitle>{BUILT_IN_FEATURES[feature].name}</DialogTitle>
+            <DialogDescription>{BUILT_IN_FEATURES[feature].description}</DialogDescription>
+            <CatalogSwitch
+              aria-label={BUILT_IN_FEATURES[feature].name}
+              checked={switches[feature]}
+              onCheckedChange={on => features.set(feature, on)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {panel && (
         <PluginDialog catalog={catalog} changed={changed} panel={panel} profile={profile} show={show} />
       )}
