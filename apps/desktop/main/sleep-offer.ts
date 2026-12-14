@@ -9,10 +9,12 @@ import type { KeepAwake } from '@hermes/desktop-ipc'
 export const IDLE_SLEEP_MIN_SECONDS = 55
 
 export interface SleepOfferDeps {
-  /** Whether the offer was made on this computer already (`keep-awake.json` `offered`). */
+  /**
+   * Whether the offer was made on this computer already (`keep-awake.json` `offered`, set when the
+   * main window says it showed it: `power.keepAwakeOffered`).
+   */
   readonly offered: () => boolean
-  readonly markOffered: () => void
-  /** Shows the offer in the main window; false when there is none to show it in. */
+  /** Asks the main window to show the offer; false when there is none to show it in. */
   readonly offer: () => boolean
 }
 
@@ -33,11 +35,10 @@ export class SleepOffer {
     this.#sleptMidTurn = mode === 'off' && working && idleSeconds >= IDLE_SLEEP_MIN_SECONDS
   }
 
-  /** On wake: true when the offer was shown now. */
+  /** On wake: true when the main window was asked to show the offer. */
   resumed(): boolean {
-    const shown = this.#sleptMidTurn && !this.#deps.offered() && this.#deps.offer()
-    if (shown) this.#deps.markOffered()
+    const asked = this.#sleptMidTurn && !this.#deps.offered() && this.#deps.offer()
     this.#sleptMidTurn = false
-    return shown
+    return asked
   }
 }

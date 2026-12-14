@@ -30,11 +30,12 @@ test('the offer shows once, after an idle sleep mid-turn with keep-awake off, an
       const fresh = () =>
         new SleepOffer({
           offered: () => stored,
-          markOffered: () => {
-            stored = true
-          },
+          // The window shows it and says so (power.keepAwakeOffered), which stores the flag.
           offer: () => {
-            if (window) shown += 1
+            if (window) {
+              shown += 1
+              stored = true
+            }
             return window
           },
         })

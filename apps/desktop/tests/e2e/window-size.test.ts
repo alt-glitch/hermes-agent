@@ -6,7 +6,7 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { App, Driver, stopStandins, until } from './harness.ts'
 
@@ -50,10 +50,10 @@ test('onboarding shrinks the window for the setup chat, gives the old size back,
   // Quit while onboarding has the window: the app-chosen size is not the user's placement.
   await d.send('app.quit')
   expect(await first.exited).toBe(0)
-  const saved = JSON.parse(readFileSync(join(first.userData, 'window-state.json'), 'utf8')) as {
-    width: number
-  }
-  expect(saved.width).not.toBe(w1)
+  const file = join(first.userData, 'window-state.json')
+  // No file at all is fine too: nothing was saved.
+  if (existsSync(file))
+    expect((JSON.parse(readFileSync(file, 'utf8')) as { width: number }).width).not.toBe(w1)
 
   const second = await App.launch({ dir: first.dir })
   apps.push(second)

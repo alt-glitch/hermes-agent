@@ -148,7 +148,7 @@ hermes:native-theme	merged	ipc:window.setAppearance	guess	Theme and title bar co
 hermes:normalizePreviewTarget	missing		-	main normalises a preview target (path or URL) against a base folder; not traced yet.
 hermes:notification-action	kept	ipc:notify.action	test:apps/desktop/tests/integration/notify.test.ts	Same: a session's button goes only to the window that asked (main notification-ipc.ts:123).
 hermes:notification-activate	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	A body click (and a session-less button raises the window): notify.clicked / notify.action.
-hermes:notify	kept	ipc:notify.show	test:apps/desktop/tests/integration/notify.test.ts	Same, with main's buttons, kind/session dedupe across peer windows, routing to the source window and retention (main notification-ipc.ts:73).
+hermes:notify	kept	ipc:notify.show	test:apps/desktop/tests/integration/notify.test.ts	Same buttons, kind/session dedupe across peer windows, source-window routing and retention (main notification-ipc.ts:73); not carried: the notification icon and a plugin's activate target (no caller here yet).
 hermes:notify:supported	kept	ipc:notify.supported	test:apps/desktop/tests/integration/notify-linux.test.ts	Same: on Linux whether a notification service owns or can start org.freedesktop.Notifications (main notification-ipc.ts:179).
 hermes:open-find-bar	merged	ipc:app.command	guess	The menu's Find is an app command.
 hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder is an app command.

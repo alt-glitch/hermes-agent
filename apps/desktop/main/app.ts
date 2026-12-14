@@ -481,7 +481,10 @@ export async function start(
             },
           }),
           ...editing.handlers(),
-          ...powerHandlers(() => power),
+          ...powerHandlers(
+            () => power,
+            () => void settings.markKeepAwakeOffered(),
+          ),
           ...telemetryHandlers(telemetry),
           ...features.handlers,
           ...connections.handlers(),
@@ -566,7 +569,6 @@ export async function start(
   // powerMonitor exists only once the app is ready; handlers registered earlier read it lazily.
   const sleepOffer = new SleepOffer({
     offered: () => settings.keepAwakeOffered,
-    markOffered: () => void settings.markKeepAwakeOffered(),
     offer: () => {
       const main = windows.main
       if (main === null || main.isDestroyed()) return false

@@ -73,6 +73,9 @@ export class Power {
 const UNKNOWN: PowerState = { onBattery: false, idleSeconds: null, locked: false, seq: 0 }
 
 /** `power` is null until the app is ready (Electron's powerMonitor exists only then). */
-export function powerHandlers(power: () => Power | null): HandlersOf<typeof powerChannels> {
-  return { 'power.state': () => power()?.state ?? UNKNOWN }
+export function powerHandlers(
+  power: () => Power | null,
+  offered: () => void,
+): HandlersOf<typeof powerChannels> {
+  return { 'power.state': () => power()?.state ?? UNKNOWN, 'power.keepAwakeOffered': () => offered() }
 }

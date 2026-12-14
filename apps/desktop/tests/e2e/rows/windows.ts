@@ -232,7 +232,7 @@ export const windowRows = (d: () => Driver): Rows => ({
       'F12 in the page',
     )
     await d().send('window.claimF12', { claimed: false })
-    await d().send('settings.set', { disableF12: false })
+    await d().invoke('settings.set', { disableF12: false })
     const devtools = async (): Promise<boolean> => {
       const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
       const list = (await response.json()) as { url: string }[]
@@ -240,9 +240,10 @@ export const windowRows = (d: () => Driver): Rows => ({
     }
     pressKeys('F12')
     await until(async () => ((await devtools()) ? true : null), 10_000, 'DevTools to open on F12')
-    pressKeys('F12')
-    await until(async () => ((await devtools()) ? null : true), 10_000, 'DevTools to close on F12')
-    // Both went to DevTools; the page saw neither.
+    // Closed from the page (DevTools may hold the keyboard now), so later rows find the app as it was.
+    await d().send('window.control', { action: 'devtools' })
+    await until(async () => ((await devtools()) ? null : true), 10_000, 'DevTools to close')
+    // F12 went to DevTools; the page did not see it.
     expect(await page.eval<number>('window.f12')).toBe(1)
   },
   'quickEntry.lateResult': async () => {

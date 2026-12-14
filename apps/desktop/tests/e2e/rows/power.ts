@@ -1,4 +1,7 @@
 import { expect } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { until } from '../harness.ts'
 import type { Driver } from '../harness.ts'
 import type { Rows } from '../rows.ts'
 
@@ -25,5 +28,15 @@ export const powerRows = (d: () => Driver): Rows => ({
   },
   'power.keepAwakeOffer': async () => {
     // Needs a real idle sleep: tests/property/sleep-offer.test.ts drives the rule.
+  },
+  'power.keepAwakeOffered': async () => {
+    // The window showed the offer: stored for good, beside the mode, as main writes it.
+    await d().send('power.keepAwakeOffered')
+    const file = join(d().app.userData, 'keep-awake.json')
+    await until(
+      () => (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).offered === true ? true : null),
+      5000,
+      'the offer stored',
+    )
   },
 })

@@ -5,7 +5,7 @@
  */
 
 import * as s from '../schema.ts'
-import { invoke, out, push } from '../define.ts'
+import { invoke, out, push, send } from '../define.ts'
 
 export interface PowerState {
   readonly onBattery: boolean
@@ -27,4 +27,6 @@ export const powerChannels = {
    * off; the window offers "Keep awake while working".
    */
   'power.keepAwakeOffer': push(out<null>()),
+  /** From the main window: it showed the offer, so it is never made again on this computer. */
+  'power.keepAwakeOffered': send(s.none),
 } as const
