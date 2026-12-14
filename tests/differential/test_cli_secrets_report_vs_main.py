@@ -85,6 +85,8 @@ CASES = {
     "token-rejected-by-status": ({"bws": {}, "bws_error": 'Error:\n   0: [400 Bad Request] {"error":"invalid_client"}\n'
                                                            "\nLocation:\n    crates/bws/src/main.rs:12\n"},
                                  BITWARDEN, TOKEN),
+    "unavailable-with-a-401-in-its-request-id": ({"bws": {}, "bws_error": 'Error:\n   0: [503 Service Unavailable] '
+                                                  '{"request_id":"abc-401-def"}\n'}, BITWARDEN, TOKEN),
     "not-configured": ({"bws": {}}, BITWARDEN, ""),
     "plaintext-endpoint": ({"bws": {"A_KEY": "x"}}, BITWARDEN + "    server_url: http://vault.example.com\n", TOKEN),
     "endpoint-with-credentials": ({"bws": {"A_KEY": "x"}},
