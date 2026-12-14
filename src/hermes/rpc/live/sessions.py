@@ -731,7 +731,7 @@ class Live:
         """At start: inputs a dead process started have an unknown outcome; the inputs it queued
         wait to be adopted, by their resend (a host that kept them resends them in the order they
         arrived) or by `recover`."""
-        lost = {SessionId(a.session) for a in self.ledger.abandon_started(self.epoch)
+        lost = {a.session for a in self.ledger.abandon_started(self.epoch)
                 if a.payload.get("completion") is not True and a.payload.get("note") is not True}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
