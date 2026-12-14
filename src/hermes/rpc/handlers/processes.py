@@ -8,7 +8,7 @@ retained receipts. Only live changes reach the session stream as `process.change
 
 from typing import TYPE_CHECKING
 
-from hermes.core.background import Process
+from hermes.core.background import OutputChunk, Process
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROCESSES_LIST)(processes)
     handlers.add(m.PROCESSES_STOP)(stop)
+    handlers.add(m.PROCESSES_FOLLOW)(follow)
     handlers.add(m.DELEGATIONS_LIST)(delegations)
     handlers.add(m.DELEGATIONS_CONTROL)(control_child)
     handlers.add(m.ROLLBACK_LIST)(rollback_list)
@@ -76,3 +77,10 @@ def rollback_diff(call: Call[Services], params: m.RollbackDiffRequest) -> m.Roll
     except CheckpointError as error:
         raise Fail("invalid_params", str(error)) from None
     return m.RollbackDiff(stat=found.stat, diff=found.diff[:4000])
+
+
+def follow(call: Call[Services], params: m.FollowProcess) -> OutputChunk:
+    chunk = call.services.engine.follow_process(params.session, params.process, params.after)
+    if chunk is None:
+        raise Fail("not_found", f"no process {params.process} running here in {params.session}", path="$.process")
+    return chunk

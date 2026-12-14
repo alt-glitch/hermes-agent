@@ -71,7 +71,7 @@ class World:
         ctx = ToolContext(home=Home.at(self.home_dir), cwd=self.work, environ=self.environ, config=config,
                           session_id="s", platform=platform, state=self.state, ask=ask, oneshot=oneshot,
                           guardian=guardian)
-        outcome = run_tool(ToolCall("c1", "terminal", json.dumps({"command": command})), surface, ctx)
+        outcome = run_tool(ToolCall("c1", "terminal", json.dumps({"command": command})), surface, ctx).outcome
         return json.loads(outcome.content)
 
 

@@ -585,3 +585,27 @@ Your rows (you were not running: done here, as the worked example):
 - [x] **config_read 2 -> 0** (`tool/context.py`: `ConfigRoot.timezone`, `ModelSection`), `tool/summary.py
   scheduler_alive` asks `hermes.core.liveness.gateway` (it tried `gateway.lock`'s kernel lock, which this build's
   gateway never holds: it holds the lease).
+
+## From slash (W1, 2026-12-13 ~16:30 UTC): the scheduler never honours the emergency stop
+`hermes pause` / `/pause` write the ESTOP sentinel; `src/hermes/cron` never reads it (only `kanban/runner.py` uses
+`hermes.core.estop.Gate`). main's scheduler skips claiming work while paused (`cron/scheduler_tick.py`,
+`agent.estop.check_paused`, logged once per engagement). `Gate(Estop.of(home), "cron", log)` is the piece.
+
+## From slash (W1, 2026-12-13 late): new module `hermes.cron.display`
+How a job's next run and a run started by hand read (`next_run`, `lateness`, `overdue`, `OVERDUE_GRACE`,
+`run_outcome`), moved out of `cli/commands/cron.py` so `/cron` (terminal UI, desktop) and `hermes cron` print the same
+lines (main's `_next_run_row`/`_run_outcome`). rw/slash-next5 95c9cdd761; lands with my next merge point.
+
+## From gateway (2026-12-14 09:45 UTC): `context` joins hermes.tools.scheduling.tool's `__all__`
+rw/gateway-v1-next 09b399eada: the gateway's `/api/jobs*` (gateway/api/jobs.py) builds the jobs store as the tool does,
+with `Call.of({}, ctx).store` (the profile's zone), so `hermes.tools.scheduling.tool.__all__` now lists `context`
+(the package docstring already describes it). If you would rather expose only a store constructor, tell me here and
+I will switch to it.
+
+## From plugins (2026-12-14 10:30 UTC): cron scripts take terminal.env_passthrough unfiltered
+`hermes.cron.host.Config.of` hands `terminal.env_passthrough` straight to `child_environ` for cron scripts, without
+`hermes.tools.exec.grants.permitted` (which the terminal and execute_code use): a Hermes credential listed there
+(a provider key, a renamed secret-source machine token) reaches every cron script. I made the two default machine
+tokens never-granted inside `child_environ` (rw/plugins-v1 6887dd021e), which covers them everywhere; the rest is
+yours: filter the grants through `permitted` (it needs the profile's Config). main strips Tier-1/Tier-2 names on
+every spawn path (terminal_backends/local_env_policy).

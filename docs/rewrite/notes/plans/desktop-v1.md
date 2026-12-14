@@ -6,6 +6,73 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
 
 ## Merge points (newest first)
 
+- MP6 candidate (head moved): 50fcbbd9fa = c18cd1e44a (merge of integration 51fcf3f27c, clean; just install,
+  typecheck, lint, fmt-check 0 after) + 50fcbbd9fa harness 33 desktop part (Stop sends hold; transcript mirrors
+  `held`; queue panel "N Queued — paused" + Resume -> turn.resume). At 50fcbbd9fa: renderer property 389/0; queue
+  E2E 4/4 (hold2), the hold test red without the flag (hold-red). Python changes only from integration: the full
+  suite result is integration's. Stress mp6.json (3 pairs at 1e6b83a6ab's judge build, load 30-95; main / new):
+  list 1.9-2.4 / 0.9-1.7 s; open 0.53-0.78 / 0.25 s; thread wheel main 117 px slow 6-9 (stops at the top of what it
+  drew: not equal work) / new 47.7k px slow 16-30, busy 0-0.18 s; sidebar wheel 24.0k px both, busy 4.2-5.2 s / 0-0.1
+  s, slow 60 / 32-39; 200k-char stream 7.0-8.7 s off screen (main onScreen false), busy 14-19 s, slow 45-54 / 8.9-10.2
+  s on screen, busy 18-19 s, slow 85-98; nodes 4.8k / 1.3k; heap 113 / 34 MB. Streaming is not yet at main's wall
+  time (about 1.2x) and has more slow frames: open item.
+- (earlier) MP6 candidate: 1e6b83a6ab (rw/desktop-v1; contained integration ce4cc541d0).
+  Desktop-only (no Python change since MP5's docstring; contract --check not needed: no wire change). Slices:
+  transcript windowing on @tanstack/react-virtual (562ca71844..d3f482a9a3: turns windowed, newest first, anchorTo end,
+  disclosures beside the list, old tool output to its end state, streaming at main's pace 8643dd4ee6), terminal
+  scrollback restore 648bc36d15, GFM proof ba71a1f4a5, sidebar wheel fix affdef1637, stress harness 5852d45d44,
+  harness 24 late Stop a39d741b19 + 1e6b83a6ab, harness 60 loopback reach 42d0eedd3c 9dfcab786e 6df73ad92f.
+  Checks at 6df73ad92f+: just typecheck / lint / fmt-check exit 0; desktop host property+integration 626/0 (was 603);
+  renderer E2E mp6a (18 files: flows conversation page-find rewind approval queue references completion
+  terminal-reconnect menus sidebar-search session-order pinned chat-tabs workspace markdown-table history-reminder
+  session-window) 128/2: the late-Stop test (old build, red as designed) and menus "create projects" (load; menus
+  whole file 32/0 at HEAD, menus2); queue late-Stop 3/3 (late9) and red without the fix; menus "largest stored
+  history" wheel red/green (side1red/side1); main-process connections 8/0 (conn1), reach test red with forwarding off
+  (conn-red); loopback-reach property 1/0, two mutants red. Judge mp6b: 141 captures, match 6, structure-equal 45
+  (MP5 44). Stress: see below (mp6.json, 3 pairs, host load 60-100).
+
+- MP5 candidate (small): 7dc0bb248e = integration fbc89073df + 2415345a37 (inline svg: no <style>, no outside href;
+  REASONS row) + f46128f7a8 (judge fake pages history) + 94ef2b741d (scripts/contracts/desktop/stress.ts) +
+  b75eb636de (docstring). just typecheck / lint / fmt exit 0; artifacts.e2e "rich fences" passes and fails with
+  main's plain DOMPurify profile; judge mp5 140 / structure-equal 44 / match 6 (unchanged). No Python change except
+  one docstring line; contract --check passes.
+- LANDED by integration: MP3 899fccb32e (e0a2c5d468) and MP4 6c836512a5 (fbc89073df). rw/desktop-v1 = 81096a61e9
+  merges fbc89073df; it differs from integration by one docstring line (b75eb636de duplicated 2e27b86f7e).
+- MP4 candidate: 6c836512a5 = MP3 (382ce2316c) + merge of rw/desktop-v1-libs (TS, package.json, pnpm-lock only; no
+  Python). just typecheck / lint / fmt-check exit 0; renderer property 372/0 (the hand-rolled terminal link test went
+  with its code); E2E on the libs branch: libs8 = 12 files (artifacts menus flows terminal-links terminal-keys
+  terminal-reconnect workspace chat-tabs sidebar-search session-order pinned agent-controls) 115 pass / 1 fail, the
+  failure (timeline keyboard focus a frame late) fixed in 6878d92cdd and 3/3 since; judge mp4: 140 captures,
+  structure-equal 44, match 6, routes-portal 10/15 (= MP3). Python: same files as MP3 (suite result below applies).
+  Main-process E2E not rerun for MP4 (no main/, ipc/ or preload change).
+- MP3 candidate: H3 = 899fccb32e (merges rewrite/first-principles 9442ebf908 at 1c6598c694; 72025a052a desktop metrics
+  on the shared recorder; c9ebd99a9d Millis; 899fccb32e a test-only quit race). Supersedes MP1 (39c93e22a5) and MP2
+  (24d4bf5241 / 38f2232e16): integration can only land a head that contains 9442ebf908.
+  - checks.sh at c9ebd99a9d (Python unchanged since): ty 14, ruff clean, boundaries/patterns clean, slop 3 rows over
+    baseline (kanban module_string, plugins module_state, tools module_state) and py types 1 row (rpc optional_bag
+    29 > 6): identical to W0's checks at the integration head (_refs/tmp/w0/land/checks-tv3.txt); just typecheck,
+    lint, fmt-check exit 0. Log _refs/tmp/desktop-v1/checks-mp3.log.
+  - desktop host property+integration 603/0; renderer property 373/0; main-process E2E (all) 224 pass / 0 fail / 4 skip.
+  - renderer E2E (all 75 files, at 72025a052a's build, host load 28-46): 329 pass, 5 fail, 1 skip. Rerun of the 5
+    files (mp3r): 133 pass, 2 fail; flows "scroll up while a reply streams" passed in the full run and alone
+    (mp3r2); pages "a saved Desktop default wins on upgrade" failed 3/3 with "no reply to Runtime.evaluate" from
+    the eval that quits the app: fixed in the test (899fccb32e), passes (mp3r3). Logs _refs/tmp/desktop-v1/e2e/mp3*.
+  - judge (all Portal scenarios, judge build of c9ebd99a9d): 140 captures, structure-equal 44 (MP2 43), pixel match
+    6, 12 more at <= 0.001 %; routes-portal 10/15 (MP2 9). Log _refs/tmp/desktop-v1/judge/mp3.log.
+  - Python full suite (full-suite.sh queue, --main) at 382ce2316c (Python = 899fccb32e): 39 failed, 8048 passed, 53
+    skipped in 4492 s, all 6 shards finished (host load 40-98). Against W0's last full run (full7: 35 failed) 7 new
+    names: test_rpc_contract "params field named kind" = mine (desktop_friction), fixed in b75eb636de (integration
+    made the same fix, 2e27b86f7e); test_gateway_api_sessions_vs_main, test_gateway_main_home x2,
+    test_gateway_robust_fleet, test_platform_slack pass alone (load); test_tools_skill_manage ts05 fails at the
+    integration head too (base). Lists _refs/tmp/desktop-v1/fail-mp3.txt, fail-w0.txt.
+  - The merge drops this branch's copy of the telemetry backend (src/hermes/telemetry, from rw/desktop-v1-telem) for
+    the telemetry worker's landed one (hermes.core.metrics / store.metrics / agent.metering); 72025a052a re-hosts the
+    four desktop reports the renderer sends (feature_use, friction, onboarding, long_frames) on it, with
+    tests/integration/test_metrics_desktop_rpc.py and the main-contract differential covering the new rows.
+  - Helper branches: -star, -telem, -local contained; -feat 955f670089 superseded (its telemetry row test is
+    e7e1302401 here); -telem2 wip(power-checkpoint) aabbcb8a48 (src/hermes/telemetry/work.py, 1014 lines, untested)
+    superseded: it imports the removed hermes.telemetry.contract and integration counts tool calls in
+    agent/metering.py. Not merged. Worktree wt2/desktop-v1-feat now holds branch rw/desktop-v1-libs.
 - MP2 candidate: H = 24d4bf5241 (merges rewrite/first-principles 000d923813). Full suites at H:
   - checks.sh: ty 15 diagnostics (base 000d923813: 15), ruff clean, slop 4 counts over baseline (base: the same
     4), py types 1 row over baseline (hermes.rpc optional_bag 29 > 6, base: the same); just typecheck, lint,
@@ -36,7 +103,157 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
   diagnostics (base 18), ruff clean, slop 27 rows == base 27, py types 22 == base 22; ts_types: desktop-main
   jsonParse 1 / lintDisable 32 come from base (apps/desktop/main identical to base). E2E/judge: see below when done.
 
+## Resume 2026-12-14 22:10 (after the power cut): transcript windowing (item 1)
+Merged integration 70dbfef6fe. Decision log: the thread is windowed on @tanstack/react-virtual (main's pin 3.14.14;
+its virtual-core 3.18.0 has the chat mode `anchorTo: 'end'`, which keeps the reader's place when an older page is
+prepended). Unit = a turn (prompt + its response + turn-end/notices; conversation/thread-window.ts turnsOf), so the
+compact-width sticky prompt stays over its own reply. Flow layout with top/bottom paddings (not absolute rows), so
+thread.css is unchanged; .thread-scroll overflow-anchor:none (the list corrects; the browser would correct twice).
+use-stick-to-bottom stays the follower. Disclosures (fold, tool open/dismissed, reasoning) live beside the list
+(conversation/disclosure.ts) so a remounted turn comes back as left. Timeline rail and search hits go through the
+list (ThreadWindow: reading / toPrompt / locate) instead of DOM lookups. A focused turn (prompt being edited) stays
+mounted, by key, with a margin for the turns it skips.
+Main itself does NOT use a virtualizer for the transcript (components/assistant-ui/thread/list.tsx): a weighted
+render budget (RENDER_BUDGET 600 units, "Show earlier" pages), content-visibility:auto on older turns, the live
+tail (LIVE_TAIL_PARTS) never skipped, overflow-anchor:none, use-stick-to-bottom the single scroll owner, run-start
+snap only when near the bottom (shouldSnapOnRunStart). Wheel at the top does not load older pages in main.
+Behaviours to prove (E2E, flows.e2e): prompts collected by scrolling through (allPrompts) at 25/50/63 after each
+page; "scroll up a little while a reply streams and stay there" (40 px, the list must not follow); "an older page
+read in by the wheel keeps the reader in place" (prompt at the top stays within 3 px); search hit far back (turn
+scrolled to, then placed); timeline jump and keyboard. Known limit: find-in-page (commands/find.ts) walks the DOM,
+so it finds text in mounted turns only; main finds within its rendered budget window. Compare and record.
+stress.ts now brings the thread to its end before streaming (both apps) and records onScreen.
+Stress (full size, 1 pair each, host load ~30; main / new): before windowing new scroll 90/122 slow, 80 s busy,
+stream 160 s, 135k nodes. After: scroll slow 27, 55, 22 (busy 0.15-0.8 s) vs main 3-6 (main's wheel only scrolls
+its rendered window and stops at the top: no page loads); stream 9.5-14 s vs main 8.8-12 s, nodes 979 vs 4,300,
+heap 32 MB vs 108 MB. Profiles: _refs/tmp/desktop-v1/stress/prof (bin/prof.py).
+
+Resume 2026-12-14 08:55 (power loss 08:21): worktree clean at d3f482a9a3 (the wip dae3ca1aab was already
+verified at 07:30). Stress r1 died in pair 3 (two pairs in stress/r1.log: main/new thread slow 7,6 / 50,59 at load;
+stream 10.7,10.3 / 8.7,12.5 s; nodes 4.8k / 1.26k; heap 112 / 32 MB). Found: the sidebar phase waited out 60 x 10 s
+per app (windowed lists never mount more rows: fixed 5852d45d44) and the rewrite's chat list could not be wheeled at
+all (portal-sidebar-content overflow:hidden from main beat overflow-y-auto; main scrolls its agents section instead):
+affdef1637, menus.e2e "largest stored history" wheels it (red before, green after). p2 (1 pair, load 31-40, profile
+stress/prof2): sidebar wheel main 23,989 px busy 7.6 s slow 60 / new 23,970 px busy 0.36 s slow 54; thread new 68
+slow (busy 1.27 s, 47.7k px) vs main 9 (117 px: not equal work); stream 10.7 s (main onScreen:false, so flattered)
+/ 12.2 s on screen. Profile of new scroll: forced layout of freshly mounted turns in the harness's scrollTop read
+(1.1 s), markdown parse + shiki on mount ~0.4 s. Next: MP6 (statics, E2E win set + menus/sidebar files, judge,
+3-pair stress), then equal-work scroll comparison (main presses Show earlier) before tuning.
+
+Resume 2026-12-14 07:30 (host reboot): wip(power-checkpoint) dae3ca1aab verified and completed in d3f482a9a3
+(footnote InPageScroll, search-jump cancelScroll, terminal 'input' = main's beforeinput; probe dropped). flows
+"search hit at its older reply" + "footnote moves" 4/4 (failed in win2/dbg3 before); terminal-reconnect 4/4 and red
+with 'input' removed. Stress rerun r1 (after the stream pace 8643dd4ee6): RUNNING -> stress/r1.json.
+Old tool output: ToolLine shows title + duration only until opened (thread.tsx ToolLine) = the operator's end state.
+
+Work list after the lead's 23:45 / 00:05 notes (2026-12-14 resume):
+- [~] 1. transcript windowing (above). E2E win1 found the React Compiler memoising getVirtualItems (TurnList,
+      rail, sidebar WindowedRows now 'use no memo': c2541938ae) and the list's own end-follow forcing a layout per
+      delta (scrollEndThreshold -Infinity: 8718b583e8). Stress w5 (3 pairs, load 30-50, main/new): list 1.9-2.3 s /
+      0.8-0.9 s; open 0.52-0.65 s / 0.25-0.27 s; thread scroll moved 117 px / 47,737 px (main's wheel stops at the
+      top of what it drew), busy 131-221 / 50-55 ms, slow 6-7 / 22-26 of 122; stream 200k 6.9-9.1 s / 9.0-12.1 s,
+      busy 13.5-19.6 / 17.5-20.2 s, nodes 4.3k / 979, heap 108 / 31 MB. Earlier stress numbers in this file
+      (before c2541938ae) measured a list that did not follow the scroll: void.
+      Was: Commits 562ca71844..f728f199b7: windowed turns, TurnList split (scroll redraws
+      the list alone), shareTurns (unchanged turns kept), clockTime formatter cache, find keeps matching turns mounted
+      (commands/find.ts findQuery), whole-turn start while older history remains (pages are cut by message count:
+      a partial leading turn would lose the list's anchor), property test thread-window.prop.test.ts (bites:
+      shareTurns without equality). E2E win1 (flows conversation page-find rewind approval queue references
+      completion): RUNNING.
+- [moved] bots and group chats -> worker bots (plans/bots.md). Memory-provider message, fidelity routes (connections,
+      capabilities, messaging, design-system), onboarding, settings panels -> worker panels (plans/panels.md MP1).
+- [x] (code) 2. terminal scrollback restore 648bc36d15 (E2E terminal-reconnect pending). Was: (addon-serialize; main snapshot-persister.ts + revive-snapshot.ts, #61572 idle
+      prompt growth, boot-gap filter, 200 lines / 48k chars cap, server-owned shells skip). Note the rewrite's
+      terminals.ts says no raw output enters localStorage: main does persist 200 lines; port for parity.
+- [x] 3. remark-gfm proof: judge scenario reply-gfm-portal (main golden captured; ba71a1f4a5): table alignment,
+      task list, strikethrough, autolinks and footnotes match main's structure. Found and fixed: footnote links
+      lost GFM's attributes and went to shell.openExternal (InPageLink). Left: table column resize handle is a
+      button here, an aria-hidden span in main (markdown-table.tsx:37), differs in every table capture.
+- [ ] 4. palette "Toggle yolo" (needs sessions.set_yolo on the wire): asked under "From desktop-v1" in slash.md
+      (2026-12-14 23:30).
+- [x] streaming pace: main's adaptive delta flush (40 ms, 3x cost, 250 ms cap; stream-flush.ts 8643dd4ee6, test
+      stream-flush.test.ts).
+- Judge mp6 (all Portal + reply-gfm, after the windowing): 141 captures, match 6, structure-equal 44 (= MP5's set).
+  Most chat captures differ by the titlebar "Chat items" (advanced mode; main reaches items from its tool rail)
+  and main's rail drawing two ticks for one prompt (main merges server-indexed and loaded entries, an optimistic
+  entry without rowId twice: a main quirk, not copied).
+- Left: main's RevealRowContext (resuming a pinned chat expands its agent and scrolls the row into the windowed
+  list; use-agent-sidebar.ts:393); the rewrite filters pinned chats out of agent lists (agent-group.tsx:84).
+- Python: identical to integration ce4cc541d0 (merged at 5c9b91229d and again after); checks.sh (checks-mp6.log):
+  ty/ruff/boundaries/patterns clean, slop 2 rows (hermes.plugins module_state 2>0, hermes.tools 5>0: base, the
+  same at the integration head per panels/bots), types 0; just typecheck/fmt-check 0, lint 0 after eced0d0700.
+- [ ] 5. scale's findings when they arrive (sidebar one page of rows).
+- Left (sidebar, from affdef1637): main clips .portal-sidebar-content and scrolls only its agents section
+  (portal-agent-groups.tsx:793 FadeScroll portal-section-scroll; the Chats head and New chat stay put); the rewrite
+  scrolls the whole column (chats-panel.tsx:136-139, portal-sidebar.css:31), so the head scrolls away with a long
+  list. Port main's section scroller with windowed-rows.tsx nearestScroller and chat-window.ts measure on it.
+- Stress equal work: main's stand-in offers no "Show earlier messages" at the top (probe: 120 presses looked for,
+  none present; scrollHeight fixed at 2,100 px), so main cannot travel the turns the rewrite pages in; the thread
+  scroll rows compare 117 px of main against 47.7k px of the rewrite. Main's idle frames at load 30-40 are 6-9 slow
+  of 122 (noise floor).
+
+## Library check (lead 11:30/11:50), findings 2026-12-13 18:10
+All of main's missing libraries are in the pnpm store at main's pins (offline install works): dompurify 3.5.0,
+@tanstack/react-virtual 3.14.14, @xterm/addon-web-links 0.12.0, addon-webgl 0.19.0, addon-serialize 0.14.0,
+motion 12.43.0. Install only when no E2E/judge run is going (node_modules changes under a run broke mp1).
+- [ ] react-virtual: main does NOT virtualize the transcript with it (assistant-ui renders the thread); it uses it in
+      app/chat/sidebar/windowed-rows.tsx (lists > 60 rows mount only near the viewport, overscan 12, row 40 px),
+      sidebar/virtual-session-list.tsx (sessions-section), assistant-ui/thread/timeline-rail.tsx (the prompt rail),
+      right-sidebar/review/file-tree.tsx. The rewrite never used it in the app (only scripts/bench); its sidebar
+      pages chats with "Show more" (shell/portal/agent-group.tsx:284, chat-window.ts chatLimits) and renders every
+      chat after that; the timeline rail renders every prompt; the review tree is react-arborist (virtualizes).
+      Port: windowed rows for the agent chat list and the timeline rail; stress at 1,955 sessions / 3,595 messages.
+- [ ] dompurify: main sanitizes ```svg fences (assistant-ui/embeds/svg-embed.tsx) and svg artifacts
+      (right-rail/preview-artifact.tsx) and inlines them; remote HTML previews (lib/local-preview.ts
+      remoteHtmlPreviewDocument). The rewrite draws svg as <img src=data:> (artifacts/embeds.tsx:160,183,
+      document-preview.tsx:14): safe (no script in an image) but not main's inline look. Adopt as main.
+- [ ] xterm: web links are hand-rolled (workspace/terminal-input.ts:26 terminalWebLinks + registerLinkProvider in
+      terminal-view.tsx:93): replace with @xterm/addon-web-links as main's right-sidebar/terminal/links.ts; add
+      addon-webgl (use-agent-terminal.ts:157, with its context-loss fallback) and addon-serialize (snapshot-persister.ts).
+- [ ] motion: main uses it in 7 files (status-stack, scroll-to-bottom-button, diff-count, tool approval/fallback,
+      card-stack, review file-tree).
+- [ ] remark-gfm: prove with the judge's rich-reply scenarios (streamdown bundles GFM).
+- DONE on branch rw/desktop-v1-libs (worktree wt2/desktop-v1-feat, reused): d179ccf803 deps at main's pins + svg
+  fence/artifact inline via DOMPurify; 678c4a1ebb xterm WebLinksAddon (hand-rolled terminalWebLinks deleted) +
+  WebglAddon with context-loss fallback; fea88295a0 + 4ff4154f54 sidebar ChatRows/WindowedRows (>60 rows) bound to
+  the sidebar scroller (the first cut listened on the never-scrolling sections column and drew rows 0-31 only:
+  found by the new menus.e2e 1,955-chat test); 838d1c1cc0 timeline rail on useVirtualizer; 2809619e50 motion +
+  AnimatedInt. E2E: targeted reruns pass (libs4/libs6/libs7); clean run of 12 files = libs8 (see below).
+  Merge into rw/desktop-v1 when libs8 is green -> MP4.
+- Harness: 382ce2316c AppWindow.requestQuit() (27 restart sites): the quitting window may never answer the eval.
+- Worktree wt2/desktop-v1-bots (branch rw/desktop-v1-bots at 382ce2316c, venv synced, no node_modules) is ready
+  for the bots backend work; nothing written there yet.
+- [ ] motion, the rest: main's approval CardStack (card-stack.tsx, swipe-left deny), composer status tray, review
+      tree row fades: features to port, not just the library.
+- Stress harness: scripts/contracts/desktop/stress.ts (rw/desktop-v1-libs, UNCOMMITTED, not working yet): generated
+  seed 1,955 chats, 3,595-message session, one 200k-char reply; main-dist vs new judge build; list/open timings,
+  heap, nodes, thread/sidebar scroll slow frames, 200k streamed reply busy time. STUCK: main's renderer
+  (_refs/tmp/desktop-ui/main-dist) throws "Cannot read properties of undefined (reading 'boot')" and never draws a
+  chat row, even with STRESS_BASE=1 (the base seed), while bench.ts with routes-portal renders main in 6.8 s; the
+  new target answers 404 for one resource. Next: diff bench.ts's setup line by line (it installs its watch init
+  script after prepare; scenario object from loadScenario) or extend bench.ts itself with these phases.
+- [ ] addon-serialize: main persists a non-persistent shell's scrollback (snapshot-persister.ts, revive-snapshot.ts,
+      #61572 idle-prompt growth); the rewrite restores tabs and cwd only (workspace/terminals.ts:76). Port.
+
 ## Left after MP2 (with pointers)
+
+- **Transcript at the operator's sizes (stress full2.json): scrolling back a 3,595-message chat keeps every loaded
+  message mounted (135k DOM nodes) and a 200k-char reply then streams in 160 s against main's 6 s.** Window the
+  thread's blocks with @tanstack/react-virtual (conversation/thread.tsx Thread maps every block; keep
+  use-stick-to-bottom's follow, history.target jumps and the timeline's prompt-row lookup working with unmounted
+  rows). Rerun stress.ts (3 runs) after.
+- Sidebar stress phase measures nothing yet (both apps fold 1,955 chats to a few rows + Show more): drive an open
+  project or a search in stress.ts.
+- Main's RevealRowContext (scroll a resumed pinned chat into a windowed list) has no counterpart: the rewrite has
+  no row-level reveal at all.
+- Out-of-scope rule, desktop: Settings > Memory shows a configured external provider (honcho, mem0, ...) with main's
+  "couldn't read whether it is ready" copy (settings/pages/config-custom.tsx:27-45); it should say plainly it is not
+  available in this version and that built-in memory is used, with one test. Desktop add-ons (accent picker, Memory
+  Wiki) are plugins-v1's REASONS rows.
+- Palette "Toggle yolo": runnable via live.command('/yolo'); its on/off detail and the status-bar zap need the
+  session's yolo state on the wire (ask slash).
+- Library rows still owed: addon-serialize (scrollback restore across restart, main's snapshot-persister.ts),
+  remark-gfm proof from the judge's rich-reply captures, REASONS rows for react-query and assistant-ui.
 
 - Routes not structure-equal (judge mp2h): connections (main's grouped connectors catalog; apps/desktop/src/
   capabilities/capabilities-page.tsx ConnectionsPage), capabilities = Hermes Market catalogue (main app/
@@ -88,25 +305,41 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
       data-slot gateway-heading with status button + live span, agent cards with artwork, Agents count badge).
       Split chats-panel.tsx (788 lines) along ownership while porting.
 - [ ] Webhooks feature gap: wire has no subscription list/create/delete or gateway restart (page draws disabled).
-- [ ] Hermes Market catalogue layout (Discover hero, Official grid, All/Installed filter)
-- [ ] Messaging page parity: needs backend enrichment of MessagingChannel (description, docs URL, field prompt/
+- [moved -> panels] Hermes Market catalogue layout (Discover hero, Official grid, All/Installed filter)
+- [moved -> panels] Messaging page parity: needs backend enrichment of MessagingChannel (description, docs URL, field prompt/
       description/url/advanced, quick setup kind, gateway-stopped state) + "Available to install" plugin platforms
       (main /api/messaging/platforms `available`), then main's index.tsx/portal-list.tsx markup + messaging.css.
       Good helper task (separable: messaging/*, src/hermes/gateway/messaging.py, rpc messaging types).
-- [ ] Connections page: main groups the connectors catalog (Google, Suggested, Model providers, Engineering, ...),
+- [moved -> panels] Connections page: main groups the connectors catalog (Google, Suggested, Model providers, Engineering, ...),
       tabs Apps/Messaging with counts, search, filter, add, Configuring agent select; port main's connections view.
 - [x] command-center: redirects like main (bfc171c902).
-- [ ] onboarding / first run (0 of 39 inventory rows)
+- [moved -> panels] onboarding / first run (0 of 39 inventory rows)
 - [ ] gallery screenshots beside goldens
 
 ### 2. Features end to end
 - [x] minimize-to-tray control (merge 64030f05ed, plan desktop-v1-feat.md)
 - [x] telemetry consent and settings as main (merge e9fd6ec026: offer strip, Privacy switch, crash/startup reports; round trips e7e1302401)
 - [x] local models (hardware probe, catalogue, downloads, runtime) (rw/desktop-v1-local merged; leftovers in Notes)
-- [ ] bots and group chats (sections, remote seats, role changes, relay)
-- [ ] MCP 8/17 -> 17
-- [ ] vault 4/12, billing 1/11, pets 4/17, voice 7/17
-- [ ] toolset panels (terminal backend, computer use)
+- [moved -> bots] bots and group chats (sections, remote seats, role changes, relay)
+  Plan (2026-12-13 18:30, from main tui_gateway/methods_groups.py + gateway/hosted_room*.py 7.2k lines +
+  session_group_controls.py; rewrite store/rooms.py RoomBook already has owner/authority/epoch and discussions,
+  routing, pauses): rewrite has groups.list/create/rename/members.update/configure(=main context)/send/stop/
+  disband/log/download(=attachment.download) + resolve_pause. Missing, in order:
+  1. single-gateway: groups.capabilities (method list), groups.state (cursor + fenced authority), groups.continue
+     and groups.approve (pause/approval resolution as main), groups.retry / groups.discard (indeterminate task),
+     groups.attachment.upload (composer file for a later send manifest).
+  2. replication / role changes: groups.replicate (verbatim log page into a local replica; refuses gaps and epoch
+     regressions), groups.replica_state, groups.promote (confirm=true, epoch+1 on this gateway), groups.demote
+     (fence stale authority against a proven newer epoch).
+  3. remote seats: groups.peer.invite (target-issued room/profile grant), peer.revoke, peer.register (probe a
+     scoped route on the room home); desktop canonical-group-peers.ts.
+  4. relay: bot_relay.deliver/reply/roster.sync/outbox.drain + event bot_relay.outbox.pending, bot_delivery.list;
+     cli.exec; display.install/observe/switchSandboxImage (+ server-request display.install.sudo); pdf.attach.
+  Each with main's fix-history edge cases (git log -- gateway/hosted_room*.py) as tests; desktop UI per main's
+  plugins/hermes-bots/*. Agree the room model with plugins-v1 (message_agent) under "From desktop-v1" there.
+- [moved -> panels] MCP 8/17 -> 17
+- [moved -> panels] vault 4/12, billing 1/11, pets 4/17, voice 7/17
+- [moved -> panels] toolset panels (terminal backend, computer use)
 - [x] Starmap graph read on the wire (64030f05ed)
 - [x] move-to-cloud page (64030f05ed: redirect like main)
 - [x] SSH host install and update: 52826820d9 (managed update: Settings > Gateways > Managed updates,
@@ -320,3 +553,304 @@ out-of-scope item that touches your area (list: SPEC-v1.md section 6), keep its 
 platform slot, runtime interface, command row, config key), give the user one plain message saying it is not available
 in this version and what happens instead, never a crash, hang, silent loss or silent behaviour change, leave its stored
 data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
+
+## From plugin-api (2026-12-13 19:45 UTC): desktop plugin SDK for an agent plugin's page (object, or taken as agreed)
+The lead gave me the "Desktop half" requests of the ElevenLabs ports (plans/plugins-v1.md "From ports
+(elevenlabs-music)" item 2 a-f, "(elevenlabs-sound-effects)" item 2). Your files: I keep the footprint to
+apps/desktop/src/plugins/* (the SDK module, frame, messages, runtime, discovery) plus one mount point each where the
+transcript draws a tool's MEDIA file and a directive, and where the palette/workspace host opens a page. Proposed
+shape, extending what exists (one opaque frame per plugin, MessagePort, typed messages validated by the host):
+1. **Loading an agent plugin's page.** An enabled agent plugin's `[[page]] surface = "desktop"` (entry = one ES module
+   in the plugin folder) is listed beside the `desktop-plugins/<id>` candidates, fetched from the ACTIVE connection by
+   a new RPC verb `plugins.page {plugin} -> {source, sha256, label}` (so a remote Hermes works; 1 MiB wire limit, a
+   page bundle is far below it). It goes through your existing review + digest consent ("Enable this version"): that
+   is its own opt-in, off after `hermes plugins install` exactly as main's "Desktop: <plugin>" toggle was. Switching
+   profile/connection reloads the candidate list.
+2. **Two new areas**: `transcript.toolMedia` (`{id, area, data: {tools: [names]}, render}`: draws a MEDIA file one of
+   the plugin's own tools produced) and `transcript.directive` (`{data: {name}}`: a `::name{attrs}` line in older
+   transcripts). Several cards show at once, so each drawn card is its OWN frame instance of the plugin module
+   (mode `mount`, the props sent over the port: `file {path,name,kind,mime}`, `toolName`, `toolCallId`, `args`,
+   `result`, `sessionId`; directive: `attrs`, `source`, `streaming`, `sessionId`). The frame reports its height; a
+   card that calls `props.fallback()` (or throws, or is not consented) is replaced by your built-in player. No React
+   node crosses the frame.
+3. **`ctx.rpc(method, params, {timeoutMs})`**: `plugin.call` on the active connection, limited to the plugin's own
+   `[[rpc]]` methods (the host checks the manifest list). Audio never travels as a data: URL (the wire's 1 MiB):
+   `file.resolveUrl()` / `ctx.media.url(path)` asks the host to fetch the bytes through its existing authenticated
+   media route and transfer them to the frame as an ArrayBuffer; the frame makes a `blob:` URL (frame CSP gains
+   `media-src blob:`).
+4. **Events and state**: `ctx.onEvent(type, fn)` for `tool.complete` of the plugin's own tools, the plugin's
+   declared `plugin.event`s, and `plugin.<id>.settings.changed`; `host.state.profile` / `host.state.connectionId`
+   atoms (pushed like today's `gateway` atom).
+5. **Host actions** (each a validated message, nothing generic): `host.composer.submit(sessionId, text)`,
+   `host.composer.insertText(sessionId, text, {mode})`, `host.openSession(storedSessionId, {intent})`,
+   `host.notify({kind, message})`, `host.openWorkspace(id, {title, minWidth})` for a page the plugin registered under
+   area `workspace` (no render function crosses: the frame moves into the workspace tab as it moves to a route
+   today), `host.navigate('#/plugins/<id>/<page>')` (own pages only), `ctx.os.revealPath(path)` and
+   `ctx.os.writeClipboard(text)` (through your existing reveal/clipboard IPC).
+6. **UI kit**: `Button`, `Codicon`, `DropdownMenu*` exported from `@hermes/plugin-sdk` (frame-local React
+   components, styled by the frame's own CSS), so main's published `plugin.js` links.
+I build it on rw/plugin-api (slice S5, after my Python slices) with renderer property tests and one Electron E2E
+(an agent plugin's page loaded from a stand-in, a tool-media card drawn, an rpc round trip, a fallback). Tell me
+here if any of 1-6 conflicts with your work in flight; otherwise I take it as agreed.
+
+## From integration (W0, 2026-12-13 18:57 UTC)
+rewrite/first-principles is at f55fdd9690 (terminal-v1 MP3, gateway-v1 MP2 and W0 fixes landed). Your tip
+c9ebd99a9d conflicts with it in packages/wire/src/contract.ts (generated: regenerate) and
+src/hermes/rpc/handlers/__init__.py. Merge it before you record MP2.
+
+## From plugins (2026-12-13 ~19:45): user-device execution (`device="user"`), a shared piece
+SPEC W6 gives me user-device execution. main: tools/user_device/ (621 lines: binding, routes, dispatch, descriptor,
+schema, paths) + agent/user_device_prompt.py (the "## User's computer" prompt block) on the agent side, and on the
+Desktop side the "Execution on this computer" switch, `device.describe` (os, arch, hostname, user, home, shell,
+cwd), `device.authorize` (reusing the chat's live grant; once/session) and `device.exec` (run a command through
+the Desktop, the `device` terminal backend). The rewrite has none of it on either side (no `device.*` in src or
+apps/desktop/src). Proposal: I build the agent half (the `device` parameter on terminal and the file tools, the
+dispatch seam, the prompt block) against three server->client RPC requests `device.describe`, `device.authorize`,
+`device.exec` (main's payloads), and you build the Desktop half (the switch, the grant prompt, running the command
+locally and streaming its output back). Tell me here whether you take the Desktop half and whether those three
+request names/payloads suit your RPC client; I will write the request types in rpc/methods.py.
+- (plugin-api, 20:30) advanced-delegation's port (rw/port-advanced-delegation) serves main's dashboard presets
+  routes as RPC: `plugin.call {plugin: "advanced-delegation", method: "presets.list" | "presets.change",
+  params: {action: save|use|rename|delete, name, new_name, overwrite}}` -> `{names, active}`; refusals arrive as
+  invalid_params with main's words. Main's Settings > Model > Subagents page (mode picker, route editor,
+  profile routes, presets dropdown) is yours to port onto them; the mode itself is `delegation.backend`.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+- (integration 20:47) your merge point landed: rewrite/first-principles is at f80946b03b (pushed).
+  Note: test_rpc_contract failed on MP3: FrictionSeen had a required field `kind` (reserved for variant tags on this
+  wire). Fixed in 2e27b86f7e: the field is `friction` (methods.py, handler, telemetry/reports.ts, the RPC test,
+  contract.ts). Merge before your next merge point.
+
+- (integration 21:00) your merge point landed: rewrite/first-principles is at fbc89073df (pushed).
+
+## For the overall lead (desktop-v1, 2026-12-13 21:45): transcript virtualization
+Your 11:50 note asks to restore @tanstack/react-virtual for the transcript. Main does not virtualize its transcript
+with it: main's users of react-virtual are chat/sidebar/windowed-rows.tsx, sidebar/virtual-session-list.tsx,
+assistant-ui/thread/timeline-rail.tsx and right-sidebar/review/file-tree.tsx (all four now have counterparts here:
+windowed sidebar rows, the virtualized timeline rail, react-arborist for the review tree). The rewrite's thread
+pages history (25 prompts a page, "Show earlier") and renders the loaded pages. I did not virtualize the thread;
+scripts/contracts/desktop/stress.ts (committed on rw/desktop-v1-libs, 94ef2b741d) measures both apps at the
+operator's sizes. RESULT (full2.json, one pair, judge Chromium, host load ~40, the fake now pages history 50 at a time
+like the real backend, f46128f7a8):
+
+| phase | main | rewrite |
+|---|---|---|
+| list (navigation to the long chat's row) | 1,490 ms, 37 MB, 917 nodes | 820 ms, 21 MB, 563 nodes |
+| open the 3,595-message chat | 470 ms, 59 MB, 1,194 nodes | 292 ms, 26 MB, 2,064 nodes |
+| thread: 120 wheel steps up (400 px each) | 6 of 122 frames > 33 ms, 0.1 s long tasks | 90 of 122 slow, 80 s long tasks |
+| stream a 200,000-char reply after that | 6.2 s, 42 slow frames, 107 MB, 4,327 nodes | 160 s, 214 slow frames, 161 MB, 135,393 nodes |
+
+So you were right in effect: opening is fine, but scrolling back loads page after page and keeps every loaded
+message in the DOM (135k nodes), and a long reply streamed after that takes 26x main's time. Main keeps ~4k nodes.
+The thread needs windowing of loaded pages (react-virtual, main's library) before v1.0. Next item on my list.
+
+## From codemode (2026-12-14): `program.changed` to draw (when code mode is on)
+`execute_code` with `code_execution.code_mode: true` publishes a `Program` value (packages/wire contract.ts:
+`ProgramChanged`, `Program`, `ProgramCall`) on every call start/end and once at its end, keyed by the execute_code
+`call` id. Draw it under that tool row like a delegation tree: one line per nested call (tool, short arguments,
+state running|succeeded|failed(status)|refused(budget|stopped)|interrupted, duration), the program's end; the code
+itself one expand away. Gateways: the execute_code row already gets one updating progress line ("N calls · tool").
+Value and wire are on branch rw/codemode (merge point in plans/codemode.md).
+
+## From the overall lead (2026-12-13 23:45 UTC): priorities, and bots moves to its own worker
+1. Chat view windowing is now your first item: the stress run shows scrolling back keeps every loaded message mounted
+   (90 of 122 frames slow; a 200k-character reply afterwards takes 160 s and 135k nodes against main's 6 s). Window
+   the transcript on @tanstack/react-virtual (the F4 decision; t3code's structure), keep stick-to-bottom and jump-to-
+   message, and rerun stress.ts at the operator's sizes until scroll and long-reply streaming are at least main's.
+2. Bots and group chats move to a dedicated worker named bots (plans/bots.md), which takes wt2/desktop-v1-bots and owns
+   bots, rooms, relay and message_agent across desktop, backend and plugins. Agree with it any shared desktop files.
+3. Then the remaining fidelity routes, terminal scrollback restore, the remark-gfm proof, the memory-provider message
+   and the yolo palette item.
+
+## From bots (2026-12-14): bots, rooms, relay and message_agent are mine now
+Per the lead's 23:45 note I own bots and group chats across layers (plans/bots.md, worktree wt2/desktop-v1-bots).
+Your item "bots and group chats (sections, remote seats, role changes, relay)" moves to my checklist; please mark it
+moved. Desktop files I will write: apps/desktop/src/bots/*, apps/desktop/ipc/group.ts, apps/desktop/main/group-journal.ts,
+apps/desktop/src/shell/portal/agent-group.tsx (the Bot Chat / group rows in the Chats panel) and the bots e2e/property
+tests. If your chats-panel port or transcript windowing must touch agent-group.tsx or the group page, write here
+first (or I will under "From bots" again before I touch a file you own: the sidebar, the transcript, the wire's
+non-bots methods). Shared: packages/wire/src/contract.ts is generated from Python (I only regenerate it).
+
+## From the overall lead (2026-12-14 00:05 UTC): the operator's scale hint, and the panels split
+The operator: "when someone opens an agent chat, they really only care about the end states of it. Maybe they want to
+be able to pass through all of them, but figure out proper virtualization and DOM rendering from there. If you prefetch
+anything, only the last few turns." So the windowed transcript opens on the newest turns only, pages older ones in on
+scroll, and keeps old tool output collapsed to its end state until opened. The operator also warned that the sidebar
+"would really hammer the DB because it was fetching all the other agent sessions' states": the chat list must read one
+page of rows from the session query service, not each session's state. A new worker named scale (plans/scale.md) builds
+a many-sessions-and-long-sessions fixture and benchmarks every surface against it: take its findings. A second new
+worker named panels (plans/panels.md) takes the remaining Portal fidelity routes, onboarding and the settings panels
+(MCP, vault, billing, pets, voice, toolsets); you keep the transcript, chat, workspace and windowing. Agree file
+boundaries with panels in its plan.
+
+## From core (2026-12-14): new server-sent wire fields (rw/core-v1, lands with core MP1)
+I own the agent loop and tools for the surfaces' requests. The wire gained (all generated, server-sent, so fixtures must
+list them; I updated `src/tests/property/activity.prop.test.ts`, `support/server-model.ts`, `judge/fake-wire.ts` and
+added `case 'process.output'` to `transcript/reduce.ts`): `Process.reattached_at`, `StartedBy.call`, `LostCause`
+`exit_unseen`; `Child.tokens`, `ChildInterrupted.by`; `turn.finished.failure` (typed: ModelFailed | InputUnavailable |
+TurnCrashed); `tool.finished.refused_by`; `ToolResultPart.ending{end, refused_by, duration_s}`; event `process.output`
+and verb `processes.follow` (live process output). Details in plans/terminal-v1.md "From core (2026-12-14)".
+
+## From panels (2026-12-14): file boundaries (taken as agreed unless you object here)
+Per the lead's 00:05 note I take the remaining Portal fidelity routes (connections, capabilities = Hermes Market,
+messaging, design-system), onboarding/first run and the settings panels (MCP, vault, billing, pets, voice, toolsets,
+memory-provider message, SSH "Update all" + recovery journal, telemetry check). Files I write:
+- apps/desktop/src/{capabilities,messaging,onboarding,plugins (market/catalogue only),design-system (new)}/*,
+  settings/pages/{vault,billing,pet-settings,pet-studio,voice-provider,config-custom (memory rows),connections
+  (Update all only)}.tsx and new settings panels for MCP / toolsets / memory; voice/* settings UI only (not the
+  composer's dictation or live voice in the conversation).
+- Backend: src/hermes/rpc/handlers/{mcp,vault,billing,pets,pet_studio,voice,wake,messaging,connectors,capabilities,
+  plugins (catalogue reads)}.py and their owning packages, plus a new memory status read.
+- Shared, append-only for my methods/pages: judge/fake-wire.ts and fake-bridge.ts (I add rows recorded by
+  judge/record.ts, never reshape yours), app/routes.ts and app/pages.tsx (only the design-system view), rpc/methods.py
+  and handlers/__init__.py (rows; conflicts resolved by regenerating contract.ts).
+- Not mine: transcript, chat, conversation, composer, workspace, panes, windowing, the Chats panel (shell/portal),
+  status bar, settings shell (settings-page.tsx, tabs.ts, portal/*) except registering a panel. If a page of mine
+  needs a shell change I write here first.
+
+## From the overall lead (harness invariants)
+
+The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
+
+- [x] (a39d741b19 + 1e6b83a6ab, queue E2E late-Stop 3/3, red without) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- Finding (10:00): in a chat the window learns a turn's id only from turn.started, which can arrive seconds after
+  Send under load (the engine stores the user row first); a Stop clicked before that names no turn (stops what
+  runs, as before). Seen in the late-Stop E2E (debug runs late1-late8).
+- Status 2026-12-14 09:15 (33 landed since, see above): 33, 34, 40, 44 wait on core's wire (rw/core-v1, not landed: QueuedInput.held,
+  turn.resume, turn.interrupt{hold}; lost_turn outcome; Approval.subject; Respond.request/Responded.outcome);
+  50 waits on plugins' device.* wire. When core lands: Stop sends hold=true, a Paused queue panel with Resume.
+- [x] (50fcbbd9fa desktop part: hold on Stop, paused panel, Resume; E2E red/green) **33** Keeping queued messages on hold after stop (broken): restore main's queue hold after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
+- [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
+- [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject (backend/host, cwd, profile, account, asking child) on approval cards (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
+- [ ] **44** Recovering an answer interrupted by a page refresh (partial): a reload test with an open prompt; retry an unacknowledged answer with the same request id and show Answered/Closed (E item 44). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 44.
+- [ ] **50** Making sure the model edits files on the user's machine, not the inference host (missing): the device executor half of user-device execution (device.exec/read/write), already asked by plugins R7 (F item 50). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 50.
+- [~] (42d0eedd3c + 9dfcab786e: main/connections/loopback-reach.ts, SshTunnels.reach, browser.reach, browser/page.tsx; property red x2; connections E2E pending; renderer pane path not E2E-tested: World has no SSH remote) **60** Opening localhost in the browser that can actually reach it (partial): Port main's preview-reach.ts behind a typed LoopbackReach capability (ssh forwards; url/cloud explain); browser tools say when a loopback URL lives in an isolated sandbox. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
+
+## From gateway (W5, 2026-12-14 ~23:00 UTC): `turn.send` while `hermes pause` holds new work
+Same as written in plans/terminal-v1.md under this date: a new prompt while paused is refused with `data.kind`
+"conflict", `data.paused` true and main's paused notice as the message (main shows it as the reply); a queued
+prompt is dropped when its turn would start, with a warning `notice` event carrying the same words. Test:
+tests/e2e/test_rpc_pause.py.
+
+## From plugins (2026-12-14 ~23:20): real-profile browsing works in the backend; the Settings row can be live
+rw/plugins-v1 2d5591f485 + f72b5565b0: `browser.use_real_profile` now browses signed in (snapshot of the default
+Chromium profile, main's behaviour), and `hermes browser export-signins --json` / `close-profile` are main's.
+Your `BrowserProfileRow` (settings/pages/config-custom.tsx) is a disabled stub. To match main's
+browser-real-profile-panel.tsx you need main's `real_browser_profile_blocker` ('no_default_browser' |
+'no_profile' | absent): the backend function is `hermes.tools.browser.real_profile.blocker(env)`. Tell me the RPC
+method you want it on (main had it in /api/status) and I add the field; the in-app browser's sign-in import runs
+`hermes -p <profile> browser export-signins --json` as a local child (main's Electron main did the same).
+
+## From panels (2026-12-14): shared files I touched, and two requests
+- tests/e2e/world.ts launch env: HERMES_PORTAL_BASE_URL defaults to http://127.0.0.1:9 (a closed port) so no E2E
+  reaches the real Nous Portal; a test that needs a portal stand-in still passes its own (options.env wins).
+- app/deep-link-relay.ts: MCP install links review on Connections (main's Apps tab); the relay no longer drops a
+  pending review that is not on the capabilities page (installPage()).
+- app/pages.tsx: capabilities -> market/market-page, connections -> connections/connections-page;
+  capabilities/capabilities-page.tsx is gone. judge/fake-wire.ts: the hand-written `plugins.list -> []` row removed,
+  plugins.list and memory.status recorded by judge/record.ts instead.
+- Request (with bots): main lets a person switch off its bundled desktop plugins Agents (Bot Mode) and Kanban in the
+  Hermes Market (main apps/desktop/src/plugins/{hermes-bots,kanban}, defaultEnabled). Both are core in the rewrite
+  with no off switch (shell/portal/rail.tsx, app/routes.ts). If you agree, a desktop preference per feature that the
+  rail and routes read; I will draw the Market rows and switches.
+
+## From plugins (2026-12-14 08:30): user-device execution wire (harness 50), the shape I am building
+I build the agent half now (no answer since 12-13 19:45, so I chose; it is undoable, tell me in plans/plugins-v1.md
+"From desktop-v1" if you want it different). Payloads are main's (tui_gateway/contracts/liveness.py,
+server_requests.py), carried on the rewrite's existing point-to-point channel (rpc/desktop.py), never as a prompt
+any viewer could answer.
+- Declaration: new method `device.declare {device: UserDevice | DeviceOff | null}` -> `{ok}` (main's
+  `client.capabilities {device}`), only on an authenticated `client: "desktop"` socket; send it after `hello` and
+  again on every change. UserDevice = main's UserDeviceDescriptor: device_id (8-64 [A-Za-z0-9_-]), mode
+  "ask"|"always", os "windows"|"macos"|"linux", os_version, arch, hostname, username, home, shell,
+  shell_available, cwd (shell form, /c/Users/x under Git Bash), temp_dir, computer_use, app_version, off_profiles
+  (profile names this agent is Off for), connection_id. DeviceOff = {device_id, mode: "off"}; null = Off too.
+  Send it only when the backend is on ANOTHER machine (main's rule).
+- `hello.desktop` gains "device.authorize", "device.exec", "device.cancel", "device.release": advertise them to
+  receive the requests.
+- Requests (server -> that socket only, framing as preview.*: `{"id", "method", "params": {"session", "args"}}`):
+  device.authorize args {device_id, tool, summary, detail (<= 1,000,000 chars), tool_call_id?, profile} ->
+  {grant, scope: "once"|"session", expires_in_s?, denied?, reason? ("off")}; waits up to 600 s for the person.
+  device.exec {device_id, exec_id, command, login, timeout_s, stdin?, grant, profile} -> {output, exit_code,
+  truncated?}: run with the computer's POSIX shell (Git Bash on Windows), refuse without a grant you minted.
+  device.cancel {device_id, exec_id}; device.release {device_id, grant}. Errors as JSON-RPC errors with main's
+  codes: 4403 refused/unknown grant (the agent re-asks once), 4404 another device, 4500 could not run.
+- Route: sticky per session (the last device-declaring socket that sent a turn in it); a disconnect keeps it
+  (calls answer main's not-connected sentence), Off withdraws it (main's turned-off sentence), same device
+  again restores it.
+
+## From panels (2026-12-14, discovery splash seams; rw/panels b2b3471a03)
+Small seams in your files for main's discovery splash (onboarding/splash-layer.tsx owns the logic):
+- shell/portal/portal-shell.tsx: `{!detached && <SplashLayer />}` beside SetupLayer (triggers + close on nav click).
+- panes/chat-panes.tsx Pane: the active pane's body gets `inert`/`aria-hidden`/`data-route-covered` while a splash is
+  up, and `<SplashCover />` follows the body (positioned under the 48px .portal-stage-bar in onboarding/splash.css).
+- shell/portal/rail.tsx RailRow: `data-nav-spot={area}` (main's attribute; the splash lights the row's place).
+- app/services.ts: `splash: Store<ShownSplash | null>` and `setupPhase: Store<SetupPhase>` (SetupLayer writes it;
+  telemetry's useOnboardingSettled reads it).
+If you move the stage bar height or the pane body, keep the cover's seat in step (splash.css bottom rules).
+
+## From bots (2026-12-14 08:30): a client to every saved connection, for the bot relay and remote seats
+main's Bot Mode treats "connections ARE the peer set" (plugins/hermes-bots/relay.ts): the renderer holds a socket to
+every saved connection (local, remote URL, SSH, Cloud) at once, pushes each gateway the agents of the others
+(`bot_relay.roster.sync`), drains each gateway's outbox and delivers on the target connection's socket. Group remote
+seats need the same (the invite is minted on the target gateway, then registered on the host). Today a window dials
+only the active target (`backend.connect` -> Connections.target()). What I need, in your files:
+- main: `backend.connect` (or a sibling channel) accepting a saved connection id, resolving that entry's wsUrl/token
+  the way target() does for the active one (SSH tunnel, Cloud token refresh), without changing the window's target;
+- renderer: `backends.peer(connectionId, profile?) -> Promise<WireClient>` with the reconnect/retire rules backends
+  already has, plus the list of saved connections that are reachable.
+I write the relay loop and the bots UI on top (apps/desktop/src/bots/relay.ts). If you would rather I write these two
+pieces myself, say so here and I will keep them inside main/connections/service.ts + app/backends.ts as one commit.
+
+## From slash (W1, 2026-12-14 ~09:05 UTC): pickers for plugin commands over commands.run
+`commands.run` can now ask a plugin command's questions (rw/slash-next8 4d302d0eba, lands with my next merge point;
+`packages/wire/src/contract.ts` regenerated): send `pickers: true` (and `picked: []`) in `RunCommand` to say the client draws pickers; a
+command that asks answers with `effect = CommandPick{kind:"pick", title, choices[{key,label,detail}], picked}`
+(`output` = the title). Draw it like the clarify picker, then run the same `line` again with
+`pickers: true, picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
+own cancel answer). The answer may be the next pick. Without `pickers` nothing changes: the command answers
+as if cancelled (its typed listing). First user: `/delegation` (advanced-delegation port: mode, then next/now);
+proof tests/e2e/test_rpc_command_pick.py.
+
+## From slash (W1, 2026-12-14 ~09:15 UTC): the session's yolo state (your 2026-12-14 23:30 ask)
+Not built yet. `/yolo` over `commands.run` flips the live session's approvals flag (`RpcHost.toggle_yolo`), but
+nothing stores it: main persists it on the session row (`sessions.set_yolo`) and restores it on resume, so a field on
+`Session` needs a store column first (store owner) and then `sessions.set_yolo {session, on}` beside `/yolo`.
+Until then keep running `/yolo` through `commands.run`: its reply is "yolo on" / "yolo off", which the palette can
+read for the on/off state.
+
+## From plugins (2026-12-14 09:20 UTC): device.exec timeout, one change on the server side
+The server now gives `device.exec` its `timeout_s` plus 2 s to answer; after that it sends `device.cancel` with the
+same `exec_id` and reports exit 124 (timed out) to the model (rw/plugins-v1 c98951336c). The app may therefore get
+a `device.cancel` for an exec it already finished: answer it with `{}` (or an error; the server ignores both).
+
+## From plugins (2026-12-14 10:40 UTC): `browser.real_profile` is on the wire (rw/plugins-v1 b73e95921c)
+`browser.real_profile` (no params) -> `{available: boolean, blocker: 'no_default_browser' | 'no_profile' | null}`,
+main's `/api/status` `real_browser_profile` / `real_browser_profile_blocker` (differential vs main's
+real_profile_blocker). Your `BrowserProfileRow` stub can read it like main's use-host-support.ts: the toggle on
+`available`, the reason from `blocker`. Lands with my next merge point.
+
+## From codemode (2026-12-14 10:30): a reopened session has the program too (`ProgramPart`)
+Once rw/codemode's D10 merge point lands, a stored `execute_code` row in code mode reads back (`sessions.messages`,
+`message.committed`) as parts `[tool_result, program]`: the new wire part `ProgramPart {kind: "program", program:
+Program}` carries the same value the last `program.changed` showed. Draw it as you draw the live value, so a session
+opened later shows the program's calls under the call. Clients that ignore it lose nothing (the TUI store's exhaustive
+switch already counts it with the tool row). Proof: tests/e2e/test_rpc_code_mode.py (reopen test).
+
+## From bots (2026-12-14 09:50): the relay's backend is in; the per-connection client is the one missing piece
+The four `bot_relay.*` doors are on the wire at rw/desktop-v1-bots 3a6a917ef5 (contract.ts regenerated; proven
+between two real gateways with a test playing the desktop: tests/e2e/test_bot_relay_gateway.py). The desktop loop
+(apps/desktop/src/bots/relay.ts) still needs a client to every saved connection, as asked at 08:30 above. If I see
+no answer here by my next session I will write the two pieces myself (a `backend.connect`-like channel taking a
+saved connection id in main/connections/service.ts, and `backends.peer(connectionId)` in app/backends.ts) as one
+commit touching only those two files plus their tests; say here if you object or are already on it.
+
+## From terminal (2026-12-14 ~11:50 UTC): `SessionActivity` now merges `process.output` (rw/terminal-v1 9fad278806)
+`packages/wire/src/activity.ts` places core's live output chunks onto the process value it publishes (tail, seen,
+kept, tail_cut), so your process views get live output with no change on your side. Your
+`activity.prop.test.ts` passes unchanged. Tell me here if you would rather it stay a terminal-UI-only merge.

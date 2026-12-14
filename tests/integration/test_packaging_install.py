@@ -100,6 +100,29 @@ def place(tmp_path: Path) -> Path:
     return path
 
 
+def _holders(root: Path) -> str:
+    """The processes whose working directory, executable or arguments are under `root`."""
+    found = []
+    for proc in Path("/proc").iterdir():
+        try:
+            cwd, exe = os.readlink(proc / "cwd"), os.readlink(proc / "exe")
+            argv = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        if str(root) in f"{cwd} {exe} {argv}":
+            found.append(f"{proc.name} cwd={cwd} {argv[:300]}")
+    return "\n".join(found)
+
+
+def _survivors(root: Path, before: str) -> str:
+    """What is left under `root` (with modification times), and who held it before and after."""
+    if not root.exists():
+        return ""
+    left = [f"{p.relative_to(root)} {p.lstat().st_mtime_ns}" for p in sorted(root.rglob("*"))[:200]]
+    return (f"\nleft behind:\n{chr(10).join(left)}\nprocesses before:\n{before}\nprocesses after:\n"
+            f"{_holders(root)}")
+
+
 @network
 def test_install_twice_then_survive_a_broken_update(place: Path) -> None:
     source = _snapshot(place / "source")
@@ -217,9 +240,10 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
 
     plan = uninstall("--dry-run")
     assert plan.returncode == 0 and f"Code checkout: {checkout}" in plan.stdout, plan.stdout + plan.stderr
+    before = _holders(checkout)
     gone = uninstall("--yes")
-    assert gone.returncode == 0, gone.stdout + gone.stderr
+    assert gone.returncode == 0, gone.stdout + gone.stderr + _survivors(checkout, before)
     assert "Traceback" not in gone.stdout + gone.stderr
-    assert not checkout.exists() and not link.is_symlink(), gone.stdout
+    assert not checkout.exists() and not link.is_symlink(), gone.stdout + _survivors(checkout, before)
     assert (home / ".hermes" / "config.yaml").is_file() and (home / ".hermes" / "relay-plugins.toml").is_file()
     assert "Your configuration and data have been preserved:" in gone.stdout

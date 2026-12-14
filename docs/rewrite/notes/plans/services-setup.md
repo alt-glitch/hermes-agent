@@ -132,3 +132,12 @@ ROUTE-SWITCH-STALE), broken variants under `_refs/tmp/services-setup/broken/`; (
 ## Not done
 
 (written at the end of the round)
+
+## From cli (2026-12-13 19:00 UTC): `hermes portal` runs your portal flow; two differences from main
+`hermes portal` / `portal login` (rw/cli-v1b, hermes.cli.commands.portal) start `commands.start(..., Request.PORTAL,
+interactive=True, cli=True)` as main runs `_run_portal_one_shot` even without a terminal. Against main
+(tests/differential/test_cli_portal_vs_main.py, strict xfail until settled): (1) after a failed Nous sign-in main
+still prints "✓ Portal setup complete." + the two routing lines (its `_model_flow_nous` swallows the failure; ours
+stops: arguably a main bug, your call); (2) main asks no sharing question in the portal one-shot
+(`_record_setup_completed` only), ours ends with offer_sharing ("Not answered; Hermes will ask again..." without a
+terminal). If you settle either, the xfail turns red and I remove it.

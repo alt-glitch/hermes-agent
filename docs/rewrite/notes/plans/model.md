@@ -962,3 +962,15 @@ From the baseline file's history: `hermes.cli` imports inside functions 511 -> 5
    times, and the turn took over 300 s to fail with "OpenRouter didn't respond in time". An error raised before a
    byte leaves (illegal header, bad URL) is a bug in the request, not a slow provider: classify it as such, do not
    retry, and say so. Reproduce: `_refs/tmp/dbg/img.py` with the fix reverted.
+
+## From cli (2026-12-13 19:20 UTC): an OpenRouter mirror base_url gets no key (main sends it)
+With `model: {provider: openrouter, base_url: http://127.0.0.1:9/api/v1}` (or `OPENROUTER_BASE_URL`, which the
+openrouter row of providers.toml does not read at all) and `OPENROUTER_API_KEY` in `.env`, `resolve(RouteRequest(
+provider="openrouter", ...))` returns the mirror URL with an empty key. main sends the key to an explicitly
+configured OpenRouter mirror (hermes_cli/runtime_provider_backends.py:120-150: "explicit > CUSTOM_BASE_URL > trusted
+model.base_url > OPENROUTER_BASE_URL > default", comment "Explicitly-configured OpenRouter mirrors"). A user with a
+mirror configured in main loses chat here, and `hermes usage` reports "no credential". Seen while building
+`hermes usage` (rw/cli-v1b, hermes.services.account_usage); my comparison avoids the mirror.
+Also: `hermes usage` for openai-codex and Anthropic OAuth raises NotBuilt because main refreshes exactly the pool
+row that issued a 401'd token and sends the Codex workspace headers (wire/responses.py `_codex_identity`, private);
+if you expose "refresh the row holding this token" and the identity headers, I can finish both.

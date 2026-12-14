@@ -20,7 +20,7 @@ import os
 import select
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from hermes.core.background import (
     Finished,
     Lost,
     Output,
+    OutputChunk,
     Process,
     ProcId,
     Running,
@@ -46,14 +47,17 @@ from hermes.core.background import (
     termination_source,
 )
 from hermes.core.home import Home
-from hermes.core.proc import ProcessId
+from hermes.core.json import as_int, as_str, as_strings
+from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId
 from hermes.core.redact import Mode, Redactor
 from hermes.core.text import strip_ansi
 from hermes.core.units import EpochSeconds, epoch_seconds
-from hermes.tools.exec.backends.contract import Backend, BackendError, Job
+from hermes.tools.exec.backends.contract import Backend, BackendError, ExitUnseen, Job
+from hermes.tools.exec.backends.local import ReattachedJob, still_running
 from hermes.tools.exec.completion import Completion, Notice
 from hermes.tools.exec.output import redaction_source
-from hermes.tools.exec.results import Receipt, prune_results, receipts, tail_of
+from hermes.tools.exec.results import Receipt, made_by, prune_results, receipts, tail_of
+from hermes.tools.exec.spawn import Tree
 
 KEEP_CHARS = 200_000
 COMPLETION_CHARS = TAIL_CHARS
@@ -62,6 +66,9 @@ _WATCH_SPACING_S = 15.0
 _WATCH_STRIKES = 3
 _WATCH_LIFETIME = 8
 _HEARTBEAT_MIN = 60
+_OUTPUT_EVERY_S = 0.5                  # what a process printed reaches a follower at most this often
+_LINE_IDLE_S = 2.0                     # an unfinished line this quiet is sent as it is (a prompt, a progress bar)
+_LINE_MAX = 4096                       # and an unfinished line this long
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +83,7 @@ class Launch:
     persist: bool = False
     pty: bool = False
     turn: int = 0                      # the user turn of the conversation that started it
+    call: str = ""                     # the tool call that started it ("" outside one)
 
 
 class Tail:
@@ -119,7 +127,8 @@ class Proc:
         self.watch_why = ""                     # why watching stopped, once it has
         self.beat_seq, self.beat_next, self.beat_total = 0, self.started + max(launch.heartbeat, _HEARTBEAT_MIN), 0
         self.last_read = 0.0
-        self.host_id = ProcessId.read(job.pid) if job.pid and backend == "local" else None
+        self.reattached: float | None = None   # when this program took it over from a dead one
+        self.told, self.told_at, self.printed_at = 0, 0.0, 0.0  # output a follower has (offset), and when
 
     @property
     def watch(self) -> Watch:
@@ -142,9 +151,13 @@ class Processes:
     """
 
     def __init__(self, *, home: Home, owner: str, redactor: Redactor, grace: float,
-                 observe: Callable[[Process], None] | None = None) -> None:
+                 observe: Callable[[Process], None] | None = None,
+                 printed: Callable[[], Callable[[OutputChunk], None] | None] | None = None,
+                 posted: Callable[[], None] | None = None) -> None:
         self.home, self.owner, self.redactor, self.grace = home, owner, redactor, grace
         self.observe = observe              # told the value at start, at the end, at each watch match
+        self.printed = printed              # who is told what a process prints now (throttled, whole lines, redacted)
+        self.posted = posted                # told after each notice is left for the conversation
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
@@ -164,7 +177,21 @@ class Processes:
     def start(self, backend: Backend, script: str, launch: Launch) -> Proc:
         """Start *script* in the background. Raises `OSError` or `BackendError` when it cannot."""
         job = backend.start(script, cwd=launch.cwd, pty=launch.pty)
-        proc = Proc(new_proc_id(), launch, job, self.owner, backend.name)
+        return self._track(Proc(new_proc_id(), launch, job, self.owner, backend.name))
+
+    def adopt(self, orphan: Orphan) -> Proc:
+        """Take over a process a dead program left running (`claim`): watched and stoppable like any other, ending
+        `Lost(exit_unseen)` when it ends by itself (its exit status went to the dead program). It prints to nobody
+        now, so nothing is read and no watch pattern can match; and, as `main`, the model is not told of its end
+        (no completion was collected): surfaces see the value change."""
+        proc = Proc(orphan.id, orphan.launch, ReattachedJob(orphan.tree), orphan.owner, orphan.backend)
+        proc.started, proc.reattached = orphan.started, time.time()
+        proc.eof, proc.notify = True, False
+        if orphan.launch.watch:
+            proc.watch_off, proc.watch_why = True, "its output cannot be read since it was reattached"
+        return self._track(proc)
+
+    def _track(self, proc: Proc) -> Proc:
         proc.completion.subscribe(lambda outcome: self._finished(proc, outcome))
         with self._lock:
             self._procs[proc.id] = proc
@@ -186,11 +213,13 @@ class Processes:
         receipt = str(proc.receipt) if proc.receipt else None
         launch = proc.launch
         return Process(id=proc.id, command=self.redact_command(launch.command), cwd=launch.cwd, backend=proc.backend,
-                       pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn),
+                       pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn,
+                                                            call=made_by(launch.call)),
                        started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
                        persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
                        output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
-                                     receipt=receipt, read=proc.consumed), watch=proc.watch)
+                                     receipt=receipt, read=proc.consumed), watch=proc.watch,
+                       reattached_at=epoch_seconds(proc.reattached) if proc.reattached is not None else None)
 
     def _tell(self, proc: Proc) -> None:
         if self.observe is not None:
@@ -235,6 +264,9 @@ class Processes:
             code = proc.job.poll()
             if code is None or proc.killing:
                 return None
+            if isinstance(code, ExitUnseen):
+                self._publish(proc, Lost(cause="exit_unseen", at=_now()))
+                return proc.completion.get()
             now = time.monotonic()
             proc.exited_seen = proc.exited_seen or now
             if proc.eof or now - proc.exited_seen > _LINGER_S:
@@ -254,6 +286,40 @@ class Processes:
             if not chunk:
                 return
             self._watch_lines(proc, proc.tail.feed(chunk))
+            proc.printed_at = time.monotonic()
+
+    def follow(self, proc: Proc, after: int) -> OutputChunk:
+        """What *proc* printed from offset *after* (characters printed, `Output.seen`) to its last whole line,
+        redacted; what was dropped before anyone asked is a `gap`, never invented. An unfinished line is held back
+        until it ends, grows past `_LINE_MAX`, stays quiet `_LINE_IDLE_S`, or the process finishes."""
+        finished = self.settle(proc) is not None
+        with proc.lock:
+            held, seen, quiet = proc.tail.text, proc.tail.total, time.monotonic() - proc.printed_at
+        first = seen - len(held)           # the offset of the oldest character held
+        start = min(max(after, first), seen)
+        text = held[start - first:]
+        if not finished and quiet < _LINE_IDLE_S and (cut := text.rfind("\n") + 1) < len(text) \
+                and len(text) - cut < _LINE_MAX:
+            text = text[:cut]
+        return OutputChunk(process=proc.id, offset=start, next=start + len(text), text=self.redact_as(
+            text, proc.launch.command) if text else "", gap=start > after, done=finished and start + len(text) == seen)
+
+    def _tell_output(self, proc: Proc, *, final: bool = False) -> None:
+        """Hand the follower what *proc* printed since the last time, at most every `_OUTPUT_EVERY_S` (and once more,
+        `done`, at its end). While nobody follows, nothing is redacted or sent: the next follower starts at the
+        newest line end (what came before is `processes.follow`'s to read)."""
+        if not final and time.monotonic() - proc.told_at < _OUTPUT_EVERY_S:
+            return
+        observe = self.printed() if self.printed is not None else None
+        if observe is None:
+            with proc.lock:
+                held, seen = proc.tail.text, proc.tail.total
+            proc.told = seen - (len(held) - held.rfind("\n") - 1)
+            return
+        chunk = self.follow(proc, proc.told)
+        if chunk.text or chunk.done or chunk.gap:
+            proc.told, proc.told_at = chunk.next, time.monotonic()
+            observe(chunk)
 
     def _publish(self, proc: Proc, state: Finished) -> None:
         proc.completion.set_once(state)
@@ -324,6 +390,8 @@ class Processes:
         with self._arrived:
             self._inbox.append(notice)
             self._arrived.notify_all()
+        if self.posted is not None:
+            self.posted()
 
     # --- the monitor ----------------------------------------------------------------------
 
@@ -341,10 +409,13 @@ class Processes:
                 due = proc.job.fileno() is None and now - proc.last_read >= proc.job.interval
                 if due or proc.job.fileno() in ready or proc.eof or proc.job.poll() is not None:
                     self.settle(proc)
+                if proc.running:
+                    self._tell_output(proc)
                 self._beat(proc)
 
     def _finished(self, proc: Proc, state: Finished) -> None:
         proc.job.release()
+        self._tell_output(proc, final=True)
         self._save_receipt(proc, state)
         self._checkpoint()
         value = self.value(proc)
@@ -442,7 +513,8 @@ class Processes:
             directory = self.home.mkdir("logs", "process-results")
             record = {"id": proc.id, "command": self.redact_command(proc.launch.command, force=True),
                       "cwd": proc.launch.cwd, "backend": proc.backend, "pty": proc.launch.pty,
-                      "turn": proc.turn, "exited_at": state.at, "heartbeat_seconds": proc.launch.heartbeat,
+                      "turn": proc.turn, "tool_call_id": proc.launch.call, "reattached_at": proc.reattached,
+                      "exited_at": state.at, "heartbeat_seconds": proc.launch.heartbeat,
                       "persist_on_release": proc.launch.persist, "consumed": proc.consumed,
                       "output_seen": proc.tail.total, "output_kept": len(proc.tail.text),
                       "watch_patterns": [self.redact_command(p, force=True) for p in proc.launch.watch],
@@ -471,11 +543,15 @@ class Processes:
             fs.update_json(self.home.path / "processes.json", change, default=list, mode=0o600)
 
     def _entry(self, proc: Proc, owner_pid: int) -> dict[str, Any]:
-        host = proc.host_id
-        ticks = host.start_ticks * os.sysconf("SC_CLK_TCK") // 100 if host and host.start_ticks is not None else None
+        """`main`'s entry, plus what a later program needs to reattach the process: the tree's identity (`host_id`,
+        `exec_tag`) and how it was started (`backend`, `pty`, `turn`, `tool_call_id`). `main` ignores the extra keys."""
+        tree = proc.job.tree
+        host = tree.leader if tree is not None else None
+        ticks = host.start_ticks * os.sysconf("SC_CLK_TCK") // TICKS_PER_SECOND \
+            if host and host.start_ticks is not None else None
         return {"session_id": proc.id, "command": self.redact_command(proc.launch.command, force=True),
                 "pid": proc.job.pid,
-                "pid_scope": "host" if proc.backend == "local" else "sandbox", "host_start_time": ticks,
+                "pid_scope": "host" if tree is not None else "sandbox", "host_start_time": ticks,
                 "systemd_unit": "", "wsl_chain": False, "cwd": proc.launch.cwd, "started_at": proc.started,
                 "task_id": proc.owner, "owner_task_id": proc.owner, "session_key": proc.owner,
                 "watcher_platform": "", "watcher_chat_id": "", "watcher_user_id": "", "watcher_user_name": "",
@@ -483,26 +559,123 @@ class Processes:
                 "parent_session_id": proc.owner, "notify_on_complete": proc.notify, "completion_output_chars": 0,
                 "watch_patterns": [self.redact_command(p, force=True) for p in proc.launch.watch],
                 "heartbeat_seconds": proc.launch.heartbeat,
-                "persist_on_release": proc.launch.persist, "output_log": "", "owner_pid": owner_pid}
+                "persist_on_release": proc.launch.persist, "output_log": "", "owner_pid": owner_pid,
+                "backend": proc.backend, "pty": proc.launch.pty, "turn": proc.turn, "tool_call_id": proc.launch.call,
+                "host_id": host.to_json() if host is not None else None,
+                "exec_tag": tree.tag if tree is not None else None}
+
+
+@dataclass(frozen=True, slots=True)
+class Orphan:
+    """A process a dead program started and left running on this host, as its `processes.json` entry recorded it:
+    what `Processes.adopt` needs to take it over."""
+
+    id: ProcId
+    owner: str
+    """The conversation (session id) that started it."""
+    launch: Launch
+    tree: Tree
+    started: float
+    backend: str
+
+
+def orphaned(home: Path, owners: Set[str]) -> bool:
+    """Whether a dead program left processes of these conversations in `processes.json` (read only): the next
+    owner of the conversation should `reattach` them."""
+    try:
+        rows = fs.read_json(home / "processes.json")
+    except OSError:
+        return False
+    me = os.getpid()
+    return isinstance(rows, list) and any(
+        isinstance(row, dict) and row.get("task_id") in owners and _gone(row.get("owner_pid"), me) for row in rows)
+
+
+def claim(home: Path, owners: Set[str]) -> list[Orphan]:
+    """Take over, in `processes.json`, every process of these conversations whose owner died while it still runs
+    here (the same incarnation, by `main`'s rule: 7550800d8b): its entry now names this program as owner, so no
+    other program takes it too. Run `recover` first: what is gone is settled there. Returns what to `adopt`."""
+    me = os.getpid()
+    taken: list[Orphan] = []
+
+    def change(current: object) -> list[object]:
+        rows: list[object] = current if isinstance(current, list) else []
+        out: list[object] = []
+        for row in rows:
+            orphan = _orphan(row, owners, me) if isinstance(row, dict) else None
+            if orphan is not None and isinstance(row, dict):
+                taken.append(orphan)
+                row = {**row, "owner_pid": me, "host_id": orphan.tree.leader.to_json()}
+            out.append(row)
+        return out
+    with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
+        fs.update_json(home / "processes.json", change, default=list, mode=0o600)
+    return taken
+
+
+def _gone(pid: object, me: int) -> bool:
+    return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
+
+
+def _leader(row: Mapping[str, object]) -> ProcessId | None:
+    """The incarnation a host entry names, when it may still run: from this build's `host_id`, or from `main`'s
+    `pid` + `host_start_time` (clock ticks) checked against what runs under the pid now; None when it is gone or
+    the pid was reused."""
+    recorded = row.get("host_id")
+    if isinstance(recorded, dict):
+        try:
+            leader = ProcessId.parse(recorded)
+        except (TypeError, ValueError, KeyError):
+            return None
+        return leader if still_running(leader) else None
+    pid = row.get("pid")
+    if not isinstance(pid, int) or not 0 < pid < 2**31 or (live := ProcessId.read(pid)) is None:
+        return None
+    ticks = as_int(row.get("host_start_time"))
+    if ticks is None or live.start_ticks is None:
+        return live                    # no baseline: liveness alone, as `main`
+    expected = ticks * TICKS_PER_SECOND // os.sysconf("SC_CLK_TCK")
+    return live if abs(expected - live.start_ticks) <= START_TOLERANCE_TICKS else None
+
+
+def _orphan(row: Mapping[str, object], owners: Set[str], me: int) -> Orphan | None:
+    ident, owner = as_str(row.get("session_id")), as_str(row.get("task_id"))
+    if ident is None or owner not in owners or row.get("pid_scope", "host") != "host" \
+            or not _gone(row.get("owner_pid"), me):
+        return None
+    try:
+        process = proc_id(ident)
+    except ValueError:
+        return None
+    leader = _leader(row)
+    started = row.get("started_at")
+    if leader is None or owner is None or not isinstance(started, int | float):
+        return None
+    tag = as_str(row.get("exec_tag"))
+    launch = Launch(command=as_str(row.get("command")) or "", cwd=as_str(row.get("cwd")) or "",
+                    notify=row.get("notify_on_complete") is True, watch=as_strings(row.get("watch_patterns")) or (),
+                    heartbeat=as_int(row.get("heartbeat_seconds")) or 0, persist=row.get("persist_on_release") is True,
+                    pty=row.get("pty") is True, turn=as_int(row.get("turn")) or 0,
+                    call=as_str(row.get("tool_call_id")) or "")
+    return Orphan(id=process, owner=owner, launch=launch, tree=Tree(leader, tag or None), started=float(started),
+                  backend=as_str(row.get("backend")) or "local")
 
 
 def recover(home: Path) -> list[ProcId]:
-    """Settle what a program that died left running in the profile's `processes.json`, so every process it
-    started still reaches exactly one finished state. An entry whose owner is provably gone and whose process is
-    provably gone (or ran in a sandbox the dead owner held) leaves the file and gets one receipt, `Lost(owner_died)`,
-    unless a receipt already says how it ended. Entries of a live owner, and processes still running (a `persist`
-    job, an orphan), are left for their owner or the next look. Returns the ids settled. Idempotent."""
+    """Settle what a program that died left behind in the profile's `processes.json`, so every process it started
+    still reaches exactly one finished state. An entry whose owner is provably gone and whose process is gone too
+    (exited, or its pid now names another process), or ran in a sandbox the dead owner held, leaves the file and
+    gets one receipt, `Lost(owner_died)`, unless a receipt already says how it ended. Entries of a live owner, and
+    processes still running, are left: the next owner of their conversation reattaches them (`claim`). Returns the
+    ids settled. Idempotent."""
     me = os.getpid()
     settled: list[dict[str, object]] = []
-
-    def gone(pid: object) -> bool:
-        return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
 
     def change(current: object) -> list[object]:
         rows: list[object] = current if isinstance(current, list) else []
         kept: list[object] = []
         for row in rows:
-            if isinstance(row, dict) and _abandoned(row, gone):
+            if isinstance(row, dict) and _abandoned(row, me):
                 settled.append(row)
             else:
                 kept.append(row)
@@ -528,8 +701,9 @@ def recover(home: Path) -> list[ProcId]:
     return [proc_id(str(row["session_id"])) for row in settled]
 
 
-def _abandoned(row: dict[str, object], gone: Callable[[object], bool]) -> bool:
-    """A `processes.json` entry whose owner is gone and whose process is gone, or ran in the owner's sandbox."""
+def _abandoned(row: Mapping[str, object], me: int) -> bool:
+    """A `processes.json` entry whose owner is gone and whose process is gone (or reused), or ran in the owner's
+    sandbox."""
     ident = row.get("session_id")
     if not isinstance(ident, str):
         return False
@@ -537,9 +711,9 @@ def _abandoned(row: dict[str, object], gone: Callable[[object], bool]) -> bool:
         proc_id(ident)
     except ValueError:
         return False
-    if not gone(row.get("owner_pid")):
+    if not _gone(row.get("owner_pid"), me):
         return False
-    return row.get("pid_scope", "host") != "host" or gone(row.get("pid"))
+    return row.get("pid_scope", "host") != "host" or _leader(row) is None
 
 
 def _now() -> EpochSeconds:
@@ -552,8 +726,8 @@ def fs_json(value: Any) -> str:
 
 
 def _survivors(proc: Proc) -> list[ProcessId]:
-    members = getattr(proc.job, "members", None)
-    return list(members()) if callable(members) else []
+    tree = proc.job.tree
+    return tree.members() if tree is not None else []
 
 
 # --- wording ----------------------------------------------------------------------------------

@@ -40,7 +40,7 @@ function proc(n: number, state: Process['state'], tail = ''): Process {
     cwd: '/work',
     backend: 'local',
     pty: false,
-    started_by: { session: 'parent', turn: n, via: 'terminal' },
+    started_by: { session: 'parent', turn: n, call: null, via: 'terminal' },
     started_at: NOW - 100 * n,
     notify: false,
     heartbeat_s: 0,
@@ -56,6 +56,7 @@ function proc(n: number, state: Process['state'], tail = ''): Process {
       read: false,
     },
     watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
   }
 }
 
@@ -87,6 +88,10 @@ test('processes: counts, keys for the selected row, the output pane and a stop i
   expect(shown).toContain('turn 2')
   expect(shown).toMatch(/proc_000000000001 · \/work · 35 chars · as of \d\d:\d\d:\d\d/)
   expect(shown).toContain('[vite] ready on 8001')
+  // At 80 columns the hints the row needs stay whole; the least needed go (designer #15: `pgup/pgd…`).
+  const [narrow] = (await frame(panel, value, 80)).split('\n')
+  expect(narrow).toMatch(/↑↓ move · x stop · esc\s*$/)
+  expect(narrow).not.toContain('…')
   expect(panel.key(value, key('x'))).toMatchObject({ kind: 'stop' })
   const stopping = await frame(panel, value)
   expect(stopping).toMatch(/▌ ■ server-1 --port 801\s+stopping…/)
@@ -107,7 +112,15 @@ test('processes: an empty conversation says so in words', async () => {
 })
 
 function child(index: number, goal: string, state: Child['state'], model = 'main-model'): Child {
-  return { index, goal, subagent: `sa-${index}-${goal.length}`, model, session: newSessionId(), state }
+  return {
+    index,
+    goal,
+    subagent: `sa-${index}-${goal.length}`,
+    model,
+    session: newSessionId(),
+    state,
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
+  }
 }
 
 test('agents: one row per live child, the model only when it differs, the selected child in full', async () => {
@@ -147,7 +160,7 @@ test('agents: one row per live child, the model only when it differs, the select
   const lines = shown.split('\n')
   const at = lines.findIndex(l => l.includes('Benchmark the query'))
   expect(lines[at + 1]).toContain('Port the REST endpoint')
-  expect(shown).toContain('other-model · 2s')
+  expect(shown).toContain('other-model · 2.0s')
   expect(shown).toContain('HTTP 400: ImportError')
   expect(shown).toContain('1m 01s')
   expect(lines.filter(l => l.includes('main-model')).length).toBe(1) // the detail pane names it once
@@ -157,4 +170,34 @@ test('agents: one row per live child, the model only when it differs, the select
   expect(shown).toContain('s steer · x stop')
   panel.key(value, key('x'))
   expect(await frame(panel, value)).toMatch(/■ Benchmark the query on the largest home\s+stopping…/)
+})
+
+test("agents: a child's own agents hang under it and the parent's rail runs on past them", async () => {
+  const parent = newSessionId()
+  const running = { kind: 'running' as const, since: NOW - 20, activity: 'terminal', tools: 1 }
+  const first = child(0, 'Survey shard 0', running)
+  const middle = child(1, 'Survey shard 1', running)
+  const last = child(2, 'Survey shard 2', { kind: 'succeeded', summary: 'Clean.', at: NOW, duration_s: 3 })
+  const top: Delegation = {
+    id: 'top',
+    parent,
+    mode: 'background',
+    call: null,
+    started_at: NOW - 30,
+    children: [first, middle, last],
+  }
+  const under: Delegation = {
+    id: 'under',
+    parent: middle.session ?? parent,
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 15,
+    children: [child(0, 'Shard 1a', running)],
+  }
+  const shown = (await frame(new WorkPanel('agents'), { processes: [], delegations: [top, under] })).split(
+    '\n',
+  )
+  const at = shown.findIndex(l => l.includes('Shard 1a'))
+  expect(shown[at]).toMatch(/^ {2}│ {2}└─ ◐ Shard 1a/)
+  expect(shown[at + 1]).toMatch(/^ {2}└─ ✓ Survey shard 2/)
 })

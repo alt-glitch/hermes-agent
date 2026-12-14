@@ -108,6 +108,10 @@ class Commands:
         if answering and not waiting:
             await self.answer_confirm(served, inbound, target, {"approve": "once", "deny": "cancel"}.get(name, name))
             return
+        # `hermes pause` holds what would start a turn: a name `main`'s command table does not know (a skill,
+        # a retired or mistyped name) and `/retry`, refused before it rewinds anything (main c4199a773a).
+        if (command is None or name == "retry") and await rt.held(route, target, [request]):
+            return
         match name:
             case "start":
                 return
@@ -169,11 +173,12 @@ class Commands:
                     return
                 if answer:
                     await rt.say(session, target, answer)
+                # `main`'s gate passed the command; `/retry` was held above, before it rewound
                 if isinstance(seed, SkillLine):   # a retried skill turn: as first sent, its skill unchanged
                     await rt._send(route, inbound, target, [request], str(seed), "queue", skill=True,
-                                   skill_revision=seed.revision, skill_replay=seed.replay)
+                                   skill_revision=seed.revision, skill_replay=seed.replay, pausable=False)
                 elif seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
-                    await rt._send(route, inbound, target, [request], str(seed), "queue")
+                    await rt._send(route, inbound, target, [request], str(seed), "queue", pausable=False)
 
     def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
         from hermes.gateway import slash_access

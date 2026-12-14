@@ -26,6 +26,7 @@ from hermes.agent.conversation.legacy import find
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
+    Ending,
     Image,
     ImageText,
     Inline,
@@ -193,12 +194,17 @@ def test_c6_a_carrier_this_build_writes_is_read_back_as_the_same_summary(
 
 @settings(max_examples=200, deadline=None)
 @given(st.sampled_from(list(StubKind)), st.text(max_size=80), st.one_of(st.none(), st.just("cache/pruned/a.json")),
-       st.lists(st.sampled_from(["git", "pdf"]), max_size=2, unique=True), st.booleans(), st.sampled_from(list(Status)))
+       st.lists(st.sampled_from(["git", "pdf"]), max_size=2, unique=True), st.booleans(),
+       st.builds(Ending, st.sampled_from(list(Status)),
+                 st.one_of(st.none(), st.sampled_from(["person", "expired", "withdrawn", "policy", "hard_block",
+                                                       "hook"])),
+                 st.one_of(st.none(), st.floats(min_value=0, max_value=1e6, allow_nan=False))))
 def test_c7_a_stub_keeps_what_it_is(kind: StubKind, content: str, archive: str | None, skills: list[str],
-                                    failed: bool, state: Status) -> None:
-    """A stub's kind, archive, skills and verdict come back from its parts; edited text is not trusted."""
+                                    failed: bool, ended: Ending) -> None:
+    """A stub's kind, archive, skills and verdict, and how the call ended (who refused it, how long it ran), come
+    back from its parts; edited text is not trusted."""
     stub = Stub(kind, content, archive, tuple(skills), failed)
     for body in (stub, None):
-        kept = codec.tool_parts(state, body, content)
-        assert codec.decode_tool(json.loads(json.dumps(kept)), content) == (state, body)
-        assert codec.decode_tool(kept, content + "edited") == (None, None)
+        kept = codec.tool_parts(ended, body, content)
+        assert codec.decode_tool(json.loads(json.dumps(kept)), content) == codec.ToolRow(ended, body)
+        assert codec.decode_tool(kept, content + "edited") == codec.ToolRow()

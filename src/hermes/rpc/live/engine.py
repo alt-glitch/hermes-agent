@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from hermes import plugins
 from hermes.agent import (
@@ -38,6 +38,7 @@ from hermes.agent import (
     Compacted,
     CompactionReport,
     Event,
+    MemoryUnavailable,
     MessageStarted,
     NoReply,
     OpenQuestion,
@@ -59,6 +60,7 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     TurnEnded,
+    TurnResult,
     Upload,
     UsageReported,
     UserMessage,
@@ -66,18 +68,20 @@ from hermes.agent import (
     titles,
 )
 from hermes.core import ids
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.model.runtimes import left_out_notice
+from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
-from hermes.rpc.handlers.records import tool_end, transcript_message
+from hermes.rpc.handlers.records import refused_by, tool_end, transcript_message
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
@@ -105,7 +109,8 @@ from hermes.rpc.types import (
 from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
-from hermes.tools.exec import process_history, process_values, stop_process
+from hermes.tools.exec import follow_process, process_history, process_values, stop_process
+from hermes.tools.exec.processes import orphaned
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -119,6 +124,19 @@ log = logging.getLogger("hermes.rpc.agent")
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
+
+
+def _unavailable(what: Literal["attachment", "skill", "context"], words: str) -> Ended:
+    return Ended("failed", words, ev.InputUnavailable(input=what, message=words))
+
+
+def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
+    """The agent's classified model failure as the wire's value (None for every turn that did not fail on it)."""
+    failure, route = result.failure, result.failed_on
+    if failure is None or route is None:
+        return None
+    return ev.ModelFailed(reason=failure.reason, message=failure.message, provider=route.provider, model=route.model,
+                          status=failure.status, retry_after=failure.retry_after, attempts=result.attempts)
 
 
 @dataclass
@@ -143,9 +161,16 @@ class AgentEngine:
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     metrics: Recorder = DISCARD
     """Where the conversations' shared metrics go (the profile's recorder)."""
-    background: Callable[[SessionId, Process | Delegation], None] | None = None
+    background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
-    `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
+    `process.changed`), what a process printed (`process.output`), a delegation (a child started, began a tool,
+    ended: `delegation.changed`) or a code-mode program (a call started or ended, the program ended:
+    `program.changed`)."""
+    completions: Callable[[SessionId], None] = lambda _key: None
+    """Told when an open conversation has a notification to run as a turn of its own between the user's (a
+    background delegation's result, a background process's completion or watch match): the registry queues it
+    (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
+    runs no turns between the user's leaves the notification waiting for the next one."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -173,11 +198,13 @@ class AgentEngine:
             return report
 
     def run(self, job: Job, host: Host) -> Ended:
+        if job.completion:
+            return self._deliver(job, host)
         with self._running_session(job.session):
             # Queued turns can wait behind another turn long after initial admission.
             for file in job.attachments:
                 if not Attachments(self.home).available(file):
-                    return Ended("failed", f"{file.name} changed or is unavailable. Attach the file again.")
+                    return _unavailable("attachment", f"{file.name} changed or is unavailable. Attach the file again.")
             uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
@@ -189,7 +216,7 @@ class AgentEngine:
                                                         revision=job.skill_revision or job.queued_revision or "",
                                                         replay=job.skill_replay)
                 except (ValueError, OSError):
-                    return Ended("failed", "The selected skill changed or is unavailable. Check it and resend.")
+                    return _unavailable("skill", "The selected skill changed or is unavailable. Check it and resend.")
                 message = message.with_context(context, skill_revision=revision)
             if job.context_paths and not (job.notice or job.widget or job.instructions):
                 try:
@@ -207,7 +234,7 @@ class AgentEngine:
                 except Cancelled:
                     return Ended("interrupted")
                 except prompt_context.TooLarge as error:
-                    return Ended("failed", str(error))
+                    return _unavailable("context", str(error))
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
@@ -229,7 +256,30 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None)
+        return Ended(outcome, result.notice or result.error or None, _model_failed(result))
+
+    def _deliver(self, job: Job, host: Host) -> Ended:
+        """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
+        notification's envelope, stored under the job's request id). Nothing waiting (another process delivered it,
+        or a wait or a poll already took it): it ends without a turn. More waiting: the registry is told again."""
+        with self._running_session(job.session):
+            opened, _created = self._session(job.session, None, for_turn=True)
+            waiting = opened.session.notices()
+            if not waiting:
+                return Ended("answered")
+            stop = _Stop(job, opened.session)
+            relay = _Relay(self.catalog, job, host, opened.session, False, stop)
+            with job.cancel.on_cancel(stop):
+                result = opened.session.deliver(waiting[0], relay, uid=job.request)
+            host.steers_returned(relay.pushed)
+            opened.last = self.catalog.last_message(opened.session.id)
+            more = bool(opened.session.notices())
+        if more:
+            self.completions(job.session)
+        if result is None:
+            return Ended("answered")
+        return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
+                     _model_failed(result))
 
     def _images(self, job: Job) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
@@ -250,11 +300,18 @@ class AgentEngine:
         return opened.session.surface.selected_toolsets() if opened else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
-        """Read-only results survive eviction, compaction and a fresh server."""
+        """Read-only results survive eviction, compaction and a fresh server. Processes a dead server left
+        running in this conversation are reattached first: the conversation is opened for them (opening it takes
+        them over), so they are listed running and can be stopped, never dropped."""
         opened = self._opened(key)
+        owners = set(self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key))))
+        if orphaned(self.home.path, owners):
+            if opened is None:
+                opened, _ = self._session(key, None)
+            else:
+                opened.session.reattach_processes()
         live = () if opened is None else process_values(opened.session.tool_state)
-        owners = self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key)))
-        return process_history(self.home.path, set(owners), live)
+        return process_history(self.home.path, owners, live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         """Every level: the conversation's own calls, then each child's that delegated in turn (a tree's `parent`
@@ -278,6 +335,11 @@ class AgentEngine:
         opened = self._opened(params.session)
         return opened is not None and opened.session.control_child(
             params.delegation, params.subagent, params.action, params.request)
+
+    def follow_process(self, key: SessionId, process: ProcId, after: int) -> OutputChunk | None:
+        """What a process of an open conversation printed from *after*; None when this server runs no such process."""
+        opened = self._opened(key)
+        return None if opened is None else follow_process(opened.session.tool_state, process, after)
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
@@ -465,9 +527,14 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
+        completions = self.completions
+        opened.session.on_completion(lambda _ready: completions(key))
+        opened.session.tool_state.observe_notice = lambda: completions(key)
         if (background := self.background) is not None:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
+            opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)
             opened.session.tool_state.observe_delegation = lambda value: background(key, value)
+            opened.session.tool_state.observe_program = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)
@@ -563,10 +630,11 @@ class _Relay:
                                                                                                     call.arguments))
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
-            case ToolFinished(call, status, _content):
+            case ToolFinished(call, status, _content, denied_by=denied_by):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result)
+                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result,
+                                            refused_by(status, denied_by))
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)
@@ -588,6 +656,10 @@ class _Relay:
                 for uid in uids:
                     self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
                     self.host.steer_landed(RequestId(uid))
+            case MemoryUnavailable(notice=notice):
+                # A provider left out of this version or one that reports itself down: the user is told once
+                # that built-in memory is used (SPEC-v1 section 6), as the one-shot and the REPL tell them.
+                self.host.notice("warning", notice)
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:

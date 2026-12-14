@@ -78,7 +78,31 @@ def test_a_rejected_request_is_explained_in_mains_words(stdio: Any) -> None:
         "switch models with /model; if it keeps happening, run `hermes doctor`.\n\n"
         "Provider said: HTTP 400: bad request from fake provider\n\n"
         "Your request was not processed. Send it again if you still want me to carry it out.")
+    # The same failure as a value (terminal request R6): a surface offers the action by its reason, never by words.
+    assert finished["failure"] == {"kind": "model", "reason": "format_error",
+                                   "message": "bad request from fake provider", "provider": "custom",
+                                   "model": "fake-model", "status": 400, "retry_after": None,
+                                   "attempts": finished["failure"]["attempts"]}
+    assert finished["failure"]["attempts"] >= 1
     assert peer.call("sessions.get", {"session": "chat-2"})["title"] == "fail now"
+
+
+def test_a_refused_credential_ends_the_turn_with_the_auth_reason(stdio: Any) -> None:
+    peer, _log = stdio([{"status": 401, "error": "invalid api key"}] * 4)
+    peer.call("session.follow", {"session": "chat-4"})
+    peer.call("turn.send", {"session": "chat-4", "request": "r1", "text": "hello", "create": {"source": "tui"}})
+    finished = peer.until("turn.finished")["event"]
+    assert finished["outcome"] == "failed" and finished["error"]
+    assert finished["failure"]["kind"] == "model" and finished["failure"]["reason"] == "auth"
+    assert finished["failure"]["status"] == 401 and finished["failure"]["provider"] == "custom"
+
+
+def test_an_answered_turn_carries_no_failure(stdio: Any) -> None:
+    peer, _log = stdio([{"text": "Hi."}])
+    peer.call("session.follow", {"session": "chat-5"})
+    peer.call("turn.send", {"session": "chat-5", "request": "r1", "text": "hello", "create": {"source": "tui"}})
+    finished = peer.until("turn.finished")["event"]
+    assert finished["outcome"] == "answered" and finished["failure"] is None and finished["error"] is None
 
 
 def test_a_stored_reply_keeps_its_reasoning(stdio: Any) -> None:

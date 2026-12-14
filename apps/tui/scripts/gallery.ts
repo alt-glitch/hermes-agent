@@ -15,6 +15,10 @@ import { toolLine, turnErrorRows } from '../src/views/states'
 import { conversationRows } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
 import type { Delegation, Process, ProcessState } from '@hermes/wire'
+import { measureWith } from '../src/text/width'
+import { rendererMeasure } from '../src/ui/measure'
+
+measureWith(rendererMeasure)
 
 const out = process.argv[2] ?? 'gallery'
 mkdirSync(out, { recursive: true })
@@ -83,7 +87,7 @@ function proc(
     command,
     cwd: '~/src/hermes-agent',
     backend,
-    started_by: { via: 'terminal', session: 'local-parent', turn: 1 },
+    started_by: { via: 'terminal', session: 'local-parent', turn: 1, call: null },
     watch: { patterns: [], hits: 0, off: null },
     heartbeat_s: 0,
     notify: false,
@@ -92,6 +96,7 @@ function proc(
     state,
     started_at: started,
     output: output(tail, tail.length * 40, tail.length > 200),
+    reattached_at: null,
   }
 }
 
@@ -229,6 +234,7 @@ const TOP: Delegation = {
       goal: 'Survey every place that lists or searches sessions',
       session: sid('s-a'),
       model: 'sonnet-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: {
         kind: 'succeeded',
         at: NOW - 25,
@@ -242,6 +248,7 @@ const TOP: Delegation = {
       goal: 'Benchmark the query on the largest home (1,955 sessions)',
       session: sid('s-b'),
       model: 'haiku-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: {
         kind: 'running',
         activity: 'terminal',
@@ -255,6 +262,7 @@ const TOP: Delegation = {
       goal: 'Port the REST endpoint to the new query',
       session: sid('s-c'),
       model: 'sonnet-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: {
         kind: 'failed',
         at: NOW - 25,
@@ -268,6 +276,7 @@ const TOP: Delegation = {
       goal: 'Write the property tests for cursor stability',
       session: null,
       model: 'sonnet-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: { kind: 'queued' },
     },
   ],
@@ -285,6 +294,7 @@ const SUB: Delegation = {
       goal: 'Generate a synthetic home of the same shape',
       session: sid('s-b0'),
       model: 'haiku-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: {
         kind: 'succeeded',
         at: NOW - 25,
@@ -298,6 +308,7 @@ const SUB: Delegation = {
       goal: 'Time first page, keystroke search, deep page',
       session: sid('s-b1'),
       model: 'haiku-4.5',
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
       state: { kind: 'running', activity: null, tools: 0, since: NOW - 12 },
     },
   ],
@@ -315,7 +326,8 @@ const SUBSUB: Delegation = {
       goal: 'Run the same timings against main',
       session: sid('s-b1a'),
       model: 'haiku-4.5',
-      state: { kind: 'interrupted', at: NOW - 20, duration_s: 5, summary: null },
+      tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
+      state: { kind: 'interrupted', at: NOW - 20, duration_s: 5, summary: null, by: 'parent' },
     },
   ],
 }

@@ -5,7 +5,6 @@
  */
 
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
   newRequestId,
@@ -15,24 +14,23 @@ import {
   type Event,
   type NewSession,
   type QueuedInput,
-  type MessageId,
   type SessionId,
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
 import { Journal } from '../app/journal'
-import { readSession, resolveResume, SessionStream } from '../wire/session-stream'
+import { resolveResume, type SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
-import { SessionState } from '../state/session'
+import type { SessionState } from '../state/session'
 import type { Launch } from '../launch'
-import { Viewport } from '../transcript/viewport'
+import type { Viewport } from '../transcript/viewport'
 import { FULL_DETAILS } from '../transcript/layout'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
 import type { Over } from '../ui/root'
 import { Asking } from './asking'
-import { epilogue, imagePath, newLocalSessionId, nthReply, recordActive } from './answers'
+import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
@@ -44,11 +42,11 @@ import { Confirm } from './confirm'
 import { heard, pressed, Voice } from './voice'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
-import { trace } from './trace'
-
-const PAGE = 200
-/** Command output longer than this many lines is printed into the transcript rather than as a notice. */
-const NOTICE_LINES = 12
+import { LaunchLatency, trace } from './trace'
+import { notices, over } from './frame'
+import { serverCommand, type ServerCommandHost } from './server-command'
+import { Conversation } from './conversation'
+import { signalOf } from '../views/turn'
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -58,8 +56,37 @@ export class TerminalApp {
       if (!this.stopped) this.render()
     })
 
-  private session: SessionState
-  private viewport: Viewport
+  /** The conversation on screen (`./conversation`). */
+  private readonly chat: Conversation = new Conversation({
+    client: () => this.backend.client,
+    inputs: () => this.inputs,
+    activeSessionFile: () => this.launch.activeSessionFile,
+    left: () => {
+      this.secret.focus(null)
+      this.history.reset()
+      this.overlays.current = null
+      this.noticesFrom = 0
+      this.composer.disarm()
+      this.inputs.route.active = this.launch.creation.model ?? null
+    },
+    event: e => this.onEvent(e),
+    work: action => this.updateWork(action),
+    note: (level, text) => this.note(level, text),
+    render: () => this.render(),
+    stopped: () => this.stopped,
+  })
+  private get session(): SessionState {
+    return this.chat.session
+  }
+  private get viewport(): Viewport {
+    return this.chat.viewport
+  }
+  private get stored(): boolean {
+    return this.chat.stored
+  }
+  private get stream(): SessionStream {
+    return this.chat.stream
+  }
   private readonly journal: Journal
   private readonly drafts = new Map<SessionId, ChatInputs>()
   private get inputs(): ChatInputs {
@@ -79,8 +106,7 @@ export class TerminalApp {
   private strings = new Strings()
   private readonly voice = new Voice()
   private settings: Settings = DEFAULT_SETTINGS
-  /** `/new TITLE`: the name the next new conversation is stored with. */
-  private title: string | null = null
+  private profileRead = false
   private readonly history: History
   private readonly overlays = new Overlays({
     session: () => this.session,
@@ -90,28 +116,21 @@ export class TerminalApp {
     stopped: () => this.stopped,
     cols: () => this.size().cols,
     theme: () => this.look.theme,
-    open: id => this.open(id),
+    open: id => this.chat.open(id),
     work: action => this.updateWork(action),
-    jump: (session, message) => this.jump(session, message),
+    jump: (session, message) => this.chat.jump(session, message),
     note: (level, text) => this.note(level, text),
     render: () => this.render(),
   })
   private commands: readonly Command[] = []
   private connection: Connection = { s: 'starting' }
-  private readonly stream = new SessionStream(() => this.render())
-  private navigation = 0
-  private stored = false
-  private fetching: Promise<void> | null = null
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private lastTick = 0
   private everReady = false
-  // Shared metrics' launch-to-ready time, once per TUI process; the backend latches on the launch id too,
-  // so a restarted backend never counts it twice (`main`'s startupLatency.ts).
-  private readonly launchId = randomUUID()
-  private readyReported = false
+  private readonly launched = new LaunchLatency()
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -131,10 +150,12 @@ export class TerminalApp {
       readonly edit: (text: string) => Promise<string | null>
       /** Mouse tracking on or off (`/mouse`); whether it is now on. */
       readonly mouse?: (on?: boolean) => boolean
+      /** `hermes ARGS` in this terminal with the UI suspended (`/setup`): its exit code, or why it did not start. */
+      readonly hermes?: (
+        args: readonly string[],
+      ) => Promise<{ readonly code: number | null; readonly error?: string }>
     } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
   ) {
-    this.session = new SessionState(newLocalSessionId())
-    this.viewport = this.makeViewport()
     this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
@@ -156,7 +177,6 @@ export class TerminalApp {
       const chat = this.session
       void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
     },
-    note: text => this.note('info', text),
   })
 
   /** What the terminal's own commands (`./commands`) may do. */
@@ -164,13 +184,21 @@ export class TerminalApp {
     quit: code => this.quit(code),
     openWork: tab => this.overlays.work(tab),
     openSessions: () => this.overlays.sessions(),
-    resume: target => this.updateWork(this.open(resolveResume(this.backend.client, target))),
+    resume: target => this.updateWork(this.chat.open(resolveResume(this.backend.client, target))),
     openModels: args => this.updateWork(this.overlays.models(args)),
     fresh: async title => {
-      this.activate(newLocalSessionId(), false)
-      this.title = title || null
-      await this.stream.select(this.backend.client, this.session.id, e => this.onEvent(e))
+      this.chat.activate(newLocalSessionId(), false)
+      this.chat.title = title || null
+      await this.chat.follow(this.session.id)
     },
+    hermes: async args => {
+      const run = this.chrome.hermes
+      if (run === undefined) return { code: null, error: 'this terminal cannot hand itself over' }
+      const done = await run(args)
+      this.render()
+      return done
+    },
+    reread: () => this.readProfile(),
     busy: () => this.session.turn.kind === 'running',
     confirmsDestructive: () => this.settings.confirmDestructive && !this.launch.noConfirm,
     confirm: ask => {
@@ -222,26 +250,14 @@ export class TerminalApp {
     voice: () => ({ state: this.voice, key: this.settings.recordKey.label }),
   }
 
-  private makeViewport(): Viewport {
-    const s = this.session
-    return new Viewport(s.store, {
-      tool: call => s.tool(call, Date.now() / 1000),
-      calls: id => s.callsOf(id),
-      delegated: call => s.delegated(call, Date.now() / 1000),
-      background: call => {
-        const process = s.processOf(call.call, call.arguments)
-        return process === undefined ? undefined : { process, now: Date.now() / 1000 }
-      },
-    })
-  }
-
   start(): void {
     this.timer = setInterval(() => {
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
       // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
       const second = Math.floor(Date.now() / 1000)
-      if (second !== this.lastTick && this.liveWork()) {
+      const live = this.session.live() // its clock and spinner keep moving while you read
+      if (second !== this.lastTick && (live.agents || live.processes)) {
         this.lastTick = second
         this.render()
       }
@@ -250,37 +266,9 @@ export class TerminalApp {
     trace('first-frame')
   }
 
-  /** Context windows by session and model (`session.info`), fetched once each. */
-  private readonly windows = new Map<string, number | null>()
-
-  /** The open conversation's context window, asked for once it is stored (null until it is known). */
-  private windowOf(): number | null {
-    if (!this.stored || this.connection.s !== 'ready') return null
-    const session = this.session
-    const key = `${session.id}\u0000${session.info?.model ?? ''}`
-    if (this.windows.has(key)) return this.windows.get(key) ?? null
-    this.windows.set(key, null)
-    void (async () => {
-      // A failed ask leaves the gauge as a bare count; it is not retried on every frame.
-      const info = await this.backend.client.call('session.info', { session: session.id }).catch(() => null)
-      if (info === null) return
-      this.windows.set(key, info.context_window)
-      if (session === this.session && !this.stopped) this.render()
-    })()
-    return null
-  }
-
-  /** A background process or a delegated agent runs: its clock and spinner keep moving while you read. */
-  private liveWork(): boolean {
-    const { processes, delegations } = this.session.activity
-    return (
-      processes.some(p => p.state.kind === 'running') ||
-      delegations.some(d => d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'))
-    )
-  }
-
   stop(): void {
     this.stopped = true
+    this.composer.disarm()
     if (this.timer !== null) clearInterval(this.timer)
     this.stream.clear()
   }
@@ -321,10 +309,10 @@ export class TerminalApp {
   private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
     if (first && this.launch.resume !== null)
-      await this.updateWork(this.open(resolveResume(client, this.launch.resume)))
-    else if (this.stored && this.inputs.needsHistory) await this.open(this.session.id)
+      await this.updateWork(this.chat.open(resolveResume(client, this.launch.resume)))
+    else if (this.stored && this.inputs.needsHistory) await this.chat.open(this.session.id)
     const session = this.session
-    if (this.stopped || !(await this.stream.select(client, session.id, e => this.onEvent(e)))) return
+    if (this.stopped || !(await this.chat.follow(session.id))) return
     this.inputs.reload(this.session)
     const [commands, info] = await Promise.all([
       client.call('commands.list').catch(() => null),
@@ -336,7 +324,7 @@ export class TerminalApp {
     if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
     trace('ready')
-    this.reportReady()
+    this.launched.ready(this.backend.client)
     this.checkDisk()
     if (!first || this.launch.seed === null) return
     await this.inputs.sendSeed(this.create(), this.launch.seed)
@@ -351,18 +339,15 @@ export class TerminalApp {
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
-    this.look = { ...this.look, theme: profile.theme, indicator }
+    // The launch's profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch
+    // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
+    // `/mouse` and undo it.
+    if (!this.profileRead && !profile.settings.mouse) this.chrome.mouse?.(false)
+    this.profileRead = true
+    const { reasoning, reasoningFull, compact, focus } = profile.settings
+    const density = compact ? 'compact' : 'comfortable'
+    this.look = { ...this.look, theme: profile.theme, indicator, reasoning, reasoningFull, density, focus }
     this.render()
-  }
-
-  /** Node's process start is the earliest moment the TUI owns: its uptime at the first ready is the launch
-   *  latency. The backend buckets it and drops it unless the profile opted in; fire and forget. */
-  private reportReady(): void {
-    if (this.readyReported) return
-    this.readyReported = true
-    const elapsed = Math.round(process.uptime() * 1000)
-    const report = { surface: 'tui', elapsed_ms: elapsed, launch_id: this.launchId } as const
-    this.backend.client.call('shared_metrics.startup_latency', report).catch(() => null)
   }
 
   /** The draft would be created with nothing but this terminal's source and folder. */
@@ -374,39 +359,6 @@ export class TerminalApp {
 
   private create(): NewSession {
     return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation, ...this.inputs.route.selection }
-  }
-
-  private activate(id: SessionId, stored: boolean): void {
-    this.title = null
-    this.navigation++
-    this.stream.clear()
-    this.secret.focus(null)
-    this.history.reset()
-    this.overlays.current = null
-    this.noticesFrom = 0
-    this.session = new SessionState(id)
-    this.viewport = this.makeViewport()
-    this.stored = stored
-    this.inputs.route.active = this.launch.creation.model ?? null
-  }
-
-  /** Open a stored session: its newest page, then follow its stream. */
-  private async open(target: SessionId | Promise<SessionId>): Promise<void> {
-    const client = this.backend.client
-    const request = ++this.navigation
-    const { info, page } = await readSession(client, target, PAGE)
-    if (this.stopped || request !== this.navigation) return
-    const id = info.id
-    this.activate(id, true)
-    this.session.info = info
-    this.inputs.route.observe(info)
-    this.session.page(page.messages, page.more, false)
-    if (!(await this.stream.select(client, id, e => this.onEvent(e)))) return
-    this.inputs.reload(this.session)
-    void this.updateWork(this.session.work.reset(client))
-    recordActive(this.launch.activeSessionFile, id)
-    this.render()
-    trace('session-drawn')
   }
 
   private async updateWork(action: Promise<void>): Promise<void> {
@@ -432,63 +384,14 @@ export class TerminalApp {
   /** The draft holds a queued message taken back with Up: Ctrl+X deletes it instead of opening the switcher. */
   private editingQueued = false
 
-  /** The text of every message seen waiting in the queue, by request, until its turn finishes. */
-  private readonly waited = new Map<string, string>()
-
+  /** An event on the conversation's stream, after the conversation applied it: the profile, a secret's focus,
+   * the window title and a desktop notification. */
   private onEvent(e: Event): void {
-    if (e.kind === 'reset' && this.stream.subscribed && this.stored)
-      void this.updateWork(this.session.work.reset(this.backend.client))
-    if (e.kind === 'queue.changed') for (const q of e.queue) this.waited.set(q.request, q.text)
-    const queued = e.kind === 'turn.finished' ? this.waited.get(e.request) : undefined
-    if (e.kind === 'turn.finished') this.waited.delete(e.request)
-    this.session.apply(e, Date.now() / 1000)
-    // A queued message the server refused before it ran (a skill changed while it waited) comes back to an
-    // empty composer, so it can be checked and sent again; a newer draft is never replaced.
-    if (e.kind === 'turn.finished' && e.outcome === 'failed' && queued !== undefined && this.draft.empty)
-      this.draft.set(queued)
-    if (e.kind === 'session.updated') this.inputs.route.observe(e.session)
     if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
-    if (e.kind === 'turn.started' && !this.stored) {
-      this.stored = true
-      recordActive(this.launch.activeSessionFile, this.session.id) // the launcher's resume epilogue names it
-      // `/new TITLE`: the stored row takes the name a person gave it (the model's title never replaces it).
-      const [session, title] = [this.session.id, this.title]
-      if (title !== null)
-        void this.updateWork(
-          this.backend.client.call('sessions.update', { session, title }).then(() => undefined),
-        )
-    }
-    const name = this.session.info?.title ?? 'Hermes'
-    if (e.kind === 'turn.started') this.chrome.title(`⏳ ${name}`)
-    if (e.kind === 'prompt.opened') {
-      this.chrome.title(`⚠ ${name}`)
-      this.chrome.notify('Hermes is waiting for your answer')
-    }
-    if (e.kind === 'turn.finished') {
-      this.chrome.title(`✓ ${name}`)
-      this.chrome.notify(e.error === null ? 'Hermes finished' : 'Hermes stopped with an error')
-    }
-    this.render()
-  }
-
-  /** The next older page; a caller while one is on its way waits for that one. */
-  private older(): Promise<void> {
-    this.fetching ??= this.fetchOlder().finally(() => (this.fetching = null))
-    return this.fetching
-  }
-
-  private async fetchOlder(): Promise<void> {
-    const session = this.session
-    const before = session.oldest()
-    if (before === undefined || !session.store.more) return
-    const page = await this.backend.client.call('sessions.messages', {
-      session: session.id,
-      before,
-      limit: PAGE,
-    })
-    if (session !== this.session) return
-    session.page(page.messages, page.more, true)
+    const signal = signalOf(e, this.session.info?.title ?? 'Hermes')
+    if (signal.title !== undefined) this.chrome.title(signal.title)
+    if (signal.notify !== undefined) this.chrome.notify(signal.notify)
     this.render()
   }
 
@@ -656,8 +559,17 @@ export class TerminalApp {
     return epilogue(this.session.store)
   }
 
+  /**
+   * Stop the turn on screen, by its id: a stop that reaches the server after that turn ended (Esc pressed as it
+   * finished) is refused there, so it cannot stop the queued turn that started next (harness 24; main fences
+   * its interrupt to the turn's generation, a218e81c0d). Nothing running, nothing to stop.
+   */
   private async interrupt(): Promise<void> {
-    await this.backend.client.call('turn.interrupt', { session: this.session.id }).catch(() => null)
+    const turn = this.session.turn
+    if (turn.kind !== 'running') return
+    await this.backend.client
+      .call('turn.interrupt', { session: this.session.id, turn: turn.id })
+      .catch(() => null)
   }
 
   private async submit(): Promise<void> {
@@ -753,66 +665,40 @@ export class TerminalApp {
     await this.serverCommand(line)
   }
 
-  /** A slash line the registry answers (`commands.run`). */
-  private async serverCommand(line: string): Promise<void> {
-    const owner = this.navigation
-    const result = await this.backend.client
-      // A conversation not stored yet is unknown to the server: without a session the server starts one for a
-      // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it bare,
-      // so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those are
-      // never dropped (`commands.run` has no `create` yet: plans/slash.md).
-      .call('commands.run', {
-        request: newRequestId(),
-        line,
-        session: this.stored || !this.bareDraft() ? this.session.id : null,
-      })
-      .catch((error: unknown) => ({
-        output: error instanceof Error ? error.message : String(error),
-        session: null,
-      }))
-    if (this.stopped || owner !== this.navigation) return
-    if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
-    // The user asked for this text: a long answer (/help, /config) goes into the transcript in full, where it
-    // scrolls like any message; a short one is a notice above the composer (designer #30).
-    if (result.output.split('\n').length > NOTICE_LINES)
-      this.session.addLocal('system', result.output, Date.now() / 1000)
-    else if (result.output !== '')
-      this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
-    if (result.session !== null && result.session !== this.session.id) {
-      const target = result.session
-      // A session the command is still creating (a skill sent as a draft's first turn) has no row to read yet.
-      const before = this.navigation
-      // open() takes one navigation step: any other means the user went elsewhere meanwhile.
-      await this.open(target).catch(() => (this.navigation === before + 1 ? this.adopt(target) : undefined))
-    }
-    this.render()
+  /** A slash line the registry answers (`commands.run`): `./server-command`. */
+  private readonly forwarded: ServerCommandHost = {
+    run: line =>
+      this.backend.client
+        // A conversation not stored yet is unknown to the server: without a session the server starts one for a
+        // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it
+        // bare, so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those
+        // are never dropped (`commands.run` has no `create` yet: plans/slash.md).
+        .call('commands.run', {
+          request: newRequestId(),
+          line,
+          session: this.stored || !this.bareDraft() ? this.session.id : null,
+        })
+        .catch((error: unknown) => ({ output: errorMessage(error), session: null, effect: null })),
+    navigation: () => this.chat.navigation,
+    stopped: () => this.stopped,
+    sessionId: () => this.session.id,
+    print: text => this.session.addLocal('system', text, Date.now() / 1000),
+    notice: text => this.note('info', text),
+    draft: text => this.draft.set(text),
+    reread: () => void this.readProfile(),
+    quit: () => this.quit(0),
+    checkDisk: () => this.checkDisk(),
+    open: id => this.chat.open(id),
+    adopt: id => this.chat.adopt(id),
   }
 
-  /**
-   * The conversation a command started from a draft (a skill sent as its first turn), when its row cannot be
-   * read yet: it is followed as a new one, like a first send, and is stored at its `turn.started`.
-   */
-  private async adopt(id: SessionId): Promise<void> {
-    const notices = this.session.notices
-    this.activate(id, false)
-    this.session.notices = notices
-    await this.stream.select(this.backend.client, id, e => this.onEvent(e))
+  private async serverCommand(line: string): Promise<void> {
+    await serverCommand(this.forwarded, line)
+    this.render()
   }
 
   // ---- overlays ------------------------------------------------------------------------------
 
-  /** The transcript opened at *message*, older pages loaded until it is there. */
-  private async jump(session: SessionState, message: MessageId): Promise<void> {
-    if (session !== this.session) return
-    if (session.store.stub(message) === undefined) {
-      const before = session.oldest()
-      if (session.store.more) await this.older()
-      if (session.oldest() === before) return this.note('warning', 'that message is no longer in this chat')
-      return this.jump(session, message)
-    }
-    this.viewport.anchor = { kind: 'at', id: message, row: 0 }
-    this.render()
-  }
   // ---- drawing -------------------------------------------------------------------------------
 
   render(): void {
@@ -855,7 +741,7 @@ export class TerminalApp {
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
       model: this.session.info?.model || this.inputs.route.active?.model || '…',
-      window: this.windowOf(),
+      window: this.connection.s === 'ready' ? this.chat.window() : null,
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       // One quiet hint on an empty conversation (designer #17; main Ink's `Try "explain this codebase"`).
       placeholder:
@@ -864,72 +750,40 @@ export class TerminalApp {
           : this.session.store.count === 0 && this.session.turn.kind === 'idle'
             ? 'Ask anything · / for commands · ? for keys'
             : '',
-      notices: [
-        ...this.session.notices.slice(this.noticesFrom).slice(-3),
-        ...(this.stream.problem ? [{ level: 'error' as const, text: this.stream.problem }] : []),
-        ...(error ? [{ level: 'error' as const, text: error }] : []),
-        ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
-        ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
-        ...(this.voice.recording
-          ? [
-              {
-                level: 'warning' as const,
-                text: this.strings.t('own.recording', this.settings.recordKey.label),
-              },
-            ]
-          : []),
-      ],
+      notices: notices({
+        recent: this.session.notices.slice(this.noticesFrom),
+        armed: this.composer.armed,
+        problem: this.stream.problem,
+        error,
+        reminder,
+        hint: this.reminder.hint,
+        recording: this.voice.recording
+          ? this.strings.t('own.recording', this.settings.recordKey.label)
+          : null,
+      }),
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
     })
-    const session = this.session
-    const prompt = session.prompts[0]
-    this.draw(s, {
-      top: s.body.top,
-      sessions:
-        sessions === null
-          ? null
-          : {
-              view: sessions,
-              theme: this.look.theme,
-              now: Date.now() / 1000,
-              width: Math.max(1, cols - 1),
-              height: s.body.height,
-            },
-      card:
-        prompt === undefined || s.card === undefined || s.card.height === 0
-          ? null
-          : {
-              top: s.card.top,
-              frame: {
-                prompt,
-                asked: this.asking.state(prompt),
-                theme: this.look.theme,
-                now: Date.now() / 1000,
-                width: Math.max(20, cols - 1),
-                rows,
-              },
-            },
-      work:
-        work === null
-          ? null
-          : {
-              view: work,
-              theme: this.look.theme,
-              now: Date.now() / 1000,
-              width: Math.max(1, cols - 1),
-              height: s.body.height,
-              model: session.info?.model ?? null,
-              outputAt: id => session.outputAt.get(id),
-            },
-    })
+    this.draw(
+      s,
+      over(s, {
+        cols,
+        rows,
+        now: Date.now() / 1000,
+        theme: this.look.theme,
+        session: this.session,
+        work,
+        sessions,
+        asked: prompt => this.asking.state(prompt),
+      }),
+    )
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(
         rows,
         layoutOptions({ cols, look: this.look, expanded: this.expanded }),
         optionsKey(this.look),
       )
-      if (win.wantsOlder) void this.older()
+      if (win.wantsOlder) void this.chat.older()
     }
   }
 }

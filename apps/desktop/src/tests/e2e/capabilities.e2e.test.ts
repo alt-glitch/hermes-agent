@@ -23,6 +23,17 @@ const addSkill = (home: string, note: string) => {
   )
 }
 
+/** The Market's agent picker (main's "Configuring:" select on the H1 row). */
+const chooseAgent = async (app: AppWindow, name: string) => {
+  await app.click('[aria-label="Configuring:"]')
+  const option = `[...document.querySelectorAll('[role=option]')].find(o=>o.innerText.trim()===${JSON.stringify(name)})`
+  await app.waitFor(`!!(${option})`, `agent option ${name}`)
+  await app.eval(`(${option}).click()`)
+}
+
+/** The search in the Market's tools row (the bar's second row). */
+const SEARCH = '[data-catalog-toolbar] input'
+
 const switchState = async (app: AppWindow, name: string, enabled: boolean) => {
   const selector = `[role="switch"][aria-label="${name}"]`
   await app.waitFor(`!!document.querySelector('${selector}[aria-checked="${enabled}"]:enabled')`, selector)
@@ -44,22 +55,19 @@ test(`portal: capabilities launch a skill in the selected agent and persist tool
   await guard(w, app, 'capabilities-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
     await switchState(app, 'trip-log', true)
-    await app.eval(
-      `const select = document.querySelector('.cap-header select'); select.value = 'scout'; select.dispatchEvent(new Event('change', { bubbles: true }))`,
-    )
+    await chooseAgent(app, 'scout')
     await app.waitFor("location.hash.includes('agentProfile=scout')", 'agent switch')
     await app.click(await switchState(app, 'trip-log', true))
     await switchState(app, 'trip-log', false)
     expect(readFileSync(join(other, 'config.yaml'), 'utf8')).toContain('trip-log')
-    await app.eval(`document.querySelector('[role="tab"][aria-controls$="toolsets"]').focus()`)
-    await app.press('Enter')
+    // Tools moved to an agent's settings in main; the Market still opens the tab from a link.
+    await app.eval('location.hash=location.hash.replace("tab=skills","tab=toolsets")')
     await app.click(await switchState(app, 'terminal', true))
     await switchState(app, 'terminal', false)
-    await app.eval(`document.querySelector('[role="tab"][aria-controls$="skills"]').focus()`)
-    await app.press('Enter')
+    await app.click('[role="tab"][data-tab-id="skills"]')
     await app.click(await switchState(app, 'trip-log', false))
     await switchState(app, 'trip-log', true)
-    await app.eval("document.querySelector('.cap-search input').focus()")
+    await app.eval(`document.querySelector('${SEARCH}').focus()`)
     await app.type('travel log')
     await app.click('[data-skill="trip-log"] .cap-open')
     await app.waitFor(
@@ -100,7 +108,7 @@ test(`portal: capabilities launch a skill in the selected agent and persist tool
     await switchState(next, 'terminal', true)
     await next.eval('location.hash="#/capabilities?tab=skills&agentProfile=missing"')
     await next.waitFor(
-      "!!document.querySelector('.cap-page [role=alert]') && !document.querySelector('.cap-grid')",
+      "!!document.querySelector('.market-page [role=alert]') && !document.querySelector('.cap-grid')",
       'removed owner refused',
     )
   })
@@ -231,7 +239,7 @@ test(`portal: skill bulk changes exclude used and essential skills and persist p
       `document.querySelector('[data-skill="trip-log"]')?.innerText.includes('used 3×')`,
       'usage count',
     )
-    await app.eval("document.querySelector('.cap-search input').focus()")
+    await app.eval(`document.querySelector('${SEARCH}').focus()`)
     await app.type('travel')
     await app.waitFor(
       `!!document.querySelector('[data-skill="hermes-agent"] [role=switch][aria-checked=true]:disabled')`,

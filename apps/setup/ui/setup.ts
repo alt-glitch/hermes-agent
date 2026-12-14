@@ -16,6 +16,13 @@ interface Frame {
   readonly skipped: boolean
   readonly reason: string | null
 }
+/** What Setup found before changing anything (src-tauri/src/marker.rs). */
+interface InstallState {
+  readonly installed: { readonly commit: string; readonly branch: string | null } | null
+  readonly held: string | null
+  /** Started with `--update`: the window updates Hermes instead of installing it. */
+  readonly update: boolean
+}
 interface Line {
   readonly stream: 'stdout' | 'stderr'
   readonly text: string
@@ -48,8 +55,8 @@ function append(text: string): void {
   output.scrollTop = output.scrollHeight
 }
 
-function fail(title: string | null, reason: string): void {
-  element('progress-title').textContent = 'Hermes could not be installed'
+function fail(title: string | null, reason: string, heading = 'Hermes could not be installed'): void {
+  element('progress-title').textContent = heading
   element('failure-stage').textContent = title === null ? '' : `The step “${title}” did not finish.`
   element('failure-reason').textContent = reason
   const output = element('output-box')
@@ -123,6 +130,30 @@ async function runStages(
   return later === null ? null : frame.skipped && stage.needs_user_input ? [stage, ...later] : later
 }
 
+/** `--update`: runs `hermes update` (src-tauri/src/update.rs) as one step, its output live. */
+async function update(): Promise<void> {
+  const title = 'Update Hermes Agent'
+  const row = document.createElement('li')
+  row.textContent = title
+  row.dataset['state'] = 'running'
+  row.dataset['stage'] = 'update'
+  element('stages').replaceChildren(row)
+  element('output').textContent = ''
+  element('progress-title').textContent = 'Updating Hermes'
+  element('failure').hidden = true
+  show('progress')
+  try {
+    await tauri.invoke('run_update', { onLine: new tauri.Channel<Line>(line => append(line.text)) })
+  } catch (error) {
+    row.dataset['state'] = 'failed'
+    fail(title, String(error), 'Hermes could not be updated')
+    return
+  }
+  row.dataset['state'] = 'done'
+  element('ready-title').textContent = 'Hermes is up to date'
+  show('success')
+}
+
 async function openDesktop(): Promise<void> {
   const problem = element('open-error')
   problem.hidden = true
@@ -134,6 +165,29 @@ async function openDesktop(): Promise<void> {
   }
 }
 
+/** Says what is there already: a finished install (installing again repairs it) or an update that holds
+ * it. Started with `--update`, updates instead. */
+async function describe(): Promise<void> {
+  const state = await tauri.invoke<InstallState>('install_state')
+  if (state.update) {
+    updating = true
+    await update()
+    return
+  }
+  const lines: string[] = []
+  if (state.installed !== null) {
+    const { commit, branch } = state.installed
+    lines.push(`Hermes Agent is installed (${commit.slice(0, 12)}${branch === null ? '' : ` on ${branch}`}).`)
+    element('install').textContent = 'Repair'
+  }
+  if (state.held !== null) lines.push(state.held)
+  const note = element('state')
+  note.textContent = lines.join(' ')
+  note.hidden = lines.length === 0
+}
+
+let updating = false
+void describe()
 element('install').addEventListener('click', () => void install())
-element('retry').addEventListener('click', () => void install())
+element('retry').addEventListener('click', () => void (updating ? update() : install()))
 element('open-desktop').addEventListener('click', () => void openDesktop())
