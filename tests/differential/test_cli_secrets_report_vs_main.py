@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
+from pty_pair import stop_daemons
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 NEW = Path(sys.executable).parent / "hermes"
@@ -69,6 +70,8 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: s
             "HERMES_HOME": str(home), "HOME": str(side), "PATH": f"{tools}:{os.environ['PATH']}"}
     done = subprocess.run(argv, env=env, cwd=side, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=180, check=False)
+    if main:
+        stop_daemons(side)  # main may start its default-plugin installer in the background
     stdout = done.stdout.replace(str(side), "<side>")
     return done.returncode, stdout, done.stderr, (tools / "runs.log").read_text().splitlines()
 
@@ -107,3 +110,16 @@ def test_version_prints_no_report(tmp_path: Path) -> None:
     vault, config, dotenv = CASES["applied"]
     theirs, ours = (_run(main, tmp_path, vault, config, dotenv, ("--version",)) for main in (True, False))
     assert theirs[2] == ours[2] == "" and theirs[3] == ours[3] == []
+
+
+def test_the_report_comes_first_whatever_the_arguments(tmp_path: Path) -> None:
+    """`main` applies the sources while it imports, before it reads the arguments: its help, a usage error and a run
+    whose config.yaml `--ignore-user-config` leaves unread all start with the same report."""
+    vault, config, dotenv = CASES["not-configured"]
+    report = _run(False, tmp_path / "report", vault, config, dotenv)[2]
+    assert report.startswith("  Bitwarden Secrets Manager: secrets.bitwarden.enabled is true but BWS_ACCESS_TOKEN")
+    for args in (("--help",), ("secrets", "nosuch"), ("--ignore-user-config", "config", "path")):
+        theirs, ours = (_run(main, tmp_path / "-".join(args), vault, config, dotenv, args) for main in (True, False))
+        assert theirs[2].startswith(report) and ours[2].startswith(report), (args, theirs[2], ours[2])
+        if args[0] == "--ignore-user-config":
+            assert ours == theirs, (theirs, ours)

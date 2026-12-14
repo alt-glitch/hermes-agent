@@ -27,7 +27,7 @@ def environment(home: Home, environ: Mapping[str, str]) -> tuple[dict[str, str],
     """Report the same ownership decision used to withhold a remote profile's keys."""
     if owner := marker(home):
         return dict(environ), owner
-    return secret_sources.for_home(home.path, _with_dotenv(home, environ)), None
+    return secret_sources.for_command(home.path, _with_dotenv(home, environ)), None
 
 
 def source_report(home: Home, environ: Mapping[str, str]) -> list[str]:

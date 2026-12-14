@@ -524,9 +524,10 @@ def any_enabled(section: SecretsSection) -> bool:
 
 
 class _Pulled:
-    """The pull each home's sources made in this process, by what it was made from (`main` marks a home once its
-    start-up pull ran, `_APPLIED_HOMES`): the CLI's start-up report and the command's own environment then share one
-    call to the vault, whatever the cache settings."""
+    """The pull a CLI command's process made for each home, by what it was made from (`main` marks a home once its
+    start-up pull ran, `_APPLIED_HOMES`): the start-up report and the command's own environment share one call to
+    the vault, whatever the cache settings. Long-lived callers (the gateway's profiles, ACP) use `for_home`, which
+    pulls again each time as before (behind the sources' own cache)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -556,8 +557,18 @@ def _switched_on(home: Path, environ: Mapping[str, str]) -> SecretsSection | Non
 
 def for_home(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
     """*environ* (with the home's `.env` over it) with the home's enabled sources applied: for the places that
-    build a profile's environment without its loaded config (the gateway's profiles, the CLI's commands, ACP).
-    A config that does not parse, or no source enabled, leaves it as it is; problems go to the log."""
+    build a profile's environment without its loaded config (the gateway's profiles, ACP). A config that does not
+    parse, or no source enabled, leaves it as it is; problems go to the log."""
+    if (section := _switched_on(home, environ)) is None:
+        return dict(environ)
+    applied, report = overlay(home, section, environ)
+    for line in report.warnings():
+        logger.info("secret source: %s", line)
+    return applied
+
+
+def for_command(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
+    """`for_home` for a CLI command: the pull its start-up report made is reused, never made twice."""
     if (section := _switched_on(home, environ)) is None:
         return dict(environ)
     applied, report = PULLED.pull(home, section, environ)
@@ -576,7 +587,8 @@ def startup_report(home: Path, environ: Mapping[str, str]) -> list[str]:
 
 
 __all__ = ["CACHE", "PULLED", "SOURCES", "ErrorKind", "Fetched", "Outcome", "Report", "Source", "Whoami",
-           "any_enabled", "enabled", "for_home", "helper_version", "launch_only", "missing_op", "op_binary",
-           "op_references", "overlay", "preserved", "resolve_op", "skip_reason", "startup_report", "whoami"]
+           "any_enabled", "enabled", "for_command", "for_home", "helper_version", "launch_only", "missing_op",
+           "op_binary", "op_references", "overlay", "preserved", "resolve_op", "skip_reason", "startup_report",
+           "whoami"]
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["bitwarden", "redaction"]

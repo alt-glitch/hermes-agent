@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
+from pty_pair import stop_daemons
 
 from hermes.core.config.yaml import parse
 
@@ -33,6 +34,8 @@ def _run(main: bool, tmp: Path, args: list[str]) -> tuple[int, str, str, object]
             "HERMES_HOME": str(home), "HOME": str(side)}
     done = subprocess.run(argv, env=env, cwd=side, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=180, check=False)
+    if main:
+        stop_daemons(side)  # main may start its default-plugin installer in the background
     config = parse((home / "config.yaml").read_text()) if (home / "config.yaml").is_file() else None
     return done.returncode, done.stdout, done.stderr, (config or {}).get("secrets")
 

@@ -92,6 +92,8 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: s
             "HERMES_HOME": str(home), "HOME": str(side), "PATH": f"{tools}:{os.environ['PATH']}"}
     done = subprocess.run(argv, env=env, cwd=side, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=180, check=False)
+    if main:
+        stop_daemons(side)  # main may start its default-plugin installer in the background
     runs = sorted(set((tools / "runs.log").read_text().splitlines()))
     # The panel cuts the helper's path (and its version after it) to the column: the cut falls at a place that
     # depends on where pytest put the run, so that one row is compared up to the path.
@@ -227,9 +229,7 @@ def test_setup_without_a_terminal_reads_and_writes_as_mains(tmp_path: Path, case
     """The flag-driven setup (no TTY): what it prints, the `secrets:` block it leaves in config.yaml (as YAML values:
     main rewrites the whole file, this build edits it in place) and the `.env` it leaves."""
     vault, config, dotenv, args = SETUPS[case]
-    theirs = _run(True, tmp_path, vault, config, dotenv, args)
-    stop_daemons(tmp_path / "main")  # main's setup starts its default-plugin installer in the background
-    ours = _run(False, tmp_path, vault, config, dotenv, args)
+    theirs, ours = (_run(main, tmp_path, vault, config, dotenv, args) for main in (True, False))
     assert ours == theirs, (theirs, ours)
     blocks = [(parse((tmp_path / side / "home" / "config.yaml").read_text()) or {}).get("secrets")
               for side in ("main", "ours")]
