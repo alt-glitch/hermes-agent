@@ -92,3 +92,50 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
   })
   expect(ledger(w)).toEqual({ renameSplash: 'seen', firstTimeSplash: 'not_applicable' })
 }, 180_000)
+
+/** Let a key's dispatch, and the splash's after-dispatch Escape check, finish. */
+const settled = (app: { eval: (code: string) => Promise<unknown> }) =>
+  app.eval('new Promise(done => setTimeout(() => requestAnimationFrame(() => done(true))))')
+
+test('portal: the welcome under the first-run setup card is not closed by an Escape nobody aimed at it', async () => {
+  const w = await World.create([], { configured: false })
+  world = w
+  const app = await w.launch({ prefs: FIRST_LAUNCH })
+  await guard(w, app, 'first-splash-under-setup', async () => {
+    // Main draws the splash under the setup card (golden no-provider-portal/chat).
+    await app.waitFor(
+      "!!document.querySelector('.setup-card') && !!document.querySelector('[data-splash=first-time]')",
+      'the setup card over the welcome',
+    )
+    await app.press('Escape')
+    await settled(app)
+    expect(await app.eval("!!document.querySelector('[data-splash=first-time]')")).toBe(true)
+    expect(ledger(w)['firstTimeSplash']).toBeUndefined()
+    // Once the card is gone the splash is in front, and Escape closes it.
+    await app.eval(
+      `[...document.querySelectorAll('.setup-card button')].find(e => e.innerText.includes('choose a provider later')).click()`,
+    )
+    await app.waitFor("!document.querySelector('.setup-card')", 'the card set aside')
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('[data-splash]')", 'the welcome closed')
+  })
+}, 120_000)
+
+test('portal: a splash waiting off the chat is not closed by a rail click, and shows on the chat again', async () => {
+  const w = await World.create([{ text: 'Seeded.' }])
+  world = w
+  w.seed('An earlier chat')
+  const app = await w.launch({ prefs: FIRST_LAUNCH })
+  await guard(w, app, 'first-splash-off-chat', async () => {
+    await app.waitFor("!!document.querySelector('[data-splash=rename]')", 'what moved')
+    // Leave the chat without the nav (a deep link): Settings covers the workspace, no splash is painted.
+    await app.eval('location.hash = "#/settings"')
+    await app.waitFor("!document.querySelector('[data-splash]')", 'no splash over Settings')
+    await app.click('[data-nav-spot="profiles"]')
+    await app.waitFor("location.hash.startsWith('#/profiles')", 'Agents')
+    await settled(app)
+    expect(ledger(w)['renameSplash']).toBeUndefined()
+    await app.click('[data-nav-spot="chat"]')
+    await app.waitFor("!!document.querySelector('[data-splash=rename]')", 'the splash back over the chat')
+  })
+}, 120_000)

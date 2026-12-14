@@ -34,6 +34,7 @@ test('notifications: a newcomer reopens the welcome over the chat and answers th
         "document.querySelector('.discovery-landing-greeting[data-moment=back]')?.innerText.includes('Welcome back.')",
         'the greeting',
       )
+      await app.screenshot(join(world.dir, 'landing-back.png'))
       // Only what can be reopened is listed: the welcome (seen) and the check-in (dismissed).
       await tray()
       expect(await app.eval(`!!${card('Hermes got a new look')}`)).toBe(false)
@@ -47,6 +48,7 @@ test('notifications: a newcomer reopens the welcome over the chat and answers th
       await tray()
       await app.eval(`${card('How’s Hermes')}.querySelector('.tray-card-action').click()`)
       await app.waitFor("!!document.querySelector('[data-slot=check-in]')", 'the check-in on the landing')
+      await app.screenshot(join(world.dir, 'landing-check-in.png'))
       await app.eval(
         `[...document.querySelectorAll('.discovery-check-in-row')].find(e => e.innerText.includes('Keep me updated weekly')).click()`,
       )

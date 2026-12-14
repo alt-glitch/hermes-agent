@@ -61,6 +61,7 @@ const useLeave = (reopened: boolean): (() => void) => {
 /** It takes focus when the person opened it, or when focus was nowhere or in the chat it made inert;
  *  Escape closes it when nothing above it (a menu, a dialog) took the key first. */
 const useSplashFrame = (takeFocus: boolean, onEscape: () => void): RefObject<HTMLElement | null> => {
+  const { setupPhase } = useServices()
   const surface = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const root = document.documentElement
@@ -77,14 +78,23 @@ const useSplashFrame = (takeFocus: boolean, onEscape: () => void): RefObject<HTM
     return () => cancelAnimationFrame(frame)
   }, [takeFocus])
   useEffect(() => {
+    let pending: ReturnType<typeof setTimeout> | undefined
+    // The lowest Escape layer (main ESCAPE_PRIORITY.splash): decided once the key's dispatch is over, so
+    // a layer that registered after this one (a drag, a menu) has had its say; never while the
+    // first-run setup card covers the window and the splash under it cannot be seen.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
-      onEscape()
+      if (event.key !== 'Escape') return
+      clearTimeout(pending)
+      pending = setTimeout(() => {
+        if (!event.defaultPrevented && setupPhase.get() !== 'shown') onEscape()
+      })
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onEscape])
+    return () => {
+      clearTimeout(pending)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [onEscape, setupPhase])
   return surface
 }
 
