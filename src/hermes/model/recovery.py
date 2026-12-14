@@ -60,6 +60,7 @@ from hermes.model.credentials import (
 )
 from hermes.model.credentials.login import nous
 from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
+from hermes.model.pixels import PictureLimit
 from hermes.model.provider_table import Catalog
 from hermes.model.routing import RouteError, RouteRequest, fallback_ready, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
@@ -244,6 +245,8 @@ class Reshaped:
 
     reason: Reason
     note: str
+    pictures: PictureLimit | None = None
+    """For `image_too_large`: the largest picture the route takes, which the conversation keeps to from now on."""
 
     def text(self) -> str:
         return ""
@@ -554,7 +557,7 @@ class Caller:
         if _identity(self.route) == _identity(self.primary):
             self.primary = fixed.route
         self.route, attempt.request = fixed.route, fixed.request
-        notify(Reshaped(found.reason, fixed.note))
+        notify(Reshaped(found.reason, fixed.note, fixed.pictures))
         return True
 
     def _rebuild_due(self, found: Classified, attempt: _Attempt) -> bool:

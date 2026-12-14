@@ -44,9 +44,10 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
 
 
 def _part(path: Path, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:
+    from hermes.model.pixels import longest_side
     from hermes.tools.media.vision import embed
     from hermes.tools.media.vision.in_conversation import embed_target
-    from hermes.tools.media.vision.pixels import ImageError, decodes, longest_side, normalize, scale_note
+    from hermes.tools.media.vision.pixels import ImageError, decodes, normalize, scale_note
     from hermes.tools.media.vision.source import sniff
 
     try:

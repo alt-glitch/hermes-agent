@@ -57,6 +57,7 @@ from hermes.model import (
     Waiting,
     repetition,
 )
+from hermes.model.pixels import PictureLimit
 from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
 
@@ -143,6 +144,10 @@ class Pictures(Protocol):
         """The active model refused a tool row carrying pictures; later ones go as text."""
         ...
 
+    def keep_within(self, limit: PictureLimit) -> None:
+        """The active model refused a picture as too large; later requests send every picture within *limit*."""
+        ...
+
 
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
@@ -219,6 +224,8 @@ class Turn:
         if isinstance(notice, Reshaped) and notice.reason is Reason.multimodal_tool_content_unsupported \
                 and self.pictures is not None:
             self.pictures.refused()
+        if isinstance(notice, Reshaped) and notice.pictures is not None and self.pictures is not None:
+            self.pictures.keep_within(notice.pictures)
         if isinstance(notice, Waiting) and not notice.cycle:
             self.emit(Retrying(notice.reason.value, notice.delay, notice.attempt))
             return

@@ -26,6 +26,7 @@ from hermes.model import (
     complete,
     resolve,
 )
+from hermes.model.pixels import data_url, shrink
 from hermes.tools.media.vision import in_conversation, pixels
 from hermes.tools.media.vision import source as _source
 from hermes.tools.registry.types import ToolContext, ToolOutcome
@@ -126,9 +127,9 @@ def _describe(source: str, region: Any, prompt: str, ctx: ToolContext, ask: Ask)
             mime = "image/png"
     except (_source.SourceError, pixels.ImageError) as error:
         raise ValueError(str(error)) from error
-    url, scale = pixels.data_url(data, mime), None
+    url, scale = data_url(data, mime), None
     if len(url) > pixels.MAX_BASE64:
-        url, scale = pixels.shrink(data, mime)
+        url, scale = shrink(data, mime, pixels.RESIZE_TARGET)
         if len(url) > pixels.MAX_BASE64:
             raise ValueError(in_conversation.too_large(url))
     messages = [{"role": "user", "content": [{"type": "text", "text": prompt},
@@ -138,7 +139,7 @@ def _describe(source: str, region: Any, prompt: str, ctx: ToolContext, ask: Ask)
     except (ModelError, RouteError) as error:
         if not (_size_error(error) and len(url) > pixels.RESIZE_TARGET):
             raise
-        url, scale = pixels.shrink(data, mime)
+        url, scale = shrink(data, mime, pixels.RESIZE_TARGET)
         messages[0]["content"][1]["image_url"]["url"] = url
         answer = ask(messages)
     if not answer:

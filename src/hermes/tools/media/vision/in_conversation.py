@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermes.model.pixels import Scale, data_url, longest_side, shrink
 from hermes.tools.media.vision import pixels
 from hermes.tools.media.vision import source as _source
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
@@ -159,12 +160,12 @@ def _load(source: str, question: Any, region: Any, ctx: ToolContext) -> ToolOutc
     return ToolOutcome(summary, Status.OK, (TextPart(text), ImagePart(url)))
 
 
-def embed(data: bytes, mime: str, ctx: ToolContext) -> tuple[str, pixels.Scale | None]:
+def embed(data: bytes, mime: str, ctx: ToolContext) -> tuple[str, Scale | None]:
     """*data* as the data URL a conversation keeps: within `vision.embed_target_bytes` and `MAX_SIDE`
     pixels, re-encoded as JPEG when it must shrink (the best attempt when it cannot)."""
-    url, target = pixels.data_url(data, mime), embed_target(ctx)
-    if len(url) > target or (pixels.longest_side(data) or 0) > MAX_SIDE:
-        return pixels.shrink(data, mime, target, max_side=MAX_SIDE, jpeg=True)
+    url, target = data_url(data, mime), embed_target(ctx)
+    if len(url) > target or (longest_side(data) or 0) > MAX_SIDE:
+        return shrink(data, mime, target, max_side=MAX_SIDE, jpeg=True)
     return url, None
 
 

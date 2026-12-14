@@ -190,7 +190,7 @@ class Session:
         self._limits = _open.limits(setup.config, setup.options)
         self._caller = _open.caller(setup, self._limits)
         self._images = _images.Images(setup, lambda: self._caller.route)
-        transcript.rewire = self._images.replay
+        transcript.rewire = self._images.request
         self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()

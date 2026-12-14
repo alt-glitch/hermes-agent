@@ -14,6 +14,7 @@ from typing import Any
 
 from hermes.model import reasoning as rules
 from hermes.model.errors import Classified, Reason
+from hermes.model.pixels import PictureLimit, fit
 from hermes.model.types import ApiMode, ChatRequest, Purpose, Route
 
 IMAGE_PARTS = frozenset({"image_url", "input_image"})
@@ -48,6 +49,9 @@ class Repaired:
     route: Route
     request: ChatRequest
     note: str
+    pictures: PictureLimit | None = None
+    """The largest picture the route takes, when the refusal said its pictures were too large: the conversation
+    sends its pictures within it from now on (`Reshaped.pictures`)."""
 
 
 def repair(route: Route, request: ChatRequest, classified: Classified) -> Repaired | None:
@@ -214,6 +218,18 @@ def _tool_images(route: Route, request: ChatRequest, message: str) -> Repaired |
     return Repaired(route, dataclasses.replace(request, messages=tuple(out)), "tool results must be text here")
 
 
+def _too_large(route: Route, request: ChatRequest, message: str) -> Repaired | None:
+    """The data-URL pictures re-encoded to 4 MB, or to the side the refusal names (main's image-shrink retry,
+    agent/turn_recovery.py:691-701). Nothing to resend when no picture was over it, or one could not be brought
+    within it: the refusal stands and the fallback chain is next (main #112473)."""
+    limit = PictureLimit.of(message)
+    messages, whole = fit(request.messages, limit)
+    if not whole or messages == tuple(request.messages):
+        return None
+    return Repaired(route, dataclasses.replace(request, messages=messages),
+                    "Image(s) exceeded provider size limit — shrank and retrying", pictures=limit)
+
+
 def _is_image(part: Any) -> bool:
     return isinstance(part, Mapping) and part.get("type") in IMAGE_PARTS
 
@@ -290,6 +306,7 @@ def _plain_schema(node: Any) -> Any:
 FIXES: Mapping[Reason, Callable[[Route, ChatRequest, str], Repaired | None]] = {
     Reason.format_error: _format,
     Reason.image_corrupt: _image_corrupt,
+    Reason.image_too_large: _too_large,
     Reason.multimodal_tool_content_unsupported: _tool_images,
     Reason.invalid_encrypted_content: _encrypted,
     Reason.reasoning_mandatory: _reasoning,
