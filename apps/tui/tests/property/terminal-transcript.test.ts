@@ -309,7 +309,10 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
     context_tokens: 0,
     model_seconds: 0,
   }
-  state.apply({ kind: 'turn.finished', turn, request, outcome: 'interrupted', error: null, usage }, 4)
+  state.apply(
+    { kind: 'turn.finished', turn, request, outcome: 'interrupted', error: null, failure: null, usage },
+    4,
+  )
   const after = rows()
   expect(after.find(l => l.includes('terminal'))).toMatch(/■ terminal \$ sleep 25\s+interrupted/)
   expect(after.find(l => l.includes('read_file'))).toMatch(
