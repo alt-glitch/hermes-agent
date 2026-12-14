@@ -343,7 +343,7 @@ def test_queue_clear_drops_what_a_stop_held(gateway) -> None:
 
 def test_a_restart_keeps_what_a_stop_held(gateway) -> None:
     """The hold is stored: the next process holds the same messages, and `/queue` runs them there."""
-    chat, log = _two_held(gateway, [{"text": "a1"}, {"text": "a2"}])
+    _chat, log = _two_held(gateway, [{"text": "a1"}, {"text": "a2"}])
     first = gateway.procs[-1]
     first.terminate()
     first.wait(timeout=30)
