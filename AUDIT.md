@@ -68,11 +68,12 @@ Where these disagree with GOAL.md or SPEC-v1.md, those two win.
 
 ### What the machine needs
 
-Linux (macOS is untested) with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later, pnpm 12
-(`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (TypeScript tests and type counts), a C and C++ toolchain
-with make (pnpm builds `node-pty`), Java 11 or later (formal models; checked with Temurin 21), and network access
-for the first run: PyPI and the Python download (uv), the npm registry and the Electron binary (`just install`),
-`tla2tools.jar` from GitHub, and, only for the comparisons with `main`, `main`'s own pinned tools (several GB).
+Linux (macOS is untested) with: git, [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14), Node.js 26 or later,
+pnpm 12 (`>=12.15.0 <13`), [just](https://just.systems), bun 1.4 (TypeScript tests and type counts), a C and C++
+toolchain with make (pnpm builds `node-pty`), Java 11 or later (formal models; checked with Temurin 21), and network
+access for the first run: PyPI and the Python download (uv), the npm registry and the Electron binary (`just
+install`), `tla2tools.jar` from GitHub, and, only for the comparisons with `main`, `main`'s own pinned tools
+(several GB).
 
 ### The static checks and formal models
 
@@ -145,13 +146,23 @@ toolchain it finds, and a different `python3` alone makes the two prompts differ
 | `HERMES_BASELINE` | `tests/differential/baseline.py` and the tests that run code in `main`'s interpreter | `'../hermes-main/b.sh <main venv>/bin/python'` (a command prefix) | skipped |
 | `HERMES_MAIN_BSH`, `HERMES_MAIN_BIN` | `tests/differential/oneshot.py` (`hermes -z` through both) | `../hermes-main/b.sh`; `<main venv>/bin/hermes` | skipped |
 | `HERMES_MAIN_ANTHROPIC_SITE` | `test_model_recovery_vs_main.py` | a site directory holding `main`'s optional `anthropic==0.125.0` | those cases skipped |
-| `HERMES_WEB_SDKS` | `test_tools_web_vs_main.py` | a `uv pip install --target` directory with exa-py, parallel-web, firecrawl-py | skipped |
+| `HERMES_WEB_SDKS` | `test_tools_web_vs_main.py`, `test_tools_image_vs_main.py` | a `uv pip install --target` directory with the vendor SDKs `main` installs on demand (exa-py, parallel-web, firecrawl-py, fal-client) | the exa, parallel, firecrawl and fal cases skipped |
 | `HERMES_TEAMS_SITE` | `test_platform_teams_vs_main.py` | the Teams SDK `main` installs on demand | skipped |
 | `HERMES_OFFICIAL_PLUGINS`, `HERMES_LABS_PLUGINS` | the plugin ports' comparisons | checkouts of NousResearch/hermes-official-plugins and hermes-labs-plugins | skipped |
 | `HERMES_BRIDGE_SANDBOX` | `test_services_update_bridge.py`, `test_gateway_update_crossing.py` | a prepared update sandbox (see the file) | skipped |
-| `HERMES_MAIN_HOME`, `HERMES_CONFIG_FIXTURES`, `HERMES_STATE_FIXTURES`, `HERMES_BOARD_FIXTURES`, `HERMES_API_CAPTURES` | fixture builders | a directory built by an earlier run | built afresh in the run |
+| `HERMES_MAIN_HOME`, `HERMES_CONFIG_FIXTURES`, `HERMES_STATE_FIXTURES`, `HERMES_BOARD_FIXTURES` | fixture builders | a directory built by an earlier run | built in the run |
+| `HERMES_API_CAPTURES` | `test_gateway_api_sessions_vs_main.py` | where `main`'s answers are written for reading | beside `HERMES_MAIN` (`<dir>/tmp/gateway-api/captures`) |
 | `HERMES_LIVE=1` | `tests/live/`, `tests/integration/test_agent_live.py`, `tests/e2e/test_cli_repl_live.py` | real model calls with an OpenRouter key | skipped |
 | `HERMES_TEST_NETWORK=1`, `HERMES_TEST_SETUP`, `HERMES_TEST_IMAGE` | packaging tests | downloads; a built setup app; a Docker image tag | skipped |
+
+Some comparisons need more than `main` and skip on another machine, each naming what it needs: the Discord, Slack,
+Telegram, Matrix and Google Chat rows of `test_platform_capabilities_vs_main.py` and `test_platform_discord_vs_main.py`
+(SDK sites `main` installs on demand, built on the work machine), `test_services_model_vs_main.py` and
+`test_services_setup_vs_main.py` (records captured there, whose paths are on screen), `test_cron_cli_vs_main.py`
+(captured homes and transcripts), `test_model_vision_vs_main.py` (`main`'s models.dev cache) and
+`test_stock_cli_surface_equals_the_old_code` (cua-driver in the runtime store; `main-setup.sh` provides it).
+The gateway comparisons that build `main` homes (`tests/differential/main_home.py`) install `main`'s Telegram and
+Matrix SDKs beside `HERMES_MAIN` on first use (network).
 
 ### The parity ledger
 
@@ -161,8 +172,9 @@ toolchain it finds, and a different `python3` alone makes the two prompts differ
 git diff --stat PARITY.md PARITY.json
 ```
 
-The second command rewrites `PARITY.md` and `PARITY.json` from that suite run (use one with `--main`, or every
-comparison counts as unproven) and refuses to drop a row the ratchet holds unless told to.
+The second command rewrites `PARITY.md` and `PARITY.json` from that suite run. Use a full run with `--main`: a row
+the ratchet holds whose test was skipped or not run counts as no longer proven, and the command then lists those rows
+and exits 1 (the ratchet itself is kept unless `--accept-loss` is given).
 
 ### The TypeScript tests
 
@@ -180,10 +192,21 @@ machine where the work runs. `just check` runs these after the static checks, bu
 
 ## How these instructions were checked
 
-On 2026-12-14 a clone of this branch was run on Linux in a sandbox that hid the machine the work runs on (its
-reference trees, the original checkout and `~/.hermes`): `uv sync`, `just install`, the jar download and `just
-audit` passed every gated line; `main-setup.sh` provisioned `main` in about three minutes from cold caches; the
-comparison files run there against that `main` passed (one telemetry case failed once, under load, and passed on a
-rerun), and without it they skipped with a reason. Known at this revision, not caused by the setup: `contracts`
-reports 484 of 497 files matching, `ts-types` rows above its baseline, and one Tern test fails ("a low disk reminder
-stays in the dock until the profile accepts a choice").
+On 2026-12-14, on Linux, in a sandbox that hid the machine the work runs on (its reference trees, the original
+checkout and `~/.hermes`), from a fresh clone of this branch:
+
+- `uv sync`, `just install`, the jar download and `just audit`: every gated line passed.
+- `main-setup.sh` provisioned `main` in about three minutes from cold caches.
+- `tests/differential` and the test files that name the work machine's paths, without `main`: every comparison
+  skipped with a reason; nothing failed.
+- The 36 comparison files that read optional extras plus the CLI slash and session-row files, with `--main` and no
+  extras (`TMPDIR=/tmp`): 536 passed, 189 skipped (each naming what it needs); three tests that build a `main`
+  home errored and now skip, naming the SDK sites they need. Eight cases differed: seven
+  scenarios of `test_cli_slash_vs_main.py` and one of `test_slash_gateway_vs_main.py`, all because the rewrite's
+  banner lists the `computer_use` toolset where this `main` did not. That is not resolved; on the work machine
+  those cases are judged against its own `main`.
+- The TypeScript tests with the two variables set: desktop 608 passed, terminal UI 196 passed.
+
+The full Python suite was not run in the sandbox, with or without `main`. Known at this revision, not caused by the
+setup: `contracts` reports 484 of 497 files matching, `ts-types` has rows above its baseline, and one Tern test
+fails ("a low disk reminder stays in the dock until the profile accepts a choice").
