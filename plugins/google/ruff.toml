@@ -1,0 +1,5 @@
+# The provider's own modules are kept as close to main's plugin (hermes-official-plugins@b108680 google/) as the
+# port allows, so its authors can read the port as a diff; only the files written for API 1.6 follow Hermes' style.
+extend = "../../pyproject.toml"
+extend-exclude = ["account.py", "account_auth.py", "account_client.py", "account_store.py", "dpop.py",
+                  "error_policy.py", "interactions.py", "schema.py", "wire_common.py"]

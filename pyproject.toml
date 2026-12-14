@@ -227,6 +227,12 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/claude-subscription-directsdk-experimental/*.toml",
   "plugins/claude-subscription-directsdk-experimental/LICENSE",
 ]
+"share/hermes-agent/plugins/google" = [
+  "plugins/google/*.py",
+  "plugins/google/*.md",
+  "plugins/google/*.toml",
+  "plugins/google/LICENSE",
+]
 "share/hermes-agent/plugins/google-meet" = [
   "plugins/google-meet/*.py",
   "plugins/google-meet/*.md",

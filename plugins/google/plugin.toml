@@ -1,0 +1,34 @@
+# Google AI Ultra plan under plugin API 1.6 (port of hermes-official-plugins@b108680 google 1.0.2, `kind:
+# model-provider`, one of main's default plugins). It stands in for the `google` plugin main installed in
+# <profile>/plugins/google. Only `google-ai-ultra` is carried: Hermes' core serves `gemini` (a Gemini API key) on
+# its own native wire (PORTING.md). Sign-ins stay where the previous Hermes kept them: the pool rows of
+# `credential_pool.google-ai-ultra` and <profile>/credentials/google_accounts.json (or the OS keychain).
+
+[plugin]
+id = "google"
+name = "Google Gemini"
+version = "1.0.2"
+api = "1.6"
+author = "Nous Research"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/google"
+description = "Google Gemini with your Google AI Ultra plan: sign in with your Google Account (`hermes auth add google-ai-ultra`)."
+tags = ["model-provider", "google", "gemini"]
+secrets = [
+  { name = "GOOGLE_OAUTH_CLIENT_ID", required = false, description = "A Google Desktop OAuth client of your own (forks: Nous Research's client is for Hermes Agent only)" },
+  { name = "GOOGLE_OAUTH_CLIENT_SECRET", required = false, description = "That client's secret (else Hermes fetches its own client's from Nous Portal)" },
+  { name = "HERMES_GOOGLE_DESKTOP_CONFIG_URL", required = false, description = "Where the Desktop OAuth client is fetched from (`off` to use GOOGLE_OAUTH_CLIENT_SECRET only)" },
+]
+
+[[provider]]
+id = "google-ai-ultra"
+label = "Google AI Ultra plan"
+names = ["google-account", "solstice", "solstice-oauth"]
+transport = "provider:stream"
+sign_in = "provider:sign_in"
+refresh = "provider:refresh"
+status = "provider:status"
+sign_out = "provider:sign_out"
+default_model = "gemini-4-hydrogen"
+aux_model = "gemini-flash-lite-latest"
+models = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
