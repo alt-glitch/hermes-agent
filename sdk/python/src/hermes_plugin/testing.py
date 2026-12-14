@@ -15,6 +15,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import logging
+import os
 import shutil
 import sys
 import types
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes_plugin._internal.context import (
+    ChildPython,
     CommandCall,
     Completion,
     NoModel,
@@ -137,6 +139,10 @@ class FakePlugin:
     def program(self, name: str) -> Path | None:
         found = shutil.which(name)
         return Path(found) if found else None
+
+    def python_child(self) -> ChildPython:
+        """This test's interpreter and environment (the plugin's packages are what the test has installed)."""
+        return ChildPython((sys.executable, "-P"), dict(os.environ))
 
     def on_close(self, callback: Callable[[], None]) -> None:
         self.closers.append(callback)
