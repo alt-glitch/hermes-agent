@@ -102,6 +102,7 @@ fails or could not run. Logs stay in the directory it names (set `AUDIT_LOGS` to
 | `config-views` | `scripts/core/config_views.py --check` | fresh |
 | `contracts` | `scripts/contracts/capture.py check`: the rewrite's help text, outputs, model requests, database schemas and home layout against `main`'s captures | reported (files still differ) |
 | `typecheck`, `lint`, `fmt-check` | `just typecheck` (tsrs), `just lint` (oxlint), `just fmt-check` (oxfmt) | exit 0 |
+| `ts-types` | `scripts/lint/ts_types.ts`: casts, lint suppressions and the other TypeScript counts against `ts_types.baseline.json` | reported (above baseline); every row over is listed |
 | `formal` | `formal/run.sh`: every model's runs give the verdicts in its `expect.tsv` | exit 0 |
 
 Set `JAVA` and `TLA2TOOLS` to use other copies. `v1.8.0` is TLA+'s rolling release; the models were checked with
@@ -130,7 +131,10 @@ python3 scripts/test/shards.py --jobs 6 --wrapper scripts/audit/env.sh \
 `main-setup.sh` clones `main` from this checkout, runs `main`'s `setup-hermes.sh --runtime-only --test-environment`
 with `HERMES_HOME=../hermes-main/baseline-home` (network, several GB, a few minutes), and writes
 `../hermes-main/baseline.env` and `../hermes-main/b.sh`. It prints the variables below; `shards.py --main` sets the
-first four itself. To run one comparison file by hand, export those four and use the wrapper as above.
+first four itself. To run one comparison file by hand, export those four and use the wrapper as above. With
+`HERMES_MAIN` set, `scripts/audit/env.sh` also puts `main`'s tool store (its python3, node, ripgrep, FFmpeg) first
+on `PATH` and in `HERMES_RUNTIME_DIR`, so both sides see the same tools: the system prompt names the Python
+toolchain it finds, and a different `python3` alone makes the two prompts differ.
 
 | Variable | Read by | Value | Unset |
 |---|---|---|---|
@@ -159,4 +163,14 @@ comparison counts as unproven) and refuses to drop a row the ratchet holds unles
 
 ### The TypeScript tests
 
-`just check` runs the static checks above plus the desktop, terminal UI and Tern test suites.
+```sh
+mkdir -p /tmp/hermes-ts/desktop /tmp/hermes-ts/tui
+export DESKTOP_TEST_TMP=/tmp/hermes-ts/desktop HERMES_TUI_JUDGE_ROOT=/tmp/hermes-ts/tui
+just desktop test
+just tui test
+bun --no-install test apps/tern/tests
+```
+
+The two variables choose where the desktop and terminal UI tests write; their defaults name a directory on the
+machine where the work runs. `just check` runs these after the static checks, but at this revision it stops at
+`just types` (the `ts-types` line of `just audit`), which is above its baseline.

@@ -7,10 +7,10 @@
 # Runs, in order: ty, ruff (the gating selection, then the project's full selection as a count), the import
 # boundaries, the agent patterns, the slop and type-count ratchets, the generated wire contract and config views,
 # the contract check against main's captured outputs (reported only), the TypeScript type check, lint and format
-# check, and every formal model (formal/run.sh). Prints every count that rose, untruncated. Exits non-zero when any
-# check fails or could not run. Logs stay in $AUDIT_LOGS (default: a new temporary directory) for reading. Uses only
-# the checkout's own .venv and node_modules: run `uv sync --frozen --all-extras --group dev
-# --python 3.14.9` and `just install` first.
+# check, the TypeScript type counts (reported only), and every formal model (formal/run.sh). Prints every count
+# that rose, untruncated. Exits non-zero when any gated check fails or could not run. Logs stay in $AUDIT_LOGS
+# (default: a new temporary directory) for reading. Uses only the checkout's own .venv and node_modules: run
+# `uv sync --frozen --all-extras --group dev --python 3.14.9` and `just install` first.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 2
@@ -80,6 +80,16 @@ else
   for recipe in typecheck lint fmt-check; do
     check "$recipe" 'grep -v "^/" "$f" | tail -2' just "$recipe"
   done
+  # The TypeScript type-count ratchet (`just types`, part of `just check`): reported, not gated, because it is
+  # above its baseline at this revision; every row over the baseline is listed.
+  if command -v bun > /dev/null; then
+    bun --no-install scripts/lint/ts_types.ts > "$logs/ts-types.log" 2>&1
+    over=$(sed -n '/^above the baseline/,$p' "$logs/ts-types.log" | grep -c '^  ')
+    printf 'info  %-14s %s rows above baseline (not gated)\n' ts-types "$over"
+    sed -n '/^above the baseline/,$p' "$logs/ts-types.log" | grep '^  ' | sed 's/^/    /'
+  else
+    printf 'info  %-14s not run: bun is not on PATH\n' ts-types
+  fi
 fi
 
 if [ "$formal" = 1 ]; then
@@ -99,8 +109,8 @@ cat <<'EOF'
 Not run here (long; see AUDIT.md for setup):
   full Python suite:  python3 scripts/test/shards.py --jobs 6 --wrapper scripts/audit/env.sh \
                          --homes <fresh dir> [--main <main checkout from scripts/audit/main-setup.sh>]
-  parity ledger:      .venv/bin/python scripts/parity/ledger.py --check --results <that dir>
-  TypeScript tests:   just check
+  parity ledger:      .venv/bin/python scripts/parity/ledger.py --results <that dir> --plans docs/rewrite/notes/plans
+  TypeScript tests:   just desktop test; just tui test; bun --no-install test apps/tern/tests
 EOF
 if [ ${#failed[@]} -gt 0 ]; then
   echo "audit: ${#failed[@]} check(s) failed or did not run: ${failed[*]}"
