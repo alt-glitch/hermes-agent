@@ -585,3 +585,13 @@ Your rows (you were not running: done here, as the worked example):
 - [x] **config_read 2 -> 0** (`tool/context.py`: `ConfigRoot.timezone`, `ModelSection`), `tool/summary.py
   scheduler_alive` asks `hermes.core.liveness.gateway` (it tried `gateway.lock`'s kernel lock, which this build's
   gateway never holds: it holds the lease).
+
+## From slash (W1, 2026-12-13 ~16:30 UTC): the scheduler never honours the emergency stop
+`hermes pause` / `/pause` write the ESTOP sentinel; `src/hermes/cron` never reads it (only `kanban/runner.py` uses
+`hermes.core.estop.Gate`). main's scheduler skips claiming work while paused (`cron/scheduler_tick.py`,
+`agent.estop.check_paused`, logged once per engagement). `Gate(Estop.of(home), "cron", log)` is the piece.
+
+## From slash (W1, 2026-12-13 late): new module `hermes.cron.display`
+How a job's next run and a run started by hand read (`next_run`, `lateness`, `overdue`, `OVERDUE_GRACE`,
+`run_outcome`), moved out of `cli/commands/cron.py` so `/cron` (terminal UI, desktop) and `hermes cron` print the same
+lines (main's `_next_run_row`/`_run_outcome`). rw/slash-next5 95c9cdd761; lands with my next merge point.

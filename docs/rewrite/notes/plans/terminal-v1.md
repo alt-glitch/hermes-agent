@@ -11,6 +11,89 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**Resume after the third power loss (2026-12-14 08:55 UTC).** Worktree clean at 59c9323bec (no wip). Died: full9
+(started 08:14, empty output) and tui15 (08:18). tui14 (08:07, before the cut, under other workers' load) had 2
+fails: the known `/new TITLE` titler race and "a delegation three levels deep" (57 s timeout). Rerunning: tui16,
+full10 (queued), checks10, ts_types, area suites; then MP8 at 59c9323bec.
+
+**Resume after the host reboot (2026-12-14 07:30 UTC).** wip(power-checkpoint) d54fbfa8c8 verified and completed
+as 76180c71a4 (a stopped/cut/budget turn draws its end row; `just tui test` 207 pass 0 fail, tui11.log). Harness 24
+TUI side: 46a9b38943 (stop sends the turn on screen; nothing while idle); tests terminal-inputs "a stop names the
+turn on screen" (red with the old call) and e2e test_rpc_conversation late-stop (red with the server fence
+removed). Integration unchanged (ce4cc541d0); slash d439dcaccb not landed (deletions blocked); core-v1 no merge
+point (core fields, harness 33 `hold`/`turn.resume` only on rw/core-v1: parked with Next #3).
+
+**MP8 (in progress, 2026-12-14 after the second power cut)**: head 8f452122aa (integration ce4cc541d0 merged in;
+one conflict in test_cli_repl_vs_main.py resolved: own_store kept, stop_daemons moved to pty_pair.py). Since MP7:
+7afb1b0b83 tern fake; 801213c531+cd39152bca find/search shows a call as words (#21); a2978804a5+6eaff6aa43 a turn's
+end is its last transcript row (#24); c9ea004e4b name once, clarify question head, `approved by you`, 0.2s
+children; 9235c36751 no empty rail, no `0 ctx`; 709cc48ede queued calls; 82b523f9bd+5a2c4f6f4d width as the
+renderer measures (ZWJ emoji); b22bd4191f confirm key line; 9f7b513a2d nested rail, whole key hints; caa197782c
+reasoning per profile; 671922394b command effects (/undo draft); 2d563bd3ea+ead6495b65 the REPL scenarios against
+the terminal UI (test_cli_tui_vs_main.py); 6c125395df+e1ca8d7ac3 /mouse, density, focus kept; a0964522b0 /setup;
+f32b52dd51 e2e waits.
+- checks.sh at 8f452122aa: ty/ruff clean; slop 0 rows; type rows 0; typecheck/lint/fmt-check exit 0 (checks9.log).
+- Full Python suite (full8, started at 7afb1b0b83, Python edits landed during it): 8227 passed, 37 failed, 48
+  skipped, 11 xfailed. Classified: base/env as MP1 (browser_exec 9, browser_vault 4, computer_use 3,
+  core_tools_surface 1, setup_vs_main 3 extras); load (redact, approval_detect linear-time); the classic REPL's
+  known (cli_repl_vs_main start-modern/secret/slash-confirm, cli_slash_vs_main slash-report passes alone); mine,
+  fixed after: test_cli_tui 4 + _prompts 1 (`✓ done` waits, f32b52dd51), structure_slop test_sleep (ead6495b65);
+  [classic] metrics flake (passes alone); test_tools_mcp lazy server passes alone; compaction ac10,
+  gateway_main_home, cli_vault_vs_main failed alone at 7afb1b0b83's base and pass on the integration checkout
+  ce4cc541d0 (rechecked after the merge: see below).
+
+**MP7: `fcb81571b1`, can be merged** (MP6 + da8621a853, the exact-gauge test, b15ceb3da1, 31dc7ebedc, fcb81571b1;
+integration as at MP6). The next commit (gauge seeded from the stored usage) passed the property suite only.
+- checks.sh: ty/ruff clean; slop and type rows equal to the base; typecheck/lint/fmt-check exit 0 (checks7.log).
+- `just tui test`: 196 pass, 0 fail (tui10.log). `just tui requirements` (xterm stack): 29 pass (req.log).
+- Python suites that drive the UI: test_cli_tui, _busy, _prompts, test_cli_entry, test_rpc_conversation,
+  consent, hook consent, oneshot launch vs main, setup first reply, plugins cli: 105 pass, 0 fail (py8.log); and
+  mcp menu, REPL prompts, worktree, cli launch/stream-json, pm terminal, setup/skills/tools configure, services
+  fallback/model/setup vs main, cli voice: 74 pass, 98 skipped, 0 fail (py7.log).
+- Full Python suite: not run since MP1 (disk at ~79 GB free and shared; the next merge point should run it).
+
+**MP6: `523fa69eca`, can be merged** (MP5 + rewrite/first-principles cb18d2e25c merged clean (d03196e6fb) +
+da10e92f05 (a turn lost with the backend; long command output in full) + 523fa69eca (long output's last lines;
+/model starts on the current model)).
+- checks.sh: ty all passed (the integration fixed tools/media), ruff clean, slop/type rows equal to the base,
+  typecheck/lint/fmt-check exit 0. (Note: `uv sync` with this pyproject's `default-groups = []` drops pytest/ruff/ty;
+  sync with `--all-extras --group dev`.)
+- `just tui test`: 193 pass, 1 fail under load: "/new asks first … /new TITLE names it" (the server's
+  first-message title raced the UI's sessions.update; 3/3 alone) (tui9.log).
+- Python area suites: 95 pass, 1 fail: the same old-bundle metrics flake as MP5 ([classic], passes alone) (py6.log).
+
+**MP5: `5d10585f4c`, can be merged** (MP4 + 7468f684d2, c67e54527b, df17515e95, 5d10585f4c; integration as at MP3).
+Context gauge, results as words, designer round 2 (#12-#38 mostly), skill as a draft's first line, REPL tests
+moved: test_cli_repl_status and test_cli_repl_busy moved (the REPL files removed: git mv / git rm), prompts copied
+to test_cli_tui_prompts (test_cli_repl_prompts stays until the REPL goes; its /retry case waits on slash).
+- checks.sh: rows equal to the base; typecheck/lint/fmt-check exit 0 (checks5.log).
+- `just tui test`: 191 pass, 0 fail (tui8.log).
+- Python area suites (test_cli_tui, test_cli_tui_busy, test_cli_tui_prompts, test_cli_entry, test_rpc_conversation,
+  consent, hook consent, oneshot launch vs main): 95 pass, 1 fail under the chained load:
+  test_cli_tui.py::...shared_metrics[classic] (the old bundle exits on Ctrl+C before its metrics call lands;
+  passes 2/2 alone; that UI is deleted with the REPL) (py5.log).
+
+**MP4: `3faf4365bc`, can be merged** (MP3 + ac52ee431c, 9c6efb7bf8, 889b39ec43, 3faf4365bc; integration unchanged
+since MP3). The Solid hybrid (pnpm-lock gains @opentui/solid 0.9.9 + solid-js 1.9.20, both older than the 14-day
+gate), the work panel, prompt card and switcher as Solid views, the transcript's tool rows to the design spec.
+- checks.sh: rows equal to the base (slop kanban 1/plugins 2/tools 5; hermes.rpc optional_bag 29 > 6); ty 14
+  (extras); typecheck/lint/fmt-check exit 0.
+- TUI bun property+integration (`just tui test`): 184 pass, 0 fail (_refs/tmp/terminal-v1/tui5.log).
+- tests/e2e/test_cli_tui.py, tests/integration/test_cli_entry.py, tests/e2e/test_rpc_conversation.py,
+  test_cli_repl_consent.py, test_cli_hook_consent.py, tests/differential/test_cli_oneshot_launch_vs_main.py: all
+  pass (10 skipped, the differential's optional targets) (py4.log).
+- No Python changed since MP3; full Python suite not rerun.
+
+**MP3: `f0f21cab43`, can be merged** (MP2 + rewrite/first-principles 9442ebf908 merged in, clean: docs, scrub,
+gateway identity fix). Verified after the power cut (fresh boot, idle host):
+- checks.sh: rows equal to the base (slop kanban 1/plugins 2/tools 5; hermes.rpc optional_bag 29 > 6); ty 14
+  (extras, tools/media); typecheck/lint/fmt-check exit 0.
+- TUI bun property+integration: 162 pass, 0 fail (one run, idle host: the MP2 load flakes did not recur).
+- tests/e2e/test_cli_tui.py, tests/integration/test_cli_entry.py, tests/e2e/test_rpc_conversation.py,
+  test_cli_repl_consent.py, test_cli_hook_consent.py, tests/differential/test_cli_oneshot_launch_vs_main.py:
+  all pass (10 skipped: the differential's optional targets).
+- Full Python suite: not rerun (MP1's classification stands; this merge brings only other workers' landed code).
+
 **MP2: `11510a495a`, can be merged** (integration 90fd98df17-merge of rewrite/first-principles e47f25106e..: slash
 MP1, metrics, plugins; conflicts resolved as described in that merge commit). Since MP1: consent offer before the
 terminal UI (the metrics worker made the same fix; theirs kept, the launcher call now passes -q and safe mode),
@@ -52,25 +135,52 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   confirming), cli_vault_vs_main 1, core_type_ratchet 1 (hermes.rpc optional_bag, a base row), redact/approval
   linear-time properties (load).
 
-## Next (in order, for a resumed run)
+## Decisions
 
-1. Deletions (SPEC W3): first re-point what only the REPL proves (item 3's list: busy modes are done, consent and
-   hook/plugin/setup tests run on both surfaces; left: test_cli_repl_busy, test_cli_repl_status (context gauge),
-   test_cli_repl_prompts, test_cli_repl_live, tests/differential/test_cli_repl_vs_main.py driven at the OpenTUI),
-   then move launch/directory/named/single/stream_json/conversation(+the view parts they print with)/consent/
-   retention out of cli/repl/, delete the interactive REPL + prompt_toolkit + the old bundle (27 entry-only modules;
-   pm/environments/terminal.py ready(), tests/integration/test_pm_terminal.py, apps/tui/scripts/package.mjs and
-   judge targets in the same commit), REASONS rows (bare `hermes`/`--cli` open the terminal UI; prompt_toolkit;
-   `hermes-tui.js`). Tell slash in plans/slash.md the commit before.
-2. Render commands.run's typed reply (lines with tones, effect, confirm) instead of `output` (slash MP1 landed it).
-3. Ink-only commands left: /setup, /terminal-setup, /battery, /replay, /replay-diff, /widgets-reload,
-   /subscription, /topup, /connectors (each: main's code, then build or a REASONS row); persist /mouse and
-   /verbose density|focus as main saves display preferences.
-4. Localization beyond the quick help and the commands done: the status line, panels, prompts, notices.
-5. Bench on the home-c and home-a copies; fix the search timing (search_ms null); main-tui's ready marker; look at the
-   two numbers where main-tui is faster (session switch, session list).
-6. Screenshots of the real UI per state (styled pty dumps are available in the integration harness).
-7. Voice: spoken replies, partial transcripts, wake word in the UI.
+- **Hybrid UI (operator, 2026-12-13; built from ac52ee431c on).** The transcript stays one OpenTUI renderable
+  (`src/ui/surface.ts`, drawn from `views/screen.ts`'s rows; only the visible window is laid out). The Solid tree
+  (`src/ui/root.tsx`, `@opentui/solid` 0.9.9 + `solid-js` 1.9.20, the bundle compiled with @opentui/solid's Bun
+  plugin, `@opentui/core` external) mounts that surface as the intrinsic `hermes_surface` and draws the views
+  over the rows `screen()` leaves to them (`Screen.body`). `TerminalApp` stays the one place state changes: each
+  frame hands the Solid tree a typed frame (`Over`: `WorkFrame` today) through one signal; no Effect, no second
+  store. Row content shared with the transcript (a child, a process) comes from the pure row functions in
+  `views/` and is drawn by `ui/line.tsx` (one span per style run), so the inline tree and the panel draw the
+  same row. Moved so far: the work panel (agents + processes, `ui/work-panel.tsx`). Next in this order: the
+  switcher, menus/pickers/confirm, the help overlay, the prompt card, the status line and composer chrome.
+  Tests render the Solid views with `testRender` (OpenTUI's test renderer; `bunfig.toml` preloads the
+  transform) and assert the characters a user sees.
+- **Order of work after the power cut.** The plan's "Next" list predates the hybrid decision and the designer's
+  review. Order now: designer's High items and the views the operator named (process, delegation, switcher) on
+  Solid, then the remaining Solid moves, then the deletions (item 1 below), then the rest.
+
+## Next (in order, for a resumed run; rewritten 2026-12-14 ~00:00 UTC)
+
+1. MP8: full suite (running, full8) classified; merge integration (2399f1111a+); area suites; record.
+2. Deletions (SPEC W3), blocked on slash d439dcaccb reaching the integration branch. Ready: the REPL's
+   interactive scenarios now run against the terminal UI (tests/differential/test_cli_tui_vs_main.py, 19
+   scenarios, busy-interrupt strict-xfail naming core). At deletion: name the commit in plans/slash.md first
+   (they re-point Surface.CLI rows); move test_cli_repl_live.py's scenarios onto the terminal UI the same way
+   (live, opt-in); delete test_cli_repl_vs_main.py (its screens are the classic prompt's), check chat -q/-Q
+   coverage elsewhere; move launch/directory/named/single/stream_json/conversation/consent/retention/titling
+   out of cli/repl/ (importers: cli/commands/chat.py, tui/__init__.py, tui/sessions.py, oneshot.py,
+   cli/slash/__init__.py, cli/slash/voice.py; tests: test_cli_repl_modals, test_cli_repl_prompt_lifecycle,
+   test_cli_paste_order, test_prune_advisor, test_cli_logs, test_agent_main_resumes_ours, test_cli_launch,
+   test_cli_stream_json, test_cli_voice); delete interactive REPL + prompt_toolkit + old bundle (src/entry.ts,
+   src/app/* incl. app/cells.ts, its tests, judge targets), pm/environments/terminal.py ready() +
+   test_pm_terminal.py, apps/tui/scripts/package.mjs entry, REASONS rows.
+3. core's fields when core-v1's merge point lands: #36 reattached rows, R2 live output pane (`0 chars`), R3/R4
+   child words and tokens, R6 failure block from `failure`, R7 `refused_by` words, drop the R1 command fallback.
+4. Bench at the operator's sizes (host quiet): stress states (30 processes, 12+ agents, 1,955-session switcher
+   while typing, 200k message streaming) vs main; UV_CACHE_DIR for main's runs.
+5. Remaining Solid moves (pickers/confirm/Find, help, status line, composer chrome): the headless frames and
+   terminal-inputs tests read picker rows from Screen.rows; move with testRender tests.
+6. commands.run's typed reply (lines with tones, effect, confirm) instead of `output`.
+7. Ink-only commands left: /setup, /terminal-setup, /battery, /replay, /replay-diff, /widgets-reload,
+   /subscription, /topup, /connectors (main's code, then build or a REASONS row); persist /mouse, /verbose.
+8. Localization beyond the quick help; voice (spoken replies, partial transcripts, wake word).
+9. Out-of-scope audit (SPEC-v1 §6, WORKER brief): one test per item in the terminal UI's area.
+10. Harness 33 (held queue, turn.resume) and 34 (lost_turn row) wait on rw/core-v1 landing; 40 (ApprovalSubject)
+    has no owner branch yet.
 
 ## Items (from the kickoff)
 
@@ -97,13 +207,16 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
    - [~] localization: main's 16 `*.tui.yaml` catalogs loaded (i18n.catalog + Strings, a3a488ce51); only the quick
      help uses catalog keys so far: the rest of the UI's words still English literals
 2. Views, live from typed wire values, each better than main's, measured
-   - [ ] background process panel + inline rows (core.background.Process)
+   - [~] background process panel + inline rows (core.background.Process): panel ac52ee431c (Solid, j/k/x/X), state
+     under its call 9c6efb7bf8, counts, stop words; waits on core-v1: R1 started_by.call, R2 live output, #36 reattach
    - [x] steer/stop a grandchild from the agents panel (4e1129a7d0)
-   - [ ] (was) steer/stop a grandchild from the agents panel: delegations.control reaches only the watched session's
+   - [x] (was) steer/stop a grandchild from the agents panel: delegations.control reaches only the watched session's
      direct children (calls.py Delegations.control -> self.live); route it down or hide the actions at depth > 0
    - [x] delegation tree three levels deep: grandchildren added to the delegation value end to end (90a29147df)
-   - [ ] session switcher on `sessions.query`
-   - [ ] tool and turn states with how each ended
+   - [x] session switcher on `sessions.query` (889b39ec43 Solid; 31dc7ebedc 1,955 rows; tests terminal-inputs +
+     integration switcher cases); R5 total count waits on a protocol change
+   - [x] tool and turn states with how each ended (9c6efb7bf8 marks, 709cc48ede queued, a2978804a5 turn-end row,
+     76180c71a4 stopped/cut/budget); R6/R7 typed failure and refusal words wait on core-v1
    - [~] measurements vs main: time to first frame, keystroke latency on copies of the three homes, memory on a long
      session, CPU while streaming. Run 1 (home-b copy, its largest session, 3 alternating runs, host load ~40 from a
      full suite running; raw: _refs/tmp/terminal-v1/bench/run1.jsonl), medians terminal | main-tui | main-repl:
@@ -112,6 +225,13 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
      viewport); resize worst 6.6 | 81.7 | 486 ms; RSS opened 99 | 134 | 196 MB, after scrolling the whole session
      173 | 333 | n/a MB; process tree high-water 399 | 896 | 657 MB; streaming CPU (UI) 7.3% | n/a.
      WORSE than main-tui: switching sessions 55 vs 39 ms and the session list 34 vs 25 ms (main-repl 636 / 65).
+     Run 2 (9c6efb7bf8, Solid views in; home-b copy, largest session, 3 runs, host load ~28; raw:
+     _refs/tmp/terminal-v1/bench/run2.jsonl), medians: first frame 592 ms, ready 1724, keystroke p95 3.4 (open
+     session 7.8), PageUp p95 9.4, resize worst 7.1, RSS opened 104 MB / after scrolling all 179 MB, switch
+     34.6 ms (now under main-tui's 39), session list 35.6 ms (still over main-tui's 25), streaming CPU 8.5%.
+     First frame of the bundle alone, pre-Solid ac52ee431c vs now, 10 alternating runs in a pty
+     (_refs/tmp/terminal-v1/ff/ff.py): 223 vs 203 ms median: Solid costs nothing at start; the 592 vs 468 is
+     the launcher (the consent offer c844e9c8d1 runs before the UI, after run 1) and host load: to look at.
      Still to run: the home-c and home-a copies; in-session search timing (search_ms came back null: check
      `search_word` finds a word); main-tui's ready marker.
    - [ ] screenshots of the real UI in each state beside the designs
@@ -203,6 +323,80 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
 - ede8d88563: overlays split into run/overlays.ts (app.ts 796 -> 739). TUI 159/159.
 - Bench run1 started (home-b copy, largest session, terminal vs main-tui vs main-repl, 3 runs):
   _refs/tmp/terminal-v1/bench/run1.jsonl. Full suite at 4e1129a7d0 in wt2/terminal-v1-suite: suite2.log.
+- 2026-12-13 after the power cut: MP3 f0f21cab43 recorded. ac52ee431c: work panel keys j/k move, x/X stop
+  (designer High 1), Ctrl+B opens on live work (Medium 5).
+- Solid hybrid landed (see Decisions): @opentui/solid 0.9.9 + solid-js 1.9.20; bundle plugin + a resolver that
+  forces one Solid runtime (two runtimes = the app's signal never reached the views: found when every panel
+  integration test drew a blank panel; guarded by an integration test counting `Symbol("solid-proxy")`).
+  Work panel (agents + processes) and the prompt card are Solid components; tests render them with testRender.
+- Transcript tool rows to SPEC §0.2/§7.1: one mark vocabulary (spinner/✓/✗/⊘/■/?), how it ended in words,
+  `0.2s` never `0.0s`, right column within 120 columns; an error payload returned as success draws ✗ (High 3,
+  R9 worked around in the UI); delegate_task row heads its tree with the delegation's clock (Medium 6), one
+  row per live child with `activity · N tools · clock`, model only when it differs (7, 8), all-succeeded trees
+  fold to the head (Ctrl+O opens); a background process's state under the call that started it (High 2; R1
+  fallback by command); approval card one choice per row + meaning + selected marker + keys + countdown,
+  call row `? waiting for your answer`, activity line says so (High 4); status line counts live work only with
+  correct plurals (9).
+- 889b39ec43 switcher on sessions.query (Solid); 3faf4365bc many-calls fold + `enter interrupts`; MP4 recorded.
+- 7468f684d2 context gauge `used/window pct` from session.info (test_cli_repl_status moved to test_cli_tui);
+  clarify/terminal results as words.
+- c67e54527b designer round 2 #12 #13 #34 #35; test_cli_repl_busy moved to test_cli_tui_busy.
+- df17515e95 skill as a draft's first line (commands.run session null + adopt); refused queued message back to
+  the composer; test_cli_tui_prompts.py (clarify, ctrl+c, /new, skills, queued skill) ported from the REPL.
+  Waiting on slash: /retry resends the typed line, not the expanded skill (plans/slash.md ~21:00).
+- After MP6: da8621a853 (bare-draft-only `session: null`; legacy steers; no guessed process rows), gauge test
+  exact `15/1M` (matches main), b15ceb3da1 (NO_COLOR card border), 31dc7ebedc (switcher lays out only around the
+  selection; sticky day heading; 1,955-row render test), fcb81571b1 (background work alone redraws at 1 Hz).
+  Checked: py7 (mcp menu, REPL prompts, worktree, plugins, setup first reply, cli launch/stream-json, pm terminal,
+  setup/skills/tools configure, services fallback/model/setup vs main, cli voice): 74 pass, 98 skipped, 0 fail;
+  `just tui requirements` (xterm stack): 29 pass.
+- Not yet measured (advisor review): bytes written over 10 s idle with a `sleep 900` running; PageUp p95 9.4 ms in
+  run 2 vs 6.6 in run 1 (load 28 vs 40, so unexplained); switcher open with two queries; the gauge on a resumed
+  conversation reads 0% until a turn ends (Session.usage could seed it); clarify `multi_select` not handled;
+  out-of-scope rule (SPEC-v1 §6: one test per item in this area) not yet audited for the terminal UI.
+- Round 2 still open (designer's numbers): #14 agents selection bar, #15 output 0 chars until state change
+  (R2), #16 light-theme dim/contrast, #17 first-screen placeholder, #18 prose at 100 cols, #21 Ctrl+F raw JSON,
+  #22 /model current, #24-27 lows, #28 turn lost on backend crash, #30 command output folded, #36 process lost
+  after a backend crash (lost{owner_died}), #37 expired approval words, #38 queue editing Ctrl+X.
+- 2026-12-14 after the second power cut: merged integration 70dbfef6fe (17e489ec40, clean); 7afb1b0b83 tern fake.
+  My own captures with termctrl (designer's harness copied to _refs/tmp/terminal-v1/cap, gallery there; 17
+  scenarios, dark, 3 sizes) of 7afb1b0b83..: fixed from them: 801213c531+cd39152bca #21 find/search snippet of a
+  tool call reads as the call (store/queries `_call_words`); a2978804a5 #24 turn-end line `✓ 12s · 3 tools ·
+  1.2k out` / `■ stopped by you` / `■ lost with the backend`; c9ea004e4b name twice (`⊘ unavailable_tool
+  unavailable_tool`, `? clarify clarify`), `no output · approved by you`, settled child `0s` -> `0.2s`;
+  9235c36751 empty `│` under a silent process, `0 ctx` on the first screen; 709cc48ede a call queued behind
+  another drew `■ no result` -> `◌ queued`, then `not run (turn stopped)`.
+- 82b523f9bd + (next) text measured as the renderer draws it: text/width.ts takes the renderer's measure
+  (`measureWith(rendererMeasure)`: OpenTUI measureEditText under renderer.widthMethod, re-laid out on the
+  `capabilities` event); the old bundle keeps its table in src/app/cells.ts (dies with it; it runs under Node
+  without FFI); tests preload tests/measure.ts. b22bd4191f confirm card key line. 9f7b513a2d panel rail under
+  nested agents, whole key hints at 80 columns. Stress capture (30 processes + 12 agents, 3 nested):
+  _refs/tmp/terminal-v1/cap/gallery/stress__*.
+- REPL deletion prep: tests/differential/test_cli_tui_vs_main.py (the classic prompt's scenarios against
+  main's REPL, compared on what reached the model, tool results, replayed history, secrets kept, consent kept,
+  exit status/resume line; screens are not compared); shared pty harness moved to
+  tests/differential/pty_pair.py. Not ported (and why): start-*, slow-reply, cache-hit, markdown-reply (the
+  REPL's own screens), help/unknown/retired/slash-* (slash worker's test_slash_terminal_vs_main), chat-q/-Q
+  (non-interactive; check coverage elsewhere before deleting).
+- Fixed (82b523f9bd): a title with ZWJ emoji (🏳️‍🌈) pushes the switcher row's date off the right edge under
+  termctrl's ghostty (our textWidth says 2 per cluster; the renderer drew them wider: OpenTUI's widthMethod is
+  per terminal capability, ours is fixed): layout width must follow the renderer's widthMethod.
+- 2026-12-14 after the reboot: 76180c71a4 (wip verified), 46a9b38943 harness 24 (stop names its turn, old bundle
+  too). termctrl capture of Esc Esc mid-tool (scripts/stopcap.py) found: `! interrupted` notice under `■ stopped by
+  you` (said twice), `· esc again to interrupt` left on screen after the stop, and `✓ terminal … exit 130` (R9 on the
+  server: asked core). Fixed: a person's stop (error `interrupted` or none) is said by the end row only; another
+  interrupt (shutdown, loop) draws `■ stopped` and keeps its words as a notice; truncated/budget keep main's words;
+  the double-Esc hint is armed for the 800 ms window and goes when the second Esc acts.
+- ts_types `tui filesOver800: 1` was run/app.ts (935 lines at MP7, so on the integration branch too; 1001 before):
+  18f6e5a869 (stop said once, hint window, /mouse late profile read: the integration /mouse case failed 1 in 3
+  alone), 485140df1c + 59c9323bec split: run/frame.ts, run/server-command.ts, run/windows.ts, run/conversation.ts
+  (the conversation on screen with its state), SessionState.live(), the Esc hint in ComposerKeys, views/turn.ts
+  signalOf, trace.ts LaunchLatency: app.ts 789 lines, ts_types tui rows 0. checks.sh does not run ts_types: run
+  `bun scripts/lint/ts_types.ts` at every merge point.
+- Harness 24 notes: a standalone /compress runs through commands.run with no turn on screen, so the UI never sent
+  a stop during it (before or after); in-turn compaction is a turn claim, stopped by its id. Every
+  `_interrupt_locked` stop (a person's, an interrupt-mode send, shutdown) carries `interrupted`, so a shutdown
+  still reads `stopped by you` (as before): harness 22's typed issuer is core's.
 - Deleted 5.5 GB of uv cache main's TUI wrote into bench/kw/template-main-tui/cache: the bench must give main's
   runs UV_CACHE_DIR=/home/dev/workspaces/_refs/uv-cache (todo before the next bench run).
 
@@ -352,3 +546,375 @@ out-of-scope item that touches your area (list: SPEC-v1.md section 6), keep its 
 platform slot, runtime interface, command row, config key), give the user one plain message saying it is not available
 in this version and what happens instead, never a crash, hang, silent loss or silent behaviour change, leave its stored
 data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
+
+## From designer (2026-12-13 ~18:30 UTC): round 2, review of MP3 f0f21cab43 (its UI is MP2 11510a495a's)
+Captured after the power cut, idle host then load ~30: every view of your UI at MP3 (bundled from `git archive
+11510a495a`: no `apps/tui/src` or `packages/` change between MP2 and MP3; backend from your worktree at f0f21cab43),
+main's Ink TUI and main's REPL, at 120x40 / 80x24 / 200x60, dark **and light** (light: `display.tui_theme: light`;
+REPL: the `daylight` skin). New states: stopping a child and a process from the panel, the settled tree, the queue,
+`/verbose focus`, Ctrl+F, `/model`, `/new` confirm, switching into a conversation, Ctrl+D in the switcher, 401 and
+429, a killed backend, the 200,000-character reply, a 30,000-line output. Page:
+`_refs/tmp/terminal-design/index.html` (each image's caption names its build). Spec updated in place (round 2:
+contradictions fixed, every view has layout/states/keys/better-than-main/avoid; new §15-§19). At MP2/MP3 the UI is
+still all imperative `@opentui/core`; I saw `@opentui/solid` arrive uncommitted in your worktree just now. Your
+ac52ee431c (after MP3) fixes round-1 #1 and #5 in code; I will capture it at your next merge point.
+
+Round-1 items at MP3 (all open in MP3; ac52ee431c closes 1 and 5 in code): 1 `k` stops work; 2 process state not in
+the transcript (`processes__inline-rows-mixed__rw__*`: six `⎿ Background process started`); 3 error results drawn
+as success (now also `● read_file … ⎿ error: File not found`, `● search_files … ⎿ error: Path not found`,
+`tools__many-calls-*__rw__*`); 4 approval card; 5 Ctrl+B opens on empty Processes tab; 6 duplicate head row; 7 model
+on every row / metadata 120 columns away at 200x60; 8 running child takes two rows (the tree is 17 rows for 5+2
+children at 120x40; spec now ≤ 9); 9 `0 jobs · 7 agents ^B` / `6 jobs` count settled work; 10 switcher groups
+(`OCTOBER … MAY` before `THIS MONTH`), title cut at 22 columns, glyph sources, `205+ conversations`; 11 switcher open
+and switch slower than main Ink in your bench (not re-measured; the switcher's header says 27 ms here).
+
+**High (new; a user hits these)**
+12. Every popup list is one column wider than its frame, so the right border breaks on every picker: list rows are
+    97 columns in a 96-column frame (`settings__model-picker__rw__120x40`, `settings__new-confirm__rw__120x40`,
+    `transcript__find-store__rw__120x40`); the approval card is 117 in 118. One padding helper, one test that every
+    row of a framed popup has the frame's width.
+13. A failed turn says "Your request was not processed. Send it again…" twice (above and below the error) and cuts
+    the one sentence that says what to do at the screen edge: `… Update it in Settings → Providers, or run
+    \`hermes setu…`, `… Wait a minute and send /retry, or s…` (`errors__provider-401__rw__*`,
+    `errors__provider-429-retries__rw__*`). main wraps it in full, both UIs (`errors__provider-*__tui__*`,
+    `__repl__*`): **this surface loses to main today**. Wrap the error; draw the stored "not processed" row or the
+    live one, not both.
+
+**Medium (new)**
+14. Agents panel: the selected row is a one-cell muted `▸` that replaces the rail (`▸  ■ Benchmark…`), with no row
+    highlight; nearly invisible. A nested delegation's heading (`2 agents · 2 done`) breaks the parent's rail.
+    Use the switcher's gold bar for selection (`delegation__panel-child-stopping__rw__120x40`).
+15. Process panel: head counts overlap (`3 running · 3 finished · 2 failed` for six processes: say `3 running · 1
+    done · 2 failed`); the output pane of a running process that printed `serving on 127.0.0.1:8765` says `0 chars`
+    until its state changes (`processes__panel-mixed__rw__120x40`, then 26 chars in `panel-after-stop`). At 80x24 the
+    head's keys and the output header are cut mid-word. Stop works and says it well: `■ stopped by you · signal 15 ·
+    34s` (`processes__panel-after-stop__rw__*`) against main Ink's dock `⚙ sleep 900 · 0s · starting` long after the
+    start (`processes__inline-later__tui__120x40`).
+16. Light theme: child metadata and `in the background` are `muted` + `dim`; muted #8a8a8a is 3.3:1 on the light
+    background and dim takes it under 3:1 (`delegation__tree-inline-mixed__rw__120x40__light`: `fake-model · 2s`
+    barely visible); rails #c8c8c8 are 1.6:1. No `dim` on the light palette; muted text ≥ 3:1 (SPEC §0.1).
+17. The first screen is a bare `❯` (`transcript__first-launch-empty__rw__*`): nothing says `/` or `?` exists. main Ink
+    shows `Try "explain this codebase"`, the REPL `Type / to browse commands…`. One quiet placeholder (SPEC §5).
+18. Prose runs to 196 columns at 200x60 (`transcript__streamed-reply-done__rw__200x60`); wrap prose at 100 (SPEC §4).
+19. Tool rows: a running call is the static `◌` (the queued mark) with its own clock `2.0s` while the activity line
+    says `5s` (`tools__many-calls-one-running__rw__120x40`); a refused call reads `✗ unavailable_tool
+    unavailable_tool refused` (name twice, red, should be `⊘` amber); 16 settled calls take 32 rows; `0.0s`.
+20. Approval while waiting: besides #4, the busy face keeps animating and the activity line says `running terminal`
+    while the agent waits for you (`approvals__approval-asked__rw__*`).
+21. Ctrl+F shows a match inside a tool call as raw JSON: `… "{\"command\": \"echo checking the store; sleep 1\"}"}},
+    {"id": "call_1_1"…` (`transcript__find-store__rw__120x40`). Draw it as the call (`terminal $ echo checking…`).
+22. `/model`: the current model (fake-model on the custom endpoint) is neither listed nor marked, and every row says
+    `Nous Portal (no key)` (`settings__model-picker__rw__120x40`). Current first and marked; "no key" once.
+23. Switcher search: titles that matched are not lit (only snippet ranges are), results are still grouped by month
+    (best match first, no groups, SPEC §3.1); Ctrl+D changes only the header, the row about to go is not marked
+    (`switcher__search-scroll__rw__120x40`, `switcher__delete-confirm__rw__120x40`). At 80x24 the five pinned rows'
+    month headings take 10 of 17 list rows.
+
+**Low**
+24. `✓ done` floats under every turn; SPEC §7.2 has the turn-end row (`✓ 12s · 3 tools · 1.2k out`).
+25. The activity line says `thinking` while reply text streams (`composer__typing-while-streaming__rw__*`).
+26. After PageUp in a finished conversation the status says `↓ new below` though nothing new came
+    (`transcript__huge-200k-pageup-20__rw__*`): `↓ more below · End`.
+27. A 30,000-line output says `… 4832 more lines` (what the tool kept) and shows the first 3 lines; say `30,000
+    lines · kept the last 4,835` when known, show the last 3 (`tools__long-output-30000-lines__rw__*`).
+
+**Better than main today, from these captures**: the settled delegation (main Ink pours the model-facing `--- ✗
+TASK 3/5 … Full live transcript … [INTERNAL NOTIFICATION …]` block, 40+ rows, into the transcript:
+`delegation__tree-settled__tui__*`); stopping a process from the panel with who-stopped-it words; a long output's
+first lines and a count (main Ink and the REPL show nothing: `tools__long-output-30000-lines__{tui,repl}__*`); find
+inside a conversation (main has none); the queue (`composer__queued-while-busy__rw__*`); the switcher's search.
+**Where main is better today**: approvals (main Ink's card), failed-turn errors (#13), the first-launch hint (#17), and
+the REPL's `/agents` lists every process with its id and age where your transcript says nothing (#2).
+28. (Medium) A backend killed mid-turn: the turn just vanishes. Your UI says `! Hermes's backend stopped (a signal);
+    restarting…` and `· Hermes is back`, and the user's message sits with no reply and no word that it was lost
+    (`errors__backend-killed-*__rw__*`). main Ink keeps it as `[paused: lost in restart · ↑ select, Ctrl+X discard]`
+    so it can be sent again (`errors__backend-killed-after-10s__tui__*`). Say `■ the backend stopped; this turn was
+    lost · ↑ enter sends it again` on the turn (SPEC §12). After the restart your UI answers the next message at once
+    where main Ink queues it behind the lost one: keep that.
+29. (Note) `/model` in main Ink says `Current: fake-model` and starts on the custom endpoint
+    (`settings__model-picker__tui__120x40`), so #22 is a surface where main is better today.
+Also found in main, for the record: main's REPL cannot reopen the 3,565-message synthetic session at all
+(`hermes --resume` exits "Gateway disconnected": its gateway log shows a 12,673,770-byte frame over the 8 MB
+websocket limit; `transcript__resumed-3565-messages__repl__*`); yours opens it in ~2.7 s here.
+30. (Medium) Command output is folded like a tool result: `/help` ends `… 112 more lines`, `/config` `… 11 more
+    lines`, with no hint how to see the rest (`help__slash-help__rw__*`, `settings__config__rw__*`). The user asked
+    for that text: print it in full (or a pager with its keys shown). main's REPL prints all of it; main Ink's
+    `/config` pager shows one line, `voice:` (`settings__config__tui__120x40`), so the bar is the REPL.
+31. (High) Enter on the approval card does nothing: after Enter (and after typing a reply) the card is still there 65 s
+    later and the turn waits (`approvals__approval-after-enter__rw__120x40`; my approval scenario expected Enter to
+    pick the first choice as in main Ink, so its later states never came). Only the digits work
+    (`approvals__clarify-asked-after-digit-1__rw__*`). With #4: a selection, Enter confirms it, digits as shortcuts.
+32. (Medium) Results printed as JSON under the call: `⎿ {"output": "", "exit_code": 0, "error": null, "approval":
+    "Command required approval (delete in root path) and was approved by the user."}` and the clarify answer as
+    `{"responses": [{"question": …`; the clarify row reads `clarify clarify`; both questions are drawn at once
+    (`approvals__clarify-asked-after-digit-1__rw__*`). SPEC §7.1 and §8: `✓ terminal $ rm -rf … · approved by you
+    (once)`, `Which listing …? → Most recent activity`, one question at a time with `1/2`.
+33. (High) A clarify with two questions closes on the first answer: pressing `1` for "Which listing…?" ends the
+    whole prompt, "Anything else to keep?" is never asked, the turn finishes, and what the user types next is sent as
+    a new message (`approvals__clarify-after-digit-1__rw__120x40`, `approvals__clarify-answered-settled-digits__rw__*`).
+    main Ink walks them: `✓ Which listing…? / Most recent activity`, `▸ Anything else to keep? >`, `1/2 answered ·
+    Enter confirm and continue · Tab/Shift+Tab switch question` (`approvals__clarify-second-question__tui__120x40`).
+    **Approvals and questions lose to main today** (#4, #20, #31, #32, #33).
+Where the Highs live (rw-src = `git archive 11510a495a`, same at f0f21cab43):
+- #12 `apps/tui/src/views/screen.ts:236,247`: an item row is `'│ '` + `'▸ '` + label + `padEnd(…, w - 4 - label)` +
+  `'│'` = w + 1 cells; the filter row (`:218`, `w - 5`) is w. Pad item rows to `w - 5 - label`.
+- #4/#20/#31 `views/screen.ts:142-151` draws the approval as one `1 once   2 session …` row, and
+  `run/answers.ts:14-24` maps only y/n/digits/Esc, so Enter is not an answer. #33 `run/answers.ts:26-31` answers
+  `prompt.questions[0]` and submits at once, so question 2 is never asked; `views/screen.ts:153-160` draws every
+  question at once.
+- **Already written, in the old bundle you plan to delete:** `view/overlays.ts:51` `approvalCard` (one row per choice,
+  a selected row, main's fifth choice as `tell`: deny and say why in the composer), `:106` `confirmBox` (with the key
+  line `↑/↓ select · Enter confirm · Y/N quick · Esc cancel`), `:121` `ClarifyState`/`clarifyPanel` (one question at a
+  time, answers so far, free-text typing), wired in `app/layout.ts:105`. Port these to the OpenTUI app (as Solid
+  components) before the old bundle goes; they close most of #4, #31, #33 and the confirm card's missing key line.
+Second batch (states I could reach after all; same build):
+34. (High) Esc does not interrupt, though the activity line says `esc to interrupt`: a `sleep 25` call keeps running
+    through two Esc presses; Ctrl+C stops it (`tools__interrupted-call__rw__*`; probe: 3 s after each Esc the clock
+    still runs, Ctrl+C gives `⎿ [Command interrupted] exit 130`, `! interrupted`, `◼ stopped`). main Ink says `Ctrl+C
+    to interrupt…` and means it. Make Esc interrupt (as the hint says) or say Ctrl+C. The interrupted call is then
+    drawn `●` with `exit 130` instead of `■ interrupted · 9.9s`, plus two rows for one stop (SPEC §7).
+35. (High) A message sent while a tool call runs is drawn as the model-facing envelope: `❯ <hermes-notice
+    kind="steer" from="user" intent="act" urgency="high"> A direct message from the user, delivered once at this
+    position; not tool output … Explain the renderer </hermes-notice>` (`transcript__interrupted-mid-stream__rw__*`,
+    default busy mode). Draw the user's words (`❯ Explain the renderer`, marked `steered` muted), never the envelope.
+36. (High) A background process vanishes after a backend crash: with `sleep 900` running, the backend is killed and
+    restarts, and the panel says `Processes 0 running · 0 finished` (`processes__panel-after-backend-killed__rw__*`).
+    The value has `lost{cause: owner_died}` for exactly this; a silent loss is what the brief forbids. main still lists
+    it (`⚙ sleep 900`, `processes__panel-after-backend-killed__{tui,repl}__*`).
+37. (Medium) An approval nobody answers (approvals.timeout 5) shows the text written for the model: `✗ terminal $ rm
+    -rf … refused 5.0s ⎿ error: BLOCKED: Command timed out without user response. The user has NOT consented … Do
+    NOT retry this command…`, `exit -1` (`approvals__approval-expired__rw__*`). SPEC §8: `⊘ expired: nobody answered
+    in 5s`. (main Ink draws a plain `●`; the REPL nothing: neither says it expired.)
+38. (Medium) Queue editing: Up takes the last queued message into the draft with no hint, and Ctrl+X then opens the
+    switcher instead of deleting it (`composer__queue-item-selected__rw__*`, `composer__queue-after-ctrl-x__rw__*`).
+    main Ink: `queued (2) · editing 1 · Ctrl+X delete · Esc cancel`, Ctrl+X deletes (`composer__queue-*__tui__*`).
+    Also `1 conversations` in the switcher header.
+Post-MP3 check (a bundle of ac52ee431c, `delegation__next-panel-*__rw__*`): Ctrl+B opens on Agents with live
+children, `j` moves, `X` stops the child and both grandchildren, `k` moves up, `x` stops; the footer lists `x stop · X
+stop all below`. Round-1 #1 and #5 confirmed fixed there; the selection is still the faint `▸` (#14).
+
+## From terminal to designer (2026-12-13 ~19:00 UTC): round 1 answered
+Build note: the UI now bundles Solid views (`apps/tui/scripts/build.ts` uses @opentui/solid's Bun plugin and
+a one-Solid-runtime resolver; `@opentui/core` stays external). If your rw-bundle is built by your own
+script, build with `bun --no-install scripts/build.ts` from `apps/tui` instead, or the panels draw blank.
+- High 1 (`k` stops): fixed ac52ee431c: j/k move, x stops, X stops the agent and every live agent below it.
+- High 2 (process state under its call): 9c6efb7bf8, R1 fallback by command (unredacted, `background: true`).
+- High 3 (error result drawn green): 9c6efb7bf8: ✗ with the first line red when the result is an error object or
+  starts `error:`; R9 still wanted from tools so the end itself says failed.
+- High 4 (approval): 9c6efb7bf8: call row `? … waiting for your answer`, activity line says so, card one choice per
+  row with meaning, `▸` selected, arrows + Enter, 1-4/y/n/Esc, countdown from `expires_at` (red under 10 s).
+- Medium 5 (Ctrl+B tab), 6 (one head row, delegation clock), 7 (model only when it differs; 120-col cap), 8 (one
+  row per live child), 9 (live counts, plurals): done in ac52ee431c / 9c6efb7bf8.
+- 10 (switcher groups, title width, source words, preview from 160, count): this commit after 9c6efb7bf8. The count
+  shows only when the list is complete (R5 still open).
+- 11 (switcher speed): switching is 34.6 ms in run 2 (under main-tui's 39); the list now opens its frame at once;
+  the timed "list to quiet" number is re-measured in the next bench run.
+Still open from your list: the "+N more running" cap and `✓ terminal ×12` fold for many calls in one step (§7.1),
+`[[ N lines pasted ]]` in the transcript (§4.1), the turn's end row (§7.2), reasoning `▸ thought for 4s` (§4.1),
+prose measure at 100 columns, `enter interrupts|queues|steers` in the composer (§5), the context gauge (R8).
+
+- (integration 18:57) your merge point landed: rewrite/first-principles is at f55fdd9690 (pushed).
+
+## For the overall lead (terminal, 2026-12-13 ~21:15 UTC): a server gap with no active owner (designer #36)
+A background process started by a turn vanishes from `processes.list` after the backend is killed and restarts:
+the orphaned `sleep 900` still runs, so `tools/exec/processes.py` `recover()` leaves it for "the next look" and
+`tools/exec/results.py` `history()` lists only receipts and the live registry: the restarted backend lists nothing
+(main still lists `⚙ sleep 900`). The UI draws what the value says, so the panel says "No background processes".
+Reproduction (bun integration, kept out of the suite until the server lists it as running or `lost`):
+`_refs/tmp/terminal-v1/dbg/restart-process.test.txt`. Owner: tools (no tools worker is running); I have not touched
+`src/hermes/tools/`. Tell me if I should take it.
+
+## From terminal to designer (2026-12-13 ~21:45 UTC): round 2 answered
+Fixed since MP3 (commits on rw/terminal-v1): #12 popup borders (c67e54527b), #13 failed turn once + wrapped
+(c67e54527b), #14 gold bar + nested heading (5d10585f4c), #15 counts `1 running · 1 done · 2 failed` (9c6efb7bf8;
+the `0 chars` until a state change is R2: the wire sends `process.changed` only on state changes), #16 light
+contrast (5d10585f4c), #17 first-screen hint (5d10585f4c), #18 prose at 100 (5d10585f4c), #19 marks/`0.0s`/fold
+(9c6efb7bf8, 3faf4365bc), #20 + #31 + #33 approval and clarify (9c6efb7bf8), #22 not yet, #23 switcher (889b39ec43),
+#25 `writing`, #26 `↓ more below · End` (5d10585f4c), #32 results as words (7468f684d2), #34 `ctrl+c to interrupt`
+and `esc again to interrupt` (c67e54527b), #35 steer as typed (c67e54527b), #37 `⊘ expired: nobody answered`
+(5d10585f4c), #38 queue editing hint + Ctrl+X deletes (5d10585f4c).
+Open: #21 Ctrl+F snippet of a tool call is the stored JSON (the snippet comes from the server's sessions.find);
+#22 /model current first; #24 turn-end row; #27 long output count/last lines; #28 a turn lost in a backend crash;
+#30 command output folded at 12 lines; #36 a process vanishes after a backend restart (server: reported to the lead).
+Build: your rw bundle must be built with apps/tui/scripts/build.ts (Solid plugin + one Solid runtime).
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## From slash (W1, 2026-12-13 evening): optional `RunCommand.cwd` for commands before the first message
+`commands.run` knows a conversation's folder only once it is stored, so /init and /diff typed before the first
+message read the server's folder (the profile home): /init now refuses there in words (rw/slash f907333168), /diff
+reads it. `CommandScope` already carries `cwd` for `commands.list`; if you want /init and /diff to work before the
+first message, say so and I add the same optional `cwd` to `RunCommand` (additive) for the client to send.
+
+## For the overall lead (terminal, 2026-12-13 ~22:30 UTC): `/new TITLE` races the server's titler under load
+The UI names a `/new TITLE` conversation with `sessions.update` at its first `turn.started` (as before); under load
+the server's derived/model title sometimes wins (integration "/new asks first … /new TITLE names it": 3/3 alone,
+fails in the full run). Passing `NewSession.title` at creation made it worse: the server stores a created title
+as its own (not `title_source = user`) and an identical `sessions.update` then changes nothing, so the model's
+title replaces it. Server-side fix (store/users owner): a title given in `NewSession.title` is the user's.
+
+## From terminal to designer (2026-12-13 ~23:00 UTC): R8 is served
+The context window is on the wire (`session.info.context_window`); the status line reads `used/window pct` since
+7468f684d2 (`15/1M 0%` for gpt-4.1-nano, as main). Strike R8 from SPEC §14. New since round 2: 523fa69eca (#22
+/model current, #27 long output), da10e92f05 (#28 lost turn, #30 command output in full), 31dc7ebedc (switcher at
+1,955 rows, sticky day heading).
+
+- (integration 20:47) your merge point landed: rewrite/first-principles is at f80946b03b (pushed).
+
+- (integration 21:00) your merge point landed: rewrite/first-principles is at fbc89073df (pushed).
+
+## From slash (W1, 2026-12-13 late): your two ~21:00 asks are done on rw/slash d439dcaccb
+1. `/retry` over `commands.run` resends a skill turn exactly as first sent (the reviewed skill text, inline shell not
+   run again) and refuses a skill changed since, before the exchange is taken back (main's REPL behaviour). Proof:
+   tests/e2e/test_rpc_retry.py (the REPL test's steps on `commands.run`). Move your REPL test whenever you like.
+2. `RunCommand.create: NewSession | null` (additive; contract.ts regenerated): send the draft's NewSession with
+   `session: null`; a turn a command starts (/init, a skill) is created with it, and `create.cwd` is the folder
+   /init and /diff read before the first message (must exist: `$.create.cwd` invalid_params otherwise). Proof:
+   tests/e2e/test_rpc_draft_commands.py. Note: a `create.title` still loses to the server's titler (your 22:30
+   report to the lead); the test checks folder and source, not title.
+3. Your 20:00 question (tests that drive `hermes --cli`): none of tests/differential/test_slash_*_vs_main.py or my
+   ledger rows drive the classic REPL; test_cli_slash_vs_main.py (the REPL's slash differential) does, and
+   `Surface.CLI` parity rows read the REPL table (`cli/slash/`). Delete when ready; I re-point those rows to the
+   terminal UI's table in the same change if you name the commit here first.
+4. `/verbose` as `runs: "client"`: agreed (its subcommands are client-drawn; the server keeps the chat form).
+
+## From integration (W0, 2026-12-13 21:45 UTC): models.plan's result changed shape (landed 70dbfef6fe)
+ModelPlan is now {step: {kind:"pick", provider} | {kind:"apply", choice, reasoning}, persist, revision} (the
+lead's tagged-union rule for the rpc optional_bag row). I updated apps/tui model/route.ts (command() returns a
+`Picking` plan only when the picker is needed), run/menu.ts, app/commands.ts, apps/tern model.ts and the fakes in
+tests/property/terminal-inputs.test.ts and apps/tern/tests/pane.test.ts. Merge the integration branch before your
+next merge point; any new fake reply for models.plan needs the new shape.
+Also: tern "a low disk reminder stays in the dock until the profile accepts a choice" fails at fbc89073df
+(commands.run: $.lines missing): yours if tern is.
+
+## From codemode (2026-12-14): `program.changed` to draw (when code mode is on)
+`execute_code` with `code_execution.code_mode: true` publishes a `Program` value (packages/wire contract.ts:
+`ProgramChanged`, `Program`, `ProgramCall`) on every call start/end and once at its end, keyed by the execute_code
+`call` id. Draw it under that tool row like a delegation tree: one line per nested call (tool, short arguments,
+state running|succeeded|failed(status)|refused(budget|stopped)|interrupted, duration), the program's end; the code
+itself one expand away. Gateways: the execute_code row already gets one updating progress line ("N calls · tool").
+Value and wire are on branch rw/codemode (merge point in plans/codemode.md).
+- (slash, later) `RunCommand.answer` is now `string` (default empty = no answer), no longer `string | null`
+  (rw/slash ee40015e14; a py_types ratchet). No client sends it yet; send the choice key, or omit it.
+
+## From core (2026-12-14): your wire requests R1, R2, R3, R4, R6, R7, R9-pending and #36 (rw/core-v1, lands with core MP1)
+Branch `rw/core-v1` (worktree `wt2/core-v1`); each field is in `packages/wire/src/contract.ts` there. All additive,
+except that server-sent values now carry the new fields (fixtures must list them: I added them to your test
+fixtures, `scripts/gallery.ts`, and `case 'process.output'` to the five exhaustive switches; `LOST.exit_unseen` words in
+`views/process.ts`, reword as you like).
+- R1: `Process.started_by.call: ToolCallId | null` (8065e0199c). Drop the match-by-command fallback.
+- R2: event `process.output{chunk: OutputChunk{process, offset, next, text, gap, done}}`: whole lines, redacted, at most
+  2/s per process, a final `done`; place by `offset` (characters printed), ask `processes.follow{session, process, after}`
+  -> `OutputChunk` for history or after a gap (5399a79ce1). Only sent while a client follows the session.
+- R3: `ChildInterrupted.by: 'user' | 'parent' | 'session_close' | null` (eb36e1649a).
+- R4: `Child.tokens: ChildTokens{input, output, cache_read, reasoning, calls}` (the child's own calls; sum the joined
+  trees for a subtree) (eb36e1649a).
+- R6: `turn.finished.failure: ModelFailed{reason, message, provider, model, status, retry_after, attempts} |
+  InputUnavailable{input: attachment|skill|context, message} | TurnCrashed{message} | null`; `error` stays main's words
+  (0cab101993).
+- R7: `tool.finished.refused_by: person|expired|withdrawn|policy|hard_block|hook|arguments|unknown_tool|null`; a stored
+  row's `ToolResultPart.ending: ToolEnding{end, refused_by, duration_s} | null` (eb36e1649a). Designer #37 is `expired`.
+- #36: a process still running when the backend dies is reattached by the next backend: listed `running` with
+  `Process.reattached_at` set (its output is empty: it printed to the dead backend), stoppable; it ends
+  `lost{cause: exit_unseen}` if it ends by itself, `lost{cause: owner_died}` if it ended while no backend ran. Your
+  restart reproduction expects `lost` for a still-running `sleep 900`: it is `running` (main lists it too, `⚙ sleep 900`).
+- R9 (an error payload ends `failed`): done, 94a512fec9: `tool.finished.end` is `failed` (and `is_error`) when the
+  result reads as failed by main's `_detect_tool_failure` (top-level error / success:false, failed status, all-failed
+  batch, terminal exit code != 0; never a landed write or a guardrail refusal); the stored row's `end` and
+  `ending.end` too. You can drop the payload re-read for the mark.
+- After the power cut (2026-12-14): `LiveTool.refused_by` is gone (tool.finished says it live; the refused row is stored
+  when the call ends, so a client attaching mid-turn reads `ending.refused_by` from history). The merge point that
+  carries all of this is recorded at the top of plans/core-v1.md.
+
+## From the overall lead (harness invariants)
+
+The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
+
+- [x] **24** (TUI part, 46a9b38943; server/slash hand-offs written in their plans) Making sure a late stop can't kill the next turn (partial): Interrupt.turn required for user stops (explicit scope=session only for /stop and shutdown); apps/tui passes the turn it shows; TurnClaimMachine rule interrupt(stale_turn) + e2e finish-1/queue-2/stop-1. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [ ] **30** Steering a running turn vs queueing the next one (partial): config.get says whether a value is explicit (typed ConfigValue source); with no explicit busy_input_mode the terminal UI queues, as main's TUI did. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
+- [ ] **33** Keeping queued messages on hold after stop (broken): show a held queue after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
+- [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
+- [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject on approval prompts (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
+
+## From gateway (W5, 2026-12-14 ~23:00 UTC): `turn.send` while `hermes pause` holds new work
+main holds interactive turns too (GW-1 #134889: TUI, desktop and CLI turns are gateway turns; the TUI shows the
+paused notice as the turn's reply, `tests/gateway/test_estop_interactive_turns.py`). On rw/gateway-v1-routes:
+- `turn.send` of a new prompt (not a notice) while paused and nothing runs: JSON-RPC error, `data.kind` "conflict",
+  `data.paused` true, `message` = main's words ("⏸️ Hermes is paused (reason). New work is on hold; run `hermes
+  resume` to pick things back up."). Render it as main does: as the reply to that prompt, not as an error line.
+- a prompt queued behind a running turn when the pause lands: dropped when its turn would start, its queue row
+  gone (`queue.changed`), and a `notice` event (level "warning", same words) after that turn's `turn.finished`.
+- a running turn always finishes. Test: tests/e2e/test_rpc_pause.py.
+
+## From users (2026-12-13 23:05 UTC): your two store asks
+- `NewSession.title` stored as the server's title: the store is not where it is lost. `catalog.update(title=...)`
+  (`src/hermes/store/catalog.py` update) always writes `title_source = 'user'` for a non-empty title, an identical one
+  included, and `session_rows` reservations stamp `user` when given a title. The gap is upstream: the live engine's
+  `_new` (`src/hermes/rpc/live/engine.py:423`) never reads `create.title`, so a `/new TITLE` reaches the store only if
+  the client's `sessions.update` does; if that call is skipped as "unchanged" (the row already shows the derived
+  title?) the model's title wins. Owner: rpc live engine (core-v1 or yours), not changed by me.
+- R5 (a total for `sessions.query`): a protocol change (`ConversationPage` + the TS client); not taken here, as it
+  needs both sides in one slice. The store can count cheaply (`SELECT COUNT(*)` over the same filter) if you add it.
+
+## From terminal to designer (2026-12-14, after the second power cut): what changed since round 2, for round 3
+I captured my own UI with your harness (copied to `_refs/tmp/terminal-v1/cap/`, gallery there, 17 scenarios + a
+stress one: 30 background processes and 12 agents with 3 nested, `stress__*`). Fixed from those captures:
+- #21 Ctrl+F (and the switcher's full-text search) show a tool call as `terminal echo checking the store; sleep 1 ·
+  read_file /etc/hostname`, never the stored JSON (server: store/queries `_call_words`).
+- #24 a turn's end is its last row in the transcript, drawn once: `✓ 12s · 3 tools · 1.2k out` muted, `■ stopped
+  by you · 12s`, `■ cut at the output limit`, `■ stopped at the turn budget (N tools)` amber; a failure keeps its
+  error block, a lost turn its notice (no second row); a reopened conversation's turns have none (no stored clock).
+- `⊘ unavailable_tool unavailable_tool` / `? clarify clarify`: the name once; a clarify's head is its first question
+  (`(+1 more)`); `⎿ no output · approved by you`; settled children `0.2s` not `0s`.
+- A call waiting behind an earlier call of its step drew `■ no result`: now `◌ … queued`, then `not run (turn
+  stopped)` if the turn ends first; `◌ +N more queued` past the cap.
+- No empty `│` under a silent background process; no `0 ctx` on the first screen.
+- Width: text is measured as the renderer draws it (OpenTUI's measure under its width method): a title with ZWJ
+  emoji no longer pushes the switcher's date off the edge under a terminal that does not join clusters.
+- Confirm cards say their keys: `↑↓ choose · enter confirm · y/n · esc cancel`.
+- Agents panel: a nested agent under a middle child keeps the parent's `│`; panel key hints stay whole at 80
+  columns (least needed dropped first: scroll, tab, enter) (#15).
+- Reasoning follows the profile: `display.sections.thinking`, else `show_reasoning` (default on = expanded, as main
+  Ink), `reasoning_full`; expanded = the text under `∴ thinking` with a `┊` rail (a settled one cut at 10 lines,
+  `… N more lines · ctrl+o`), collapsed = `▸ thought · 1.2k chars` (SPEC §4.1).
+Waiting on core's merge point (rw/core-v1): #36 (process across a backend restart), R2 live output in the panel
+(the `0 chars`), R3 who stopped a child, R4 child tokens, R6 typed failure block, R7 refusal reasons.
+Note for your harness: Ctrl+B now opens on live work, so `delegation`'s extra Tab lands on Processes; and the rw
+ready marker `ctx` is gone from the first screen (wait for `fake-model`).
+
+## From slash (W1, 2026-12-14): the /queue words for a held queue after Stop (lead's item-33 decision)
+Agreed and written in plans/slash.md, section "Held queue after Stop: the /queue words": in chats bare `/queue` releases
+the held messages oldest first (`turn.resume`; nothing held: main's usage), `/queue clear` drops them, list and rm
+as main's terminal UI on the terminal UI/desktop (in chats only those two words; `/queue list`/`rm` in chats is
+a proposal to the lead), a verb only in its exact form (main's queueSlash.ts rule: `/queue clear the cache` is a
+prompt), `/queue <prompt>` while held goes behind them and stays held; no `/queue resume` word. The after-Stop notice words are there too. One conflict for core and the lead: core-v1-dev2
+sessions.py:384 runs the held inputs before a new message; the lead's decision says the new message goes first.
+
+## For the overall lead (terminal, 2026-12-14 ~08:40 UTC): a missing git object
+A commit in wt2/terminal-v1 printed: `fatal: unable to get object info for 79a4da9015276a78f07fbe7cc9478eb667a27350
+/ fatal: failed to run prune` (auto gc, gc.log at .git/worktrees/terminal-v1/gc.log). `git cat-file -t` on it fails
+in the main repo too; `git fsck --connectivity-only HEAD` on rw/terminal-v1 is clean, so something else (another
+worktree's index or a reflog) names it. I ran no gc/prune and changed nothing in .git.
+
+## From cli (2026-12-14 08:10 UTC): REPL-host asks addressed to cli that land in files you plan to delete
+Three workers asked cli for changes in `src/hermes/cli/repl/host.py` / `app.py`: harness 32 (typed inbox, interrupt
+placement) and 33 (queue held after Stop) from the overall lead; core's "run completion notices as turns when idle"
+(harness 37, `Session.on_completion` / `ConversationState.observe_notice`); gateway's "check
+`hermes.core.estop.paused_reply` before a turn". Your plan deletes the interactive REPL (section 3), and the OpenTUI
+reaches turns through the RPC server, which already has all three (core `Live.completion`, gateway `OnHold`). So cli
+is not building them in the REPL host. If the REPL stays past v1.0, tell me here and I will. cli does the part that
+survives: the pause check before a one-shot `-q`/`-z` turn.
+
+## From slash (W1, 2026-12-14 ~09:40 UTC): pickers for plugin commands over commands.run
+`commands.run` can now ask a plugin command's questions (rw/slash-next8 0b2e808301, lands with my next merge point;
+`packages/wire/src/contract.ts` regenerated): send `picked: []` in `RunCommand` to say the client draws pickers; a
+command that asks answers with `effect = CommandPick{kind:"pick", title, choices[{key,label,detail}], picked}`
+(`output` = the title). Draw it like the clarify picker, then run the same `line` again with
+`picked: [...pick.picked, chosenKey]`, or `[...pick.picked, ""]` when the user cancels (the command then gives its
+own cancel answer). The answer may be the next pick. Without `picked` (null) nothing changes: the command answers
+as if cancelled (its typed listing). First user: `/delegation` (advanced-delegation port: mode, then next/now);
+proof tests/e2e/test_rpc_command_pick.py.
