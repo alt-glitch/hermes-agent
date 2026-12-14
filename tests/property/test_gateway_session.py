@@ -20,10 +20,11 @@ session only ever sees one chat's messages and a profile only its own chats; not
 stores after its stop (the scripted agent stores `partial:<text>`, as the real one stores what it
 had streamed) reaches the chat; an answer is shown at most once and only for a turn that answered;
 at rest every message sent has run exactly once and every answer given while its process was up is
-shown exactly once. A `/stop` holds what its chat queued (the operator's item 33): nothing it held runs until the
-chat sends a bare `/queue`, which the teardown sends to every chat before it checks "at rest". Queued messages merge as `main` merges them: in queue mode the messages of a
-burst that arrive while the chat's turn runs become one turn (their texts joined by newlines, in
-order); in steer and interrupt modes, and outside a burst, every message is its own turn.
+shown exactly once. A `/stop` holds what its chat queued (the operator's item 33): a message waiting behind the
+running turn when `/stop` lands never starts while the run goes on (invariant), and runs once the chat sends `/queue`,
+which the teardown sends to every chat before it checks "at rest". Queued messages merge as `main` merges them:
+in queue mode the messages of a burst that arrive while the chat's turn runs become one turn (their texts joined
+by newlines, in order); in steer and interrupt modes, and outside a burst, every message is its own turn.
 
 Baseline counterexample (`formal/gateway_delivery/README.md`, GD-04): in `main` a redelivery after
 an adapter reconnect, while the turn runs, joins the running admission as a second waiter and the
@@ -220,6 +221,7 @@ class GatewaySessions(RuleBasedStateMachine):
         self.profiles = {name: Profile(name, Path(self.dir.name), mode) for name in PROFILES}
         self.sent: dict[str, list[tuple[str, str, str]]] = defaultdict(list)   # profile -> (chat, id, text)
         self.stops: dict[str, list[tuple[str, str]]] = defaultdict(list)       # profile -> (chat, id)
+        self.held: dict[str, set[str]] = defaultdict(set)   # profile -> messages a /stop held (until teardown)
         self.mode = mode
         self.bursts: list[tuple[str, bool, bool, list[str]]] = []   # (profile, chat busy, crashed, texts)
         for profile in self.profiles.values():
@@ -268,7 +270,15 @@ class GatewaySessions(RuleBasedStateMachine):
     def stop_chat(self, profile: str, chat: str) -> None:
         message = str(next(self.ids))
         self.stops[profile].append((chat, message))
-        self._deliver(self.profiles[profile], _inbound(profile, chat, message, "/stop"))
+        target = self.profiles[profile]
+        assert target.running is not None
+        live = target.running.runtime.app.services.live
+        # What waits in this chat's conversation behind a running turn (parked at its gate, so nothing starts
+        # before the stop lands) is what the stop must hold.
+        waiting = {part for key in list(target.running.runtime.feeds) if live.running(key) is not None
+                   for item in live.queued(key) for part in parts(item.text) if part.split("/")[1] == chat}
+        self._deliver(target, _inbound(profile, chat, message, "/stop"))
+        self.held[profile].update(waiting)
 
     @rule(profile=st.sampled_from(PROFILES))
     def release(self, profile: str) -> None:
@@ -329,6 +339,12 @@ class GatewaySessions(RuleBasedStateMachine):
         for name, profile in self.profiles.items():
             answers = [t for t in profile.shown() if t.startswith(("⚡ Stopped", "No active task to stop"))]
             assert len(answers) <= len(self.stops[name]), answers
+
+    @invariant()
+    def a_held_message_waits_for_queue(self) -> None:
+        for name, profile in self.profiles.items():
+            started = {part for _session, text in profile.world.started for part in parts(text)}
+            assert not started & self.held[name], (started & self.held[name])
 
     @invariant()
     def nothing_of_a_stopped_turn_reaches_the_chat(self) -> None:
