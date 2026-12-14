@@ -128,7 +128,7 @@ def test_stale_weakref_cleanup_does_not_erase_a_reused_identity(
     with monkeypatch.context() as context:
         first = bind_memory(_host(tmp_path / "one", context, Notes()), "notebook", {})
         assert first is not None
-        stale = memory._claims[-1].provider
+        stale = memory.CLAIMS._table[-1].provider
         first.close()
     second = bind_memory(_host(tmp_path / "two", monkeypatch, Notes()), "notebook", {})
     assert second is not None

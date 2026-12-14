@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.own_store import own_store
 from tests.integration.standin_http import Reply, StandIn
 from tests.integration.waiting import until
 
@@ -44,7 +45,7 @@ def _ctx(tmp: Path, config: str = LEAN, **env: str) -> ToolContext:
     work.mkdir(exist_ok=True)
     (home / "config.yaml").write_text(config, encoding="utf-8")
     environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": "/tmp", "HERMES_HOME": str(home),
-               "HERMES_RUNTIME_DIR": str(RUNTIME), **env}
+               "HERMES_RUNTIME_DIR": str(own_store(tmp, "chromium", RUNTIME / "chromium-1254")), **env}
     return ToolContext(home=Home.at(home), cwd=work, environ=environ, config=ConfigStore(home).load(lookup=environ.get),
                        session_id="it-browser", platform="cli", state=ConversationState())
 

@@ -1,8 +1,9 @@
 """`hermes update` on a git checkout: one run, from the lock to its receipt.
 
-    lock -> resolve the target -> (current: done) -> park local edits -> move the checkout ->
-    the new tree's own `pm install` -> its launcher answers -> restore local edits -> restart a
-    running gateway -> receipt
+    lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
+    park local edits -> move the checkout ->
+    the new tree's own `pm install` -> its launcher answers -> restore local edits -> the profiles'
+    post-update migrations -> restart a running gateway -> receipt
 
 The checkout moves only forward and only by fast-forward. pm builds the new environment beside the
 old one and switches the selection whole, and the old generation stays until `pm gc`, so a failed
@@ -19,9 +20,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
-from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateway
-from hermes.services.update.target import Relation, SourceError, Target, resolve
+from hermes.services.update import parked
+from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateways
+from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Refused, Return
+from hermes.services.update.target import Relation, SourceError, Target, place, resolve
 
+RELEASES = ("stable", "canary")  # channels whose target is a published release tag, not a branch tip
 EXIT_HELD = 2  # main's code for "another update holds this install" (the desktop matches it)
 _RECEIPTS_KEPT = 20
 
@@ -29,11 +33,13 @@ _RECEIPTS_KEPT = 20
 class Phase(Enum):
     SNAPSHOT = "pre_update_backup"
     RESOLVE = "resolve"
+    SWITCH = "switch_branch"
     PARK = "park"
     MOVE = "move"
     INSTALL = "install"
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
+    MAINTENANCE = "post_update_maintenance"
     RESTART = "restart"
     ROLLBACK = "rollback"
 
@@ -55,6 +61,11 @@ class Run(NamedTuple):
     label: Callable[[], str]  # the installed version's label, read again after the move
     argv: tuple[str, ...]
     snapshot: Callable[[Say], str | None] | None = None  # the pre-update backup (None: off); says what it saved
+    interrupt: bool = False  # `--force`: restarting gateways interrupts live turns instead of refusing
+    parked: Policy = Policy()  # a checkout on another branch than `branch` (`hermes.services.update.parked`)
+    #: Once the new code answers and before the gateway restarts: what `main`'s post-update maintenance
+    #: migrates in every profile (the Relay exporter variables). Best effort: it never fails the update.
+    maintenance: Callable[[Say], None] | None = None
 
 
 class Receipt:
@@ -134,7 +145,25 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
         receipt.step(Phase.RESOLVE, Outcome(False, str(error)))
         say(f"✗ {error}")
         return receipt.finish("failure", 1)
-    if target.relation is Relation.CURRENT:
+    back: Return | None = None
+    current = tree.git("branch", "--show-current").stdout.strip()
+    if run.channel not in RELEASES:  # a release lands detached at its commit: branch policy is for branches
+        plan = parked.decide(tree, current, run.branch, target.sha, run.parked, run.environ, say)
+        if plan is Plan.SKIP:
+            receipt.step(Phase.RESOLVE, Outcome(False, f"parked on {current}: code update skipped"))
+            say("")
+            say(f"⚠ Update finished — code update SKIPPED [{current} @ {tree.short()}]")
+            return receipt.finish("skipped", 1)
+        if plan is Plan.SWITCH:
+            switched = parked.switch(tree, current, run.branch, target.sha, say)
+            if isinstance(switched, Refused):
+                receipt.step(Phase.SWITCH, Outcome(False, switched.reason))
+                say(f"✗ Could not switch to {run.branch}: {switched.reason}. Nothing was changed.")
+                return receipt.finish("failure", 1)
+            receipt.step(Phase.SWITCH, Outcome(True, f"{current or 'detached HEAD'} -> {run.branch}"))
+            back, target = switched, place(tree, target)
+            _prune_rescues(tree, run.branch)
+    if target.relation is Relation.CURRENT and back is None:
         installed = tree.install(run.python, run.environ, _quiet)  # repairs an environment that drifted
         receipt.step(Phase.INSTALL, installed)
         if not installed.ok:
@@ -143,57 +172,72 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
         what = "Already up to date." if run.official else "Up to date with your fork (official repo not checked)."
         say(f"✓ {what} [{run.branch} @ {tree.short()}]")
         return receipt.finish("success", 0)
-    return _move(run, receipt, target, say)
+    return _move(run, receipt, target, back, current, say)
 
 
-def _move(run: Run, receipt: Receipt, target: Target, say: Say) -> int:
-    tree, before_label, previous = run.tree, run.label(), tree_head(run.tree)
-    say(f"→ Found {target.behind} new commit(s)")
+def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, current: str, say: Say) -> int:
+    """Move the checkout to the target and install it. `back` is set once the run has left the checkout's
+    branch (a parked-branch switch, or a release checked out detached): the old code is then where it left,
+    and every way out that fails returns there before parked edits are put back."""
+    tree, before_label, previous = run.tree, run.label(), back.head if back else tree_head(run.tree)
+    if target.behind:
+        say(f"→ Found {target.behind} new commit(s)")
     say("→ Pulling updates...")
-    parked = _park(tree)
-    receipt.step(Phase.PARK, Outcome(True, f"local edits parked in stash {parked}" if parked else "nothing to park"))
-    if target.relation is Relation.DIVERGED:
-        moved = _reconcile(run, target, previous, say)
+    stashed = _park(tree)
+    receipt.step(Phase.PARK, Outcome(True, f"local edits parked in stash {stashed}" if stashed else "nothing to park"))
+    refused: str | None = None
+    if run.channel in RELEASES:
+        landed = parked.detach(tree, current, run.branch, target.sha, say)
+        refused, back = (landed.reason, back) if isinstance(landed, Refused) else (None, landed)
+    elif target.relation is Relation.DIVERGED:
+        moved = _reconcile(run, target, tree_head(tree), say)
         if moved is None:
-            _unpark(tree, parked, keep=False, say=say)
+            _return(tree, back)
+            _unpark(tree, stashed, keep=False, say=say)
             receipt.step(Phase.MOVE, Outcome(False, "merge conflict"))
             return receipt.finish("failure", 1)
+        refused = moved.stderr.strip() or "git failed" if moved.returncode else None
     else:
         moved = tree.git("merge", "--ff-only", "--quiet", target.sha)
-    if moved.returncode != 0:
-        receipt.step(Phase.MOVE, Outcome(False, moved.stderr.strip()))
-        _unpark(tree, parked, keep=False, say=say)
-        say(f"✗ git could not move the checkout to {target.ref}: {moved.stderr.strip()}")
+        refused = moved.stderr.strip() or "git failed" if moved.returncode else None
+    if refused is not None:
+        receipt.step(Phase.MOVE, Outcome(False, refused))
+        _return(tree, back)
+        _unpark(tree, stashed, keep=False, say=say)
+        say(f"✗ git could not move the checkout to {target.ref}: {refused}")
         return receipt.finish("failure", 1)
     installed = receipt.step(Phase.INSTALL, tree.install(run.python, run.environ, say))
     if installed.ok:
         installed = receipt.step(Phase.VERIFY, tree.answers(run.environ))
     if not installed.ok:
-        back = receipt.step(Phase.ROLLBACK, _roll_back(run, previous))
-        _unpark(tree, parked, keep=False, say=say)
+        rolled = receipt.step(Phase.ROLLBACK, _roll_back(run, previous, back))
+        _unpark(tree, stashed, keep=False, say=say)
         say(f"✗ The update could not install {target.ref}: {installed.detail}")
-        if back.ok:
+        if rolled.ok:
             say(f"  Hermes is back on {before_label}, as before this update.")
         else:
-            say(f"  Going back to {before_label} also failed: {back.detail}")
+            say(f"  Going back to {before_label} also failed: {rolled.detail}")
             say(f"  Repair with: cd {tree.root} && hermes pm install")
         return receipt.finish("failure", 1)
     say("✓ Code updated!")
-    settled = _unpark(tree, parked, keep=run.keep_stash, say=say)
+    settled = _unpark(tree, stashed, keep=run.keep_stash, say=say)
+    if run.maintenance is not None:
+        try:
+            run.maintenance(say)
+            receipt.step(Phase.MAINTENANCE, Outcome(True, "profiles migrated"))
+        except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
+            receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
+            say(f"  ⚠ Post-update migration failed: {error}")
     if run.restart_gateway:
-        restarted = _restart_gateway(run)
-        if restarted is not None:
-            receipt.step(Phase.RESTART, restarted)
-            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail)
+        for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
+            receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
+            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail + ("" if name == "default" else f" ({name})"))
     say("")
     if not settled:
         say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")
         return receipt.finish("partial", 1)
     say(f"✓ Update complete! ({before_label} → {run.label()}) [{run.branch} @ {tree.short()}]")
     return receipt.finish("success", 0)
-
-
-RESCUE_PREFIX = "refs/hermes-update-backups"
 
 
 def _reconcile(run: Run, target: Target, previous: str, say: Say):
@@ -211,8 +255,14 @@ def _reconcile(run: Run, target: Target, previous: str, say: Say):
         tree.git("tag", f"pre-update-{time.strftime('%Y%m%d-%H%M%S')}")
         merged = tree.git("merge", "--no-edit", target.sha)
         if merged.returncode != 0:
+            conflicted = tree.git("diff", "--name-only", "--diff-filter=U").stdout.split()
             tree.git("merge", "--abort")
-            say("✗ Merge conflict between local commits and upstream — update stopped, nothing was changed.")
+            if conflicted:
+                say("✗ Merge conflict between local commits and upstream — update stopped, nothing was changed.")
+            else:  # not a conflict (no committer identity, a lock): say what git said, not "conflict"
+                said = [line.strip() for line in merged.stderr.splitlines() if line.strip()]
+                say(f"✗ git could not merge {target.ref} into '{current}' — update stopped, nothing was changed.")
+                say(f"  git: {said[-1] if said else f'exit {merged.returncode}'}")
             say(f"  Resolve manually: cd {tree.root} && git merge {target.ref}")
             say("  Then re-run the update. Local work is untouched.")
             return None
@@ -267,12 +317,22 @@ def tree_head(tree: Tree) -> str:
     return head
 
 
-def _roll_back(run: Run, previous: str) -> Outcome:
-    moved = run.tree.git("reset", "--hard", "--quiet", previous)
-    if moved.returncode != 0:
-        return Outcome(False, moved.stderr.strip())
+def _roll_back(run: Run, previous: str, back: Return | None) -> Outcome:
+    if back is not None:
+        if not parked.undo(run.tree, back):
+            return Outcome(False, f"git could not check out {back.branch or back.head[:12]} again")
+    else:
+        moved = run.tree.git("reset", "--hard", "--quiet", previous)
+        if moved.returncode != 0:
+            return Outcome(False, moved.stderr.strip())
     installed = run.tree.install(run.python, run.environ, _quiet)
     return run.tree.answers(run.environ) if installed.ok else installed
+
+
+def _return(tree: Tree, back: Return | None) -> None:
+    """A run that switched branches and stopped before installing goes back to where it started."""
+    if back is not None:
+        parked.undo(tree, back)
 
 
 def _park(tree: Tree) -> str | None:
@@ -286,32 +346,27 @@ def _park(tree: Tree) -> str | None:
     return tree.git("rev-parse", "--verify", "--quiet", "refs/stash").stdout.strip() or None
 
 
-def _unpark(tree: Tree, parked: str | None, *, keep: bool, say: Say) -> bool:
+def _unpark(tree: Tree, stash: str | None, *, keep: bool, say: Say) -> bool:
     """Put parked edits back; False when they stay parked (the run is then partial, never a success)."""
-    if parked is None:
+    if stash is None:
         return True
     if keep:
-        say(f"  ℹ Your local changes stay in git stash ({parked[:10]}): `git stash apply {parked[:10]}`.")  # noqa: RUF001
+        say(f"  ℹ Your local changes stay in git stash ({stash[:10]}): `git stash apply {stash[:10]}`.")  # noqa: RUF001
         return True  # asked for: settled
-    if tree.git("stash", "apply", "--index", "--quiet", parked).returncode == 0:  # staged edits stay staged
-        _drop(tree, parked)
+    if tree.git("stash", "apply", "--index", "--quiet", stash).returncode == 0:  # staged edits stay staged
+        _drop(tree, stash)
         say("  ✓ Restored your local changes")
         return True
     tree.git("reset", "--hard", "--quiet", "HEAD")  # only the half-applied stash: the edits are in the stash
-    say(f"  ⚠ Your local changes conflict with the update; they are saved in git stash ({parked[:10]}).")
-    say(f"    Apply them by hand: cd {tree.root} && git stash apply {parked[:10]}")
+    say(f"  ⚠ Your local changes conflict with the update; they are saved in git stash ({stash[:10]}).")
+    say(f"    Apply them by hand: cd {tree.root} && git stash apply {stash[:10]}")
     return False
 
 
-def _drop(tree: Tree, parked: str) -> None:
+def _drop(tree: Tree, stash: str) -> None:
     listed = tree.git("reflog", "--format=%H", "refs/stash").stdout.split()
-    if parked in listed:
-        tree.git("stash", "drop", "--quiet", f"stash@{{{listed.index(parked)}}}")
-
-
-def _restart_gateway(run: Run) -> Outcome | None:
-    """Restart a gateway this home runs, on the new code; None when none is running."""
-    return restart_gateway(run.tree.launcher, run.home, run.environ)
+    if stash in listed:
+        tree.git("stash", "drop", "--quiet", f"stash@{{{listed.index(stash)}}}")
 
 
 def _quiet(_line: str) -> None:

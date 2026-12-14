@@ -15,12 +15,18 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes_plugin.hooks import EVENTS, Block, CuratorEnd, Rewrite, SessionEnd, ToolAfter, ToolBefore
+
+from hermes.plugins.runtime.call import Failed, call
+from hermes.plugins.runtime.discover import has_any
+from hermes.plugins.runtime.host import Lists, Plugins
+
 if TYPE_CHECKING:
     from hermes_plugin import Ref
 
     from hermes.core.home import Home
+    from hermes.core.ids import SessionId
     from hermes.core.profiles.ownership import ProfileOwner
-    from hermes.plugins.runtime.host import Plugins
 
 log = logging.getLogger(__name__)
 _STOP = object()
@@ -28,8 +34,6 @@ _STOP = object()
 
 class Hooks:
     def __init__(self, plugins: Plugins) -> None:
-        from hermes_plugin.hooks import EVENTS
-
         self.plugins = plugins
         self.rules = {name: rule for name, (_cls, rule) in EVENTS.items()}
         self.handlers: dict[str, list[tuple[str, Ref]]] = {}
@@ -59,8 +63,6 @@ class Hooks:
         return self._transform(name, event, handlers)
 
     def _call(self, plugin_id: str, ref: Ref, name: str, event: Any) -> Any:
-        from hermes.plugins.runtime.call import Failed
-
         result = self.plugins.call(plugin_id, ref, event, self.plugins.activation(plugin_id).handle,
                                    deadline=self.plugins.hook_timeout)
         if isinstance(result, Failed) and (plugin_id, name) not in self._reported:
@@ -72,10 +74,6 @@ class Hooks:
         return result
 
     def _gate(self, name: str, event: Any, handlers: list[tuple[str, Ref]]) -> Any:
-        from hermes_plugin.hooks import Block, Rewrite
-
-        from hermes.plugins.runtime.call import Failed
-
         args: Mapping[str, Any] = event.args
         changed = False
         for plugin_id, ref in handlers:
@@ -129,18 +127,11 @@ class Hooks:
 
 def notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool, check: Callable[[], None]) -> None:
     """One short-lived worker, after publication. Observer failure cannot undo a completed review."""
-    from hermes.plugins.runtime.call import Failed, call
-
     if isinstance(call(_notify_curator, home, owner, folder, dry_run, check), Failed):
         log.warning("Could not notify plugins of the completed curator report.")
 
 
 def _notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool, check: Callable[[], None]) -> None:
-    from hermes_plugin.hooks import CuratorEnd
-
-    from hermes.plugins.runtime.discover import has_any
-    from hermes.plugins.runtime.host import Lists, Plugins
-
     check()
     local = home.path / "plugins"
     if local.is_symlink() or local.is_junction() or not has_any(home):
@@ -160,6 +151,19 @@ def _notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool
                 hooks._call(plugin_id, ref, "curator.end", event)
 
 
+def notify_session_end(home: Home, environ: Mapping[str, str], session_id: SessionId, reason: str) -> None:
+    """`session.end` for a conversation that ended while no Session of it was open (a chat's `/new` after the
+    server put the conversation away), delivered before this returns."""
+    if not has_any(home):
+        return
+    with closing(Plugins.open(home, environ)) as plugins:
+        if not plugins.any_hooks:
+            return
+        hooks = plugins.hooks()
+        for plugin_id, ref in hooks.handlers.get("session.end", ()):
+            hooks._call(plugin_id, ref, "session.end", SessionEnd(session_id, reason))
+
+
 class ToolHookBridge:
     """`tool.before` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`)."""
 
@@ -170,8 +174,6 @@ class ToolHookBridge:
         """(new args or None, block reason or "")."""
         if not self.hooks.wants("tool.before"):
             return None, ""
-        from hermes_plugin.hooks import Block, Rewrite, ToolBefore
-
         answer = self.hooks.fire("tool.before", ToolBefore(session_id, call_id, name, dict(args)))
         if isinstance(answer, Block):
             return None, answer.reason
@@ -181,7 +183,5 @@ class ToolHookBridge:
               duration_ms: int) -> str | None:
         if not (self.hooks.wants("tool.after")):
             return None
-        from hermes_plugin.hooks import ToolAfter
-
         return self.hooks.fire("tool.after", ToolAfter(session_id, call_id, name, dict(args), result, status,
                                                        duration_ms))

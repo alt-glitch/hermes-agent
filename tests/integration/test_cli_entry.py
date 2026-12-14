@@ -155,9 +155,11 @@ def test_unknown_commands_get_three_lines(tmp_path: Path) -> None:
     nested = run(["config", "bogus"], tmp_path)
     assert (nested.returncode, nested.stderr) == (2, "hermes config: 'bogus' is not a `hermes config` command.\n"
                                                      "Run `hermes config --help` to see all commands.\n")
-    plugin = run(["honcho"], tmp_path)
-    assert "The 'honcho' memory plugin is not installed. Install it with: hermes plugins install honcho\n" \
+    plugin = run(["byterover"], tmp_path)
+    assert "The 'byterover' memory plugin is not installed. Install it with: hermes plugins install byterover\n" \
         in plugin.stderr
+    left_out = run(["honcho"], tmp_path)  # operator, 2026-12-13: external memory providers left out of v1.0
+    assert "The Honcho memory provider is not available in this version of Hermes" in left_out.stderr
 
 
 def test_profile_errors(tmp_path: Path) -> None:

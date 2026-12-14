@@ -1,0 +1,38 @@
+# Hermes Setup, the installer window: `just setup <recipe>` from the repository root. Linux builds run in
+# the builder image (WebKitGTK and Rust stay off the host).
+
+image := 'hermes-setup-builder:1'
+here := source_directory()
+root := here / '../..'
+
+# The builder image (once; about ten minutes).
+builder:
+    docker build -f {{ here }}/Dockerfile.build -t {{ image }} {{ here }}
+
+# The deb, the AppImage and the bare binary in OUT, built from this checkout's files.
+build out: builder
+    #!/usr/bin/env sh
+    set -eu
+    out=$(realpath -m "{{ out }}")
+    mkdir -p "$out"
+    bun --no-install build {{ here }}/ui/setup.ts --outfile {{ here }}/ui/setup.js --target browser
+    context=$(mktemp -d "${TMPDIR:-/tmp}/hermes-setup.XXXXXXXX")
+    trap 'rm -rf "$context"' EXIT INT TERM
+    mkdir -p "$context/apps/desktop/assets" "$context/packaging"
+    cp -r "{{ here }}" "$context/apps/setup"
+    cp "{{ root }}/apps/desktop/assets/icon.png" "$context/apps/desktop/assets/"
+    cp "{{ root }}/packaging/install.sh" "{{ root }}/packaging/install.ps1" "$context/packaging/"
+    docker volume create hermes-setup-cargo >/dev/null
+    # Cargo's registry and target directory live in volumes: nothing root-owned lands in the context or here.
+    docker volume create hermes-setup-target >/dev/null
+    docker run --rm -v "$context:/build" -v hermes-setup-cargo:/opt/cargo/registry -v hermes-setup-target:/target \
+        -e CARGO_TARGET_DIR=/target -v "$out:/out" \
+        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" {{ image }} sh -c '
+            set -e
+            cd /build/apps/setup/src-tauri
+            [ -f Cargo.lock ] || cargo generate-lockfile
+            cargo test --release --locked
+            cargo tauri build --bundles deb,appimage -- --locked
+            cp /target/release/hermes-setup /target/release/bundle/deb/*.deb /target/release/bundle/appimage/*.AppImage /out/
+            cp Cargo.lock /out/
+            chown -R "$HOST_UID:$HOST_GID" /out /build'

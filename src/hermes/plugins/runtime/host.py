@@ -8,6 +8,7 @@ the binding modules, which turn declarations into rows of Hermes' own registries
 
 import enum
 import os
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
@@ -15,11 +16,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.plugins.installation import records as _records
 from hermes.plugins.installation.records import Record
 from hermes.plugins.runtime import discover
 from hermes.plugins.runtime.discover import Found, Origin
+from hermes.plugins.scope import plugin_id
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -37,6 +40,7 @@ class State(enum.StrEnum):
     INVALID = "invalid"
     PREVIOUS_API = "previous API"
     NEWER_API = "needs newer Hermes"
+    LEFT_OUT = "not in this version"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,12 +96,27 @@ class Lists:
 
 
 def _names(raw: Any) -> tuple[str, ...]:
-    return tuple(v for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
+    """The list's names; `main`'s core-era keys read as the plugin they became (`google_meet` -> `google-meet`)."""
+    return tuple(plugin_id(v) for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
+
+
+# The backend families this build lets a plugin provide (the SDK names four; each opens when its owner binds it).
+BOUND_FAMILIES = frozenset({"memory", "delegation"})
+
+
+def unbound_backends(manifest: Manifest) -> tuple[str, ...]:
+    """Why the plugin's `[[backend]]` declarations cannot be served here (the SDK's rule: refused, with the
+    reason, rather than loaded with a backend nobody can pick)."""
+    return tuple(f"backend {b.name!r} ({b.family}): this Hermes lets plugins provide only "
+                 f"{', '.join(sorted(BOUND_FAMILIES))} backends so far" for b in manifest.backends
+                 if b.family not in BOUND_FAMILIES)
 
 
 def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     from hermes_plugin import API_VERSION
 
+    if found.left_out:
+        return State.LEFT_OUT, found.problems
     if found.previous_api:
         return State.PREVIOUS_API, found.problems
     if found.manifest is None or found.problems:
@@ -105,12 +124,33 @@ def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     if not API_VERSION.loads(found.manifest.api):
         return State.NEWER_API, (f"needs plugin API {found.manifest.api}; this Hermes offers {API_VERSION}: "
                                  "update Hermes",)
+    if unbound := unbound_backends(found.manifest):
+        return State.INVALID, unbound
     if found.id in lists.disabled:
         return State.DISABLED, ()
     # A plugin that only adds model providers is on while installed, as in `main` (its `kind: model-provider`
     # loads without a `plugins.enabled` entry): choosing its provider in `model.provider` is the opt-in.
     provider_only = set(found.manifest.contributions()) == {"model providers"}
     return (State.ENABLED if found.id in lists.enabled or provider_only else State.NOT_ENABLED), ()
+
+
+class Rebuilds:
+    """Sessions whose tools a command asked to rebuild at their next turn. One per profile per process: the
+    process's shared `Plugins` hands it on when a config change replaces it (`runtime.shared`)."""
+
+    def __init__(self) -> None:
+        self._sessions: set[SessionId] = set()
+        self._lock = threading.Lock()
+
+    def add(self, session: SessionId) -> None:
+        with self._lock:
+            self._sessions.add(session)
+
+    def take(self, session: SessionId) -> bool:
+        with self._lock:
+            found = session in self._sessions
+            self._sessions.discard(session)
+            return found
 
 
 class Plugins:
@@ -124,6 +164,7 @@ class Plugins:
         self.load_timeout, self.hook_timeout = load_timeout, hook_timeout
         self._activations: dict[str, Activation] = {}
         self._hooks: Hooks | None = None
+        self.rebuilds = Rebuilds()
 
     @classmethod
     def open(cls, home: Home, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None,
@@ -165,7 +206,10 @@ class Plugins:
                 from hermes.plugins.runtime.complete import SideTasks
 
                 self.complete = SideTasks(self.home, self.environ)
+            from hermes.plugins.runtime.backends import HostBackends
+
             handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self._user_config,
+                                  backends=HostBackends(self, entry.manifest),
                                   dotenv=self._dotenv, emit=self._emit, complete=self.complete)
             self._activations[plugin_id] = Activation(handle, self.home, self.environ, load_timeout=self.load_timeout)
         return self._activations[plugin_id]
@@ -197,6 +241,14 @@ class Plugins:
         except Unavailable as missing:
             return Failed(f"{missing.stage}: {missing.reason}")
         return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
+
+    def request_rebuild(self, session: SessionId) -> None:
+        """A command (`plugin.backends.select(..., now=call)`) asks for *session*'s tools to be rebuilt at its
+        next turn; the session takes the request then (`take_rebuild`)."""
+        self.rebuilds.add(session)
+
+    def take_rebuild(self, session: SessionId) -> bool:
+        return self.rebuilds.take(session)
 
     @cached_property
     def any_hooks(self) -> bool:
