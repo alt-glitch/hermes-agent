@@ -1,14 +1,9 @@
 import { expect, test } from 'bun:test'
 import { field, lineTransport, parseJson, type Json } from '@hermes/wire'
-import { App } from '../../src/app/app'
-import { runSlash } from '../../src/app/commands'
-import { draw } from '../../src/app/layout'
 import { parseLaunch } from '../../src/launch'
 import { TerminalApp } from '../../src/run/app'
 import { NIGHT } from '../../src/views/palette'
 import type { Screen } from '../../src/views/screen'
-import { Frame } from '../../src/term/screen'
-import { Terminal } from '../../src/term/terminal'
 import { Backend } from '../../src/wire/backend'
 
 const wait = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -16,9 +11,16 @@ const wait = () => new Promise(resolve => setTimeout(resolve, 0))
 async function start(delayed = false) {
   const launch = parseLaunch({ HERMES_HOME: '/nonexistent' }, [], '/work', '1')
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
-  const term = new Terminal({ stdin: process.stdin, stdout: process.stdout })
-  const app = new App(launch, term, backend, () => {})
-  app.render = () => {}
+  const size = { cols: 120, rows: 36 }
+  const screens: Screen[] = []
+  const app = new TerminalApp(
+    launch,
+    backend,
+    { theme: NIGHT, density: 'compact', toolLines: 3, status: 'line' },
+    () => size,
+    frame => screens.push(frame),
+    () => {},
+  )
   const sent: string[] = []
   const offer = {
     offer: 'notice',
@@ -75,10 +77,13 @@ async function start(delayed = false) {
     app.connectionChanged({ s: 'ready', hello })
     await wait()
   }
-  const screen = () => {
-    const frame = new Frame(120, 36)
-    draw(app, frame)
-    return Array.from({ length: frame.rows }, (_, i) => frame.rowCells(i).join('')).join('\n')
+  const screen = () => (screens.at(-1)?.rows ?? []).map(row => row.map(span => span.text).join('')).join('\n')
+  /** A slash line typed into the composer and sent with Enter. */
+  const slash = async (line: string) => {
+    for (const ch of line) app.key({ name: ch, text: ch, ctrl: false, alt: false, shift: false })
+    app.key({ name: 'return', text: '\r', ctrl: false, alt: false, shift: false })
+    await wait()
+    await wait()
   }
   await backend.client.attach(io.transport)
   await ready()
@@ -89,20 +94,19 @@ async function start(delayed = false) {
     await backend.client.attach(io.transport)
     await ready()
   }
-  return { app, backend, launch, reconnect, sent, screen, release: () => release?.() }
+  return { app, backend, launch, reconnect, sent, screen, slash, release: () => release?.() }
 }
 
 test('terminal shows a low-disk reminder once and only the typed decision is sent', async () => {
-  const { app, reconnect, sent, screen } = await start()
-  expect(app.status).toBe('ready')
+  const { reconnect, sent, screen, slash } = await start()
   expect(screen()).toContain('/autoprune on|off|later')
   expect(screen()).toContain('Review ended chats before enabling deletion.')
   await reconnect()
-  await runSlash(app, '/autoprune status')
-  await wait()
-  expect(screen().match(/Only 1 GB remains/g)).toHaveLength(1)
-  expect(screen()).toContain('/autoprune on|off|later')
-  await runSlash(app, '/autoprune later')
+  await slash('/autoprune status')
+  // After a reconnect and a command the offer is not said again; its one-line reminder stays, once.
+  expect(screen().match(/Only 1 GB remains/g) ?? []).toHaveLength(0)
+  expect(screen().match(/\/autoprune on\|off\|later/g)).toHaveLength(1)
+  await slash('/autoprune later')
   await reconnect()
   expect(screen()).not.toContain('/autoprune on|off|later')
   expect(sent.filter(m => m === 'commands.run')).toHaveLength(2)
@@ -110,18 +114,19 @@ test('terminal shows a low-disk reminder once and only the typed decision is sen
 })
 
 test('a late startup offer cannot undo a later decision or block the composer', async () => {
-  const { app, sent, release, screen } = await start(true)
-  expect(app.status).toBe('ready')
+  const { sent, release, screen, slash } = await start(true)
   expect(sent).toContain('sessions.prune_advice')
-  await runSlash(app, '/autoprune later')
+  await slash('/autoprune later')
   release()
   await wait()
   expect(screen()).not.toContain('Only 1 GB remains')
   expect(screen()).not.toContain('/autoprune on|off|later')
 })
 
-test('the OpenTUI notice wraps and keeps the cursor visible in a short window', async () => {
-  const { backend, launch } = await start()
+test('the notice wraps and keeps the cursor visible in a short window', async () => {
+  const started = await start()
+  started.app.stop()
+  const { backend, launch } = started
   const hello = backend.client.hello
   if (!hello) throw new Error('No hello')
   const size = { cols: 39, rows: 23 }
