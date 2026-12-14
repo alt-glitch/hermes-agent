@@ -140,15 +140,16 @@ def test_a_build_gives_way_to_its_servers_writer_and_finishes_when_idle(home: Pa
     db = open_state(home)
     held, asked = threading.Event(), threading.Event()
     path = home / "state.db"
-
-    def busy() -> bool:   # the first time the build holds the file, the server's writer asks for it
-        if not held.is_set() and _held_for_writing(path):
-            held.set()
-            asked.wait(WAIT)
-        return False
-
     said: list[IndexProgress] = []
-    build = IndexBuild(path, busy=busy, report=said.append)
+
+    def report(progress: IndexProgress) -> None:   # said from the build while it holds the file
+        said.append(progress)
+        if progress.phase is Phase.STARTED:
+            assert _held_for_writing(path)
+            held.set()
+            asked.wait(WAIT)                          # the server's writer asks for the file meanwhile
+
+    build = IndexBuild(path, busy=lambda: False, report=report)
     db.before_write = lambda: (build.wanted(), asked.set())
     try:
         assert build.start()

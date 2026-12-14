@@ -10,7 +10,8 @@ held up by them, and every reader answers without them, more slowly (`hermes.sto
 
 While a build runs no other connection can write the file. The build therefore runs only while its server has no
 turn running or waiting, and gives way as soon as one of the server's writers asks for the lock or a turn arrives: the
-statement is interrupted (SQLite rolls it back) and started again once the server is idle. One process builds a
+statement is interrupted (SQLite rolls it back) and started again once the server is idle (a turn arrives through
+such a write: its admission). One process builds a
 file at a time (`<state.db>.indexes.lock`, never waited for: another server already building it is left to it).
 A writer in another process waits for the build like for any other writer, within its retry budget
 (`hermes.store.db.Database.write`).
@@ -198,8 +199,10 @@ class IndexBuild:
                 self._say(Phase.PAUSED)
 
     def _tick(self) -> int:
-        """SQLite's progress handler: nonzero interrupts the statement."""
-        if self._stop.is_set() or self._wanted.is_set() or self._busy():
+        """SQLite's progress handler: nonzero interrupts the statement. It never asks *busy*: that takes the
+        server's session locks, and a thread holding one may be the writer waiting for this build's lock (a turn
+        arrives through a write: `wanted`)."""
+        if self._stop.is_set() or self._wanted.is_set():
             return 1
         now = time.monotonic()
         if now - self._last_report >= REPORT_EVERY:
