@@ -592,7 +592,7 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
         return newest, more, table
     if not q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset:
         top = _pinned(conn, q) if any(isinstance(f, Pinned) and f.value for f in q.filters) else None
-        top = top or (_freshest_first(conn, q) if q.after is None else None)
+        top = top or _freshest_first(conn, q)
         if top is not None:
             return top[0], top[1], None
     found: list[_Hit] = []
@@ -738,64 +738,85 @@ def _admit_rows(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str])
 
 
 TOP_CHUNK: Final = 256
-TOP_GIVE_UP: Final = 4096
+"""Rows read from each stream between two looks at what is settled."""
+TOP_GIVE_UP: Final = 65536
+"""Rows read in all past which the whole-table query is the cheaper one (filters that admit almost nothing)."""
 TOP_FROM: Final = 2000
 """Sessions below which the whole-table query is cheaper than reading the freshest first."""
-_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions"
-                     " ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC LIMIT ? OFFSET ?")
-_NEWEST_MESSAGES: Final = (f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
-                           f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
-_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE last_activity_at IS NOT NULL"
-                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})")
+_ACTIVITY_ORDER: Final = "ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC"
+_STAMPS: Final = {
+    False: f"SELECT id, COALESCE(last_activity_at, started_at) FROM sessions {_ACTIVITY_ORDER}",
+    True: "SELECT id, COALESCE(last_activity_at, started_at) FROM sessions"
+          f" WHERE COALESCE(last_activity_at, started_at) <= ? {_ACTIVITY_ORDER}"}
+_MESSAGES: Final = {
+    False: f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
+           f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC",
+    True: f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
+          f" WHERE timestamp {lineage.IN_WINDOW} AND timestamp <= ? ORDER BY timestamp DESC"}
+# Sessions neither read places by their activity: a stamp outside the trusted window (or not a number), or no
+# stamp and a start outside it. Few; always candidates.
+_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE (last_activity_at IS NOT NULL"
+                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})) OR (last_activity_at IS NULL"
+                     f" AND (started_at IS NULL OR NOT (started_at {lineage.IN_WINDOW})))")
 
 
 def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
-    """The first page of a list by activity without computing every conversation's activity: sessions by their
-    activity stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
-    conversation admitted and its exact activity read once, until `limit + 1` admitted conversations are fresher
-    than anything not yet read. A conversation's activity is the freshest stamp or message of any of its rows, so
-    nothing unread can pass them. None when the file lacks the index, or the filters admit too few of the
-    freshest (then the whole-table query is the cheaper one).
-
-    Only the first page: below a cursor the message read meets the older messages of every conversation already
-    listed (a long chat has hundreds just under its activity), so it reads many chunks for few new
-    conversations and costs more than the whole-table query (measured: 0.5 s a page against 0.09 s on 12,011
-    sessions). `main` leaves most stamps behind their messages (it appends without stamping), so the message
-    read cannot be dropped."""
+    """A page of a list by activity without computing every conversation's activity. Two index reads run side by
+    side, each one statement read in chunks: sessions by their activity stamp (`main`'s own index) and messages
+    newest first (`TIMESTAMP_INDEX`; `main` appends without stamping, so most of its sessions' stamps are behind
+    their messages). Each session met for the first time has its conversation's root found and, once per
+    conversation, its exact activity read and the filters applied; the page is settled when `limit + 1` admitted
+    conversations are fresher than anything not yet read (a conversation's activity is the freshest stamp or
+    message of any of its rows, so nothing unread can pass them). A later page (`q.after`) starts both reads at
+    the cursor's activity: whatever follows the cursor has a stamp or a message no fresher than it. A page costs
+    the rows fresher than its last conversation, never the whole table. None when the file lacks the index or
+    is small, or the filters admit too few of what is read (then the whole-table query is the cheaper one)."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (TIMESTAMP_INDEX,)).fetchone() \
             is None or conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < TOP_FROM:
         return None
-    roots: dict[str, str] = {}
+    after = _decode(q.after, q) if q.after is not None else None
+    seek = () if after is None else (after[0],)
+    stamps = conn.execute(_STAMPS[after is not None], seek)
+    messages = conn.execute(_MESSAGES[after is not None], seek)
+    met: set[str] = set()                            # sessions already looked at
+    seen: set[str] = set()                           # conversations already put to the filters
     known: dict[str, tuple[float, object]] = {}      # admitted root -> (activity, started_at as stored)
-    seen: set[str] = set()                          # roots already put to the filters
     pending = [str(row[0]) for row in conn.execute(_UNSTAMPED)]  # their stamp sorts nowhere: always candidates
-    offset = 0
-    while True:
-        stamped = conn.execute(_EFFECTIVE, (TOP_CHUNK, offset)).fetchall()
-        recent = conn.execute(_NEWEST_MESSAGES, (TOP_CHUNK, offset)).fetchall()
-        offset += TOP_CHUNK
-        pending += [str(row[0]) for row in [*stamped, *recent]]
-        roots |= lineage.roots_of(conn, (session for session in pending if session not in roots))
-        fresh: list[str] = []
-        for session in pending:
-            root = roots.setdefault(session, session)
-            if root not in seen:
-                seen.add(root)
-                fresh.append(root)
-        pending = []
-        known |= _admit_ranked(conn, q, fresh)
-        done = len(stamped) < TOP_CHUNK and len(recent) < TOP_CHUNK
-        bound = max([_bound(stamped[-1][1]) if len(stamped) == TOP_CHUNK else -1.0,
-                     _bound(recent[-1][1]) if len(recent) == TOP_CHUNK else -1.0])
-        ranked = sorted(known.items(), key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]),
-                        reverse=True)
-        final = ranked if done else [item for item in ranked if item[1][0] > bound]
-        if done or len(final) > q.limit:
-            page = final[:q.limit + 1]
-            return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in page[:q.limit]],
-                    len(page) > q.limit)
-        if offset >= TOP_GIVE_UP or len(known) * TOP_GIVE_UP < (q.limit + 1) * offset:
-            return None  # too few of the freshest pass the filters: they would not fill the page in time
+    read = 0
+    # Where each read stands: the last value read (inf before the first chunk; -1 once the read is exhausted).
+    # The read standing higher is advanced: it is the one holding the page back.
+    heads = {stamps: float("inf"), messages: float("inf")}
+    try:
+        while True:
+            top = max(heads.values())
+            rows: list[Sequence[object]] = []
+            for stream in [s for s, head in heads.items() if head == top and head >= 0]:
+                chunk = stream.fetchmany(TOP_CHUNK)
+                rows += chunk
+                heads[stream] = _bound(chunk[-1][1]) if len(chunk) == TOP_CHUNK else -1.0
+            read += len(rows)
+            new = list(dict.fromkeys(s for s in [*pending, *(str(r[0]) for r in rows)] if s not in met))
+            met.update(new)
+            pending = []
+            roots = lineage.roots_of(conn, new)
+            fresh = [root for root in dict.fromkeys(str(roots.get(s, s)) for s in new) if root not in seen]
+            seen.update(fresh)
+            known |= _admit_ranked(conn, q, fresh)
+            bound = max(heads.values())
+            done = bound < 0
+            ranked = sorted(((root, keys) for root, keys in known.items()
+                             if after is None or _precedes((root, keys), after)),
+                            key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]), reverse=True)
+            final = ranked if done else [item for item in ranked if item[1][0] > bound]
+            if done or len(final) > q.limit:
+                page = final[:q.limit + 1]
+                return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in page[:q.limit]],
+                        len(page) > q.limit)
+            if read >= TOP_GIVE_UP:
+                return None  # too few of what was read pass the filters: the whole-table query is cheaper
+    finally:
+        stamps.close()
+        messages.close()
 
 
 def _pinned(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
