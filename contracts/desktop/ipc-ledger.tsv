@@ -68,7 +68,7 @@ hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The m
 hermes:external-open-failed	merged	ipc:shell.openExternal	guess	shell.openExternal answers false when the OS refused.
 hermes:f12-shortcut	merged	ipc:window.claimF12	read:main electron/main.ts:6353	main forwarded the swallowed F12 to the page; here the claimed F12 is never swallowed, so the page gets the real keydown.
 hermes:f12ShortcutActive	kept	ipc:window.claimF12	read:main electron/main.ts:14760	Same: a page with an F12 keybinding holds the key; F12 then reaches the page, not DevTools (main f12-shortcut.ts:14).
-hermes:feature-flags	merged	boot:flags	guess	Launch flags are boot facts.
+hermes:feature-flags	merged	boot:flags	read:main electron/main.ts feature-flags sendSync	Launch flags (--local, --fresh-install) are boot facts (ipc/boot.ts flags); main's launchId has no reader here.
 hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
 hermes:find-in-page	kept	ipc:window.find	guess	Same.
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
@@ -128,7 +128,7 @@ hermes:hud:open	kept	ipc:hud.open	guess	Same.
 hermes:hud:reset-layout	kept	ipc:hud.reset	guess	Same.
 hermes:hud:session	kept	ipc:hud.session	guess	Same.
 hermes:hud:set-bounds	merged	ipc:overlay.place	guess	Resize or place, answered with where it went.
-hermes:hud:windowing	merged	boot:window	guess	The HUD's windowing facts are its boot facts.
+hermes:hud:windowing	merged	boot:window	read:main electron/hud-ipc.ts hud:windowing	The HUD's windowing facts (click-through, drag, cursor feed) are its boot facts (ipc/boot.ts window.hud.windowing).
 hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space switch; not traced yet.
 hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
 hermes:keep-awake-offer	kept	ipc:power.keepAwakeOffer	test:apps/desktop/tests/property/sleep-offer.test.ts	Same: once per computer, after the idle timer slept the machine mid-turn with keep-awake off (main keep-awake-controller.ts:49); offered kept in keep-awake.json.
@@ -254,7 +254,7 @@ hermes:terminal:start	kept	ipc:terminal.start	guess	Same.
 hermes:terminal:write	kept	ipc:terminal.write	guess	Same.
 hermes:titlebar-theme	merged	ipc:window.setAppearance	guess	As native-theme.
 hermes:translucency	kept	ipc:appearance.translucency	guess	Same.
-hermes:translucency:support	merged	boot:translucency	guess	What the OS can back is a boot fact.
+hermes:translucency:support	merged	boot:translucency	read:main electron/main.ts translucency:support	What the OS can back (translucency, glass) is a boot fact read before the first paint (ipc/boot.ts translucency).
 hermes:ui-preferences:changed	kept	ipc:prefs.changed	guess	Same.
 hermes:ui-preferences:read	kept	ipc:prefs.read	guess	Same.
 hermes:ui-preferences:snapshot	missing		-	main reads the preferences before the first paint (sendSync); not traced yet.
@@ -284,7 +284,7 @@ hermes:user-device:grant	merged	wire:display.lease.acquire	guess	As user-device:
 hermes:user-device:release	merged	wire:display.lease.release	guess	As user-device:authorize.
 hermes:user-device:set-mode	missing		-	main sets the device mode; not traced in display.* yet.
 hermes:user-device:state	merged	wire:display.status	guess	As user-device:authorize.
-hermes:version	merged	boot:version	guess	The app version is a boot fact.
+hermes:version	merged	boot:version	read:main electron/main.ts hermes:version	The app version is a boot fact (ipc/boot.ts version).
 hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	guess	Same.
 hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	guess	Same.
 hermes:wake-indicator:get	merged	ipc:wake.state	read:main electron/main.ts:13566	A wake window that loads is sent the current state (main/windows/wake.ts did-finish-load), so it never asks.
