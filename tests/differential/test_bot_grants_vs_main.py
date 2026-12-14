@@ -235,3 +235,50 @@ def test_a_served_profile_s_policy_as_main() -> None:
     assert [grants.policy_for(p, c, [t for t in m["enabled_toolsets"] if t != "bot_room"]).mapping()
             for (p, c), m in zip(cases, main, strict=True)] == main
     assert {m["approval_mode"] for m in main} == {"manual", "smart", "off"}
+
+
+MAIN_ENDPOINT = """
+import json, os, sys
+from pathlib import Path
+from agent.secret_scope import reset_multiplex_context, set_multiplex_context
+from gateway import hosted_room_peer
+cases = json.load(sys.stdin)
+out = []
+for case in cases:
+    root = Path(case["root_dir"])
+    for name, url in (("", case["root"]), *((f"profiles/{case['profile']}", case["own"]),)):
+        home = root / name if name else root
+        home.mkdir(parents=True, exist_ok=True)
+        text = f"gateway:\\n  room_link_url: {json.dumps(url)}\\n" if url is not None else ""
+        (home / "config.yaml").write_text(text)
+    os.environ["HERMES_HOME"] = str(root)
+    if case["override"] is None:
+        os.environ.pop("HERMES_ROOM_LINK_URL", None)
+    else:
+        os.environ["HERMES_ROOM_LINK_URL"] = case["override"]
+    hosted_room_peer._room_link_url_from_config.cache_clear()
+    token = set_multiplex_context(case["multiplexed"])
+    try:
+        out.append(hosted_room_peer.served_room_link_endpoint(case["profile"]))
+    finally:
+        reset_multiplex_context(token)
+print(json.dumps(out))
+"""
+
+
+def test_the_endpoint_a_served_profile_advertises_as_main(tmp_path: Path) -> None:
+    """Which RoomLink URL a catalog advertises for the default profile and for a named one: its own setting, the
+    override, the multiplexed listener's /p/<profile> mirror, nothing for a single-profile gateway (bb18fc3f10)."""
+    urls: list[str | None] = [None, "https://box.example", "http://127.0.0.1:8642/", "http://10.0.0.5", ""]
+    cases = [{"root_dir": str(tmp_path / f"h{i}"), "profile": profile, "own": own, "root": root,
+              "override": override, "multiplexed": multiplexed}
+             for i, (profile, own, root, override, multiplexed) in enumerate(
+                 (p, o, r, v, m) for p in ("default", "scribe") for o in urls for r in urls[:3]
+                 for v in (None, "https://lan.example/") for m in (False, True))]
+    for case in cases:   # the default profile's own setting is the root's
+        if case["profile"] == "default":
+            case["own"] = case["root"]
+    main = run_baseline(MAIN_ENDPOINT, cases)
+    assert [grants.served_endpoint(c["profile"], own=c["own"], root=c["root"], override=c["override"],
+                                   multiplexed=c["multiplexed"]) for c in cases] == main
+    assert {m["available"] for m in main} == {True, False}

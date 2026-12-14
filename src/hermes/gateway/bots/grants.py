@@ -248,6 +248,24 @@ def endpoint(url: str | None) -> Endpoint:
     return {"available": True, "url": checked, "transport_security": security}
 
 
+def served_endpoint(profile: str, *, own: str | None, root: str | None, override: str | None,
+                    multiplexed: bool) -> Endpoint:
+    """The endpoint a catalog for the served *profile* advertises (main's `served_room_link_endpoint`). The default
+    profile advertises the configured URL (`HERMES_ROOM_LINK_URL` *override*, else its `gateway.room_link_url`). A
+    named profile with its own `gateway.room_link_url` (and no override) advertises that; else it inherits the
+    gateway's listener as its `/p/<profile>` mirror, so its grant answers only on its own routes. A single-profile
+    gateway never advertises the root's listener: it neither serves that profile nor holds its secret (bb18fc3f10).
+    *own*: the profile's setting; *root*: the root profile's."""
+    if profile == "default":
+        return endpoint(override if override is not None else own)
+    if override is None and own and own.strip():
+        return endpoint(own)
+    inherited = str((override if override is not None else (root if multiplexed else None)) or "").strip()
+    if not inherited:
+        return {"available": False, "reason": "not_configured"}
+    return endpoint(f"{inherited.rstrip('/')}/p/{profile}")
+
+
 def _parse_endpoint(value: object) -> Endpoint:
     if not isinstance(value, Mapping) or not isinstance(value.get("available"), bool):
         raise GrantError("endpoint capability is invalid")
