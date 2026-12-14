@@ -173,3 +173,35 @@ def test_only_an_authenticated_desktop_declares_a_device_and_its_id_is_checked(a
         assert refused["error"]["data"]["kind"] == "unsupported"
     bad = Desktop(app).declare(_facts(tmp_path, device_id="no spaces!"))
     assert bad["error"]["data"] == {"kind": "invalid_params", "path": "$.device.device_id"}
+
+
+def _stored(app: App, **titles: str) -> None:
+    for ident, title in titles.items():
+        app.services.state.write(lambda conn, row=(ident, title): conn.execute(
+            "INSERT INTO sessions (id, source, title, started_at, ended_at) VALUES (?, 'desktop', ?, 1, 2)", row))
+
+
+@pytest.mark.parametrize("how", ["delete", "prune"])
+def test_a_deleted_conversation_lets_go_of_its_device(app: App, tmp_path: Path, how: str) -> None:
+    """`main` 295d4d1aaa: a deleted (or pruned) session's route is popped and withdrawn, so a tool environment that
+    still holds it refuses at once and the Desktop's socket is held no longer. Another conversation keeps its own."""
+    from hermes.store import retention
+    from hermes.store.session_dump import SessionMatch
+
+    _stored(app, **{CHAT: "doomed", "kept": "kept"})
+    window = Desktop(app)
+    window.declare(_facts(tmp_path))
+    window.sends_turn()
+    window.sends_turn(SessionId("kept"))
+    route = _route(app)
+    route.grants.keep_session("chat-grant", 3600)
+    if how == "delete":
+        assert window.call("sessions.delete", {"session": CHAT})["result"] == {"deleted": True}
+    else:
+        plan = app.services.state.read(lambda conn: retention.preview(
+            conn, SessionMatch(title_like="doomed"), retention.Prune()))
+        assert window.call("session.prune", {"filters": {"title_like": "doomed"},
+                                             "reviewed": plan.reviewed})["result"]["deleted"] == 1
+    assert _route(app) is None
+    assert route.withdrawn and route.grants.standing() is None and not route.connected()
+    assert _route(app, SessionId("kept")) is not None and not _route(app, SessionId("kept")).withdrawn
