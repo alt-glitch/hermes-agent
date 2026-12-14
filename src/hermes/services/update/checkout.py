@@ -12,6 +12,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from hermes.core.units import Seconds, seconds
+
 Say = Callable[[str], None]
 
 #: Present in every launcher this tree's pm writes, absent from `main`'s: how a launcher is told apart.
@@ -32,6 +34,7 @@ class Outcome(NamedTuple):
 
 
 #: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
+_PLUGINS_TIMEOUT = seconds(1800)  # the new build preparing every profile's plugin packages (a playwright is large)
 _NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
 
 
@@ -83,7 +86,7 @@ class Tree(NamedTuple):
         """Run this tree's own `pm install` (tools, the Python environment, the launcher), the step a
         fresh install runs, streaming its output. `python` is any CPython that can run pm (stdlib)."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); from pm.cli import main; sys.exit(main(['install']))"
-        ran = self._stream([python, "-I", "-c", code, str(self.root / "src")], environ, say, timeout)
+        ran = self._stream([python, "-I", "-c", code, str(self.root / "src")], environ, say, seconds(timeout))
         if isinstance(ran, str):
             return Outcome(False, f"could not run the new version's installer: {ran}")
         code_, lines = ran
@@ -93,11 +96,11 @@ class Tree(NamedTuple):
             return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
         return Outcome(True, "installed")
 
-    def prepare_plugins(self, environ: Mapping[str, str], say: Say, timeout: float = 1800) -> Outcome:
+    def prepare_plugins(self, environ: Mapping[str, str], say: Say) -> Outcome:
         """The new version prepares every profile's enabled plugins' Python packages it has not prepared
         (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an update
         (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
-        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"], environ, say, timeout)
+        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"], environ, say, _PLUGINS_TIMEOUT)
         if isinstance(ran, str):
             return Outcome(False, f"plugin packages not prepared: {ran}")
         if ran[0] != 0:
@@ -105,7 +108,7 @@ class Tree(NamedTuple):
         return Outcome(True, "plugin packages prepared")
 
     def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,
-                timeout: float) -> tuple[int, list[str]] | str:
+                timeout: Seconds) -> tuple[int, list[str]] | str:
         """Run *command* in this checkout, each output line said indented as it comes: (exit code, lines), or
         why it could not run."""
         lines: list[str] = []

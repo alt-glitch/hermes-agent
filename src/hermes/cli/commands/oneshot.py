@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+import hermes.plugins as plugins
 from hermes.agent import SessionOptions, run_oneshot
 from hermes.agent.census import recorder
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
@@ -55,9 +56,7 @@ def main(ctx: Context) -> int:
     from hermes.cli.gateway_demand import ensure_behind
 
     if not options.ignore_user_config:  # before the turn: enabled plugins' packages this build has not prepared
-        from hermes.plugins import prepare_at_start
-
-        prepare_at_start(ctx.home, ctx.environ)
+        plugins.prepare_at_start(ctx.home, ctx.environ)
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
     metrics = recorder(ctx.home, ctx.environ)
     try:
