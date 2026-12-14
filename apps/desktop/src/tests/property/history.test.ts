@@ -71,7 +71,14 @@ const history = async (malformed = false) => {
     live,
     cursors,
     reset: () => {
-      const state = { session: live.id, turn: null, prompts: [], queue: [], last_message: 'tail' }
+      const state = {
+        session: live.id,
+        turn: null,
+        prompts: [],
+        queue: [],
+        held: false,
+        last_message: 'tail',
+      }
       const params = { session: live.id, epoch: 'epoch', seq: 1, event: { kind: 'reset', state } }
       io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params }) + '\n')
     },

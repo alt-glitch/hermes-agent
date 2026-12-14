@@ -16,6 +16,7 @@ from pathlib import Path
 from hermes.core import clock, scalars
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config as ProfileConfig
+from hermes.core.estop import Estop, Gate
 from hermes.core.home import Home
 from hermes.core.ids import JobId
 from hermes.core.json import JsonMapping, JsonObject
@@ -320,7 +321,8 @@ def scheduler(home: Home, environ: Mapping[str, str], tree: JsonMapping) -> tupl
     store = jobfile.Store(home, lambda: datetime.now(config.zone))
     ledger = open_executions(Path(home.path))
     settings = Settings(catch_up_missed=config.catch_up_missed)
-    return Scheduler(store, ledger, this_process(), config.zone, settings), config, Incidents(ledger.db)
+    gate = Gate(Estop.of(home), "cron", log)
+    return Scheduler(store, ledger, this_process(), config.zone, settings, gate=gate), config, Incidents(ledger.db)
 
 
 def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Courier | None,
@@ -349,14 +351,16 @@ def serve_once(home: Home, environ: Mapping[str, str], tree: JsonMapping, *, age
                 Books(sched.ledger, incidents))
     try:
         now = sched.clock()
-        sched.sweep(now)
+        paused = sched.paused()   # `hermes pause`: no scheduled occurrence (main's tick returns before dispatch)
+        if not paused:
+            sched.sweep(now)
         plans, _ = sched.plan(now)
         if not agent_jobs:
             skipped = [p.job.id for p in plans if not p.job.no_agent and (p.run is not None or p.missed)]
-            if skipped:
+            if skipped and not paused:
                 log.info("cron tick: %d agent job(s) left for the gateway: %s", len(skipped), ", ".join(skipped))
             plans = [p for p in plans if p.job.no_agent]
-        fires = sched.commit(plans, now)
+        fires = sched.requested(plans, now) if paused else sched.commit(plans, now)
         for fire in fires:
             sched.execute(fire, work.run, work.deliver)
         return len(fires)
