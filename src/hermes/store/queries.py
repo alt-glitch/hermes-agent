@@ -739,8 +739,13 @@ def _admit_rows(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str])
 
 TOP_CHUNK: Final = 256
 """Rows read from each stream between two looks at what is settled."""
-TOP_GIVE_UP: Final = 65536
-"""Rows read in all past which the whole-table query is the cheaper one (filters that admit almost nothing)."""
+TOP_GIVE_UP: Final = 32768
+"""Rows a page may read before the whole-table query is the cheaper one: read so far, or foreseen at the rate the
+filters admit what is read (measured on 12,011 sessions, 975k messages: an unfiltered page reads 3-10k rows, 40-90 ms
+cold; a filter admitting one conversation in 40, `Sources(("discord",))`, would read past 65k rows a page, 1.2 s,
+against 0.03 s for the whole-table query)."""
+TOP_JUDGE: Final = 1024
+"""Rows read before the rate the filters admit them is trusted."""
 TOP_FROM: Final = 2000
 """Sessions below which the whole-table query is cheaper than reading the freshest first."""
 _ACTIVITY_ORDER: Final = "ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC"
@@ -751,8 +756,10 @@ _STAMPS: Final = {
 _MESSAGES: Final = {
     False: f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
            f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC",
+    # The cursor is the range's top (the window's top clamped to it): with `IN_WINDOW AND timestamp <= ?` SQLite
+    # starts at the window's constant top and walks every fresher message first (3.8 s for a deep page, 975k).
     True: f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
-          f" WHERE timestamp {lineage.IN_WINDOW} AND timestamp <= ? ORDER BY timestamp DESC"}
+          f" WHERE timestamp BETWEEN {lineage.WINDOW[0]!r} AND ? ORDER BY timestamp DESC"}
 # Sessions neither read places by their activity: a stamp outside the trusted window (or not a number), or no
 # stamp and a start outside it. Few; always candidates.
 _UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE (last_activity_at IS NOT NULL"
@@ -777,7 +784,7 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
     after = _decode(q.after, q) if q.after is not None else None
     seek = () if after is None else (after[0],)
     stamps = conn.execute(_STAMPS[after is not None], seek)
-    messages = conn.execute(_MESSAGES[after is not None], seek)
+    messages = conn.execute(_MESSAGES[after is not None], () if after is None else (min(after[0], lineage.WINDOW[1]),))
     met: set[str] = set()                            # sessions already looked at
     seen: set[str] = set()                           # conversations already put to the filters
     known: dict[str, tuple[float, object]] = {}      # admitted root -> (activity, started_at as stored)
@@ -812,8 +819,8 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
                 page = final[:q.limit + 1]
                 return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in page[:q.limit]],
                         len(page) > q.limit)
-            if read >= TOP_GIVE_UP:
-                return None  # too few of what was read pass the filters: the whole-table query is cheaper
+            if read >= TOP_GIVE_UP or (read >= TOP_JUDGE and read * (q.limit + 1) > TOP_GIVE_UP * max(len(ranked), 1)):
+                return None  # too few of what is read pass the filters: the whole-table query is cheaper
     finally:
         stamps.close()
         messages.close()

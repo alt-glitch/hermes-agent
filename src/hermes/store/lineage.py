@@ -30,7 +30,9 @@ from typing import Final
 
 from hermes.core.ids import SessionId
 
-IN_WINDOW: Final = "BETWEEN 0.0 AND 4200000000.0"  # trusted epoch seconds: a garbage cell ranks nowhere
+WINDOW: Final = (0.0, 4200000000.0)
+"""Trusted epoch seconds: a garbage cell ranks nowhere."""
+IN_WINDOW: Final = f"BETWEEN {WINDOW[0]!r} AND {WINDOW[1]!r}"
 
 
 def _marker(alias: str, key: str) -> str:

@@ -217,6 +217,11 @@ def all_pages(conn: sqlite3.Connection, q: SessionQuery) -> list[QueryPage]:
 @example([[Segment(f"s{i}", "cli", "m1", 100.0 + 50 * i, 0, f"Alpha plans s{i}", True, False, False, False,
                    (("user", "alpha", 100.0 + 50 * i, True),))] for i in range(3)], (Pinned(True),), "activity", 1,
          True)
+# s0 ties the cursor's activity (300) only by a message, its start far below: the message read must include the
+# cursor's own activity, or the page settles on s2 before the stamp read reaches s0.
+@example([[Segment(ident, "cli", "m1", started, 0, None, False, False, False, False, (("user", "alpha", at, True),))]
+          for ident, started, at in (("s1", 200.0, 300.0), ("s0", 100.0, 300.0), ("s2", 250.0, 260.0),
+                                     ("s3", 240.0, 250.0))], (), "activity", 1, True)
 def test_listing_is_the_model_paged_in_order(chains: list[list[Segment]], filters: tuple[Filter, ...],
                                              sort: str, limit: int, indexed: bool) -> None:
     """Also with `hermes_messages_timestamp` (a fresh file has it; `main` can drop it) and a freshest-first read
