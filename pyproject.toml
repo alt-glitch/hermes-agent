@@ -278,6 +278,12 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/byterover/*.py",
   "plugins/byterover/*.toml",
 ]
+"share/hermes-agent/plugins/bubblewrap" = [
+  "plugins/bubblewrap/*.py",
+  "plugins/bubblewrap/*.md",
+  "plugins/bubblewrap/*.toml",
+  "plugins/bubblewrap/LICENSE",
+]
 "share/hermes-agent/plugins/elevenlabs-music" = [
   "plugins/elevenlabs-music/*.py",
   "plugins/elevenlabs-music/*.md",
