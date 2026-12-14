@@ -18,8 +18,8 @@ _LEGACY_SECTION = re.compile(r"\n*" + re.escape(_LEGACY_HEADING) + r"[ \t]*\n.*?
 
 def soul(facts: Facts, files: list[ContextFile] | None = None) -> str | None:
     """SOUL.md from the profile home, scanned and capped; None when absent or empty.
-    Subagents that skip context files skip it too."""
-    if facts.skip_context_files:
+    Subagents that skip context files skip it too; a cron run without a workdir keeps it (`load_soul`)."""
+    if facts.skip_context_files and not facts.load_soul:
         return None
     path = facts.inputs.home.path / "SOUL.md"
     try:

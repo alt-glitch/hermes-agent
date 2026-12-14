@@ -142,6 +142,9 @@ class SessionOptions:
     checkpoints: bool = False
     ignore_user_config: bool = False
     ignore_rules: bool = False
+    # the project's context files (AGENTS.md, CLAUDE.md, .cursorrules, ...) and the hints of the directories its
+    # tools reach; False keeps them out while SOUL.md stays (`main`'s cron without a workdir, #9441)
+    project_files: bool = True
     # a host takes background delegation results between turns (`Session.completions`); False
     # joins children inside the call (cron, workers). One-shot sessions always join.
     detached_results: bool = True

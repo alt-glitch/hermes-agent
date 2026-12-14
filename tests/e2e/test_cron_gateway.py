@@ -219,3 +219,32 @@ def test_a_webhook_route_fires_a_job_now_and_status_says_the_gateway_runs_cron(w
     assert state["cron"] == {"default": "running"}
     shown = subprocess.run([HERMES, "gateway", "status"], env=world["env"], cwd=home, capture_output=True, text=True)
     assert "  Cron jobs: run here for default\n" in shown.stdout, shown.stdout
+
+
+@pytest.mark.parametrize("workdir", [False, True], ids=["no-workdir", "workdir"])
+def test_a_job_reads_project_files_only_in_its_workdir_and_soul_always(world: dict[str, Any], tmp_path: Path,
+                                                                       workdir: bool) -> None:
+    """`main` #9441 (cron/scheduler.py `skip_context_files=not bool(workdir)`, `load_soul_identity=True`): a job
+    without a workdir runs in the home and must not carry the home's AGENTS.md (a job relaying its output leaked
+    it); a job with one reads that project's files. SOUL.md is the profile's identity either way."""
+    home: Path = world["home"]
+    (home / "SOUL.md").write_text("You are SOUL-MARK, the profile's persona.\n")
+    (home / "AGENTS.md").write_text("HOME-AGENTS-MARK: rules that belong to no project.\n")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "AGENTS.md").write_text("PROJECT-AGENTS-MARK: this project's rules.\n")
+    due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    job = _record("c3d4e5f6a1b2", "inbox", due, workdir=str(project) if workdir else None)
+    (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job], "updated_at": due.isoformat()}, indent=2))
+
+    chat = world["launch"]()
+    assert len(chat.until_sent(60)) == 1
+    calls = _model_calls(world["log"])
+    assert len(calls) == 1
+    system = calls[0]["messages"][0]
+    assert system["role"] == "system"
+    text = system["content"] if isinstance(system["content"], str) else "".join(
+        p.get("text", "") for p in system["content"])
+    assert "SOUL-MARK" in text
+    assert "HOME-AGENTS-MARK" not in text
+    assert ("PROJECT-AGENTS-MARK" in text) is workdir
