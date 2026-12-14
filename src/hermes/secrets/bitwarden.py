@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, NewType
@@ -99,14 +100,59 @@ def project(raw: str) -> ProjectId:
     return ProjectId(candidate)
 
 
-def _binary(home: Path, environ: Mapping[str, str]) -> Path:
+def find(home: Path, environ: Mapping[str, str]) -> Path | None:
+    """The `bws` on PATH, else the one Hermes installed; None when neither is there (nothing is installed)."""
     if found := shutil.which("bws", path=environ.get("PATH")):
         return Path(found)
-    layout = Layout.resolve({**environ, "HERMES_HOME": str(home)})
-    tool = find_tool(layout, "bws")
+    tool = find_tool(Layout.resolve({**environ, "HERMES_HOME": str(home)}), "bws")
+    return tool.executable if tool is not None else None
+
+
+def install(home: Path, environ: Mapping[str, str]) -> Path:
+    """Hermes' pinned `bws`, installed when it is missing (`hermes secrets bitwarden install`)."""
     try:
-        return tool.executable if tool is not None else ensure_tool(layout, "bws").executable
+        return ensure_tool(Layout.resolve({**environ, "HERMES_HOME": str(home)}), "bws").executable
     except InstallError as error:
+        raise SecretsError(str(error), ErrorKind.BINARY_MISSING) from error
+
+
+@dataclass(frozen=True, slots=True)
+class Projects:
+    """`bws project list`: the projects the token sees, or *problem* (what to print) and *output* (bws's own words)."""
+
+    found: tuple[Mapping[str, object], ...] | None
+    problem: str = ""
+    output: str = ""
+
+
+def projects(binary: Path, token: str, environ: Mapping[str, str], server_url: str = "") -> Projects:
+    """The projects *token* can read: how setup, status and token verify a token (`main`'s `_list_projects`)."""
+    env = {name: environ[name] for name in _ENV_ALLOW if name in environ} | {"BWS_ACCESS_TOKEN": token}
+    if server_url:
+        env["BWS_SERVER_URL"] = server_url
+    try:
+        done = subprocess.run([str(binary), "project", "list", "--output", "json"], env=env, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return Projects(None, f"Couldn't list projects: {error}")
+    if done.returncode != 0:
+        output = (done.stderr or done.stdout).strip()[:300]
+        return Projects(None, f"bws project list failed: {output}", output)
+    try:
+        payload = json.loads(done.stdout or "[]")
+    except json.JSONDecodeError as error:
+        return Projects(None, f"bws returned non-JSON: {error}")
+    if not isinstance(payload, list):
+        return Projects(())
+    return Projects(tuple(p for p in payload if isinstance(p, dict) and p.get("id")))
+
+
+def _binary(home: Path, environ: Mapping[str, str]) -> Path:
+    if found := find(home, environ):
+        return found
+    try:
+        return install(home, environ)
+    except SecretsError as error:
         raise SecretsError("bws binary not available — auto-install failed and `bws` is not on PATH.  Install "
                           "manually from https://github.com/bitwarden/sdk-sm/releases or re-run "
                           f"`hermes secrets bitwarden setup`. ({error})", ErrorKind.BINARY_MISSING) from error
@@ -115,6 +161,18 @@ def _binary(home: Path, environ: Mapping[str, str]) -> Path:
 def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
           server_url: str = "") -> dict[str, str]:
     """name -> value for every secret of *project* whose name is a valid variable name."""
+    return pull(home, environ, access_token=access_token, project=project, server_url=server_url).secrets
+
+
+@dataclass(frozen=True, slots=True)
+class Pulled:
+    secrets: dict[str, str]
+    warnings: tuple[str, ...] = ()   # an empty answer, a secret whose name no variable can take
+
+
+def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
+         server_url: str = "") -> Pulled:
+    """*project*'s secrets read fresh, and what `main` warns about while reading them (`_run_bws_list`)."""
     if not access_token:
         raise SecretsError("Bitwarden access token is empty", ErrorKind.NOT_CONFIGURED)
     env = {name: environ[name] for name in _ENV_ALLOW if name in environ}
@@ -132,12 +190,23 @@ def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project:
     if done.returncode != 0:
         summary = _summary(done.stderr or done.stdout or "")
         raise SecretsError(f"bws exited {done.returncode}: {summary[:200]}", _failed_run(summary))
+    raw = (done.stdout or "").strip()
+    if not raw:
+        return Pulled({}, ("bws returned no output (empty project?)",))
     try:
-        payload = json.loads(done.stdout or "[]")
+        payload = json.loads(raw)
     except ValueError as error:
         raise SecretsError(f"bws returned non-JSON output: {error}", ErrorKind.INTERNAL) from error
     if not isinstance(payload, list):
         raise SecretsError(f"bws returned unexpected shape: {type(payload).__name__}", ErrorKind.INTERNAL)
-    return {item["key"]: item["value"] for item in payload
-            if isinstance(item, dict) and isinstance(item.get("key"), str) and isinstance(item.get("value"), str)
-            and _NAME.match(item["key"])}
+    secrets: dict[str, str] = {}
+    warnings: list[str] = []
+    for item in payload:
+        key, value = (item.get("key"), item.get("value")) if isinstance(item, dict) else (None, None)
+        if not isinstance(key, str) or not isinstance(value, str):
+            continue
+        if _NAME.match(key):
+            secrets[key] = value
+        else:
+            warnings.append(f"Skipping secret {key!r}: not a valid env-var name")
+    return Pulled(secrets, tuple(warnings))

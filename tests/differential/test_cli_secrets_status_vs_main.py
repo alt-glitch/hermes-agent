@@ -1,0 +1,140 @@
+"""`hermes secrets bitwarden|onepassword status|sync`, differential: the same home under `main` (b.sh) and this build,
+with a stand-in `bws` and `op` on PATH that answer from a JSON file (`--version`, `project list`, `secret list`,
+`whoami`, `read`).
+
+Compared: exit status, stdout and stderr exactly (Rich at 100 columns, no colour; each side's own folder written as
+`<side>`), and which helper commands each side ran. `main`'s hermes_cli/secrets_cli.py and
+onepassword_secrets_cli.py.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from main_tree import environment, hermes, launcher, requires_main
+
+pytestmark = [requires_main, pytest.mark.platforms("posix")]
+NEW = Path(sys.executable).parent / "hermes"
+PROJECT = "0d5b2bd6-1c2f-4d73-9b1e-3a4c5d6e7f80"
+TERMINAL = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb"}
+_BINARY_ROW = re.compile(r"(│   (?:bws|op) binary +)(?:<side>|/)\S*")
+BWS = """#!/usr/bin/env python3
+import json, os, sys
+root = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(root, "runs.log"), "a") as log:
+    log.write("bws " + " ".join(sys.argv[1:3]) + "\\n")
+answer = json.load(open(os.path.join(root, "vault.json")))
+if sys.argv[1:2] == ["--version"]:
+    print("bws 1.0.0")
+elif sys.argv[1:3] == ["project", "list"]:
+    if answer.get("projects_error"):
+        sys.stderr.write(answer["projects_error"])
+        sys.exit(1)
+    print(json.dumps(answer.get("projects", [])))
+else:
+    print(json.dumps([{"key": k, "value": v} for k, v in answer.get("bws", {}).items()]))
+"""
+OP = """#!/usr/bin/env python3
+import json, os, sys
+root = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(root, "runs.log"), "a") as log:
+    log.write("op " + sys.argv[1] + "\\n")
+answer = json.load(open(os.path.join(root, "vault.json")))
+if sys.argv[1] == "--version":
+    print("2.30.0")
+elif sys.argv[1] == "whoami":
+    if not answer.get("whoami"):
+        sys.stderr.write("[ERROR] 2026/12/14 10:00:00 account is not signed in\\n")
+        sys.exit(1)
+    print(answer["whoami"])
+else:
+    ref = sys.argv[-1]
+    if ref not in answer.get("op", {}):
+        sys.stderr.write(f"[ERROR] 2026/12/14 10:00:00 could not read secret {ref!r}: item not found\\n")
+        sys.exit(1)
+    print(answer["op"][ref])
+"""
+BITWARDEN = f"  bitwarden:\n    enabled: true\n    project_id: {PROJECT}\n    cache_ttl_seconds: 0\n"
+ONEPASSWORD = "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n"
+
+
+def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: str,
+         args: list[str]) -> tuple[int, str, str, list[str]]:
+    side = tmp / ("main" if main else "ours")  # the same length: Rich truncates the binary path alike
+    home, tools = side / "home", side / "tools"
+    home.mkdir(parents=True)
+    tools.mkdir()
+    for name, text in (("bws", BWS), ("op", OP)):
+        (tools / name).write_text(text)
+        (tools / name).chmod(0o755)
+    (tools / "vault.json").write_text(json.dumps(vault))
+    (tools / "runs.log").write_text("")
+    (home / "config.yaml").write_text("model:\n  default: some-model\n" + (f"secrets:\n{config}" if config else ""))
+    (home / ".env").write_text(dotenv)
+    if main:
+        argv = [str(launcher()), "/usr/bin/env", f"PATH={tools}:{environment()['PATH']}", f"HOME={side}",
+                *(f"{k}={v}" for k, v in TERMINAL.items()), str(hermes()), *args]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")} | {"BENCH_HOME": str(home)}
+    else:
+        argv = [str(NEW), *args]
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "OP_", "BWS_"))} | TERMINAL | {
+            "HERMES_HOME": str(home), "HOME": str(side), "PATH": f"{tools}:{os.environ['PATH']}"}
+    done = subprocess.run(argv, env=env, cwd=side, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=180, check=False)
+    runs = sorted(set((tools / "runs.log").read_text().splitlines()))
+    # The panel cuts the helper's path (and its version after it) to the column: the cut falls at a place that
+    # depends on where pytest put the run, so that one row is compared up to the path.
+    stdout = _BINARY_ROW.sub(r"\g<1><path>", done.stdout.replace(str(side), "<side>"))
+    return done.returncode, stdout, done.stderr.replace(str(side), "<side>"), runs
+
+
+TOKEN = "BWS_ACCESS_TOKEN=0.machine-token\n"
+CASES = {
+    "bw-status-off": ({}, "", "", ["secrets", "bitwarden", "status"]),
+    "bw-status-passes": ({"projects": [{"id": PROJECT, "name": "p"}], "bws": {}}, BITWARDEN, TOKEN,
+                         ["secrets", "bitwarden", "status"]),
+    "bw-status-other-region": ({"projects_error": 'Error:\n   0: [400 Bad Request] {"error":"invalid_client"}\n',
+                                "bws": {}}, BITWARDEN, "BWS_ACCESS_TOKEN=not-a-bsm-token\n",
+                               ["secrets", "bitwarden", "status"]),
+    "bw-status-no-token": ({"bws": {}}, BITWARDEN, "", ["secrets", "bw", "status"]),
+    "bw-sync-dry-run": ({"bws": {"OPENAI_API_KEY": "sk-new", "FRESH_KEY": "x", "BWS_ACCESS_TOKEN": "0.other",
+                                 "HERMES_HOME": "/elsewhere"}},
+                        BITWARDEN, TOKEN + "OPENAI_API_KEY=sk-old\n", ["secrets", "bitwarden", "sync"]),
+    "bw-sync-kept": ({"bws": {"OPENAI_API_KEY": "sk-new", "FRESH_KEY": "x"}},
+                     BITWARDEN + "    override_existing: false\n", TOKEN + "OPENAI_API_KEY=sk-old\n",
+                     ["secrets", "bitwarden", "sync", "--apply"]),
+    "bw-sync-off": ({}, "", "", ["secrets", "bitwarden", "sync"]),
+    "bw-sync-no-project": ({}, "  bitwarden:\n    enabled: true\n", TOKEN, ["secrets", "bitwarden", "sync"]),
+    "op-status-off": ({}, "", "", ["secrets", "onepassword", "status"]),
+    "op-status-session": ({"whoami": "URL: https://my.1password.com\nEmail: ana@example.com"},
+                          ONEPASSWORD + "    env:\n      OPENAI_API_KEY: op://ai/openai/key\n", "",
+                          ["secrets", "op", "status"]),
+    "op-status-signed-out": ({}, ONEPASSWORD, "", ["secrets", "onepassword", "status"]),
+    "op-status-pinned-missing": ({}, ONEPASSWORD + "    binary_path: /nowhere/op\n", "",
+                                 ["secrets", "onepassword", "status"]),
+    "op-sync-dry-run": ({"op": {"op://ai/openai/key": "sk-new"}},
+                        "  preserve_existing: [KEPT_KEY]\n" + ONEPASSWORD
+                        + "    env:\n      OPENAI_API_KEY: op://ai/openai/key\n      MISSING_KEY: op://ai/missing/key\n"
+                        "      KEPT_KEY: op://ai/kept/key\n      1BAD: op://ai/openai/key\n",
+                        "OPENAI_API_KEY=sk-old\nKEPT_KEY=mine\n", ["secrets", "onepassword", "sync"]),
+    "op-sync-apply": ({"op": {"op://ai/openai/key": "sk-new"}},
+                      ONEPASSWORD + "    override_existing: false\n    env:\n      OPENAI_API_KEY: op://ai/openai/key\n"
+                      "      OTHER_KEY: op://ai/openai/key\n", "OPENAI_API_KEY=sk-old\n",
+                      ["secrets", "onepassword", "sync", "--apply"]),
+    "op-sync-no-op": ({}, ONEPASSWORD + "    binary_path: /nowhere/op\n    env:\n      A_KEY: op://a/b/c\n", "",
+                      ["secrets", "onepassword", "sync"]),
+    "op-sync-no-op-apply": ({}, ONEPASSWORD + "    binary_path: /nowhere/op\n    env:\n      A_KEY: op://a/b/c\n", "",
+                            ["secrets", "onepassword", "sync", "--apply"]),
+    "op-sync-empty": ({}, ONEPASSWORD, "", ["secrets", "onepassword", "sync"]),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_status_and_sync_read_as_mains(tmp_path: Path, case: str) -> None:
+    vault, config, dotenv, args = CASES[case]
+    theirs, ours = (_run(main, tmp_path, vault, config, dotenv, args) for main in (True, False))
+    assert ours == theirs, (theirs, ours)

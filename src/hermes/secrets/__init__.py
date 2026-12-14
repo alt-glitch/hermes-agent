@@ -38,6 +38,7 @@ _LAUNCH_ONLY = frozenset({"HERMES_MANAGED_DIR", "HERMES_HOME", "GATEWAY_STATUS_R
                           "HERMES_POOL_CLAIM_SECRET"})
 _ALIAS_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY", "_PASSWORD")
 _OP_TIMEOUT_S = 30
+_ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)")
 _OP_ENV_ALLOW = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TMPDIR", "TMP", "TEMP",
                  "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "OP_CONFIG_DIR", "OP_ACCOUNT", "OP_CONNECT_HOST",
                  "OP_CONNECT_TOKEN", "OP_LOAD_DESKTOP_APP_SETTINGS", "LANG", "LC_ALL", "SSL_CERT_FILE",
@@ -250,15 +251,15 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
         return Fetched(error="bws binary not available and auto-install is disabled.  "
                              "Run `hermes secrets bitwarden setup` to install.", kind=ErrorKind.BINARY_MISSING)
     try:
-        secrets = bws.fetch(home, environ, access_token=token, project=project, server_url=server)
+        pulled = bws.pull(home, environ, access_token=token, project=project, server_url=server)
     except bws.SecretsError as error:
         message = str(error)
         if error.kind is ErrorKind.AUTH_FAILED:  # say what the raw OAuth reject means first, as `main` does
             message = (f"Bitwarden rejected the machine-account access token ({token_env}) — it was likely revoked, "
                        f"expired, or belongs to another region.  ({message})")
         return Fetched(error=message, kind=error.kind)
-    CACHE.put(home, "bws_cache.json", key, ttl, secrets)
-    return Fetched(secrets, () if secrets else ("bws returned no output (empty project?)",))
+    CACHE.put(home, "bws_cache.json", key, ttl, pulled.secrets)
+    return Fetched(pulled.secrets, pulled.warnings)
 
 
 def _op_references(raw: Mapping[str, object]) -> tuple[dict[str, str], list[str]]:
@@ -307,15 +308,9 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
         return Fetched(warnings=tuple(warnings), error=None if warnings else (
             "secrets.onepassword.enabled is true but the env: map is empty.  Add ENV_VAR: op://vault/item/field "
             "entries."), kind=None if warnings else ErrorKind.NOT_CONFIGURED)
-    pinned = section.binary_path
-    op = pinned if pinned and os.access(pinned, os.X_OK) else (None if pinned else shutil.which(
-        "op", path=environ.get("PATH")))
+    op = op_binary(section, environ)
     if op is None:
-        return Fetched(warnings=tuple(warnings), error=(
-            f"secrets.onepassword.binary_path ({pinned!r}) is not an executable op binary." if pinned else
-            "secrets.onepassword.enabled is true but the op CLI was not found on PATH.  Install it "
-            "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path."),
-            kind=ErrorKind.BINARY_MISSING)
+        return Fetched(warnings=tuple(warnings), error=missing_op(section), kind=ErrorKind.BINARY_MISSING)
     token = environ.get(_onepassword_token(section), "").strip()
     sessions = {k: v for k, v in environ.items() if k.startswith("OP_SESSION_")}
     auth = "\n".join([f"token={token}", f"account={environ.get('OP_ACCOUNT', '')}",
@@ -327,20 +322,118 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
     ttl = seconds(section.cache_ttl_seconds)
     if (cached := CACHE.get(home, "op_cache.json", key, ttl)) is not None:
         return Fetched(cached, tuple(warnings))
+    secrets, failed = resolve_op(op, valid, section, environ)
+    if not failed and secrets:
+        CACHE.put(home, "op_cache.json", key, ttl, secrets)
+    return Fetched(secrets, tuple(warnings + failed))
+
+
+def op_binary(section: SecretsOnepasswordSection, environ: Mapping[str, str]) -> str | None:
+    """The `op` to run: `binary_path` when it is executable, else the one on PATH (`main`'s `find_op`)."""
+    pinned = section.binary_path
+    if pinned:
+        return pinned if os.access(pinned, os.X_OK) else None
+    return shutil.which("op", path=environ.get("PATH"))
+
+
+def missing_op(section: SecretsOnepasswordSection) -> str:
+    pinned = section.binary_path
+    return (f"secrets.onepassword.binary_path ({pinned!r}) is not an executable op binary." if pinned else
+            "secrets.onepassword.enabled is true but the op CLI was not found on PATH.  Install it "
+            "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path.")
+
+
+def _op_environ(environ: Mapping[str, str], token: str) -> dict[str, str]:
+    sessions = {k: v for k, v in environ.items() if k.startswith("OP_SESSION_")}
     env = {k: environ[k] for k in _OP_ENV_ALLOW if k in environ} | sessions | {"NO_COLOR": "1"}
     if token:
         env["OP_SERVICE_ACCOUNT_TOKEN"] = token
+    return env
+
+
+def resolve_op(op: str, references: Mapping[str, str], section: SecretsOnepasswordSection,
+               environ: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
+    """Each reference read fresh with `op read` (no cache): the values, and one warning per reference that failed."""
+    env = _op_environ(environ, environ.get(_onepassword_token(section), "").strip())
     secrets: dict[str, str] = {}
-    errors = 0
-    for name in sorted(valid):
+    failed: list[str] = []
+    for name in sorted(references):
         try:
-            secrets[name] = _op_read(op, valid[name], section.account, env)
+            secrets[name] = _op_read(op, references[name], section.account, env)
         except RuntimeError as error:
-            warnings.append(str(error))
-            errors += 1
-    if not errors and secrets:
-        CACHE.put(home, "op_cache.json", key, ttl, secrets)
-    return Fetched(secrets, tuple(warnings))
+            failed.append(str(error))
+    return secrets, failed
+
+
+def op_references(section: SecretsOnepasswordSection) -> tuple[dict[str, str], list[str]]:
+    """The valid `env:` mappings and one warning per one skipped (`main`'s `_validate_references`)."""
+    return _op_references(section.env)
+
+
+@dataclass(frozen=True, slots=True)
+class Whoami:
+    """One `op whoami`: *identity* when op authenticated; else *ran* says whether op answered at all, *detail*
+    its own error text or why it could not start (`main`'s `_WhoamiProbe`)."""
+
+    identity: str = ""
+    ran: bool = True
+    detail: str = ""
+
+
+def whoami(op: str, account: str, environ: Mapping[str, str], *, token: str = "") -> Whoami:
+    """Run `op whoami`; *token* probes a candidate service-account token (and drops the Connect settings op would
+    otherwise prefer) without touching the stored one."""
+    env = _op_environ(environ, token or environ.get("OP_SERVICE_ACCOUNT_TOKEN", ""))
+    if token:
+        env.pop("OP_CONNECT_HOST", None)
+        env.pop("OP_CONNECT_TOKEN", None)
+    try:
+        done = subprocess.run([op, "whoami", *(["--account", account] if account else [])], env=env,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                              check=False)
+    except subprocess.TimeoutExpired:
+        return Whoami(ran=False, detail="timed out after 10s")
+    except OSError as error:
+        return Whoami(ran=False, detail=str(error))
+    if done.returncode != 0:
+        err = _ANSI.sub("", done.stderr or "").replace("\x1b", "").strip().replace("\n", " ")[:200]
+        return Whoami(detail=err or f"op whoami exited {done.returncode}")
+    return Whoami(identity=(done.stdout or "").strip().replace("\n", " ")[:120] or "authenticated")
+
+
+def helper_version(binary: str | Path, environ: Mapping[str, str]) -> str:
+    """The first line of `<binary> --version`, or "version unknown" (`main`'s `cli_version`)."""
+    env = {k: environ[k] for k in ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "LANG") if k in environ}
+    try:
+        done = subprocess.run([str(binary), "--version"], env=env, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "version unknown"
+    lines = (done.stdout or done.stderr).strip().splitlines()
+    return lines[0] if done.returncode == 0 and lines else "version unknown"
+
+
+def launch_only(name: str) -> bool:
+    """A name only the launch environment sets (`main`'s `is_launch_only_env_key`): no source supplies it."""
+    return name.upper() in _LAUNCH_ONLY
+
+
+def skip_reason(name: str, *, token_env: str, override: bool, preserve: frozenset[str],
+                environ: Mapping[str, str]) -> str:
+    """Why a source never applies *name* here, decided before any fetch; "" when it would (`main`'s
+    onepassword `skip_reason`, the rule `sync` previews and applies)."""
+    if name == token_env:
+        return "token var"
+    if launch_only(name):
+        return "launch-only"
+    if environ.get(name) and not (override and name not in preserve):
+        return "already set"
+    return ""
+
+
+def preserved(section: SecretsSection) -> frozenset[str]:
+    """`secrets.preserve_existing`: names whose value from `.env` or the shell no source replaces."""
+    return frozenset(n.strip() for n in section.preserve_existing if isinstance(n, str) and n.strip())
 
 
 # Registration order is the default apply order within a shape.
@@ -370,7 +463,7 @@ def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> 
     sources = enabled(section)
     if not sources:
         return env, report
-    preserve = {n.strip() for n in section.preserve_existing if isinstance(n, str)}
+    preserve = preserved(section)
     profile = _profile(home) if section.profile_alias else ""
     ordered = [s for s in sources if s.shape == "mapped"] + [s for s in sources if s.shape == "bulk"]
     pulls = [(s, s.section(section), s.fetch(s.section(section), home, env)) for s in ordered]
@@ -381,7 +474,7 @@ def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> 
     def put(outcome: Outcome, source: Source, override: bool, name: str, value: str) -> bool:
         if not _NAME.match(name):
             return False
-        if name in protected or name.upper() in _LAUNCH_ONLY:
+        if name in protected or launch_only(name):
             outcome.protected.append(name)
             return False
         if name in claimed:
@@ -474,7 +567,8 @@ def startup_report(home: Path, environ: Mapping[str, str]) -> list[str]:
     return PULLED.pull(home, section, environ)[1].startup_lines()
 
 
-__all__ = ["CACHE", "PULLED", "SOURCES", "ErrorKind", "Fetched", "Outcome", "Report", "Source", "any_enabled",
-           "enabled", "for_home", "overlay", "startup_report"]
+__all__ = ["CACHE", "PULLED", "SOURCES", "ErrorKind", "Fetched", "Outcome", "Report", "Source", "Whoami",
+           "any_enabled", "enabled", "for_home", "helper_version", "launch_only", "missing_op", "op_binary",
+           "op_references", "overlay", "preserved", "resolve_op", "skip_reason", "startup_report", "whoami"]
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["bitwarden", "redaction"]

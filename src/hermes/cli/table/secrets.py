@@ -14,6 +14,16 @@ class OpRemove(Args):
     env_var: Annotated[str, A('env_var', help='Environment variable name to unmap')]
 
 
+class BwSync(Args):
+    apply: Annotated[bool, A('--apply', action='store_true',
+                             help="Actually export the secrets into the current shell's env (default: dry-run)")]
+
+
+class OpSync(Args):
+    apply: Annotated[bool, A('--apply', action='store_true',
+                             help='Actually export resolved values into the current shell (default: dry-run)')]
+
+
 _secrets = handlers('hermes.cli.commands.secrets')
 
 NODES = (
@@ -36,7 +46,7 @@ NODES = (
         A('--access-token', help='Provide the access token non-interactively (will be stored in .env)'),
         A('--server-url', help='Bitwarden region / self-hosted endpoint. Examples: https://vault.bitwarden.com (US, default), https://vault.bitwarden.eu (EU), or your self-hosted URL. Skips the interactive region prompt.'),
     )),
-    C(('secrets', 'bitwarden', 'status'),
+    C(('secrets', 'bitwarden', 'status'), handler=_secrets('bitwarden_status'),
       help='Show config + binary + token validation status'),
     C(('secrets', 'bitwarden', 'token'),
       help='Rotate the access token: validate a new one and store it in .env',
@@ -44,11 +54,9 @@ NODES = (
         A('--access-token', help='Provide the new token non-interactively (default: masked prompt)'),
         A('--no-verify', action='store_true', help='Store without probing Bitwarden first (not recommended)'),
     )),
-    C(('secrets', 'bitwarden', 'sync'),
+    C(('secrets', 'bitwarden', 'sync'), handler=_secrets('bitwarden_sync'),
       help='Fetch secrets now and report what changed',
-      arguments=(
-        A('--apply', action='store_true', help="Actually export the secrets into the current shell's env (default: dry-run)"),
-    )),
+      arguments=BwSync),
     C(('secrets', 'bitwarden', 'disable'), handler=_secrets('bitwarden_disable'),
       help='Turn off the Bitwarden integration'),
     C(('secrets', 'bitwarden', 'install'),
@@ -70,7 +78,7 @@ NODES = (
         A('--token', help='Service-account token to store in .env non-interactively'),
         A('--binary-path', help='Absolute path to the op binary (skips PATH lookup)'),
     )),
-    C(('secrets', 'onepassword', 'status'),
+    C(('secrets', 'onepassword', 'status'), handler=_secrets('onepassword_status'),
       help='Show config + op binary + references'),
     C(('secrets', 'onepassword', 'token'),
       help='Rotate the service-account token: validate and store it in .env',
@@ -84,11 +92,9 @@ NODES = (
     C(('secrets', 'onepassword', 'remove'), handler=_secrets('onepassword_remove'),
       help='Remove an env-var → reference mapping',
       arguments=OpRemove),
-    C(('secrets', 'onepassword', 'sync'),
+    C(('secrets', 'onepassword', 'sync'), handler=_secrets('onepassword_sync'),
       help='Resolve references now and report what changed',
-      arguments=(
-        A('--apply', action='store_true', help='Actually export resolved values into the current shell (default: dry-run)'),
-    )),
+      arguments=OpSync),
     C(('secrets', 'onepassword', 'disable'), handler=_secrets('onepassword_disable'),
       help='Turn off the 1Password integration'),
 )
