@@ -311,10 +311,6 @@ NOT_BUILT = {
     "busy-interrupt": "agent/tools (core): main yields a running foreground command to the background when a message "
                       "interrupts the turn (463292351f, terminal_tool `yielded_to_background`, notify_on_complete); "
                       "here the message waits for the command to finish (plans/core-v1.md, From terminal)",
-    "clarify-interrupted": "agent (core): a clarify cut off by Ctrl+C tells the model `notice: the turn was "
-                           "stopped (interrupted)` (agent/questions.py `cancelled`); main's surfaces answer a "
-                           "cancelled clarify with no notice (gateway/session_clarify_batch.py) "
-                           "(plans/core-v1.md, From terminal)",
 }
 
 
