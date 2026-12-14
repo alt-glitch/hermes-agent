@@ -144,12 +144,14 @@ def test_a_deep_sidebar_page_costs_its_own_rows(home: Database) -> None:
 
 
 def test_a_search_keystroke_costs_its_page_not_every_session_it_matched(home: Database) -> None:
-    q = SessionQuery(text="deploy", limit=50, filters=(Archived(False),))
+    # What the desktop's sidebar search sends on each keystroke (apps/desktop/src/sessions/search.ts).
+    q = SessionQuery(text="deploy", sort="discovery", limit=50, filters=(Archived(False),))
     cost, page = measure(home, lambda: home.read(lambda conn: query(conn, q)))
     assert len(page.rows) == 50 and page.next is not None
     assert cost.scans == ()
-    # One snippet per row shown (50) and a few statements per chunk of matches; this build 71 statements, at
-    # most 50 of one shape. Walking the lineage once per matched session: 265 statements, 199 of one shape.
+    # One snippet per row shown (50) and a few statements per chunk of matches; this build 72 statements, at
+    # most 50 of one shape. Walking the lineage once per matched session: 266 statements, 199 of one shape.
+    # (The id and title matches read the sessions table once, O(sessions): ~16 ms a keystroke at 12,011.)
     assert cost.statements <= q.limit + 40 and cost.repeated <= q.limit, cost
 
 
