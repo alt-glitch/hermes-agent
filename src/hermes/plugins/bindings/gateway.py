@@ -1,10 +1,11 @@
 """Plugin platforms as gateway `PlatformSpec` rows.
 
-The row is data (name, label, the variables that turn it on), so a gateway with a plugin platform that is
-not configured imports nothing of the plugin. When the platform is configured, the gateway calls `load()`;
-the plugin is activated, its factory is handed a `PlatformSetup`, and what it returns is an adapter of the
-same contract the built-in platforms implement. A plugin may not take a built-in platform's name
-(`main`'s c19dd99597: a plugin re-registered `telegram` and waived its allowlists).
+The row is data (name, label, the variables that turn it on), so a gateway with a plugin platform that is not
+configured imports nothing of the plugin, unless the platform declares `enabled` (API 1.6): then the plugin's
+`enabled(plugin)` is asked, under a 2 s deadline, whenever its variables are not set. When the platform is
+configured, the gateway calls `load()`; the plugin is activated, its factory is handed a `PlatformSetup`, and what
+it returns is an adapter of the same contract the built-in platforms implement. A plugin may not take a built-in
+platform's name (`main`'s c19dd99597: a plugin re-registered `telegram` and waived its allowlists).
 """
 
 from collections.abc import Callable
