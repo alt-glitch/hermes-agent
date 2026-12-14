@@ -11,10 +11,11 @@ import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Protocol
 
 from hermes.agent import call_ids, failures
-from hermes.agent.conversation.parts import Bare, UserMessage
+from hermes.agent.conversation.parts import Bare, Typed, Upload, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
     EndReason,
@@ -159,11 +160,31 @@ class Pictures(Protocol):
         """The active model refused a picture as too large; later requests send every picture within *limit*."""
         ...
 
+    def message(self, base: UserMessage, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
+        """*base* with the pictures at *paths* attached as the route takes them (sent, described or referenced)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PendingSteer:
+    """A steer waiting for the running turn's next tool boundary: the person's words, the files they sent with it
+    (kept on the row, as an idle message keeps them) and which of those are pictures (local files, sent as the
+    route takes pictures when the steer lands)."""
+
+    words: str
+    uid: str | None = None
+    uploads: tuple[Upload, ...] = ()
+    pictures: tuple[Path, ...] = ()
+
+    @property
+    def files(self) -> bool:
+        return bool(self.uploads or self.pictures)
+
 
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
 
-    def take(self) -> tuple[tuple[str, str | None], ...]: ...
+    def take(self) -> tuple[PendingSteer, ...]: ...
 
 
 class Compactor(Protocol):
@@ -443,10 +464,30 @@ def _deliver_steers(turn: Turn) -> None:
     taken = turn.inbox.take()
     if not taken:
         return
-    uids = tuple(uid or uuid.uuid4().hex for _text, uid in taken)
-    words = "\n".join(text for text, _uid in taken)
-    turn.transcript.append_user(UserMessage((steer_part(words, turn.transcript.system),)), uid=uids[0])
+    uids = tuple(steer.uid or uuid.uuid4().hex for steer in taken)
+    if any(steer.files for steer in taken):
+        message = _steer_with_files(turn, taken)
+        turn.tools = replace(turn.tools, turn_images=(*turn.tools.turn_images,
+                                                      *(i.named for i in message.images if i.hinted)))
+    else:
+        message = UserMessage((steer_part("\n".join(steer.words for steer in taken), turn.transcript.system),))
+    turn.transcript.append_user(message, uid=uids[0])
     turn.emit(SteersLanded(uids))
+
+
+def _steer_with_files(turn: Turn, taken: Sequence[PendingSteer]) -> UserMessage:
+    """Steers that carry files: the lead (or the old markers where the pinned prompt names them) around the
+    person's words with their files, and the pictures as the route takes them, the same as an idle message's.
+    Resolved here, on the turn's thread, so a picture described by the side model costs the turn, not the sender,
+    and the route that decides is the one this request goes to."""
+    words = "\n".join(steer.words for steer in taken if steer.words)
+    message = UserMessage((Typed(words, tuple(u for steer in taken for u in steer.uploads)),))
+    pictures = tuple(p for steer in taken for p in steer.pictures)
+    if pictures and turn.pictures is not None:
+        message = turn.pictures.message(message, pictures, turn.emit, turn.cancel)
+    if LEGACY_STEER_OPEN in turn.transcript.system:
+        return UserMessage((Bare(Kind.STEER, LEGACY_STEER_OPEN), *message.parts, Bare(Kind.STEER, LEGACY_STEER_CLOSE)))
+    return UserMessage((Note(Kind.STEER, STEER_LEAD), *message.parts))
 
 
 def steer_part(words: str, system: str) -> Note | Bare:

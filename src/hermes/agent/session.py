@@ -30,7 +30,7 @@ from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
-from hermes.agent.conversation.parts import Message, PluginContext, Recalled, UserMessage
+from hermes.agent.conversation.parts import Message, PluginContext, Recalled, Upload, UserMessage
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import (
@@ -64,7 +64,7 @@ from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
-from hermes.agent.turn import Turn, run_turn
+from hermes.agent.turn import PendingSteer, Turn, run_turn
 from hermes.core import ids, units
 from hermes.core.background import Process
 from hermes.core.clock import Instant
@@ -579,14 +579,19 @@ class Session:
             self._lock.release()
         return report
 
-    def steer(self, text: str, *, uid: str | None = None) -> bool:
+    def steer(self, text: str, *, uid: str | None = None, uploads: Sequence[Upload] = (),
+              pictures: Sequence[Path] = ()) -> bool:
         """Give the running turn *text* (from any thread): it reaches the model right after the next
         tool results, exactly once, or comes back in `TurnResult.unsent_steers`. Steers taken at
         the same point share one row, joined by newlines as `main` joins them; the row is stored
-        under the first one's *uid*, and `SteersLanded` names every uid it carries. False when no
-        turn is running or *text* is blank (send it as a turn of its own)."""
+        under the first one's *uid*, and `SteersLanded` names every uid it carries. *uploads* are the
+        files sent with it, kept on the row as an idle message keeps them; *pictures* the local files
+        among them that are pictures, sent as this session's route takes pictures when it lands. False
+        when no turn is running, or *text* is blank and nothing is attached (send it as a turn of its
+        own). A steer with files that comes back is the caller's to keep: `unsent_steers` holds words."""
         cleaned = text.strip()
-        return bool(cleaned) and self._inbox.put(cleaned, uid)
+        steer = PendingSteer(cleaned, uid, tuple(uploads), tuple(pictures))
+        return (bool(cleaned) or steer.files) and self._inbox.put(steer)
 
     def redirect(self, text: str, *, uid: str | None = None) -> bool:
         """`main`'s redirect, from any thread: during a model request only that request is cut, its
@@ -940,7 +945,7 @@ class _Inbox:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pending: list[tuple[str, str | None]] = []
+        self._pending: list[PendingSteer] = []
         self._open = False
 
     def open(self) -> _Inbox:
@@ -948,13 +953,13 @@ class _Inbox:
             self._open, self._pending = True, []
         return self
 
-    def put(self, text: str, uid: str | None) -> bool:
+    def put(self, steer: PendingSteer) -> bool:
         with self._lock:
             if self._open:
-                self._pending.append((text, uid))
+                self._pending.append(steer)
             return self._open
 
-    def take(self) -> tuple[tuple[str, str | None], ...]:
+    def take(self) -> tuple[PendingSteer, ...]:
         with self._lock:
             taken, self._pending = tuple(self._pending), []
             return taken
@@ -962,7 +967,7 @@ class _Inbox:
     def close(self) -> tuple[str, ...]:
         with self._lock:
             self._open = False
-            left, self._pending = tuple(text for text, _uid in self._pending), []
+            left, self._pending = tuple(steer.words for steer in self._pending), []
             return left
 
 

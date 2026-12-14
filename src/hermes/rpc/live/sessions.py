@@ -104,6 +104,16 @@ class Redirect:
 
 
 @dataclass(frozen=True, slots=True)
+class SteerInput:
+    """A steer handed to the running turn at a tool boundary: its request, the person's words and the files sent
+    with it (they join the turn with the words)."""
+
+    request: RequestId
+    text: str
+    attachments: tuple[Attachment, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Job:
     """One input to run as a turn."""
 
@@ -152,9 +162,9 @@ class Host(Protocol):
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None: ...
     def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None: ...
     def close_prompt(self, prompt: PromptId, reason: ev.WithdrawReason = "cancelled") -> None: ...
-    def take_steer(self) -> tuple[RequestId, str] | None: ...
+    def take_steer(self) -> SteerInput | None: ...
     def steer_landed(self, request: RequestId) -> None: ...
-    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None: ...
+    def steers_returned(self, steers: Iterable[SteerInput]) -> None: ...
     def session_changed(self) -> None: ...
 
 
@@ -382,10 +392,6 @@ class Live:
              resolve_skill: Callable[[], str] | None = None, pausable: bool = False) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
-        if params.mode == "steer" and params.attachments:
-            # A steer joins the running turn as text: one carrying files is queued with them instead (main queues a
-            # media-carrying steer rather than dropping the photo, 01c3262c4e); its receipt says so.
-            params = replace(params, mode="queue")
         live = self.session(params.session)
         with live.lock:
             duplicate = self._duplicate_locked(live, params, skill_revision, skill_replay)
@@ -1116,8 +1122,8 @@ class TurnHost:
                     pending.timer.cancel()
                 self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="withdrawn", reason=reason))
 
-    def take_steer(self) -> tuple[RequestId, str] | None:
-        """At a tool boundary: the inbox head, if it is a steer, is handed to this turn. It stays
+    def take_steer(self) -> SteerInput | None:
+        """At a tool boundary: the inbox head, if it is a steer, is handed to this turn with its files. It stays
         admitted as queued until it lands (`steer_landed`) or comes back (`steers_returned`), so a
         crash in between runs it as a turn of its own instead of losing it."""
         with self.session.lock:
@@ -1127,7 +1133,7 @@ class TurnHost:
             self.session.inbox.remove(entry)
             self._steers[entry.request] = entry
             self.live._queue_changed_locked(self.key, self.session)
-            return entry.request, entry.text
+            return SteerInput(entry.request, entry.text, entry.attachments)
 
     def steer_landed(self, request: RequestId) -> None:
         """The steer is stored in this turn's transcript."""
@@ -1141,12 +1147,12 @@ class TurnHost:
     def session_changed(self) -> None:
         self.live.updated(self.key)
 
-    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
+    def steers_returned(self, steers: Iterable[SteerInput]) -> None:
         """Steers the turn ended before delivering go back to the head of the inbox, in order: the
         next turn starts with them (after a person's Stop they are held). They belong to the running work, which
         `hermes pause` never stops (`main` runs a leftover steer straight after the turn, past its gate)."""
-        entries = [replace(self._steers.pop(request), pausable=False)
-                   for request, _text in steers if request in self._steers]
+        entries = [replace(self._steers.pop(steer.request), pausable=False)
+                   for steer in steers if steer.request in self._steers]
         if not entries:
             return
         with self.session.lock:

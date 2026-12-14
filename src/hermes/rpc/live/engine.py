@@ -83,12 +83,13 @@ from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
 from hermes.rpc.handlers.records import refused_by, tool_end, transcript_message
-from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
+from hermes.rpc.live.sessions import Ended, Host, Job, SteerInput, Unanswered
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
     Answer,
     ApprovalAnswer,
     ApprovalPrompt,
+    Attachment,
     ClarifyAnswer,
     ClarifyPrompt,
     ClarifyQuestion,
@@ -207,10 +208,9 @@ class AgentEngine:
             return self._deliver(job, host)
         with self._running_session(job.session):
             # Queued turns can wait behind another turn long after initial admission.
-            for file in job.attachments:
-                if not Attachments(self.home).available(file):
-                    return _unavailable("attachment", f"{file.name} changed or is unavailable. Attach the file again.")
-            uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
+            if (gone := self._unavailable_file(job.attachments)) is not None:
+                return _unavailable("attachment", f"{gone.name} changed or is unavailable. Attach the file again.")
+            uploads = _uploads(job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
                                               widget=job.widget.identity if job.widget else None))
@@ -243,7 +243,7 @@ class AgentEngine:
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
-            relay = _Relay(self.catalog, job, host, opened.session, created, stop)
+            relay = _Relay(self.catalog, job, host, opened.session, created, stop, self._steer_files)
             # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
@@ -252,7 +252,8 @@ class AgentEngine:
                 with job.cancel.on_cancel(stop):
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
-                    result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
+                    result = opened.session.run_turn(message, relay, uid=job.request,
+                                                     images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop)
             finally:
                 job.redirect.set(None)
@@ -273,7 +274,7 @@ class AgentEngine:
             if not waiting:
                 return Ended("answered")
             stop = _Stop(job, opened.session)
-            relay = _Relay(self.catalog, job, host, opened.session, False, stop)
+            relay = _Relay(self.catalog, job, host, opened.session, False, stop, self._steer_files)
             with job.cancel.on_cancel(stop):
                 result = opened.session.deliver(waiting[0], relay, uid=job.request)
             host.steers_returned(relay.pushed)
@@ -286,11 +287,23 @@ class AgentEngine:
         return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
                      _model_failed(result))
 
-    def _images(self, job: Job) -> tuple[Path, ...]:
+    def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
         as images or describes them, per route); other files stay referenced by the text only."""
-        return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in attachments
                      if a.mime.startswith("image/"))
+
+    def _unavailable_file(self, attachments: tuple[Attachment, ...]) -> Attachment | None:
+        """The first attached file that changed or is gone since it was attached (None: all are as sent)."""
+        files = Attachments(self.home)
+        return next((file for file in attachments if not files.available(file)), None)
+
+    def _steer_files(self, steer: SteerInput) -> tuple[tuple[Upload, ...], tuple[Path, ...]] | None:
+        """A steer's files as the agent takes them (kept on the row; the pictures among them); None when one
+        changed or is gone, so the steer runs as an input of its own and says so rather than joining bare."""
+        if self._unavailable_file(steer.attachments) is not None:
+            return None
+        return _uploads(steer.attachments), self._pictures(steer.attachments)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         opened = self._opened(key)
@@ -607,15 +620,16 @@ class _Relay:
     """
 
     def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool,
-                 stop: Callable[[], None]) -> None:
+                 stop: Callable[[], None],
+                 files: Callable[[SteerInput], tuple[tuple[Upload, ...], tuple[Path, ...]] | None]) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
-        self.stop = stop
+        self.stop, self.files = stop, files
         self.began = False
         self.streaming: MessageId | None = None      # the reply being requested and streamed
         self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
         self.results: dict[str, MessageId] = {}       # tool call id -> its stored result row
         self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
-        self.pushed: deque[tuple[RequestId, str]] = deque()
+        self.pushed: deque[SteerInput] = deque()
         self.opening: str | None = None               # the user's text, when this turn may name the session
         self.asked = time.monotonic()                 # when the current model request went out
 
@@ -663,7 +677,7 @@ class _Relay:
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case SteersLanded(uids):
                 for uid in uids:
-                    self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
+                    self.pushed = deque(taken for taken in self.pushed if taken.request != uid)
                     self.host.steer_landed(RequestId(uid))
             case MemoryUnavailable(notice=notice):
                 # A provider left out of this version or one that reports itself down: the user is told once
@@ -712,7 +726,9 @@ class _Relay:
         taken = self.host.take_steer()
         if taken is None:
             return
-        if self.session.steer(taken[1], uid=taken[0]):
+        files = self.files(taken)
+        if files is not None and self.session.steer(taken.text, uid=taken.request, uploads=files[0],
+                                                    pictures=files[1]):
             self.pushed.append(taken)
         else:
             self.host.steers_returned([taken])
@@ -786,3 +802,8 @@ def _reply(answer: Answer | Unanswered) -> Reply:
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
+
+
+def _uploads(attachments: tuple[Attachment, ...]) -> tuple[Upload, ...]:
+    """Attached files as the user row keeps them (clients show them; the model never sees their ids)."""
+    return tuple(Upload(file.id, file.name, file.mime) for file in attachments)
