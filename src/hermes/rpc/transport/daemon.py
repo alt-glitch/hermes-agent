@@ -237,8 +237,7 @@ def _upgrading(home: Home) -> bool:
     """Whether a store of a profile the gateway serves is being upgraded: the gateway opens them before it
     publishes its endpoint, and the first start after an update can rebuild a large history's indexes for
     minutes. A client told so waits and asks again instead of reporting a failed start."""
-    profiles = home.store.profiles_dir
-    served = [path for path in profiles.iterdir() if path.is_dir()] if profiles.is_dir() else []
+    served = [path for path in home.store.profiles_dir.glob("*") if path.is_dir()]  # a missing or renamed one: none
     return any(migrate.running(path) for path in {home.path, home.store.home(ProfileId.DEFAULT).path, *served})
 
 
