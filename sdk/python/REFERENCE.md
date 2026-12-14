@@ -26,7 +26,8 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   is Hermes' local shell with each command line passed through `wrap(argv, cwd)` (a sandbox is the argv prefix);
   `check` hides the terminal when the backend cannot run, `doctor` gives `hermes doctor` its `DoctorRow`s, `setup`
   lines follow the pick in `hermes setup`. **`PromptFacts.terminal_backend`**, **`terminal_home_mode`** for the
-  backend's note to the model.
+  backend's note to the model. A background `Job`'s `poll()` answers `EXIT_UNSEEN` (an `ExitUnseen`) when its
+  process ended but the exit status cannot be had (its sandbox stopped under it): never a made-up exit code.
 - **`plugin.backends`**: `list(family)`, `selected(family)`, `select(family, name, *, session_id, apply_now)`,
   `section(family)`, `config(name)` and `update_config(name, change)` for the plugin's own backends' blocks
   (comment-preserving; refused on a managed install).
@@ -121,7 +122,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[prompt]]` | `id`; exactly one of `text`, `handler` | `handler(facts: PromptFacts, plugin) -> str` |
 | `[[command]]` | `name` (`[a-z0-9][a-z0-9_-]{0,31}`), `description`, `handler`; `args`, `aliases` | `handler(call: CommandCall) -> str` |
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
-| `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on) | `factory(setup: PlatformSetup) -> Adapter` |
+| `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on); (1.6) `enabled` (the plugin turns it on itself), `home_env` (its home-channel variable), `home` (the home when nothing sets one) | `factory(setup: PlatformSetup) -> Adapter`; `enabled(plugin) -> bool` (only `True` turns it on; asked when config.yaml has no `enabled` for it and no `env` variable is set; 2 s) |
 | `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
 | `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`; 1.6: `delegation`, `terminal`, `browser_page`), `name`, `label`, `factory`; (1.6) `summary`, `check`, `doctor`, `setup`, `route_keys` as the family reads them | `factory(plugin) -> object` (terminal: `factory(setup, plugin) -> Backend`); `check(plugin) -> str or None`; `doctor(plugin) -> list[DoctorRow]` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
@@ -145,7 +146,7 @@ not offered (and `hermes plugins doctor` says so).
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
 | `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts; (1.6) `ui`, `install_program(name) -> Path` |
 | `PromptFacts` | `session_id`, `platform`, `source`, `client`, `cwd`, `model` |
-| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder |
+| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder; (1.6) `record(source, title, text) -> id` files a delivery the plugin made as a stored conversation of one assistant row (`source`: `cron` or one of the plugin's platform names) |
 | `SessionFacts` | `id`, `source`, `title`, `cwd`, `parent`, `delegated`, `client`, `started_at` |
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |

@@ -17,3 +17,5 @@ from hermes.services.backup.snapshot import Snapshot
 from hermes.services.backup.snapshot import take as take_snapshot
 
 __all__ = ["Invocation", "Report", "Snapshot", "backup_command", "import_command", "take_snapshot", "write_archive"]
+# The submodules other packages may import (scripts/lint/boundaries.py checks it): `/backup` (hermes.slash).
+__all__ += ["commands", "snapshot"]

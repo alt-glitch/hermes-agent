@@ -141,3 +141,27 @@ def test_custom_endpoint_aliases_use_the_same_credential_as_main(
     main, mine = routes["main"], routes["rewrite"]
     assert main["provider"] == "custom" and main["base_url"] == "https://relay.example/v1"
     assert {k: mine.get(k) for k in main} == main
+
+
+@pytest.mark.parametrize(("model", "env"), [
+    ({}, "OPENAI_API_KEY=sk-direct-openai-1\n"),
+    ({}, "OPENAI_API_KEY=sk-proxy-key-0002\nOPENAI_BASE_URL=https://proxy.example.com/v1/\n"),
+    ({"base_url": "https://own.example.com/v1"}, "OPENAI_API_KEY=sk-direct-openai-1\n"),
+    ({}, "OPENROUTER_API_KEY=sk-or-v1-routerkey\n"),
+    ({"provider": "OpenAI"}, "OPENAI_API_KEY=sk-direct-openai-1\n"),
+])
+def test_provider_openai_is_the_direct_openai_endpoint_as_main(tmp_path: Path, model: dict, env: str) -> None:
+    """`provider: openai` (`main` #116055 `expand_direct_api_alias`) is the custom route at the user's OpenAI
+    endpoint (the model's URL, else `OPENAI_BASE_URL`, else api.openai.com/v1) with the OpenAI key; never
+    "not served", and never OpenRouter's key."""
+    routes = {}
+    for side in ("main", "rewrite"):
+        home = tmp_path / side / "home"
+        home.mkdir(parents=True)
+        (home.parent / "account").mkdir()
+        (home / "config.yaml").write_text(json.dumps({"model": {"provider": "openai", "default": "gpt-5.4", **model}}))
+        (home / ".env").write_text(env)
+        routes[side] = probe(side, home)
+    main, mine = routes["main"], routes["rewrite"]
+    assert main["provider"] == "custom" and not main.get("error"), main
+    assert {k: mine.get(k) for k in main} == main

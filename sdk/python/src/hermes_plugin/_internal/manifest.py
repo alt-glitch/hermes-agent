@@ -185,12 +185,22 @@ class CliCommand:
 @dataclass(frozen=True, slots=True)
 class Platform:
     """A chat platform the gateway can serve. `factory(setup) -> Adapter`; `env` names the variables
-    whose presence turns it on (the first is its token)."""
+    whose presence turns it on (the first is its token). (1.6) `enabled(plugin) -> bool` also turns it on (a
+    pairing the plugin keeps itself) when config.yaml has no `enabled` for it; `home_env` names the variable of
+    its home channel (default `<NAME>_HOME_CHANNEL`) and `home` is the home when nothing sets one."""
 
     name: str
     label: str
     factory: Ref
     env: tuple[str, ...] = ()
+    enabled: Ref | None = None
+    home_env: str = ""
+    home: str = ""
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        """Whether it sets a key added in 1.6."""
+        return self.enabled is not None or bool(self.home_env or self.home)
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,14 +636,17 @@ class _Reader:
         if api is not None and api < ApiVersion(1, 5) and fields["http"]:
             self.problem("http", 'requires api = "1.5" or later')
         if api is not None:
-            self.newer(api, fields["settings"], fields["backends"], fields["tasks"])
+            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"])
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
 
     def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...],
-              tasks: tuple[Task, ...]) -> None:
+              tasks: tuple[Task, ...], platforms: tuple[Platform, ...]) -> None:
         """What a manifest uses from a later API than it declares (1.6 on)."""
+        for index, platform in enumerate(platforms):
+            if api < ApiVersion(1, 6) and platform.uses_newer_keys:
+                self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
         for index, task in enumerate(tasks):
             if api < ApiVersion(1, 6) and task.inherit:
                 self.problem(f"task[{index}].inherit", 'requires api = "1.6" or later')
@@ -787,7 +800,8 @@ class _Reader:
     def platform(self, t: _Table) -> Platform | None:
         name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
         platform = Platform(name, t.text("label", required=True), t.handler("factory"),
-                            t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"))
+                            t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("enabled"),
+                            t.text("home_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.text("home"))
         return platform if name and platform.factory else None
 
     def provider(self, t: _Table) -> ModelProvider | None:

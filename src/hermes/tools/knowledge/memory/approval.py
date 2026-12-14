@@ -83,7 +83,7 @@ def authorize(ctx: ToolContext, payload: Mapping[str, object]) -> Refusal | dict
     label = "user profile" if payload.get("target") == "user" else "memory"
     detail = details(payload)
     title = f"Review changes to {label}"
-    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot)
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot)
     ctx.check_profile()
     if not automatic and not policy.unattended and ctx.ask is not None:
         try:

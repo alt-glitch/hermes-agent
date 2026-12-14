@@ -30,10 +30,19 @@ EXIT_USAGE = 2
 _DELETE_DATA_CLI = "To delete your Hermes data (chats, configuration, etc),\nrun:\n$ hermes uninstall --data\n"
 _DELETE_DATA_DESKTOP = ("To delete your Hermes data (chats, configuration, etc),\n"
                         "Open Hermes Desktop, go to Settings -> About, and delete your data from there.\n")
+#: Inside the image the home is the volume at /opt/data, which is also the account's home, so `--data` refuses
+#: it (a profile's home under it is removed as anywhere else): this says where the data is and how the host
+#: removes it instead.
+_DELETE_DATA_DOCKER = ("Your Hermes data (chats, configuration, etc) is in {home}, the volume this container\n"
+                       "mounts there. To delete it, remove the volume from the host:\n"
+                       "  docker rm -v <container>     (the volume Docker made for it, with the container)\n"
+                       "  docker volume rm <volume>    (a named volume, once the container is gone)\n"
+                       "  rm -rf <host folder>         (a folder you mounted with -v)\n")
 #: `main`'s refusal texts (hermes_cli/steward.py) for code another tool installed.
 _STEWARD_MESSAGES: Mapping[str, str] = {
     "docker": ("✗ This Hermes runs from a Docker image.\n\nThere is no code to uninstall — remove the container "
-               "and image:\n  docker rm <container> && docker rmi nousresearch/hermes-agent\n\n" + _DELETE_DATA_CLI),
+               "and image:\n  docker rm <container> && docker rmi nousresearch/hermes-agent\n\n"
+               + _DELETE_DATA_DOCKER),
     "apt-termux": ("✗ This Hermes was installed by a Termux APT package.\n\nThe package manager owns the code tree "
                    "— uninstall it with:\n  pkg uninstall hermes-agent\n\n" + _DELETE_DATA_CLI),
     "nix": ("✗ This Hermes was installed by Nix.\n\nThe store path is immutable — uninstall it the same way you\n"
@@ -85,9 +94,9 @@ def main(ctx: Context) -> int:
               "or non-interactive subprocess.\nRun it directly in your terminal instead.", file=sys.stderr)
         return 1
     if args.data:
-        return _data(args, home, account, Path(facts.root), environ)
+        return _data(args, home, account, Path(facts.root), environ, in_image=steward == "docker")
     if steward is not None:
-        print(f"\n{_STEWARD_MESSAGES.get(steward) or _STEWARD_FALLBACK.format(steward=steward)}")
+        print(f"\n{(_STEWARD_MESSAGES.get(steward) or _STEWARD_FALLBACK).format(steward=steward, home=home.root)}")
         return 1
     if args.gui:
         return _gui(args, home, account, environ)
@@ -98,6 +107,8 @@ def steward_of(facts: install.Install) -> str | None:
     """Who owns the code: None for a git checkout (ours to remove), else the tool that installed it."""
     if facts.method == "git" and facts.root_is_checkout:
         return None
+    if facts.method == "docker":  # the image's payload is a runtime bundle; the image is what owns it
+        return "docker"
     # The build stamp names its steward (`main`'s steward.py reads `distribution` the same way).
     distribution = facts.packaged.get("distribution")
     if isinstance(distribution, str) and distribution:
@@ -124,14 +135,15 @@ def _confirmed(what: str) -> bool:
     return answer == "yes"
 
 
-def _data(args: object, home: Home, account: Path, root: Path, environ: Mapping[str, str]) -> int:
+def _data(args: object, home: Home, account: Path, root: Path, environ: Mapping[str, str], *,
+          in_image: bool) -> int:
     userdata = getattr(args, "desktop_userdata", None)
     try:
         vetted = guard.data_home(home.path, root, account)
         planned = data.plan(vetted, root, home.root, account,
                             Path(userdata) if userdata else desktop.userdata_dir(account, environ))
     except (guard.Refused, OSError) as refused:
-        print(f"⚠ {refused}")
+        print(f"\n{_DELETE_DATA_DOCKER.format(home=home.path)}" if in_image else f"⚠ {refused}")
         return 1
     if not planned.remove:
         print(f"No Hermes user data found in {vetted}.")

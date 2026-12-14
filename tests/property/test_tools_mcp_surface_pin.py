@@ -53,7 +53,7 @@ def _surface(hub: Hub, tree: dict[str, Any]) -> ToolSurface:
 
 def _call(surface: ToolSurface, ctx: ToolContext, name: str, nonce: int) -> str:
     wrapped = json.dumps({"calls": [{"name": name, "arguments": {"nonce": nonce}}]})
-    return dispatch.run(ToolCall("c", "tool_call", wrapped), surface, ctx).content
+    return dispatch.run(ToolCall("c", "tool_call", wrapped), surface, ctx).outcome.content
 
 
 # Waits only for something that will happen; generous so a loaded host cannot make one run of a

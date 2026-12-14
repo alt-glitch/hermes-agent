@@ -1,0 +1,193 @@
+/**
+ * One row of the Hermes Market catalogue (main `capabilities/catalog/catalog-data.ts` CatalogEntry),
+ * merged from what the agent has installed (`plugins.list`) and the release's catalogue
+ * (`plugins.search`). Plus main's pure helpers the page orders and lays them out with: the label of
+ * a slug, the trust tier, the featured pick (main `apps/shared/src/catalog-featured.ts`) and the
+ * bento packing of a shelf (main `catalog-bento.ts`).
+ */
+
+import type { PluginInfo, PluginOffer } from '@hermes/wire'
+
+export type CatalogKind = 'plugins' | 'skills'
+
+export interface CatalogEntry {
+  /** Stable key: the plugin id. */
+  readonly id: string
+  /** The slug main labels a card by (its accessible name); `label` humanizes it. */
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly category: string
+  /** `bundled`, `official`, `verified`, `community`, or an installed-only origin (`user`, `git`). */
+  readonly source: string
+  readonly author: string
+  readonly version: string
+  readonly tools: readonly string[]
+  readonly repository: string
+  /** Installed for this agent (the switch shows), with its current on/off state. */
+  readonly installed: PluginInfo | null
+  /** The catalogue's offer, when the release lists it. */
+  readonly offer: PluginOffer | null
+}
+
+/** main's catalogLabel: a slug as words ("disk-cleanup" -> "Disk Cleanup"); dotted names stay. */
+export const catalogLabel = (value: string): string =>
+  value.includes('.') ? value : value.replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
+
+/** The author line beside the source badge: empty when it would only repeat the badge. */
+export const catalogAuthor = ({ author, source }: Pick<CatalogEntry, 'author' | 'source'>): string =>
+  author.toLowerCase() === catalogLabel(source).toLowerCase() ? '' : author
+
+export type PluginTier = 'official' | 'verified' | 'community'
+
+/** Official, bundled and the ports this release includes are Nous; verified is granted by Nous;
+ *  everything else is community. */
+export const pluginTier = ({ source }: Pick<CatalogEntry, 'source'>): PluginTier =>
+  source === 'official' || source === 'bundled'
+    ? 'official'
+    : source === 'verified'
+      ? 'verified'
+      : 'community'
+
+const fromInstalled = (plugin: PluginInfo, offer: PluginOffer | null): CatalogEntry => ({
+  id: plugin.id,
+  name: plugin.id,
+  title: offer?.title ?? plugin.name,
+  description: plugin.description || offer?.description || '',
+  category: offer?.category ?? '',
+  source: plugin.source === 'bundled' ? 'bundled' : (offer?.tier ?? plugin.source),
+  author: offer?.maintainer ?? '',
+  version: plugin.version,
+  tools: plugin.tools,
+  repository: offer?.repository ?? '',
+  installed: plugin,
+  offer,
+})
+
+const fromOffer = (offer: PluginOffer): CatalogEntry => ({
+  id: offer.id,
+  name: offer.id,
+  title: offer.title,
+  description: offer.description,
+  category: offer.category,
+  source: offer.tier,
+  author: offer.maintainer,
+  version: offer.version,
+  tools: offer.tools,
+  repository: offer.repository,
+  installed: null,
+  offer,
+})
+
+/** Installed plugins first take the catalogue's facts for the same id; offers not installed follow. */
+export const mergeEntries = (
+  installed: readonly PluginInfo[],
+  offers: readonly PluginOffer[],
+): CatalogEntry[] => {
+  const byId = new Map(offers.map(offer => [offer.id, offer]))
+  const mine = new Set(installed.map(plugin => plugin.id))
+  return [
+    ...installed.map(plugin => fromInstalled(plugin, byId.get(plugin.id) ?? null)),
+    ...offers.filter(offer => !mine.has(offer.id)).map(fromOffer),
+  ]
+}
+
+/** main's searchText: lowercase, `-`/`_` read as spaces. */
+const searchText = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(/[-_\s]+/g, ' ')
+    .trim()
+
+export const matches = (entry: CatalogEntry, query: string): boolean => {
+  const needle = searchText(query)
+  if (!needle) return true
+  return [entry.name, entry.title, entry.description, entry.category, entry.author, ...entry.tools].some(
+    field => searchText(field).includes(needle),
+  )
+}
+
+export type CatalogSort = 'discover' | 'name' | 'relevance'
+
+/** main's Sort menu offers only the orders the feed carries data for: without stars, usage or dates
+ *  in the release catalogue that is Featured (the discovery shelves) and A-Z, plus Relevance while
+ *  searching. */
+export const sortOptions = (query: string): readonly CatalogSort[] =>
+  query.trim() ? ['relevance', 'name'] : ['discover', 'name']
+
+const relevance = (entry: CatalogEntry, query: string): number => {
+  const needle = searchText(query)
+  const name = searchText(entry.name)
+  return name === needle ? 0 : name.startsWith(needle) ? 1 : searchText(entry.title).includes(needle) ? 2 : 3
+}
+
+export const sortEntries = (
+  entries: readonly CatalogEntry[],
+  sort: CatalogSort,
+  query: string,
+): CatalogEntry[] =>
+  sort === 'name'
+    ? entries.toSorted((a, b) => a.name.localeCompare(b.name))
+    : sort === 'relevance'
+      ? entries.toSorted((a, b) => relevance(a, query) - relevance(b, query) || a.name.localeCompare(b.name))
+      : [...entries]
+
+/** The hero slides (main featuredPicks): no curated ranks reach the desktop from the release
+ *  catalogue, so it is main's fallback, the first official entry. */
+export const featuredPicks = (entries: readonly CatalogEntry[]): CatalogEntry[] => {
+  const official = entries.find(entry => pluginTier(entry) === 'official')
+  return official === undefined ? [] : [official]
+}
+
+export const BENTO_COLUMNS = 4
+
+export type CardVariant = 'default' | 'hero' | 'showcase' | 'compact'
+
+export interface BentoTile {
+  readonly entry: CatalogEntry
+  readonly variant: CardVariant
+  readonly column: number
+  readonly row: number
+  readonly w: number
+  readonly h: number
+}
+
+/**
+ * Pack a shelf into a `columns`-wide grid that always closes, as main's packBento: over R rows there
+ * are N = columns * R cells; k cards cover them with w two-wide cards and c single cells
+ * (2w + c = N, w + c = k, so w = N - k). The catalogue carries no artwork, so no 2x2 showcase.
+ * R is the fewest rows that hold every card, up to `maxRows`; the rest wait for "Show more".
+ */
+export const packBento = (
+  items: readonly CatalogEntry[],
+  columns = BENTO_COLUMNS,
+  maxRows = 3,
+): BentoTile[] => {
+  const ranked = items.toSorted((a, b) => a.name.localeCompare(b.name))
+  if (ranked.length < 2)
+    return ranked.map(entry => ({
+      entry,
+      variant: 'compact',
+      column: 0,
+      row: 0,
+      w: Math.min(2, columns),
+      h: 1,
+    }))
+  const rows = Math.min(maxRows, Math.ceil(ranked.length / columns))
+  const cells = columns * rows
+  const shown = Math.min(ranked.length, cells)
+  let wides = cells - shown
+  const tiles: BentoTile[] = []
+  let index = 0
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns && index < shown;) {
+      const w = wides > 0 && columns - column >= 2 ? 2 : 1
+      if (w === 2) wides--
+      const entry = ranked[index++]
+      if (entry === undefined) break
+      tiles.push({ entry, variant: 'compact', column, row, w, h: 1 })
+      column += w
+    }
+  }
+  return tiles
+}

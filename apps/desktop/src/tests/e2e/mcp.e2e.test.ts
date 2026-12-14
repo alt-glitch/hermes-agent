@@ -25,11 +25,17 @@ const fill = async (app: AppWindow, name: string, text: string) => {
   await app.type(text)
 }
 
-const opener = '[data-server="notes"] .cap-open'
+/** The server's card on Connections, and the switch in its dialog that makes it available to agents. */
+const opener = '[data-app="notes"] .conn-app-trigger'
 const echo = '[role=dialog] [role=switch][aria-label="echo"]'
-const toggle = '[data-server="notes"] [role=switch]'
+const toggle = '[role=dialog] [role=switch][aria-label="notes"]'
 const python = join(dirname(HERMES), 'python')
 const fixture = join(dirname(HERMES), '../../tests/integration/mcp_servers/server.py')
+
+const closeDialog = async (app: AppWindow) => {
+  await app.press('Escape')
+  await app.waitFor("!document.querySelector('[role=dialog]')", 'dialog closed')
+}
 
 test(`portal: MCP server probe lists real tools, persists one exclusion and removes only the server`, async () => {
   const w = await World.create([])
@@ -39,31 +45,36 @@ test(`portal: MCP server probe lists real tools, persists one exclusion and remo
   const route = '#/connections'
   await guard(w, app, 'mcp-portal', async () => {
     await app.eval(`location.hash=${JSON.stringify(route)}`)
-    const add = '.cap-filters button:has(.codicon-add):enabled'
+    const add = 'button.conn-add-btn:enabled'
     await app.waitFor(`!!document.querySelector('${add}')`, 'MCP installer')
     await app.click(add)
     await fill(app, 'name', 'notes')
     await fill(app, 'command', python)
     await fill(app, 'args', fixture)
     await button(app, 'Add server')
-    await app.waitFor(`!!document.querySelector('${toggle}[aria-checked=true]:enabled')`, 'enabled')
+    // A configured local server is a connected app: it leads the directory.
+    await app.waitFor(`!!document.querySelector('${opener}')`, 'server card')
     await app.click(opener)
+    await app.waitFor(`!!document.querySelector('${toggle}[aria-checked=true]:enabled')`, 'enabled')
     await button(app, 'Test connection')
     await app.waitFor(`!!document.querySelector('${echo}[aria-checked=true]:enabled')`, 'tools received')
     await app.click(echo)
     await button(app, 'Save changes')
     await app.waitFor("!document.querySelector('[role=dialog]')", 'filter saved')
     expect(readFileSync(path, 'utf8')).toContain('echo')
+    await app.click(opener)
     await app.click(toggle)
     await app.waitFor(`!!document.querySelector('${toggle}[aria-checked=false]:enabled')`, 'disabled')
+    await closeDialog(app)
   })
   const next = await w.launch()
   await guard(w, next, 'mcp-reopen-portal', async () => {
     await next.eval(`location.hash=${JSON.stringify(route)}`)
+    await next.waitFor(`!!document.querySelector('${opener}')`, 'server card')
+    await next.click(opener)
     await next.waitFor(`!!document.querySelector('${toggle}[aria-checked=false]:enabled')`, 'still disabled')
     await next.click(toggle)
     await next.waitFor(`!!document.querySelector('${toggle}[aria-checked=true]:enabled')`, 'enabled again')
-    await next.click(opener)
     await button(next, 'Test connection')
     await next.waitFor(`!!document.querySelector('${echo}[aria-checked=false]:enabled')`, 'disabled tool')
     expect(

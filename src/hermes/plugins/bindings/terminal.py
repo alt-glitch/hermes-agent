@@ -10,7 +10,16 @@ terminal tool). A backend that fails is never replaced by another: the command f
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from hermes_plugin.terminal import Backend, BackendError, Capabilities, DoctorRow, Finished, Job, TerminalSetup
+from hermes_plugin.terminal import (
+    Backend,
+    BackendError,
+    Capabilities,
+    DoctorRow,
+    ExitUnseen,
+    Finished,
+    Job,
+    TerminalSetup,
+)
 
 from hermes.plugins.bindings.backends import BackendRow, backend_rows, unavailable
 from hermes.plugins.runtime.call import Failed, call
@@ -31,11 +40,18 @@ def _failed(row: BackendRow, what: str, result: Failed) -> BackendError:
     return BackendError(f"the {row.label} terminal backend (plugin {row.plugin}) failed in {what}: {result.reason}")
 
 
+def _sandboxed(start: Callable[..., Job]) -> Callable[..., _SandboxJob]:
+    def started(*args: object, **kwargs: object) -> _SandboxJob:
+        return _SandboxJob(start(*args, **kwargs))
+
+    return started
+
+
 class _Guarded:
     """A plugin's `Backend` with each of its calls through the plugin boundary (same signatures: `_bounded`)."""
 
     run: Callable[..., Finished]
-    start: Callable[..., Job]
+    start: Callable[..., _SandboxJob]
     close: Callable[[], None]
 
     def __init__(self, plugins: Plugins, row: BackendRow, backend: Backend) -> None:
@@ -45,7 +61,7 @@ class _Guarded:
         self.scratch: str = backend.scratch
         self.home: str = backend.home
         self.run = self._bounded("run", backend.run)
-        self.start = self._bounded("start", backend.start)
+        self.start = _sandboxed(self._bounded("start", backend.start))
         self.close = self._bounded("close", backend.close)
 
     def _bounded[**P, R](self, what: str, fn: Callable[P, R]) -> Callable[P, R]:
@@ -60,6 +76,40 @@ class _Guarded:
             return result
 
         return bounded
+
+
+class _SandboxJob:
+    """A plugin backend's background job as the tools keep one: its processes run inside the plugin's sandbox, so
+    there is no host process tree to reattach or end from another program (`tree` None, like `FileJob`)."""
+
+    tree = None
+
+    def __init__(self, job: Job) -> None:
+        self._job = job
+        self.pid: int | None = job.pid
+        self.stdin: str | None = job.stdin
+        self.interval: float = job.interval
+
+    def fileno(self) -> int | None:
+        return self._job.fileno()
+
+    def read(self) -> bytes | None:
+        return self._job.read()
+
+    def poll(self) -> int | ExitUnseen | None:
+        return self._job.poll()
+
+    def kill(self, grace: float) -> bool:
+        return self._job.kill(grace)
+
+    def write(self, data: bytes) -> int:
+        return self._job.write(data)
+
+    def close_stdin(self) -> None:
+        self._job.close_stdin()
+
+    def release(self) -> None:
+        self._job.release()
 
 
 class BoundTerminal:
