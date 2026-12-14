@@ -336,9 +336,16 @@ COMMANDS = (
 )
 
 
+def _last_error(err: str) -> list[str]:
+    """The last line a failed command wrote to stderr, leaving out main's package manager waiting on its own
+    install lock (another of main's processes on that home held it: "dependency lock still held after 10.0s")."""
+    return [line for line in err.strip().splitlines() if "dependency lock still held" not in line][-1:]
+
+
 def _hermes(side: str, home: Path, stand_in: Path, *args: str) -> tuple[int, str, str]:
     env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(home), TZ="UTC",
-               NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1", PYTHONPATH=str(stand_in))
+               NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1",
+               PYTHONPATH=os.pathsep.join(filter(None, [str(stand_in), os.environ.get("PYTHONPATH")])))
     if side == "main":   # b.sh sets its own PYTHONPATH: the stand-in is put in front after it, as oneshot does
         bootstrap = ("import os,sys; os.environ['PYTHONPATH']=os.pathsep.join(filter(None, "
                      "[sys.argv[1],os.environ.get('PYTHONPATH')])); os.execv(sys.argv[2],sys.argv[2:])")
@@ -372,7 +379,7 @@ def test_the_meet_commands_print_and_write_like_main(tmp_path: Path) -> None:
         for command in COMMANDS:
             code, out, err = _hermes(side, home, stand_in, *command)
             seen[side].append((command, code, out.replace(str(home), "$HERMES_HOME"),
-                               err.strip().splitlines()[-1:] if code else []))
+                               _last_error(err) if code else []))
         if side == "main":
             mains_gateway.stop(home)
         meetings = home / "workspace" / "meetings"
@@ -394,7 +401,8 @@ def _free_port() -> int:
 def _node_host(side: str, home: Path, stand_in: Path, port: int) -> subprocess.Popen[str]:
     """`hermes meet node run` on *home* (the bot it starts imports the stand-in Playwright)."""
     env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(home), TZ="UTC", NO_COLOR="1",
-               TERM="dumb", HERMES_NO_UPDATE_CHECK="1", PYTHONPATH=str(stand_in))
+               TERM="dumb", HERMES_NO_UPDATE_CHECK="1",
+               PYTHONPATH=os.pathsep.join(filter(None, [str(stand_in), os.environ.get("PYTHONPATH")])))
     args = ["meet", "node", "run", "--host", "127.0.0.1", "--port", str(port), "--display-name", "studio"]
     if side == "main":
         bootstrap = ("import os,sys; os.environ['PYTHONPATH']=os.pathsep.join(filter(None, "
@@ -452,7 +460,7 @@ def test_a_node_host_answers_mains_gateway_and_this_one_alike(tmp_path: Path, no
                 code, out, err = _hermes(side, home, stand_in, *command)
                 text = re.sub(r'"(ts|pid|pid_start_time|started_at)": [0-9.]+', r'"\1": 0',
                               out.replace(str(node_home), "$NODE_HOME"))
-                seen[side].append((command[1], code, text if code == 0 else (text, err.strip().splitlines()[-1:])))
+                seen[side].append((command[1], code, text if code == 0 else (text, _last_error(err))))
             record = node_home / "workspace" / "meetings" / ".active.json"
             assert _wait_for(record.is_file), side
             started = json.loads(record.read_text())
