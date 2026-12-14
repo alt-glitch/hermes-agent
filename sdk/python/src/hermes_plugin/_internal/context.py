@@ -464,6 +464,10 @@ class CliUI(Protocol):
     def confirm(self, prompt: str, *, default: bool = False) -> bool: ...
 
 
+def _no_installer(name: str) -> Path:
+    raise PluginError(f"{name} cannot be installed from here: run `hermes` on the machine itself")
+
+
 @dataclass(frozen=True, slots=True)
 class CliContext:
     """`hermes <command>` running. `hermes` is how to run this same Hermes for this profile (argv), for a
@@ -476,6 +480,6 @@ class CliContext:
     new_worktree: Callable[[Path], Path] | None = None
     """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""
     ui: CliUI | None = None
-    install_program: Callable[[str], Path] | None = None
+    install_program: Callable[[str], Path] = _no_installer
     """(API 1.6) Install a program Hermes provisions (`chromium`, `node`, `uv`, ...) now, as `hermes` itself would
     on first use, and return its path; raises PluginError with the reason. For a setup command the person ran."""
