@@ -39,12 +39,14 @@ PORT = _free_port()
 MAKE = {"Makefile": "install:\n\techo installing\nbuild:\n\techo built\ntest:\n\techo testing\n"
                     f"run:\n\tpython3 -m http.server {PORT} --bind 127.0.0.1 2>/dev/null\n"}
 FAILING = {"Makefile": "build:\n\techo built\ntest:\n\techo testing; echo broken >&2; exit 3\n"}
+FAIL_EARLY = {"Makefile": "install:\n\techo installing\nbuild:\n\texit 2\ntest:\n\techo never\nrun:\n\techo never\n"}
 SLOW = {"Makefile": "test:\n\techo slow; sleep 30\n"}
 NEVER_UP = {"Makefile": "run:\n\techo starting; echo gave up >&2; exit 0\n"}
 PROJECTS: dict[str, dict[str, str]] = {
     "empty": {},
     "make": MAKE,
     "failing": FAILING,
+    "fail-early": FAIL_EARLY,
     "slow": SLOW,
     "never-up": NEVER_UP,
     "node-pnpm": {"package.json": json.dumps({"scripts": {"dev": "vite --port 5174", "build": "vite build",
@@ -97,6 +99,7 @@ CASES: dict[str, tuple[str, list[str]]] = {
                         "{p} --phase start --skip-start"]),
     "app-up": ("server", [f"{{p}} --port {PORT} --ready-timeout 30", f"{{p}} --port {PORT} --json --phase start"]),
     "failing": ("failing", ["{p}", "{p} --json", "{p} --phase build"]),
+    "fail-early": ("fail-early", ["{p}", "{p} --json"]),
     "never-up": ("never-up", ["{p} --ready-timeout 2 --port 1"]),
     "compose-no-docker": ("compose", ["{p} --skip-start", "{p} --detect-only"]),
 }
