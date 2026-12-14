@@ -1,0 +1,182 @@
+{
+ "rpc": {
+  "cold start (hello)": {
+   "ms": 8000,
+   "queries": 400,
+   "full_scans": 0
+  },
+  "sidebar first page": {
+   "ms": 1500,
+   "queries": 30,
+   "repeated": 5,
+   "full_scans": 0
+  },
+  "sidebar scroll through all": {
+   "ms": 60000,
+   "queries": 2400,
+   "repeated": 200,
+   "full_scans": 0
+  },
+  "search typing": {
+   "ms": 1200,
+   "queries": 120,
+   "repeated": 60,
+   "full_scans": 0
+  },
+  "search a common word": {
+   "ms": 1500,
+   "queries": 120,
+   "repeated": 60,
+   "full_scans": 0
+  },
+  "message search": {
+   "ms": 800,
+   "queries": 60,
+   "repeated": 30,
+   "full_scans": 0
+  },
+  "open longest chat header": {
+   "ms": 300,
+   "queries": 6,
+   "full_scans": 0
+  },
+  "open longest chat newest page": {
+   "ms": 800,
+   "queries": 12,
+   "repeated": 3,
+   "full_scans": 0
+  },
+  "scroll back through longest chat": {
+   "ms": 10000,
+   "queries": 800,
+   "repeated": 160,
+   "full_scans": 0
+  },
+  "click a chat": {
+   "ms": 800,
+   "queries": 16,
+   "repeated": 3,
+   "full_scans": 0
+  }
+ },
+ "cli": {
+  "sessions list --all --limit 2000": {
+   "ms": 4000,
+   "queries": 120,
+   "repeated": 10,
+   "full_scans": 0
+  },
+  "sessions list --limit 500": {
+   "ms": 3000,
+   "queries": 80,
+   "repeated": 10,
+   "full_scans": 0
+  },
+  "sessions list --workspace": {
+   "ms": 3000,
+   "queries": 60,
+   "repeated": 10,
+   "full_scans": 0
+  },
+  "sessions list": {
+   "ms": 3000,
+   "queries": 60,
+   "repeated": 10,
+   "full_scans": 0
+  },
+  "sessions pinned": {
+   "ms": 3000,
+   "queries": 40,
+   "repeated": 10,
+   "full_scans": 0
+  },
+  "sessions stats": {
+   "ms": 3000,
+   "queries": 30,
+   "full_scans": 0
+  }
+ },
+ "gateway": {
+  "GET /api/sessions/{longest}": {
+   "ms": 300,
+   "queries": 6,
+   "full_scans": 0
+  },
+  "GET messages order=latest limit=50": {
+   "ms": 500,
+   "queries": 10,
+   "full_scans": 0
+  },
+  "GET messages every older page by before_cursor": {
+   "ms": 8000,
+   "queries": 800,
+   "full_scans": 0
+  },
+  "GET messages (no limit": {
+   "ms": 800,
+   "queries": 10,
+   "full_scans": 0
+  }
+ },
+ "tui": {
+  "start to the newest reply on screen": {
+   "ms": 10000,
+   "queries": 500,
+   "full_scans": 0
+  },
+  "40 Page Up presses": {
+   "ms": 20000,
+   "queries": 300,
+   "repeated": 60,
+   "full_scans": 0
+  }
+ },
+ "desktop": {
+  "cold start": {
+   "ms": 15000,
+   "nodes": 3000,
+   "heap_mb": 120,
+   "full_scans": 0
+  },
+  "search: open and type": {
+   "ms": 6000,
+   "nodes": 12000,
+   "heap_mb": 200,
+   "full_scans": 0
+  },
+  "search: a common word": {
+   "ms": 3000,
+   "nodes": 12000,
+   "heap_mb": 200,
+   "full_scans": 0
+  },
+  "open the longest chat": {
+   "ms": 3000,
+   "nodes": 12000,
+   "heap_mb": 200,
+   "full_scans": 0
+  },
+  "scroll back to the first message": {
+   "ms": 90000,
+   "nodes": 20000,
+   "heap_mb": 300,
+   "full_scans": 0
+  },
+  "a 200000-character reply": {
+   "ms": 60000,
+   "heap_mb": 400,
+   "full_scans": 0
+  },
+  "click around fast": {
+   "ms": 30000,
+   "heap_mb": 400,
+   "full_scans": 0
+  },
+  "chat list: Show more": {
+   "ms": 400000,
+   "nodes": 6000,
+   "heap_mb": 150,
+   "full_scans": 0
+  }
+ }
+}
