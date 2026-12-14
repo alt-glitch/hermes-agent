@@ -279,7 +279,8 @@ def test_with_an_os_keychain_the_secrets_stay_out_of_the_files(tmp_path: Path, g
     vault = tmp_path / "keychain.json"
     repo = str(Path(__file__).resolve().parents[2])
     keychain = {"PYTHON_KEYRING_BACKEND": "tests.integration.keyring_standin.Keychain",
-                "KEYRING_STANDIN_FILE": str(vault), "PYTHONPATH": repo}
+                "KEYRING_STANDIN_FILE": str(vault),
+                "PYTHONPATH": os.pathsep.join(filter(None, [repo, os.environ.get("PYTHONPATH")]))}
 
     def with_keychain(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([str(HERMES), *args], env={**env(home, google), **keychain}, capture_output=True,
