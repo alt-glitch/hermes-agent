@@ -151,3 +151,21 @@ def test_work_outlasting_the_wait_leaves_the_restart_to_the_gateway(world: World
     assert gateway.finish(60)[0] == 75
     until(lambda: _pid(world.home) not in (None, gateway.proc.pid), timeout=60,
           why="the gateway did not start its successor")
+
+
+def test_a_restart_whose_command_died_still_brings_the_gateway_back(world: World) -> None:
+    """The command that asked to start the successor itself is gone (Ctrl+C on `hermes update`, its caller's
+    timeout): the gateway starts its own once idle instead of staying down."""
+    gateway = Gateway(world.home)
+    gateway.ready()
+    turn = world.chat()
+    restart = subprocess.Popen([*HERMES, "gateway", "restart", "--detach"], env=_env(world.home),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    until(lambda: world.state().get("gateway_state") == "draining", timeout=30, why="the restart never asked")
+    restart.kill()
+    restart.wait(30)
+    world.release.set()
+    assert world.answered(turn) == "First answer."
+    assert gateway.finish(60)[0] == 75
+    until(lambda: _pid(world.home) not in (None, gateway.proc.pid), timeout=60,
+          why="the gateway stayed down after its restart command died")

@@ -32,7 +32,7 @@ from hermes.core import liveness, tls
 from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
 from hermes.core.fs import read_json, write_json
-from hermes.core.proc import Lease, ProcessId
+from hermes.core.proc import Lease, ProcessId, pid_alive
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.gateway.ondemand import RESTART_REQUEST
@@ -358,7 +358,11 @@ def relaunches(process: Process, environ: Mapping[str, str]) -> bool:
     with contextlib.suppress(OSError):
         path.unlink()
     if isinstance(marker, dict) and marker.get("pid") == os.getpid():
-        return marker.get("relaunch") is True
+        try:
+            waiting = pid_alive(ProcessId.parse(marker.get("waiter"))) and time.time() < float(marker["until"])
+        except (TypeError, ValueError, KeyError):
+            waiting = False
+        return marker.get("relaunch") is True or not waiting   # a command that died or gave up hands it back
     supervised = environ.get("INVOCATION_ID") or environ.get("HERMES_SUPERVISED_CHILD") or \
         environ.get("HERMES_S6_SUPERVISED_CHILD") or \
         environ.get("HERMES_GATEWAY_EXTERNAL_SUPERVISOR", "").strip().lower() in ("1", "true", "yes", "on")
