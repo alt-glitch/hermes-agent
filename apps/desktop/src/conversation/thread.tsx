@@ -48,6 +48,7 @@ import { project, workDuration, type Block, type Item, type PromptBlock, type Re
 import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
 import { streamFlushed } from './stream-flush'
+import { InPageScroll } from './in-page'
 import { ReviewNote, reviewOf } from './review-note'
 import { Disclosures, useDisclosure } from './disclosure'
 import {
@@ -699,6 +700,14 @@ export const Thread = ({
     return partial && (target === null || !turnHolds(first, target)) ? turns.slice(1) : turns
   }, [turns, more, target])
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
+  const { stopScroll } = scroll
+  const inPage = useCallback(
+    (element: HTMLElement) => {
+      stopScroll()
+      element.scrollIntoView({ block: 'center' })
+    },
+    [stopScroll],
+  )
   const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
@@ -724,15 +733,17 @@ export const Thread = ({
                 <ThreadGallery live={live}>
                   <AskedCalls value={asked}>
                     <Disclosures value={disclosures}>
-                      <TurnList
-                        bridge={bridge}
-                        onStop={stop}
-                        pin={pin}
-                        scroller={scroller}
-                        target={history.target}
-                        timings={timings}
-                        turns={shown}
-                      />
+                      <InPageScroll value={inPage}>
+                        <TurnList
+                          bridge={bridge}
+                          onStop={stop}
+                          pin={pin}
+                          scroller={scroller}
+                          target={history.target}
+                          timings={timings}
+                          turns={shown}
+                        />
+                      </InPageScroll>
                     </Disclosures>
                   </AskedCalls>
                 </ThreadGallery>

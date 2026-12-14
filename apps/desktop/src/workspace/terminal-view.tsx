@@ -138,7 +138,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     const touched = () => {
       if (!replaying.current) touchedByUser.current = true
     }
-    for (const kind of ['keydown', 'compositionend', 'paste'] as const)
+    for (const kind of ['keydown', 'input', 'compositionend', 'paste'] as const)
       term.textarea?.addEventListener(kind, touched)
     // The saved history goes above the fresh shell; replies the replayed bytes provoke are not input.
     if (loaded.current) {
@@ -171,7 +171,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       refit.current = () => undefined
       selection.dispose()
       term.textarea?.removeEventListener('focus', mirrorSelection)
-      for (const kind of ['keydown', 'compositionend', 'paste'] as const)
+      for (const kind of ['keydown', 'input', 'compositionend', 'paste'] as const)
         term.textarea?.removeEventListener(kind, touched)
       serializer.current = null
       delete tab.read

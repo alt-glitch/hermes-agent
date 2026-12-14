@@ -280,7 +280,12 @@ export const useThreadWindow = (
         const found = listRef.current?.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(message)}"]`,
         )
-        if (found) return found
+        // The caller places the row itself: the list stops steering toward the turn it scrolled to,
+        // or it pulls the reader back there as later turns are measured.
+        if (found) {
+          list.cancelScroll()
+          return found
+        }
         const at = latest.current.findIndex(turn => turnHolds(turn, message))
         if (at < 0) return undefined
         list.scrollToIndex(at, { align: 'center' })

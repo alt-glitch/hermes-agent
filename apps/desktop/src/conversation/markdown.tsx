@@ -31,6 +31,7 @@ import { EmbeddedLink } from '../media/embed'
 import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
+import { InPageScroll } from './in-page'
 import { alertQuote, writtenNumbers } from './markdown-structure'
 import { MarkdownHeading, MarkdownTable } from './markdown-table'
 import { SessionLink } from './session-link'
@@ -173,22 +174,25 @@ const CodeCard = ({
  * point at) and moves to its target in the reply. The app's own routes live in the location's hash,
  * so the browser's default jump is never taken.
  */
-const InPageLink = ({ href, children, ...attributes }: ComponentProps<'a'> & { readonly href: string }) => (
-  <a
-    {...attributes}
-    className="text-primary underline-offset-2 hover:underline"
-    href={href}
-    onClick={event => {
-      event.preventDefault()
-      const id = decodeURIComponent(href.slice(1))
-      const scope = event.currentTarget.closest('.response-text, .markdown-preview') ?? document
-      const target = [...scope.querySelectorAll<HTMLElement>('[id]')].find(element => element.id === id)
-      target?.scrollIntoView({ block: 'nearest' })
-    }}
-  >
-    {children}
-  </a>
-)
+const InPageLink = ({ href, children, ...attributes }: ComponentProps<'a'> & { readonly href: string }) => {
+  const move = useContext(InPageScroll)
+  return (
+    <a
+      {...attributes}
+      className="text-primary underline-offset-2 hover:underline"
+      href={href}
+      onClick={event => {
+        event.preventDefault()
+        const id = decodeURIComponent(href.slice(1))
+        const scope = event.currentTarget.closest('.response-text, .markdown-preview') ?? document
+        const target = [...scope.querySelectorAll<HTMLElement>('[id]')].find(element => element.id === id)
+        if (target) move(target)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
 
 export const Link = ({
   href,
