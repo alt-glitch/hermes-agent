@@ -308,6 +308,31 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Deployed after all.', 30_000)
   }, 60_000)
 
+  // The old bundle's own input parser proved these with its unit tests; the terminal UI reads keys with OpenTUI's,
+  // so they are proved here, through a real terminal, on what the user types reaching the model.
+  test('a paste whose end marker arrives in two reads, and a character split across reads, arrive whole', async () => {
+    const { world, pty } = await start('split-input', [{ text: 'got it' }])
+    await waitFor(pty, '● ')
+    pty.write('\x1b[200~one two\x1b[20')
+    pty.write('1~ x ')
+    const emoji = new TextEncoder().encode('😀')
+    pty.write(emoji.slice(0, 2))
+    pty.write(emoji.slice(2))
+    await waitFor(pty, /❯ one two x 😀/)
+    pty.write('\r')
+    await waitFor(pty, 'got it')
+    const users = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .filter(line => line.includes('chat/completions'))
+      .flatMap(
+        line =>
+          (JSON.parse(line) as { body: { messages: { role: string; content: unknown }[] } }).body.messages,
+      )
+      .filter(m => m.role === 'user')
+      .map(m => String(m.content))
+    expect(users.at(-1)).toBe('one two x 😀')
+  }, 60_000)
+
   test('a long paste becomes one chip in the draft and is sent whole', async () => {
     const { world, pty } = await start('paste', [{ text: 'got it' }])
     await waitFor(pty, '● ')
