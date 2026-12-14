@@ -253,16 +253,17 @@ test("agents: a child's own agents hang under it and the parent's rail runs on p
   expect(shown[at + 1]).toMatch(/^ {2}└─ ✓ Survey shard 2/)
 })
 
+const spent = (input: number, output: number, calls: number) => ({
+  input,
+  output,
+  cache_read: 0,
+  reasoning: 0,
+  calls,
+})
+
 test('agents: the selected child says what it spent, and with the agents below it (core R4)', async () => {
   const parent = newSessionId()
   const running = { kind: 'running' as const, since: NOW - 20, activity: 'terminal', tools: 1 }
-  const spent = (input: number, output: number, calls: number) => ({
-    input,
-    output,
-    cache_read: 0,
-    reasoning: 0,
-    calls,
-  })
   const lead = { ...child(0, 'Lead the survey', running), tokens: spent(12_000, 1_500, 4) }
   const top: Delegation = {
     id: 'top',

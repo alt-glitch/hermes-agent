@@ -149,6 +149,16 @@ function processKeys(f: WorkFrame): readonly string[] {
   return [...parts, 'tab agents', 'esc']
 }
 
+/** Tokens as the detail pane says them: `12k in · 2k out · 4 calls`. */
+function used(k: ChildTokens): string {
+  return [
+    `${compact(k.input)} in`,
+    `${compact(k.output)} out`,
+    ...(k.cache_read > 0 ? [`${compact(k.cache_read)} cached`] : []),
+    `${k.calls} call${k.calls === 1 ? '' : 's'}`,
+  ].join(' · ')
+}
+
 /** The selected child, in full: its goal, who it is, how it is doing, what it said. */
 function childDetail(f: WorkFrame, width: number): Line[] {
   const t = f.theme
@@ -172,13 +182,6 @@ function childDetail(f: WorkFrame, width: number): Line[] {
     how,
     ...(f.view.below > 0 ? [`${f.view.below} live below`] : []),
   ].join(' · ')
-  const used = (k: ChildTokens): string =>
-    [
-      `${compact(k.input)} in`,
-      `${compact(k.output)} out`,
-      ...(k.cache_read > 0 ? [`${compact(k.cache_read)} cached`] : []),
-      `${k.calls} call${k.calls === 1 ? '' : 's'}`,
-    ].join(' · ')
   const sub = f.view.subtree
   const tokens =
     c.tokens.calls === 0 && sub === null

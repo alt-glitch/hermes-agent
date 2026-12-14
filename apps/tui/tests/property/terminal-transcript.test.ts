@@ -333,8 +333,8 @@ test('a background process is drawn under the call that started it, never anothe
   const [pa, pb] = ids
   if (!session || !a || !b || !c || !pa || !pb) throw new Error('bad id')
   const state = new SessionState(session)
-  const run = (id: typeof pa, call: typeof a | null, at: number) => ({
-    id,
+  const run = (proc: typeof pa, call: typeof a | null, at: number) => ({
+    id: proc,
     command: 'npm run dev',
     cwd: '/w',
     backend: 'local' as const,
