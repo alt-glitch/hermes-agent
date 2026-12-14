@@ -28,8 +28,9 @@ from typing import Literal
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import SecretsBitwardenSection, SecretsOnepasswordSection, SecretsSection
-from hermes.core.units import Seconds, seconds
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.secrets import bitwarden as bws
+from hermes.secrets import sealed
 from hermes.secrets.bitwarden import ErrorKind
 
 logger = logging.getLogger(__name__)
@@ -118,7 +119,9 @@ class _Cache:
         self._lock = threading.Lock()
         self._memory: dict[tuple[str, str, str], tuple[float, dict[str, str]]] = {}
 
-    def get(self, home: Path, basename: str, key: str, ttl: Seconds) -> dict[str, str] | None:
+    def get(self, home: Path, basename: str, key: str, ttl: Seconds,
+            disk: Callable[[], tuple[dict[str, str], EpochSeconds] | None] | None = None) -> dict[str, str] | None:
+        """A pull at most *ttl* old: this process's, else the home's file (*disk* reads another one: the sealed)."""
         if ttl <= 0:
             return None
         now = time.time()
@@ -126,6 +129,27 @@ class _Cache:
             hit = self._memory.get((str(home), basename, key))
         if hit is not None and now - hit[0] < ttl:
             return dict(hit[1])
+        if disk is not None:
+            if (found := disk()) is None:
+                return None
+            self.remember(home, basename, key, *found)
+            return dict(found[0])
+        found = self._read(home, basename, key)
+        if found is None or not 0 <= now - found[1] < ttl:
+            return None
+        self.remember(home, basename, key, *found)
+        return dict(found[0])
+
+    def remember(self, home: Path, basename: str, key: str, secrets: Mapping[str, str],
+                 fetched_at: EpochSeconds) -> None:
+        with self._lock:
+            self._memory[(str(home), basename, key)] = (fetched_at, dict(secrets))
+
+    def stale(self, home: Path, basename: str, key: str) -> tuple[dict[str, str], EpochSeconds] | None:
+        """The home's last good pull for *key*, however old (the stand-in while the vault cannot be reached)."""
+        return self._read(home, basename, key)
+
+    def _read(self, home: Path, basename: str, key: str) -> tuple[dict[str, str], EpochSeconds] | None:
         try:
             entry = json.loads((home / basename).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -133,19 +157,20 @@ class _Cache:
         if not isinstance(entry, dict) or entry.get("key") != key or not isinstance(entry.get("secrets"), dict):
             return None
         fetched = entry.get("fetched_at")
-        if not isinstance(fetched, (int, float)) or not 0 <= now - fetched < ttl:
+        if not isinstance(fetched, (int, float)) or isinstance(fetched, bool):
             return None
-        secrets = {k: v for k, v in entry["secrets"].items() if isinstance(k, str) and isinstance(v, str)}
-        with self._lock:
-            self._memory[(str(home), basename, key)] = (float(fetched), secrets)
-        return dict(secrets)
+        return ({k: v for k, v in entry["secrets"].items() if isinstance(k, str) and isinstance(v, str)},
+                epoch_seconds(fetched))
 
-    def put(self, home: Path, basename: str, key: str, ttl: Seconds, secrets: Mapping[str, str]) -> None:
+    def put(self, home: Path, basename: str, key: str, ttl: Seconds, secrets: Mapping[str, str], *,
+            disk: bool = True) -> None:
+        """Keep a pull for *ttl*: in this process, and (*disk*) in the home's file."""
         if ttl <= 0:
             return
         now = time.time()
-        with self._lock:
-            self._memory[(str(home), basename, key)] = (now, dict(secrets))
+        self.remember(home, basename, key, secrets, epoch_seconds(now))
+        if not disk:
+            return
         path = home / basename
         partial = path.with_name(f".{basename}.{os.getpid()}.tmp")
         try:
@@ -253,7 +278,9 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
         return Fetched(error=str(error), kind=error.kind)
     ttl = seconds(section.cache_ttl_seconds)
     key = "|".join((_fingerprint(token), project, server))
-    if (cached := CACHE.get(home, "bws_cache.json", key, ttl)) is not None:
+    locked = section.encrypted_cache.enabled   # then the sealed file is the only one on disk
+    if (cached := CACHE.get(home, sealed.PLAIN, key, ttl,
+                            (lambda: sealed.read(home, key, token, ttl)) if locked else None)) is not None:
         return Fetched(cached)
     if not section.auto_install and not shutil.which("bws", path=environ.get("PATH")):
         return Fetched(error="bws binary not available and auto-install is disabled.  "
@@ -261,12 +288,25 @@ def _bitwarden(section: Section, home: Path, environ: Mapping[str, str]) -> Fetc
     try:
         pulled = bws.pull(home, environ, access_token=token, project=project, server_url=server)
     except bws.SecretsError as error:
+        if error.kind in (ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED):
+            # Only a transport failure falls back: old values must never hide a revoked token (main #102041 family).
+            if locked:
+                stale, label = sealed.read(home, key, token, seconds(section.encrypted_cache.max_stale_seconds)), \
+                    "stale ENCRYPTED disk cache"
+            else:
+                stale, label = (CACHE.stale(home, sealed.PLAIN, key) if ttl > 0 else None), "stale disk cache"
+            if stale is not None:
+                CACHE.remember(home, sealed.PLAIN, key, *stale)
+                age = int(max(0.0, time.time() - stale[1]))
+                return Fetched(stale[0], (f"bws live fetch failed ({error}); falling back to {label} ({age}s old)",))
         message = str(error)
         if error.kind is ErrorKind.AUTH_FAILED:  # say what the raw OAuth reject means first, as `main` does
             message = (f"Bitwarden rejected the machine-account access token ({token_env}) — it was likely revoked, "
                        f"expired, or belongs to another region.  ({message})")
         return Fetched(error=message, kind=error.kind)
-    CACHE.put(home, "bws_cache.json", key, ttl, pulled.secrets)
+    CACHE.put(home, sealed.PLAIN, key, ttl, pulled.secrets, disk=not locked)
+    if locked:   # stored whatever the TTL: it is also the outage stand-in (`max_stale_seconds`)
+        sealed.write(home, key, token, pulled.secrets, epoch_seconds(time.time()))
     if pulled.dropped:  # logged as `main`'s fetch does (a terminal shows it), besides the source's own warning
         logger.warning("%s", pulled.dropped)
     return Fetched(pulled.secrets, pulled.warnings)
@@ -591,4 +631,4 @@ __all__ = ["CACHE", "PULLED", "SOURCES", "ErrorKind", "Fetched", "Outcome", "Rep
            "op_binary", "op_references", "overlay", "preserved", "resolve_op", "skip_reason", "startup_report",
            "whoami"]
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["bitwarden", "redaction"]
+__all__ += ["bitwarden", "redaction", "sealed"]

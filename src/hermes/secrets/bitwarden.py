@@ -6,9 +6,11 @@ caches what this returns; the egress proxy's `credential_source: bitwarden` read
 """
 
 import json
+import logging
 import re
 import shutil
 import subprocess
+import time
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -17,6 +19,11 @@ from pathlib import Path
 from typing import Final, NewType
 
 from pm import InstallError, Layout, ensure_tool, find_tool
+
+logger = logging.getLogger(__name__)
+_RETRIES = 2                 # a rate-limited pull is tried again this many times (`main`'s _BWS_RATE_LIMIT_RETRIES)
+_RETRY_AFTER = re.compile(r"try again in (\d+)\s*s", re.IGNORECASE)
+_RETRY_MAX_S = 5.0
 
 
 class ErrorKind(StrEnum):
@@ -207,6 +214,30 @@ def _binary(home: Path, environ: Mapping[str, str]) -> Path:
                           f"`hermes secrets bitwarden setup`. ({error})", ErrorKind.BINARY_MISSING) from error
 
 
+class _RateLimited(Exception):
+    def __init__(self, message: str, summary: str) -> None:
+        super().__init__(message)
+        self.summary = summary
+
+
+def _list(argv: list[str], env: Mapping[str, str]) -> str:
+    """One `bws secret list`: its output, or `SecretsError` (`_RateLimited` when the server asked to wait)."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(env),
+                              stdin=subprocess.DEVNULL, timeout=60, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise SecretsError("bws timed out after 60s fetching secrets", ErrorKind.TIMEOUT) from error
+    except OSError as error:
+        raise SecretsError(f"could not run bws: {error}", ErrorKind.BINARY_MISSING) from error
+    if done.returncode != 0:
+        summary = _summary(done.stderr or done.stdout or "")
+        message = f"bws exited {done.returncode}: {summary[:200]}"
+        if (kind := _failed_run(summary)) is ErrorKind.RATE_LIMITED:
+            raise _RateLimited(message, summary)
+        raise SecretsError(message, kind)
+    return (done.stdout or "").strip()
+
+
 def fetch(home: Path, environ: Mapping[str, str], *, access_token: str, project: ProjectId,
           server_url: str = "") -> dict[str, str]:
     """name -> value for every secret of *project* whose name is a valid variable name."""
@@ -227,17 +258,19 @@ def pull(home: Path, environ: Mapping[str, str], *, access_token: str, project: 
         raise SecretsError("Bitwarden access token is empty", ErrorKind.NOT_CONFIGURED)
     env, dropped = _child_environ(environ, access_token, endpoint(server_url))  # a bad configured one fails loudly
     argv = [str(_binary(home, environ)), "secret", "list", "--output", "json", "--", project]
-    try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
-                              stdin=subprocess.DEVNULL, timeout=60, check=False)
-    except subprocess.TimeoutExpired as error:
-        raise SecretsError("bws timed out after 60s fetching secrets", ErrorKind.TIMEOUT) from error
-    except OSError as error:
-        raise SecretsError(f"could not run bws: {error}", ErrorKind.BINARY_MISSING) from error
-    if done.returncode != 0:
-        summary = _summary(done.stderr or done.stdout or "")
-        raise SecretsError(f"bws exited {done.returncode}: {summary[:200]}", _failed_run(summary))
-    raw = (done.stdout or "").strip()
+    for attempt in range(_RETRIES + 1):
+        try:
+            raw = _list(argv, env)
+            break
+        except _RateLimited as limited:   # the server's own wait, capped; the last one is the caller's to handle
+            if attempt == _RETRIES:
+                raise SecretsError(str(limited), ErrorKind.RATE_LIMITED) from None
+            hint = _RETRY_AFTER.search(limited.summary)
+            delay = min(float(hint.group(1)) + 0.5, _RETRY_MAX_S) if hint else 1.0
+            logger.warning("bws rate-limited (attempt %d/%d), retrying in %.1fs", attempt + 1, _RETRIES + 1, delay)
+            time.sleep(delay)
+    else:
+        raise AssertionError("the loop either breaks or raises")
     first = (dropped,) if dropped else ()
     if not raw:
         return Pulled({}, (*first, "bws returned no output (empty project?)"), dropped)
