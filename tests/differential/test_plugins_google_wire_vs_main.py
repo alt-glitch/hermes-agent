@@ -121,6 +121,24 @@ def corpus(seed: int = 7) -> list[dict[str, Any]]:
                    {"code": "internal", "message": "boom"}]}}]]
     for events in streams:
         cases.append({"kind": "stream", "events": events, "model": "gemini-4-neon"})
+    now = 1_800_000_000
+    good = {"iss": "https://accounts.google.com", "aud": "cid", "exp": now + 60, "sub": "42", "nonce": "n",
+            "email": "a@b.c"}
+    for change in ({}, {"iss": "https://evil.example"}, {"aud": "other"}, {"aud": ["cid", "x"], "azp": "cid"},
+                   {"aud": ["cid", "x"], "azp": "x"}, {"exp": now - 3600}, {"exp": "soon"}, {"nonce": "m"},
+                   {"sub": ""}, {"iss": "accounts.google.com", "email_verified": True}):
+        claims = {**good, **change}
+        token = "e30." + base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode() + ".sig"
+        cases.append({"kind": "id_token", "token": token, "client": "cid", "nonce": "n", "now": now})
+    for token in ("", "a.b", "a.!!!.c", "e30.WzFd.c"):
+        cases.append({"kind": "id_token", "token": token, "client": "cid", "nonce": None, "now": now})
+    scope = "https://www.googleapis.com/auth/generative-language.peruserquota"
+    for value in (None, "", "openid email", f"openid {scope}", f"  {scope}  email "):
+        cases.append({"kind": "scopes", "scope": value})
+    for date in (None, "", "nonsense", "Thu, 15 Jan 2027 08:00:00 GMT", "Wed, 14 Jan 2027 08:00:00 GMT"):
+        cases.append({"kind": "date_offset", "date": date, "now": 1_800_000_000.5})
+    for seconds in (None, 0, 1, 59, 60, 3599, 3661, 86400, 90061, 2_678_400):
+        cases.append({"kind": "countdown", "seconds": seconds})
     return cases
 
 

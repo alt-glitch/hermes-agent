@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import secrets
-import stat
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -483,14 +482,6 @@ class GoogleAccountStore:
         with self._locked():
             return self._read_raw().get("active_sub")
 
-    def set_active_account(self, sub: str) -> None:
-        with self._locked():
-            state = self._read_raw()
-            if sub not in state["accounts"]:
-                raise KeyError(f"Unknown Google account sub: {sub}")
-            state["active_sub"] = sub
-            self._write_raw(state)
-
     def save_account(self, record: GoogleAccountRecord, *, set_active: bool = True) -> GoogleAccountRecord:
         """Upsert *record* keyed by ``record.sub`` without disturbing other signed-in accounts."""
         if not record.sub:
@@ -538,15 +529,6 @@ class GoogleAccountStore:
                     return direct
         for record in self.list_accounts():
             if record.refresh_token == token or record.refresh_token_ref == token:
-                return record
-        return None
-
-    def find_account_by_email(self, email: str) -> Optional[GoogleAccountRecord]:
-        needle = str(email or "").strip().lower()
-        if not needle:
-            return None
-        for record in self.list_accounts():
-            if record.email.strip().lower() == needle:
                 return record
         return None
 
@@ -631,19 +613,6 @@ class GoogleAccountStore:
             state["active_sub"] = None
             self._write_raw(state)
             return removed
-
-    def file_mode(self) -> Optional[int]:
-        """Return POSIX permission bits of the store file (or None if absent/non-POSIX)."""
-        if os.name != "posix" or not self.store_path.exists():
-            return None
-        return stat.S_IMODE(self.store_path.stat().st_mode)
-
-    def dir_mode(self) -> Optional[int]:
-        """Return POSIX permission bits of the store directory (or None if absent/non-POSIX)."""
-        if os.name != "posix" or not self.store_path.parent.exists():
-            return None
-        return stat.S_IMODE(self.store_path.parent.stat().st_mode)
-
 
 def _optional_int(value: Any) -> Optional[int]:
     if value is None or isinstance(value, bool):

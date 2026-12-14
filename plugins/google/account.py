@@ -66,12 +66,6 @@ def _thinking_levels(model: str | None) -> tuple[tuple[str, ...], str] | None:
     return _THINKING_LEVELS.get(bare_gemini_model_id(model).lower())
 
 
-def _setup_efforts(model: str) -> tuple[str, ...] | None:
-    """Levels the setup effort picker offers: exactly the listed model's own, else the generic ladder."""
-    known = _thinking_levels(current_model_id(model) or model)
-    return known[0] if known else None
-
-
 def _thinking_config(model: str | None, reasoning_config: Any) -> dict[str, Any] | None:
     """``thinking_config`` for a listed model, None for any other id. Unset effort sends the model's
     default level with thoughts on, because thought summaries stream only when requested.

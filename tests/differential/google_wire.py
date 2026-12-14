@@ -21,7 +21,7 @@ def _package(path: str) -> dict[str, Any]:
     package.__path__ = [path]
     sys.modules["google_side"] = package
     return {name: importlib.import_module(f"google_side.{name}")
-            for name in ("error_policy", "schema", "interactions")}
+            for name in ("error_policy", "schema", "interactions", "dpop")}
 
 
 def _plain(value: Any) -> Any:
@@ -69,6 +69,15 @@ def run(case: dict[str, Any], mods: dict[str, Any]) -> Any:
                                                 key_guidance=False, per_user_quota=True, model=case["model"])
         return _plain({"message": str(error), "code": error.code, "status": error.status_code,
                        "retry_after": error.retry_after, "details": error.details})
+    if kind == "id_token":
+        return mods["dpop"].validate_id_token_claims(case["token"], expected_client_id=case["client"],
+                                                     expected_nonce=case["nonce"], now=case["now"])
+    if kind == "scopes":
+        return mods["dpop"].validate_granted_scopes(case["scope"])
+    if kind == "date_offset":
+        return mods["dpop"].parse_server_date_offset(case["date"], now=case["now"])
+    if kind == "countdown":
+        return mods["error_policy"].format_countdown(case["seconds"])
     raise ValueError(kind)
 
 
@@ -79,7 +88,8 @@ def main() -> None:
         try:
             out.append({"ok": run(case, mods)})
         except Exception as error:  # the error itself is the compared result
-            out.append({"error": type(error).__name__, "message": _ID.sub(r"\1-ID", str(error))})
+            out.append({"error": type(error).__name__, "message": _ID.sub(r"\1-ID", str(error)),
+                        "code": getattr(error, "code", None), "relogin": getattr(error, "relogin_required", None)})
     json.dump(out, sys.stdout, default=str, sort_keys=True)
 
 

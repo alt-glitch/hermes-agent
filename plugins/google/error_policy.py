@@ -86,24 +86,12 @@ def is_allowance_quota_id(quota_id: str) -> bool:
     return any(marker in (quota_id or "") for marker in _ALLOWANCE_QUOTA_ID_MARKERS)
 
 
-def quota_pool_for_model(model: Optional[str] = None) -> str:
-    """Return the shared account-level monthly allowance pool key."""
-    _ = model
-    return SHARED_ALLOWANCE_POOL
-
-
 def model_display_name(model: Optional[str]) -> str:
     """Return Google's official display name for a release model, else the cleaned ID."""
     bare = bare_gemini_model_id(model or "").strip().lower()
     if bare in MODEL_DISPLAY_NAMES:
         return MODEL_DISPLAY_NAMES[bare]
     return (model or "").strip() or "this model"
-
-
-def alternate_models_for(model: Optional[str] = None) -> tuple[str, ...]:
-    """Return no Gemini alternates because all supported release models share one monthly pool."""
-    _ = model
-    return ()
 
 
 def format_countdown(seconds: Optional[float]) -> str:
@@ -703,11 +691,6 @@ class QuotaCooldownTracker:
 DEFAULT_COOLDOWN_TRACKER = QuotaCooldownTracker()
 
 
-def reset_cooldowns(model: Optional[str] = None, *, account_scope: Optional[str] = None) -> None:
-    """Clear active account-level cooldown state (all accounts or one account)."""
-    DEFAULT_COOLDOWN_TRACKER.clear(model, account_scope=account_scope)
-
-
 def error_from_decision(
     decision: GoogleErrorDecision,
     *,
@@ -763,58 +746,3 @@ def build_per_user_quota_error(
     decision = classify_google_error(status, text, retry_after, model=model)
     return decision, error_from_decision(decision, response=response)
 
-
-def classify_profile_api_error(
-    error: Any,
-    *,
-    status_code: Optional[int] = None,
-    error_code: Optional[str] = None,
-    message: str = "",
-    body: Any = None,
-    model: Optional[str] = None,
-) -> Optional[dict[str, Any]]:
-    """``ProviderProfile.classify_api_error`` hook for Google AI Ultra plan failures.
-
-    Ensures monthly allowance limits, plan eligibility rejections, region blocks, and unsupported
-    models pause cleanly without blind retries or silent provider failover.
-    """
-    details = getattr(error, "details", None)
-    if isinstance(details, dict) and details.get("kind") and details.get("failover_reason"):
-        context: dict[str, Any] = {"google_error_kind": details["kind"]}
-        for key in ("pool", "reset_after_s", "retry_after_s", "upgrade_url", "alternates", "from_cooldown"):
-            if details.get(key) is not None:
-                context[key] = details[key]
-        return {
-            "reason": details["failover_reason"],
-            "retryable": bool(details.get("retryable", False)),
-            "should_rotate_credential": bool(details.get("should_rotate_credential", False)),
-            "should_fallback": bool(details.get("should_fallback", False)),
-            "error_context": context,
-        }
-
-    status = status_code if status_code is not None else getattr(error, "status_code", None)
-    if status is None:
-        return None
-    retry_after = getattr(error, "retry_after", None)
-    payload = body if body is not None else ({"error": {"code": error_code or "", "message": message or str(error)}})
-    decision = classify_google_error(status, payload, retry_after, model=model)
-    if not decision.failover_reason:
-        return None
-    context = {"google_error_kind": decision.kind}
-    if decision.pool:
-        context["pool"] = decision.pool
-    if decision.reset_after_s is not None:
-        context["reset_after_s"] = decision.reset_after_s
-    if decision.retry_after_s is not None:
-        context["retry_after_s"] = decision.retry_after_s
-    if decision.upgrade_url:
-        context["upgrade_url"] = decision.upgrade_url
-    if decision.alternates:
-        context["alternates"] = list(decision.alternates)
-    return {
-        "reason": decision.failover_reason,
-        "retryable": decision.retryable,
-        "should_rotate_credential": decision.should_rotate_credential,
-        "should_fallback": decision.should_fallback,
-        "error_context": context,
-    }

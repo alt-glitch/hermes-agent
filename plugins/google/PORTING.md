@@ -33,6 +33,12 @@ What changed in main's files and why:
 - `GeminiNativeClient` (main's API-key client, 900 lines) is not carried; `GoogleAccountClient` keeps only what the
   per-user-quota method uses.
 
+Not carried because nothing in the port calls them (main's core or its tests did): `ensure_fresh_access_token`,
+`google_account_status` (the desktop card asks `status`), `redact_google_oauth_secrets`, `verify_dpop_proof` and its
+key helpers, `jwk_thumbprint`, `classify_profile_api_error` (provider.py `_failure` maps the policy's decision),
+the long-decode `continuation_request`/`event_token`, `reset_cooldowns`, the alternates/pool helpers,
+`_setup_efforts` (no per-model effort picker for plugin providers yet), and four unused store methods.
+
 Process-wide on purpose (as in main): the in-process lock per store file (`account_store._PATH_LOCKS`), per Google
 account (`account_auth._REFRESH_LOCKS`), the desktop-config cache, and the account-level allowance cooldown. A
 named profile reads the root profile's store, so every profile one process serves must share one lock per file and

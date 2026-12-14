@@ -316,3 +316,19 @@ def test_with_an_os_keychain_the_secrets_stay_out_of_the_files(tmp_path: Path, g
 
     assert with_keychain("auth", "disconnect", "google-ai-ultra").returncode == 0
     assert json.loads(vault.read_text()) == {}
+
+
+def test_a_burst_limit_and_an_overloaded_reply_are_retried_by_the_plugin(tmp_path: Path, google: StandIn) -> None:
+    """main's per-user-quota policy: a 429 per-minute burst is retried after its Retry-After (plus jitter), a 503
+    after 2 s; the turn then succeeds on the same request."""
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    burst = {"error": {"code": 429, "message": "Quota exceeded for quota metric 'requests per minute'",
+                       "status": "RESOURCE_EXHAUSTED"}}
+    google.replies = [(429, burst, {"Retry-After": "0"}), (503, {"error": {"code": 503, "message": "overloaded",
+                                                                         "status": "UNAVAILABLE"}}),
+                      text_reply("Third time.")]
+    turn = run(home, google, "-z", "Hi.")
+    assert turn.returncode == 0, turn.stderr
+    assert turn.stdout.strip() == "Third time."
+    assert len(google.requests) == 3 and google.requests[0]["body"] == google.requests[2]["body"]

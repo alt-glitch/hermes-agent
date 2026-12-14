@@ -80,17 +80,6 @@ def public_jwk(jwk_dict: Mapping[str, Any]) -> dict[str, str]:
     return {"kty": "EC", "crv": "P-256", "x": x, "y": y}
 
 
-def jwk_thumbprint(jwk_dict: Mapping[str, Any]) -> str:
-    """Compute RFC 7638 SHA-256 JWK thumbprint over the canonical public EC members."""
-    pub = public_jwk(jwk_dict)
-    canonical = json.dumps(
-        {"crv": pub["crv"], "kty": pub["kty"], "x": pub["x"], "y": pub["y"]},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-    return b64url_encode(hashlib.sha256(canonical).digest())
-
-
 def load_private_key(private_jwk: Mapping[str, Any]) -> Any:
     """Reconstruct a ``cryptography`` P-256 private key from a private JWK dict."""
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -106,34 +95,12 @@ def load_private_key(private_jwk: Mapping[str, Any]) -> Any:
     return ec.EllipticCurvePrivateNumbers(d_int, pub_numbers).private_key()
 
 
-def load_public_key(jwk_dict: Mapping[str, Any]) -> Any:
-    """Reconstruct a ``cryptography`` P-256 public key from a JWK dict."""
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    pub = public_jwk(jwk_dict)
-    x_int = int.from_bytes(b64url_decode(pub["x"]), "big")
-    y_int = int.from_bytes(b64url_decode(pub["y"]), "big")
-    return ec.EllipticCurvePublicNumbers(x_int, y_int, ec.SECP256R1()).public_key()
-
-
 def der_to_p1363(der_signature: bytes, *, coord_bytes: int = _P256_COORD_BYTES) -> bytes:
     """Convert an ASN.1 DER ECDSA signature to fixed-width IEEE P1363 ``R || S`` bytes."""
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
     r, s = decode_dss_signature(der_signature)
     return r.to_bytes(coord_bytes, "big") + s.to_bytes(coord_bytes, "big")
-
-
-def p1363_to_der(raw_signature: bytes, *, coord_bytes: int = _P256_COORD_BYTES) -> bytes:
-    """Convert a fixed-width IEEE P1363 ``R || S`` ECDSA signature back to ASN.1 DER."""
-    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-
-    expected_len = coord_bytes * 2
-    if len(raw_signature) != expected_len:
-        raise ValueError(f"Expected {expected_len}-byte IEEE P1363 signature, got {len(raw_signature)} bytes.")
-    r = int.from_bytes(raw_signature[:coord_bytes], "big")
-    s = int.from_bytes(raw_signature[coord_bytes:], "big")
-    return encode_dss_signature(r, s)
 
 
 def code_exchange_jti(authorization_code: str) -> str:
@@ -197,53 +164,6 @@ def build_refresh_proof(
     if nonce:
         claims["nonce"] = str(nonce)
     return _sign_dpop_jwt(private_jwk, claims)
-
-
-def verify_dpop_proof(
-    proof: str,
-    *,
-    expected_htm: str | None = None,
-    expected_htu: str | None = None,
-    expected_jti: str | None = None,
-    expected_nonce: str | None = None,
-    expected_public_jwk: Mapping[str, Any] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Verify an ES256 DPoP JWT proof's structure, P1363 signature, and optional claim constraints."""
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    parts = str(proof or "").split(".")
-    if len(parts) != 3:
-        raise ValueError("DPoP proof must have exactly 3 compact JWS segments.")
-    header = json.loads(b64url_decode(parts[0]).decode("utf-8"))
-    claims = json.loads(b64url_decode(parts[1]).decode("utf-8"))
-    raw_sig = b64url_decode(parts[2])
-
-    if header.get("typ") != "dpop+jwt":
-        raise ValueError(f"Unexpected DPoP typ: {header.get('typ')!r}")
-    if header.get("alg") != "ES256":
-        raise ValueError(f"Unexpected DPoP alg: {header.get('alg')!r}")
-    hdr_jwk = header.get("jwk")
-    if not isinstance(hdr_jwk, dict) or set(hdr_jwk.keys()) != {"kty", "crv", "x", "y"}:
-        raise ValueError("DPoP header jwk must contain only kty, crv, x, and y.")
-    if expected_public_jwk is not None and public_jwk(expected_public_jwk) != hdr_jwk:
-        raise ValueError("DPoP header jwk does not match expected public key.")
-    if len(raw_sig) != _P256_COORD_BYTES * 2:
-        raise ValueError(f"ES256 signature must be 64-byte IEEE P1363, got {len(raw_sig)} bytes.")
-
-    der_sig = p1363_to_der(raw_sig)
-    signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
-    load_public_key(hdr_jwk).verify(der_sig, signing_input, ec.ECDSA(hashes.SHA256()))
-
-    if expected_htm is not None and claims.get("htm") != expected_htm:
-        raise ValueError(f"DPoP htm mismatch: expected {expected_htm!r}, got {claims.get('htm')!r}")
-    if expected_htu is not None and claims.get("htu") != canonical_htu(expected_htu):
-        raise ValueError(f"DPoP htu mismatch: expected {expected_htu!r}, got {claims.get('htu')!r}")
-    if expected_jti is not None and claims.get("jti") != expected_jti:
-        raise ValueError("DPoP jti mismatch.")
-    if expected_nonce is not None and claims.get("nonce") != expected_nonce:
-        raise ValueError("DPoP nonce mismatch.")
-    return header, claims
 
 
 def parse_server_date_offset(date_header: str | None, *, now: float | None = None) -> int | None:

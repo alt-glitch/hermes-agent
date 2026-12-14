@@ -19,7 +19,7 @@ import logging
 import re
 import threading
 import time
-from typing import Any, Callable, Iterable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 from urllib.parse import urlparse
 
 from .errors import AuthError
@@ -83,7 +83,6 @@ GOOGLE_PROFILE_SECRET_ENV_VARS: tuple[str, ...] = (
 GOOGLE_SUBJECT_EXTRA_KEYS: tuple[str, ...] = ("sub", "google_sub")
 
 USER_AGENT = "hermes-agent (google plugin)"
-_SECRET_PATTERN = re.compile(r"\b(?:ya29\.[A-Za-z0-9._-]+|1//[A-Za-z0-9._-]+|GOCSPX-[A-Za-z0-9._-]+)\b")
 _REFRESH_LOCKS_GUARD = threading.Lock()
 _REFRESH_LOCKS: dict[str, threading.RLock] = {}
 _DESKTOP_CONFIG_LOCK = threading.Lock()
@@ -122,12 +121,6 @@ def _err(
         retryable=retryable,
         retry_after=retry_after,
     )
-
-
-def desktop_client_id() -> str:
-    """Allowlisted Google Desktop OAuth Client ID (overrideable via ``GOOGLE_OAUTH_CLIENT_ID``)."""
-    override = str(get_secret("GOOGLE_OAUTH_CLIENT_ID") or "").strip()
-    return override or DEFAULT_GOOGLE_DESKTOP_CLIENT_ID
 
 
 def desktop_client_secret() -> str:
@@ -345,22 +338,6 @@ def _resolve_desktop_client_credentials(
     return resolved_cid, csec, from_remote
 
 
-def _resolve_desktop_client_secret(
-    client_secret: Optional[str],
-    *,
-    token_url: str,
-    http_get: Optional[Callable[..., Any]] = None,
-) -> str:
-    """Resolve *client_secret* (env override or Portal desktop-config) and fail fast when missing."""
-    _, csec, _ = _resolve_desktop_client_credentials(
-        None,
-        client_secret,
-        token_url=token_url,
-        http_get=http_get,
-    )
-    return csec
-
-
 def _maybe_refresh_rotated_client_secret(
     *,
     cid: str,
@@ -391,15 +368,6 @@ def _maybe_refresh_rotated_client_secret(
     if new_cid == cid and new_csec and new_csec != csec:
         return new_csec
     return None
-
-
-def redact_google_oauth_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
-    """Scrub Google OAuth tokens, client secrets, and any explicit secret values from *text*."""
-    redacted = _SECRET_PATTERN.sub("[REDACTED]", str(text or ""))
-    for secret in extra_secrets:
-        if secret:
-            redacted = redacted.replace(secret, "[REDACTED]")
-    return redacted
 
 
 def is_access_token_expiring(
@@ -847,47 +815,6 @@ def refresh_access_token(
         raise _err("Google token refresh failed after DPoP retry.", "google_refresh_failed", relogin=False)
 
 
-def ensure_fresh_access_token(
-    *,
-    sub: Optional[str] = None,
-    force: bool = False,
-    client_secret: Optional[str] = None,
-    store: Optional[GoogleAccountStore] = None,
-    http_post: Optional[Callable[..., Any]] = None,
-    http_get: Optional[Callable[..., Any]] = None,
-    now_fn: Callable[[], float] = time.time,
-    margin_seconds: int = PROACTIVE_REFRESH_MARGIN_SECONDS,
-) -> dict[str, Any]:
-    """Return a valid Google access token, proactively refreshing when < 300s remain (or if *force*)."""
-    account_store = _required(store)
-    effective_store, _ = account_store.resolve_effective_store()
-    record = effective_store.get_account(sub)
-    if record is None:
-        raise _err("No signed-in Google AI Ultra account found. Sign in with Google first.",
-                   "google_not_signed_in", relogin=True)
-    if not force and record.access_token and not is_access_token_expiring(
-        record.expires_at, margin_seconds=margin_seconds, now=now_fn()
-    ):
-        return {
-            "access_token": record.access_token,
-            "expires_at": record.expires_at,
-            "sub": record.sub,
-            "email": record.email,
-            "dpop_nonce": record.dpop_nonce,
-        }
-    return refresh_access_token(
-        sub=record.sub,
-        caller_access_token=record.access_token if force else None,
-        client_secret=client_secret,
-        store=effective_store,
-        http_post=http_post,
-        http_get=http_get,
-        now_fn=now_fn,
-        adopt_fresh=not force,
-        refresh_margin_seconds=margin_seconds,
-    )
-
-
 def revoke_refresh_token(
     refresh_token: str,
     *,
@@ -1082,47 +1009,3 @@ def _format_grant_remaining(record: GoogleAccountRecord, *, now: Optional[float]
     hours = max(1, remaining // 3_600)
     return f"re-sign in ~{hours}h"
 
-
-def google_account_status(*, store: Optional[GoogleAccountStore] = None, now: Optional[float] = None) -> dict[str, Any]:
-    """Network-free status dict for Desktop/dashboard ``/api/providers/oauth`` (includes connected email)."""
-    from datetime import UTC, datetime
-
-    account_store = _required(store)
-    effective_store, inherited = account_store.resolve_effective_store()
-    accounts = effective_store.list_accounts()
-    active = effective_store.get_account() or (accounts[0] if accounts else None)
-    if active is None:
-        return {"logged_in": False, "source": None}
-    current = time.time() if now is None else float(now)
-    if _is_grant_expired(active, now=current):
-        return {
-            "logged_in": False,
-            "source": None,
-            "expired": True,
-            "email": active.email or None,
-            "account_email": active.email or None,
-        }
-    expires_iso = (
-        datetime.fromtimestamp(int(active.expires_at), tz=UTC).isoformat().replace("+00:00", "Z")
-        if active.expires_at
-        else None
-    )
-    refresh_expires_iso = (
-        datetime.fromtimestamp(int(active.refresh_token_expires_at), tz=UTC).isoformat().replace("+00:00", "Z")
-        if active.refresh_token_expires_at
-        else None
-    )
-    return {
-        "logged_in": True,
-        "source": "google_ai_ultra",
-        "source_label": active.email or "Google AI Ultra plan",
-        "email": active.email or None,
-        "account_email": active.email or None,
-        "sub": active.sub,
-        "expires_at": expires_iso,
-        "refresh_token_expires_at": refresh_expires_iso,
-        "has_refresh_token": bool(active.refresh_token or active.refresh_token_ref),
-        "storage_backend": active.storage_backend,
-        "inherited_from_default": inherited,
-        "accounts": [a.public_summary() for a in accounts],
-    }
