@@ -743,8 +743,9 @@ def _workspace_files(stat: str) -> list[str]:
 @pytest.mark.parametrize("enabled", [True, False])
 def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, tmp_path: Path, enabled: bool) -> None:
     """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: in a
-    project folder (not the profile's) holding a file, after a turn that wrote a new one, the same checkpoint (its reason, a full
-    hash, an ISO time) and the same changed file since it; with checkpoints off main's `enabled: false`, no rows."""
+    project folder (not the profile's) holding a file, after a turn that wrote a new one, the same checkpoint (its
+    reason, a full hash, an ISO time) and the same changed file since it; with checkpoints off main's
+    `enabled: false` and no rows."""
     found = {}
     for main in (True, False):
         work = tmp_path / ("main" if main else "new")
