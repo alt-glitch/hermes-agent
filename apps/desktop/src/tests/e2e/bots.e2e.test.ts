@@ -729,7 +729,7 @@ test('portal: the asking agent shows its teammate waiting on you, Open fronts th
     const chief = await open(app)
     await sendPrompt(app, ask)
     await app.waitFor(
-      "document.querySelector('[data-slot=teammate-waits] [data-delivery-state=waiting_on_you]')",
+      "!!document.querySelector('[data-slot=teammate-waits] [data-delivery-state=waiting_on_you]')",
       'the teammate waiting on you',
       90_000,
     )
