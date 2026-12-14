@@ -107,8 +107,8 @@ def _agents_md(folder: Path, user_home: Path | None) -> str | None:
         return None
 
 
-# A conversation with no project folder of its own works in the profile folder (a chat, until the gateway gives
-# chats theirs; a terminal conversation before its first message): /init would scan it and write AGENTS.md there.
+# A conversation with no project folder of its own works in the profile folder (a chat on a sandboxed backend, whose
+# folder the gateway leaves to the engine; `terminal.cwd` set to it): /init would scan it and write AGENTS.md there.
 INIT_IN_PROFILE = ("Not started: this conversation works in {cwd}, the Hermes profile folder, and /init would write "
                    "AGENTS.md there. Run /init in a conversation that works in a project folder.")
 

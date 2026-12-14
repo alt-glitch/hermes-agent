@@ -9,6 +9,7 @@ spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 import json
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.views import KanbanSection
@@ -43,7 +44,7 @@ class GatewayHost(ServerHost):
         environ = _environ(runtime)
         super().__init__(runtime.app.services, live_session(session), environ, runtime.tree,
                          Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
-                         runtime.home.path)
+                         Path(runtime.cwd) if runtime.cwd else runtime.home.path)   # where its turns run (engine rule)
         self._running = running
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
         self.inbound = inbound

@@ -27,9 +27,6 @@ from telegram_parse import Rejected, render
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
-from hermes.rpc.handlers.slash import PROFILE_FOLDER
-from hermes.slash.workflows import INIT_IN_PROFILE
-
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 TOKEN = "123456:slash-diff"
@@ -322,7 +319,8 @@ def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[st
 @pytest.fixture(scope="module")
 def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
     """With checkpoints on, a turn that writes a file leaves a snapshot; then `/rollback`, a number past the list,
-    `/rollback 1`. The directory, hashes and times differ per side and are masked."""
+    `/diff session` (the folder against that snapshot), `/rollback 1`. The directory, hashes and times differ per
+    side and are masked."""
     root = tmp_path_factory.mktemp("slash-gateway-rollback")
     script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
               {"text": "Wrote it."}]
@@ -336,24 +334,19 @@ def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
                          {"TERMINAL_CWD": str(work)})
             answers = [chat.say("write a note", 1)]
             chat.idle()
-            answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/rollback 1")]
-            directory = str(work) if main else str(chat.home)
-            shown[main] = [_rollback_masked(text.replace(directory, "$DIR")) for step in answers for text in step]
+            answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/diff session", "/rollback 1")]
+            shown[main] = [_rollback_masked(text.replace(str(work), "$DIR")) for step in answers for text in step]
     return shown
 
 
 def test_rollback_answers_as_mains_gateway(rollback: dict[bool, list[str]]) -> None:
-    """The list and the refused number read as main's.
-
-    WAITING (gateway, plans/gateway-v1.md "From slash ~18:30"): the rewrite's chat conversations run in the profile
-    home (`NewSession` without a cwd), where main's run in `TERMINAL_CWD` (default the user's home). A snapshot of
-    the profile folder holds the running server's files, so the rewrite refuses the restore there
-    (`rpc/handlers/slash.py` PROFILE_FOLDER) where main restores; the strict xfail below compares the restore."""
+    """The list, the refused number, `/diff session` and the restore read as main's: a chat works in main's
+    `TERMINAL_CWD` (`gateway.config.chat_cwd`), so its snapshots are of that folder, never the profile's."""
     assert rollback[True][1].startswith("📸 Checkpoints for $DIR:\n\n  1. $HASH  $TIME  before write_file")
     assert rollback[True][2] == "Invalid checkpoint number. Use 1-1."
-    assert rollback[True][3].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
-    assert rollback[False][:3] == rollback[True][:3]
-    assert rollback[False][3] == "❌ " + PROFILE_FOLDER.format(cwd="$DIR")
+    assert "notes.txt" in rollback[True][3]
+    assert rollback[True][4].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
+    assert rollback[False] == rollback[True]
 
 
 def _rollback_masked(text: str) -> str:
@@ -361,9 +354,26 @@ def _rollback_masked(text: str) -> str:
     return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "$TIME", text)
 
 
-@pytest.mark.xfail(reason="WAITING (gateway): chat conversations run in the profile home", strict=True)
-def test_rollback_restores_as_main_does(rollback: dict[bool, list[str]]) -> None:
-    assert rollback[False] == rollback[True]
+@pytest.fixture(scope="module")
+def diffs(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[list[str]]]:
+    """`/diff` in a chat whose working folder (`TERMINAL_CWD`) is a repository with changes, as the chat's first
+    messages (no conversation stored yet); the folder's path differs per side and is masked."""
+    from test_slash_chat_diff_vs_main import LINES, _repository
+
+    root = tmp_path_factory.mktemp("slash-gateway-diff")
+    shown: dict[bool, list[list[str]]] = {}
+    for main in (True, False):
+        work = _repository(root / ("work-main" if main else "work-new"), untracked=3)
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, SCRIPT, {"terminal": {"cwd": str(work)}}, {"TERMINAL_CWD": str(work)})
+            said = [chat.say(f"/diff {line}".strip()) for line in LINES if line != "session"]
+            shown[main] = [[text.replace(str(work), "$DIR") for text in step] for step in said]
+    return shown
+
+
+def test_diff_in_a_chat_reads_its_folder_as_main_does(diffs: dict[bool, list[list[str]]]) -> None:
+    assert "notes.txt" in diffs[True][0][0]
+    assert diffs[False] == diffs[True]
 
 
 @pytest.fixture(scope="module")
@@ -405,26 +415,39 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, tuple[li
         work.mkdir()
         with started(root / ("main" if main else "new")) as start:
             chat = start(main, SCRIPT, {"terminal": {"cwd": str(work)}}, {"TERMINAL_CWD": str(work)})
-            said = chat.say("/init", 2 if main else 1)
-            if main:
-                chat.idle()
-            shown[main] = (said, chat.asked(), work if main else chat.home)
+            said = chat.say("/init", 2)
+            chat.idle()
+            shown[main] = (said, chat.asked(), work)
     return shown
 
 
-def test_init_in_a_chat_never_targets_the_profile_folder(initialised: Any) -> None:
-    """main acknowledges and asks the model to write the project's AGENTS.md. The rewrite's chats still work in
-    the profile folder (plans/gateway-v1.md "From slash ~18:30"), so it refuses in words and asks nothing."""
-    (said, asked, work), (ours, ours_asked, home) = initialised[True], initialised[False]
+def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
+    """main acknowledges and asks the model to write the AGENTS.md of the chat's working folder (`TERMINAL_CWD`),
+    even as the chat's first message; so does the rewrite, with the folder its conversation runs in."""
+    (said, asked, work), (ours, ours_asked, ours_work) = initialised[True], initialised[False]
     assert said[0] == "Generating AGENTS.md from a project scan…"
     assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
-    assert ours == [INIT_IN_PROFILE.format(cwd=home)] and not ours_asked
+    assert ours[0] == said[0]
+    assert [prompt.replace(str(ours_work), "$DIR") for prompt in ours_asked] == \
+        [_first_contact_cut(prompt).replace(str(work), "$DIR") for prompt in asked]
 
 
-@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'From slash ~18:30'): chats work in the profile "
-                          "folder", strict=True)
-def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
-    assert initialised[False][0][0] == initialised[True][0][0]
+# main appends its first-contact note to a chat's very first message (gateway/run_turn_prepare.py
+# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite's gateway has none yet (plans/gateway-v1.md,
+# "First-contact onboarding note"): the /init row compares the prompt without it, the row below with it.
+FIRST_CONTACT = "\n\n[System note: This is the user's very first message ever."
+
+
+def _first_contact_cut(prompt: str) -> str:
+    return prompt.split(FIRST_CONTACT, 1)[0]
+
+
+@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'First-contact onboarding note'): main's note on "
+                          "a chat's first message", strict=True)
+def test_init_as_a_chats_first_message_carries_mains_first_contact_note(initialised: Any) -> None:
+    (_, asked, _), (_, ours_asked, _) = initialised[True], initialised[False]
+    assert FIRST_CONTACT in asked[0]
+    assert FIRST_CONTACT in ours_asked[0]
 
 
 @pytest.fixture(scope="module")
