@@ -177,3 +177,12 @@ bun --no-install test apps/tern/tests
 The two variables choose where the desktop and terminal UI tests write; their defaults name a directory on the
 machine where the work runs. `just check` runs these after the static checks, but at this revision it stops at
 `just types` (the `ts-types` line of `just audit`), which is above its baseline.
+
+## How these instructions were checked
+
+On 2026-12-14 a clone of this branch was run on Linux in a sandbox that hid the machine the work runs on (its
+reference trees, the original checkout and `~/.hermes`): `uv sync`, `just install`, the jar download and
+`just audit` passed every gated line; `main-setup.sh` provisioned `main` in about three minutes from cold caches;
+the comparison files run there against that `main` passed, and without it they skipped with a reason. Known at this
+revision, not caused by the setup: `contracts` reports 484 of 497 files matching, `ts-types` two rows above its
+baseline, and one Tern test fails ("a low disk reminder stays in the dock until the profile accepts a choice").
