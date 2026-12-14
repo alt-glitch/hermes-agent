@@ -61,7 +61,12 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
       case 'commands.run':
         if (field(params, 'line') !== '/autoprune later') throw new Error('Unexpected command')
         reminder.active = false
-        return { output: 'Snoozed', session: null }
+        return {
+          output: 'Snoozed',
+          session: null,
+          lines: [[{ text: 'Snoozed', tone: 'plain' }]],
+          effect: null,
+        }
       case 'commands.list':
         return {
           commands: [

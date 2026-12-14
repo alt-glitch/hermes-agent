@@ -93,7 +93,8 @@
    "required": [
     "code"
    ]
-  }
+  },
+  "code_mode_tools": "Available via `from hermes_tools import ...`; each calls the tool of that name and returns its result (a dict when the tool answers JSON, else text):\n\n{tool_lines}\n\nAny other tool of this conversation, one found with tool_search included: `call_tool(name, **arguments)`. A failed call raises `ToolError` (.tool, .arguments, .status, .message): catch it to carry on; earlier calls have already taken effect. Only what the program prints comes back to you. Calls to tools marked [parallel] run at the same time when issued from threads (`list(ThreadPoolExecutor().map(read_file, paths))`); any other call runs alone, in the order issued.\n\n"
  },
  "skill_manage": "Create, update or delete skills: your procedural memory for recurring tasks. The operations apply atomically — any failure rolls every touched skill back. Ops: create (lands in the profile's skills directory or configured skills.create_dir; must precede that skill's other ops), patch (targeted old_string/new_string fix — preferred), write_file/remove_file (supporting files), delete (sole op only). Existing skills are modified wherever they live. Description: max {limit} chars, 'Use when <trigger>. <behavior>.', never the category name (the index shows it). Write lessons, not logs: imperative rule + why, no PR numbers/dates/incident narration, one rule per lesson, references/ named by topic (extend before adding). skill_view() shows format conventions.",
  "discord": {

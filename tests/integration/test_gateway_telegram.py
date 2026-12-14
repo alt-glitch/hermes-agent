@@ -78,7 +78,7 @@ def _connected(home: Path, timeout: float = 30, marker: str = "telegram connecte
 
 
 def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
-    standin, home, _log = world([{"text": "**Hello** Alice <3"}, {"text": "second"}])
+    standin, home, _log = world([{"text": "**Hello** Alice <3"}, {"text": "second"}, {"text": "third"}])
     _connected(home)
     asked = standin.user_says("hi there")
     standin.wait(lambda: standin.sent())
@@ -88,10 +88,12 @@ def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
     assert reply["reply_parameters"]["message_id"] == asked
     assert any(name == "sendChatAction" for name, _ in standin.calls)
     standin.replay(asked)
-    standin.user_says("and again")
+    again = standin.user_says("and again")
     standin.wait(lambda: len(standin.sent()) >= 2)
-    time.sleep(0.5)
-    assert [m["text"] for m in standin.sent()] == ["<b>Hello</b> Alice &lt;3", "second"]
+    more = standin.user_says("and once more")   # answered after anything the replay could have caused
+    standin.wait(lambda: len(standin.sent()) >= 3)
+    assert [(m["text"], m["reply_parameters"]["message_id"]) for m in standin.sent()] == [
+        ("<b>Hello</b> Alice &lt;3", asked), ("second", again), ("third", more)]
     commands = [p for name, p in standin.calls if name == "setMyCommands"]
     assert {c["scope"]["type"] for c in commands} == {"default", "all_private_chats", "all_group_chats"}
     assert {"new", "stop", "queue", "steer"} <= {c["command"] for c in commands[0]["commands"]}
@@ -117,7 +119,7 @@ def test_topic_flood_wait_and_unparseable_text(world) -> None:
 
 
 def test_one_bot_token_one_gateway(world, tmp_path: Path) -> None:
-    standin, first, _log = world([{"text": "from the first"}])
+    standin, first, _log = world([{"text": "from the first"}, {"text": "again from the first"}])
     _connected(first)
     _standin, second, _log2 = world([{"text": "from the second"}], name="other")
     log = second / "logs" / "gateway.log"
@@ -135,8 +137,9 @@ def test_one_bot_token_one_gateway(world, tmp_path: Path) -> None:
     assert telegram_state() == "fatal"
     standin.user_says("who answers?")
     standin.wait(lambda: standin.sent())
-    time.sleep(0.5)
-    assert [m["text"] for m in standin.sent()] == ["from the first"]
+    standin.user_says("and now?")   # a later turn: a second gateway answering the first would show by now
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    assert [m["text"] for m in standin.sent()] == ["from the first", "again from the first"]
 
 
 def test_a_rejected_token_keeps_telegram_down(world) -> None:
@@ -170,13 +173,14 @@ def test_a_stranger_pairs_and_is_answered_after_approval(world) -> None:
 
 
 def test_with_an_allowlist_a_stranger_hears_nothing(world) -> None:
-    standin, home, _log = world([{"text": "for the owner"}])
+    standin, home, _log = world([{"text": "for the owner"}, {"text": "still the owner"}])
     _connected(home)
     standin.user_says("let me in", chat=555, user=555)
     standin.user_says("hi", chat=111, user=111)
     standin.wait(lambda: standin.sent())
-    time.sleep(0.5)
-    assert [(m["chat_id"], m["text"]) for m in standin.sent()] == [("111", "for the owner")]
+    standin.user_says("again", chat=111, user=111)   # a later turn: the stranger's message was handled before it
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    assert [(m["chat_id"], m["text"]) for m in standin.sent()] == [("111", "for the owner"), ("111", "still the owner")]
 
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"

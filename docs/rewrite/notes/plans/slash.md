@@ -7,6 +7,71 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
+- MERGE POINT 3 (recorded 2026-12-14 ~09:27 UTC; full suite queued, result follows): rw/slash b2afa40e93 = the
+  89630ac67f candidate below + rw/slash-next6 (3f779e0b66 sticky profile pinned for `hermes` runs, 5826fabcc7
+  /kanban `--`/`--board` verbs, a444dff776 chat /billing, 74778fa677 chat /login) + c784d8d0c2 (integration
+  ce4cc541d0 merged; contract.ts regenerated) + rw/slash-next7 (58b86e9b9b chat /init /diff /rollback in the chat's
+  folder, whole-chat rows = main; b2afa40e93 `/rollback 2 --all` after a hand edit = main).
+  - checks.sh at b2afa40e93 (`checks-15.log`): ty/ruff/boundaries/patterns clean, slop 0 rose, type rows 0,
+    just typecheck/lint/fmt-check 0.
+  - Area suites + every slash differential + type/parity ratchets + boundaries at b2afa40e93 (`mp3c-area.log`,
+    310): 298 pass, 12 strict xfails (WAITING rows), rc 0.
+  - 3 shuffled single-process runs (seeds 11/22/33, `shuffle/run4-*.log`): all pass, 0 threads alive.
+  - Fix replays and coverage: as at the 89630ac67f candidate (5 main fixes red; hermes.slash 83%); next7's
+    /init-as-first-message reproduced red before its fix.
+  - Full suite at b2afa40e93: queued 08:55 UTC (`full-6.log`, homes `shards6`, timings shards4); both slots held
+    by other workers. Result and classification follow here.
+- (superseded by MP3 above) MERGE POINT 3 candidate: rw/slash 89630ac67f = MP2 + session 5 (d439dcaccb /retry of a
+  skill turn as first sent + RunCommand.create; dc206558e9 /curator /kanban everywhere; 7416190e56; ee40015e14) +
+  rw/slash-next5 (95c9cdd761 /cron, 3b06e542a0 /backup, d6e043a297 /mcp, 1e6957d067 /footer on the terminal UI and
+  desktop; fix-replay tests ed1c8ca1b4 ef8147dbc1 d2bceb1abf) + d08ebcfa14/37be7246b8 (a slash command never runs for
+  another profile; following board verbs refused) + 3b58571ac6 (integration 36ca218aa8 merged) + 89630ac67f
+  (rows found at the merged head fixed in place).
+  - checks.sh at 89630ac67f (`checks-12.log`): ty, ruff, boundaries, patterns clean; slop = the 2 base rows of
+    36ca218aa8 (plugins/tools module_state); py_types 0 rows; just typecheck/lint/fmt-check exit 0.
+  - Area suites + every slash differential (`mp3-area.log`, 290): 280 pass, 10 strict xfails (WAITING rows), rc 0.
+  - 3 shuffled single-process runs (80 tests, seeds 11/22/33): all pass, 0 threads.
+  - hermes.slash branch coverage 83% (`cov2/run3.log`, all pass; was 81% at MP2).
+  - Fix replays: guard and `daemon --fo` reproduced red; session 5's five main fixes red (see Session 5).
+  - Full suite at 89630ac67f (`full-4.log`, slot 1 22:41-23:47 UTC): 8244 passed, 36 failed, 3 errors, 74 skipped;
+    every failure classified, none from slash (`_refs/tmp/slash/full-4-classified.txt`: 13 terminal-UI E2E were the
+    unbuilt TUI bundle, 19/19 pass after `just tui build`; one port collision; the rest base env/base rows).
+  - Not built now: terminal UI/desktop 28 (most client-drawn on main's Ink: terminal worker), gateway 24. Blocked
+    with evidence (Session 6): /debug (cli-v1), /update (shipping MP4), /billing and /login (core), chat refusals
+    (gateway chat_cwd).
+- MERGE POINT 2 (final, re-stamped): rw/slash 7f21f3f855 = b91d118784 below + b2fb954da8 (ledger: /busy@desktop was
+  not a main row; ledger.py --check "ratchet holds", test_parity_ratchet passes) + 7f21f3f855 (/diff refuses in the
+  profile folder: a chat's /diff session posted config.yaml, reproduced; /init's guard narrowed to that folder).
+  - checks.sh at 7f21f3f855 (`checks-8.log`): ty all passed, ruff, boundaries, patterns clean; slop 3 base rows;
+    py_types only the base rpc optional_bag row; just typecheck/lint/fmt-check exit 0.
+  - Shuffled single-process runs at 7f21f3f855 (61 tests incl. the parity ratchet; seeds 11/22/33): all pass,
+    0 threads, no rpc/provider process left. Chat /init row rerun: passes, parity strict xfail.
+  - Coverage: 81% at b91d118784 (below); 7f21f3f855 adds two guarded branches with tests.
+- MERGE POINT 2 (b91d118784): = the fc7d1031c4 entry below + f907333168 (/init refuses in the profile
+  folder; chat-level row on the Telegram stand-in, strict xfail for parity; 3 chat ledger rows dropped) +
+  b91d118784 (/history tool row proven, main's user-only notice filter).
+  - checks.sh at b91d118784 (`checks-7.log`): ty all passed, ruff, boundaries, patterns clean; slop 3 base rows;
+    py_types only the base rpc optional_bag row; just typecheck/lint/fmt-check exit 0.
+  - Coverage run at b91d118784 (area suites + every slash differential + 14 more files touching hermes.slash,
+    `cov2/run.log`): hermes.slash branch coverage 81% (lowest: live 60%, settings 68% = REPL-only toggles seen
+    only through the REPL's pty, rollback 72%); one failure, test_cli_slash_vs_main::test_context_all_prices...
+    (REPL pty snapshot under load), passes rerun alone.
+- MERGE POINT 2 (first record): rw/slash fc7d1031c4 (integration 617b7e9216 merged in as 8f5b053d1e; one conflict, skins import).
+  - checks.sh at 8f5b053d1e (`_refs/tmp/slash/checks-6.log`): ty "All checks passed" (0; was 14 base), ruff,
+    boundaries, patterns clean; slop 3 base rows (kanban, plugins, tools); py_types: rpc optional_bag 29 > 6 (base)
+    and slash any_map/ignore +1 each, fixed in fc7d1031c4 (py_types --check at fc7d1031c4: only the rpc base row);
+    just typecheck/lint/fmt-check exit 0.
+  - Area suites + every slash differential + the REPL differential (minus base start-modern) at 8f5b053d1e
+    (`mp2-tests.log`): all pass but 3 REPL pty-harness load flakes (slash-autoprune, clarify-interrupted,
+    slash-confirm) that pass rerun alone at fc7d1031c4; test_agent_import_cost now passes. Strict xfails as
+    WAITING (gateway: chat folder for /rollback restore, ESTOP for a held message; agent: /context counts).
+  - Coverage run at 8c9821ca64 (area + slash differentials + the 14 other files touching hermes.slash,
+    `cov2/run.log`): hermes.slash branch coverage 76% (>= 75%); its 2 terminal-differential failures were main's
+    server answering "session busy" under load, fixed in the harness (70a6cd3733, passes twice).
+  - Shuffled single-process runs (57 slash property/integration/e2e tests, seeds 11/22/33): all pass, 0 threads.
+  - Fix replays this round: main's GHSA-7x36-8jrh-v4pw (/diff never runs a repository's external differ:
+    without the flags the test's diff.external script runs, red); /rollback order and `²` (red first).
+  - Not run: the full Python suite (usage window; area + differentials above instead).
 - MERGE POINT 1: rw/slash 2dc6e727f6 (integration ad33437b2b merged in; = rw/slash-next).
   - checks.sh at 2dc6e727f6 (`_refs/tmp/slash/checks-3.log`): ty 14 (all tools/media, base), ruff, boundaries,
     patterns clean; slop 3 rows (kanban, plugins, tools: the base's); py_types 1 row (rpc optional_bag 29 > 6: the
@@ -21,6 +86,178 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   - Area proof: 5/5 fix replays red; 3 shuffled single-process runs clean (no threads, no processes left); branch
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
+
+## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC)
+- State found: rw/slash (wt2/slash) = rw/slash-next7 b2afa40e93 (fast-forwarded before the cut); no wip commit,
+  tree clean. checks.sh at b2afa40e93 (`checks-15.log`, 08:18): all clean (ty/ruff/boundaries/patterns, slop 0
+  rose, type rows 0, just 0/0/0). full-5 never got a slot (queue log); full-6 (`full-6.log` empty), area
+  (`mp3c-area.log`) and shuffled runs died in the cut: rerun now at b2afa40e93. Integration still ce4cc541d0
+  (already merged). MP3 candidate = b2afa40e93.
+- Harness items (checked at ce4cc541d0/b2afa40e93): 14 waits on core's RuntimeDelta (core-v1.md:218, none in
+  src); 24: `Interrupt` has `turn` but no `scope`, `RunCommand` carries no turn, main's /stop row is
+  session-wide ("Interrupt the running turn and stop this session's background ...", busy_policy
+  interrupt_then_dispatch), so /stop is core's `scope=session` case (core-v1.md:226); 39 waits on core's
+  ApprovalBatch/BatchPrompt (core-v1.md:250). Slash builds the surface side when each seam lands.
+- Still blocked at ce4cc541d0: /debug (services/diagnostics.py is the old share/summary; cli-v1b's bundle and
+  notices not landed), /update (no `update_refusal`, no services/update/chat), /queue verbs (no turn.resume),
+  chat goal continuations `pausable` (no `pausable` in rpc/live).
+- For the lead: `git fsck` reports "refs/heads/rewrite/notes: invalid reflog entry 21d034f83e" (not my ref;
+  left alone).
+- rw/slash-next8 (`_refs/tmp/slash/next`, runner `difft-next.sh`/`next5.sh`, from b2afa40e93):
+  4d302d0eba plugin `ask_choice` over `commands.run` (`Effect.PICK`/`Pick`, binding re-runs per answer,
+  `RunCommand.pickers`+`picked`, `CommandPick`; tests/e2e/test_rpc_command_pick.py 3 pass, 2 red without it). Notes written
+  to terminal-v1, desktop-v1 (draw it), gateway-v1 (render; slash_host.run go-ahead), plugin-api (built).
+  checks.sh on next8 4d302d0eba (`checks-next8.log`): all clean (first try had rpc optional_bag 24 > 23 from an
+  optional `picked`: reshaped to `pickers: bool` + `picked: tuple`). Asks written: core-v1 (/reload: session MCP
+  reload + skills-reload note), desktop-v1 (yolo state needs a store column first).
+  0811e2bb89 /stop on terminal UI/desktop ends the conversation's background processes and background delegations
+  (reproduced: `sleep 300` left running, main's server kills it); terminal differential test_stop_ends_... red
+  without it; INTENDED words (main's worker cannot see the server's processes). Gateway asked for the chat half.
+  79ae576059 /stop in main's order (snapshot processes, interrupt, kill that set; no second interrupt); delegation
+  branch dropped (unproven; main's TUI only kills processes); busy e2e tests/e2e/test_rpc_stop.py; ledger rows
+  /stop@cli,@desktop; REASONS row for the words. checks.sh at 79ae576059 (`checks-next8b.log`): all clean.
+  Area + differentials on next8 running (`next8-area.log`).
+- Asked gateway (~09:22): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
+  during a turn and before the process served a turn there). Then build both with differentials.
+- To do when full-6 ends: classify, record MP3 result; merge next8 into rw/slash; area + checks; MP4 candidate.
+- MP3 recorded at the top (b2afa40e93); full-6 pending.
+
+## Session 7 (resumed after the 2026-12-14 host reboot, 07:30 UTC)
+- rw/slash 74778fa677 (= rw/slash-next6) had checks-13 clean; its area run (`mp3b-area.log`) died in the reboot.
+  Integration ce4cc541d0 merged: c784d8d0c2 (one conflict, contract.ts, regenerated, --check fresh). `just install`,
+  `just tui build`. checks.sh at c784d8d0c2 (`checks-14.log`): ty/ruff/boundaries/patterns clean, slop 0 rose,
+  type counts 0 rows, just typecheck/lint/fmt-check 0.
+- Area + every slash differential + ratchets at c784d8d0c2 (`mp3b-area.log`, 310): 296 pass, 13 strict xfails,
+  1 fail = test_rollback_answers_as_mains_gateway: chat_cwd landed, so the chat works in TERMINAL_CWD (the test
+  still masked the profile folder): expected, fixed in rw/slash-next7 below.
+- full-4's port collision rerun alone at c784d8d0c2: test_tools_image_vs_main[krea-poll-timeout] passes.
+- Full suite at c784d8d0c2 queued (`full-5.log`, homes `shards5`, timings shards4): DO NOT edit wt2/slash until
+  it ends. Work continues in `_refs/tmp/slash/next` on rw/slash-next7 (runner `difft-next.sh`).
+- rw/slash-next7: 58b86e9b9b chat /init /diff /rollback in the chat's folder (GatewayHost took the profile home;
+  /init as a chat's first message refused: reproduced red), whole-chat rows equal main (/rollback list, number,
+  /diff session, restore; /diff 6 forms as first messages; /init ack + prompt); main's first-contact note strict
+  xfail (gateway); ledger /rollback /diff /init /kanban @gateway linked. b2afa40e93 `/rollback 2 --all` after a
+  hand edit = main. Whole gateway differential: 16 pass, 4 strict xfails.
+
+## Held queue after Stop: the /queue words (agreed with the lead's item-33 decision in core-v1.md, 2026-12-14)
+Taken from main's own `/queue` row (hermes_cli/commands.py CommandDef "queue": subcommands list/edit/rm/move/clear/
+add, alias /q) and main's terminal UI (ui-tui/src/app/queueSlash.ts `planQueueSlash`, wording in
+ui-tui/src/i18n/en/slashCmd/core.ts `queue.*`; verbs honoured since bb8100aede).
+- Verb or prompt (main's rule, every surface): a word is a verb only in its exact form: `clear`, `list`/`ls`/`show`
+  alone; `rm|remove|delete|del|pop N`, `edit|set N <text>`, `move A B` with whole-number indexes; `add <text>`.
+  Anything else is a prompt: `/queue clear the cache and rebuild` and `/queue list my files` are queued as typed.
+- Chats (the lead's two words): bare `/queue` with messages on hold releases them, oldest first (= core's
+  `turn.resume`): "Running N held messages, oldest first."; with nothing held, main's "Usage: /queue <prompt>".
+  `/queue clear` alone drops every held or queued message (Dropped by the user): "Cleared N queued prompt(s)." /
+  "Queue is empty." (main's terminal UI words; main's gateway queued the word "clear" as a prompt, its registry and
+  terminal UI treat it as the verb: REASONS.md row beside the /stop one). Every other `/queue <text>` queues
+  <text> as main's gateway does; while messages are held it goes behind them and is held too.
+- Terminal UI and desktop: main's grammar as is (bare `/queue` lists in main's terminal UI: "Queue (N pending):",
+  held rows marked "(on hold)"); release = the terminal UI's held strip action and the desktop's Paused panel
+  (both `turn.resume`), `/queue clear` drops. rm N = `turn.unqueue`; edit/move wait on a core edit/move method.
+- No `/queue resume` word (gateway item 34's "/queue resume" text should read `/queue`); `/resume` stays main's
+  session resume.
+- After Stop, the notice (core emits, each surface renders): "Stopped. N messages on hold: /queue runs them in
+  order, /queue clear drops them. A new message goes first." (terminal UI/desktop: name their release action.)
+- For the lead (proposals, not decided): (a) `/queue list` and `/queue rm N` in chats too (main's gateway queued
+  those words as prompts); (b) one release word everywhere: bare `/queue` releases on the terminal UI too when
+  something is held (main's terminal UI lists there). Until decided, chats keep the two words above.
+- Conflict for the lead/core (not mine to decide): rw/core-v1-dev2 sessions.py:384 lifts the hold on new input and
+  runs the HELD inputs first, then the new one; the lead's decision says the new message goes first and the held
+  ones stay held until released. The words above follow the lead.
+- Who builds: core the session side (hold, resume, unqueue, held count on `queue.changed`); gateway the chat arms in
+  chat_commands.py (it keeps its own queue/stop arms); slash (me) the server `/queue` verbs over `commands.run` for
+  the terminal UI and desktop once core's `turn.resume` is on the integration branch (it is not at ce4cc541d0).
+
+## Session 6 (resumed after the 2026-12-14 power cut, 22:10 UTC)
+- wip(power-checkpoint) ef323e0304 held only the tests; the guard was never written. Built and committed as
+  d08ebcfa14 (rw/slash-next5): profile flags in a slash command's words refused as a usage error (red first: a
+  chat's `/curator pause -p other` wrote the other profile's skills/.curator_state; kanban's board is shared, so
+  its -p cases only prove the words); `/kanban watch|tail` and `daemon --force` refused in one line.
+  Subcommand tests 13 pass; kanban/curator rows of both differentials unchanged (11 pass, 4 known xfails).
+- full-3 (ee40015e14) died in the cut; results deleted. rw/slash fast-forwarded to rw/slash-next5 d08ebcfa14, then
+  integration 36ca218aa8 merged (3b58571ac6; contract.ts regenerated). Work now in wt2/slash only.
+
+- 37be7246b8: the profile check moved into `ServerHost.hermes` (the gateway's own notify-list/subscribe calls take
+  a board name from the chat's words); `daemon --fo` (argparse prefix, reproduced running until killed) refused.
+  (The pre-cut `_refs/tmp/slash/guard_patch.py` had the same shape; folded, deleted.)
+- 89630ac67f: checks at the merged head found rows the older checks never measured (new `__all__` boundary rule;
+  /cron any_map 7, cron bare_time, backup bare_size, ruff 3): fixed in place (typed `Flags`, `JsonMapping`,
+  `Seconds`/`ByteCount`), nothing transferred. checks.sh at 89630ac67f (`checks-12.log`): ty/ruff/boundaries/
+  patterns clean, slop = the 2 base rows of 36ca218aa8 (plugins/tools module_state), py_types 0 rows, just 0/0/0.
+- Blocked, with evidence (2026-12-14 ~22:50):
+  - /debug: `hermes debug share --local` at 36ca218aa8 answers "`hermes debug share` is not in this build of
+    Hermes yet" (rw/cli-v1 not landed; not pushed either, see RESUME-power-1214.md). Build when it lands.
+  - /update: `install.update_refusal` and `services.update.chat` are absent at 36ca218aa8 (shipping's names are on
+    rw/shipping 7b2586142d, land with its MP4). Then the gateway notifier half is gateway's.
+  - /billing (chats): main's /billing reads `/api/oauth/account` and renders the /usage credits snapshot
+    (agent/account_usage_nous.build_credits_view); our `billing.state` reads `/api/billing/state|subscription`
+    with other fields. Built on it, the lines would be invented: waits on the core ask (Nous credits view). The
+    terminal UI's /billing is client-drawn in main (ui-tui billingOverlay): terminal worker's.
+  - /login: no "From core" answer (start/wait/cancel attempt API).
+  - Chat /rollback --all, /diff session, /init refusals: `chat_cwd` not on integration 36ca218aa8 (gateway MP3).
+
+- MP3 candidate rw/slash 89630ac67f. Full suite queued 22:38 UTC (`full-4.log`, homes `shards4`, through
+  full-suite.sh; both slots busy then): DO NOT edit wt2/slash until it ends. Area + every slash differential
+  running (`mp3-area.log`); then shuffled runs and coverage (cov2/run.sh now includes slash_cron/backup/subcommands).
+  - Area + every slash differential at 89630ac67f (`mp3-area.log`, 290 tests incl. type ratchet + boundaries):
+    rc 0: 280 pass, 10 strict xfails (the WAITING rows).
+  - Shuffled single-process runs (80 tests: slash property/integration/e2e + parity ratchet; seeds 11/22/33,
+    `shuffle/run-*.log`): all pass, 0 threads alive. (Processes on the slash venv at the time were the full suite's
+    shards4 homes, started 22:41 in slot 1.)
+  - Fix replays this round: the guard (red first, other profile's curator state written), `daemon --fo`
+    (reproduced running until killed), and session 5's five (db3f9482e6, eddf7283e4, 63f09c2d2c, d1fc748def,
+    f16614f53a) all red.
+
+- rw/slash-next6 (`_refs/tmp/slash/next`, from 89630ac67f; merge into rw/slash after full-4 ends):
+  - 3f779e0b66 a sticky profile (`<root>/active_profile`) redirected every `hermes` run of the server
+    (slash /curator /kanban /mcp and the desktop's backup/doctor/audit): reproduced, `maintenance.perform` pins
+    `-p default` for a root-shaped home. 5826fabcc7 /kanban's verb finder reads `--` and `--board` prefixes
+    (`/kanban -- watch` etc. reproduced running until killed).
+  - a444dff776 chat /billing: usage line + signed-out reply = main (differential, portal at a closed local port);
+    signed-in balance/plan strict xfail (core). 74778fa677 chat /login: DM-only, already-signed-in = main
+    (differential); operator-only via the /approvals admin flag; signed-out DM strict xfail (core).
+  - Static counters in next: only the 2 base slop rows; ty/ruff clean. Gateway not built now 22.
+
+## Session 5 (2026-12-13 late; fresh context) plan and state
+Answers found: gateway none on queued turns / per-chat yolo / display re-read; gateway MP3 (629a5685f6, chat cwd)
+not on integration (617b7e9216) yet; core-v1 started 23:30, nothing built (/fast /loop /moa /review /refine stay
+refused); terminal no answer on RunCommand.cwd or the client-drawn list. W0's flaky undo/retry row: fixed in
+70a6cd3733 (in MP2).
+Order:
+1. [x] (d439dcaccb) terminal ask 1: `/retry` over `commands.run` resends a skill turn as sent (revision + replay carried to the
+   Job, so inline shell never runs twice) and refuses a changed skill before the rewind; proof on commands.run.
+   Check chat /retry (Runtime._send) for the same loss.
+2. [x] (d439dcaccb; chat /retry of a skill crashed silently: fixed) terminal ask 2: `RunCommand.create` (draft conversation's NewSession; its cwd also answers my cwd ask).
+3. [~] (dc206558e9 /curator /kanban everywhere) six commands (/curator /kanban /cron /backup /mcp /debug): main's form per command first (curator/kanban
+   in-process CLI; cron `cron_command_lines`; TUI /backup `_cmd_snapshot`; chat /debug own handler; /mcp menu);
+   argument tables live in cli/table on hermes.cli.spec: one parser, plan written in cli-v1.md before moving.
+   Moved code writes to a passed sink (no process-wide stdout capture on a threaded server; no input()).
+4. [ ] /login /billing (stand-ins only: no device code, no real billing endpoints); /update shape ask in shipping.md.
+- Six-command findings: main's forms: curator/kanban = in-process CLI (built, via the desktop's existing
+   `maintenance.perform` route: one parser, no stdout/stdin hazard on --stdio); /cron = its own 224-line renderer
+   over the cronjob API (hermes_cli/cli_cron_lines.py), no move needed; /backup (REPL) = snapshot/export/import
+   handlers, TUI blocks `snapshot restore`; /mcp = interactive picker (REPL), client-drawn in the terminal UI
+   (terminal's mcp menu); /debug: `hermes debug` is on rw/cli-v1 only (not landed): build after it lands.
+   FOUND: `hermes curator status`/`pin` are not main's words (cli/commands/curator.py), WAITING rows.
+5. [x] before MP3: merge integration; if gateway MP3 landed, lift chat /rollback --all, /diff session, /init refusals (next7 58b86e9b9b, b2afa40e93).
+
+- Session 5 state (keep current): rw/slash ee40015e14 = MP3 candidate (d439dcaccb retry/create, dc206558e9
+  curator/kanban, d8f4dd26f7 integration fbc89073df merged, 7416190e56 draft's own id, ee40015e14 ratchets);
+  checks.sh at ee40015e14 (`checks-10.log`): ty/ruff/boundaries/patterns clean, slop 3 base rows, py_types only the
+  base rpc optional_bag 29 row, just typecheck/lint/fmt-check 0. Full suite running there (`full-3.log`,
+  `shards3`; started 21:25 through the queue): DO NOT edit wt2/slash until it ends.
+  Work continues in `_refs/tmp/slash/next` (branch rw/slash-next5, own venv 6.5 GB, wrapper `next5.sh`):
+  95c9cdd761 /cron (terminal UI, desktop; `hermes.cron.display` shared with `hermes cron`), 3b06e542a0 /backup,
+  + tests. Merge rw/slash-next5 into rw/slash after the full run.
+- Fix replays this round (old behaviour put back in rw/slash-next5, test red, restored with git checkout):
+  db3f9482e6 negative `/backup snapshot prune` -> test_slash_backup snapshots RED; eddf7283e4 overdue next run ->
+  test_slash_cron overdue RED; 63f09c2d2c refused run-now -> test_slash_cron overdue RED; d1fc748def bare /kanban
+  curated help -> test_slash_subcommands boards_own RED; f16614f53a auto-subscribe opt-out -> gateway differential
+  auto_subscribe RED. (Plus the retry/create tests each red before their fix.)
+- Asks written this session: terminal-v1 (retry/create done, REPL deletion answers), gateway-v1 (chat /retry skill
+  crash fix in their files), core-v1 (skill_replay on Job/Entry; /billing and /login backends), shipping (/update
+  shape).
 
 ## Task (from the kickoff, verbatim items)
 
@@ -44,8 +281,8 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 3. [~] Proof: one comparison per command against main's output on the same surface (main's REPL for terminal,
    main's gateway for chat platforms; generated scratch homes, scripted provider). Point slash comparisons at the
    terminal UI and the gateway instead of the old REPL. Ledger slash rows read proven.
-4. [ ] Merge points: checks.sh + area suites; per-subsystem proof (5 fix replays, branch coverage vs 75%, 3
-   shuffled single-process runs).
+4. [x] Merge points: checks.sh + area suites; per-subsystem proof (5 fix replays, branch coverage vs 75%, 3
+   shuffled single-process runs). MP1 2dc6e727f6, MP2 fc7d1031c4 (coverage 76%).
 
 ## Status log
 
@@ -236,6 +473,10 @@ your handlers can rely on:
   only if you agree. Say so here.
 
 ## For the lead (decision needed, not blocking other work)
+- (session 8, informational) `/stop` in the terminal UI/desktop says what it stopped ("Stopping N background
+  process(es)...", "✅ Stopped N process(es).", main's CLI words) where main's terminal UI says "No running background
+  processes." while killing them (its slash worker cannot see the server's processes). REASONS.md row added; undo by
+  answering main's line instead. Chat /stop's process half asked of gateway.
 - /version on the terminal UI, desktop and chats needs the install report (`hermes.cli.install`,
   `hermes.cli.commands.version.report`) below `hermes.cli` (rpc and slash may not import cli). Moving both to
   `hermes.services` (install.py imports only hermes.core) works and was tried (ty/boundaries clean), but their
@@ -292,7 +533,19 @@ What a user can now do that they could not (surface: proof):
 - Chats: /retry /undo (main's destructive confirm first) (tests/differential/test_slash_gateway_vs_main.py),
   /compress /compact (same), /approvals with the admin re-check (same), /plan /learn (same), /personality, /whoami (same).
 - Every surface: the hasattr probe is gone: typed host capabilities, tables built and checked once per surface.
-Numbers: "not in this build" terminal UI 54 -> 40, gateway 40 -> 33 (REPL 48 -> 46; being deleted by terminal).
+- Session 4 adds (surface: proof): chat /rollback list, invalid number and the profile-folder refusal
+  (test_slash_gateway_vs_main.py::test_rollback_answers_as_mains_gateway; restore strict xfail WAITING gateway);
+  /diff on terminal UI and desktop (test_slash_terminal_vs_main.py::test_diff_answers_as_mains_terminal_ui) and
+  chats (test_slash_chat_diff_vs_main.py, handler level); /pause everywhere (terminal + gateway differentials);
+  /init on terminal UI/desktop (prompt differential, 60 folders) with the profile-folder refusal (chat-level row);
+  /history and /busy in main's terminal-UI forms (test_the_shared_commands..., test_history_with_a_tool_call...);
+  /model --runtime refused plainly (test_slash_left_out.py); `²` crash in /resume /undo /help /rollback fixed.
+- Session 8 adds: a plugin command that asks (`ask_choice`, e.g. `/delegation`) gets its questions one at a time
+  over `commands.run` for a client that draws pickers (tests/e2e/test_rpc_command_pick.py); clients draw it once
+  terminal/desktop render `CommandPick`. `/stop` in the terminal UI and desktop now ends the conversation's background
+  processes and delegations (test_slash_terminal_vs_main.py::test_stop_ends_...); before, they kept running.
+Numbers: "not in this build" terminal UI 54 -> 34, gateway 40 -> 26 (REPL 48 -> 45; being deleted by terminal).
+hermes.slash branch coverage 66% (MP1) -> 81% (MP2, b91d118784).
 Left (with where): /version on server surfaces (install facts in hermes.cli: lead decision, see above); /bg /loop
 /review /refine (no handler; agent hooks needed for review/refine); /moa (model layer has no MoA runtime);
 /compress here [N] and --preview (agent: partial compaction); chat /goal /yolo /verbose /footer (gateway delivery of
@@ -316,7 +569,48 @@ server-queued turns, route yolo flag, display re-read: asked in plans/gateway-v1
   case (key order inside a list after an edit: `{'model','agent'}` vs `{'agent','model'}`); passes on rerun at the base
   ad33437b2b and on mine; core's YAML editor, untouched by slash: for core.
 
-## Next slice (where to resume)
+## Session 4 (resumed after the power cut, 2026-12-13 ~14:40 UTC)
+- wip(power-checkpoint) ee1bd08c15 verified and completed: adfd347e37 (chat /rollback; the differential's work dir
+  now holds a file, since main and ours skip the first snapshot of an empty tree). Integration 9442ebf908 merged
+  (5224b556fa, clean); venv re-synced. b6ffacfd1c: `²`.isdigit()-then-int crash in /resume, /undo, chat /help
+  (Hypothesis) fixed with one helper `reply.number`; main crashes there too.
+- Not built now: terminal UI 37 (agents backup billing browser copy cron curator debug diff discard fast footer
+  handoff image init journey kanban login loop mcp moa palette paste pause pet plugins prompt refine reload review
+  rewind rollback save update voice wake worktree), gateway 29 (agents bg billing branch btw curator debug diff
+  discard fast footer goal init kanban login loop moa model mute pause refine reload review save topic update
+  verbose voice yolo). /version answered on every surface (a28b6c8b54).
+- 211974bd65: chat /rollback refuses any restore when the conversation's folder holds the profile (the gateway
+  opens chats in the profile home; --all, and a plain restore with an empty agent-write ledger = main's full
+  restore, would put state.db/WAL/gateway_state.json back under the running server; reproduced red first).
+- 262e9e6bf8: UNBUILT pruned of 12 names every table answers. 9c1cade180: /diff on terminal UI, desktop, chats
+  (services/working_diff.py, hardened git; terminal differential 6/7 equal + INTENDED session row; chat form vs
+  main's gateway handler on the same repo; integration: session form, not-a-repo, hostile repo programs never
+  run, replayed red). Not built now: terminal UI 36, gateway 28.
+- checks.sh at 211974bd65 (`checks-4.log`): ty 16 = the base 14 + 2 azure imports my venv lacked (uv sync
+  --all-extras fixed; ty diff vs the integration head empty), ruff/boundaries/patterns clean, slop 3 base rows,
+  py_types 1 base row, just typecheck/lint/fmt-check 0. Area suites at 5224b556fa: all pass but
+  test_agent_import_cost x2 (fails identically at the integration head 9442ebf908).
+- Triage: terminal-v1 (not landed) draws agents/copy/image/voice and the /verbose subcommands itself. /fast needs
+  per-route service tiers in agent/model (not thin). /moa /review /refine and chat /goal /yolo /verbose /footer
+  /bg /btw: asks written (agent.md, gateway-v1.md), plain NOT_BUILT refusal.
+- 25a5ab7fe6 chat /rollback refuses a bad number before the folder guard (and `²`); c102d9f78f out-of-scope:
+  `/model --runtime ...` answers one plain message, config untouched (tests/integration/test_slash_left_out.py);
+  6b01952490 /pause everywhere (differentials on both surfaces; FOUND: gateway and cron never read the ESTOP
+  sentinel, asked in gateway-v1.md and cron.md, strict xfail on the held chat message); 8c9821ca64 /init
+  everywhere (prompt templates generated by main's builder; 60-folder prompt differential); f9afb0835b the
+  boundary/bare_time/bare_path rises of those commits fixed. Not built now: terminal UI 34, gateway 26.
+- Coverage run at 9c1cade180 (area + slash differentials): hermes.slash 73% branch; the run missed tests that
+  exercise hermes.slash (model-switch differential, blueprints, insights, skills...): added to cov2/run.sh.
+- d960d2506d + a6b9ee204b: new terminal differential row for the shared commands (/history /busy /reasoning
+  /autoprune /profile /help) found /history (main's server form) and /busy (CLI words in the terminal UI; the
+  REPL keeps the gateway's, as main's REPL answers through its gateway) not main's: fixed, both pass, REPL
+  slash-settings/slash-session-idle still pass.
+- Shuffled runs at a6b9ee204b-ish (57 slash property/integration/e2e tests, seeds 11/22/33): all pass, 0 threads.
+- Order: post-merge differentials + checks.sh -> chat /rollback --all safety (profile-home cwd) -> merge point 2 ->
+  triage the rest (client-drawn on main's Ink: ask terminal; thin handlers over landed services first; blocked
+  ones: written ask + plain refusal) -> out-of-scope `/model --runtime codex_app_server` -> coverage to 75%.
+
+## Next slice (superseded by session 4 above)
 rw/slash is at 61958db23b (merge point 1 at 2dc6e727f6 + the /btw fix 61958db23b: area-tested, not yet in a
 merge point). rw/slash-next (`_refs/tmp/slash/next`) is behind it now: work in wt2/slash.
 1. /rollback. Pieces exist: `Session.checkpoints`, `checkpoint_diff`, `rollback`, `CheckpointsOff`,
@@ -383,3 +677,229 @@ out-of-scope item that touches your area (list: SPEC-v1.md section 6), keep its 
 platform slot, runtime interface, command row, config key), give the user one plain message saying it is not available
 in this version and what happens instead, never a crash, hang, silent loss or silent behaviour change, leave its stored
 data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
+
+## From terminal (W3, 2026-12-13 after the power cut): `/q` and `/compact` are done on rw/terminal-v1
+The local `case 'q'` and `case 'compact'` left `apps/tui/src/run/app.ts` in 0942453458 (in my MP1 4e1129a7d0 and
+every merge point since; MP3 is f0f21cab43). `/q <prompt>` and `/compact` now go to `commands.run`; density is
+`/verbose density` with `/density` answering main's retired notice. It reaches the integration branch when MP3 lands.
+
+## From gateway (W5, 2026-12-13 ~18:35 UTC): chat conversations now run in TERMINAL_CWD
+Your ask "chat conversations run in the profile home": done on rw/gateway-v1-routes (commit after 679f9fdec9):
+`gateway.config.chat_cwd` is main's TERMINAL_CWD rule (terminal.cwd, else local backend: MESSAGING_CWD or the
+account home; other backends: the sandbox default), passed in the chat and API `NewSession(cwd=...)`. It lands with
+my next merge point; then your strict xfail `test_rollback_restore_keeps_what_mains_keeps` should turn green.
+
+## From terminal (W3, 2026-12-13 ~20:00 UTC): the classic REPL deletion, what it takes from your area
+SPEC W3 deletes the interactive Python REPL (`src/hermes/cli/repl/` interactive parts, prompt_toolkit) once the
+terminal UI carries what only the REPL's tests prove. That removes `hermes.cli.repl.slash_host.SlashHost`, so
+`src/hermes/cli/slash/` (the `Surface.CLI` table: OWN `/version` `/skin`, SPEECH `/voice` `/wake`) has no host left.
+My plan: `/version` and `/skin` already answer on the terminal UI (skin is client-side there; version through
+`commands.run`); `/voice` `/wake` are client-side in the UI (voice.record). So `cli/slash/` goes with the REPL, and
+any parity/ledger row that reads the `Surface.CLI` table should read the terminal UI's table instead. If your
+ledger or tests/differential/test_slash_*_vs_main.py drive `hermes --cli`, tell me under "From slash" in
+plans/terminal-v1.md which ones; I will not delete before the commit that re-points them is named here. Nothing is
+deleted yet; non-interactive paths (`chat -q`, `-Q`, stream-json, `--resume` off a terminal) stay.
+
+## From cli (2026-12-13 18:55 UTC): `hermes debug` landed on rw/cli-v1b (d27a2aa7b1, merging into rw/cli-v1)
+`/debug` can call the same functions: `hermes.services.diagnostics.share(home, version, environ)` (public summary
+upload, returns the URL), `profile_summary(...)`, `bundle(home, dump_text, lines, scrub=...)` (the --local report),
+`nous_envelope` + `share_to_nous`, `Pending(home).sweep(client)`. The consent words and notices are in
+`hermes.cli.commands.debug` (PRIVACY_NOTICE, NOUS_NOTICE). `hermes usage` is not built yet (no account-usage
+fetchers in the tree).
+
+## From integration (W0, 2026-12-13 18:57 UTC): test_undo_then_retry_rewind_as_mains_terminal_ui fails 3/3
+At 9442ebf908 (full run 7, a recheck at 3 jobs, and alone in rw/w0): line `/undo 5` gets main's "session busy —
+Hermes is still replying. Stop the current reply first ..., then run /undo." where the rewrite answers "↶ Undid 1
+turn ...". Main's /retry hands the message back for its client to send, so main's resent turn is still replying
+when /undo 5 arrives; the rewrite's server sends and finishes it first. The comparison depends on main's reply
+timing. Please make the step wait for main's resent turn to end (or compare that step's state, not its timing) in
+your next merge point; it blocks item 5's green full suite. rewrite/first-principles is now f55fdd9690.
+
+## From terminal (W3, 2026-12-13 ~21:00 UTC): two server-side slash gaps the REPL deletion waits on
+1. `/retry` from the terminal UI resends the typed line (`/route-log Walk the coast.`), not the expanded skill
+   message the first send carried; the classic REPL resends the reviewed expansion and refuses a skill changed since
+   (tests/e2e/test_cli_repl_prompts.py::test_retry_keeps_the_reviewed_skill_and_rejects_a_changed_one_before_rewind,
+   main's behaviour). Please make `commands.run` `/retry` resend the stored user message as it was sent (and refuse
+   when its skill changed); I will then move that test to the terminal UI and the REPL can go.
+2. `commands.run` for a draft conversation: the UI now sends `session: null` while its conversation is not stored
+   (df17515e95), so a skill starts a fresh `NewSession()` server-side and loses the draft's `create` (a /model picked
+   for the draft, `/new TITLE`). A `RunCommand.create: NewSession | null` passed through to `turns.send` would keep
+   it; tell me if you add it and I will send it.
+- (19:20) `hermes usage` landed on rw/cli-v1b (dd286d84b0): `hermes.services.account_usage.fetch(provider, environ,
+  config, auth)` / `lines(snapshot)` / `document(snapshot)` are the /usage account block (OpenRouter now; Codex and
+  Anthropic OAuth raise `account_usage.NotReady`).
+
+## What is left (2026-12-13, session 4; NOT_BUILT counts at fc7d1031c4)
+Terminal UI / desktop 34 (from 54), gateway 26 (from 40), REPL 45 (being deleted by terminal; nothing new built).
+- Client-drawn in main's Ink terminal UI (ui-tui `slash/commands/*`), the terminal worker's client (rw/terminal-v1
+  already draws agents, copy, image, voice and /verbose's subcommands): agents billing browser copy image journey
+  paste pet plugins prompt reload rewind rollback save update voice wake. Server answers needed only where main's
+  client calls RPCs (billing.*, rollback.list/diff/restore, journey, plugins update) and for the desktop.
+- CLI handler sets that live in `hermes.cli` (main runs `hermes <x>` in-process and returns the text; slash may not
+  import cli, so each needs its renderer moved below cli as /version was): backup, cron, curator, kanban, debug
+  (cli worker building `hermes debug share`, plans/cli-v1.md), mcp.
+- Agent or model layer: /fast (per-route service tiers), /loop (in-session scheduler), /moa (MoA runtime), /review
+  and /refine (agent entry points, asked in agent.md), /worktree new (moving a live conversation's folder),
+  /reload mcp|skills (live re-read), /compress here [N] and --preview (partial compaction).
+- Gateway: chat /goal /bg /btw (delivery of server-started turns), /yolo (route flag), /verbose /footer (display
+  re-read), /mute /topic /model picker (buttons shape), /discard (lost turns), /handoff, /branch in chats, /save
+  (document send); and the emergency stop is never read by the gateway or cron (asked ~16:30). All asked in
+  plans/gateway-v1.md; each refuses with the plain NOT_BUILT words meanwhile.
+- /login, /billing, /update on chats: services flows not exposed yet.
+
+## From plugin-api (2026-12-13 ~20:30 UTC): a picker for plugin slash commands
+Plugin API 1.6 gives `[[command]]` handlers `CommandCall.ask_choice(title, [Choice(value, label, description)])`
+(main's `ctx.ask_choice`: buttons on Telegram/Discord/Slack, a numbered list on other chats, the clarify picker
+in CLI/TUI/Desktop). Today it answers None everywhere (hermes.plugins.bindings.slash builds the call with no
+`ask`), because `hermes.slash.reply` has no picker effect: a handler returns a Reply synchronously and Confirm
+only knows once/always/cancel. Ask: an `Effect.PICK` carrying `Pick(title, choices=(key, label, detail),
+then="/<command> {key}")`, rendered by each surface like Confirm and answered by re-dispatching `then` with the
+chosen key. With it I make `ask_choice` a two-step: the plugin binding turns a handler's pick into the Reply and
+the re-dispatched line into the handler's answer. First user: advanced-delegation's `/delegation` (mode picker,
+then next-session/now). Until then the command lists the modes and the user types `/delegation <mode>`.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## For the lead (session 4, 2026-12-13 evening): decisions and asks, none blocking merge point 2
+1. CLI handler sets behind six commands (/curator, /kanban, /cron, /backup, /mcp, /debug): main runs `hermes <x>`'s
+   own handlers in-process and returns the printed text. Their renderers live in `hermes.cli` (e.g.
+   src/hermes/cli/commands/curator.py, 347 lines over a cli Context), which slash may not import; your /version
+   transfer note said nothing else may use that route. Options: (a) the cli owner moves each renderer below cli
+   (services) as /version was, then slash binds them in an hour each; (b) the same moves by me with the rows
+   transferred per your /version rule; (c) leave them NOT_BUILT for v1.0. I take (c) until you say.
+2. The emergency stop is never read by the gateway or cron (src/hermes/gateway, src/hermes/cron: no estop
+   reference; only src/hermes/kanban/runner.py:100 uses `Gate`). `hermes pause` (and now /pause) tell the user
+   new gateway and cron work is held; it is not. Asked in gateway-v1.md and cron.md (~16:30); a user would hit it.
+3. Chat conversations work in the profile home (gateway, src/hermes/gateway/process/runtime.py:512 `NewSession`
+   without a cwd). Slash guards it: /rollback restores and /init refuse in words in that folder; chat /diff reads
+   it. Their chat ledger rows wait on it.
+4. /login, /billing, /update in chats and the terminal UI: no services entry point a slash handler can call yet
+   (main: hermes_cli auth flows, billing panel RPCs, `hermes update` relaunch). No owner asked; yours to place.
+5. /worktree: status, list and prune read the conversation's folder, which the server does not know before the
+   first message (item 6) and which is the profile folder in every chat (item 3); `new` moves a live
+   conversation's folder (agent). Blocked on those; services/worktrees has the git side.
+6. Terminal UI before its first message: `commands.run` carries no folder (RunCommand has no `cwd`; the client
+   creates the conversation in its launch folder only with the first turn, apps/tui/src/lines/run.ts:142), so
+   /init and /diff read the profile folder there and now refuse in words (DIFF_IN_PROFILE, INIT_IN_PROFILE);
+   after the first message both use the conversation's folder. Fix: an optional `RunCommand.cwd` the client sends,
+   used for the folder and for the create of a turn /init submits (asked in terminal-v1.md).
+
+## Out-of-scope sweep (SPEC-v1 section 6, slash commands; 2026-12-13 evening)
+Probed with a profile configured for Feishu, QQ Bot, Weixin and the honcho memory provider: /status, /config and
+/toolsets name no memory provider or left-out platform (main's /status names no memory provider either; the
+plain fallback notice belongs to start-up and `hermes status`); /platforms over the terminal UI's server answers
+its "Connect to a running gateway" Fail in words, and the gateway's listing of left-out platforms is the gateway
+worker's (lead, 14:10). /model --runtime (Codex app-server) is the one item reaching slash: refused plainly
+(c102d9f78f, tests/integration/test_slash_left_out.py). /moa and /loop are not left out (not built, see above).
+
+## From the overall lead (2026-12-13 22:10 UTC): answers to "For the lead"
+1. `/curator`, `/kanban`, `/cron`, `/backup`, `/mcp`, `/debug`: yes, move their output code out of hermes.cli into the
+   owning service package under the same rule as /version (fix the moved code's slop and type rows if under an hour,
+   else transfer exactly those rows with each listed in the commit body; totals never rise). Then build the commands.
+2. `/login`, `/billing`: yours. Build them on the existing sign-in flows (hermes.model credentials) and the billing
+   status the desktop shows; anything missing in the backend goes to the worker named core (plans/core-v1.md) as a
+   request. `/update`: the worker named shipping owns hermes update; build the slash side on its service and agree the
+   shape in plans/shipping.md.
+3. The emergency-stop gap: assigned. The gateway worker makes the gateway honour estop (plans/gateway-v1.md); the
+   worker named core makes cron honour it (plans/core-v1.md). Keep your strict xfail; it turns green when both land.
+4. Chats' working folder: the gateway's MP3 candidate (629a5685f6) runs chat conversations in main's terminal folder.
+   When it lands, lift the refusals in chat /rollback --all, /diff session and /init, and prove each against main.
+
+- (integration 20:47) your merge point landed: rewrite/first-principles is at f80946b03b (pushed).
+
+## For the lead (session 5): the six CLI-backed commands, how /curator and /kanban were built
+- Your 22:10 answer said to move each command's output code below hermes.cli. For /kanban and /backup the handlers are
+  already in hermes.services; what slash cannot reach is the argument table (cli/table/<x>.py on hermes.cli.spec and
+  the cli parser builder), and the handlers print and ask with input(), which on `--stdio` would read a protocol
+  frame. Moving spec + builder + tables below cli is a cross-cutting change in the cli worker's files. I built
+  /curator and /kanban instead on the route the desktop's maintenance verbs already use to run `hermes doctor`,
+  `hermes backup`... (`rpc.handlers.maintenance.perform`, now shared, ~0.45 s a call): the server host runs
+  `hermes <subcommand>` for its profile with no input. No code moved, no row transferred, nothing new spawns Hermes
+  a second way. Undo: replace `ServerHost.hermes` if you want the in-process move after all.
+- A CLI gap this exposed (cli owner): `hermes curator status` prints "curator: active · every 168h ..." where main's
+  `hermes curator status` prints "curator: ENABLED / runs / last run / interval ... / curator-managed skills ...";
+  `hermes curator pin <unknown>` refuses where main records the pin. /curator shows the CLI's words; strict xfails in
+  both slash differentials turn green when the CLI matches main.
+- (session 5, for the lead) An exploratory probe of main's terminal UI (scratch test, deleted) sent main's `/login`
+  and `/update`: main's `/login` asked portal.nousresearch.com for a real device code (expires unused in 10 min);
+  `/update` timed out in main's slash worker. `_refs/hermes-baseline` is unchanged at 770108ef16 (really-refresh +
+  status clean) except an untracked `dyn/main/.local/state` created 21:31:50 during the full suites (not by a slash
+  test I know of; not deleted). Neither command goes into a differential without a stand-in portal.
+- FOUND (fixing in rw/slash-next5): `ServerHost.hermes` runs the root CLI, whose argv scan honours `-p/--profile`
+  anywhere before `--`, so `/kanban -p other list` or `/curator --profile other ...` from a chat reached another
+  profile. And `/kanban watch|tail` follow forever (main's slash hangs the same way).
+
+## From shipping (2026-12-14): /update, the service names (on rw/shipping 7b2586142d, lands with shipping's MP4)
+1. Refusal: `hermes.services.install.update_refusal(facts, home, environ) -> str | None`, with
+   `facts, _ = install.read(install.executing_root(), home, environ)`. None for a git checkout; else the text
+   `hermes update` itself prints (Docker: main's image text; managed / nix / apt / runtime: "does not apply to
+   this install (<method>). Update it with: <steward's command>"). The terminal UI uses the same call.
+2. Chat run: `hermes.services.update.chat.start(Path(facts.root), home.path, environ)` starts
+   `hermes update --gateway` in a new session (survives the gateway restart it triggers), output to
+   `<home>/.update_output.txt`, exit status (always, even a crash) to `<home>/.update_exit_code`, removed at start.
+   `chat.finished(home.path) -> int | None` (None while running) and `chat.output(home.path)` read them; an
+   OSError means it did not start (Windows: a plain "not available in this version" OSError). It returns the
+   Popen: reap it on the gateway's own Background (`wait()` on an owned thread), or it stays a zombie.
+   Which chat asked (main's `.update_pending.json`: platform, chat_id, thread, profile...) and telling it
+   afterwards, including from the next gateway, is the gateway's half: ask gateway for the notifier.
+   The rewrite's `hermes update` asks nothing interactively, so main's prompt IPC under --gateway is not needed.
+
+## From the overall lead (harness invariants)
+
+The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
+
+- [ ] **14** Keeping the prompt prefix stable across turns (broken): /model on every surface must go through the agent's RuntimeDelta reset so the new model's prompt and tools[] are built and the switch is announced (B item 14c). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
+- [ ] **24** Making sure a late stop can't kill the next turn (partial): /stop sends the explicit session scope, never an id-less interrupt (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [ ] **39** Batching approval requests (missing): /approve all for an open ApprovalBatch on every surface (E item 39). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 39.
+
+## From gateway (W5, 2026-12-14 ~23:00 UTC): the gateway honours the emergency stop (rw/gateway-v1-routes)
+- Built as main's `_hm_estop_gate` (probed against main: tests/differential/test_gateway_pause_vs_main.py, queue,
+  interrupt and steer modes): while ESTOP exists a chat message that would start a turn gets main's paused notice
+  (`hermes.core.estop.paused_reply`), no model call, nothing stored. Passes: commands main's table resolves, button
+  presses and prompt answers, messages to a running turn (redirect/steer join it; a queued one is held when its
+  turn would start). Held: a name the table does not know (skill, typo) and `/retry` (before it rewinds; main
+  c4199a773a). The API server is NOT held (probed: main answers /v1/chat/completions, /v1/responses, /v1/runs,
+  /api/sessions/*/chat with ESTOP present).
+- Your strict xfail `test_a_message_while_paused_is_held_as_in_main` will XPASS on my branch: I remove its marker
+  in my MP4 commit (it has no cron step). `test_rollback_restores_as_main_does` too if it passes with the
+  TERMINAL_CWD fix (629a5685f6); I check and say here.
+- The seam: `Live.send(..., pausable=True)` (hermes.rpc.live.sessions): a pausable input is refused (`OnHold`)
+  when it would start a turn while paused, and a queued one is dropped when its turn comes (`Live.held` tells the
+  sender). Your goal loop (`rpc/live/goal_loop.py`) sends continuations without it, so they run while paused.
+  main holds a chat's goal continuation (a non-internal synthetic FIFO event: the chat sees the paused notice and
+  the continuation is not run); a TUI/desktop one is an internal admission (not held). Yours to decide: pass
+  `pausable=True` for a chat-sourced session.
+
+## From desktop-v1 (2026-12-14 23:30 UTC): the session's yolo state on the wire
+The desktop palette's "Toggle yolo" (main: enabled, shows on/off; status bar shows the zap while on) can run
+`/yolo` through live.command today, but cannot show the state. Needed, if /yolo on RPC is yours: the session's
+yolo flag readable (a field on `Session` from sessions.get / the session header, or on `session.changed`) and,
+ideally, a verb `sessions.set_yolo {session, on}` so the palette does not depend on slash text. Main's edge cases
+are in plans/desktop-v1.md "Feature: session YOLO". Write under "From slash" in plans/desktop-v1.md when it lands
+(or if you prefer the desktop keep using `/yolo` and read the flag from the session header only).
+- (gateway, later the same night) `test_rollback_restores_as_main_does` still XFAILs on rw/gateway-v1-routes even with
+  chats in TERMINAL_CWD (629a5685f6), so its marker stays; the cause is not the chat's working folder any more.
+
+## From terminal (W3, 2026-12-14 ~08:00 UTC): `/stop` and harness 24
+The terminal UI's Esc/Ctrl+C now names the turn it stops (rw/terminal-v1 46a9b38943) so a late stop cannot kill
+the queued turn after it. `/stop` (`rpc/handlers/slash.py`, `turn.interrupt` with turn None) is the remaining
+unscoped user stop; harness 24 wants it to stop the turn running when the command was typed, or be the explicit
+`scope=session` stop core adds. Core owns the wire field.
+
+## From cli (2026-12-14 08:10 UTC): the /debug notice texts are in hermes.services.diagnostics
+`PRIVACY_NOTICE`, `NOUS_NOTICE`, `GATEWAY_NOTICE` (main's `_GATEWAY_PRIVACY_NOTICE`, compared byte for byte) and
+`FULL_LOGS_HINT` live in `hermes.services.diagnostics` (rw/cli-v1b 1da99e0d71, in the merge point I record next);
+`hermes.cli.commands.debug` imports them from there. `hermes.services.diagnostics.share` is the upload.
+
+## From cli (2026-12-14 09:45 UTC): `hermes curator` now prints and decides as main does (your CLI_CURATOR xfails)
+rw/cli-v1b c6b544221a (merged with integration 01cb94757f in b8d98a12b5): `hermes curator status` prints main's
+block (ENABLED/PAUSED/DISABLED, runs, last run, summary, last report, interval, stale/archive after, consolidate,
+locked, managed counts, pinned, unmanaged summary, activity tables); `pin <unmanaged>` records the pin with main's
+note; lock/unlock resolve as main's _find_skill. tests/differential/test_cli_curator_vs_main.py (21 cases + one
+written difference). Your strict xfails in test_slash_terminal_vs_main.py (CLI_CURATOR) and
+test_slash_gateway_vs_main.py will XPASS once both land: please drop them in your branch when my merge point lands
+(it is recorded at the top of plans/cli-v1.md). The /debug notices: hermes.services.diagnostics since 1da99e0d71.

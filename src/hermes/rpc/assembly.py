@@ -17,15 +17,17 @@ from typing import TYPE_CHECKING
 from hermes.agent.census import recorder
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -172,7 +174,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def background(key: SessionId, value: Process | OutputChunk | Delegation) -> None:
+    def background(key: SessionId, value: Process | OutputChunk | Delegation | Program) -> None:
         match value:
             case Process():
                 streams.emit(key, ev.ProcessChanged(process=value))
@@ -180,6 +182,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 streams.emit(key, ev.ProcessOutput(chunk=value))
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
+            case Program():
+                streams.emit(key, ev.ProgramChanged(program=value))
 
     metrics = recorder(home, config_files.environ(home))
     def completion(key: SessionId) -> None:   # `live` is bound below, before any session opens
@@ -199,6 +203,13 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics)
     live.after_answered = goal_loop.after_turn(services, notice)
+    estop = Estop.of(home)
+    live.paused = lambda: paused_reply(estop)
+
+    def held(key: SessionId, _request: RequestId, text: str) -> None:   # a queued prompt `hermes pause` held
+        streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="warning", text=text))
+
+    live.held = held
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -217,7 +228,7 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None,
+                 background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
                  completions: Callable[[SessionId], None] = lambda _key: None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of

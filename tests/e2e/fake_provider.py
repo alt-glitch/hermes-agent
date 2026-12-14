@@ -33,7 +33,8 @@ A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_c
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream; a client that
 closes the stream meanwhile is noticed within 5 ms and the moment appended to `<log>.closed`).
-Any step may carry `delay` (seconds before the reply starts), `finish` (the chat wire's
+Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
+for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
 provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
 
@@ -263,6 +264,8 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             if "status" in step:
                 self.send_json(step["status"], {"error": {"message": step.get("error", "error"), "type": "api_error"}})
                 return
+            if (until := step.get("until")) is not None and not until.wait(90):
+                raise TimeoutError("the test did not release the step")
             if delay := step.get("delay"):
                 time.sleep(delay)
             model = body.get("model", "fake-model")

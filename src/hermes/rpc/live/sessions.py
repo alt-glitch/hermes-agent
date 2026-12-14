@@ -122,6 +122,7 @@ class Job:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    skill_replay: str | None = None   # a retried skill turn's text as first sent: its inline shell never runs twice
     queued_revision: str | None = None
     completion: bool = False   # run the conversation's oldest waiting notification, not an input (`Live.completion`)
 
@@ -192,6 +193,14 @@ class Busy(Exception):
         super().__init__(f"session {session} is busy")
 
 
+class OnHold(Exception):
+    """A pausable input refused while `hermes pause` holds new work; `notice` is what its sender is told."""
+
+    def __init__(self, notice: str) -> None:
+        super().__init__(notice)
+        self.notice = notice
+
+
 class BusyElsewhere(Exception):
     """Another process is running a turn in this session."""
 
@@ -247,10 +256,12 @@ class Entry:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    skill_replay: str | None = None
     queued_revision: str | None = None
     note: Admission | None = None   # a finished local result, stored in order without a model turn
     completion: bool = False        # a waiting notification's turn (`Live.completion`), not a person's input
     held: bool = False              # a person's Stop holds it: it waits until `turn.resume`, or is removed
+    pausable: bool = False          # `hermes pause` holds it (`Live.send`); not kept across a restart
 
 
 @dataclass(slots=True)
@@ -278,7 +289,7 @@ class SessionLive:
             self.lease = None
 
 
-def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, Any]:
+def _payload(item: Send | Entry | Job, skill_revision: str = "", skill_replay: str | None = None) -> dict[str, Any]:
     """The same request identity before admission, while waiting and after recovery.
     Compare attachment IDs even if the files no longer exist. A retry may change
     the delivery mode, but cannot change what the model will receive."""
@@ -294,6 +305,9 @@ def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, An
         revision = skill_revision if isinstance(item, Send) else item.skill_revision
         if revision:
             payload["skill_revision"] = revision
+        replay = skill_replay if isinstance(item, Send) else item.skill_replay
+        if replay is not None:
+            payload["skill_replay"] = replay
     if item.notice:
         payload["notice"] = True
     if isinstance(item, Entry | Job) and item.completion:
@@ -330,6 +344,13 @@ class Live:
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
         self.after_answered: Callable[[SessionId, float], None] | None = None
+        # `hermes pause` (`hermes.core.estop`): the notice while it holds new work, else None. A pausable input
+        # (one a person sent: a chat message, an interactive prompt) is held when it would start a turn, as
+        # `main`'s `_hm_estop_gate` checks each message as it would start and never stops work that runs:
+        # `send` refuses it (`OnHold`) when nothing runs, and a queued one is dropped when its turn comes, its
+        # row finished, and `held` tells its sender (after `turn.finished` of the turn it waited for).
+        self.paused: Callable[[], str | None] = lambda: None
+        self.held: Callable[[SessionId, RequestId, str], None] | None = None
 
     def session(self, key: SessionId) -> SessionLive:
         with self._lock:
@@ -339,6 +360,17 @@ class Live:
         running = self.running_request(key)
         return running[0] if running else None
 
+    def working(self) -> list[SessionId]:
+        """The sessions with a turn running or input waiting to run: what a restart when idle waits for."""
+        with self._lock:
+            sessions = list(self._sessions.items())
+        busy: list[SessionId] = []
+        for key, live in sessions:
+            with live.lock:
+                if live.claim is not None or live.inbox:
+                    busy.append(key)
+        return busy
+
     def running_request(self, key: SessionId) -> tuple[TurnId, RequestId] | None:
         """Snapshot a request and its exact turn together for later conditional interruption."""
         live = self.session(key)
@@ -346,8 +378,8 @@ class Live:
             return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
-             desktop: DesktopRequests | None = None, skill_revision: str = "",
-             resolve_skill: Callable[[], str] | None = None) -> Receipt:
+             desktop: DesktopRequests | None = None, skill_revision: str = "", skill_replay: str | None = None,
+             resolve_skill: Callable[[], str] | None = None, pausable: bool = False) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         if params.mode == "steer" and params.attachments:
@@ -356,7 +388,7 @@ class Live:
             params = replace(params, mode="queue")
         live = self.session(params.session)
         with live.lock:
-            duplicate = self._duplicate_locked(live, params, skill_revision)
+            duplicate = self._duplicate_locked(live, params, skill_revision, skill_replay)
             if duplicate is not None:
                 return duplicate
             if self.closed:
@@ -364,11 +396,14 @@ class Live:
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
-                          skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision)
+                          skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision,
+                          skill_replay=skill_replay, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             entry.held = params.hold and live.held
             if live.claim is None and live.runnable() is None and not entry.held:
+                if pausable and (notice := self.paused()) is not None:
+                    raise OnHold(notice)
                 with self._held_locked(params.session, live):
                     if params.notice and exists(params.session):
                         # No client resends a notice. Store it after acquiring the lease and before
@@ -377,6 +412,9 @@ class Live:
                                           _payload(entry))
                     turn = self._start_locked(params.session, live, entry)
                     return Receipt(request=params.request, status="started", turn=turn)
+            # A steer joins the running turn: what it leaves undelivered belongs to that work, which
+            # `hermes pause` never stops (`main` runs a leftover steer straight after the turn).
+            entry.pausable = pausable and params.mode != "steer"
             if params.skill and not skill_revision:
                 # A gateway already bound its permission and selection before reaching this queue.
                 # An RPC command resolves only after duplicate detection and only if it must wait.
@@ -473,10 +511,11 @@ class Live:
         claim.contributors.append(entry.request)
         return True
 
-    def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str) -> Receipt | None:
+    def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str,
+                          skill_replay: str | None) -> Receipt | None:
         from hermes.store.admissions import Reused
 
-        payload = _payload(params, skill_revision)
+        payload = _payload(params, skill_revision, skill_replay)
         key = (params.session, params.request)
         with self._lock:
             orphan = self._orphans.get(key)
@@ -722,7 +761,7 @@ class Live:
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
-                      skill_revision=payload.get("skill_revision", ""),
+                      skill_revision=payload.get("skill_revision", ""), skill_replay=payload.get("skill_replay"),
                       queued_revision=admission.skill_revision or "",
                       held=admission.request in self._holds.get(key, frozenset()))
         if live.claim is None and live.runnable() is None and not entry.held:
@@ -810,8 +849,9 @@ class Live:
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
-                  skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
-                  context_paths=entry.context_paths, completion=entry.completion)
+                  skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
+                  queued_revision=entry.queued_revision, context_paths=entry.context_paths,
+                  completion=entry.completion)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim
@@ -853,14 +893,19 @@ class Live:
                 self.ledger.finish(admission, ended.outcome)
             if live.claim is claim:
                 live.claim = None
-            notes = []
-            while live.claim is None and not self.closed and (head := live.runnable()) and (note := head.note):
-                live.inbox.remove(head)
-                try:
-                    if (event := self._commit_note(note)) is not None:
-                        notes.append(event)
-                except Exception:  # its ledger row stays queued for recovery
-                    log.exception("could not write queued completion %s of %s", note.request, key)
+            notes, held = [], []
+            while live.claim is None and not self.closed and (head := live.runnable()) is not None:
+                if note := head.note:
+                    live.inbox.remove(head)
+                    try:
+                        if (event := self._commit_note(note)) is not None:
+                            notes.append(event)
+                    except Exception:  # its ledger row stays queued for recovery
+                        log.exception("could not write queued completion %s of %s", note.request, key)
+                elif head.pausable and (notice := self.paused()) is not None:
+                    held.append((self._drop_held_locked(key, live, head), notice))
+                else:
+                    break   # what a person's Stop holds is never the head here: no pause drops it
             following = live.runnable() if live.claim is None and not self.closed else None
             if following is None:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
@@ -874,6 +919,11 @@ class Live:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:
                 self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+            if held:
+                self._queue_changed_locked(key, live)
+                for request, notice in held:
+                    if self.held is not None:
+                        self.held(key, request, notice)
             if following is not None:
                 try:
                     self._start_locked(key, live, following)
@@ -883,6 +933,15 @@ class Live:
                     live.release_if_idle()
                 live.inbox.remove(following)
                 self._queue_changed_locked(key, live)
+
+    def _drop_held_locked(self, key: SessionId, live: SessionLive, entry: Entry) -> RequestId:
+        """The pausable input next to run while `hermes pause` holds new work: taken out, its row finished so no
+        restart runs it."""
+        live.inbox.remove(entry)
+        queued = self.ledger.find(key, entry.request)
+        if queued is not None and queued.status.value == "queued":
+            self.ledger.finish(queued.id, "held")
+        return entry.request
 
     def updated(self, key: SessionId) -> None:
         """The session's header changed outside a turn's lifecycle (a title arrived): tell its
@@ -1081,8 +1140,10 @@ class TurnHost:
 
     def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
         """Steers the turn ended before delivering go back to the head of the inbox, in order: the
-        next turn starts with them (after a person's Stop they are held: `Live._finish`)."""
-        entries = [self._steers.pop(request) for request, _text in steers if request in self._steers]
+        next turn starts with them (after a person's Stop they are held). They belong to the running work, which
+        `hermes pause` never stops (`main` runs a leftover steer straight after the turn, past its gate)."""
+        entries = [replace(self._steers.pop(request), pausable=False)
+                   for request, _text in steers if request in self._steers]
         if not entries:
             return
         with self.session.lock:

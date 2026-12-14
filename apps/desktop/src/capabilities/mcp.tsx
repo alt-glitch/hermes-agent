@@ -8,141 +8,93 @@ import type { ServerDraft } from '../app/deep-links'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog'
-import { Codicon } from '../ui/icon'
 import { Switch } from '../ui/switch'
 import type { Inventory } from './inventory'
 import { McpAdd } from './mcp-add'
 import { McpTools } from './mcp-tools'
 
-interface Props {
-  readonly profile: string
-  readonly catalog: Inventory<McpServers>
-  readonly needle: string
-  readonly hosted: boolean
+export type McpPanel =
+  | { readonly name: string; readonly revision: string }
+  | { readonly add: ServerDraft | null }
+
+/** The MCP dialogs a Connections card or Add your own opens; `useInstallLink` opens the add review a
+ *  `hermes://mcp/install` link asked for. */
+export const useMcpPanel = (profile: string) => {
+  const link = useInstallLink(profile, 'connectors')
+  return useState<McpPanel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
 }
 
-type Panel = { name: string; revision: string } | { add: ServerDraft | null }
-
-export const Mcp = ({ catalog, profile, needle, hosted }: Props) => {
+export const McpDialog = ({
+  profile,
+  catalog,
+  panel,
+  open,
+}: {
+  readonly profile: string
+  readonly catalog: Inventory<McpServers>
+  readonly panel: McpPanel
+  readonly open: (panel: McpPanel | null) => void
+}) => {
   const { t } = useServices()
-  const link = useInstallLink(profile, 'connectors')
-  const [panel, open] = useState<Panel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
-  const [off, setOff] = useState(false)
   const listing = catalog.value
   if (!listing) return null
   const { servers, revision } = listing
-  const shown = servers.filter(
-    row =>
-      (!off || !row.enabled) &&
-      [row.name, row.target, row.transport].some(s => s.toLowerCase().includes(needle)),
-  )
-  const selected = panel && 'name' in panel ? servers.find(row => row.name === panel.name) : null
+  const selected = 'name' in panel ? servers.find(row => row.name === panel.name) : null
   const write = async (operation: (client: WireClient) => Promise<unknown>) => {
     if (await catalog.write(operation)) open(null)
   }
   return (
-    <>
-      <div className="cap-filters">
-        <select
-          className="me-auto"
-          value={off ? 'off' : 'all'}
-          aria-label={t.t('settings.mcp.allServers')}
-          onChange={e => setOff(e.currentTarget.value === 'off')}
-        >
-          <option value="all">
-            {t.t('settings.mcp.allServers')} ({servers.length})
-          </option>
-          <option value="off">
-            {t.t('connectorsPage.segment.off')} ({servers.filter(row => !row.enabled).length})
-          </option>
-        </select>
-        <Button disabled={catalog.disabled} onClick={() => open({ add: null })}>
-          <Codicon name="add" />
-          {t.t('connectorsPage.add.action')}
-        </Button>
-      </div>
-      {!shown.length && !hosted && (
-        <p>{t.t(servers.length ? 'connectorsPage.page.noMatchTitle' : 'connectorsPage.page.emptyTitle')}</p>
-      )}
-      <div className="cap-grid">
-        {shown.map(server => {
-          const { name, enabled, oauth, signed_in, problem, target, transport } = server
-          const state = !enabled
-            ? 'serverOff'
-            : problem
-              ? 'serverError'
-              : oauth && !signed_in
-                ? 'serverNeedsAuth'
-                : 'serverOn'
-          return (
-            <article key={name} className="cap-card" data-server={name}>
-              <button type="button" className="cap-open" onClick={() => open({ name, revision })}>
-                <span>
-                  {t.t('connectorsPage.card.kindCustom')} · {transport.toUpperCase()}
-                </span>
-                <strong>{name}</strong>
-                <span>{target}</span>
-                {problem && <span className="text-destructive">{problem}</span>}
-              </button>
-              <div className="cap-actions">
-                <small>{t.t(`connectorsPage.card.state.${state}`)}</small>
-                <Switch
-                  size="xs"
-                  checked={enabled}
-                  aria-label={name}
-                  disabled={catalog.disabled}
-                  onCheckedChange={value =>
-                    void write(client => client.call('mcp.enable', { name, revision, enabled: value }))
-                  }
-                />
-              </div>
-            </article>
-          )
-        })}
-      </div>
-      {panel && (
-        <Dialog
-          open
-          onOpenChange={value => {
-            if (!value) open(null)
-          }}
-        >
-          <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
-            {'add' in panel ? (
-              <McpAdd
-                draft={panel.add}
-                profile={profile}
-                revision={revision}
-                disabled={catalog.disabled}
-                onAdd={params => void write(client => client.call('mcp.add', params))}
-              />
-            ) : !selected || panel.revision !== revision ? (
-              <>
-                <DialogTitle>{panel.name}</DialogTitle>
-                <DialogDescription>{t.t('connectorsPage.tools.conflictTitle')}</DialogDescription>
-                <Button onClick={() => open(selected ? { name: selected.name, revision } : null)}>
-                  {t.t('connectorsPage.tools.conflictReload')}
-                </Button>
-              </>
-            ) : (
-              <Details
-                server={selected}
-                profile={profile}
-                revision={revision}
-                disabled={catalog.disabled}
-                write={write}
-                refresh={catalog.refresh}
-              />
-            )}
-            {catalog.error && (
-              <p role="alert" className="cap-error">
-                {catalog.error}
-              </p>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+    <Dialog
+      open
+      onOpenChange={value => {
+        if (!value) open(null)
+      }}
+    >
+      <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
+        {'add' in panel ? (
+          <McpAdd
+            draft={panel.add}
+            profile={profile}
+            revision={revision}
+            disabled={catalog.disabled}
+            onAdd={params => void write(client => client.call('mcp.add', params))}
+          />
+        ) : !selected || panel.revision !== revision ? (
+          <>
+            <DialogTitle>{panel.name}</DialogTitle>
+            <DialogDescription>{t.t('connectorsPage.tools.conflictTitle')}</DialogDescription>
+            <Button onClick={() => open(selected ? { name: selected.name, revision } : null)}>
+              {t.t('connectorsPage.tools.conflictReload')}
+            </Button>
+          </>
+        ) : (
+          <Details
+            server={selected}
+            profile={profile}
+            revision={revision}
+            disabled={catalog.disabled}
+            write={write}
+            toggle={enabled => {
+              // The switch keeps the dialog open: it follows its own write to the revision that
+              // write made, so only someone else's change reads as a conflict.
+              let next = ''
+              void catalog
+                .write(async client => {
+                  await client.call('mcp.enable', { name: selected.name, revision, enabled })
+                  next = (await client.call('mcp.list')).revision
+                })
+                .then(done => done && next && open({ name: selected.name, revision: next }))
+            }}
+            refresh={catalog.refresh}
+          />
+        )}
+        {catalog.error && (
+          <p role="alert" className="cap-error">
+            {catalog.error}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -152,17 +104,19 @@ interface DetailProps {
   readonly revision: string
   readonly disabled: boolean
   readonly write: (operation: (client: WireClient) => Promise<unknown>) => Promise<void>
+  /** Turns the server on or off for new chats; the dialog stays open on the new state. */
+  readonly toggle: (enabled: boolean) => void
   readonly refresh: () => Promise<void>
 }
 
-const Details = ({ profile, server, revision, disabled, write, refresh }: DetailProps) => {
+const Details = ({ profile, server, revision, disabled, write, toggle, refresh }: DetailProps) => {
   const { t, backends, bridge } = useServices()
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
-  const { name, transport, target, problem, oauth, signed_in } = server
+  const { name, transport, target, problem, oauth, signed_in, enabled } = server
   const ref = { name, revision }
   const connect = async (action: 'probe' | 'login') => {
     setError('')
@@ -230,6 +184,10 @@ const Details = ({ profile, server, revision, disabled, write, refresh }: Detail
           </Button>
         </div>
       )}
+      <label className="flex items-center gap-2 text-xs">
+        <Switch size="xs" checked={enabled} aria-label={name} disabled={disabled} onCheckedChange={toggle} />
+        {t.t('features.connections.sheet.availableToAgents')}
+      </label>
       {oauth && signed_in && <p className="text-xs">{t.t('settings.mcp.authenticatedTitle')}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || !!problem} onClick={() => void connect('probe')}>
