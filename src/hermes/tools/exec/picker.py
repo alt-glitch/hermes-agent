@@ -13,13 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from hermes.core.units import Seconds
+from hermes.core.units import seconds
 from hermes.tools.exec.policy import Which, docker_binary
 from hermes.tools.registry.types import PluginTerminals
 
 type Status = Literal["ready", "needs_setup", "unavailable"]
 
-DOCKER_TIMEOUT = Seconds(2.0)
+DOCKER_TIMEOUT = seconds(2.0)
 
 
 @dataclass(frozen=True, slots=True)

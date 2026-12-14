@@ -87,7 +87,8 @@ def test_no_runtime_at_all(isolated: Path) -> None:
     if is_container():
         assert status == "unavailable" and "Docker socket mounted" in detail
     else:
-        assert (status, detail) == ("needs_setup", "Docker CLI not found — install Docker Desktop, docker-ce, or Podman.")
+        assert status == "needs_setup"
+        assert detail == "Docker CLI not found — install Docker Desktop, docker-ce, or Podman."
 
 
 def test_an_unknown_backend_reads_as_local_and_a_choice_is_written(isolated: Path) -> None:
