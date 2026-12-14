@@ -310,16 +310,20 @@ class Commands:
     async def _queue(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
-        if not rest:
+        if not rest and not inbound.media:   # a bare caption on a photo is a turn (`main` cb77a97eef)
             await rt.say(route.session, target, rt.labels("gateway.queue.usage"))
             return
-        receipt = await rt._send(route, inbound, target, [request], rest, "queue")
+        text, attachments = await rt.prepared(served, inbound, rest) if inbound.media else (rest, ())
+        receipt = await rt._send(route, inbound, target, [request], text, "queue", attachments)
         if running and receipt is not None and receipt.status == "queued" and not receipt.duplicate:
             await rt.say(route.session, target, rt.labels("gateway.queue.queued"))
 
     async def _steer(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
+        if inbound.media:   # a steer carries words only: it all goes as the next turn (`main` 01c3262c4e)
+            await self._queue(served, inbound, target, route, request, rest, running=running)
+            return
         if not rest:
             await rt.say(route.session, target, rt.labels("gateway.steer.usage_idle"))
             return

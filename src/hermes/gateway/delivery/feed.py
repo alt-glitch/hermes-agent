@@ -141,6 +141,7 @@ class Feed:
         self.task: asyncio.Task[None] | None = None
         self.reacting: set[asyncio.Task[None]] = set()
         self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
+        self.started_at = 0.0                   # when this conversation's latest turn started (Unix seconds)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
         self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
         self.handled = 0
@@ -152,6 +153,8 @@ class Feed:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
     def push(self, item: ev.Event | Say | Retarget) -> None:
+        if isinstance(item, ev.TurnStarted):
+            self.started_at = time.time()   # as it happens, not when the queue reaches it (the grace window)
         self.pushed += 1
         self.queue.put_nowait(item)
 

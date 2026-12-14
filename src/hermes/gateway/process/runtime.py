@@ -37,7 +37,7 @@ from hermes.gateway.keys import address
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
-from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
+from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, MediaKind, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
@@ -445,6 +445,34 @@ class Runtime:
                     text: str) -> None:
         """What the model is to receive (`inbound.media.prepare`); sent now, or held to join what the same
         sender sends next (`inbound.burst`)."""
+        text, attachments = await self.prepared(served, inbound, text)
+        settle = served.adapter.caps.settle
+        running = self.app.services.live.running(route.live_session) is not None
+        busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
+        # `main` never cuts into a turn that has just started for a Telegram follow-up sent within its grace window.
+        waits = running and self._in_grace(route.session, inbound)
+        if settle is None and busy is None:
+            await self.bursts.release(route.session)
+            await self._send(route, inbound, target, [request], text, "queue" if waits else self.settings.busy_mode,
+                             attachments)
+            return
+        await self.bursts.hold(route.session, inbound, target, request, text, settle=settle, busy=busy,
+                               attachments=attachments, waits=waits)
+
+    def _in_grace(self, session: SessionId, inbound: Inbound) -> bool:
+        """`main`'s Telegram follow-up grace (`_hm_in_telegram_grace`): a text or voice message sent (or edited)
+        from 1 s before to `HERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS` (3; 0 turns it off) after the running turn
+        started waits for it, whatever the busy mode."""
+        feed = self.feeds.get(session)
+        if (inbound.chat.platform != "telegram" or feed is None or not feed.started_at
+                or any(ref.kind is not MediaKind.VOICE for ref in inbound.media)):
+            return False
+        grace = self.settings.followup_grace
+        return grace > 0 and -1 <= inbound.at - feed.started_at <= grace
+
+    async def prepared(self, served: Platform, inbound: Inbound, text: str) -> tuple[str, tuple[str, ...]]:
+        """*text* with what the message carries made readable (`inbound.media.prepare`: voice transcribed,
+        documents inlined, the sender named in a shared chat), and its pictures as attachments."""
         from hermes.gateway.inbound import media
 
         policy = self.router.policy
@@ -452,17 +480,7 @@ class Runtime:
                  if media.shared(inbound, policy.group_per_user, policy.thread_per_user) else None)
         prepared = await media.prepare(inbound, text, served.adapter, self.home.path, label=label,
                                         transcribe=self.transcribe, stt=self.settings.stt)
-        attachments = tuple(await asyncio.to_thread(self._attach, prepared.images))
-        text = prepared.text
-        settle = served.adapter.caps.settle
-        running = self.app.services.live.running(route.live_session) is not None
-        busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
-        if settle is None and busy is None:
-            await self.bursts.release(route.session)
-            await self._send(route, inbound, target, [request], text, self.settings.busy_mode, attachments)
-            return
-        await self.bursts.hold(route.session, inbound, target, request, text, settle=settle, busy=busy,
-                               attachments=attachments)
+        return prepared.text, tuple(await asyncio.to_thread(self._attach, prepared.images))
 
     def _attach(self, images: list[Any]) -> list[str]:
         """Stage the turn's images as the session's attachments (the model sees each image)."""
@@ -472,7 +490,7 @@ class Runtime:
     async def _flush(self, burst: Burst) -> None:
         route = self.router.route(burst.head.chat, burst.head.sender, burst.head.message_id)
         await self._send(route, burst.head, burst.target, [burst.request, *burst.absorbed], burst.text,
-                         self.settings.busy_mode, tuple(burst.attachments))
+                         "queue" if burst.waits else self.settings.busy_mode, tuple(burst.attachments))
 
     async def recover(self) -> None:
         """At start, in arrival order: first the inputs this gateway kept because their session

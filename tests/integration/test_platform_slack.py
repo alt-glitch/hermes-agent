@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -337,3 +338,37 @@ def test_a_list_routes_those_emoji_on_any_message(world: World) -> None:
     standin.wait(lambda: len(standin.sent()) == 2)
     assert _user_texts(log) == ["hi there", "reaction:added:✅"]
     assert standin.sent()[1].get("thread_ts") == asked
+
+
+# --- a captioned /queue or /steer keeps what it carries (harness 31; `main` cb77a97eef, 01c3262c4e) -------------------
+
+NOTES = {"id": "F9", "name": "notes.txt", "mimetype": "text/plain", "size": 17,
+         "url_private_download": "/files-pri/T1-F9/notes.txt"}
+
+
+def test_an_idle_queue_caption_keeps_its_file(world: World) -> None:
+    standin, home, log = world([{"text": "Summarised."}])
+    _connected(standin, home)
+    standin.files["/files-pri/T1-F9/notes.txt"] = b"call mom at five\n"
+    standin.user_says("!queue summarize this", files=[{**NOTES, "url_private_download":
+                                                      f"{standin.url}{NOTES['url_private_download']}"}])
+    standin.wait(lambda: len(standin.sent()) == 1)
+    asked = _user_texts(log)[0]
+    assert "summarize this" in asked and "call mom at five" in asked
+
+
+def test_a_busy_steer_with_a_file_is_queued_whole_never_steered(world: World) -> None:
+    release = threading.Event()
+    standin, home, log = world([{"text": "First done.", "until": release}, {"text": "Read the notes."}])
+    _connected(standin, home)
+    standin.files["/files-pri/T1-F9/notes.txt"] = b"call mom at five\n"
+    asked = standin.user_says("start something long")
+    standin.wait(lambda: len(_user_texts(log)) == 1)
+    standin.user_says("!steer and read this", thread_ts=asked,
+                      files=[{**NOTES, "url_private_download": f"{standin.url}{NOTES['url_private_download']}"}])
+    standin.wait(lambda: any("queued" in m.get("text", "").lower() for m in standin.sent()))
+    release.set()
+    standin.wait(lambda: len(_user_texts(log)) == 2)
+    first, second = _user_texts(log)
+    assert "call mom at five" not in first   # the running turn was not steered with the words alone
+    assert "and read this" in second and "call mom at five" in second
