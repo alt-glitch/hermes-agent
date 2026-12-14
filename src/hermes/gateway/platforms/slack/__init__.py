@@ -105,6 +105,7 @@ class SlackAdapter:
         self._reacted: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._dms: dict[tuple[str, str], str] = {}
         self._reaction_turns: Recent[str] = Recent()   # ids of reaction turns: no message has them
+        self._reactions_heard: Recent[str] = Recent()  # reactions the hooks heard: Slack redelivers what it saw unacked
         self._observer: ReactionObserver | None = None
 
     def observe_reactions(self, observer: ReactionObserver) -> None:
@@ -194,7 +195,9 @@ class SlackAdapter:
         """The hooks hear the reaction first (their errors never block it); the turn it starts, if any, is a
         message under the reaction's own id, which no reply threads under and no reaction marks."""
         context, synthetic = await reader.reaction(event, payload)
-        if context is not None and self._observer is not None:
+        heard = f"{event.get('type')}:{event.get('event_ts')}:{event.get('user')}:{event.get('reaction')}"
+        if context is not None and self._observer is not None and heard not in self._reactions_heard:
+            self._reactions_heard.add(heard)
             await self._observer(context)   # the hooks log their own errors and never raise (`Hooks.emit`)
         if synthetic is None:
             return None

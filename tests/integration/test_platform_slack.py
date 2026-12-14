@@ -372,3 +372,20 @@ def test_a_busy_steer_with_a_file_is_queued_whole_never_steered(world: World) ->
     first, second = _user_texts(log)
     assert "call mom at five" not in first   # the running turn was not steered with the words alone
     assert "and read this" in second and "call mom at five" in second
+
+
+def test_a_redelivered_reaction_is_heard_once(world: World) -> None:
+    """Slack sends an event again when its acknowledgement came late (a slow hook); the hooks hear it once."""
+    standin, home, log = world([{"text": "first answer"}])
+    heard = _hooks(home)
+    _connected(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: len(standin.sent()) == 1)
+    standin.react(standin.messages[("D1", asked)], "eyes")
+    _heard(heard, 1)
+    with standin.lock:
+        frame = next(f for f in standin.envelopes.values() if (f["payload"].get("event") or {}).get("reaction"))
+    again = standin.push(frame["type"], frame["payload"], retry=1)
+    standin.wait(lambda: any(a.get("envelope_id") == again for a in standin.acks))
+    standin.react(standin.messages[("D1", asked)], "tada")   # a later reaction is still heard
+    assert [h["reaction"] for h in _heard(heard, 2)] == ["eyes", "tada"]
