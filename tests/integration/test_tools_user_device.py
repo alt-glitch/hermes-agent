@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -80,8 +81,8 @@ class Computer:
         if params["grant"] not in self.minted:
             raise DeviceRequestError(4403, "unknown grant")
         if "hang-forever" in params["command"]:  # an app that never answers: wait until the server gives up
-            gave_up = threading.Event()
-            while not cancelled():
+            gave_up, until = threading.Event(), time.monotonic() + 45  # bounded: a server that never gives up fails
+            while not cancelled() and time.monotonic() < until:
                 gave_up.wait(0.05)
             raise DeviceRequestError(0, "the request was stopped")
         env = {"HOME": str(self.root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
