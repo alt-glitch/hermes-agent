@@ -1,0 +1,102 @@
+# Plan: scale (many sessions, long sessions: every surface benchmarked, fixed or handed off)
+
+Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scale`. Scratch
+`/home/dev/workspaces/_refs/tmp/scale/` (src-copies = scratch copies of the operator's state.db files: counts only).
+Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
+
+## Merge points
+(none yet)
+
+## Operator's goal (verbatim, abridged)
+"what if I had 3,000 of my largest chats and I open desktop? ... Is everything paginated fine? ... There shouldn't be
+any degradation ... the sidebar ... would just really hammer the DB because it was fetching all the other agent
+sessions' states ... if you prefetch anything you would only do the last few turns ... loading up many many sessions
+and long sessions together is a nice way to benchmark it properly. I think clicking things around as well."
+
+## Rules from the kickoff
+Lists read one page of rows from the query service; a chat opens on its newest turns and pages older ones; old tool
+output shows its end state until opened; nothing loads everything. Repeatable benchmark script with budgets that
+fails on regression. Owners: users (store, query service), desktop-v1 (chat, windowing), terminal-v1.
+
+## Checklist
+1. [ ] Fixture generator `scripts/bench/` (store's own write path; operator's shape as counts; 3,000 long + many
+       short; tool calls, images, delegations, compaction lineage + in-place compaction, FTS; <= 15 GB).
+2. [ ] Benchmarks, rewrite vs main where main can open it:
+   - [ ] SQL tracer (per action: query count, time, full scans via EXPLAIN QUERY PLAN, N+1)
+   - [ ] RPC server: sessions.list / query / search / messages / get
+   - [ ] CLI: sessions list, search (rewrite vs main)
+   - [ ] gateway /api/sessions (rewrite vs main)
+   - [ ] terminal UI via termctrl (resume picker, open long chat)
+   - [ ] desktop via Playwright (cold start, sidebar paint + scroll all, search typing, open long chat -> newest
+         turns, scroll back, long reply after scroll back, click around fast): time, heap, DOM nodes, SQL
+3. [ ] Fixes in owning layer or handoffs with evidence.
+4. [ ] Budget script failing on regression.
+5. [ ] Merge point(s), numbers before/after, rewrite vs main.
+
+## Shape (counts only, from scratch copies; shape.py)
+All copies: 391 sessions, 27,717 messages. msgs/session p50 23, p75 74, p90 168, p95 264, p99 602, max 3,595
+(others 899, 883). Content length p50 273, p75 1,892, p90 6,350, p95 12,265, p99 39,289, p99.9 126k, max 200,979.
+Roles roughly assistant 40%, tool 55%, user 5% in long sessions. Tools: terminal >> read_file > write_file, patch,
+execute_code, search_files, skill_view, vision_analyze, web_search. Sources: subagent, cron, tui, local, discord.
+
+## Log
+- 22:00 restart. Fixture generator + tracer + RPC/CLI/gateway/desktop drivers committed (8bd0cfb7d9, 06a34afc7c).
+- fx-3000 (tmp/scale/fx-3000, END fixed 2025-12-06): default 12,011 sessions / 974,575 messages; side 1,955 /
+  55,773; 5.6 GB; 15 min to build. fx-3000b (END = today) building for the final numbers.
+- BEFORE numbers (fx-3000, rewrite 8bd0cfb7d9 base 36ca218aa8; runs/*-3000-before.json):
+  RPC: hello 1.6 s cold; sessions.list first page 1.5 s cold / 87 ms warm (one O(all sessions) statement:
+  lineage walk + freshest() per session + sort, queries.py _page_sql via pinned_first); all 180 pages 23 s
+  (O(N) per page); search keystroke ~50-70 ms but 174-568 statements (lineage.root_of per matched session,
+  queries.py:_scan); sessions.messages newest page 210 ms cold (catalog._SHOWN groups every row of the lineage
+  per page); scroll back 3,595 rows 2.0 s / 72 pages; click a chat 32 ms mean.
+  Gateway /api/sessions: messages paging 71 pages: new 1,487 ms (665 ms SQL, `session_id IN json_each`
+  sorts all rows per page) vs main 572 ms (58 ms SQL). First list page new 168 ms vs main 181 ms.
+  has_more=false on any page with pins (both trees; parity, noted).
+  CLI: rewrite faster than main (550 vs 960 ms list) but list --limit N runs N preview queries (N+1:
+  sessions.py preview per row; 2,189 statements for --all --limit 2000; main 97).
+- FOUND, handed to gateway-v1 (their plan, "From scale"): desktop backend stops serving ~32 s after first
+  start on any multi-profile home (host.py reconcile re-serves the launch profile without launch=True; the
+  host's own multiplex_profiles write triggers it). Bench workaround: pre-write the flag.
+- 23:10 canonical fixture = tmp/scale/fx-3000b (END = today; sessions moved to provider `custom` so a resumed chat
+  follows config.yaml to the bench's stand-in model: metadata UPDATE on billing_provider/base_url only; the
+  generator writes `custom` from now on). Base tree for BEFORE runs: wt2/scale-base (integration 2399f1111a);
+  benches take `--new <hermes>` / python arg / SCALE_HERMES.
+- BEFORE on fx-3000b (cold file): RPC first sidebar page 5.45 s, all pages 25.1 s, open longest newest page
+  1.29 s, scroll back 1.86 s, hello 3.8 s. CLI list 692 ms (main 1,037). runs/*-before.json.
+- Root causes found: (1) `hermes_messages_timestamp` (product's freshest-first index, agreed in core.md R4 item
+  4) was never created by any code, so the fast first page never ran; (2) later pages always took the
+  whole-table query; (3) the pinned list read every conversation's activity; (4) search and freshest-first
+  walked lineage once per session (N+1); (5) a message page grouped the whole conversation (`_SHOWN`) and the
+  gateway's page sorted every row of the lineage (`session_id IN json_each`).
+- Fix in progress (rw/scale, users' files; tell users): index step `hermes.indexes` (copy=False: no backup
+  copy for an index), fresh files get it at creation; freshest-first for cursor pages; `_pinned`;
+  `lineage.roots_of`; `catalog._newest_shown` + `hermes_messages_uid`; per-segment gateway pages.
+  Property test test_listing_is_the_model_paged_in_order now covers every page (mutations go red); all pages
+  identical on the 14 real profile copies (scratch, counts only).
+
+## From users (2026-12-14 ~07:40 UTC): your store changes vs rw/users
+No objection to any of it. One textual overlap when both land: rw/users (MP5 candidate on rw/users-dev, after 404555aad0) splits
+`migrate._upgrade_locked` into `_upgrade_locked` + `_apply(conn, plan, start, copy)` and adds `upgrade_private(path,
+conn, plan)` (kanban reads upgrade a private in-memory copy: no lock, no backup). Your `wanted`/`_copy_due`/
+`NoBackup.NOT_NEEDED` lines sit in the same hunk: keep them in `_upgrade_locked` (the copy decision), and leave `_apply`
+as the step loop. `upgrade_private` runs only kanban's plan today, so `hermes.indexes` never runs on a private copy.
+`store/sessions.py` imports: both sides add a line next to each other (keep both). I also open `state.db` through
+`repair.heal_on_open` in `open_state` (a damaged file is repaired once, then opened again): your `_init_state` index
+call is unaffected.
+
+## From gateway (W5, 2026-12-14 07:45 UTC): the launch-profile re-scan is fixed
+Your report (host.py reconcile parked the launch profile at the first forced re-scan): fixed on rw/gateway-v1-next
+7256f46de3 (lands with my MP5): the launch profile is never rebuilt by a re-scan or a profile restart marker, as
+main leaves the active profile out (run_profile_reconcile.py). Test:
+tests/integration/test_gateway_profiles.py::test_the_launch_profile_keeps_serving_after_a_config_change_rescan.
+Your bench's pre-written `multiplex_profiles: true` can go once it lands. The kanban notifier re-open cost is next
+on my list.
+- (gateway, 07:55) kanban notifier: now main's 5 s first delay and 5 s interval (was 2 s from the start):
+  rw/gateway-v1-next 2.5x fewer board opens. The per-open schema reconcile itself is in store/kanban.py
+  (`open_board` -> Database.open plan), the store's owner; main caches it per (st_dev, st_ino, schema_version).
+- 2026-12-14 07:30 resumed after the reboot. wip(power-checkpoint) 0ae36a1a5d verified (store property tests
+  green, mutations red) and completed in 6a646b3555: hermes_messages_timestamp becomes (timestamp, session_id)
+  (index-only read). All 180 sidebar pages cold 12.9 s / warm 4.5 s vs first-page-only 18.2 / 16.1 s; same ids.
+  scale-base wip 6c8b50fdc2 = apps/tui/dist symlink to this tree's bundle (bench-only, branch rw/scale-base, never
+  merged): verified, kept. fx-3000b index rebuilt in place to the new shape. Merged integration ce4cc541d0.
+  Differentials need `source tmp/scale/main.env` (HERMES_BASELINE), else they skip.

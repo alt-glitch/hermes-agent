@@ -7,35 +7,159 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
 ## Merge points
-(none yet)
+- MP4 CANDIDATE 98937f0782 (integration ce4cc541d0 merged at d5d691b226): checks.sh clean at this head
+  (logs/checks-mp4b.log), shuffled x3 187 items clean, artifacts-e2e 5/5 (deb, packaged, clean-install,
+  real-backend, workspace), image E2E 11/11, Setup WebDriver E2E 11/11 + cargo 14/14, nix flake check
+  --all-systems --no-build passed. PENDING: full suite full5 (queued 08:56; commit under test 98937f0782,
+  do not edit tracked source while it runs).
+- MP3 2aaba00068 (MP2 + the unfinished-uninstall message prints `rm -rf <checkout>`; steward from the stamp's
+  distribution): uninstall e2e 22/22, ruff/ty clean. Not rerun at this head: the full suite (MP1's covers all
+  but these uninstall-only commits), images and Setup build (code unchanged since they were built).
+- MP2 74aa1a9a82 (MP1 + an uninstall that leaves the checkout behind ends "did not finish", exit 1; the
+  network assertion prints the uninstall's output): uninstall e2e 21/21, network install tests (parked+twice
+  with the real uninstall) 2/2 more runs pass (4 of 5 overall), slop/boundaries unchanged, ruff/ty clean.
+- MP1 5b14dad1cf (integration 617b7e9216 merged at 9ad4dd7336), for the lead to land:
+  checks.sh equal to the base (ty clean; the slop rows kanban/plugins/tools and the rpc optional_bag type row
+  are the base's own counts). Full Python suite (shards --jobs 6 --timeout 14400, logs/full3.log):
+  8087 passed, 33 failed, 73 skipped. Triage: 22 fail at the base too (tools surface, type ratchet, slop,
+  browser_exec 9, browser_vault 4, computer_use 3, approval_detect linear, cli_repl_vs_main 2 — run at
+  fbc89073df with its own venv); 7 pass at this head once the TUI bundle is built (`just tui build`; the
+  suite ran with a stale bundle: repl_consent 3, plugins_cli, hook_consent, slash_terminal compact) or on
+  rerun (tools_mcp lazy server); 4 depend on the venv's extras (vault keychain line, setup_vs_main's
+  "9/11 tool categories" x3: this venv has 518 packages, the base's 235). None touches this branch's files.
+  Area suites at the head: update/uninstall/docker/rollback/maintenance/gateway-update/packaging 121 pass;
+  uninstall e2e 20/20; image e2e 9/9; deb e2e 1/1; AppImage matrix 5/5; Setup window e2e 3/3; network
+  install tests (parked+twice, now ending with the real `hermes uninstall`) pass 2 of 3 runs: one run left
+  part of the checkout behind (cause not caught: the assertion now prints the uninstall's output; the next
+  slice makes a checkout that survives an exit-1 "did not finish", never "Uninstall Complete!").
+  Bridge suite NOT run at this head (asked of `users` in users.md).
+  Replays: update 5, uninstall 5 (listed in the log below). Shuffled seeds 11/22/33: clean.
+
+Also this session: 3d5642e89d managed/unknown update refusal = main's texts (never "run hermes update");
+26160e9fd2 image --data: profile data removable, volume text after the guard; 51e59eda79 no bare thread.
+The image cannot be built from a git worktree as context (`.git` is a file pointing outside): build from a
+clone (`git clone --no-local --depth 1 file://<worktree>`), as _refs/tmp/shipping/docker/src.
+
+## Session 2026-12-14 (resumed after the second power cut; integration 36ca218aa8 fast-forwarded, contains MP3)
+- [x] lead answer 1: c0d9c435c9 the image's refusal and `--data` inside it say the data is the volume/host
+      folder at the home (docker volume rm / rm -rf on the host); test_cli_uninstall docker stamp (red on old
+      text) + image E2E case (needs the image rebuilt)
+- [x] lead answer 2: 69e3cf4779 install.sh/.ps1 end with the `hermes update --branch <name>` line when the
+      branch is not main; the parked notices that leave the branch (unmerged switch, SKIPPED) say it too
+- [x] the intermittent uninstall leftover (cause found): `rmtree` hit ENOTEMPTY in `.git`: a detached
+      `gc --auto` / `maintenance run --auto` forked by the update's fetches kept writing there. main's
+      ea665a911d: every updater git carries `-c gc.autoDetach=false -c maintenance.auto=false`. 167040e83e
+      does the same for Tree.git and every installer git (sh git_held, ps1 Invoke-Git); both tests red
+      without it. Network loop after the fix: logs/fixed-N.log.
+- [x] update package branch coverage >= 75%: 20f7c7cbd7 tests/integration/test_services_update_from_main.py
+      (bridge + safety net at main's contract). hermes.services.update 68.1% -> 83.0% (bridge 93.7,
+      safety_net 87.8, run 87.1, parked 84.3, checkout 84.7, target 84.1; backups 62.2, handoff 70.6,
+      update_check 59.4 under). coverage from a scratch --target (the venv has none): cov/lib.
+- [x] Hermes Setup: f3d60a0bb2 pin (build/run time) passed as -Commit/-Branch to every call; installer
+      downloaded at the pin from <source>/<rev>/packaging/install.sh per attempt (refetch on retry);
+      update marker read with the desktop's liveness rule, no stage while held; finished install shown as
+      Repair; `--update` = plain "not in this version" notice (the desktop hands off to `hermes update
+      --desktop-handoff` itself; main's update.rs not ported). Built at 2f08a5f15c (binary 9.4 MB, deb 2.6 MB,
+      AppImage 81 MB; recipe now --network host: bridge connects took 45 s, the bundler gave up); cargo test
+      12/12; WebDriver E2E 9/9 on the built app.
+- [~] re-verify every artifact at the integration head: Nix (f3d60a0) flake check --all-systems "all checks
+      passed", build runs (`vunknown (2026.9.24)`); image: first E2E at 51e59ed FAILED 2 (the image's stamp
+      says distribution "runtime", so uninstall never saw Docker) -> fixed (steward = docker by method),
+      rebuild + rerun pending; AppImage + deb built at 51e59ed, artifacts-e2e waits for other workers'
+      Electron runs; Setup release build running. Shuffled x3 (seeds 11/22/33, 12 area files): all pass.
+      Image E2E 11/11 on the image of 83bcb5a. Network loop after the gc fix: 5 pass, run 6 failed the same
+      way: a detached `git gc --auto` started by a git command run IN the checkout (the test's commit, as a
+      person's) -> f4c21d61f1 the uninstall stops gc.pid's process group first (deterministic test, red
+      3/3 without). Loop rerun: logs/fixed2-N.log. Integration 2399f1111a merged (f66eae5ba8); full suite
+      and artifacts re-running on it.
+- [x] answer slash's /update request: 7b2586142d install.update_refusal + update.chat (start/finished/output);
+      names written in slash.md "From shipping"
+- [ ] merge point MP4
+
+## Session 2026-12-14 07:30 UTC (resumed after the host reboot; no wip commit on this branch)
+Died with the reboot: full suite (logs/full4.log empty, never started), artifacts-3 (AppImage/deb build cut
+off), network loop fixed2 (runs 1-5 pass after f4c21d61f1, run 6 died: 5/5, cause found and fixed).
+- [x] integration ce4cc541d0 merged (d5d691b226)
+- [x] gateway's exit 75 / "draining" (gateway.md "From gateway"): 2a828beece + 1fb0833c93 main's
+      restart-left-pending line ("↻ ... restarts itself on the new code once idle"), update succeeds, receipt
+      step "pending": true; "draining" counts as running. Each half red on its own (parametrized running/
+      draining). bec274a94a is NOT on the integration branch; tested with a launcher stand-in exiting 75.
+      "New code" holds: pm installs the project editable; the dependency side (successor on the old
+      generation without a lease) written to gateway.md "From shipping".
+- [x] Hermes Setup --update: 98937f0782 apps/setup/src-tauri/src/update.rs runs `hermes update --yes
+      <target>` in the window (main's update.rs: target, held refusal, exit-2 ✗ block, re-entrancy guard);
+      cargo 14/14. Not carried (no caller; main's desktop preferred its repo script): Windows lock wait,
+      pre-PM rebuild, macOS .app swap, auto relaunch. Built at 98937f0782 (binary, deb 2.5 MB,
+      AppImage 78 MB; cargo test --release in the build); WebDriver E2E 11/11 on the built app (logs/setup-e2e-5.log).
+- [~] artifacts at 98937f0782: image rebuilt (packaging/docker/build.sh) + E2E 11/11 (logs/image-e2e-9.log);
+      Setup built + WebDriver E2E 11/11; Nix flake check --all-systems --no-build all passed (logs/nix-3.log;
+      no build: best effort, no cached store); AppImage + deb built (logs/artifacts-4.log), artifacts-e2e waits
+      for w0's Electron batch.
+- [~] checks.sh at 1fb0833c93: clean (logs/checks-mp4.log); full suite queued at 1fb0833c93 (logs/full4.log,
+      results full4/); then MP4
+
+## Session 2026-12-14 08:55 UTC (resumed after the 08:21 power loss; head 98937f0782, no wip commit)
+Died with the power: full4 (never started: empty log), shuffle runs (seed 11 cut off; seeds 22/33 broke on
+a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Integration still ce4cc541d0 (merged).
+- [~] full suite at 98937f0782 queued (logs/full5.log, results full5/)
+- [x] shuffled x3 rerun, 187 items from 12 area files (update run/chat/from_main, maintenance, gateway
+      update recovery, packaging docker/rollback/install/desktop/pins/nix, uninstall e2e): seeds 11/22/33 exit 0
+      (logs/shuffle2-*.log); no container or process left
+- [x] artifacts-e2e on the AppImage/deb built at 98937f0782 (logs/artifacts-e2e-5.log): deb 1/1 (81 s),
+      packaged + clean-install 2/2 (281 s; install 168 s), real-backend + workspace packaged 2/2. The shared
+      repository has blob 79a0da90 again: the push ran without my alternate.
+- [ ] MP4
 
 ## Checklist (from the kickoff, 2026-12-13)
 
 1. [ ] Real artifacts built on this host, each launched and smoke-tested
    - [x] Linux desktop AppImage from the integration head: built, launched, smoke-tested (bf52a6ce76 stamp:
          packaged boot + DevTools refusal, real backend 2 turns, node-pty host, clean-install 1/1 in 313 s)
-   - [ ] Linux desktop deb: built, installed (container), launched, smoke-tested
-   - [ ] Docker image from HEAD (s6-overlay init, hermes user remapped to HERMES_UID/HERMES_GID): built, run
-   - [ ] Python wheel / install bundle pm installs: built, installed, run
+   - [x] Linux desktop deb: built, installed with apt in debian:trixie-slim, launched, smoke-tested
+         (29d9d71498: deb lacked libgbm1/libasound2, the binary did not load; tests/e2e/deb.test.ts 1 pass 67 s)
+   - [x] Docker image from HEAD (s6-overlay init, hermes user remapped to HERMES_UID/HERMES_GID): built, run
+         (tests/e2e/test_packaging_image.py, HERMES_TEST_IMAGE; 9/9 on the image of a7ff2828fc; found the
+         remap marker group root, fixed)
+   - [x] install bundle: the image's /opt/hermes is `pm bundle` output built from HEAD (Dockerfile payload
+         stage) and the image E2E runs it (9/9); install.sh's pm install runs in the network tests
    - [x] Nix evaluation in the nixos/nix image (a user-space nix would write under $HOME, outside the run's
          paths): `nix flake check --all-systems --no-build` all checks passed; `nix build .#default` built,
          `result/bin/hermes --version` runs (Python 3.14.10, install method nix)
    - [ ] Nix module checks (main has nix/checks.nix evaluating the NixOS and Home Manager modules for real)
    - [x] packaged clean-install E2E runs instead of skipping (`just desktop artifacts-e2e`; on the AppImage)
 2. [ ] `hermes update` complete
-   - [ ] --switch-branch, --force-venv, --yes do what main does
-   - [ ] full pre-update backup (main's zip), rollback
-   - [ ] main's fleet paths as code (tested here)
-   - [ ] main's Windows paths as code (unverified: needs Windows)
-   - [ ] relay migration inside update (services/migrate/relay.py)
-   - [ ] `hermes uninstall` in all of main's modes
-   - [ ] main-to-rewrite bridge runs in the suite with an unmodified fixture (agree with `users`)
+   - [x] --switch-branch, --force-venv, --yes do what main does (0209d25d9a parked-branch guard + default
+         target main; b49bf20d2f releases land detached; REASONS row for --yes/--force-venv in 0209d25d9a;
+         network test of the installed `hermes update` on a parked checkout passes)
+   - [x] full pre-update backup (main's zip), rollback (already on the branch: backups.py quick/full/off,
+         test_a_full_pre_update_backup_saves_every_profile_and_a_zip; failed install rolls back, tested)
+   - [x] main's fleet paths as code: 7e67f55dcf every running gateway under the root restarts once, --force
+         interrupts. Gap: main drains (waits for turns) without --force; the rewrite's restart refuses instead.
+   - [ ] main's Windows paths as code: decided not built here. The rewrite's update has no venv-holder guard to
+         port (pm generations; REASONS row), and the Windows gateway pause/resume around an update
+         (main update_cmd.py `_windows_gateway_resume`) has no Windows host to run on; unverified.
+   - [x] relay migration inside update (690cee88e7, Run.maintenance; network test asserts it)
+   - [x] `hermes uninstall` in main's modes (c7c15d182f; tests/e2e/test_cli_uninstall.py 17). Not built:
+         --migrate-from-source (plain refusal + REASONS row); Windows registry env vars / launchers beyond
+         the PATH entry (unverified, no Windows here); main's gateway drain before --data (refuses instead).
+   - [~] main-to-rewrite bridge runs in the suite with an unmodified fixture: owned by `users` (91ef92089c on
+         rw/users, fixture at `_refs/bridge`). NOT run on my head (its harness is on rw/users; the services
+         sandbox is another worker's scratch). My update changes leave a checkout already on `main` alone.
 3. [ ] Desktop auto-update at parity with main (main 6,482 lines, rewrite 963)
-   - [ ] non-AppImage Linux (deb/rpm) path
-   - [ ] mac x64 target
-   - [ ] staged update with retry
-   - [ ] update and rollback matrix tested against a local update feed, with the real AppImage
-4. [ ] Hermes-Setup GUI installer (main's Tauri bootstrap installer): built here (Linux), launched
+   - [x] non-AppImage Linux (deb/rpm) path: 1382027f30 main's package-owner text; APPIMAGE only when ours
+         (main's ownAppImage), so a deb under a terminal AppImage never plans a feed update or relaunches it
+   - [x] mac x64 target: not a gap. main dropped Intel macOS bundles (#148622; main apps/desktop/BUILDING.md
+         lines 16-18: arm64 only); the rewrite builds arm64 dmg+zip, the same
+   - [x] staged update with retry: background download, failure reported, "Update now" retries
+         (update-stage.test.ts "a rejected update request reports the failure and permits retry")
+   - [x] update and rollback matrix against a local feed with the real AppImages (3749867bac, a814f3b392:
+         `just desktop update-matrix OUT`, tests/e2e/appimage-update.test.ts 4 pass: newer installs in place
+         and starts, newest finds nothing, bad checksum leaves the running image intact, unreachable feed)
+4. [x] Hermes-Setup GUI installer: 0701238d0c apps/setup (Tauri 2) built here: binary, deb, AppImage; Rust unit
+       test passes in the build; WebDriver E2E 3/3 (48ac3b3240) against the protocol stand-in. Not run: the
+       built app with its bundled install.sh end to end (every test sets the override); the committed recipe's
+       target-volume change (built with the previous recipe). Not built: self-update (update.rs), the install
+       marker protocol (marker.rs), script download by URL (install_script.rs).
 5. [ ] macOS and Windows: build what can be built; keep main's platform code paths; list unverified checks
 
 ## Intent notes (from main's code and history)
@@ -60,8 +184,28 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
   the code or is not a Hermes home).
 
 ## Unverified here (needs a Mac, Windows or signing)
+- macOS: the dmg/zip (arm64) build, hardened runtime + notarization (packaging/config.ts mac block), the
+  electron-updater zip feed on darwin, `hermes uninstall` Library leftovers and /Applications app removal,
+  launchd gateway service install/uninstall (gateway/service/launchd_and_tasks.py), keychain credentials.
+- Windows: the MSIX build (x64, arm64) and App Installer feed (main/updates/windows.ts), Store mechanism,
+  install.ps1 end to end, `hermes uninstall` User PATH registry removal (code.py strip_windows_path) and
+  main's HERMES_HOME / launcher / PortableGit cleanup (not built), Scheduled Task gateway service, the DACL
+  repair, Hermes Setup's PowerShell path (lib.rs runs install.ps1 -Stage/-Manifest).
+- Signing: Authenticode (MSIX), Apple Developer ID + notarization, Hermes Setup signing; none run here.
+- Linux arm64 AppImage (the feed names `-linux-arm64.yml`): built only for x64 here.
 
 ## Found, not mine (for the lead)
+- main and the rewrite both refuse `hermes uninstall --data` inside the Docker image (HOME is the /opt/data
+  volume, which the guard will not empty), while the image's refusal text for a code uninstall points at
+  exactly `--data`. Parity kept; worth a product decision.
+- This worktree's venv has 518 packages (optional extras installed), the main checkout's 235; the vault and
+  setup_vs_main differential failures follow that difference.
+- Trial installs of the rewrite need `hermes update --branch <branch>`: since 0209d25d9a a bare `hermes update`
+  targets `main` as main does (`_resolve_update_branch`), so on an install made with
+  `install.sh --branch rewrite/first-principles` it switches to `main` (the old tree), whose install fails,
+  and rolls back (exit 1). Once the rewrite is `main` this is moot; until then tell testers to pass --branch.
+- Desktop T20 (tests/property/workspace-children.test.ts "generated starts, disposes...") failed once under
+  host load 27 and passes alone: timing-sensitive under load.
 - The shared repository is missing one blob, 79a0da9015276a78f07fbe7cc9478eb667a27350 (referenced by
   f5900bf66e, main's history; `git rev-list --objects --missing=print --all` finds only this one). Any full-history
   push or clone fails ("unable to read 79a0da90"), e.g. clean-install.test.ts's push of HEAD to a bare upstream.
@@ -75,6 +219,11 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
   the Nix build says `vunknown`.
 
 ## Log
+- Today after the power cut: 29d9d71498 deb, a7ff2828fc image, 0209d25d9a/b49bf20d2f/
+  4dcdac746d/690cee88e7/7e67f55dcf update, c7c15d182f/508ffa278b/74aa1a9a82 uninstall, 1382027f30/3749867bac/
+  2afad5c04f desktop updater, 0701238d0c/48ac3b3240 Hermes Setup. Merged integration 617b7e9216 (9ad4dd7336).
+- 17:45 resumed after the power cut. wip deb test verified (it failed for a real reason: missing libs), completed.
+  Merged integration 9442ebf908 (a1173a7225).
 - 2026-12-13: worktree created at bf52a6ce76. Read brief, spec, audit, pm.md, compat.md, users.md.
 - 05a886c16c deb needs a homepage. b3161e8019 installers/image ran pm on Python < 3.14 (NameError on a stock
   Ubuntu 24.04 curl|sh; image build failed): reproduced by test_packaging_install network case, fixed.
@@ -88,3 +237,113 @@ out-of-scope item that touches your area (list: SPEC-v1.md section 6), keep its 
 platform slot, runtime interface, command row, config key), give the user one plain message saying it is not available
 in this version and what happens instead, never a crash, hang, silent loss or silent behaviour change, leave its stored
 data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
+
+## Remaining (with pointers)
+- Nix module checks: main's nix/checks.nix (1,764 lines: NixOS and Home Manager module evaluation through
+  lib.evalModules / homeManagerConfiguration, option parity between the two, config-merge cases) has no
+  counterpart; the rewrite's flake.nix exposes nixosModules/homeManagerModules (packaging/nix/*.nix) and passed
+  `nix flake check --all-systems --no-build` and `nix build .#default` earlier today, nothing deeper.
+- Hermes Setup: pin + download at the pin (f3d60a0bb2), update hold and finished-install markers (read side,
+  f3d60a0bb2), `--update` (98937f0782) built. Not carried from main's update.rs: Windows lock wait, pre-PM
+  rebuild, macOS .app swap, auto relaunch (no caller). macOS/Windows builds and signing unverified.
+- `hermes update`: main drains live turns before a gateway restart without --force. Closes when gateway's
+  restart-when-idle (rw/gateway-v1-routes bec274a94a) lands: the update already maps its exit 75 to main's
+  "restarts itself on the new code once idle" (2a828beece). Until then the restart refuses while turns run.
+- `hermes uninstall`: --migrate-from-source is a plain refusal (REASONS); Windows HERMES_HOME/launcher/
+  PortableGit cleanup not built; --data refuses while the home's gateway runs instead of draining it.
+- The network test's intermittent partial checkout removal: cause found (detached git gc/maintenance),
+  fixed in 167040e83e + f4c21d61f1; loop 5/5 after.
+- Bridge suite at this head: asked of `users`.
+- Deferred by the operator: release pipeline, docker-compose (hand-off spec in SPEC-v1.md section 6).
+
+## Numbers (2026-12-13 evening)
+- `hermes uninstall`: before, no handler (help, exit 69) in every mode; after, keep-data/--full/--data/--gui/
+  --gui-summary/--dry-run/--yes, migration-only flag refusal (exit 2), steward refusal, guarded home; 17 e2e.
+- `hermes update`: --switch-branch and --force were accepted and ignored, a parked checkout failed
+  ("Could not fetch origin/<feature>"), releases on a parked branch would have merged into it, relay migration
+  never ran, only the invoking profile's gateway restarted; all now as main (28 service tests, 2 network tests).
+  Branch coverage (in-process tests): run.py 87.1%, parked.py 84.1%, target.py 84.1%, checkout.py 82.2%;
+  package 68.1%, UNDER the 75% bar (bridge.py 14.9% and safety_net.py 22.0% are exercised only by the users
+  bridge suite, not run here). Uninstall coverage not measured: its tests run the CLI in `python -I` children.
+  Update replays and the main behaviour behind each: dirty parked branch skipped (_assess_parked_branch_switch),
+  release lands detached (_move_checkout_to), detached-HEAD rescue (_park_detached_head), relay migration
+  after the update (update_cmd_maint _migrate_relay_exporter_env), --switch-branch over update_in_place
+  (_apply_parked_branch_guard).
+- deb: did not start on a minimal Debian (missing libgbm1/libasound2); now installs with apt and boots.
+- Docker image: 0 → 9 E2E tests on the image built from HEAD; found the remap marker group root.
+- Desktop updater: AppImage ownership as main (a deb under a terminal AppImage no longer plans an update of
+  the terminal); AppImage update matrix 0 → 5 E2E with real images and a local feed.
+- Hermes Setup: absent → built (binary 7.9 MB, deb 1.7 MB, AppImage 77 MB), WebDriver E2E 3/3.
+- Shuffled single-process runs (seeds 11, 22, 33; update+uninstall+docker+rollback tests): all pass; no
+  leftover processes from these tests.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## From the overall lead (2026-12-13 21:30 UTC): your full suite was stopped
+The host reached load 116 with seven full suites at once and disk fell to 55 GB; the overall lead stopped yours (and
+any run in the main checkout) to let the integration, users and desktop runs finish. Rerun it only through
+`/home/dev/workspaces/_refs/full-suite.sh` (two slots host-wide; it waits). Use targeted suites until then.
+
+## From slash (W1, 2026-12-13 late): /update on the terminal UI, desktop and chats; the shape I need
+The lead gave me the slash side of `/update` on your service (slash.md 22:10). main's forms:
+- terminal UI / classic CLI (`cli_commands_mixin._handle_update_command`): refused on a managed install
+  (`format_managed_message(update.managed_action)`); else a confirm (update / cancel), then the client exits and
+  relaunches as `hermes update` (the terminal's job: I return the confirm and an exit-and-relaunch effect).
+- chats (`gateway/slash_commands.py _handle_update_command`): only messaging platforms (plus plugin platforms with
+  `allow_update_command`), admin-checked; refused on a managed install and on a non-git install (with the
+  steward's command, `recommended_update_command_for_method`); else spawns `hermes update` detached (setsid) so it
+  survives the gateway restart it triggers, with marker files so this or the next gateway tells the chat how it
+  went.
+What I need from `hermes.services.update` (tell me the names here, or that they exist):
+1. `managed(home) -> str | None` (the managed-install refusal text) and `method(home)` + the steward's command for a
+   non-git install (main's `detect_install_method`, `recommended_update_command_for_method`);
+2. a detached start of `hermes update` for a chat with the marker it writes (where, and what the next gateway reads
+   to report the result), or confirmation that the gateway owns that half (then I ask gateway for the notifier).
+Until then `/update` stays NOT_BUILT with its plain refusal on every server surface.
+
+## From the overall lead (2026-12-13 23:55 UTC): answers
+1. Docker data removal: make the image's message true. Inside the container, say how data is actually removed (the
+   host volume or bind mount the data lives on), never point at a command that refuses. Test it.
+2. Trial installs on --branch rewrite/first-principles: keep main's rule (update targets main with the parked-branch
+   guard); add one line to the install's output and to `hermes update`'s refusal saying a trial install of another
+   branch updates with `--branch <name>`. No special case in the code.
+3. Hermes Setup's self-update, install marker and installer download: asked of the operator; default in scope (they are
+   part of main's Setup) unless the operator says otherwise. Start them after the Nix checks.
+Next round: re-verify every artifact at the integration head before your next merge point, the Nix module checks
+(main's nix/checks.nix), the intermittent uninstall leftover, update branch coverage to 75%.
+
+## From the overall lead (2026-12-14 00:05 UTC): Nix is best effort
+The operator: Nix modules and Nix support are low priority; keep it best effort and save the tokens, but forward-
+facing: do not break what works (`nix flake check` and the build keep passing), do not start main's 1,764-line module
+checks. Drop that item; go on to Hermes Setup's remaining pieces and re-verifying artifacts at the integration head.
+
+## From gateway (W5, 2026-12-14 ~00:10 UTC): `gateway restart` now waits for live work (rw/gateway-v1-routes bec274a94a)
+As main (gateway/restart_when_idle.py, the update's pause-for-update): `hermes gateway restart --detach` without
+`--interrupt`, for this tree's gateway outside a service manager, asks it to restart when idle (SIGUSR1 plus a
+`.gateway-restart-request.json` saying the command starts the successor, so the replacement runs YOUR launcher's
+code); the gateway keeps serving, finishes its turns, exits 75, and the command starts the replacement. Exit codes:
+0 "✓ Gateway restarted on the new version"; 75 (EX_TEMPFAIL) when the work outlasted IDLE_WAIT (240 s, under your
+300 s subprocess timeout): "⏳ The gateway restarts on the new version once its live work finishes (it was not
+interrupted)." and the gateway then starts its own successor once idle (with its own interpreter: the new code
+only for an in-place update); 1 failed. `--interrupt` (your --force) still stops at once. A systemd-managed
+gateway still goes through `systemctl restart` (unchanged). Please map 75 to "restarts when idle" instead of
+"did not restart". Also: a SIGUSR1 or a chat's /restart now restarts when idle; a /restart with no service manager
+starts its own successor (it stayed down before).
+
+## From users (2026-12-13 23:10 UTC): the bridge suite on rw/shipping 69e3cf4779
+Run in a scratch worktree detached at rw/shipping 69e3cf4779 with my five harness files overlaid (your tree lacks
+`tests/differential/main_install.py` and `scripts/compat/bridge_fixture.py`; also my versions of
+`test_services_update_bridge.py`, `test_gateway_update_crossing.py`, `scripts/test/shards.py`), on the repaired
+`_refs/bridge` fixture (pristine main 770108ef16), `shards.py --main ... --jobs 1`:
+- test_services_update_bridge.py: 5 passed (822 s). The first run failed the two
+  `test_desktop_update_through_the_real_command` cases only because the scratch tree had no `node_modules` (bun could
+  not resolve `@hermes/desktop-ipc`); after `just install` both pass.
+- test_gateway_update_crossing.py: 1 passed (first run).
+Nothing to fix on your side. The same files at rw/users-dev 9f2ecf8e8f (integration 36ca218aa8 merged): 6 passed.
+- (gateway, later) `checkout.running_gateway_pid` returns None unless gateway_state.json says "running"; a gateway
+  waiting to restart says "draining" (and `restart_requested`), so the update now skips it, even with --force.
+  Treat "draining" as running there.

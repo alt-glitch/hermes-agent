@@ -1,0 +1,376 @@
+# Plan: plugin-api (API 1 extensions for the seven in-scope ports)
+
+Worker `plugin-api`. Worktree `/home/dev/workspaces/_refs/wt2/plugin-api`, branch `rw/plugin-api` (from
+rewrite/first-principles 9442ebf908, which holds plugins' merge point 69c050dad8). Wrapper
+`/home/dev/workspaces/_refs/wt2/plugin-api.sh`. Scratch `/home/dev/workspaces/_refs/tmp/plugin-api/`.
+Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plans/plugins-v1.md "From ports (...)".
+Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
+
+## Merge points (newest first)
+- **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
+  skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
+  effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
+  and ruff all passed; boundaries/patterns clean; slop/type rows = the base's only (kanban module_string, plugins and
+  tools module_state, rpc optional_bag). Differential vs main (tests/differential/test_plugins_elevenlabs_music_vs_main.py,
+  7 tests: 25 calls equal incl. requests/files/tracks.jsonl/details, bad settings, opus, no key), multipart and
+  length corpora vs main, integration (5). Replays: 6 of main's behaviours red (tmp/plugin-api/replays/music/
+  replay.py). Branch coverage of the port's modules 82% (proof-music/coverage.txt; rpc 78, inputs 66). Shuffled
+  single-process x3 (seeds 11/22/33, 26 tests): all pass, 0 threads alive; leftover pids 0/0/1 (the count's one
+  transient). Area suites (all test_plugins* integration/e2e/property): one failure only, test_plugins_cli
+  [terminal-ui] "Terminal UI files are missing" (no TUI bundle in this worktree, as at MP1). Full suite not run.
+- **MP1: rw/plugin-api 83ada3f0e3** (API 1.6 part one: delegation backends, backend selection, asking commands,
+  CLI ui, model facts/profiles, redact_value, strict/config/env_first settings, ToolCall.surface,
+  SessionFacts.cron_job, cache_dir, plugin.state; live delegation settings after a rebuild; api_mode refused).
+  Contains rw/plugins-v1 f96e83a019 (land that first or with this) and integration 617b7e9216 (merged
+  d4cfd3f541). API_VERSION says 1.6 while 1.5 ([[http]], rw/gateway-v1-routes) is not in this tree: land the
+  gateway's routes before or with this. Checks on the frozen port tree (proof/checks.txt): ty all passed;
+  ruff/boundaries/patterns clean; slop and type rows = the base's only (kanban module_string, plugins and tools
+  module_state, rpc optional_bag). Shuffled single-process x3 (seeds 11/22/33, 27 tests): all pass, 0 threads,
+  0 leftover processes (proof/summary.txt). Branch coverage of the new modules (proof/coverage-mine.txt): 73%
+  total against 75% (agent/delegation/backends 87, bindings/backends 84, bindings/delegation 79, runtime/backends
+  90, runtime/facts 57: the terminal pickers need a TTY; port cli 67, store 70, slash 69, routes 65, presets 76).
+  Replays: 6 of main's fixes red (Progress). Area suites at the earlier head: only base/env failures
+  (core_tools_surface R4, ratchet/slop base rows, test_plugins_cli[terminal-ui]: no TUI bundle built in these
+  worktrees, unverified on base); area rerun on the frozen port tree (proof/area.txt, all test_plugins*, test_agent_delegation*, test_agent_session*): one failure only, test_plugins_cli[terminal-ui], "Terminal UI files are missing" (no TUI bundle built in this worktree). Full Python suite not run.
+- **Port MP: rw/port-advanced-delegation 5bf7a2c983** = MP1 + the port (976255fcb1,
+  d63075f0dd, packaging 6b0c513dd1, editor tests). Port + API tests pass (differential vs main 3, integration
+  6 + 10 + 5).
+
+## Task (from the kickoff)
+- [x] Design the extensions once, as typed parts of API 1 (this file, "Design").
+- [ ] Build in slices, each with integration tests at the plugin boundary and one real port unblocked as its proof
+      (port finished on rw/port-<name>, merge point recorded in plans/ports.md).
+- [ ] Desktop plugin SDK: shape agreed in plans/desktop-v1.md; SDK module + host wiring, small footprint.
+- [ ] Every seam typed; nothing a port needs reached by a private import. A merge point per green slice.
+
+## Base
+- Branch merged rw/plugins-v1 at f96e83a019 (fast-forward from 9442ebf908): plugins' unlanded answers to "From
+  ports" (b877ac0168 data folder + program("chromium"), c0e835a625 core-era keys, 3b938618f8/4b3c290c17
+  session.end, b2b2fa0366 unbound families refused, 7428443ff2 byterover). **Every merge point of mine contains
+  them; land rw/plugins-v1 first or with mine.**
+- checks.sh baseline at f96e83a019 (tmp/plugin-api/runs/checks-base-f96e83a019.txt): ty 14; ruff/boundaries/patterns
+  clean; slop rows kanban module_string 1, plugins module_state 2, tools module_state 5; types rpc optional_bag 29;
+  just typecheck/lint/fmt-check 0. Nothing may rise above these.
+- Port branches: I take over rw/port-<name> in their worktrees `_refs/wt2/port-<name>` (all clean, the ports workflow
+  stopped blocked); said so in plans/ports.md.
+
+## Design (API 1.6: everything plugin-api adds ships as one minor version in v1.0)
+
+Versions: 1.5 is the gateway's `[[http]]` (rw/gateway-v1-routes); plugins reserved 1.6 for their additions and handed
+the "From ports" requests to me, so **1.6 = this design**. A manifest using any key below declares `api = "1.6"`;
+an older `api` with a 1.6 key is a manifest problem naming the key (the 1.2/1.3 rule). Claimed in plugins-v1.md and
+gateway-v1.md under "From plugin-api".
+
+Principles (from the reference repos and API 1's own): what Hermes must know without importing stays in the
+manifest (labels, names, route keys, which config a backend owns; Home Assistant's manifest + config entries, VS
+Code's `contributes`); behaviour sits on a per-family protocol class with default methods in the SDK (as
+`hermes_plugin.memory.MemoryProvider`; llm's plugin hookspecs return objects with methods), never `hasattr`; the
+types a family exchanges are defined once in the SDK and core imports them (as `hermes_plugin.platform` is the
+gateway's); plugin rows reach Hermes' registries as values carried on the session (`plugins.providers.catalog`
+precedent), never module-level registration. Every call into plugin code goes through `runtime.call` (deadline,
+every exception). main's names where users and authors know them (`delegation.backend`, `terminal.backend`,
+`route_task`, `task_parameters`, `has_page`, `evaluate`, `doctor_checks`).
+
+### G1. The plugin handle and calls (`hermes_plugin.Plugin`, `ToolCall`, settings)
+- **Data folder of a previous-API plugin**: done by plugins (b877ac0168: main's
+  `plugin-data/agent-plugin-<slug>-<sha8>/` opened in place). Proven again by the music port's differential test.
+- **Settings** (`[settings.<key>]`, new optional keys):
+  - `strict = true`: a stored value of the wrong type or outside `choices` is refused, never replaced by the default:
+    reading `plugin.settings[key]` raises `SettingError(key, value)` (a `PluginError`) whose text is main's
+    ("plugins.entries.<id>.settings.<key> is 'x'; use one of a, b"). The rest of the mapping reads normally. A tool
+    that lets it propagate shows that text to the model (the tool binding shows every `PluginError` plainly: its
+    docstring already says it is words a person reads). Music (choices before billing), bubblewrap (a typo never
+    widens a sandbox).
+  - `config = "dotted.path"`: a read-only fallback location in config.yaml used when the plugin's own entry is
+    unset (camofox's `browser.camofox.*`, `browser.command_timeout`, `browser.restrict_evaluate`...). YAML type kept.
+    Not allowed under `plugins.` (another plugin's entries) or a path the manifest could use to read credentials
+    (nothing in config.yaml is a credential by contract; `.env` is never reachable this way).
+  - `env_first = true`: the setting's `env` variable beats stored values (main camofox's precedence for
+    CAMOFOX_USER_ID etc.); default stays "env when the user set nothing".
+  Order for a read: env_first env -> own entry -> `config` fallback -> env -> default; strict applies to whichever
+  stored value was taken.
+- **Where the conversation is shown**: `ToolCall.surface` (and `CommandCall.surface`): the platform of the
+  top-level conversation (`cli`, `tui`, `desktop`, `telegram`, ..., `cron`, `api_server`, `acp`, `webhook`,
+  `kanban`); equal to `platform` except in a delegated child, where `platform` is `subagent` (main's
+  `session_surface()`).
+- **Cron job**: `ToolCall.cron_job` and `SessionFacts.cron_job` (the job id of a cron run's session, "" otherwise);
+  camofox's durable identity.
+- **Hermes' media and cache folders**: `plugin.cache_dir(kind)`, kind one of `audio`, `images`, `video`,
+  `documents`, `screenshots`, `web`: `<home>/cache/<kind>` (the folders MEDIA delivery trusts,
+  core/media_delivery.py:25), created 0700; writing there is allowed, pruning is the writer's. Replaces reaching
+  through `plugin.home` (music, sound effects, camofox).
+- **A path as the agent's terminal sees it**: `plugin.visible_path(path, *, session_id) -> str` (main's
+  `to_agent_visible_cache_path`): the host path, or its mount inside a Docker/SSH/plugin terminal backend.
+- **URL policy**: `plugin.check_url(url, *, private_ok=True) -> UrlVerdict(url, refusal)`; `refusal` is
+  `Refusal(message, host, rule, source)` or None, with browser_exec's own messages (tools/browser/urls.py,
+  tools/net): secret in URL, cloud metadata, `security.website_blocklist`.
+- **Side task with pictures**: `plugin.complete(task, system, user, *, images=(), temperature=None, ...)`;
+  `images` are `(mime, bytes)`; `[[task]] inherit = "vision"` (one of Hermes' own task names) takes route, model,
+  timeout and temperature from `auxiliary.<inherit>` wherever `auxiliary.<task>` sets none (main's
+  `inherit_from`, fd5df5fe8e).
+- **Redaction of vault values**: `plugin.redact(text, *, session_id="")` also masks the exact values the browser
+  vault registered for that session (main's `redact_registered_vault_values`).
+- **Root profile**: `plugin.root_home` (the root profile's directory: equal to `home` in the root profile), for
+  stores main's plugins inherited from the root (google accounts).
+
+### G2. Backend families bound into the registries the built-ins use
+SDK `FAMILIES` gains three, each with a protocol module and a host binding:
+
+| family | selected by | protocol (`hermes_plugin.<module>`) | bound into |
+|---|---|---|---|
+| `terminal` | `terminal.backend` / `TERMINAL_ENV` | `terminal`: `Backend`, `Capabilities`, `Job`, `Finished`, `BackendError`, `BackendDegraded`, `TerminalSetup` (moved from tools/exec: core imports them) | the terminal backend table every reader uses (environment, policy unavailable/isolated, default_cwd, file/code routing, wizard, doctor, status, metrics "other") |
+| `delegation` | `delegation.backend` | `delegation`: `DelegationBackend` (base class: `summary`, `route_keys`, `task_parameters(config)`, `description(config)`, `route_task(task, config) -> Route`), `Route`, `RouteRefused`, `RESERVED_TASK_PARAMETERS`, `ROUTE_KEYS` | delegate_task: schema extension, routing, pinning per session, fail closed |
+| `browser_page` | the session that holds the page (no key) | `browser`: `PageBackend` (`has_page(session_id)`, `evaluate(session_id, expression, *, secret)`) | browser_vault: the backend holding the session's page wins over CDP |
+
+`[[backend]]` gains optional keys, each checked against its family: `summary` (one line for pickers), `check`
+(`check(plugin) -> str | None`: why it cannot run, 2 s; main's `is_available` + reason), `doctor`
+(`doctor(plugin) -> list[DoctorRow(ok, label, detail)]`, `hermes doctor`), `setup` (lines `hermes setup` prints after
+the pick; main's `setup_instructions`), `prompt` (terminal: `prompt(facts: TerminalFacts, plugin) -> str`, called
+only while it is the selected backend), `route_keys` (delegation). A built-in name is refused (`local`, `docker`,
+..., delegation `default`). The factory is `factory(plugin) -> <protocol object>` for delegation and browser_page,
+and `factory(setup: TerminalSetup, plugin) -> Backend` for terminal (one per conversation, closed at teardown like a
+built-in). Rows reach the tools layer (which may not import `hermes.plugins`) as typed values: `hermes.tools` owns the
+seam types (`PluginTerminal`, `PluginPages` rows on `ToolContext.backends`), `hermes.plugins.bindings.*` builds
+them from manifests with every call through `runtime.call`, and the agent/surfaces pass them in.
+- **TerminalSetup** (read-only, request bubblewrap 2): everything `Setup` has (home, profile, conversation, host_cwd,
+  environ after passthrough, skill_env, which, scratch) plus `configured_cwd` (`terminal.cwd` as written), `home_mode`,
+  `timeout`, `sandbox_dir`, `user_home`, `scratch_dir` (the one the system prompt names and TMPDIR points at),
+  `staging_dirs` (attachments, images, composer pastes), `write_denied` (file-safety paths and prefixes), `key`
+  (stable across re-creation of the conversation's environment).
+- **Backend selection and own config** (all families; advanced-delegation 3 and 4, bubblewrap setup): `plugin.backends`:
+  `list(family) -> tuple[BackendInfo(name, label, summary, available, reason, route_keys), ...]` (default/built-ins
+  first), `selected(family) -> str`, `select(family, name, *, session_id="", apply_now=False)` (writes the family's key in
+  the user's config.yaml, comments kept, refused on a managed install and for an unavailable backend; `apply_now`
+  rebuilds that session's tools at its next turn, never for forks or subagents), `config(name) -> Mapping` and
+  `update_config(name, change)` for a backend this plugin declares (delegation: `delegation.backends.<name>`, a
+  transactional comment-preserving read-modify-write).
+
+### G3. Commands and CLI that ask (advanced-delegation 5, 6)
+- `CommandCall.ask_choice(title, choices: Sequence[Choice(value, label, description)]) -> str | None`: buttons on
+  chats that have them, a numbered list elsewhere, the clarify picker in CLI/TUI/Desktop; None where nothing can ask.
+- `CliContext.ui`: `choose`, `checklist`, `ask(prompt, secret=False, default="")`, `confirm`; `CliContext.models`:
+  `providers()` (rows the user has credentials for, plus custom endpoints), `models(provider)`, `efforts(provider,
+  model)`, `tiers(provider, model)`, `known(provider)`; `CliContext.profiles() -> Profiles(names, active)`. The
+  editor never hard-codes Hermes' provider catalog.
+
+### G4. Model providers (google 1, 2, 3, 6)
+- `[[provider]] names = [...]`: other spellings of the provider id, used wherever core normalises a provider name
+  (`model.provider`, `fallback_providers`, `auxiliary.*.provider`, `hermes auth`, `hermes model`); a built-in's name is
+  refused. One pool (`credential_pool.<id>`).
+- Rows the previous Hermes wrote: no API. The host reads `expires_at_ms` when `expires_at` is absent and keeps the
+  row's non-Hermes top-level fields as `Credential.extra`, writing them back on refresh.
+- `[[provider]] status = "m:f"` (`status(credentials, plugin) -> ProviderStatus(logged_in, label, lines)`) and
+  `sign_out = "m:f"` (`sign_out(credentials, plugin, *, revoke, account) -> SignedOut(removed, revoked, message)`),
+  wired into `hermes auth status|logout|disconnect` and the desktop accounts RPC.
+- `[[provider]] efforts = { "<model>" = [levels] }` for the setup picker.
+
+### G5. Lifecycle (google-meet 2)
+- An enabled shipped port whose pins are unmet gets its side environment prepared at `hermes update` and at the first
+  gateway/CLI start after the upgrade (never inside a turn), once with main's backoff record; until ready it is
+  listed with the reason.
+
+### G6. Desktop plugin SDK for an agent plugin's page (music/sfx 2 a-f)
+Shape proposed in plans/desktop-v1.md "From plugin-api" (object or taken as agreed). Summary: Desktop loads an
+enabled agent plugin's `[[page]] surface = "desktop"` module from the active connection (an RPC returns its source
+and digest, so a remote Hermes works), reviewed and enabled with the same digest consent as a local desktop plugin
+(its own opt-in, off after install as in main). New areas `transcript.toolMedia` (one frame per drawn card, sized by
+the frame, `fallback()` asks the host to draw its built-in player) and `transcript.directive`; `ctx.rpc(method,
+params, {timeoutMs})` limited to the plugin's own `[[rpc]]` (wire limit 1 MiB: audio travels as bytes the host
+fetches through its media route and hands the frame as a blob, `file.resolveUrl()`); `ctx.onEvent` for the plugin's
+tools' `tool.complete`, its declared events and its settings change; `host.state.profile/connectionId`; host actions
+as typed messages (composer submit/insertText, openSession, notify, openWorkspace for a registered workspace page,
+navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit Button, Codicon, DropdownMenu*.
+
+### Request ledger (every numbered item: build in slice, answered, deferred)
+- elevenlabs-music: 1 answered b877ac0168; 2a-f S5; strict settings S2; surface S2; local surface names S2 (check);
+  generated audio folder S2 (`cache_dir`).
+- elevenlabs-sound-effects: 1 answered b877ac0168; 2a-f + directive area S5; cache_dir S2.
+- google-meet: 1 answered 3b938618f8/4b3c290c17 (gateway expiry asked of gateway); 2 S6; 3 answered c0e835a625;
+  4 answered b877ac0168.
+- advanced-delegation: 1, 2, 3, 4, 5, 6 S1; 7 (daybreak) deferred: 0 of 14 homes use it, it needs the turn's
+  owner-chat verdict and the Codex catalog; a route with `daybreak: true` is refused plainly ("not available in this
+  version"), never run without it; 8 (desktop Subagents page) desktop worker, presets as `[[rpc]]` in the port.
+- camofox: 1, 2, 3, 6 S2; 4 S2 (cron_job); 5 S4.
+- bubblewrap: 1, 2, 3, 4 S3; 5 S2.
+- google: 1, 2, 3, 6 (efforts) S7; 4 decided: core keeps `gemini` (one implementation of the native wire), LEFT_CORE
+  drops it, the port carries google-ai-ultra only; main's plugin-only Gemini extras (Interactions API, long decode,
+  free-tier refusal, key order) asked of the model owner in gateway-v1.md; 5 root_home S7; card strings S5 if the
+  accounts page lists plugin providers, else deferred.
+
+### Slices (order by reach) and proof ports
+- S1 delegation family + backend selection/config + ask_choice + CLI pickers -> advanced-delegation (3 of 3 homes;
+  today a silent behaviour change).
+- S2 handle and settings (G1) -> elevenlabs-music agent half.
+- S3 terminal family -> bubblewrap.
+- S4 browser_page family + vault redaction -> camofox.
+- S5 desktop plugin SDK -> elevenlabs-sound-effects desktop half (then music's).
+- S6 pins prepared at start -> google-meet.
+- S7 provider extensions -> google (0 of 14 homes select it).
+
+## From plugins (2026-12-13 ~20:00): answer to your 19:40 note
+- Agreed: API 1.6 is one version for both of us. My branch already declares 1.6 (adfa88ea9c, after f96e83a019) for two
+  small members the mobile connector needs: `Plugin.profiles` and `Sessions.silent_runs(*, limit)` (SDK context.py,
+  testing.py FakePlugin/FakeSessions, runtime/handle.py `profiles`, runtime/sessions.py `silent_runs`, REFERENCE
+  top note + Plugin/Sessions rows, api_version.py docstring). When you merge rw/plugins-v1, keep both sets under 1.6
+  (the api_version docstring and REFERENCE intro will conflict textually; take the union).
+- Files of yours I touched after f96e83a019: runtime/handle.py (the `profiles` property only), runtime/sessions.py
+  (`silent_runs` + `AUTOMATED`), sdk context.py/testing.py (those two members). Nothing in bindings/tools.py or the
+  manifest parser. I will not touch runtime/handle.py, bindings/tools.py or the manifest parser again without
+  writing here first.
+- My commits stay as they are (no rewrite).
+
+## Progress log (newest first)
+- (session 5, 2026-12-14 08:55 after the power loss) No wip(power-checkpoint) on any of my branches. Found committed
+  after session 4's last note: rw/plugin-api 602f979fe7 (skills list hides plugin skills: W0's battery item, answered
+  "match main"), c787d37c58 (`plugin.python_child()`, `CliContext.install_program`; e2e test_plugins_requirements);
+  rw/port-camofox ec15ac7ca7 (merged it); rw/port-google-meet 891afa1104 (the port + differential, 5 tests; no proof
+  yet). Died: bwrap shuffled seed 33, bwrap full suite (never got a slot). Camofox proof: coverage 75% total, but
+  shuffled runs show 11 `hermes-plugin-hooks` threads alive at session end (all seeds) and seed 33 had two teardown
+  errors (main's processes left on the test home: managed-persistence and vnc edge) -> to fix before its MP.
+  Now: rw/port-bubblewrap merged rw/plugin-api c787d37c58 -> b47ef9b19f; full suite queued on it (proof-bwrap/full.txt,
+  results tmp/plugin-api/full-bwrap); rerunning shuffled x3.
+- (session 4, 2026-12-14 07:30 after the reboot) Order from the kickoff: Bubblewrap MP, Camofox MP, Google Meet,
+  Google (google-ai-ultra), desktop SDK, coverage 75. Camofox wip cde93d5555 verified: its 9 edge cases were sound;
+  fixed the cut-snapshot check (path shown as $HERMES_HOME/..., as main) and the parser (main appends a tool-loop
+  note after the JSON); the restricted-evaluate case turns main's tool-loop warning off (core guard; see the gap note
+  in the owner's file). Committed 5113459742 (14/14 pass). rw/plugin-api merged integration ce4cc541d0 -> 8ee58681e8
+  (conflict in plugins/__init__.py lazy imports: took both memory names and plugin_pages). rw/port-bubblewrap merged
+  it -> fe0faae447; proof (coverage + shuffled x3) and checks.sh rerunning on fe0faae447; full suite to queue.
+- (session 3) Bubblewrap MP candidate rw/port-bubblewrap be924bd0bd (contains rw/plugin-api 79d7fe9643 = integration
+  2399f1111a + S3 + S4 API part one). Done for it: 2683197796 (Hermes-home listings filter main's two staging folder
+  names: 1404d9e3b1 moved chat inputs to attachments/ + cache/*), trust-anchor + socket/FIFO differential cases
+  (binds.py 54 -> 72%), test_tmp_leak fixed (TemporaryDirectory), docstring: the differential needs pytest's tmp under
+  /tmp (a shuffled run with TMPDIR under $HOME failed 9 cases). rw/plugin-api: 3856b7aca0 rpc late_import back to
+  baseline (integration did the same in 74a54cf057; took theirs at the merge), 3287e2bafc unbound-family sentence lists
+  four families, c86be60bd6 env_first boolean: an unknown word is no value (main's _flag), 2e26c68d9b empty system
+  prompt sends none. Proof dir tmp/plugin-api/proof-bwrap: checks.txt (base rows only), ts.txt (typecheck/lint/fmt 0 in
+  rw/plugin-api, same TS), coverage.txt (new modules 77%: binds 72, home 90, provider 84, sandbox 73, bindings 86),
+  summary.txt (shuffled x3 seeds 11/22/33, 35 tests, 0 threads, 0 pids), replays/bubblewrap/result.txt (7 of 7 red),
+  area.txt (4 fails: 3 stale unbound-family sentence, fixed in 3287e2bafc and rerun green in area-rerun.txt; terminal-ui
+  no TUI bundle). Full suite: running via full-suite.sh -> proof-bwrap/full.txt.
+- (session 3) S4 API part one on rw/plugin-api 14439354da: browser_page family (hermes_plugin.browser.PageBackend,
+  PageSessionId; bindings/pages.py; ToolContext.pages bound per conversation; vault Page carries its channel, secret
+  scripts wrapped, fixed words), ToolCall.redact (masker: force + vault fills), Plugin.check_url -> UrlVerdict
+  (urls.judge), complete(temperature, images) + [[task]] inherit. Test tests/integration/test_plugins_browser_api.py
+  (real Chromium behind a stand-in plugin browser). visible_path dropped (would always be the host path here).
+- (session 3) Camofox port in progress on rw/port-camofox (wt2/port-camofox, venv made): plugins/camofox (client,
+  policy, tools, vault, cli, schemas from main's byte-equal, manifest with settings at main's config/env locations),
+  tests/integration/camofox_standin.py, tests/differential/test_plugins_camofox_vs_main.py (first run: main exits 2,
+  investigating).
+- (session 3, 2026-12-14 after the power cut) Verified wip(power-checkpoint) 323d7a134c on rw/port-bubblewrap: it
+  only adds four HOME-policy/bind cases to the differential (symlinked bind source, dest inside the read-only home
+  under `restricted`, missing source refused in main's words, hide + nested home_allow); 9/9 pass, main's outputs
+  checked by hand to be real outcomes (not two setup failures). Kept as is (branch pushed; no rewrite). The ParamSpec
+  guard + __all__ exports for bindings/terminal.py were already committed in rw/plugin-api 90c7bb2b9b.
+  Next: Bubblewrap merge point (replays, coverage >= 75 on the port + bindings, shuffled x3, checks, area).
+- (session 2) S3 terminal family on rw/plugin-api: b7d198cca1 (hermes_plugin.terminal: contract moved from core,
+  TerminalSetup + host_shell(wrap), DoctorRow; PluginTerminals seam on ToolContext/SurfaceContext; readers:
+  environment, unavailable/unknown, doctor rows, setup picker, PromptFacts.terminal_backend/home_mode), 7cd9343872/
+  bd000e52fc docs, 8f.. user_home = HOME unless profile home. Test tests/integration/test_plugins_terminal_backends.py.
+  Port bubblewrap on rw/port-bubblewrap (f84fbddbfe, d1d5d42923, + tests): differential vs main (sandbox boundaries,
+  settings, code + file tools, cwd=/, HOME policy x5, binds, dot link refusal, profile home), integration with real
+  bwrap (masked cwd reset, state removed at close, strict setting refusal, doctor). Replays 5 red
+  (tmp/plugin-api/replays/bubblewrap/replay.py; the Hermes-home overlay is not replayable: test homes are under /tmp,
+  which the sandbox replaces).
+  Core gaps found (not mine; for the tools/terminal owner): terminal.home_mode: profile does not set commands' HOME to
+  <HERMES_HOME>/home (main did); an operator-set TMPDIR is overridden by the scratch dir (main left it); `hermes -z`
+  counts as single-query mode for execute_code approval (main's -z did not); execute_code on a non-local backend runs
+  in the session cwd (main: its staging dir).
+- (session 2, 2026-12-13 ~22:00) Port elevenlabs-music on rw/port-elevenlabs-music (merged rw/plugin-api 83ada3f0e3 in
+  fdaaedee62): e73aa4f43a tools + rpc + differential, 54f0ce8694 integration + multipart/length corpora + PORTING,
+  dca0f53b4a lint. Differential vs main: 25 calls equal (results, requests, files, tracks.jsonl, details), bad
+  settings, opus, no key; main's data folder opened in place (seeded records). Multipart split byte-equal with main's
+  on 1503 generated replies (stdlib MIME parser instead of the hand-written splitter). Replays of main's behaviours, 6
+  red (tmp/plugin-api/replays/music/replay.py): rearm on zero wait, hard link served, edit parent, v1 inpainting,
+  cleartext endpoint, lost job. checks.sh on the port tree: ty/ruff/boundaries/patterns clean; slop/type rows = base's.
+  Known differences (PORTING.md): music_model refusal lists choices in picker order; typed settings refuse "true"/"30"
+  strings; tracks.audio names a file (wire 1 MiB) instead of a data: URL; ffmpeg 25 s under the RPC limit.
+- S1 (delegation family) built: rw/plugin-api 9bc5c2c49e..d4cfd3f541 (merged integration 617b7e9216 in d4cfd3f541,
+  one conflict in agent/delegation/calls.py: their `call` id kept with my per-task routes). Test
+  tests/integration/test_plugins_delegation_backends.py (8). Replays of main's fixes, each red when put back
+  (tmp/plugin-api/replays/replay.py): 773691ae2f/1c6cd5b8ec undeclared param, 9799efea71 fail closed, 4b6c7f68d9
+  pin, 552f735368 apply_now, 572ecbe43d unknown effort; plus live settings after a rebuild (83ada3f0e3).
+- Port advanced-delegation: rw/port-advanced-delegation 976255fcb1 (on rw/plugin-api). Differential vs main
+  (tests/differential/test_plugins_advanced_delegation_vs_main.py: model routes + profile routes requests equal
+  incl. delegate_task schema; --show + 13 preset commands equal) and integration (4). Found and fixed through it:
+  route report words/order (c5fce8d19b), redact_value API (needed by `preset show`).
+- Decisions in S1: ask_choice exists but every surface answers None (the slash Reply model has no plugin picker;
+  request to cli below); CliContext.ui is only the terminal; plugin.models/profiles() are handle facts.
+- Open in S1: a slash picker effect for plugin commands (cli/slash owner) so ask_choice can be answered.
+
+## Next (in order; each a slice with its port as proof)
+- (session 3) S4 camofox, API still to build on rw/plugin-api: (b) `complete(..., images=, temperature=)` +
+  `[[task]] inherit = "vision"`; (c) `check_url(url, *, private_ok=True) -> UrlVerdict` from tools/browser/urls.Gate
+  (camofox counts as a local browser: private stays reachable; secret, metadata, website blocklist refused with
+  browser_exec's words); (d) `browser_page` family (hermes_plugin.browser.PageBackend has_page/evaluate(secret)) bound
+  into browser_vault ahead of CDP; (e) `redact(text, session_id=)` masks the vault values registered for the
+  session; (f) `visible_path` (host path: the rewrite syncs no cache into docker/ssh). No tool-name collision: the
+  built-ins are browser_cdp/dialog/exec/vault. Port reads browser.camofox.* through `config =` + `env_first`.
+- S2 rest + elevenlabs-music agent half (rw/port-elevenlabs-music, worktree wt2/port-elevenlabs-music, needs
+  `mkwt.sh port-elevenlabs-music` for its venv and a merge of rw/plugin-api). API done for it: strict settings
+  (music_model/output_format choices: main's "is 'x'; use one of" words come from `strict = true`), ToolCall.surface
+  (`_LOCAL_SURFACES` test on `call.surface`), cache_dir("generated/audio"), data_dir (main's
+  agent-plugin-elevenlabs-music-cb9c7304 opened in place, b877ac0168). Port notes from reading main
+  (hermes-official-plugins@b108680 elevenlabs-music, 2k lines): 8 tools, schemas.py is model-visible text (carry
+  as a JSON schema file), billed tools run as background jobs (jobs.py: a job thread the plugin owns; close it in
+  plugin.on_close; job records in data_dir, 7-day keep, is_lost after restart), provenance.py = tracks.jsonl +
+  details/ in data_dir, dashboard/plugin_api.py routes -> [[rpc]] tracks/track/audio (audio as a path the desktop
+  fetches, not a 60 MB data URL: the wire caps plugin.call at 1 MiB). main's split_multipart is a hand-written
+  multipart parser: use the stdlib email parser (BytesParser) instead. Reuse the sound-effects port's
+  audio_length.py and tests/integration/elevenlabs_standin.py (on rw/port-elevenlabs-sound-effects).
+  API still missing for music: an owned per-process state for the plugin (music's running jobs: main kept a
+  module-level `_live` dict, which the slop rules forbid in plugins/ too). Proposal: `setup(plugin)` may return an
+  object, kept by the activation and read back as `plugin.state` (Home Assistant's `hass.data[DOMAIN]`); closed
+  through `plugin.on_close`. Build it first in S2. Packaging: every port needs its
+  `share/hermes-agent/plugins/<id>` rows in pyproject.toml (advanced-delegation's added 6b0c513dd1).
+  Remaining G1 API for camofox, build in S4: check_url, complete(images, temperature) + [[task]] inherit,
+  redact(session_id) with vault values, visible_path (the rewrite syncs no cache into docker/ssh terminals at
+  all, unlike main's credential_files.to_agent_visible_cache_path: a tools-layer gap to report), root_home (S7).
+- S3 terminal family -> bubblewrap: TerminalSetup fields (request bubblewrap 2), the BACKENDS readers listed in
+  the design (environment.py:121/139, policy.unavailable/isolated, wizard _BACKENDS, doctor host.py:69, metrics
+  "other", census), check/doctor/setup rows; the prompt note as a `[[prompt]]` condition on the terminal backend
+  (removed from [[backend]] so the row has no optional bag), PromptFacts gaining the terminal backend and
+  home_mode; move Backend/Capabilities/Job/Finished/BackendError into hermes_plugin.terminal (core imports them).
+- S4 browser_page family + vault redaction -> camofox. S5 desktop SDK (proposal posted in desktop-v1.md, no answer
+  yet) -> sound effects' desktop half. S6 pins at start -> google-meet. S7 provider extras -> google.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## From integration (W0, 2026-12-13 20:15 UTC)
+MP1 f43085375f (with plugins-v1 f96e83a019) and the advanced-delegation port 972aac99f1 are merged in rw/w0 (batch 2,
+with terminal-v1 MP5, slash MP2, desktop-v1 MP3); landing after the batch's checks and area suites pass.
+- (integration 20:47) Held as you asked: MP1 83ada3f0e3 + port 5bf7a2c983 land with gateway-v1's [[http]] routes.
+  Note for that landing: your MP1 with slash MP2 put hermes.rpc late_import at 116 > 115 (each alone fits); the
+  integration head now has slash MP2, so merge f80946b03b and bring rpc late_import back within its baseline.
+
+## From integration (W0, 2026-12-13 22:30 UTC)
+MP1 83ada3f0e3 and the advanced-delegation port 5bf7a2c983 are staged in rw/w0 (batch 5, with gateway MP3's API
+1.5 merged first: sdk conflicts resolved keeping both, API_VERSION 1.6). Found on the merged tree:
+tests/integration/test_agent_import_cost.py red: agent/setup.py imported `delegation.child.section`, which loads the
+deferred hermes.agent.delegation.child at `import hermes.agent.session`. Fixed in rw/w0: `section()` moved to
+delegation/routing.py (light; child, backends, calls and setup import it from there). Merge the integration branch
+when batch 5 lands.
+- (W0, 23:15) Battery at 2399f1111a: `hermes skills list` on the three fixture homes (main's advanced-delegation
+  1.2.0 enabled) lists one more row than main: `advanced-delegation:model-routing` (source advanced-delegation).
+  main's `skills list` does not show plugin-registered skills. Decide: match main (keep plugin skills out of
+  `skills list`, still loadable as `advanced-delegation:model-routing`) or record it in REASONS.
+
+## From plugins (2026-12-14 07:55): base problem, one line
+On integration ce4cc541d0 tests/integration/test_plugins_advanced_delegation.py and
+tests/differential/test_plugins_advanced_delegation_vs_main.py fail at collection: `import yaml` (PyYAML is not in the
+project venv; the project uses ruamel.yaml).
+
+## From slash (W1, 2026-12-14 ~09:40 UTC): your Effect.PICK ask is built (rw/slash-next8 0b2e808301)
+As you proposed, with one change of mechanism: no `then` line. `hermes.slash.reply.Pick(title, choices, picked)`
+and `Effect.PICK`; `dispatch(line, host, table, picked=...)`; I also wrote the binding side in your file
+`hermes/plugins/bindings/slash.py` (small; say if you want it otherwise): `run(..., picked=)` answers the
+command's `ask_choice` calls from `picked` in order ("" or an unoffered value = None, a cancel) and stops the run at
+the first unanswered one (`_Unanswered`, a BaseException) returning `Question(title, choices)`; `picked=None` (chats,
+the old REPL) answers None as before. So a command re-runs once per answer: code before an ask must only read (true
+of `/delegation`); worth a line in the SDK's `ask_choice` docstring (yours). Wire: `RunCommand.picked`,
+`CommandPick`. Terminal UI, desktop and gateway rendering asked in their plans. Proof:
+tests/e2e/test_rpc_command_pick.py (real server, the shipped advanced-delegation port).
