@@ -55,7 +55,9 @@ for (;;) {
   if (!parent) break
   root = parent.id
 }
-const giantTitle = db.query<{ title: string }, [string]>('SELECT title FROM sessions WHERE id = ?').get(root)!.title
+const giantTitle = db
+  .query<{ title: string }, [string]>('SELECT title FROM sessions WHERE id = ?')
+  .get(root)!.title
 const newest = db
   .query<{ content: string }, [string]>(
     "SELECT content FROM messages WHERE session_id = ? AND role = 'assistant' AND length(content) > 40 ORDER BY id DESC LIMIT 1",
@@ -68,12 +70,40 @@ const giantMessages = db
 db.close()
 
 // --- the fake model: one long reply ------------------------------------------------------------------
-const words = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau '
-const long = (words.repeat(Math.ceil(Number(replyArg) / words.length)).slice(0, Number(replyArg) - 12) + ' REPLYENDMARK')
+// Words from a fixed pseudo-random sequence: no phrase repeats. A repeated sentence is what it looks like to the
+// product, a model stuck in a loop, and the turn stops it (model/repetition.py: "Response Stopped").
+const prose = (chars: number): string => {
+  const syllables =
+    'ba be bi bo bu da de di do du ka ke ki ko ku la le li lo lu ma me mi mo mu na ne ni no nu'.split(' ')
+  let seed = 12345
+  const next = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31)
+  const out: string[] = []
+  let size = 0
+  while (size < chars) {
+    const n = 2 + (seed % 3)
+    let word = ''
+    for (let i = 0; i < n; i++) word += syllables[next() % syllables.length]
+    if (next() % 17 === 0) word += '.'
+    out.push(word)
+    size += word.length + 1
+  }
+  return out.join(' ').slice(0, chars)
+}
+const long = prose(Number(replyArg) - 13) + ' REPLYENDMARK'
 writeFileSync(join(runDir, 'steps.json'), JSON.stringify([{ text: long }]))
-const provider = spawn(PYTHON, [join(REPO, 'tests', 'e2e', 'fake_provider.py'), '--script', join(runDir, 'steps.json'), '--log', join(runDir, 'requests.jsonl')], {
-  stdio: ['ignore', 'pipe', 'inherit'],
-})
+const provider = spawn(
+  PYTHON,
+  [
+    join(REPO, 'tests', 'e2e', 'fake_provider.py'),
+    '--script',
+    join(runDir, 'steps.json'),
+    '--log',
+    join(runDir, 'requests.jsonl'),
+  ],
+  {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  },
+)
 const providerLine = await new Promise<string>((ok, fail) => {
   createInterface({ input: provider.stdout! }).once('line', ok)
   provider.once('exit', code => fail(new Error(`fake provider exited ${code}`)))
@@ -89,7 +119,15 @@ writeFileSync(
 writeFileSync(join(home, '.env'), 'OPENAI_API_KEY=sk-fake-key-for-bench\n')
 
 // --- measuring -----------------------------------------------------------------------------------------
-type Action = { action: string; start: number; end: number; ms: number; nodes?: number; heap_mb?: number; note?: string }
+type Action = {
+  action: string
+  start: number
+  end: number
+  ms: number
+  nodes?: number
+  heap_mb?: number
+  note?: string
+}
 const actions: Action[] = []
 let app: ChildProcess | null = null
 let win: AppWindow | null = null
@@ -99,7 +137,10 @@ const metrics = async (): Promise<{ nodes: number; heap_mb: number }> => {
     result?: { metrics?: { name: string; value: number }[] }
   }
   const all = Object.fromEntries((raw.result?.metrics ?? []).map(m => [m.name, m.value]))
-  return { nodes: all['Nodes'] ?? -1, heap_mb: Math.round(((all['JSHeapUsedSize'] ?? 0) / 1048576) * 10) / 10 }
+  return {
+    nodes: all['Nodes'] ?? -1,
+    heap_mb: Math.round(((all['JSHeapUsedSize'] ?? 0) / 1048576) * 10) / 10,
+  }
 }
 
 const act = async (name: string, fn: () => Promise<string | void>): Promise<void> => {
@@ -168,7 +209,11 @@ try {
   await act('chat list: Show more, then Load older, until the end (default agent)', async () => {
     const control = `(() => { const box = document.querySelector('[data-loose-chats="default"]'); if (!box) return null;
       return box.querySelector('.portal-session-more') ?? box.querySelector('.session-search-more') })()`
-    await win!.waitFor(`!!document.querySelector('[data-loose-chats="default"] .portal-session-open')`, 'the agent\'s chats', 120_000)
+    await win!.waitFor(
+      `!!document.querySelector('[data-loose-chats="default"] .portal-session-open')`,
+      "the agent's chats",
+      120_000,
+    )
     let pages = 0
     const t0 = performance.now()
     for (; performance.now() - t0 < 600_000; pages += 1) {
@@ -179,14 +224,21 @@ try {
       // oxlint-disable-next-line no-await-in-loop -- each click waits for what the one before drew
       await settle(150, 60_000)
     }
-    const loaded = await win!.eval<string>(`document.querySelector('[data-loose-chats="default"]')?.dataset.groups ?? '?'`)
-    const mounted = await win!.eval<number>(`document.querySelectorAll('[data-loose-chats="default"] .portal-session-open').length`)
+    const loaded = await win!.eval<string>(
+      `document.querySelector('[data-loose-chats="default"]')?.dataset.groups ?? '?'`,
+    )
+    const mounted = await win!.eval<number>(
+      `document.querySelectorAll('[data-loose-chats="default"] .portal-session-open').length`,
+    )
     return `${pages} clicks; ${loaded} chats loaded, ${mounted} rows mounted${performance.now() - t0 >= 600_000 ? ' (STOPPED at 600 s)' : ''}`
   })
 
   await act('search: open and type "zq12" a key at a time (each key settled)', async () => {
     await win!.click('[data-open-chat-search]')
-    await win!.waitFor("document.querySelector('.portal-chat-search input')?.matches(':focus')", 'search focused')
+    await win!.waitFor(
+      "document.querySelector('.portal-chat-search input')?.matches(':focus')",
+      'search focused',
+    )
     const each: number[] = []
     for (const key of 'zq12') {
       const t = performance.now()
@@ -212,16 +264,19 @@ try {
     await settle(300, 10_000)
   })
 
-  await act(`open the longest chat (${giantMessages} rows): click to its newest reply on screen`, async () => {
-    await win!.waitFor(`!!${rowsWith(giantTitle)}`, 'the longest chat row', 30_000)
-    await win!.eval(`${rowsWith(giantTitle)}.click()`)
-    await win!.waitFor(
-      `document.querySelector('.thread-scroll')?.innerText.includes(${JSON.stringify(newestNeedle)})`,
-      'the newest reply',
-      120_000,
-    )
-    return `${await win!.eval<number>("document.querySelectorAll('.thread-scroll *').length")} thread elements`
-  })
+  await act(
+    `open the longest chat (${giantMessages} rows): click to its newest reply on screen`,
+    async () => {
+      await win!.waitFor(`!!${rowsWith(giantTitle)}`, 'the longest chat row', 30_000)
+      await win!.eval(`${rowsWith(giantTitle)}.click()`)
+      await win!.waitFor(
+        `document.querySelector('.thread-scroll')?.innerText.includes(${JSON.stringify(newestNeedle)})`,
+        'the newest reply',
+        120_000,
+      )
+      return `${await win!.eval<number>("document.querySelectorAll('.thread-scroll *').length")} thread elements`
+    },
+  )
 
   await act('scroll back to the first message (earlier pages until none)', async () => {
     let pages = 0
@@ -239,6 +294,15 @@ try {
   })
 
   await act(`a ${replyArg}-character reply streamed after scrolling back`, async () => {
+    // The store says how the turn ended: the reply, or a failed turn's notice (then the screen never shows it).
+    const store = new Database(join(home, 'state.db'), { readonly: true })
+    const before = store.query<{ id: number }, []>('SELECT MAX(id) AS id FROM messages').get()!.id
+    const ended = (): { content: string; display_kind: string | null } | null =>
+      store
+        .query<{ content: string; display_kind: string | null }, [number]>(
+          "SELECT content, display_kind FROM messages WHERE id > ? AND role = 'assistant' ORDER BY id DESC LIMIT 1",
+        )
+        .get(before)
     await win!.eval("document.querySelector('[data-composer-input]').focus()")
     await win!.type('Write the long answer.')
     await win!.press('Enter')
@@ -247,17 +311,27 @@ try {
     let stall = 0
     const deadline = performance.now() + 900_000
     for (;;) {
-      if (performance.now() > deadline) throw new Error(`no end of the reply in 900 s (worst stall ${stall} ms)`)
+      if (performance.now() > deadline)
+        throw new Error(`no end of the reply in 900 s (worst stall ${stall} ms)`)
+      const stored = ended()
+      if (stored?.display_kind === 'failed_turn') {
+        store.close()
+        throw new Error(`the turn ended without the reply: ${stored.content.slice(0, 120)}`)
+      }
       const asked = performance.now()
+      // textContent, not innerText: the probe must not lay out a thread of thousands of elements four times a second.
       // oxlint-disable-next-line no-await-in-loop -- one probe at a time
       const done = await win!
-        .eval<boolean>("document.querySelector('.thread-scroll')?.innerText.includes('REPLYENDMARK') ?? false")
+        .eval<boolean>(
+          "document.querySelector('.thread-scroll')?.textContent.includes('REPLYENDMARK') ?? false",
+        )
         .catch(() => false)
       stall = Math.max(stall, Math.round(performance.now() - asked))
       if (done) break
       // oxlint-disable-next-line no-await-in-loop
       await Bun.sleep(250)
     }
+    store.close()
     return `worst main-thread stall ${stall} ms`
   })
 
