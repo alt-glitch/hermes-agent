@@ -96,7 +96,7 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
 test(`portal: a Stop that reaches the server after its turn ended leaves the next turn running`, async () => {
   const w = await World.create(
     [
-      { delay: 2.5, text: 'First answer.' },
+      { delay: 6, text: 'First answer.' },
       { delay: 2, text: 'Queued answer.' },
     ],
     { aux: 'Late stop' },
@@ -105,7 +105,12 @@ test(`portal: a Stop that reaches the server after its turn ended leaves the nex
   const window = await w.launch()
   await guard(w, window, `late-stop`, async () => {
     await sendPrompt(window, 'First prompt')
-    await window.waitFor(busy, 'the first turn to run')
+    // The turn has started (the prompt is stored): until then the window has no turn to name, and
+    // a Stop names none (it stops whatever runs, as before).
+    await window.waitFor(
+      `[...document.querySelectorAll('.prompt-row')].some(r => r.innerText.includes('First prompt') && r.dataset.pending === 'false')`,
+      'the first turn to start',
+    )
     await typeInto(window, 'Queued prompt')
     await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
     await window.click('[aria-label="Queue message"]')
@@ -121,8 +126,12 @@ test(`portal: a Stop that reaches the server after its turn ended leaves the nex
         return send.call(this, raw)
       }
     })()`)
+    // Stop while the first turn is still the one on screen.
+    expect(await window.eval<boolean>(has('First answer.'))).toBe(false)
     await window.click('[aria-label="Stop"]')
     await window.waitFor('window.heldStops.length === 1', 'the Stop on the wire')
+    // It names the turn it stops.
+    expect(await window.eval<string | null>('JSON.parse(window.heldStops[0][1]).params.turn')).toBeString()
     await window.waitFor(has('First answer.'), 'the first answer')
     await window.waitFor(`!${has('1 Queued')} && ${busy}`, 'the queued prompt to run')
     expect(await window.eval<number>('window.releaseStops()')).toBe(1)
