@@ -177,9 +177,6 @@ class ToolResultPart:
     ending: ToolEnding | None = None
     """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
     as `tool.finished` said them live (None for older rows)."""
-    program: Program | None = None
-    """For an `execute_code` call in code mode: the program's calls as its last `program.changed` showed them, so
-    a session opened later draws them under the call (None for every other call and for older rows)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -199,7 +196,16 @@ class AttachmentPart:
     mime: str
 
 
-type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProgramPart:
+    """After an `execute_code` row's `tool_result` in code mode: the program's calls as its last `program.changed`
+    showed them, so a session opened later draws them under the call. The model never sees them."""
+
+    kind: Literal["program"] = "program"
+    program: Program
+
+
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart | ProgramPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

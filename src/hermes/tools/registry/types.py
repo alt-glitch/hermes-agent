@@ -208,8 +208,17 @@ class ToolOutcome:
         return any(isinstance(part, ImagePart) for part in self.parts)
     denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
-    edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
-    program: Program | None = None  # display only: the calls a code-mode program made, stored with its row
+    shown: tuple[FileEdit, ...] | Program = ()
+    """Display only, never sent: a write's file edits (excluding unchanged and refused writes), or the calls a
+    code-mode program made (`execute_code`). One or the other: a call is a write or a program."""
+
+    @property
+    def edits(self) -> tuple[FileEdit, ...]:
+        return self.shown if isinstance(self.shown, tuple) else ()
+
+    @property
+    def program(self) -> Program | None:
+        return None if isinstance(self.shown, tuple) else self.shown
 
 
 @dataclass(frozen=True, slots=True)

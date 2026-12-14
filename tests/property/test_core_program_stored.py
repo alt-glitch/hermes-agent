@@ -41,10 +41,12 @@ call_state = st.one_of(
 program_state = st.one_of(st.just(ProgramRunning()), st.builds(ProgramSucceeded, duration_s=took),
                           st.builds(ProgramFailed, error=text, duration_s=took),
                           st.builds(ProgramInterrupted, duration_s=took))
+leaf = st.one_of(st.integers(), st.booleans(), st.none(), st.text(max_size=20),
+                st.integers(0, 3 * STORED_ARGUMENT_CHARS).map("é".__mul__))
 arguments = st.dictionaries(st.text(min_size=1, max_size=8),
-                            st.one_of(st.integers(), st.booleans(), st.none(),
-                                      st.text(max_size=20),
-                                      st.integers(0, 3 * STORED_ARGUMENT_CHARS).map("é".__mul__)), max_size=4)
+                            st.recursive(leaf, lambda inner: st.one_of(
+                                st.lists(inner, max_size=3), st.dictionaries(st.text(max_size=4), inner, max_size=3)),
+                                max_leaves=6), max_size=4)
 
 
 @st.composite
@@ -56,9 +58,15 @@ def programs(draw: st.DrawFn) -> Program:
                    started_at=epoch_seconds(draw(st.floats(0, 4e9))), calls=calls, state=draw(program_state))
 
 
-def _bounded(arguments: str) -> dict[str, object]:
-    return {k: v[:STORED_ARGUMENT_CHARS] + "…" if isinstance(v, str) and len(v) > STORED_ARGUMENT_CHARS else v
-            for k, v in json.loads(arguments).items()}
+def _bounded(value: object) -> object:
+    """What a stored argument must read as: the same shape, each text past the bound cut and marked."""
+    if isinstance(value, str):
+        return value[:STORED_ARGUMENT_CHARS] + "…" if len(value) > STORED_ARGUMENT_CHARS else value
+    if isinstance(value, list):
+        return [_bounded(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _bounded(v) for k, v in value.items()}
+    return value
 
 
 @settings(max_examples=200, deadline=None)
@@ -70,7 +78,7 @@ def test_a_stored_program_reads_back_as_written(program: Program) -> None:
            (program.call, program.session, program.started_at, program.state)
     assert [(c.index, c.tool, c.state) for c in read.calls] == [(c.index, c.tool, c.state) for c in program.calls]
     for kept, given_ in zip(read.calls, program.calls, strict=True):
-        assert json.loads(kept.arguments) == _bounded(given_.arguments)
+        assert json.loads(kept.arguments) == _bounded(json.loads(given_.arguments))
 
 
 junk = st.recursive(st.one_of(st.none(), st.booleans(), st.integers(), st.floats(), st.text(max_size=8)),
@@ -94,10 +102,11 @@ def test_the_program_stays_with_its_row_when_a_compaction_shortens_it(program: P
     output = '{"status": "success", "output": "lines: [1, 2, 3]"}'
     ended = Ending(Status.OK, None, 1.5)
     stored_row = codec.tool_parts(ended, None, output, (), program)
-    assert codec.decode_tool(stored_row, output).program is not None
+    assert codec.program_of("execute_code", output, stored_row) is not None
+    assert codec.program_of("terminal", output, stored_row) is None   # only an execute_code row keeps one
     stub = Stub(StubKind.STUB, "[execute_code result shortened]")
     shortened = codec.tool_parts(ended, stub, stub.content, (), program)
-    kept = codec.decode_tool(shortened, stub.content)
-    assert kept.stub is not None and kept.program is not None
-    assert [c.state for c in kept.program.calls] == [c.state for c in program.calls]
-    assert codec.decode_tool(stored_row, output + " edited").program is None   # text changed since: not ours
+    kept = codec.program_of("execute_code", stub.content, shortened)
+    assert codec.decode_tool(shortened, stub.content).stub is not None and kept is not None
+    assert [c.state for c in kept.calls] == [c.state for c in program.calls]
+    assert codec.program_of("execute_code", output + " edited", stored_row) is None   # text changed since

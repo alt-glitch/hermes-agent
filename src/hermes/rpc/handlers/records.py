@@ -14,6 +14,7 @@ from hermes.rpc.types import (
     Message,
     MessageId,
     Part,
+    ProgramPart,
     ReasoningPart,
     RefusedBy,
     Session,
@@ -136,8 +137,7 @@ def _program(program: Program | None, row: StoredMessage) -> Program | None:
 
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
-        kept = codec.decode_tool(row.display_metadata, row.content or "")
-        ended = kept.ended
+        ended = codec.decode_tool(row.display_metadata, row.content or "").ended
         status = ended.status if ended is not None else None
         end = tool_end(status) if status is not None else None
         failed = end not in (None, "succeeded")
@@ -145,8 +145,10 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
         changes = codec.file_edits(name, content, row.display_metadata, status)
         ending = None if ended is None else ToolEnding(end=tool_end(ended.status), duration_s=ended.took,
                                                        refused_by=refused_by(ended.status, ended.denied_by))
-        return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
-                               is_error=failed, edits=changes, ending=ending, program=_program(kept.program, row)),)
+        result = ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
+                                is_error=failed, edits=changes, ending=ending)
+        program = _program(codec.program_of(name, content, row.display_metadata), row)
+        return (result,) if program is None else (result, ProgramPart(program=program))
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))

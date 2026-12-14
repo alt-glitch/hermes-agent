@@ -160,17 +160,25 @@ def _fields(state: ProgramCallState | ProgramState) -> JsonObject:
 
 
 def _bounded(arguments: str) -> str:
-    """The arguments with each text value past `STORED_ARGUMENT_CHARS` cut (still JSON, so still readable)."""
+    """The arguments with each text value past `STORED_ARGUMENT_CHARS` cut, at any depth (still JSON, so still
+    readable)."""
     if len(arguments) <= STORED_ARGUMENT_CHARS:
         return arguments
     try:
         parsed = json.loads(arguments)
     except ValueError:
         return arguments[:STORED_ARGUMENT_CHARS]
-    if not isinstance(parsed, dict):
-        return arguments[:STORED_ARGUMENT_CHARS]
-    return json.dumps({k: v[:STORED_ARGUMENT_CHARS] + "…" if isinstance(v, str) and len(v) > STORED_ARGUMENT_CHARS
-                       else v for k, v in parsed.items()}, ensure_ascii=False)
+    return json.dumps(_cut(parsed), ensure_ascii=False)
+
+
+def _cut(value: object) -> object:
+    if isinstance(value, str):
+        return value[:STORED_ARGUMENT_CHARS] + "…" if len(value) > STORED_ARGUMENT_CHARS else value
+    if isinstance(value, list):
+        return [_cut(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _cut(item) for key, item in value.items()}
+    return value
 
 
 def _call(row: Mapping[str, JsonValue]) -> ProgramCall:

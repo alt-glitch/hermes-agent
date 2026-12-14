@@ -133,7 +133,8 @@ def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings
     text = json.dumps(result, ensure_ascii=False)
     # The program rides with the result so its row stores the calls (D10); the status is read from the text as
     # the registry reads every text result (`verdict.reads_failed`, main's rule).
-    return ToolOutcome(text, Status.ERROR if reads_failed("execute_code", text) else Status.OK, program=ran)
+    return ToolOutcome(text, Status.ERROR if reads_failed("execute_code", text) else Status.OK,
+                       shown=ran if ran is not None else ())
 
 
 # --- the local session kernel --------------------------------------------------------------------

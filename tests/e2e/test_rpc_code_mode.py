@@ -234,10 +234,10 @@ def test_a_session_opened_later_shows_the_programs_calls_and_the_model_is_sent_t
 
     peer, log, _work = server([{"text": "You are welcome."}], reopen=True)
     rows = peer.call("sessions.messages", {"session": "code-4", "limit": 100})["messages"]
-    results = [p for m in rows if m["role"] == "tool" for p in m["parts"]]
-    assert len(results) == 1 and results[0]["call"] == live["call"]
-    assert results[0]["program"] == live, "history shows the program as the stream last showed it"
-    assert [c["state"]["kind"] for c in results[0]["program"]["calls"]].count("succeeded") == 3
+    parts = [p for m in rows if m["role"] == "tool" for p in m["parts"]]
+    assert [p["kind"] for p in parts] == ["tool_result", "program"] and parts[0]["call"] == live["call"]
+    assert parts[1]["program"] == live, "history shows the program as the stream last showed it"
+    assert [c["state"]["kind"] for c in parts[1]["program"]["calls"]].count("succeeded") == 3
 
     peer.call("session.follow", {"session": "code-4"})
     peer.call("turn.send", {"session": "code-4", "request": "r2", "text": "Thanks."})

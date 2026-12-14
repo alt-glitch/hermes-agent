@@ -103,7 +103,8 @@ def result(record: MessageRecord) -> ToolResult:
     name = record.tool_name or ""
     state = kept.ended.status if kept.ended is not None else None
     return ToolResult(record.tool_call_id or "", name, stub or Output(content), kept.ended,
-                      codec.file_edits(name, content, record.display_metadata, state), kept.program)
+                      codec.file_edits(name, content, record.display_metadata, state),
+                      codec.program_of(name, content, record.display_metadata))
 
 
 def reply_of(row: Mapping[str, Any]) -> AssistantMessage:

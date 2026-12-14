@@ -226,7 +226,6 @@ class ToolRow:
 
     ended: Ending | None = None
     stub: Stub | None = None
-    program: Program | None = None
 
 
 def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
@@ -241,12 +240,11 @@ def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
         ended = Ending(Status(_str(part, "status")), _denied_by(part.get("denied_by")),
                        float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0
                        else None) if "status" in part else None
-        program = from_stored(part["program"]) if "program" in part else None
         match part.get("t"):
             case "output":
-                return ToolRow(ended, None, program)
+                return ToolRow(ended, None)
             case "stub":
-                return ToolRow(ended, _decode_stub(part, content), program)
+                return ToolRow(ended, _decode_stub(part, content))
     except ValueError:  # unreadable metadata or a status from a different version
         return ToolRow()
     return ToolRow()
@@ -259,6 +257,18 @@ _DENIED_BY: dict[object, DeniedBy] = {
 
 def _denied_by(value: object) -> DeniedBy | None:
     return _DENIED_BY.get(value) if isinstance(value, str) else None
+
+
+def program_of(name: str, content: str, metadata: Mapping[str, object] | None) -> Program | None:
+    """The calls a code-mode program made, kept with its `execute_code` row (None for any other row, an older one,
+    or one whose text changed since)."""
+    if name != "execute_code" or not metadata or KEY not in metadata:
+        return None
+    try:
+        part = _kept_part(metadata, content)
+    except Undecodable:
+        return None
+    return from_stored(part.get("program")) if part is not None else None
 
 
 def file_edits(name: str, content: str, metadata: Mapping[str, object] | None,

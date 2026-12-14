@@ -258,7 +258,7 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         return ToolOutcome(text, Status.ERROR)
     # A result that says the call failed ends it failed, as main reads results (terminal request R9).
     status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
-    return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits))
+    return ToolOutcome(_bound_json_error(result), status, shown=tuple(edits))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
