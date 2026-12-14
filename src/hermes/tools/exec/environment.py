@@ -206,7 +206,9 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
         procs: Processes | None = ctx.state.extra.get(_PROCS)
         if procs is None:
             enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
-            redactor = Redactor(RedactPolicy(enabled=enabled), ctx.state.skill_env.values())
+            # A background process's output reaches the model as a notice, outside the tool result: the secret
+            # sources' values are masked there too.
+            redactor = Redactor(RedactPolicy(enabled=enabled), (*ctx.exact_secrets, *ctx.state.skill_env.values()))
             recover(Path(os.fspath(ctx.home)))  # what a crashed owner left reaches its one end first
             state = ctx.state
 

@@ -8,11 +8,14 @@ name already has a value), yet the values are the vault's: main's tool results s
 
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import Session
+from hermes.core.home import Home
 from hermes.gateway.process.serve import profile_environ
 
 PROJECT = "0d5b2bd6-1c2f-4d73-9b1e-3a4c5d6e7f80"
@@ -22,21 +25,43 @@ print(json.dumps([{"key": "SERVICE_TOKEN", "value": "q7Rz2vLx9TmPw4Ks"}]))
 """
 
 
-def test_a_served_profiles_source_values_are_masked_when_the_second_pass_applies_nothing(tmp_path: Path) -> None:
+CONFIG = ("terminal:\n  env_passthrough: [SERVICE_TOKEN]\nsecrets:\n  bitwarden:\n    enabled: true\n"
+          f"    project_id: {PROJECT}\n    override_existing: false\n    cache_ttl_seconds: 0\n"
+          "auxiliary:\n  background_review:\n    enabled: false\n")
+SHOW = 'printf "%s" "$SERVICE_TOKEN"'
+
+
+def _served(tmp_path: Path, home: Home, environ: dict[str, str]) -> dict[str, str]:
+    """The profile's environment as the gateway builds it: the sources already applied."""
     tools = tmp_path / "tools"
     tools.mkdir()
     (tools / "bws").write_text(BWS)
     (tools / "bws").chmod(0o755)
-    config = ("terminal:\n  env_passthrough: [SERVICE_TOKEN]\nsecrets:\n  bitwarden:\n    enabled: true\n"
-              f"    project_id: {PROJECT}\n    override_existing: false\n    cache_ttl_seconds: 0\n")
-    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": 'printf "%s" "$SERVICE_TOKEN"'}}]},
-             {"text": "done"}]
-    with provider(tmp_path, steps, config) as (home, environ, log):
-        (home.path / ".env").write_text("BWS_ACCESS_TOKEN=0.machine-token\n")
-        launch = {**environ, "PATH": f"{tools}{os.pathsep}{environ['PATH']}"}
-        served = profile_environ(home, launch)
-        assert served["SERVICE_TOKEN"] == "q7Rz2vLx9TmPw4Ks"   # the gateway's pass applied it
-        with Session.open(home, environ=served, cwd=tmp_path / "work") as session:
-            assert session.run_turn("show it").text == "done"
+    (home.path / ".env").write_text("BWS_ACCESS_TOKEN=0.machine-token\n")
+    served = profile_environ(home, {**environ, "PATH": f"{tools}{os.pathsep}{environ['PATH']}"})
+    assert served["SERVICE_TOKEN"] == "q7Rz2vLx9TmPw4Ks"   # the gateway's pass applied it
+    return served
+
+
+def test_a_served_profiles_source_values_are_masked_when_the_second_pass_applies_nothing(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": SHOW}}]}, {"text": "done"}]
+    with provider(tmp_path, steps, CONFIG) as (home, environ, log), \
+            Session.open(home, environ=_served(tmp_path, home, environ), cwd=tmp_path / "work") as session:
+        assert session.run_turn("show it").text == "done"
     result = next(m for b in bodies(log) for m in b["messages"] if m.get("role") == "tool")
     assert json.loads(result["content"])["output"] == "«redacted:secret-source»"
+
+
+def test_a_background_processs_notice_masks_them_too(tmp_path: Path) -> None:
+    """A finished background process reaches the model as a notice, not a tool result: masked the same way."""
+    started = {"tool_calls": [{"name": "terminal", "arguments": {"command": SHOW, "background": True,
+                                                                  "notify_on_complete": True}}]}
+    with provider(tmp_path, [started, {"text": "started"}, {"text": "seen"}], CONFIG) as (home, environ, _log), \
+            Session.open(home, environ=_served(tmp_path, home, environ), cwd=tmp_path / "work") as session:
+        session.run_turn("run it in the background")
+        offered, waited, deadline = [], threading.Event(), time.monotonic() + 30
+        while not offered and time.monotonic() < deadline:
+            waited.wait(0.2)
+            offered = session.notices()
+    (notice,) = offered
+    assert "q7Rz2vLx9TmPw4Ks" not in notice.body and "«redacted:secret-source»" in notice.body
