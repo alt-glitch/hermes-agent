@@ -75,6 +75,9 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
     await next.waitFor("!!document.querySelector('[data-splash=rename]')", 'what moved, again')
     // A row lights its place in the rail (Settings holds Machines); it does not navigate.
     const machines = `[...document.querySelectorAll('.discovery-welcome-place')].find(e => e.getAttribute('aria-label').includes('Machines'))`
+    // A hovered row outranks a tapped one (main splash-surface.tsx): park the pointer off the card first,
+    // or wherever the display left it decides which row is lit.
+    await next.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
     await next.eval(`${machines}.click()`)
     await next.waitFor(
       `document.querySelector('[data-nav-spot="settings"]').dataset.splashHighlight === 'true'`,
