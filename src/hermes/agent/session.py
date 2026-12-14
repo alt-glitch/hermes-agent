@@ -353,7 +353,8 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
-                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None) -> TurnResult:
+                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
+                 unattended: bool = False) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -362,7 +363,9 @@ class Session:
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
         message (a cron run's), sent and stored with it. A caller that owns the work before the
-        turn begins can supply its stop signal, including a stop already requested."""
+        turn begins can supply its stop signal, including a stop already requested. *unattended*: nobody
+        can answer a question during this turn (an HTTP request/response client), so its tools ask no one
+        and the approval policy's unattended rules decide at once."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
@@ -386,7 +389,7 @@ class Session:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
             asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
-                      if self._ask is not None else None)
+                      if self._ask is not None and not unattended else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,

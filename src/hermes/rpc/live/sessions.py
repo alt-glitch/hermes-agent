@@ -118,6 +118,7 @@ class Job:
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
     queued_revision: str | None = None
+    unattended: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +248,7 @@ class Entry:
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
     queued_revision: str | None = None
+    unattended: bool = False
     note: Admission | None = None   # a finished local result, stored in order without a model turn
     pausable: bool = False          # `hermes pause` holds it (`Live.send`); not kept across a restart
 
@@ -289,6 +291,8 @@ def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, An
         payload["widget"] = {"identity": item.widget.identity, "message": item.widget.message}
     if item.instructions:
         payload["instructions"] = item.instructions
+    if item.unattended:
+        payload["unattended"] = True
     return payload
 
 
@@ -365,7 +369,7 @@ class Live:
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
                           skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision,
-                          pausable=pausable)
+                          unattended=params.unattended, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -654,7 +658,7 @@ class Live:
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
-                      skill_revision=payload.get("skill_revision", ""),
+                      skill_revision=payload.get("skill_revision", ""), unattended=payload.get("unattended") is True,
                       queued_revision=admission.skill_revision or "")
         if live.claim is None and not live.inbox:
             with self._held_locked(key, live):
@@ -742,7 +746,7 @@ class Live:
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
                   skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
-                  context_paths=entry.context_paths)
+                  context_paths=entry.context_paths, unattended=entry.unattended)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim

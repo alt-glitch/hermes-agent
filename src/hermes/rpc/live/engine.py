@@ -220,7 +220,8 @@ class AgentEngine:
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
-                                                     instructions=job.instructions, desktop=desktop)
+                                                     instructions=job.instructions, desktop=desktop,
+                                                     unattended=job.unattended)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

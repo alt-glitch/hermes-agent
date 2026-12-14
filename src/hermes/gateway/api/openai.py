@@ -279,7 +279,7 @@ class Api:
                 result = json.loads(stored)
                 return _json(200, self._completion(result["text"], result["usage"], "stop"),
                              (("X-Hermes-Session-Id", session),))
-        turn = await self.start(session, text)
+        turn = await self.start(session, text, unattended=True)
         completion = _chunk_id()
         if body.get("stream"):
             return self._chat_stream(turn, completion)
@@ -350,7 +350,7 @@ class Api:
         if previous and stored is None:
             return _not_found(str(previous))
         session = ids.stored_session_id(stored[0] if stored else str(uuid.uuid4()))
-        turn = await self.start(session, text)
+        turn = await self.start(session, text, unattended=True)
         response_id = "resp_" + uuid.uuid4().hex[:28]
         if body.get("stream"):
             return self._responses_stream(turn, response_id, body.get("store") is not False)
@@ -429,13 +429,17 @@ class Api:
         self._release(turn)
         self.runtime.app.services.live.cancel_request(turn.session, turn.request)
 
-    async def start(self, session: SessionId, text: str, *, instructions: str = "") -> Turn:
+    async def start(self, session: SessionId, text: str, *, instructions: str = "",
+                    unattended: bool = False) -> Turn:
+        """*unattended*: the OpenAI-shaped routes, whose request/response client can answer no question
+        (`main`'s API server has no approval notifier there); runs and session chats ask theirs."""
         turn = Turn(session=session, request=RequestId(uuid.uuid4().hex))
         turn.unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions)
+                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions,
+                    unattended=unattended)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:
