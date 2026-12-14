@@ -9,15 +9,16 @@ stopped until a scan finds none (a helper spawned during the previous round is c
 
 import os
 import time
+from collections.abc import Collection
 from pathlib import Path
 
 import psutil
 
 
-def _homed_under(home: Path) -> list[psutil.Process]:
+def _homed_under(home: Path, keep: Collection[int] = ()) -> list[psutil.Process]:
     found = []
     for process in psutil.process_iter():
-        if process.pid == os.getpid():
+        if process.pid == os.getpid() or process.pid in keep:
             continue
         try:
             if process.uids().real != os.getuid():
@@ -30,10 +31,11 @@ def _homed_under(home: Path) -> list[psutil.Process]:
     return found
 
 
-def stop(home: Path, seconds: float = 60.0) -> None:
-    """SIGTERM (then SIGKILL after 10 s) every process homed under *home*, until none is left."""
+def stop(home: Path, seconds: float = 60.0, keep: Collection[int] = ()) -> None:
+    """SIGTERM (then SIGKILL after 10 s) every process homed under *home*, until none is left. *keep*: pids the
+    test still needs (a bot main's run started, which the test stops itself)."""
     deadline = time.monotonic() + seconds
-    while (alive := _homed_under(home)) and time.monotonic() < deadline:
+    while (alive := _homed_under(home, keep)) and time.monotonic() < deadline:
         for process in alive:
             try:
                 process.terminate()
@@ -46,5 +48,5 @@ def stop(home: Path, seconds: float = 60.0) -> None:
             except psutil.NoSuchProcess:
                 continue
         psutil.wait_procs(stuck, timeout=5)
-    left = _homed_under(home)
+    left = _homed_under(home, keep)
     assert not left, f"main's processes on {home} would not stop: {[p.pid for p in left]}"
