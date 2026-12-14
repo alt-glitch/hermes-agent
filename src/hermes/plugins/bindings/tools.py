@@ -53,7 +53,8 @@ def _run(plugins: Plugins, plugin_id: str, tool: Tool, args: Mapping[str, Any], 
                           "invoked.")
     handle = plugins.activation(plugin_id).handle
     call = ToolCall(name=tool.name, plugin=handle, session_id=ctx.session_id or "", cwd=ctx.cwd,
-                    platform=ctx.platform, progress=ctx.progress, surface=ctx.surface or ctx.platform)
+                    platform=ctx.platform, progress=ctx.progress, surface=ctx.surface or ctx.platform,
+                    mask=partial(_browser_mask, ctx))
     result = plugins.call(plugin_id, tool.handler, dict(args), call)
     if isinstance(result, Failed):
         if isinstance(result.error, ToolError | SettingError):  # words for the model: the tool's or a setting's
@@ -103,3 +104,11 @@ def plugin_table(home: Home, environ: Mapping[str, str]) -> Table:
     finally:
         host.close()
     return Table.load(plugins=(*table.plugins, *extra)) if extra else table
+
+
+def _browser_mask(ctx: ToolContext, text: str) -> str:
+    """`ToolCall.redact`: what Hermes' browser tools pass their results through (the conversation's vault fills
+    included). The browser package loads only when a plugin asks."""
+    from hermes.tools.browser import masker
+
+    return masker(ctx)(text)

@@ -21,10 +21,24 @@ def new_marker() -> str:
     return f"__HERMES_CWD_{uuid.uuid4().hex[:12]}__"
 
 
+_ENTER = "builtin cd -- {} || exit 126"   # the line that enters the command's directory (`rebase` moves it)
+
+
 def _restore(snap: str, cwd: str) -> list[str]:
     q = shlex.quote(snap)
-    return [f"if [ -f {q} ]; then source {q} >/dev/null 2>&1 || true; fi", _PRELUDE,
-            f"builtin cd -- {shlex.quote(cwd)} || exit 126"]
+    return [f"if [ -f {q} ]; then source {q} >/dev/null 2>&1 || true; fi", _PRELUDE, _ENTER.format(shlex.quote(cwd))]
+
+
+def rebase(script: str, old: str, new: str) -> str:
+    """*script* (a `foreground` or `background` one entering *old*) entering *new* instead: for a backend whose
+    mounts hide *old* (`TerminalSetup.rebase`). Only the script's own line changes, never the command's text."""
+    lines = script.split("\n")
+    try:
+        at = lines.index(_ENTER.format(shlex.quote(old)))
+    except ValueError:
+        return script
+    lines[at] = _ENTER.format(shlex.quote(new))
+    return "\n".join(lines)
 
 
 def _eval(command: str) -> str:
