@@ -11,3 +11,5 @@ conversation, the requests on the wire) is the RPC server's; this package is wha
 - `route`: the `DeviceRoute` protocol, its grants, the request error, a call's grant.
 - `backend`: the `device` terminal backend (`device.exec`). `dispatch`: the seam around a handler.
 """
+
+__all__ = ["backend", "descriptor", "dispatch", "prompt", "route", "schema"]

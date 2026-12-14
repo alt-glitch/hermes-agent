@@ -116,7 +116,8 @@ def computer(tmp_path: Path) -> Computer:
 def test_a_write_lands_on_the_users_computer_with_consent(tmp_path: Path, computer: Computer) -> None:
     ctx = _context(tmp_path, computer)
     call = _caller(ctx, _surface(ctx, computer.device))
-    assert call("write_file", path="notes.txt", content="hello\n", device="user")["bytes_written"] == 6
+    written = call("write_file", path="notes.txt", content="hello\n", device="user")
+    assert written["bytes_written"] == 6 and "_warning" not in written
     assert (computer.root / "notes.txt").read_text() == "hello\n"
     assert not (ctx.cwd / "notes.txt").exists()
     method, asked = computer.sent[0]

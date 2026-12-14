@@ -186,7 +186,8 @@ def check_arguments(spec: ToolSpec, args: Mapping[str, Any],
     rules = registry.ARG_RULES.get(spec.name, registry.ArgRules())
     missing, unknown = _findings(params, args, rules)
     live = (served or {}).get("parameters")
-    if (missing or unknown) and spec.render is not None and isinstance(live, dict):
+    # The schema a conversation renders for itself: a render, or the user's computer's `device` property.
+    if (missing or unknown) and (spec.render is not None or spec.name in DEVICE_TOOL_NAMES) and isinstance(live, dict):
         params = {**live, "properties": {**params["properties"], **(live.get("properties") or {})}}
         missing, unknown = _findings(params, args, rules)
     valid = ", ".join(params["properties"])

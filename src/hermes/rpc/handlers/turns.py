@@ -90,6 +90,7 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
             raise Busy(params.session)
         return revision
 
+    services.devices.note(params.session, call.connection)  # a device-declaring Desktop: this chat's computer
     try:
         return services.live.send(params, lambda session: services.catalog.get(session) is not None,
                                   desktop=call.connection.desktop, resolve_skill=resolve_skill)

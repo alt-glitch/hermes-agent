@@ -21,6 +21,8 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
 from hermes.rpc import methods
+from hermes.rpc.device import DeviceRoutes
+from hermes.rpc.device import check as device_check
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
@@ -69,6 +71,7 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -181,7 +184,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     metrics = recorder(home, config_files.environ(home))
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ)
+    devices = DeviceRoutes(home.profile.name)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, devices)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -192,7 +196,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version(), metrics=metrics)
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics,
+                        devices=devices)
     live.after_answered = goal_loop.after_turn(services, notice)
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
@@ -213,8 +218,10 @@ class _Engine:
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
                  background: Callable[[SessionId, Process | Delegation], None] | None = None,
-                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
+                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
+                 devices: DeviceRoutes | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
+        self.devices = devices
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
@@ -274,6 +281,8 @@ class _Engine:
                             background=self.background, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
+                if self.devices is not None:
+                    self._engine.devices = self.devices
             return self._engine
 
     def close(self) -> None:
@@ -294,6 +303,16 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
 def _connection_verbs(handlers: Handlers[Services]) -> None:
     @handlers.add(methods.PING)
     def ping(call: Call[Services], params: methods.Empty) -> methods.Ok:
+        return methods.Ok()
+
+    @handlers.add(methods.DEVICE_DECLARE)
+    def declare_device(call: Call[Services], params: methods.DeviceDeclare) -> methods.Ok:
+        connection = call.connection
+        if not connection.authenticated_socket or connection.client != "desktop":
+            raise Fail("unsupported", "Only the Hermes Desktop app on an authenticated connection declares a device.")
+        if params.device is not None:
+            device_check(params.device)
+        call.services.devices.declare(connection, params.device)
         return methods.Ok()
 
     @handlers.add(methods.SESSION_FOLLOW)

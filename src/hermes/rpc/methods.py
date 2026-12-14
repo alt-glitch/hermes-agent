@@ -85,6 +85,7 @@ from hermes.store.rooms import (
     RoomId,
 )
 from hermes.store.session_dump import SessionMatch
+from hermes.tools.device.descriptor import UserDevice
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -148,8 +149,10 @@ class HelloParams:
     """"tui", "desktop", "web", "acp", ..."""
     version: str = ""
     desktop: tuple[Literal["preview.open", "preview.close", "preview.read", "terminal.read", "terminal.close",
-                           "pane.reveal", "tip.show", "tour"], ...] = ()
-    """The Desktop requests this renderer answers on the socket that sent the turn."""
+                           "pane.reveal", "tip.show", "tour", "device.authorize", "device.exec", "device.cancel",
+                           "device.release"], ...] = ()
+    """The Desktop requests this renderer answers on the socket that sent the turn (the `device.*` ones on the
+    socket that declared the user's computer, `device.declare`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -163,6 +166,29 @@ class Hello:
 
 
 HELLO = Method("hello", HelloParams, Hello, "Must be the first call on a connection.", Lane.CONTROL)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeviceOff:
+    """The Desktop's "Execution on this computer" is Off: only the install id, never the computer's facts. A
+    conversation that had the device keeps it withdrawn (its calls are refused); one that had none never gets it."""
+
+    device_id: str
+    mode: Literal["off"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeviceDeclare:
+    device: UserDevice | DeviceOff | None = None
+    """The computer this Desktop runs on, which this backend on another machine may act on (`main`'s
+    UserDeviceDescriptor); None or `DeviceOff` withdraws it."""
+
+
+DEVICE_DECLARE = Method(
+    "device.declare", DeviceDeclare, Ok,
+    "The user's own computer this Desktop connection can act on (`device=\"user\"`), sent after `hello` and again "
+    "on every change; only an authenticated Desktop socket may declare one. Its `device.*` requests come to this "
+    "socket alone.", Lane.CONTROL)
 PING = Method("ping", Empty, Ok, "Liveness check; answered without touching any state.", Lane.CONTROL)
 
 
@@ -2675,7 +2701,7 @@ LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.Loc
 
 
 METHODS: tuple[Method, ...] = (
-    HELLO, PING,
+    HELLO, PING, DEVICE_DECLARE,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,

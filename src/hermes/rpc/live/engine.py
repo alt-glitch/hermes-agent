@@ -74,6 +74,7 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import prompt_context
+from hermes.rpc.device import DeviceRoutes
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
@@ -146,6 +147,8 @@ class AgentEngine:
     background: Callable[[SessionId, Process | Delegation], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))
+    """Each conversation's route to the user's computer (`device.declare`); empty until a Desktop declares one."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -219,8 +222,9 @@ class AgentEngine:
                 with job.cancel.on_cancel(stop):
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
+                    device = self.devices.route(job.session)
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
-                                                     instructions=job.instructions, desktop=desktop)
+                                                     instructions=job.instructions, desktop=desktop, device=device)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
