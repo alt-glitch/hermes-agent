@@ -11,6 +11,8 @@ import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.views import BotModeSection
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.bot_types import (
@@ -24,6 +26,7 @@ from hermes.rpc.bot_types import (
     TeammateDeliveries,
     TeammateDelivery,
 )
+from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.profiles import roster_hidden, roster_history, roster_home
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.host import Busy, BusyElsewhere
@@ -63,12 +66,19 @@ def relay_roster(call: Call[Services], params: RelayRoster) -> RelayCount:
 
 
 def relay_drain(call: Call[Services], params: m.Empty) -> RelayEnvelopes:
-    """Claim the messages queued for other connections, and hand out again every claimed one not answered yet."""
+    """Claim the messages queued for other connections, and hand out again every claimed one not answered yet. One
+    older than `bot_mode.envelope_ttl_seconds` (read at each drain, 0: never) is answered `queued_expired`."""
+    home = call.services.home
+    try:
+        ttl = ConfigStore(home.path).load(lookup=config_files.environ(home).get).view(BotModeSection)
+        seconds: float = ttl.envelope_ttl_seconds
+    except (OSError, Unreadable):
+        seconds = relay.ENVELOPE_TTL
     return RelayEnvelopes(envelopes=tuple(
         RelayEnvelope(id=e.id, created_at=e.created_at, from_profile=e.from_profile, from_handle=e.from_handle,
                       target_connection=e.target_connection, target_profile=e.target_profile,
                       target_handle=e.target_handle, message=e.message)
-        for e in relay.drain(call.services.home.path, time.time())))
+        for e in relay.drain(home.path, time.time(), seconds)))
 
 
 def relay_deliver(call: Call[Services], params: RelayDeliver) -> RelayReceipt:

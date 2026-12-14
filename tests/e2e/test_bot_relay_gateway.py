@@ -10,6 +10,7 @@ plugins/hermes-bots/relay.ts (drain, deliver until settled or failed, reply).
 import json
 import sqlite3
 import subprocess
+import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -162,3 +163,24 @@ def test_the_relay_doors_refuse_what_they_cannot_carry(installs: tuple[Path, Pat
     nobody = _rpc(b, "bot_relay.deliver", id="0" * 32, profile="ghost", message="hi")
     assert nobody["error"]["data"]["reason"] == "unknown_profile"
     assert "error" in _rpc(b, "bot_relay.reply", id="../escape", reply="x")
+
+
+def test_the_drain_expires_by_the_profile_s_bot_mode_ttl(installs: tuple[Path, Path]) -> None:
+    """main reads `bot_mode.envelope_ttl_seconds` at each drain; 0 turns the expiry off."""
+    a, _b = installs
+    outbox = a / "bot_relay" / "outbox"
+    outbox.mkdir(parents=True)
+    # Past the default 900 s TTL, inside the sender's reply wait (a claimed envelope is handed out until then).
+    old = {"id": "c" * 32, "created_at": int(time.time()) - 1000, "canonical_delivery_v1": True,
+           "from_profile": "default", "from_handle": "hermes", "target_connection": "mini",
+           "target_profile": "scribe", "target_handle": "scribe", "message": "queued a while ago"}
+    (outbox / f"{old['id']}.json").write_text(json.dumps(old))
+    with (a / "config.yaml").open("a") as config:
+        config.write("bot_mode:\n  envelope_ttl_seconds: 0\n")
+    assert [e["id"] for e in _call(a, "bot_relay.outbox.drain")["envelopes"]] == [old["id"]]
+    (outbox / f"{'d' * 32}.json").write_text(json.dumps(old | {"id": "d" * 32}))
+    (a / "config.yaml").write_text((a / "config.yaml").read_text().replace("envelope_ttl_seconds: 0",
+                                                                         "envelope_ttl_seconds: 900"))
+    assert [e["id"] for e in _call(a, "bot_relay.outbox.drain")["envelopes"]] == [old["id"]]   # d expired
+    reply = json.loads((a / "bot_relay" / "replies" / f"{'d' * 32}.json").read_text())
+    assert reply["reason"] == "queued_expired" and "NOT delivered" in reply["error"]
