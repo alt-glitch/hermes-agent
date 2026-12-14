@@ -268,6 +268,8 @@ class AgentEngine:
                                if job.desktop else None)
                     with self._lock:
                         ahead = tuple(self._ahead.pop(job.session, ()))
+                    if job.guidance:
+                        ahead = (*ahead, Notice(Kind.GUIDANCE, job.guidance))
                     result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead,
                                                      images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop)

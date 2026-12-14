@@ -843,7 +843,10 @@ class Send:
     create: NewSession | None = None
     """Create the session with these settings if it does not exist."""
     instructions: str = ""
-    """Extra system instructions for this turn alone, including its tool follow-ups."""
+    """Extra system instructions for this turn alone, including its tool follow-ups (an API client's system message)."""
+    guidance: str = ""
+    """How to answer this one message (a spoken turn's transcript and answer contract): it rides on the model's copy
+    of the message, never in the system prompt, so the cached prefix holds (`main`'s `_prepend_note`)."""
     skill: bool = False
     """Resolve the leading /skill command(s) in the active profile for this turn."""
     notice: bool = False

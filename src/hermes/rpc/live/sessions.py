@@ -129,6 +129,7 @@ class Job:
     desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
     widget: WidgetOrigin | None = None
     instructions: str = ""
+    guidance: str = ""                 # rides on the model's copy of the message (`Kind.GUIDANCE`)
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
@@ -264,6 +265,7 @@ class Entry:
     desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
     widget: WidgetOrigin | None = None
     instructions: str = ""
+    guidance: str = ""                 # rides on the model's copy of the message (`Kind.GUIDANCE`)
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
@@ -327,6 +329,8 @@ def _payload(item: Send | Entry | Job, skill_revision: str = "", skill_replay: s
         payload["widget"] = {"identity": item.widget.identity, "message": item.widget.message}
     if item.instructions:
         payload["instructions"] = item.instructions
+    if item.guidance:
+        payload["guidance"] = item.guidance
     return payload
 
 
@@ -403,6 +407,7 @@ class Live:
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
+                          guidance=params.guidance,
                           skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision,
                           skill_replay=skill_replay, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
@@ -511,7 +516,7 @@ class Live:
         """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
         claim = live.claim
         if (claim is None or claim.job.cancel.is_set or live.runnable() is not None or entry.attachments
-                or entry.instructions or entry.skill or entry.context_paths):
+                or entry.instructions or entry.guidance or entry.skill or entry.context_paths):
             return False
         if not claim.job.redirect(entry.text, entry.request):
             return False
@@ -767,6 +772,7 @@ class Live:
         entry = Entry(request=request, text=payload.get("text", ""), widget=widget,
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
+                      guidance=payload.get("guidance", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
                       skill_revision=payload.get("skill_revision", ""), skill_replay=payload.get("skill_replay"),
                       queued_revision=admission.skill_revision or "",
@@ -855,7 +861,8 @@ class Live:
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
-                  widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
+                  widget=entry.widget, instructions=entry.instructions, guidance=entry.guidance, skill=entry.skill,
+                  desktop=entry.desktop,
                   skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
                   queued_revision=entry.queued_revision, context_paths=entry.context_paths,
                   completion=entry.completion)
