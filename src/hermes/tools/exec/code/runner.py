@@ -130,6 +130,45 @@ def tools_module(tools: frozenset[str], transport: str) -> str:
     return head + _HELPERS + (_KERNEL_CALL if transport == "kernel" else _FILE_CALL) + stubs
 
 
+_PROGRAM_CALL = '''
+
+class ToolError(Exception):
+    """A tool call failed: .tool, .arguments, .status ("error", "denied", "invalid", "budget", "stopped", ...),
+    .message (what the tool said)."""
+
+    def __init__(self, tool, arguments, status, message):
+        shown = ", ".join("%s=%r" % (k, v) for k, v in (arguments or {}).items() if v is not None)
+        super().__init__("%s(%s): %s" % (tool, shown[:200], message))
+        self.tool, self.arguments, self.status, self.message = tool, arguments, status, message
+
+
+_rpc = _call
+
+
+def _call(tool, args):
+    reply = _rpc(tool, args)
+    if not isinstance(reply, dict) or "ok" not in reply:
+        raise ToolError(tool, args, "error", reply.get("error", "") if isinstance(reply, dict) else str(reply))
+    if not reply["ok"]:
+        raise ToolError(tool, args, reply.get("status", "error"), reply.get("error", ""))
+    return _decoded(reply["result"])
+
+
+def call_tool(name, **arguments):
+    """Call any tool of this conversation by name (one tool_search found too). Returns its result like the
+    functions here, and raises ToolError when it fails."""
+    return _call(name, arguments)
+'''
+
+
+def program_module(functions: str, transport: str) -> str:
+    """The code-mode `hermes_tools` source: helpers, the transport, `ToolError`, `call_tool` and *functions*
+    (`signatures.function` of each tool the program may call)."""
+    head = ('"""Hermes tools for execute_code programs (generated)."""\nfrom __future__ import annotations\n'
+            "import json, os, shlex, threading, time\n")
+    return head + _HELPERS + (_KERNEL_CALL if transport == "kernel" else _FILE_CALL) + _PROGRAM_CALL + functions
+
+
 _LOCAL = r'''"""Hermes execute_code session kernel (generated): one cell per request, state kept between cells."""
 import contextlib, io, itertools, json, os, queue, sys, threading, traceback, types
 from weakref import WeakSet

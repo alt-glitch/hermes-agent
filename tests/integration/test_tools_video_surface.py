@@ -44,7 +44,7 @@ def test_toolset_gates_and_invocation(tmp_path: Path) -> None:
         ("xai_video_extend", {"prompt": "p", "video_url": "local.mp4"}, "public HTTPS"),
         ("x_search", {"query": "p", "from_date": "bad"}, "must be YYYY-MM-DD"),
     ):
-        result = run_tool(ToolCall("call", tool, json.dumps(args)), surface, ctx)
+        result = run_tool(ToolCall("call", tool, json.dumps(args)), surface, ctx).outcome
         assert message in json.loads(result.content)["error"]
 
 
@@ -71,7 +71,8 @@ def test_invisible_retry_is_unambiguous_and_checks_resolved_symlink(tmp_path: Pa
     alternate = tmp_path / "clip\u202f1.mov"
     (tmp_path / ".env").write_text("env content")
     alternate.symlink_to(tmp_path / ".env")
-    result = run_tool(ToolCall("call", "video_analyze", '{"video_url":"clip 1.mov","question":"q"}'), surface, ctx)
+    call = ToolCall("call", "video_analyze", '{"video_url":"clip 1.mov","question":"q"}')
+    result = run_tool(call, surface, ctx).outcome
     assert "Access denied" in json.loads(result.content)["error"]
     (tmp_path / "clip\u00a01.mov").write_bytes(b"second")
     assert source.on_disk(absent) == absent

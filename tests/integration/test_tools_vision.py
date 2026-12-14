@@ -38,7 +38,7 @@ def _ctx(root: Path, stand: StandIn, extra: str = "") -> tuple[ToolContext, Any]
 
 
 def _call(ctx: ToolContext, surface: Any, args: dict[str, Any]) -> dict[str, Any]:
-    return json.loads(run_tool(ToolCall("c", "vision_analyze", json.dumps(args)), surface, ctx).content)
+    return json.loads(run_tool(ToolCall("c", "vision_analyze", json.dumps(args)), surface, ctx).outcome.content)
 
 
 def test_an_image_over_the_ceiling_is_downscaled_and_says_so(tmp_path: Path) -> None:

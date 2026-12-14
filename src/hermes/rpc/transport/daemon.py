@@ -201,7 +201,7 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
             return _failed("inaccessible", "absent", "no server runs for this profile; pass --start")
         if profile.problem():
             return _changed()
-        child = _spawn(home)
+        child = spawn(home)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if owner := marker(home):
@@ -250,7 +250,7 @@ def _failed(state: str, reason: str, detail: str) -> dict[str, Any]:
     return {"state": state, "reason_code": reason, "detail": detail, "endpoint": None}
 
 
-def _spawn(home: Home) -> subprocess.Popen[bytes]:
+def spawn(home: Home) -> subprocess.Popen[bytes]:
     logs = home.mkdir("logs")
     environ = {key: value for key, value in os.environ.items() if key not in _CLIENT_LAUNCH_ENV}
     environ["HERMES_HOME"] = str(home.path)
