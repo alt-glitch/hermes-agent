@@ -378,14 +378,42 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'details: tool results folded to 3 lines')
   }, 60_000)
 
-  test('Ctrl+G edits the draft in $EDITOR and brings the text back', async () => {
-    const { pty } = await start('editor', [{ text: 'unused' }], {
+  test('Ctrl+G hands the draft to $EDITOR; what it saves is sent and the screen comes back', async () => {
+    // main's openEditor submits what the editor saved (ui-tui useComposerState.ts).
+    const { pty } = await start('editor', [{ text: 'Edited reply.' }], {
       EDITOR: join(REPO, 'apps', 'tui', 'tests', 'fixtures', 'editor.sh'),
     })
     await waitFor(pty, '● ')
     await type(pty, 'draft before')
     pty.write('\x07')
-    await waitFor(pty, /❯ draft before, then the editor/)
+    const t = await waitFor(pty, 'Edited reply.')
+    expect(t).toContain('❯ draft before, then the editor')
+    expect(t.split('draft before').length - 1).toBe(1) // sent, and no longer in the composer
+  }, 60_000)
+
+  test('low disk on a small screen leaves the editor and explicit snooze usable', async () => {
+    // Only the free space is simulated: the real offer, slash handler and durable choice run.
+    const script = [
+      'import runpy',
+      'from hermes.store import prune_advisor',
+      'prune_advisor.disk = lambda home: prune_advisor.Disk(0, 2**30, 100 * 2**30)',
+      'runpy.run_module("hermes.rpc", run_name="__main__")',
+    ].join('\n')
+    const { pty } = await start('editor-low', [{ text: 'Edited reply.' }], {
+      EDITOR: join(REPO, 'apps', 'tui', 'tests', 'fixtures', 'editor.sh'),
+      HERMES_TUI_BACKEND: JSON.stringify([join(REPO, '.venv/bin/python'), '-c', script, '--stdio']),
+    })
+    pty.resize(74, 16)
+    await waitFor(pty, '/autoprune on|off|later')
+    await type(pty, 'typed')
+    pty.write('\x07')
+    const t = await waitFor(pty, 'Edited reply.')
+    expect(t).toContain('❯ typed, then the editor')
+    expect(t).toContain('/autoprune on|off|later')
+    await waitFor(pty, /✓ [0-9.]+s/)
+    await type(pty, '/autoprune later\r')
+    await waitFor(pty, 'again in a week')
+    await waitFor(pty, s => !s.includes('/autoprune on|off|later'))
   }, 60_000)
 
   test('Ctrl+Z stops the UI as a shell job; fg brings it back', async () => {

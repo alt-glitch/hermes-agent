@@ -86,12 +86,19 @@ export class ChatInputs {
     if (invalid.length) this.error = 'Invalid pending input record: ' + invalid.join(', ')
   }
 
-  async editDraft(edit: (text: string) => Promise<string | null>): Promise<void> {
+  /** Ctrl+G: the draft through `edit` (`$EDITOR`); whether the draft is now what it saved, to be sent. */
+  async editDraft(edit: (text: string) => Promise<string | null>): Promise<boolean> {
     const before = this.draft.text()
     const text = await edit(before)
-    if (this.draft.text() !== before) return
-    if (text !== null) this.draft.set(text.replace(/\n+$/, ''))
-    else this.error = 'the editor did not finish: set $VISUAL or $EDITOR'
+    if (this.draft.text() !== before) return false
+    if (text === null) {
+      this.error = 'the editor did not finish: set $VISUAL or $EDITOR'
+      return false
+    }
+    // An editor that saved nothing leaves the draft as it was (main's openEditor).
+    if (text.trimEnd() === '') return false
+    this.draft.set(text.trimEnd())
+    return true
   }
 
   /** Esc Esc on an empty composer: the last message you sent, and everything after it, leaves the

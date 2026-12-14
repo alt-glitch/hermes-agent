@@ -446,8 +446,7 @@ export class TerminalApp {
     this.selecting.clear()
     if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
     if (k.alt && k.name === 'g' && !k.ctrl) {
-      void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
-      return
+      return void this.editor() // main's fallback where Ctrl+G is taken
     }
     if (k.alt && k.name === 'k' && this.inputs.reminder) {
       if (this.stream.problem) return
@@ -488,8 +487,7 @@ export class TerminalApp {
         case 'f':
           return this.overlays.find('')
         case 'g':
-          void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
-          return
+          return void this.editor()
         case 'l':
           break
         default:
@@ -572,6 +570,12 @@ export class TerminalApp {
     await this.backend.client
       .call('turn.interrupt', { session: this.session.id, turn: turn.id, hold: true })
       .catch(() => null)
+  }
+
+  /** Ctrl+G: the draft in `$EDITOR`; what it saves is sent, as main's openEditor submits it. */
+  private async editor(): Promise<void> {
+    if (await this.inputs.editDraft(this.chrome.edit)) await this.submit()
+    this.render()
   }
 
   private async submit(): Promise<void> {
