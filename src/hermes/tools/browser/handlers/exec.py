@@ -166,7 +166,7 @@ def _screenshot(stdout: str, since: float) -> str | None:
     return None
 
 
-def _timed_out(timeout: int, finished: tuple[str, ...], in_flight: str | None) -> str:
+def _timed_out(limit: int, finished: tuple[str, ...], in_flight: str | None) -> str:
     """The answer to a run stopped at its deadline: what it did, what it may have done, and never a bare "retry" (a
     re-run would click submit a second time). Harness item 61; `main` says only to retry with a larger timeout."""
     shown = finished[-12:]
@@ -177,7 +177,7 @@ def _timed_out(timeout: int, finished: tuple[str, ...], in_flight: str | None) -
         steps += f"\n  may or may not have happened: {in_flight}"
     report = (f" Page-changing steps of this run:{steps}" if steps
               else " No page-changing step had started.")
-    return (f"browser-use exec timed out after {timeout}s and was stopped; the browser may still be finishing its last "
+    return (f"browser-use exec timed out after {limit}s and was stopped; the browser may still be finishing its last "
             f"step.{report}\nBefore running anything again, check the page (page_info(), or read the form) and run "
             "only the steps that did not happen: repeating a submit, a payment or a message sends it twice. For long "
             f"work use a larger timeout_s (max {MAX_TIMEOUT}), or split it into several calls that append to workspace "
@@ -279,9 +279,8 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
     started = time.time()
     journal = ctx.home.mkdir("cache", "browser-use", "journals") / f"{uuid.uuid4().hex}.jsonl"
     try:
-        done = harness.execute(ctx, {**route.env, screenshot.JOURNAL_ENV: str(journal)}, code, timeout,
-                               route.activate)
-        steps = screenshot.journal_of(str(journal))
+        done = harness.execute(ctx, route.env, code, timeout, route.activate, journal)
+        steps = screenshot.journal_of(journal)
     except OSError as exc:
         return _error(f"Failed to launch browser-use CLI: {exc}")
     finally:

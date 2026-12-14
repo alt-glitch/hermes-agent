@@ -57,14 +57,15 @@ class TodoBoard:
     items: tuple[Item, ...] = ()
     revision: int = 0
 
-    def write(self, todos: Sequence[Any], *, merge: bool) -> None:
-        """Replace the list, or update by id and append new items. Raises `InvalidTodo` and leaves
-        the list as it was."""
+    def write(self, todos: Sequence[Any], *, merge: bool) -> int:
+        """Replace the list, or update by id and append new items; returns how many items the list asked for (past
+        `MAX_ITEMS` the rest are dropped). Raises `InvalidTodo` and leaves the list as it was."""
         fresh = _merged(self.items, todos) if merge else _lift_active([_parse(t) for t in _last_per_id(todos)])
         settled = _settle(fresh)
         if settled != self.items:
             self.items = settled
             self.revision += 1
+        return len(fresh)
 
     def restore(self, todos: Sequence[Any], revision: Any = 0) -> None:
         """Adopt a snapshot (a resumed session's newest todo result) without minting a revision."""
@@ -163,12 +164,18 @@ def todo_list(args: Mapping[str, Any], ctx: ToolContext) -> str:
         if not isinstance(todos, list):
             return tool_error(f"todos must be a list, got {type(todos).__name__}")
         try:
-            current.write(todos, merge=bool(args.get("merge", False)))
+            asked = current.write(todos, merge=bool(args.get("merge", False)))
         except InvalidTodo as e:
             return tool_error(str(e))
+    else:
+        asked = len(current.items)
     rows = [item.to_json() for item in current.items]
     summary = {"total": len(rows)} | {s.value: sum(1 for i in current.items if i.status is s) for s in Status}
-    return json.dumps({"todos": rows, "revision": current.revision, "summary": summary}, ensure_ascii=False)
+    out: dict[str, object] = {"todos": rows, "revision": current.revision, "summary": summary}
+    if asked > MAX_ITEMS:   # harness item 6: `main` drops the rest without a word
+        out["dropped"] = (f"The list holds at most {MAX_ITEMS} items: kept the first {MAX_ITEMS} of {asked}, "
+                          f"dropped {asked - MAX_ITEMS}. Finish or remove items before adding more.")
+    return json.dumps(out, ensure_ascii=False)
 
 
 # --- parsing and list rules ----------------------------------------------------------------------

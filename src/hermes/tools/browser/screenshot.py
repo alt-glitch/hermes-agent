@@ -6,7 +6,7 @@ harness star-imports its helpers, so the model's code sees these replacements:
   waits out its whole IPC timeout.
 - On a browser nobody watches (a cloud session), a new tab, and a hidden tab about to be captured, are
   brought to the front; on the user's own or connected Chrome the tab they look at is left alone.
-- With `HERMES_BROWSER_JOURNAL` set, every helper that can change the page writes a line to that file when it
+- Given a journal file, every helper that can change the page writes a line to that file when it
   begins and another when it returns (`JOURNALED`; calls made inside another helper are not written), so a run
   stopped at its deadline can say which steps happened and which one may have (`journal_of`).
 """
@@ -19,7 +19,7 @@ import itertools
 import json
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -108,15 +108,14 @@ def _daemon_is_cloud() -> bool:
     return admin.daemon_browser_kind() == "cloud"
 
 
-JOURNAL_ENV = "HERMES_BROWSER_JOURNAL"
 # The harness helpers that can change a page or what it submits (`js` runs anything the model writes).
 JOURNALED = ("goto_url", "new_tab", "close_tab", "switch_tab", "click_at_xy", "type_text", "fill_input", "press_key",
              "dispatch_key", "upload_file", "scroll", "js", "cdp")
 _TEXT_ARGS = {"type_text": 0, "fill_input": 1}   # the text typed is never written down, only its length
 
 
-def _shown(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
-    def one(value: Any) -> str:
+def _shown(name: str, args: tuple[object, ...], kwargs: Mapping[str, object]) -> str:
+    def one(value: object) -> str:
         text = repr(value)
         return text if len(text) <= 80 else text[:77] + "..."
     hidden = _TEXT_ARGS.get(name)
@@ -126,11 +125,11 @@ def _shown(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
     return f"{name}({', '.join(parts)})"
 
 
-def _journal(helpers: Any, path: str) -> None:
+def _journal(helpers: Any, journal: Path) -> None:
     numbers, depth = itertools.count(1), [0]
 
-    def write(entry: dict[str, Any]) -> None:
-        with open(path, "a", encoding="utf-8") as out:
+    def write(entry: Mapping[str, object]) -> None:
+        with journal.open("a", encoding="utf-8") as out:
             out.write(json.dumps(entry) + "\n")
 
     def wrap(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -154,12 +153,12 @@ def _journal(helpers: Any, path: str) -> None:
             setattr(helpers, name, wrap(name, fn))
 
 
-def journal_of(path: str) -> tuple[tuple[str, ...], str | None]:
+def journal_of(journal: Path) -> tuple[tuple[str, ...], str | None]:
     """(the steps a run finished, the one it had begun and not finished), from its journal file."""
     begun: dict[int, str] = {}
     done: set[int] = set()
     try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        lines = journal.read_text(encoding="utf-8").splitlines()
     except OSError:
         return (), None
     for line in lines:
@@ -177,14 +176,14 @@ def journal_of(path: str) -> tuple[tuple[str, ...], str | None]:
     return finished, open_[-1] if open_ else None
 
 
-def install(helpers: Any, activate: str) -> None:
+def install(helpers: Any, activate: str, journal: str = "") -> None:
     check: Callable[[], bool] = {ALWAYS: lambda: True, IF_CLOUD: _daemon_is_cloud}.get(activate, lambda: False)
     if _harness_own(helpers.capture_screenshot):
         helpers.capture_screenshot = _capture(helpers.cdp, helpers.current_tab, check)
     if activate != NEVER and _harness_own(helpers.new_tab):
         helpers.new_tab = _new_tab(helpers.new_tab, helpers.cdp, check)
-    if path := os.environ.get(JOURNAL_ENV):
-        _journal(helpers, path)
+    if journal:
+        _journal(helpers, Path(journal))
 
 
 LAUNCHER = """\
@@ -192,12 +191,13 @@ import importlib.util, runpy
 spec = importlib.util.spec_from_file_location('hermes_browser_shot', {path!r})
 shot = importlib.util.module_from_spec(spec); spec.loader.exec_module(shot)
 import browser_harness.helpers
-shot.install(browser_harness.helpers, {activate!r})
+shot.install(browser_harness.helpers, {activate!r}, {journal!r})
 runpy.run_module('browser_harness.run', run_name='__main__', alter_sys=True)
 """
 
 
-def command(python: str, activate: str) -> list[str]:
-    """The harness CLI as a launcher that installs these helpers first; the model's code still arrives
-    on stdin untouched, so its traceback line numbers are its own."""
-    return [python, "-c", LAUNCHER.format(path=os.path.abspath(__file__), activate=activate)]
+def command(python: str, activate: str, journal: Path | None = None) -> list[str]:
+    """The harness CLI as a launcher that installs these helpers first (writing *journal*, when given); the model's
+    code still arrives on stdin untouched, so its traceback line numbers are its own."""
+    return [python, "-c", LAUNCHER.format(path=os.path.abspath(__file__), activate=activate,
+                                          journal=str(journal) if journal else "")]
