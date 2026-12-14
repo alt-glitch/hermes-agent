@@ -22,7 +22,7 @@ from hermes.kanban.boards import Boards
 from hermes.rpc.methods import Send
 from hermes.rpc.types import RequestId, SessionId
 from hermes.store.db import StoreError
-from hermes.store.kanban import open_board
+from hermes.store.kanban import Reconciled, open_board
 from hermes.store.kanban_notifications import Delivery, Subscriptions, Target
 
 if TYPE_CHECKING:
@@ -80,18 +80,18 @@ def _notice(slug: str, delivery: Delivery) -> tuple[str, str, str]:
     return receipt, text, wake
 
 
-def _pending(path: Path, profile: str, legacy: bool, before: int | None) -> list[Delivery]:
-    with closing(open_board(path)) as store:
+def _pending(path: Path, profile: str, legacy: bool, before: int | None, seen: Reconciled) -> list[Delivery]:
+    with closing(open_board(path, reconciled=seen)) as store:
         subs = Subscriptions(store.db)
         if before:
             subs.purge(before)
         return subs.pending(profile, legacy=legacy)
 
 
-def _checkpoint(path: Path, delivery: Delivery, step: str) -> bool:
+def _checkpoint(path: Path, delivery: Delivery, step: str, seen: Reconciled) -> bool:
     if not path.is_file():
         return False
-    with closing(open_board(path)) as store:
+    with closing(open_board(path, reconciled=seen)) as store:
         subs = Subscriptions(store.db)
         if step == "reserve":
             return subs.reserve(delivery)
@@ -116,7 +116,7 @@ def _local(runtime: Runtime, target: Target, receipt: str, text: str, *, wake: b
     return True
 
 
-async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery) -> None:
+async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery, seen: Reconciled) -> None:
     sub, event = delivery.sub, delivery.event
     target = sub.target
     local = target.platform in ("tui", "desktop")
@@ -126,7 +126,7 @@ async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery) 
     receipt, text, wake = _notice(slug, delivery)
     ping = target.delivery_mode != "wake" and event.id > sub.last_ping_event_id
     active = target.delivery_mode in ("wake", "notify+wake") and event.kind in _WAKE
-    if not await asyncio.to_thread(_checkpoint, path, delivery, "reserve"):
+    if not await asyncio.to_thread(_checkpoint, path, delivery, "reserve", seen):
         return
     done = False
     try:
@@ -137,7 +137,7 @@ async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery) 
                     return
             elif not await asyncio.to_thread(_local, runtime, target, receipt, text, wake=False):
                 return
-            if not await asyncio.to_thread(_checkpoint, path, delivery, "ping"):
+            if not await asyncio.to_thread(_checkpoint, path, delivery, "ping", seen):
                 return
         if active:
             if served:
@@ -151,7 +151,7 @@ async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery) 
         done = True
     finally:
         if not done:
-            await asyncio.to_thread(_checkpoint, path, delivery, "retry")
+            await asyncio.to_thread(_checkpoint, path, delivery, "retry", seen)
 
 
 async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> None:
@@ -161,6 +161,7 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
     if not settings.notify_in_gateway:
         return
     clean = 0.0
+    seen = Reconciled()  # each board's schema is checked on its first open, not on every tick (`main` the same)
     while True:
         try:
             listed = await asyncio.to_thread(boards.listed, include_archived=False)
@@ -173,13 +174,13 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
                 if not path.is_file():
                     continue
                 try:
-                    queue = await asyncio.to_thread(_pending, path, runtime.home.profile.name, legacy, before)
+                    queue = await asyncio.to_thread(_pending, path, runtime.home.profile.name, legacy, before, seen)
                 except (OSError, ValueError, sqlite3.Error, StoreError):
                     log.exception("kanban: could not read %s notifications", board.slug)
                     continue
                 for delivery in queue:
                     try:
-                        await _deliver(runtime, board.slug, path, delivery)
+                        await _deliver(runtime, board.slug, path, delivery, seen)
                     except Exception:
                         log.exception("kanban: could not deliver %s event %d", board.slug, delivery.event.id)
         except (OSError, ValueError):

@@ -16,6 +16,7 @@ import functools
 import json
 import re
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -343,12 +344,54 @@ class KanbanStore:
                 for r in self._rows("SELECT parent_id, child_id FROM task_links ORDER BY parent_id, child_id")]
 
 
-def open_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
+class Reconciled:
+    """The boards one long-lived owner (the gateway's notifier, a dispatcher) has opened up to date: its later
+    opens of the same file skip the upgrade plan's checks (about 50 statements per open), as `main` runs its init
+    pass once per file per process (`kanban_db_connect._INITIALIZED_FILES`). A file is named by (st_dev, st_ino,
+    PRAGMA schema_version): a board restored at the same path is another inode, and another process's DDL moves
+    the schema cookie, so either is checked again (`main` 1be2525104)."""
+
+    def __init__(self) -> None:
+        self._files: dict[Path, tuple[int, int, int]] = {}
+        self._lock = threading.Lock()
+
+    def seen(self, path: Path, conn: sqlite3.Connection) -> bool:
+        identity = _identity(path, conn)
+        with self._lock:
+            return identity is not None and self._files.get(path.resolve()) == identity
+
+    def note(self, path: Path, conn: sqlite3.Connection) -> None:
+        identity = _identity(path, conn)
+        with self._lock:
+            if identity is None:
+                self._files.pop(path.resolve(), None)
+            else:
+                self._files[path.resolve()] = identity
+
+
+def _identity(path: Path, conn: sqlite3.Connection) -> tuple[int, int, int] | None:
+    try:
+        info = path.stat()
+        (cookie,) = conn.execute("PRAGMA schema_version").fetchone()
+    except OSError, sqlite3.DatabaseError:
+        return None
+    return info.st_dev, info.st_ino, cookie
+
+
+def open_board(path: Path, *, zone: datetime.tzinfo | None = None, reconciled: Reconciled | None = None,
+               ) -> KanbanStore:
     """The board at *path* (created on `main`'s schema when missing). *zone* reads a park marker
-    stated without an offset (the configured Hermes timezone; None: this machine's)."""
+    stated without an offset (the configured Hermes timezone; None: this machine's). *reconciled*:
+    the caller's memory of boards it already opened up to date (a long-lived owner passes one)."""
     guard(path)
-    return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
-                                     backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
+    if reconciled is None:
+        return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
+                                         backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
+    db = Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
+                       backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS,
+                       known=lambda conn: reconciled.seen(path, conn))
+    db.read(lambda conn: reconciled.note(path, conn))
+    return KanbanStore(db)
 
 
 def snapshot_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
