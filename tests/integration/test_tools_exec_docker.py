@@ -185,6 +185,7 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
     ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     try:
         assert run(ctx, command="echo one")["output"] == "one"
+        sleeper = run(ctx, command="sleep 600", background=True)["session_id"]
         (container,) = _containers(profile)
         subprocess.run(["docker", *out_of_band, container], capture_output=True, check=True, timeout=60)
         again = run(ctx, command="echo two")
@@ -192,6 +193,8 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
         assert list(again) == ["output", "exit_code", "error", "environment_recreated"]
         after = run(ctx, command="echo three")
         assert after["output"] == "three" and "environment_recreated" not in after
+        waited = json.loads(process_manage({"action": "wait", "session_id": sleeper, "timeout": 30}, ctx))
+        assert (waited["status"], waited["completion_reason"]) == ("exited", "lost"), waited   # never running on
     finally:
         ctx.state.close()
         for cid in _containers(profile):
