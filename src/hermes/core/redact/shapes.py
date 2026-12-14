@@ -9,6 +9,7 @@ import bisect
 import json
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from hermes.core.redact import views
@@ -400,3 +401,48 @@ class ExactSecrets:
                 k += value[k] == ch
             best = max(best, k)
         return best
+
+
+# --- one-time codes ------------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class OneTimeCode:
+    """A verification code entered for a page (typed by the user, or generated from a saved authenticator key).
+    Six digits are not a secret the way a password is: the same digits are a PR number, an order id, a line count.
+    So a code is masked only as a whole run (no letter or digit touching it), only in what comes from the page it
+    was entered on, and only until it expires (`main` masks it as a substring everywhere for the browser's life:
+    harness invariant 49)."""
+
+    value: str
+    origin: str               # the page's origin when it was entered
+    expires_at: float         # epoch seconds
+
+    def current(self, origin: str | None, now: float) -> bool:
+        """Whether output from *origin* at *now* can carry it. An output whose page is not known could."""
+        return now < self.expires_at and (origin is None or origin == self.origin)
+
+
+class OneTimeCodes:
+    """The codes an output is checked for: those `current` for its page at its time."""
+
+    __slots__ = ("values",)
+
+    def __init__(self, codes: Iterable[OneTimeCode] = (), *, origin: str | None = None, now: float = 0.0) -> None:
+        self.values = frozenset(code.value for code in codes if code.value and code.current(origin, now))
+
+    def __bool__(self) -> bool:
+        return bool(self.values)
+
+    def find(self, text: str) -> Iterator[Hit]:
+        for value in self.values:
+            for m in rx(rf"(?<![^\W_]){re.escape(value)}(?![^\W_])").finditer(text):
+                yield Hit.at(m.span(), EXACT, "«redacted-secret»")
+
+    def hits(self, text: str, decoded: views.View) -> Iterator[Hit]:
+        yield from self.find(text)
+        if decoded.text != text:  # `%22482913%22`: whole in the decoded text, touching a digit in the raw one
+            for h in self.find(decoded.text):
+                yield h._replace(start=decoded.raw_start(h.start), end=decoded.raw_end(h.end))
+
+
+NO_CODES = OneTimeCodes()
