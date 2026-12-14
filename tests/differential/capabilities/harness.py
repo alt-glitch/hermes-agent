@@ -20,9 +20,10 @@ the terms the gateway uses on each side:
   the model is given: the media kind, its mime type, the text, and the file's bytes (digest).
 - `linked`: a picture a reply links (`![alt](http://.../dance.gif)`, served from the case files by
   `serving`). `main`: `send_multiple_images` as its gateway calls it for the URLs `extract_images`
-  found; the rewrite: `delivery.images.send` with the adapter's `send` as the write. `ok` is "shown as
-  a picture" on both sides (`main`'s `link_fallback` text is not one). Private URLs are allowed on
-  both sides (`HERMES_ALLOW_PRIVATE_URLS`): the server is on this host.
+  found; the rewrite: `delivery.images.send` with the adapter's `send` as the write. What the
+  platform received is the comparison (`main`'s result folds a picture and a text link into one
+  flag); `ok` says the step ran. Private URLs are allowed on both sides
+  (`HERMES_ALLOW_PRIVATE_URLS`): the server is on this host.
 
 Each side gets its own instance of the same stand-in, so nothing one side does is seen by the other.
 """
@@ -207,7 +208,7 @@ async def drive_ours(rig: Rig, adapter: Adapter, standin: Any, step: Step, files
                 image = images.Linked(served_url(files, args["name"]), args["alt"])
                 fetcher = images.Fetcher(files / "linked-cache", {}, UrlPolicy(allow_private=True))
                 sent = await images.send(image, target, adapter.caps, adapter.send, fetcher)
-                return {"ok": sent is images.Sent.PICTURE}
+                return {"ok": sent is not images.Sent.NOTHING}
             case "inbound":
                 assert rig.ours_inbound is not None
                 got, data = await rig.ours_inbound(adapter, standin, step)
@@ -251,9 +252,8 @@ async def step(adapter, case):
             result = await adapter.send_document(chat_id=chat, file_path=path, metadata={})
         return {"ok": result.success}
     if op == "linked":
-        result = await adapter.send_multiple_images(chat_id=chat, images=[(case["image_url"], args["alt"])],
-                                                    metadata={})
-        return {"ok": result.success}
+        await adapter.send_multiple_images(chat_id=chat, images=[(case["image_url"], args["alt"])], metadata={})
+        return {"ok": True}
     if op == "edit":
         sent = await adapter.send(chat, args["text"])
         edited = await adapter.edit_message(chat, sent.message_id, args["edit"])

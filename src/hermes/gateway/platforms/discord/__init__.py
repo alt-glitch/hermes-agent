@@ -55,6 +55,7 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
@@ -95,7 +96,7 @@ class DiscordAdapter:
                          long=policy.batch, split=policy.batch_split, split_len=1900) if policy.batch > 0 else None)
         self.caps = AdapterCaps(max_len=MAX_LEN, edit=True, delete=True, typing=True, typing_every=8.0,
                                 reactions=policy.reactions, threads=True, buttons=True, resolves=True, max_parts=8,
-                                settle=settle, inline_text_files=True,
+                                settle=settle, inline_text_files=True, image_links=ImageLinks.FILE,
                                 files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE,
                                                  MediaKind.AUDIO, MediaKind.VIDEO}))
         self.me = Identity("", None)

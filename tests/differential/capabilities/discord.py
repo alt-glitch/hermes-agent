@@ -33,7 +33,7 @@ from typing import Any
 
 from tests.integration.discord_standin import DM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, file
+from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, file, linked
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.discord import DiscordAdapter, create
@@ -61,6 +61,7 @@ CASES = {
     "outbound:voice": file("voice", SPEECH),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
     "edit": EDIT,
     "delete": DELETE,
     "typing": TYPING,

@@ -8,8 +8,10 @@ write each, in the platform's way (`AdapterCaps.image_links`):
 
 - `TEXT`: a message with the alt text and the URL (`main`'s base `send_image`).
 - `FILE`: the gateway downloads the picture (the SSRF guard on the URL and every redirect, the
-  inbound media cap, `main`'s retries) and sends it as an image file named as `main`'s Discord
-  named it (`animation.gif`, `image.<ext>`); a picture that cannot be fetched goes as `TEXT`.
+  inbound media cap, `main`'s retries; a body that is not an image, such as an error page, is
+  refused as `main`'s cache refused it) and sends it as an image file named as `main`'s Discord
+  named a reply's downloaded pictures (`image_<n>.<ext>`, the extension from the content type); a
+  picture that cannot be fetched goes as `TEXT`.
 - `NATIVE`: the adapter gets `Outbound.image` and the platform fetches the URL (Telegram); a
   refused write falls back to `FILE` where the platform takes images, then to `TEXT`.
 
@@ -20,7 +22,6 @@ of the text may still become such a tag (`pending`), so no preview shows a tag i
 import asyncio
 import enum
 import logging
-import mimetypes
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -40,6 +41,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     SendResult,
 )
+from hermes.tools.media.vision.source import sniff
 from hermes.tools.net import Blocked, Http, HttpError, TooLarge, UrlPolicy
 
 log = logging.getLogger("hermes.gateway.images")
@@ -138,7 +140,7 @@ class Fetcher:
             log.warning("linked image refused by the URL guard (%s)", refusal)
         return refusal is not None
 
-    async def fetch(self, image: Linked) -> Path | None:
+    async def fetch(self, image: Linked, index: int = 0) -> Path | None:
         """The picture on disk, or None (logged) when the guard refuses it or it cannot be had."""
         http = Http(self.environ, self.policy, timeout=TIMEOUT, user_agent=_USER_AGENT)
         for attempt in range(RETRIES + 1):
@@ -160,22 +162,32 @@ class Fetcher:
                     log.warning("linked image download failed: %s", type(error).__name__)
                     return None
             else:
-                return await asyncio.to_thread(self._keep, image, response.body, response.headers.get("content-type"))
+                if sniff(response.body) is None:
+                    log.warning("linked image is not an image (%d bytes)", len(response.body))
+                    return None
+                return await asyncio.to_thread(self._keep, index, response.body,
+                                               response.headers.get("content-type", "image/png"))
             await self.pause(1.5 * (attempt + 1))
         return None
 
-    def _keep(self, image: Linked, data: bytes, mime: str | None) -> Path:
-        if image.animated:
-            name = "animation.gif"
-        else:
-            extension = mimetypes.guess_extension((mime or "image/png").split(";")[0].strip()) or ".png"
-            name = f"image{'.jpg' if extension in ('.jpe', '.jfif') else extension}"
+    def _keep(self, index: int, data: bytes, mime: str) -> Path:
         directory = self.cache / f"link_{uuid.uuid4().hex[:12]}"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path = directory / name
+        path = directory / f"image_{index}.{extension(mime)}"
         path.write_bytes(data)
         path.chmod(0o600)
         return path
+
+
+def extension(content_type: str) -> str:
+    """A downloaded picture's extension (`main`'s Discord `_image_ext_from_content_type`)."""
+    if "jpeg" in content_type or "jpg" in content_type:
+        return "jpg"
+    if "gif" in content_type:
+        return "gif"
+    if "webp" in content_type:
+        return "webp"
+    return "png"
 
 
 class Sent(enum.Enum):
@@ -184,8 +196,9 @@ class Sent(enum.Enum):
     NOTHING = "nothing"
 
 
-async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher) -> Sent:
-    """One linked picture to *target* in the platform's way."""
+async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher, *,
+               index: int = 0) -> Sent:
+    """One linked picture to *target* in the platform's way; *index* is its place among the reply's."""
     caption = image.alt or None
     mode = caps.image_links
     if mode is ImageLinks.NATIVE and not image.animated and await fetcher.refused(image):
@@ -197,7 +210,8 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
             return Sent.PICTURE
         log.warning("%s: the platform refused the linked image: %s", target.chat.platform, sent.error)
         mode = ImageLinks.FILE if MediaKind.IMAGE in caps.files else ImageLinks.TEXT
-    if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files and (path := await fetcher.fetch(image)) is not None:
+    path = await fetcher.fetch(image, index) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
+    if path is not None:
         file = OutFile(str(path), MediaKind.IMAGE, caption)
         sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
         if sent.outcome is Outcome.OK:

@@ -43,6 +43,7 @@ from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
     Identity,
+    ImageLinks,
     MediaKind,
     MediaRef,
     Outbound,
@@ -59,7 +60,7 @@ log = logging.getLogger("hermes.gateway.platforms.bluebubbles")
 
 MAX_LEN = 4000
 MAX_BODY = 1024 * 1024
-CAPS = AdapterCaps(max_len=MAX_LEN, typing=True, typing_every=2.0,
+CAPS = AdapterCaps(max_len=MAX_LEN, typing=True, typing_every=2.0, image_links=ImageLinks.FILE,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO,
                                     MediaKind.DOCUMENT}))
 _LOCAL = frozenset({"0.0.0.0", "127.0.0.1", "localhost", "::"})
