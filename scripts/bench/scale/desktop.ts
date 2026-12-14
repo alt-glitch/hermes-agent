@@ -311,6 +311,7 @@ try {
     // longest answer time is the worst main-thread stall a person would feel.
     let stall = 0
     let storedAt = 0
+    let jumped = false
     const deadline = performance.now() + 900_000
     for (;;) {
       if (performance.now() > deadline)
@@ -320,7 +321,14 @@ try {
         store.close()
         throw new Error(`the turn ended without the reply: ${stored.content.slice(0, 120)}`)
       }
-      if (stored?.content.includes('REPLYENDMARK') && storedAt === 0) storedAt = performance.now()
+      if (stored?.content.includes('REPLYENDMARK') && storedAt === 0) {
+        // The reader scrolled back: like main (no snap to the end on a send unless within 64 px of it), the
+        // thread leaves them there and the reply lands below its window. They go down with the jump button.
+        storedAt = performance.now()
+        jumped = await win!.eval<boolean>(
+          "(() => { const b = document.querySelector('.thread-jump-bottom'); if (!b) return false; b.click(); return true })()",
+        )
+      }
       if (storedAt > 0 && performance.now() - storedAt > 60_000) {
         // The backend finished the turn a minute ago and the screen still lacks its end: say what the screen shows.
         store.close()
@@ -330,7 +338,7 @@ try {
             `(() => { const t = document.querySelector('.thread-scroll')?.textContent ?? ''; return JSON.stringify({ chars: t.length, start: t.includes(${JSON.stringify(long.slice(0, 40))}), tail: t.slice(-160) }) })()`,
           )
           .catch(error => String(error))
-        throw new Error(`stored, not on screen 60 s later (worst stall ${stall} ms): ${seen}`)
+        throw new Error(`stored, not on screen 60 s later (jump ${jumped}; worst stall ${stall} ms): ${seen}`)
       }
       const asked = performance.now()
       // textContent, not innerText: the probe must not lay out a thread of thousands of elements four times a second.
@@ -346,7 +354,8 @@ try {
       await Bun.sleep(250)
     }
     store.close()
-    return `worst main-thread stall ${stall} ms`
+    const shown = storedAt > 0 ? Math.round(performance.now() - storedAt) : 0
+    return `worst main-thread stall ${stall} ms; ${jumped ? `end on screen ${shown} ms after the jump to the bottom` : 'end on screen without a jump'}`
   })
 
   await act('click around fast: 15 chats, 80 ms apart, then settle', async () => {
