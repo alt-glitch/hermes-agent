@@ -1,7 +1,7 @@
 /** A configured server can run a command on the agent host. Opening the page or
  * inspecting a card never connects. Only the user's explicit test starts a probe. */
-import type { McpProbe, McpServer, McpServers, WireClient } from '@hermes/wire'
-import { useState } from 'react'
+import type { McpProbe, McpServer, McpServers, McpServerStatus, WireClient } from '@hermes/wire'
+import { useEffect, useState } from 'react'
 
 import { useInstallLink } from '../app/deep-link-relay'
 import type { ServerDraft } from '../app/deep-links'
@@ -120,8 +120,44 @@ interface DetailProps {
   readonly refresh: () => Promise<void>
 }
 
+/** What the agent's own conversations last saw of this server (`mcp.status`: never a probe of its own). */
+const useRuntime = (profile: string, name: string): McpServerStatus | null => {
+  const { backends } = useServices()
+  const [row, setRow] = useState<McpServerStatus | null>(null)
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      const { servers } = await (await backends.client(profile)).call('mcp.status')
+      if (live) setRow(servers.find(item => item.name === name) ?? null)
+    })().catch(() => undefined) // an older backend without the method: no status line
+    return () => {
+      live = false
+    }
+  }, [backends, profile, name])
+  return row
+}
+
+/** The status line's words: lazy, configured and unknown states have nothing to say yet. */
+const runtimeCopy = (row: McpServerStatus | null) => {
+  if (row?.needs_auth) return 'settings.mcp.statusNeedsAuth'
+  switch (row?.status) {
+    case 'connected':
+      return 'connectors.connected'
+    case 'connecting':
+      return 'settings.mcp.statusConnecting'
+    case 'failed':
+      return 'settings.mcp.statusError'
+    case 'disabled':
+      return 'settings.mcp.statusOff'
+    default:
+      return null
+  }
+}
+
 const Details = ({ profile, server, revision, disabled, write, toggle, refresh }: DetailProps) => {
   const { t, backends, bridge } = useServices()
+  const runtime = useRuntime(profile, server.name)
+  const said = runtimeCopy(runtime)
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
   const [waiting, setWaiting] = useState(false)
@@ -177,6 +213,17 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
       <DialogDescription className="wrap-anywhere">
         {profile} · {transport.toUpperCase()} · {target}
       </DialogDescription>
+      {said && (
+        <p
+          className="text-xs"
+          data-mcp-runtime={runtime?.needs_auth ? 'needs_auth' : runtime?.status}
+          role="status"
+        >
+          {t.t(said)}
+          {runtime?.status === 'connected' &&
+            ` · ${t.t('catalog.toolsets.toolCount', { count: runtime.tools })}`}
+        </p>
+      )}
       {problem && (
         <p className="cap-error" role="alert">
           {problem}
