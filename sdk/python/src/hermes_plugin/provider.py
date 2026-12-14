@@ -114,7 +114,11 @@ class SignedOut:
 
 
 class SignIn(Protocol):
-    """What a sign-in flow can do with the person signing in (a terminal or the desktop app)."""
+    """What a sign-in flow can do with the person signing in (a terminal or the desktop app). (1.6) `plugin` is the
+    plugin's handle for the profile signing in (its `home`, `secret(...)`, ...)."""
+
+    @property
+    def plugin(self) -> Plugin: ...
 
     def show(self, text: str) -> None:
         """Show a line (a code to type, a status)."""
