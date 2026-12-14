@@ -7,6 +7,7 @@ import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { isJsonObject, parseJson } from '@hermes/wire'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -91,6 +92,32 @@ describe('the new terminal UI against the real backend', () => {
     expect(t).toContain('terminal $ echo hello-from-tool')
     expect(t).toContain('⎿ ')
     expect(t.split('The tool printed').length - 1).toBe(1)
+    // The turn's end says how long it ran and what it did (SPEC §7.2), not a bare `done`.
+    const end = await waitFor(pty, /✓ [\d.]+s · 1 tool/)
+    expect(end).not.toContain('✓ done')
+  }, 60_000)
+
+  test('/undo takes the last exchange back and gives the message back to edit, not sent', async () => {
+    const { pty, world } = await start('undo', [{ text: 'Noted: kiwi.' }, { text: 'unused' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'remember the word kiwi\r')
+    await waitFor(pty, /✓ [\d.]+s/)
+    await type(pty, '/undo\r')
+    // main's TUI `_cmd_undo`: the exchange leaves the transcript and the message is the draft again.
+    const after = await waitFor(
+      pty,
+      t => !t.includes('Noted: kiwi.') && /❯ remember the word kiwi\s*$/m.test(t),
+    )
+    expect(after.split('remember the word kiwi').length - 1).toBe(1)
+    // Nothing was sent again: one conversation request (with tools) in the model's log.
+    const sent = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .map(l => parseJson(l))
+      .filter(r => {
+        const body = isJsonObject(r) ? r['body'] : null
+        return isJsonObject(body) && Array.isArray(body['tools']) && body['tools'].length > 0
+      })
+    expect(sent).toHaveLength(1)
   }, 60_000)
 
   test('a clarifying question answered with a number', async () => {
@@ -123,7 +150,7 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('\x1b')
     await Bun.sleep(80)
     pty.write('\x1b')
-    await waitFor(pty, /stopped|✗|◼/)
+    await waitFor(pty, '■ stopped by you') // the turn's end row
   }, 60_000)
 
   test('the switcher finds a session by a word inside it and opens it', async () => {
@@ -132,7 +159,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'remember the word zanzibar\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
     // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-    await waitFor(pty, '✓ done')
+    await waitFor(pty, /✓ [\d.]+s/)
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -216,11 +243,34 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /❯ follow-up text/)
   }, 60_000)
 
-  test("a message sent while a turn runs interrupts it by default (main's busy_input_mode)", async () => {
-    const { pty, world } = await start('interrupt', [
-      { text: 'slow answer '.repeat(80), chunk_delay: 0.05 },
-      { text: 'Redirected answer.' },
+  // main Ink's TUI_BUSY_DEFAULT: with no display.busy_input_mode in config.yaml a message typed mid-turn waits; the
+  // running turn is not cut (config.get answers the table's `interrupt` for an unset key, so only `explicit` counts).
+  test('with no busy_input_mode in the profile a message sent while a turn runs queues and the turn runs to its end', async () => {
+    const { pty, world } = await start('busy-default', [
+      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
+      { text: 'Queued answer.' },
     ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, /❯ +enter queues/)
+    await type(pty, 'and then this\r')
+    await waitFor(pty, 'queued and then this')
+    await waitFor(pty, 'Queued answer.', 30_000)
+    // The queued message went out after the whole first answer: all 60 repeats, nothing cut.
+    const ask = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .find(line => line.includes('and then this'))
+    expect((ask ?? '').split('slow answer').length - 1).toBe(60)
+  }, 60_000)
+
+  test('busy_input_mode interrupt: a message sent while a turn runs interrupts it', async () => {
+    const { pty, world } = await start(
+      'interrupt',
+      [{ text: 'slow answer '.repeat(80), chunk_delay: 0.05 }, { text: 'Redirected answer.' }],
+      {},
+      [100, 30],
+      'display:\n  busy_input_mode: interrupt\n',
+    )
     await waitFor(pty, '● fake-model')
     await type(pty, 'first\r')
     await waitFor(pty, 'ctrl+c to interrupt')
@@ -433,7 +483,7 @@ describe('the new terminal UI against the real backend', () => {
     await type(pty, 'a chat to delete\r')
     await waitFor(pty, 'first chat reply')
     // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-    await waitFor(pty, '✓ done')
+    await waitFor(pty, /✓ [\d.]+s/)
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('y')
@@ -624,8 +674,8 @@ test('voice mode: the record key takes one take on the microphone and what was h
   rmSync(words, { recursive: true, force: true })
 }, 60_000)
 
-test("main's retired names point at /verbose; /verbose density switches compact display", async () => {
-  const { pty } = await start('verbose', [])
+test("main's retired names point at /verbose; /verbose density switches compact display and keeps it", async () => {
+  const { pty, world } = await start('verbose', [])
   await waitFor(pty, '● ')
   await type(pty, '/density\r')
   await waitFor(pty, '`/density` is now `/verbose density`.')
@@ -633,6 +683,12 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, '`/details` is now `/verbose details`.')
   await type(pty, '/verbose density on\r')
   await waitFor(pty, 'density on')
+  // Kept for the next launch, as main's `/density` (config.set density -> display.tui_compact).
+  const config = join(world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/tui_compact: true/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
   await type(pty, '/verbose density sideways\r')
   await waitFor(pty, 'usage: /verbose density [on|off|toggle]')
   await type(pty, '/verbose details expanded\r')
@@ -651,6 +707,50 @@ test('/mouse turns mouse tracking off and on (main: a terminal keeps its own sel
   expect(await pty.mouseTracking()).not.toBe('none')
   await type(pty, '/mouse sideways\r')
   await waitFor(pty, 'usage: /mouse [on|off|toggle|wheel|buttons|all]')
+}, 60_000)
+
+test('/setup hands the terminal to `hermes setup` and comes back to a new conversation; a failure says its code', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'hermes-setup-'))
+  const bin = join(root, 'hermes')
+  // A stand-in for this install's `hermes` (the launcher passes HERMES_BIN): records its arguments, exits as told.
+  writeFileSync(
+    bin,
+    `#!/bin/sh\necho "$@" >> ${join(root, 'ran')}\necho "wizard ran"\nexit $(cat ${join(root, 'code')})\n`,
+    {
+      mode: 0o755,
+    },
+  )
+  writeFileSync(join(root, 'code'), '2')
+  const { pty } = await start('setup', [], { HERMES_BIN: bin })
+  await waitFor(pty, '● ')
+  await type(pty, '/setup\r')
+  await waitFor(pty, 'hermes setup exited with code 2')
+  writeFileSync(join(root, 'code'), '0')
+  await type(pty, '/setup --quick\r')
+  await waitFor(pty, 'setup complete — starting session…')
+  expect(readFileSync(join(root, 'ran'), 'utf8')).toBe('setup\nsetup --quick\n')
+  rmSync(root, { recursive: true, force: true })
+}, 60_000)
+
+test('/mouse off is kept for the next launch (main saves display.mouse_tracking)', async () => {
+  const first = await start('mouse-kept', [])
+  await waitFor(first.pty, '● ')
+  await type(first.pty, '/mouse off\r')
+  await waitFor(first.pty, 'mouse tracking off')
+  const config = join(first.world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/mouse_tracking: '?off'?/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
+  await first.pty.stop()
+  const again = new Pty({ ...launchFor('new', first.world, [], [100, 30], {}), argv: NEW })
+  ptys.push(again)
+  await waitFor(again, '● ')
+  // Tracking goes off once the profile is read (just after the first frame).
+  for (const deadline = Date.now() + 10_000; (await again.mouseTracking()) !== 'none';) {
+    if (Date.now() > deadline) throw new Error('mouse tracking stayed on after a launch with it off')
+    await Bun.sleep(50)
+  }
 }, 60_000)
 
 test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
@@ -742,7 +842,7 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await type(pty, 'hello\r')
   await waitFor(pty, 'First answer.')
   // The turn has ended (not just its text arrived): /new on a running turn does not ask.
-  await waitFor(pty, '✓ done')
+  await waitFor(pty, /✓ [\d.]+s/)
   await type(pty, '/new\r')
   await waitFor(
     pty,
@@ -752,8 +852,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
   await type(pty, 'stream please\r')
   await waitFor(pty, 'A long')
-  // While the turn runs the composer says what Enter does (display.busy_input_mode, main's default interrupts).
-  await waitFor(pty, /❯ +enter interrupts/)
+  // While the turn runs the composer says what Enter does (display.busy_input_mode unset: main Ink queues).
+  await waitFor(pty, /❯ +enter queues/)
   await type(pty, '/new\r')
   const kept = await waitFor(pty, 'the previous one keeps running in the background')
   expect(kept).not.toContain('Start a new session?')

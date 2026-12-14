@@ -65,6 +65,7 @@ export function render(rec: Recording, o: FrameOptions): Screen {
     tool: call => session.tool(call, rec.now),
     calls: id => session.callsOf(id),
     delegated: call => session.delegated(call, rec.now),
+    ended: message => session.endOf(message),
   })
   const draft = new Draft()
   if (o.draft !== undefined) draft.set(o.draft)

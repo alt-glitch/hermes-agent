@@ -9,7 +9,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d15be6edf8e70c2281cca6e9068328cc",
+        "revision": "3b5ad0673379e6d2908bfb086edf4430",
         "fields": [
           {
             "name": "TELEGRAM_BOT_TOKEN",
@@ -50,7 +50,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d93b747aaad7316a3e79f3b6e1a9c26c",
+        "revision": "c15aa3b4a23b2df28b32ae4e547f9e43",
         "fields": [
           {
             "name": "SLACK_BOT_TOKEN",
@@ -105,7 +105,7 @@
         "ready": true,
         "blocked": null,
         "restart_required": false,
-        "revision": "5a329033712731544f080a1b8e4ba6ff",
+        "revision": "f078fb6fbc2c673800a31eb3550f0874",
         "fields": [
           {
             "name": "LOOPBACK_ALLOWED_USERS",
@@ -132,7 +132,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "79d0f309bb6b6999dfc215166fc3a8fc",
+        "revision": "56cc51c695c07c5bb9ea8e95e9be210c",
         "fields": [
           {
             "name": "EMAIL_ADDRESS",
@@ -201,7 +201,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "adf620127a6b2339991b32c12a200501",
+        "revision": "aabde2460ef1ca1e8397eeccf80cd656",
         "fields": [
           {
             "name": "TWILIO_ACCOUNT_SID",
@@ -263,7 +263,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "b77726b13dc7fe16cc6c795b52d84a37",
+        "revision": "fd23aa280b6dbb0631f8d15b76ec1e31",
         "fields": [
           {
             "name": "NTFY_TOPIC",
@@ -318,7 +318,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "5838d9bbef40f942fda49a5c7a5ee5c2",
+        "revision": "79da9164db09c696d1473a5ababafc0b",
         "fields": [
           {
             "name": "IRC_SERVER",
@@ -387,7 +387,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a76a84868a2409623c9484bdd4ac9599",
+        "revision": "86abd4a3373570afc84ba0ef9beff5c8",
         "fields": [
           {
             "name": "DISCORD_BOT_TOKEN",
@@ -442,7 +442,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "b935f38e030086103dd61b5f96c1f29a",
+        "revision": "deae1dc9220dd2ca09e483c8436aaea0",
         "fields": [
           {
             "name": "WHATSAPP_ENABLED",
@@ -490,7 +490,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "387e2f189c360505d93bb503c63e7b7e",
+        "revision": "c0610bc9b32647f9f30e01356647fb4a",
         "fields": [
           {
             "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
@@ -545,7 +545,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "0c7e681d07fc6c10a4fe813624e67a3d",
+        "revision": "634c9789f9c7084b226c144a84634248",
         "fields": [
           {
             "name": "MATTERMOST_TOKEN",
@@ -586,7 +586,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "e9d0f9c41506ba14bc98cd6fb4602bfe",
+        "revision": "9db2b6855d4df6832eb7cac177f4d479",
         "fields": [
           {
             "name": "SIGNAL_HTTP_URL",
@@ -634,7 +634,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "bc3b4da6f5d11061be9a1ee2b2bd18b3",
+        "revision": "20206928c0a7291dfaf37fc3e9a43a85",
         "fields": [
           {
             "name": "BLUEBUBBLES_SERVER_URL",
@@ -675,7 +675,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "17093af317c6205543e5da6f1f864474",
+        "revision": "ade3bf0de7081742b7aebffba3843756",
         "fields": [
           {
             "name": "LINE_CHANNEL_ACCESS_TOKEN",
@@ -737,7 +737,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "2efc5e5646a5c9da68cc25fea9b8ae7a",
+        "revision": "be8bfdd0ff3bc503eb34dbee8c80a64f",
         "fields": [
           {
             "name": "MATRIX_ACCESS_TOKEN",
@@ -806,7 +806,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "739505b0bab069e482db9160631d486b",
+        "revision": "16c312def0b3ba9f74c51b9d5a911c26",
         "fields": [
           {
             "name": "TEAMS_CLIENT_ID",
@@ -868,7 +868,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "b0a22ecc2f7a7f8d7b736f3b05ffcbcb",
+        "revision": "27a21e52918f358c7c84fb62527f7797",
         "fields": [
           {
             "name": "WEBHOOK_ENABLED",
@@ -902,7 +902,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "6206d310e45acd6f3e20cb73136a7780",
+        "revision": "af2634296f9a457862f63a57f5b558fb",
         "fields": [
           {
             "name": "MSGRAPH_WEBHOOK_ENABLED",
@@ -950,7 +950,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a582018b7cadca2b2de66412006663c7",
+        "revision": "9d8e82d3897485c6e7a72038045d5349",
         "fields": [
           {
             "name": "GOOGLE_CHAT_SUBSCRIPTION_NAME",
@@ -1012,7 +1012,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "77f598cf777e1abf9645ffd084f22a1a",
+        "revision": "d74231f6dee5cb98ffd7d6cf77539aca",
         "fields": [
           {
             "name": "SIMPLEX_WS_URL",
@@ -1053,7 +1053,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d429ea672f150f56b740ab16221e352b",
+        "revision": "3ec248e83dcee4cde99b601971ea346c",
         "fields": [
           {
             "name": "PHOTON_PROJECT_ID",
@@ -1094,7 +1094,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d79e67f7014935c5bbba38ef7d456372",
+        "revision": "cba85a33a1d35c20a925091549ca7fb0",
         "fields": [
           {
             "name": "BUZZ_RELAY_URL",
@@ -1149,7 +1149,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "66f10a54cdfe0e7a014fccb79dc8786c",
+        "revision": "462ca9dbd96979d245c1e246bf1773ac",
         "fields": [
           {
             "name": "A2A_PORT",
@@ -1169,7 +1169,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "91d4d7f287f6d7b1e97f1bf3bfd2a466",
+        "revision": "c4bd2d0aadcb3d40e6caaf0f9bb3c6f1",
         "fields": [
           {
             "name": "RAFT_PROFILE",
@@ -1781,5 +1781,60 @@
   "memory.status": {
     "active": "",
     "providers": []
+  },
+  "plugins.list": {
+    "plugins": [
+      {
+        "id": "disk-cleanup",
+        "name": "Disk cleanup",
+        "description": "Auto-track and clean up ephemeral files (test scripts, temp outputs, cron logs) created during Hermes sessions. Runs via plugin hooks — no agent action required.",
+        "version": "2.0.0",
+        "source": "bundled",
+        "state": "not enabled",
+        "enabled": false,
+        "compatible": true,
+        "revision": "sha256:31e7e0953dcdbf0fe1d427729a399a51b7312474e555ae48a15fb09bdea219a4",
+        "problems": [],
+        "tools": [],
+        "capabilities": ["3 hooks", "1 commands"],
+        "settings": []
+      },
+      {
+        "id": "security-guidance",
+        "name": "Security guidance",
+        "description": "Append security warnings to file-write tool results when the new content contains known-dangerous patterns (pickle.load, yaml.load, eval(, os.system, dangerouslySetInnerHTML, verify=False, ECB, XXE, GitHub Actions injection, ...). 25 regex/substring rules forked from Anthropic's claude-plugins-official under Apache-2.0. Non-blocking — the file is written and the warning rides back to the model in the next turn so it can self-correct.",
+        "version": "0.1.0",
+        "source": "bundled",
+        "state": "not enabled",
+        "enabled": false,
+        "compatible": true,
+        "revision": "sha256:c43a004aa675b33d018e582b22a9df41cff7d57010423938fe1c83c8ccc4caf6",
+        "problems": [],
+        "tools": [],
+        "capabilities": ["2 hooks"],
+        "settings": [
+          {
+            "key": "block",
+            "label": "Block matching writes",
+            "description": "Refuse a write whose content matches a rule, with the warning as the reason, instead of warning",
+            "type": "boolean",
+            "choices": [],
+            "value": false,
+            "env": "SECURITY_GUIDANCE_BLOCK",
+            "has_value": true
+          },
+          {
+            "key": "disable",
+            "label": "Disable",
+            "description": "Kill switch: the plugin stays enabled and does nothing",
+            "type": "boolean",
+            "choices": [],
+            "value": false,
+            "env": "SECURITY_GUIDANCE_DISABLE",
+            "has_value": true
+          }
+        ]
+      }
+    ]
   }
 }

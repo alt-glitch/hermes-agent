@@ -33,7 +33,7 @@ cannot start; `BackendDegraded(reason, retry_hint)` when its host or daemon does
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Final, Protocol
 
 from hermes_plugin.ids import Seconds, Workdir, seconds, workdir
 
@@ -78,6 +78,15 @@ class Finished:
     bounded: bool = False          # the line bound was reached; the tree was killed (like `| head`)
 
 
+@dataclass(frozen=True, slots=True)
+class ExitUnseen:
+    """A job's process ended where nobody could collect its exit status (it was reattached after the program that
+    started it died, or its environment stopped under it)."""
+
+
+EXIT_UNSEEN: Final = ExitUnseen()
+
+
 class Job(Protocol):
     """A background process. `read` and `poll` never block."""
 
@@ -91,7 +100,10 @@ class Job(Protocol):
         """Output that arrived since the last read (b"" when none); None once it is all read."""
         ...
 
-    def poll(self) -> int | None: ...
+    def poll(self) -> int | ExitUnseen | None:
+        """The exit status once it has ended (`EXIT_UNSEEN` when it ended but the status cannot be had); None while
+        it runs."""
+        ...
 
     def kill(self, grace: float) -> bool:
         """End the process tree; True when it is proven gone."""
@@ -167,5 +179,5 @@ class DoctorRow:
     detail: str = ""
 
 
-__all__ = ["Backend", "BackendDegraded", "BackendError", "Capabilities", "DoctorRow", "Finished", "Job", "Seconds",
-           "TerminalSetup", "Workdir", "Wrap", "seconds", "workdir"]
+__all__ = ["EXIT_UNSEEN", "Backend", "BackendDegraded", "BackendError", "Capabilities", "DoctorRow", "ExitUnseen",
+           "Finished", "Job", "Seconds", "TerminalSetup", "Workdir", "Wrap", "seconds", "workdir"]

@@ -11,7 +11,7 @@ from tests.integration.test_rpc_settings import Client
 from tests.integration.test_tools_remote_files import _context, _mount
 
 from hermes.agent.conversation import codec, wire
-from hermes.agent.conversation.parts import Upload, UserMessage
+from hermes.agent.conversation.parts import Ending, Upload, UserMessage
 from hermes.core.edits import FileEdit
 from hermes.core.home import Home
 from hermes.rpc import assembly, methods
@@ -283,7 +283,7 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(
     (host / "owned.md").write_bytes(b"host-private")
     (guest / "owned.md").write_bytes(b"guest-edit")
     text = json.dumps({"files_modified": [edited]})
-    metadata = codec.tool_parts(Status.OK, None, text, (FileEdit(edited, 1, 0, False),))
+    metadata = codec.tool_parts(Ending(Status.OK), None, text, (FileEdit(edited, 1, 0, False),))
     store.append("next", MessageRecord(role="tool", timestamp=5.0, tool_name="write_file", tool_call_id="b",
                                       content=text, uid="stored-edit", display_metadata=metadata))
     store.db.close()

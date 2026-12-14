@@ -60,7 +60,7 @@ class World:
         return self.answer
 
     def run(self) -> ToolOutcome:
-        return run_tool(ToolCall("call", "terminal", '{"command":"echo original"}'), self.surface, self.ctx)
+        return run_tool(ToolCall("call", "terminal", '{"command":"echo original"}'), self.surface, self.ctx).outcome
 
 
 def test_an_approval_directive_always_yields_to_a_later_veto(tmp_path: Path) -> None:

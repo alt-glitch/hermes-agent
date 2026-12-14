@@ -25,7 +25,9 @@ build out: builder
     docker volume create hermes-setup-cargo >/dev/null
     # Cargo's registry and target directory live in volumes: nothing root-owned lands in the context or here.
     docker volume create hermes-setup-target >/dev/null
-    docker run --rm -v "$context:/build" -v hermes-setup-cargo:/opt/cargo/registry -v hermes-setup-target:/target \
+    # Host networking: the bundler's downloads (AppRun, linuxdeploy) give up within 45 s, slower than the
+    # bridge network's connections on a busy host; the build needs no network isolation.
+    docker run --rm --network host -v "$context:/build" -v hermes-setup-cargo:/opt/cargo/registry -v hermes-setup-target:/target \
         -e CARGO_TARGET_DIR=/target -v "$out:/out" \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" {{ image }} sh -c '
             set -e

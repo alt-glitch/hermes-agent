@@ -2,9 +2,9 @@
 
 `main`'s side is its own `GatewaySlashCommandsMixin._handle_diff_command`, run in its environment (`b.sh`) with
 the chat's working folder (`_terminal_cwd`, its `TERMINAL_CWD`) set to the repository. The rewrite's side is the
-gateway's slash table on the server's host over a stored chat conversation working in that folder. A whole-chat
-comparison waits on the gateway giving chats their folder (plans/gateway-v1.md "From slash ~18:30"; today a
-chat works in the profile folder), so the handler is compared here on the folder both are given."""
+gateway's slash table on the server's host over a stored chat conversation working in that folder, with few
+untracked files and with more than one page shows. The whole chat (each side's gateway, its folder from
+`TERMINAL_CWD`) is compared in tests/differential/test_slash_gateway_vs_main.py `diffs`."""
 
 import json
 import os

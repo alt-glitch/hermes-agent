@@ -25,6 +25,7 @@ test('a late list cannot regress the child event or bring back work from a previ
         model: null,
         subagent: 'sa-0',
         session: newSessionId(),
+        tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
         state: { kind: 'queued' },
       },
     ],
@@ -55,7 +56,7 @@ test('switching chats keeps every live worker and only the current chat’s fini
   const states = fc.constantFrom(
     { kind: 'queued' } as const,
     { kind: 'running', since: 1, activity: 'read', tools: 1 } as const,
-    { kind: 'interrupted', summary: null, at: 2, duration_s: 1 } as const,
+    { kind: 'interrupted', summary: null, at: 2, duration_s: 1, by: 'user' } as const,
     { kind: 'succeeded', summary: 'done', at: 2, duration_s: 1 } as const,
     { kind: 'failed', error: 'failed', at: 2, duration_s: 1 } as const,
     { kind: 'timed_out', error: 'late', at: 2, duration_s: 1 } as const,
@@ -73,6 +74,7 @@ test('switching chats keeps every live worker and only the current chat’s fini
             started_at: 1,
             children: (batches[i] ?? []).map((state, index) => ({
               index,
+              tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
               state,
               session: null,
               model: null,
@@ -102,6 +104,7 @@ test('spawn tree follows session links even if the nested call arrived first', (
   const child = {
     index: 0,
     state: { kind: 'queued' as const },
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
     model: null,
     subagent: 'sa-1',
     goal: 'count',
@@ -152,6 +155,7 @@ test('waiting on the user takes priority over a sent prompt and ongoing delegati
             subagent: 'builder',
             model: null,
             session: null,
+            tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
             state: { kind: 'queued' },
           },
         ],

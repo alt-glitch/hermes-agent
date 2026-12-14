@@ -114,6 +114,19 @@ def test_update_is_refused_with_the_image_message(volume: Path) -> None:
     assert "docker pull nousresearch/hermes-agent:latest" in done.stderr
 
 
+@pytest.mark.parametrize("flags", [["--yes"], ["--data", "--yes"]])
+def test_uninstall_says_where_the_data_really_lives(volume: Path, flags: list[str]) -> None:
+    """Inside the image the data is the mounted volume: the refusal points at the host, never at a command
+    that refuses in here (`main` told the person to run `hermes uninstall --data`, which refuses)."""
+    (volume / "config.yaml").write_text("model:\n  default: some/model\n")
+    done = _run("uninstall", *flags, volume=volume, env=_ids())
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "is in /opt/data, the volume this container" in done.stdout, done.stdout
+    assert "docker rm -v <container>" in done.stdout and "docker volume rm <volume>" in done.stdout
+    assert "hermes uninstall --data" not in done.stdout + done.stderr
+    assert (volume / "config.yaml").read_text() == "model:\n  default: some/model\n"
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

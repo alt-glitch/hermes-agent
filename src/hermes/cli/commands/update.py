@@ -4,7 +4,7 @@ answers the metadata flags, refuses installs something else updates, and hands a
 
 import contextlib
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,35 +18,6 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.home import Home
 
-#: `main`'s text for `hermes update` inside the published image (hermes_cli/config.py), carried as is.
-DOCKER_MESSAGE = """\
-✗ ``hermes update`` doesn't apply inside the Docker container.
-
-Hermes Agent runs as a published image (nousresearch/hermes-agent), not a
-git checkout — the container has no working tree to pull into.  Update by
-pulling a fresh image and restarting your container instead:
-
-  docker pull nousresearch/hermes-agent:latest
-  # then restart whatever started the container, e.g.:
-  docker compose up -d --force-recreate hermes-agent
-  # or, for ad-hoc runs, exit the current container and `docker run` again
-
-Verify the new version after restart:
-  docker run --rm nousresearch/hermes-agent:latest --version
-
-Notes:
-  • If you pinned a specific tag (e.g. ``:v0.14.0``) the ``:latest`` tag
-    won't move your container — pull the newer tag you actually want, or
-    switch to ``:latest`` / ``:main`` for rolling updates.  See available
-    tags at https://hub.docker.com/r/nousresearch/hermes-agent/tags
-  • On a ``-desktop`` tag (the one carrying Bot Screen)?  Keep the suffix:
-    the unsuffixed image has no Xvnc/Xfce and no sudo to add them, so
-    pulling it stops the bots' screens from starting.
-  • Your config and session history live under ``$HERMES_HOME`` (``/opt/data``
-    in the container, typically bind-mounted from the host) and persist
-    across image upgrades — re-pulling doesn't lose any state.
-  • Running a fork?  Build your own image with this repo's ``Dockerfile``
-    and replace the ``docker pull`` step with your build/push pipeline."""
 EXIT_REFUSED = 2
 
 
@@ -64,7 +35,7 @@ def main(ctx: Context) -> int:
     if getattr(args, "list_venv_holders", False):
         print("[]")  # no venv is ever replaced in place: pm builds a new generation beside it
         return 0
-    refusal = _refusal(facts, home, environ)
+    refusal = install.update_refusal(facts, home, environ)
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return EXIT_REFUSED
@@ -117,16 +88,6 @@ def main(ctx: Context) -> int:
 
 def _say(line: str) -> None:
     print(line, flush=True)
-
-
-def _refusal(facts: install.Install, home: Home, environ: Mapping[str, str]) -> str | None:
-    method = facts.method
-    if method == "docker":
-        return DOCKER_MESSAGE
-    if method != "git" or not facts.root_is_checkout:
-        command = install.update_command(facts, home, environ)
-        return f"✗ `hermes update` does not apply to this install ({method}). Update it with:\n  {command}"
-    return None
 
 
 def _set_channel(facts: install.Install, home: Home, channel: str) -> int:

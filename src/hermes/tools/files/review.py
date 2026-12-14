@@ -43,7 +43,7 @@ class Review:
                     "The user has NOT consented to this write. Do NOT retry it or attempt the same edit via "
                     "another path (terminal, execute_code, etc.).")
 
-        policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot)
+        policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot)
         if ctx.ask is None or policy.unattended:
             return block(_NO_PERSON)
         def describe(item: Instruction) -> str:
