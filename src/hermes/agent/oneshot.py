@@ -17,6 +17,7 @@ from typing import Any
 
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
 from hermes.model import RouteError
@@ -28,6 +29,13 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     """One turn on a new conversation, on the stored one *resume* names (its frozen route and directory),
     or on the row *reserved* for a title (`-c NAME --create-if-missing`: the turn fills it)."""
     options = local_chat(replace(options, source="oneshot", oneshot=True))
+    if (held := paused_reply(Estop.of(home))) is not None:
+        # `hermes pause` holds new turns on every surface (`main`'s gateway answers a one-shot turn so): the notice
+        # on stdout, nothing sent, exit 2 as for any turn that did not complete.
+        sys.stdout.write(f"{held}\n")
+        sys.stdout.flush()
+        _write_usage(options.usage_file, {"failed": True, "failure": held})
+        return 2
     try:
         session = (Session.resume(home, resume, environ=environ, options=options) if resume else
                    Session.open(home, environ=environ, cwd=cwd, options=options,

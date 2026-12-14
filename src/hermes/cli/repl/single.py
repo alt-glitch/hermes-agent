@@ -13,6 +13,7 @@ from hermes.agent import EndReason, ToolStarted, TurnEnded
 from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
 from hermes.core import units
+from hermes.core.estop import Estop, paused_reply
 from hermes.model import RouteError
 
 if TYPE_CHECKING:
@@ -44,6 +45,8 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         return 1
     if stream:
         stream.session = host.session.id
+    if (held := paused_reply(Estop.of(conversation.home))) is not None:
+        return _held(host, conversation, quiet, stream, held)
     if conversation.resumed and (line := conversation.resumed_line()):
         if quiet:
             print(line.plain, file=sys.stderr)
@@ -78,6 +81,23 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
     if result.reason is EndReason.ANSWER:
         return 0
     return 130 if result.reason is EndReason.INTERRUPTED else 1
+
+
+def _held(host: Host, conversation: Conversation, quiet: bool, stream: Stream | None, notice: str) -> int:
+    """`hermes pause` holds new turns on every surface: the query is not sent, and the notice is said where a
+    failed turn's error goes (`main`'s gateway refuses the turn with it); exit 1."""
+    view, strings = conversation.view, conversation.strings
+    host.session.close()
+    conversation.close()
+    if stream:
+        stream.error = notice
+    elif quiet:
+        print(strings("gateway.model.error_prefix", error=notice), file=sys.stderr)
+        print(f"\nsession_id: {host.session.id}", file=sys.stderr)
+    else:
+        view.write(view.error_line(notice))
+        view.write(view.exit_summary(host.session.id, host.stats(), conversation.elapsed(), conversation.profile_flag))
+    return 1
 
 
 def _drain(host: Host, conversation: Conversation, quiet: bool, stream: Stream | None) -> TurnResult:

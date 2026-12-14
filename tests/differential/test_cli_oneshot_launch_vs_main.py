@@ -115,3 +115,40 @@ def test_options_a_one_shot_turn_cannot_take_are_refused_like_main(tmp_path: Pat
             side.close()
     assert sides[1] == sides[0]
     assert sides[1][0] == 2
+
+
+def _rooted(tmp_path: Path, side: tuple[list, list]) -> tuple[list, list]:
+    """*side* with each home's root spelled `<root>` (`hermes pause` names the sentinel under the home)."""
+    runs, messages = side
+    roots = (str(tmp_path / "main"), str(tmp_path / "new"))
+    return [(code, out.replace(roots[0], "<root>").replace(roots[1], "<root>")) for code, out in runs], messages
+
+
+HELD = "⏸️ Hermes is paused (maintenance). New work is on hold; run `hermes resume` to pick things back up."
+
+
+@pytest.mark.parametrize("turn", [("-z", "hi"), ("chat", "-Q", "-q", "hi")])
+def test_a_one_shot_turn_waits_while_hermes_is_paused(tmp_path: Path, turn: tuple[str, ...]) -> None:
+    """`hermes pause` holds new turns on every surface (main's GW-1 #134889): the one-shot turn says so (-z: the
+    notice on stdout, exit 2; -Q: on stderr, exit 1), sends nothing to the provider, and runs after `hermes
+    resume`."""
+    main, new = both(tmp_path, SCRIPT, [("pause", "--reason", "maintenance"), turn, ("resume",), turn])
+    main, new = (_rooted(tmp_path, side) for side in (main, new))
+    assert new == main
+    assert new[0][1] == ((2, HELD + "\n") if turn[0] == "-z" else (1, "")) and new[1] == [["hi"]]
+
+
+def test_a_single_query_waits_while_hermes_is_paused(tmp_path: Path) -> None:
+    """`chat -q` while paused: exit 1 with the notice where the turn's failure goes, nothing sent (main wraps it
+    in its model-failure copy inside the answer box; this tree's -q prints a failed turn's error as a line)."""
+    side = Home(tmp_path / "new", False, SCRIPT)
+    try:
+        side.run("pause", "--reason", "maintenance")
+        code, out, err = side.run("chat", "-q", "hi")
+        side.run("resume")
+        again = side.run("chat", "-q", "hi")
+    finally:
+        side.close()
+    assert (code, err) == (1, "") and out.startswith("Query: hi\n") and HELD in out
+    assert again[0] == 0 and "First answer." in again[1]
+    assert side.user_messages() == [["hi"]]
