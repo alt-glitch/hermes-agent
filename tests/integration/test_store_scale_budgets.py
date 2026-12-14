@@ -1,13 +1,14 @@
 """What one action of a person's sidebar or chat costs the store on a home of many sessions and long chats, as
 budgets that do not move with the host's load: the statements an action runs, the SQLite virtual-machine steps
-they take (a page that reads every conversation again costs thousands of times its own rows), and no full scan
+they take (a page that reads every conversation again grows with the home; a page here stays flat), and no full scan
 of `messages` or its full-text tables. The scale benchmark (`scripts/bench/scale`, a 12,011-session home of
 975k messages) measures the same actions in wall time on every surface; this is its fast, exact guard.
 
 The home is written through the store's own write path (`insert_session` / `insert_message`, `SessionStore.end`
 for `main`'s compression lineage), with half the sessions' activity stamps left behind their messages as `main`
-leaves them (it appends without stamping). Budgets are about twice what this build measures; the queries this
-build replaced cost far more (noted beside each budget, measured on the same home).
+leaves them (it appends without stamping). Budgets are two to three times what this build measures and below
+what the queries this build replaced cost (both noted beside each budget, measured on this same home: the old
+queries fail every step budget here, and on the 12,011-session home they cost hundreds of times more).
 """
 
 import json
@@ -16,11 +17,11 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 import pytest
 
 from hermes.core.ids import SessionId
+from hermes.core.units import EpochSeconds
 from hermes.store.catalog import Catalog
 from hermes.store.db import Database
 from hermes.store.queries import Archived, SessionQuery, pinned_first, query
@@ -28,7 +29,7 @@ from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.session_rows import Before, MessageQuery, read_messages
 from hermes.store.sessions import SessionStore, insert_message, insert_session, open_state
 
-SESSIONS = 2600     # past `queries.TOP_FROM`, where a list reads the freshest first
+SESSIONS = 6000     # past `queries.TOP_FROM`, where a list reads the freshest first
 LONG = 1500         # rows in each of the three long chats (one of them two segments: `main`'s compression)
 STEP = 100          # virtual-machine instructions per progress tick
 END = 1_760_000_000.0
@@ -71,7 +72,7 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
 
     db.write(write)
     ended = db.write(lambda conn: _session(conn, "long-c", END - 20 * 86400, LONG // 2))
-    store.end("long-c", "compression", ended)
+    store.end(SessionId("long-c"), "compression", EpochSeconds(ended))
     db.write(lambda conn: _session(conn, "long-c2", ended + 1, LONG - LONG // 2, parent="long-c"))
     # `main` appends without stamping: the stamp of every other session is its start, behind its messages.
     db.write(lambda conn: conn.execute("UPDATE sessions SET last_activity_at = started_at WHERE rowid % 2 = 0"))
@@ -83,22 +84,26 @@ def _shape(sql: str) -> str:
     return re.sub(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b", "?", sql)
 
 
-def measure(db: Database, action: Callable[[sqlite3.Connection], object]) -> tuple[Cost, object]:
-    def run(conn: sqlite3.Connection) -> tuple[Cost, object]:
-        statements: list[str] = []
-        steps = [0]
+def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
+    """Run *action* (which reads through *db* as a caller does) with a statement trace and a step counter on the
+    store's one connection. The lock is not held around the action: the action takes it itself."""
+    conn = db.read(lambda c: c)
+    statements: list[str] = []
+    steps = [0]
 
-        def tick() -> int:
-            steps[0] += 1
-            return 0
+    def tick() -> int:
+        steps[0] += 1
+        return 0
 
-        conn.set_trace_callback(statements.append)
-        conn.set_progress_handler(tick, STEP)
-        try:
-            result = action(conn)
-        finally:
-            conn.set_trace_callback(None)
-            conn.set_progress_handler(None, 0)
+    conn.set_trace_callback(statements.append)
+    conn.set_progress_handler(tick, STEP)
+    try:
+        result = action()
+    finally:
+        conn.set_trace_callback(None)
+        conn.set_progress_handler(None, 0)
+
+    def plans(conn: sqlite3.Connection) -> tuple[str, ...]:
         scans = []
         for sql in statements:
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
@@ -106,77 +111,83 @@ def measure(db: Database, action: Callable[[sqlite3.Connection], object]) -> tup
             for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
                 if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
                     scans.append(f"{row[3]}: {sql[:120]}")
-        shapes = Counter(_shape(sql) for sql in statements)
-        return Cost(len(statements), steps[0], max(shapes.values(), default=0), tuple(scans)), result
+        return tuple(scans)
 
-    return db.read(run)
+    # SQLite reports the full-text engine's own reads of its segment table as `-- ` lines: one per index segment,
+    # not a statement the store runs.
+    statements = [sql for sql in statements if not sql.startswith("-- ")]
+    shapes = Counter(_shape(sql) for sql in statements)
+    return Cost(len(statements), steps[0], max(shapes.values(), default=0), db.read(plans)), result
 
 
 SIDEBAR = SessionQuery(filters=(Archived(False),), limit=50)
 
 
 def test_the_sidebars_first_page_reads_the_freshest_not_every_conversation(home: Database) -> None:
-    cost, (rows, after) = measure(home, lambda conn: pinned_first(conn, SIDEBAR))
+    cost, (rows, after) = measure(home, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
     assert len(rows) == 50 and after is not None
     assert cost.scans == ()
-    assert cost.steps <= 3_000, cost        # this build ~1,400; every conversation's activity: ~60,000
+    assert cost.steps <= 4_000, cost        # this build ~1,800; every conversation's activity: ~9,800
     assert cost.repeated <= 30, cost
 
 
 def test_a_deep_sidebar_page_costs_its_own_rows(home: Database) -> None:
-    rows, after = home.read(lambda conn: pinned_first(conn, SIDEBAR))
+    _, after = home.read(lambda conn: pinned_first(conn, SIDEBAR))
     for _ in range(30):
-        rows, after = home.read(lambda conn, a=after: pinned_first(conn, replace(SIDEBAR, after=a)))
-    cost, (page, _) = measure(home, lambda conn: pinned_first(conn, replace(SIDEBAR, after=after)))
+        _, after = home.read(lambda conn, a=after: pinned_first(conn, replace(SIDEBAR, after=a)))
+    cost, (page, _) = measure(home, lambda: home.read(
+        lambda conn: pinned_first(conn, replace(SIDEBAR, after=after))))
     assert len(page) == 50
     assert cost.scans == ()
-    assert cost.steps <= 3_000, cost        # this build ~1,300; the whole-table query: ~60,000 a page
+    assert cost.steps <= 4_000, cost        # this build ~1,600; the whole-table query: ~12,400 a page
     assert cost.repeated <= 30, cost
 
 
-def test_a_search_keystroke_runs_a_fixed_number_of_statements(home: Database) -> None:
-    q = SessionQuery(text="markers01234", sort="discovery", limit=50, filters=(Archived(False),))
-    cost, page = measure(home, lambda conn: query(conn, q))
-    assert [row.session.id for row in page.rows] == ["s01234"]
+def test_a_search_keystroke_costs_its_page_not_every_session_it_matched(home: Database) -> None:
+    q = SessionQuery(text="deploy", limit=50, filters=(Archived(False),))
+    cost, page = measure(home, lambda: home.read(lambda conn: query(conn, q)))
+    assert len(page.rows) == 50 and page.next is not None
     assert cost.scans == ()
-    assert cost.statements <= 40 and cost.repeated <= 4, cost   # lineage walked once per hit: one per session
+    # One snippet per row shown (50) and a few statements per chunk of matches; this build 71 statements, at
+    # most 50 of one shape. Walking the lineage once per matched session: 265 statements, 199 of one shape.
+    assert cost.statements <= q.limit + 40 and cost.repeated <= q.limit, cost
 
 
 def test_a_long_chat_opens_on_its_newest_page_and_pages_back_at_a_pages_cost(home: Database) -> None:
     catalog = Catalog(home)
-    cost, (rows, more) = measure(home, lambda _: catalog.messages(SessionId("long-c2"), before=None, limit=50))
+    cost, (rows, more) = measure(home, lambda: catalog.messages(SessionId("long-c2"), before=None, limit=50))
     assert len(rows) == 50 and more
     assert cost.scans == ()
-    assert cost.steps <= 1_500, cost        # this build ~600; grouping the whole conversation: ~9,000
-    for _ in range(30):  # into the first segment
+    assert cost.steps <= 300, cost          # this build ~110; grouping the whole conversation: ~790
+    for _ in range(20):  # 1,000 rows back: 250 into the first segment (750 rows each)
         rows, more = catalog.messages(SessionId("long-c2"), before=rows[0].uid, limit=50)
-    cost, (rows, more) = measure(home, lambda _: catalog.messages(SessionId("long-c2"), before=rows[0].uid, limit=50))
+    cost, (rows, more) = measure(home, lambda: catalog.messages(SessionId("long-c2"), before=rows[0].uid, limit=50))
     assert len(rows) == 50 and more
-    assert cost.steps <= 1_500, cost
+    assert cost.steps <= 300, cost          # this build ~65; grouping: ~930
 
 
 def test_the_gateways_message_pages_read_each_segment_down_its_own_index(home: Database) -> None:
-    cost, page = measure(home, lambda _: read_messages(home, SessionId("long-c2"), MessageQuery(limit=50,
+    cost, page = measure(home, lambda: read_messages(home, SessionId("long-c2"), MessageQuery(limit=50,
                                                                                                 latest=True)))
     assert len(page.rows) == 50 and page.more
     assert cost.scans == ()
-    assert cost.steps <= 1_500, cost        # this build ~300; sorting every row of the lineage: ~10,000
+    assert cost.steps <= 100, cost          # this build ~30; sorting every row of the lineage: ~420
     oldest = page.rows[0]
-    for _ in range(30):  # into the first segment
+    for _ in range(20):  # 1,000 rows back: 250 into the first segment (750 rows each)
         page = read_messages(home, SessionId("long-c2"), MessageQuery(limit=50, latest=True,
                                                                       bound=Before(oldest.id)))
         oldest = page.rows[0]
-    cost, page = measure(home, lambda _: read_messages(home, SessionId("long-c2"), MessageQuery(
+    cost, page = measure(home, lambda: read_messages(home, SessionId("long-c2"), MessageQuery(
         limit=50, latest=True, bound=Before(oldest.id))))
     assert len(page.rows) == 50
-    assert cost.steps <= 1_500, cost
+    assert cost.steps <= 100, cost          # this build ~20; sorting: ~210
 
 
 def test_the_fixture_is_what_the_budgets_assume(home: Database) -> None:
     sessions, messages = home.read(lambda conn: conn.execute(
         "SELECT (SELECT COUNT(*) FROM sessions), (SELECT COUNT(*) FROM messages)").fetchone())
     assert sessions == SESSIONS + 4
-    assert messages > SESSIONS * 4 + 3 * LONG
+    assert messages == SESSIONS * 4 + 3 * LONG     # 2 + i % 5 rows each: 4 on average
     assert json.dumps(home.read(lambda conn: [r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE name LIKE 'hermes_%' ORDER BY 1")])) == \
         '["hermes_messages_timestamp", "hermes_messages_uid"]'
