@@ -26,12 +26,14 @@ query (this emulator answers only cursor-position and device-attribute queries);
 than C.UTF-8; and anything a scenario does not type.
 """
 
+import contextlib
 import difflib
 import json
 import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -514,10 +516,16 @@ def drive(side: Side, scenario: Scenario, clean: Callable[[str], str], args: lis
             (side.run / "pty.raw").write_bytes(bytes(term.raw))
 
 
-def title_asked(side: Side) -> bool:
-    """Whether *side* has asked the model to name the conversation (main and ours send the same prompt)."""
-    return any(str(m.get("content", "")).startswith("You name chat sessions.")
-               for r in fake_provider.requests(side.run / "requests.jsonl") for m in r["body"].get("messages", [])[:1])
+def titled(side: Side) -> bool:
+    """Whether *side*'s session store holds the fake model's title (both programs keep `sessions.title`)."""
+    db = side.run / "home" / "state.db"
+    if not db.exists():
+        return False
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)) as conn:
+            return conn.execute("SELECT 1 FROM sessions WHERE title = 'Fake title'").fetchone() is not None
+    except sqlite3.Error:  # mid-migration or locked by the program: not yet
+        return False
 
 
 def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], str], styled: bool) -> None:
@@ -537,21 +545,23 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
     elif verb == "idle":
         term.wait_idle(int(arg), timeout=90)
     elif verb == "settle":
-        # Each side asks the model for the title in the background after the reply, and under load
-        # main's answer can land after any fixed window: its frame kept the first line as the title
-        # while ours had the model's. So wait for this side's title request, then repaint until the
-        # rule shows the model's title (bounded: a side that never shows it fails the comparison).
-        # Main polls the title at most once per 1.5 s, and only on a repaint: type and erase a
-        # space after the poll interval.
-        term.wait_for(lambda _: title_asked(side), timeout=90, what="the title request")
+        # Each side names the conversation in the background after the reply, and under load
+        # main shows the name late: its frame kept the first line (or no title) while ours had the
+        # model's. Wait until this side's store holds the model's title. Main polls the title at
+        # most once per 1.5 s, and only on a repaint: type and erase a space after the poll
+        # interval. Main's screen can lag its store by several polls, so repaint again with End
+        # (no edit, so the prompt's history is untouched) until the title shows, bounded: a side
+        # that never shows it still fails the comparison.
+        term.wait_for(lambda _: titled(side), timeout=90, what="the model's title in the session store")
+        term.wait_idle(1650, timeout=90)
+        term.type(" ", per_key=KEY_GAP)
+        term.press("backspace")
+        term.wait_idle(400, timeout=60)
         deadline = time.monotonic() + 30
-        while True:
+        while not any("Fake title" in row for row in term.screen_lines()) and time.monotonic() < deadline:
             term.wait_idle(1650, timeout=90)
-            term.type(" ", per_key=KEY_GAP)
-            term.press("backspace")
+            term.press("end")
             term.wait_idle(400, timeout=60)
-            if any(row.endswith(" Fake title ─") for row in term.screen_lines()) or time.monotonic() > deadline:
-                break
     elif verb == "sleep":
         time.sleep(float(arg))
     elif verb == "requests":
