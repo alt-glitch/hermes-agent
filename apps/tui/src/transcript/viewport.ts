@@ -6,7 +6,9 @@
  */
 
 import type { MessageId, Process, ToolCallId } from '@hermes/wire'
+import type { Finished } from '../state/session'
 import type { Line } from '../text/styled'
+import { ended } from '../views/turn'
 import {
   BlockCache,
   messageRows,
@@ -47,6 +49,8 @@ export class Viewport {
       readonly tool: (call: ToolCallId) => ToolLive | undefined
       readonly calls: (message: MessageId) => readonly ToolCall[]
       readonly delegated: (call: ToolCallId) => Delegated | undefined
+      /** How the turn this message closed ended (its last row), when known. */
+      readonly ended?: (message: MessageId) => Finished | undefined
       readonly background?: (
         call: ToolCall,
       ) => { readonly process: Process; readonly now: number } | undefined
@@ -92,7 +96,8 @@ export class Viewport {
       const ticking = p.state.kind === 'running' ? Math.floor(bg.now * 4) : ''
       tools.push(`${p.id}:${p.state.kind}:${ticking}:${p.output.seen}:${p.watch.hits}`)
     }
-    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message ? this.store.stub(id)?.revision : -1}|${tools.join(',')}|${results?.key ?? ''}`
+    const end = this.live.ended?.(id)
+    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message ? this.store.stub(id)?.revision : -1}|${tools.join(',')}|${results?.key ?? ''}|${end === undefined ? '' : 'end'}`
     const hit = this.cache.get(id)
     if (hit !== undefined && hit.key === key) {
       this.cache.delete(id)
@@ -115,6 +120,9 @@ export class Viewport {
     const stub = this.store.stub(id)
     const placeholder = message === null && live === undefined && stub !== undefined && !stub.folded
     const rows: Line[] = placeholder ? estimateRows(stub.shown, o.width) : [...body]
+    // The turn this message closed: its end is its last row (SPEC §7.2), whatever the message drew.
+    if (end !== undefined && !placeholder)
+      rows.push([{ text: '  ', style: { noSelect: true } }, ...ended(end, o.theme)])
     if (rows.length > 0 && this.gapBefore(index, o)) rows.unshift([])
     if (!placeholder) {
       this.cache.set(id, { key, rows })

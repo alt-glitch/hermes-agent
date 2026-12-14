@@ -1,9 +1,11 @@
 """Text typed while a turn runs, through the real `hermes` (the terminal UI) in a pseudo-terminal with
-`fake_provider.py` as the model. In the default busy mode (`interrupt`) a message sent while the model is
+`fake_provider.py` as the model. With `display.busy_input_mode: interrupt` a message sent while the model is
 still answering redirects the running turn, as `main` does: the request in flight is cut, the correction joins the
 conversation and the same turn asks again, so nothing completed is thrown away and no second turn
-starts (`main`'s `_tui_enter_while_busy`: `agent.redirect`). Moved from the classic REPL's test before the
-REPL is deleted; the REPL's own `↪ Redirected current turn` line and tip are the REPL's words, not the UI's."""
+starts (`main`'s `_tui_enter_while_busy`: `agent.redirect`). With no mode in config.yaml the terminal UI queues,
+as main's Ink TUI does (`useConfigSync.ts` `TUI_BUSY_DEFAULT`): the running turn ends whole, then the message is
+sent as the next turn. Moved from the classic REPL's test before the REPL is deleted; the REPL's own
+`↪ Redirected current turn` line and tip are the REPL's words, not the UI's."""
 
 
 
@@ -27,8 +29,8 @@ def user_texts(body: dict) -> list[str]:
     return [str(m.get("content")) for m in body.get("messages", []) if m.get("role") == "user"]
 
 
-@pytest.fixture
-def chat(tmp_path: Path) -> Iterator[tuple[Terminal, Path]]:
+@pytest.fixture(params=["display:\n  busy_input_mode: interrupt\n"])
+def chat(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[Terminal, Path]]:
     home, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
     home.mkdir()
     work.mkdir()
@@ -36,7 +38,8 @@ def chat(tmp_path: Path) -> Iterator[tuple[Terminal, Path]]:
     server = fake_provider.serve([{"delay": 4, "text": "Too late."}, {"text": "Corrected answer."}], log)
     port = server.server_address[1]
     (home / "config.yaml").write_text(
-        f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n{ANSWERED}")
+        f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n{ANSWERED}"
+        + request.param)
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
     env.update(HERMES_HOME=str(home), HOME=str(tmp_path), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
@@ -70,3 +73,21 @@ def test_a_message_sent_while_the_model_answers_redirects_the_turn(chat: tuple[T
     assert len(sent) == 2   # one turn asked twice, no turn of its own for the correction
     assert user_texts(sent[1])[0] == "first"
     assert user_texts(sent[1])[-1].endswith("\n\nsecond")
+
+
+@pytest.mark.parametrize("chat", [""], indirect=True)
+def test_with_no_mode_in_the_profile_a_message_sent_mid_turn_waits_for_the_turn_to_end(
+        chat: tuple[Terminal, Path]) -> None:
+    term, log = chat
+    term.type("first", per_key=0.005)
+    term.press("enter", gap=0.15)
+    term.wait_for(lambda _: len(requests(log)) >= 1, timeout=60, what="the first request")
+    term.type("second", per_key=0.005)
+    term.press("enter", gap=0.15)
+    term.wait_text("Corrected answer.", timeout=60)
+    term.wait_idle(800, timeout=30)
+    assert "Too late." in "\n".join(term.screen_lines())   # the first turn was not cut
+    sent = requests(log)
+    assert len(sent) == 2   # two turns: the second message waited for the first to end
+    assert user_texts(sent[0]) == ["first"]
+    assert user_texts(sent[1]) == ["first", "second"]

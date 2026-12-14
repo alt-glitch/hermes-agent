@@ -265,13 +265,13 @@ def test_computer_tool_discovers_the_private_window_and_obeys_takeover(tmp_path:
             try:
                 deadline = time.monotonic() + 8
                 while True:
-                    result = dispatch.run(capture, surface, ctx)
+                    result = dispatch.run(capture, surface, ctx).outcome
                     if "Xmessage" in result.content:
                         break
                     assert time.monotonic() < deadline, result
                     time.sleep(0.1)
                 display.acquire(viewer, DisplayChange(generation=started.generation))
-                result = dispatch.run(capture, surface, ctx)
+                result = dispatch.run(capture, surface, ctx).outcome
                 assert result.status is Status.DENIED and "viewer controls" in result.content
             finally:
                 window.terminate()

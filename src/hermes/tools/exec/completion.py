@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.core.background import Finished, Process, ProcId, StopSource
+from hermes.core.background import Finished, OutputChunk, Process, ProcId, StopSource
 
 if TYPE_CHECKING:
     from hermes.tools.exec.processes import Processes
@@ -106,6 +106,16 @@ def process_values(state: ConversationState) -> tuple[Process, ...]:
     """The conversation's background processes as values, oldest first, finished ones included."""
     procs = _processes(state)
     return () if procs is None else tuple(procs.value(proc) for proc in procs.all())
+
+
+def follow_process(state: ConversationState, process: ProcId, after: int) -> OutputChunk | None:
+    """What the process printed from offset *after* to its last whole line, redacted (a surface opening its output,
+    or catching up after a gap); None when the conversation has no process with exactly this id."""
+    procs = _processes(state)
+    proc = None if procs is None else procs.find(process)
+    if procs is None or proc is None or proc.id != process:
+        return None
+    return procs.follow(proc, after)
 
 
 def stop_process(state: ConversationState, process: ProcId, stopped_by: StopSource) -> Process | None:

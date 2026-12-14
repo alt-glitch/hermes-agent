@@ -38,6 +38,8 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `liveness`: whether a home's gateway runs, from the lock its live process holds.
 - `skins`: the terminal's looks as data (`Skin`, `load`, the built-ins in `main`'s order), a profile's own
   `skins/<name>.yaml` first.
+- `program`: a code-mode execute_code program as a value (`Program`, its `ProgramCall`s and their states),
+  declared for every surface; the tools' execute_code produces it.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
 
@@ -50,6 +52,7 @@ __all__ = [
     "clock",
     "config",
     "delegation",
+    "program",
     "edits",
     "endpoint",
     "environ",

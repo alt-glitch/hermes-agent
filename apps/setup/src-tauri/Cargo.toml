@@ -17,6 +17,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# main's installer download (apps/bootstrap-installer: reqwest 0.12, rustls); blocking: the commands already
+# run their work on blocking threads.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
 
 [profile.release]
 codegen-units = 1

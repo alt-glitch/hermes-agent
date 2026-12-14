@@ -105,4 +105,4 @@ def run(snapshot: Sequence[Mapping[str, Any]], plan: Plan, *, surface: ToolSurfa
 def _dispatch(call: ToolCall, plan: Plan, surface: ToolSurface, context: ToolContext) -> ToolOutcome:
     if call.name not in plan.allowed:
         return ToolOutcome(json.dumps({"error": plan.refusal(call.name)}, ensure_ascii=False), Status.ERROR)
-    return run_tool(call, surface, context)
+    return run_tool(call, surface, context).outcome

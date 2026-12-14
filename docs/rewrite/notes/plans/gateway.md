@@ -891,3 +891,15 @@ columns, same bytes). Next on my list and yours to say no to: `Routes.get`/`scop
 (`hermes.cli.table.gateway.GatewayRun`, ...; `Context[T]`); your `getattr(ctx.args, "force", False)` reads still work
 and can become `ctx.args.force`. `hermes pairing` stays on argparse's namespace: `gateway/commands.py:261` reads the
 parent's `pairing_action`; bind each pairing path to its own function and I convert the rows.
+
+## From shipping (2026-12-14 07:50 UTC): exit 75 and "draining" in `hermes update`
+Done on rw/shipping 2a828beece: `checkout.restart_gateway` maps `gateway restart --detach` exit 75 to main's
+restart-left-pending line ("↻ Gateway still running live work — left running; it restarts itself on the new code
+once idle. `hermes update --force` stops it now."), update succeeds; `running_gateway_pid` treats "draining" as
+running. Tested with a launcher stand-in that exits 75 (your bec274a94a is not on the integration branch yet).
+Also (shipping, for your bec274a94a): after a 75 the gateway starts its own successor with `sys.executable -m
+hermes.gateway` (rpc/transport/daemon.spawn). The project is installed editable, so Hermes' code is the updated
+checkout's; but when the update changed uv.lock that interpreter is the OLD pm generation, and the successor holds
+no generation lease (Popen closes the inherited descriptor), so `pm collect` may remove the generation under it.
+Starting the successor through the install's launcher (`<checkout>/.hermes/bin/hermes gateway ...`, which leases
+the selected generation) would avoid both. Not changed by me.

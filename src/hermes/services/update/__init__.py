@@ -10,6 +10,7 @@
   install this tree, or put `main` back, and answer `main` in the format it reads.
 - ``parked``: a checkout on another branch than the update branch, or detached: skip, switch or merge.
 - ``safety_net``: `main`'s launcher still in place over this tree: finish the install and hand over.
+- ``chat``: a chat's `/update`: `hermes update --gateway` started detached, its output and exit status.
 
 Every module here is standard library only (plus `pm` and `hermes.core.fs`, also standard library
 only): the bridge and the net run in a bare interpreter before this tree has an environment.
@@ -26,4 +27,4 @@ from hermes.services.update.update_check import check
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backups", "checkout", "parked"]
+__all__ += ["backups", "chat", "checkout", "parked"]

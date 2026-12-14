@@ -12,15 +12,31 @@ from collections.abc import Callable
 from types import ModuleType
 from typing import Any, Protocol
 
-from hermes_plugin.terminal import BackendDegraded, BackendError, Capabilities, Finished, Job
+from hermes_plugin.terminal import EXIT_UNSEEN, BackendDegraded, BackendError, Capabilities, ExitUnseen, Finished
+from hermes_plugin.terminal import Job as PluginJob
 
+from hermes.tools.exec.spawn import Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
 # The values a backend exchanges are the plugin API's (`hermes_plugin.terminal`), so a plugin's terminal backend and a
 # built-in one return and raise the same types.
-__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileJob", "Finished", "Job",
-           "blocking", "sdk", "with_input"]
+__all__ = ["EXIT_UNSEEN", "Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities",
+           "ExitUnseen", "FileJob", "Finished", "Job", "blocking", "sdk", "with_input"]
+
+
+class BackendMissing(BackendError):
+    """A package the backend needs is not installed and cannot be installed now."""
+
+
+class Job(PluginJob, Protocol):
+    """A background process as the tools keep it: the plugin API's `Job` and where its processes run."""
+
+    @property
+    def tree(self) -> Tree | None:
+        """The process tree on this host, for a job whose processes run here (what a later program needs to find
+        and end it again); None for one inside a sandbox."""
+        ...
 
 
 class Backend(Protocol):
@@ -41,10 +57,6 @@ class Backend(Protocol):
         ...
 
 
-class BackendMissing(BackendError):
-    """A package the backend needs is not installed and cannot be installed now."""
-
-
 _POLL_TIMEOUT = 30.0
 
 
@@ -53,9 +65,11 @@ class FileJob:
 
     stdin = None
     interval = 2.0
+    tree = None
 
     def __init__(self, backend: Backend, script: str, cwd: str) -> None:
-        self._backend, self._offset, self._code, self._eof, self._misses = backend, 0, None, False, 0
+        self._backend, self._offset, self._eof, self._misses = backend, 0, False, 0
+        self._code: int | ExitUnseen | None = None
         base = shlex.quote(f"{backend.scratch}/hermes_bg_{uuid.uuid4().hex}")
         self._log, self._pidf, self._exitf = base + ".log", base + ".pid", base + ".exit"
         body = f"bash -c {shlex.quote(script)} > {self._log} 2>&1; echo $? > {self._exitf}"
@@ -73,13 +87,19 @@ class FileJob:
         return None
 
     def read(self) -> bytes | None:
+        """What the job printed since the last read. Whether its process lives is asked first, then its exit file
+        read: the wrapper writes that file before it exits, so a process found gone with no file was killed (its
+        environment stopped or restarted, an OOM kill) and its exit status is unknown, never exit 1 or "running"."""
         if self._eof:
             return None
-        sep = b"\0HERMES-EXIT:"
-        done = self._backend.run(f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
-                                 f"cat {self._exitf} 2>/dev/null", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
-        out, found, status = done.output.rpartition(sep)
-        if not found:
+        sep, alive = b"\0HERMES-EXIT:", b"\0HERMES-ALIVE:"
+        done = self._backend.run(f"if kill -0 {self.pid} 2>/dev/null; then a=1; else a=0; fi; "
+                                 f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
+                                 f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-ALIVE:%s' \"$a\"",
+                                 cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        out, found, rest = done.output.rpartition(sep)
+        status, marked, living = rest.partition(alive)
+        if not found or not marked:
             self._misses += 1
             if self._misses >= 3:
                 raise BackendError("the environment no longer answers")
@@ -88,11 +108,13 @@ class FileJob:
         self._offset += len(out)
         if status.strip().lstrip(b"-").isdigit():
             self._code = int(status.strip())
-            if not out:
-                self._eof = True
+        elif living.strip() == b"0":
+            self._code = EXIT_UNSEEN
+        if self._code is not None and not out:
+            self._eof = True
         return out
 
-    def poll(self) -> int | None:
+    def poll(self) -> int | ExitUnseen | None:
         return self._code
 
     def kill(self, grace: float) -> bool:

@@ -15,8 +15,16 @@ import {
   type ToolEnd,
   type ToolResultPart,
 } from '@hermes/wire'
-import { BlockCache, messageRows, type LayoutInput, type ToolLive } from '../../src/transcript/layout'
+import {
+  BlockCache,
+  messageRows,
+  type LayoutInput,
+  type LayoutOptions,
+  type ToolLive,
+} from '../../src/transcript/layout'
 import { NIGHT } from '../../src/views/palette'
+import { ended } from '../../src/views/turn'
+import type { Finished } from '../../src/state/session'
 
 const NOW = 1_800_000_000
 const CALL =
@@ -54,7 +62,16 @@ function result(
   end: ToolEnd | null,
   isError = end !== null && end !== 'succeeded',
 ): ToolResultPart {
-  return { kind: 'tool_result', call: CALL, name: 'x', content, is_error: isError, end, edits: [] }
+  return {
+    kind: 'tool_result',
+    call: CALL,
+    name: 'x',
+    content,
+    is_error: isError,
+    end,
+    edits: [],
+    ending: null,
+  }
 }
 
 function rows(message: Message, over: Partial<Omit<LayoutInput, 'message'>> = {}, width = 100): string[] {
@@ -118,6 +135,7 @@ function child(index: number, state: Child['state'], model = 'm'): Child {
     model,
     session: newSessionId(),
     state,
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
   }
 }
 
@@ -146,6 +164,7 @@ const states: fc.Arbitrary<Child['state']> = fc.oneof(
     summary: fc.option(fc.string(), { nil: null }),
     at: fc.constant(NOW),
     duration_s: fc.nat(500),
+    by: fc.constantFrom('user' as const, 'parent' as const, 'session_close' as const, null),
   }),
   fc.record({
     kind: fc.constant('timed_out' as const),
@@ -223,7 +242,7 @@ function proc(state: Process['state'], tail = ''): Process {
     cwd: '/w',
     backend: 'local',
     pty: false,
-    started_by: { session: 's', turn: 1, via: 'terminal' },
+    started_by: { session: 's', turn: 1, call: null, via: 'terminal' },
     started_at: NOW - 92,
     notify: false,
     heartbeat_s: 0,
@@ -239,6 +258,7 @@ function proc(state: Process['state'], tail = ''): Process {
       read: false,
     },
     watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
   }
 }
 
@@ -253,6 +273,8 @@ test("a background process shows its own state under the call, not the tool's wo
   expect(running[1]).toContain('⎿ ')
   expect(running[1]).toMatch(/running in the background · 12m 34s/)
   expect(running.join('\n')).not.toContain('Background process started')
+  // Nothing printed yet: no empty output rail under it.
+  expect(running).toHaveLength(2)
   const failed = rows(m, {
     result: said,
     background: () => ({
@@ -338,6 +360,38 @@ test('a result reads as what it says, never as its JSON', () => {
   })
   expect(silent[1]).toContain('⎿ no output')
   expect(silent.join('\n')).not.toContain('{')
+  // The note written for the model becomes who let it run (SPEC §7.1).
+  const approved = rows(assistant('terminal', { command: 'rm -rf build' }), {
+    result: () =>
+      result(
+        JSON.stringify({
+          output: '',
+          exit_code: 0,
+          error: null,
+          approval: 'Command required approval (delete in root path) and was approved by the user.',
+        }),
+        'succeeded',
+      ),
+  })
+  expect(approved[1]).toContain('⎿ no output · approved by you')
+  expect(approved.join('\n')).not.toContain('Command required approval')
+})
+
+test('a call names itself once: a clarify shows its question, a call with nothing to show only its name', () => {
+  const asked = rows(
+    assistant('clarify', {
+      questions: [
+        { question: 'Which listing should the switcher use?', choices: ['Recent', 'Created'] },
+        { question: 'Anything else to keep?', choices: [] },
+      ],
+    }),
+  )
+  expect(asked[0]).toMatch(/^ {2}■ clarify Which listing should the switcher use\? \(\+1 more\)/)
+  const bare = rows(assistant('unavailable_tool', {}), {
+    result: () => result("Tool 'unavailable_tool' does not exist.", 'refused'),
+  })
+  expect(bare[0]?.split('unavailable_tool')).toHaveLength(2)
+  expect(bare[0]).toContain('⊘ unavailable_tool')
 })
 
 function userRow(text: string): Message {
@@ -396,4 +450,85 @@ test("an older session's steer in the legacy markers is drawn as the user's word
       'and not a new delivery when replayed from conversation history]\nCheck the logs first\n[/OUT-OF-BAND USER MESSAGE]',
   )
   expect(rows(legacy)).toEqual(['❯ Check the logs first'])
+})
+
+/** The words of a turn's end line for *f* over a sample turn. */
+const turnEnd = (f: Partial<Finished>): string =>
+  ended({ at: 0, outcome: 'answered', error: null, took: 12, tools: 3, output: 1234, ...f }, NIGHT)
+    .map(s => s.text)
+    .join('')
+
+test("a turn's end line says how it ended, how long it ran, its calls and output (SPEC §7.2, designer #24)", () => {
+  expect(turnEnd({})).toBe('✓ 12s · 3 tools · 1.2k out')
+  expect(turnEnd({ tools: 1, output: 0, took: 0.4 })).toBe('✓ 0.4s · 1 tool')
+  expect(turnEnd({ tools: 0, output: 0, took: 0 })).toBe('✓ 0.1s')
+  expect(turnEnd({ tools: 0, output: 25_000, took: 75 })).toBe('✓ 1m 15s · 25k out')
+  expect(turnEnd({ outcome: 'interrupted', error: 'interrupted' })).toBe('■ stopped by you · 12s')
+  expect(turnEnd({ outcome: 'interrupted' })).toBe('■ stopped by you · 12s') // stopped before the model was asked
+  expect(turnEnd({ outcome: 'interrupted', error: 'the session was closed' })).toBe('■ stopped · 12s')
+  expect(turnEnd({ outcome: 'lost' })).toBe('■ lost with the backend · 12s')
+  expect(turnEnd({ outcome: 'truncated' })).toBe('■ cut at the output limit · 12s')
+  expect(turnEnd({ outcome: 'budget', tools: 90 })).toBe('■ stopped at the turn budget (90 tools) · 12s')
+  expect(turnEnd({ outcome: 'failed', error: 'HTTP 401' })).toBe('✗ failed · 12s')
+  expect(turnEnd({ error: 'answered, then the store refused it' })).toBe('✗ failed · 12s')
+  fc.assert(
+    fc.property(
+      fc.constantFrom('answered', 'interrupted', 'lost', 'truncated', 'budget', 'failed' as const),
+      fc.double({ min: 0, max: 100_000, noNaN: true }),
+      fc.nat(500),
+      fc.nat(10_000_000),
+      (outcome, took, tools, output) => {
+        const line = turnEnd({ outcome, took, tools, output })
+        // One mark from the vocabulary, never `0.0s`, never a bare `done`.
+        expect(['✓', '■', '✗']).toContain(line.charAt(0))
+        expect(line).not.toContain('done')
+        expect(line).not.toContain('0.0s')
+        expect(line).not.toMatch(/[✓■✗·] 0s/)
+      },
+    ),
+  )
+})
+
+test("the model's reasoning shows as the profile says: its text (main Ink's default), one folded line, or nothing", () => {
+  const thought = Array.from({ length: 14 }, (_, i) => `step ${i} of the plan`).join('\n')
+  const m: Message = {
+    id: MSG,
+    role: 'assistant',
+    parts: [
+      { kind: 'reasoning', text: thought },
+      { kind: 'text', text: 'The answer.' },
+    ],
+    created_at: NOW,
+    display_kind: null,
+    widget: null,
+  }
+  const input: LayoutInput = {
+    message: m,
+    live: null,
+    result: () => undefined,
+    tool: () => undefined,
+    delegated: () => undefined,
+    calls: [],
+  }
+  const shown = (over: Partial<LayoutOptions>): string[] =>
+    messageRows(input, { ...options(), ...over }, new BlockCache()).map(l => l.map(s => s.text).join(''))
+  const open = shown({ reasoning: 'expanded' })
+  expect(open[0]).toBe('  ∴ thought')
+  expect(open).toContain('  ┊ step 0 of the plan')
+  expect(open).not.toContain('  ┊ step 12 of the plan')
+  expect(open).toContain('  ┊ … 4 more lines · ctrl+o')
+  expect(shown({ reasoning: 'expanded', reasoningFull: true })).toContain('  ┊ step 13 of the plan')
+  expect(shown({ reasoning: 'expanded', toolLines: 100_000 })).toContain('  ┊ step 13 of the plan')
+  expect(shown({ reasoning: 'collapsed' })[0]).toBe(`  ▸ thought · ${thought.length} chars`)
+  expect(shown({ reasoning: 'hidden' }).join('\n')).not.toMatch(/thought|step 0/)
+  // While the model is still thinking, its reasoning streams in full.
+  const live = messageRows(
+    { ...input, message: null, live: { text: '', reasoning: thought } },
+    { ...options(), reasoning: 'expanded' },
+    new BlockCache(),
+  ).map(l => l.map(s => s.text).join(''))
+  expect(live[0]).toBe('  ∴ thinking')
+  expect(live).toContain('  ┊ step 13 of the plan')
+  for (const mode of ['expanded', 'collapsed', 'hidden'] as const)
+    expect(shown({ reasoning: mode }).at(-1)).toContain('The answer.')
 })

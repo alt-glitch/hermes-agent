@@ -10,6 +10,7 @@ write is `Undecodable`, and the row falls back to its text.
 
 import hashlib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import assert_never
 
@@ -18,6 +19,7 @@ from hermes.agent.conversation.parts import (
     Bare,
     Detail,
     Earlier,
+    Ending,
     Image,
     ImageText,
     Inline,
@@ -42,7 +44,7 @@ from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.edits import FileEdit
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 KEY = "hermes_parts"
@@ -170,14 +172,18 @@ def _stub(stub: Stub) -> JsonObject:
     return out
 
 
-def tool_parts(state: Status | None, stub: Stub | None, content: str,
+def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
                changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
     """The outcome belongs to the call, even when compaction shortens the result."""
-    if state is None and stub is None and not changes:
+    if ended is None and stub is None and not changes:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
-    if state is not None:
-        part["status"] = state.value
+    if ended is not None:
+        part["status"] = ended.status.value
+        if ended.denied_by is not None:
+            part["denied_by"] = ended.denied_by
+        if ended.took is not None:
+            part["duration_s"] = ended.took
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
@@ -209,23 +215,44 @@ def decode_summary(metadata: Mapping[str, object], content: str | None) -> Summa
     return decoded
 
 
-def decode_tool(metadata: Mapping[str, object] | None, content: str) -> tuple[Status | None, Stub | None]:
+@dataclass(frozen=True, slots=True)
+class ToolRow:
+    """What a stored tool row's parts say: how the call ended and the stub a compaction left (each None when the
+    row does not say)."""
+
+    ended: Ending | None = None
+    stub: Stub | None = None
+
+
+def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
     """Read an outcome only for the result whose text was stored with it."""
     if not metadata:
-        return None, None
+        return ToolRow()
     try:
         part = _kept_part(metadata, content)
         if part is None:
-            return None, None
-        status = Status(_str(part, "status")) if "status" in part else None
+            return ToolRow()
+        took = part.get("duration_s")
+        ended = Ending(Status(_str(part, "status")), _denied_by(part.get("denied_by")),
+                       float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0
+                       else None) if "status" in part else None
         match part.get("t"):
             case "output":
-                return status, None
+                return ToolRow(ended, None)
             case "stub":
-                return status, _decode_stub(part, content)
+                return ToolRow(ended, _decode_stub(part, content))
     except ValueError:  # unreadable metadata or a status from a different version
-        return None, None
-    return None, None
+        return ToolRow()
+    return ToolRow()
+
+
+_DENIED_BY: dict[object, DeniedBy] = {
+    "person": "person", "expired": "expired", "withdrawn": "withdrawn", "policy": "policy",
+    "hard_block": "hard_block", "hook": "hook"}
+
+
+def _denied_by(value: object) -> DeniedBy | None:
+    return _DENIED_BY.get(value) if isinstance(value, str) else None
 
 
 def file_edits(name: str, content: str, metadata: Mapping[str, object] | None,

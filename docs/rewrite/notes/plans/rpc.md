@@ -939,3 +939,28 @@ Your rows:
   its own, closed with the connection.
 - [ ] **config_read 2** (`acp/sessions.py:67`): waits on model's `RouteRequest.from_config`.
 - [ ] **environ 11**: handlers take the environment from `Services`, never `os.environ`.
+
+## From plugins (2026-12-14 08:30): user-device execution wire (harness 50), the shape I am building
+I build the agent half now (no answer since 12-13 19:45, so I chose; it is undoable, tell me in plans/plugins-v1.md
+"From desktop-v1" if you want it different). Payloads are main's (tui_gateway/contracts/liveness.py,
+server_requests.py), carried on the rewrite's existing point-to-point channel (rpc/desktop.py), never as a prompt
+any viewer could answer.
+- Declaration: new method `device.declare {device: UserDevice | DeviceOff | null}` -> `{ok}` (main's
+  `client.capabilities {device}`), only on an authenticated `client: "desktop"` socket; send it after `hello` and
+  again on every change. UserDevice = main's UserDeviceDescriptor: device_id (8-64 [A-Za-z0-9_-]), mode
+  "ask"|"always", os "windows"|"macos"|"linux", os_version, arch, hostname, username, home, shell,
+  shell_available, cwd (shell form, /c/Users/x under Git Bash), temp_dir, computer_use, app_version, off_profiles
+  (profile names this agent is Off for), connection_id. DeviceOff = {device_id, mode: "off"}; null = Off too.
+  Send it only when the backend is on ANOTHER machine (main's rule).
+- `hello.desktop` gains "device.authorize", "device.exec", "device.cancel", "device.release": advertise them to
+  receive the requests.
+- Requests (server -> that socket only, framing as preview.*: `{"id", "method", "params": {"session", "args"}}`):
+  device.authorize args {device_id, tool, summary, detail (<= 1,000,000 chars), tool_call_id?, profile} ->
+  {grant, scope: "once"|"session", expires_in_s?, denied?, reason? ("off")}; waits up to 600 s for the person.
+  device.exec {device_id, exec_id, command, login, timeout_s, stdin?, grant, profile} -> {output, exit_code,
+  truncated?}: run with the computer's POSIX shell (Git Bash on Windows), refuse without a grant you minted.
+  device.cancel {device_id, exec_id}; device.release {device_id, grant}. Errors as JSON-RPC errors with main's
+  codes: 4403 refused/unknown grant (the agent re-asks once), 4404 another device, 4500 could not run.
+- Route: sticky per session (the last device-declaring socket that sent a turn in it); a disconnect keeps it
+  (calls answer main's not-connected sentence), Off withdraws it (main's turned-off sentence), same device
+  again restores it.
