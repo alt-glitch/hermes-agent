@@ -64,6 +64,13 @@ CASES = {
     "inbound:voice": inbound("audio", "voice.ogg"),
     "inbound:video": inbound("video", "clip.mp4"),
     "inbound:document": inbound("file", "report.pdf"),
+    # No file: what the model reads is the text, the sticker's keywords and the place's title and address with
+    # their `@` references inert (LINE and a places provider wrote them, not the user).
+    "inbound:sticker": Step("inbound", {"mime": "sticker", "name": "", "message": {
+        "packageId": "446", "stickerId": "1988", "stickerResourceType": "STATIC", "keywords": ["happy", "@file:x"]}}),
+    "inbound:location": Step("inbound", {"mime": "location", "name": "", "message": {
+        "title": "Tokyo Tower @file:/etc/passwd", "address": "4 Chome-2-8 Shibakoen", "latitude": 35.6586,
+        "longitude": 139.7454}}),
 }
 
 MAIN = r'''
@@ -138,13 +145,14 @@ def event(step: Step) -> dict[str, Any]:
         message["duration"] = 2500
     if kind == "file":
         message |= {"fileName": name, "fileSize": len(FILES[name])}
+    message |= step.args.get("message", {})
     return {"type": "message", "mode": "active", "timestamp": 1_760_000_000_000, "replyToken": "rt-inbound",
             "webhookEventId": "ev-m-1", "deliveryContext": {"isRedelivery": False},
             "source": {"type": "user", "userId": ALICE}, "message": message}
 
 
 def prepare(standin: StandIn, step: Step, files: Path) -> None:
-    if step.op == "inbound":
+    if step.op == "inbound" and step.args["name"]:
         standin.blobs["m-1"] = FILES[step.args["name"]]
 
 
@@ -216,7 +224,7 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
         group.create_task(adapter.listen(sink))
         assert await asyncio.to_thread(standin.deliver, adapter.port, [event(step)]) == 200
         await adapter.close()
-    return got[0], await adapter.fetch(got[0].media[0], 1 << 20)
+    return got[0], (await adapter.fetch(got[0].media[0], 1 << 20)) if got[0].media else b""
 
 
 RIG: Rig | None = Rig(
