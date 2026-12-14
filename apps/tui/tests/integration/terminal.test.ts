@@ -286,7 +286,7 @@ describe('the new terminal UI against the real backend', () => {
   }, 60_000)
 
   test("a person's stop holds the queue on the real server; Enter on an empty line runs it (harness 33)", async () => {
-    const { pty } = await start('stop-holds', [
+    const { pty, world } = await start('stop-holds', [
       { text: 'slow answer '.repeat(200), chunk_delay: 0.05 },
       { text: 'Deployed after all.' },
     ])
@@ -298,9 +298,12 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('\x03') // Ctrl+C: the person's stop
     await waitFor(pty, 'on hold and then deploy it')
     await waitFor(pty, 'stopped: enter on an empty line runs them')
-    // Nothing starts by itself.
-    await Bun.sleep(1500)
-    expect(await text(pty)).not.toContain('Deployed after all.')
+    // The held strip is the server's word that nothing started: one request to the model so far.
+    const asked = () =>
+      readFileSync(world.requests, 'utf8')
+        .split('\n')
+        .filter(l => l.includes('chat/completions'))
+    expect(asked()).toHaveLength(1)
     pty.write('\r')
     await waitFor(pty, 'Deployed after all.', 30_000)
   }, 60_000)
