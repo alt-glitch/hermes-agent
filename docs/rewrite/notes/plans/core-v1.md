@@ -11,13 +11,12 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate 8f0e8dc0a9 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 13 (read/skill/screenshot dedup per epoch), 31 (steer with files queued), 33 (Stop
-  holds per input, stored, new input first), 37, 38, 42, 57 part 1. Checks: checks.sh at 8f0e8dc0a9 all clean (ty,
-  ruff, boundaries, patterns, slop 0, types 0, just typecheck/lint/fmt-check 0); TS at b93fd64fa7 (no TS since): tui
-  0, desktop property+integration 0, renderer 0, tern 1 = base failure (low-disk dock, fails on ce4cc541d0 too).
-  Pending: tern bundle --check; full suite queued from snap (`_refs/tmp/core-v1/snap` at 8f0e8dc0a9, results
-  `_refs/tmp/core-v1/full/mp1`, log `full/mp1.out`).
+- MP1 candidate 152fddbd67 (rw/core-v1; integration 51fcf3f27c merged in f0b36324a2): R1-R4, R6, R7, R9, #36,
+  cron pause, harness 4 (ids), 13, 16a, 22, 23, 24 (property), terminal's R9 Stop case (Status.INTERRUPTED), 31 (steer with files queued), 33, 37, 38, 42, 54,
+  57 part 1. Checks: static at 1288a85a86 (rerun at the final head) (ty, ruff, boundaries, patterns, slop, type counts) clean; TS at
+  b93fd64fa7: tui 0, desktop 0, renderer 0, tern 1 = base failure. Pending: area suites + differentials with
+  HERMES_MAIN (`_refs/tmp/core-v1/area-mp1.log`), checks.sh full, TS after the merge, full suite (requeue at the
+  final head from snap). The earlier queued full run (8f0e8dc0a9) was stopped when the base moved.
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -100,6 +99,11 @@ Requests (who asked; where to tell them when the field exists):
   = session_close. Recorded on the first stop that takes effect (Child.stop under a lock), kept in the ledger run.
 
 ## Log
+- 2026-12-14 ~10:50 UTC: after the power cut: 8f0e8dc0a9 (13), 905e870baa+1288a85a86 (16a; resizer stays in tools,
+  the session hands `fit` to the Caller), da6359988b (24 property), 27878e45bb+efc3893a0c (23), 80e54b7e04 (22),
+  183940f7af (54), f0b36324a2 merge 51fcf3f27c (gateway pause seam + item 33 hold: one `_finish` loop over
+  `runnable()`), 152fddbd67 (a stopped call ends interrupted). Notes to codemode/plugins/tokens/cli-v1/gateway
+  about `Cancel.set(Stop)` etc. Next: item 31 (steers carrying images), 42 residual, 34, the rpc stop cause.
 - 2026-12-13 ~23:30 UTC: started; worktree at 617b7e9216. Read brief, spec, product catalogue, requests.
 - 2026-12-14: #36+R1 (8065e0199c), R2 (5399a79ce1), R6 (0cab101993), R3+R4+R7 (eb36e1649a), cron pause (520374f771).
 - 2026-12-14 after the power cut: wip ab84562ae1 verified and kept (it cleared the type-count rises of eb36e1649a);
@@ -214,7 +218,8 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **1** Batching tool calls (partial): Restore main's iteration refund for execute_code-only rounds (or add a REASONS row); answer the report's 10 code-mode questions before building general code mode. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 1.
 - [ ] **2** Parallelizing independent reads (partial): Replace ToolSpec.parallel_safe with typed Access = Exclusive | Shared(claims); a pure segment planner; tool_call takes its access from the resolved target; Hypothesis property on plan(). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 2.
 - [ ] **3** Keeping dependent writes in order (holds-unproven): Move the scratch write-then-read E2E into tests/e2e and add the planner property from 2. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 3.
-- [~] **4** (ids settled as main: `agent/call_ids.settle`, differential + e2e; the run_turn catch-all to a typed
+- [~] **4** (EndReason.ERROR catch-all not built: a new EndReason member touches every exhaustive match on it
+      (oneshot, REPL, gateway, rpc, metering, cron, delegation); rpc already types a crash as TurnCrashed) (ids settled as main: `agent/call_ids.settle`, differential + e2e; the run_turn catch-all to a typed
       EndReason.ERROR is not built: rpc already types a crash as TurnCrashed (R6), the CLI -z prints a traceback)
       Resuming a session after multiple tool calls in one reply (broken): run_turn catch-all: any exception after close_open ends the turn as typed EndReason.ERROR with a notice (A item 4, 8). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 4.
 - [ ] **5** Telling the model which argument failed validation (partial): One validator for every path returning Valid | ArgumentError(path, constraint, detail); closed third-party schemas refuse unknown names; clamps declared in ToolSpec.clamps. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 5.
@@ -238,7 +243,10 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
 - [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
-- [ ] **22** Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
+- [~] **22** (80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
+      stays), every producer typed (kanban, cron, profile, delegation, review, web_extract, Live.close =
+      gateway_shutdown), exit reasons as main's; tests/integration/test_agent_stop_cause.py. Left: the cause on the
+      rpc wire (`turn.finished` says `interrupted` for all; a field would need the TS fixtures touched)) Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
 - [~] **23** (27878e45bb GRACE_S 2.0 -> main's 1.0, exec teardown test; efc3893a0c e2e over rpc stdio: stream close
       < 1 s, next prompt < 2 s, TERM-ignoring command gone < 1.9 s, two mutants red; fake_provider notes hang-ups in
       `<log>.closed`. Left: oauth `urllib_post` does not take the turn's Cancel (a Stop during a token refresh
@@ -284,7 +292,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **51** Making bash, file uploads and file reads agree on the working directory (broken): ctx.workdir() returns the active environment's cwd for file tools, @file and checkpoints; ctx.project_root stays for containment; a Staging value mounts attachments into sandboxes. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 51.
 - [ ] **52** Preserving concurrent edits to the same file (partial): Add the remote twin of the publication test (peer stage hook rewrites the target). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 52.
 - [ ] **53** Turning timed-out commands into background jobs (partial): Processes.adopt hands a live foreground child to the background on a steer (main 463292351f) or, opt-in, at the deadline; typed Backgrounded result. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 53.
-- [ ] **54** Waiting on a job by id instead of polling in a loop (holds-unproven): Test only: wait on a slow job (sleep 0.5; exit 3) and assert status exited and exit_code 3 from a single wait. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 54.
+- [x] **54** (183940f7af: tests/integration/test_tools_exec_local.py one wait, exit 3) Waiting on a job by id instead of polling in a loop (holds-unproven): Test only: wait on a slow job (sleep 0.5; exit 3) and assert status exited and exit_code 3 from a single wait. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 54.
 - [ ] **55** Limiting how many background jobs can run at once (missing): Typed JobLimits read once from a new terminal.max_background_processes (generous default); Processes.start returns LimitReached; prune finished Procs past 64. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 55.
 - [ ] **56** Telling truncated output from complete output (partial): Typed Spill(host, sandbox) naming a path the file tools can open inside the sandbox; docker integration test. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 56.
 - [~] **57** (part 1: FileJob kill -0 -> Lost(exit_unseen), docker restart test. Left: end-marker exit code,

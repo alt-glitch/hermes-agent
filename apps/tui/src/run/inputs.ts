@@ -39,8 +39,8 @@ export class ChatInputs {
     readonly session: SessionId,
     private readonly journal: Journal,
     private readonly client: WireClient,
-    /** `display.busy_input_mode`: what a message sent while a turn runs does (main's default: interrupt). */
-    private readonly busyMode: () => BusyMode = () => 'interrupt',
+    /** `display.busy_input_mode`: what a message sent while a turn runs does (see `Settings.busyMode`). */
+    private readonly busyMode: () => BusyMode,
   ) {}
 
   owner(chat: SessionState, stored: boolean, current: () => boolean): ModelOwner {

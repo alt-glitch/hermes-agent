@@ -209,6 +209,37 @@ def test_interrupt_stops_the_turn_and_a_queued_follow_up_runs_next(stdio: Any) -
     assert [m["id"] for m in stored if m["role"] == "user"] == ["a", "b"]
 
 
+def test_a_late_stop_for_a_finished_turn_does_not_stop_the_queued_turn_after_it(stdio: Any) -> None:
+    # Harness 24 (main a218e81c0d: "never cancel its successor"): Esc pressed as turn one ends reaches the
+    # server once turn two, queued behind it, runs. The stop names turn one, so turn two answers.
+    peer, _log = stdio([{"delay": 2.0, "text": "First answer."}, {"delay": 1.0, "text": "Second answer."}])
+    peer.call("session.follow", {"session": "chat-late"})
+    first = peer.call("turn.send", {"session": "chat-late", "request": "a", "text": "first", "create": {}})
+    peer.until("turn.started")
+    queued = peer.call("turn.send", {"session": "chat-late", "request": "b", "text": "second", "mode": "queue"})
+    assert queued["status"] == "queued"
+    mark = len(peer.events)
+
+    def ev(kind: str, turn: str | None = None) -> list[dict[str, Any]]:
+        seen = [e["event"] for e in peer.events[mark:] if e["event"]["kind"] == kind]
+        return [e for e in seen if turn in (None, e.get("turn"))]
+
+    peer.pump(lambda: bool(ev("turn.finished", first["turn"])) and bool(ev("turn.started")))
+    assert ev("turn.finished", first["turn"])[0]["outcome"] == "answered"
+    second = ev("turn.started")[0]
+    assert second["request"] == "b" and second["turn"] != first["turn"]
+    late = peer.call("turn.interrupt", {"session": "chat-late", "turn": first["turn"]})
+    assert late["turn"] is None
+    peer.pump(lambda: bool(ev("turn.finished", second["turn"])))
+    assert ev("turn.finished", second["turn"])[0]["outcome"] == "answered"
+    assert not ev("turn.stopping")
+    stored = peer.call("sessions.messages", {"session": "chat-late"})["messages"]
+    assert [p["text"] for m in stored if m["role"] == "assistant" for p in m["parts"] if p["kind"] == "text"] == [
+        "First answer.",
+        "Second answer.",
+    ]
+
+
 @pytest.fixture
 def websocket(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Dial, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
@@ -935,6 +966,24 @@ def test_find_answers_inside_one_conversation_newest_first_with_its_words_lit(st
     assert peer.call("sessions.find", {"session": "chat-1", "text": "  "})["hits"] == []
     limited = peer.call("sessions.find", {"session": "chat-1", "text": "zebra", "limit": 2})
     assert len(limited["hits"]) == 2 and limited["more"] is True
+
+
+def test_find_shows_a_tool_call_it_matched_as_the_call_not_the_providers_json(stdio: Any) -> None:
+    """A word that only a tool call's arguments hold finds the assistant row that made the call, and its line reads
+    as the call (the tool, then what it was given), never the stored JSON (designer round 2 #21: Ctrl+F showed
+    `"{\\"command\\": \\"echo checking…`). The session list's full-text search cuts its lines the same way."""
+    peer, _log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo checking the ledger"}}]},
+                        {"text": "Done."}])
+    since = len(peer.events)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "r1", "text": "Look at it.", "create": {"source": "tui"}})
+    peer.until("turn.finished", since=since)
+
+    [hit] = peer.call("sessions.find", {"session": "chat-1", "text": "ledger"})["hits"]
+    assert hit["role"] == "assistant" and hit["snippet"] == "terminal echo checking the ledger"
+    assert [hit["snippet"][r["start"]:r["end"]] for r in hit["ranges"]] == ["ledger"]
+    [row] = peer.call("sessions.query", {"text": "ledger"})["rows"]
+    assert row["match"]["snippet"] == "terminal echo checking the ledger"
 
 
 def test_shell_exec_runs_a_typed_command_and_refuses_a_dangerous_one(stdio: Any, tmp_path: Path) -> None:
