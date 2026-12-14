@@ -36,7 +36,6 @@ import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
 import { hasInterpolation, interpolate, shellText, spliced } from './shell'
-import { helpRows } from '../views/help'
 import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
 import { heard, pressed, Voice } from './voice'
@@ -735,9 +734,6 @@ export class TerminalApp {
             : this.composer.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
       completion: this.composer.completion,
       picker,
-      ...(o === null && draft.text() === '?'
-        ? { help: (w: number, h: number) => helpRows(this.look.theme, this.strings, w, h) }
-        : {}),
       ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
       model: this.session.info?.model || this.inputs.route.active?.model || '…',
@@ -775,6 +771,7 @@ export class TerminalApp {
         work,
         sessions,
         asked: prompt => this.asking.state(prompt),
+        help: o === null && draft.text() === '?' ? this.strings : null,
       }),
     )
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {

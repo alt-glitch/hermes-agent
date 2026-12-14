@@ -1,13 +1,15 @@
 /**
  * The parts of a frame that are not the transcript: what the Solid views draw over the rows `views/screen.ts`
- * leaves them (the work panel, the switcher, the prompt card), and the notices above the composer. Pure: the
+ * leaves them (the work panel, the switcher, the prompt card, the `?` quick help), and the notices above the composer. Pure: the
  * app gathers its state, these say what is drawn from it.
  */
 
 import type { Prompt } from '@hermes/wire'
 import type { SessionState } from '../state/session'
 import type { Over } from '../ui/root'
+import type { Strings } from '../strings'
 import type { Theme } from '../view/theme'
+import { helpRows } from '../views/help'
 import type { Screen } from '../views/screen'
 import type { Asked } from './asking'
 import type { SwitcherView } from './switcher'
@@ -31,13 +33,21 @@ export function over(
     readonly work: WorkView | null
     readonly sessions: SwitcherView | null
     readonly asked: (prompt: Prompt) => Asked
+    /** The profile's words when the `?` quick help is open, else null. */
+    readonly help: Strings | null
   },
 ): Over {
   const width = Math.max(1, f.cols - 1)
   const prompt = f.session.prompts[0]
   const { theme, now, session } = f
+  const help = f.help === null ? null : helpRows(theme, f.help, width, s.body.height)
   return {
     top: s.body.top,
+    // Over the bottom of the transcript, just above the composer.
+    help:
+      help === null
+        ? null
+        : { top: s.body.top + Math.max(0, s.body.height - help.length), frame: { lines: help } },
     sessions: f.sessions === null ? null : { view: f.sessions, theme, now, width, height: s.body.height },
     card:
       prompt === undefined || s.card === undefined || s.card.height === 0

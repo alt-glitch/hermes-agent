@@ -64,8 +64,6 @@ export interface ScreenInput {
   readonly completions: readonly { readonly name: string; readonly description: string }[]
   readonly completion: number
   readonly picker: Picker | null
-  /** A box drawn over the bottom of the transcript, just above the composer (the `?` quick help). */
-  readonly help?: (width: number, height: number) => readonly Line[]
   /** A full panel over the transcript (the session switcher, the processes panel): rows, top first. */
   readonly editingPanel?: boolean
   readonly panel?: (height: number) => readonly Line[]
@@ -440,13 +438,6 @@ export function screen(input: ScreenInput): Screen {
     (act === null ? 0 : 2) +
     pop.length +
     files.length
-  if (input.help !== undefined) {
-    const box = input.help(width, height)
-    const top = Math.max(header.length, header.length + height - box.length)
-    box.forEach((r, j) => {
-      if (top + j < header.length + height) rows[top + j] = overlay(rows[top + j] ?? [], 0, r)
-    })
-  }
   const cursor =
     input.editingPanel || (input.picker === null && input.panel === undefined && prompt === undefined)
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }
