@@ -6,7 +6,98 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
-## RESUME HERE (session end 2026-12-14 ~10:20 UTC)
+## RESUME HERE (session 2026-12-14 18:20-20:55 UTC; read this block first)
+- State at 20:55: rw/plugins-v1 = 3c0e2911e5 (clean). MP4 candidate FROZEN in wt2/plugins-v1-mp at 612ba0a636 (branch
+  rw/plugins-v1-mp4). Its full suite mp9 is QUEUED (waiter pid 593319 since 18:27; results runs/mp9, log runs/mp9.txt;
+  slots held by integration run 13 and core-v1). Area run runs/area-bcb0.log (one process, main configured) running.
+  When mp9 ends: classify vs integration full12 (tmp/w0/land/full12-keep) and runs/area-bcb0.log; record MP4 under
+  Merge points with checks-bcb0.txt + shuffle3 + replays + coverage below; tell W0 (integration.md). If integration
+  moved first: merge it into rw/plugins-v1, refreeze, requeue.
+- Area at the frozen tree DONE (runs/area-bcb0.log, 801 tests, main configured): 3 failed, all
+  test_cli_repl_vs_main: ctrl-c-streaming and clarify-interrupted pass alone (load ~35); [secret] fails alone too
+  (328-317 != 12: the token reading depends on the checkout's path length, W0's 14:55 note, sent to cli-v1; passes
+  in the main checkout per W0 18:0x). Not this branch's code. The two secrets files changed under the run pass at
+  612ba0a636 (rerun).
+- Checked (advisor 21:00): `chat -q` pulls the vault twice with cache_ttl_seconds 0 on BOTH sides (main 2, ours 2,
+  failing and working vault): no regression. b2f3e85101 token rotation also clears bws_cache.enc.json.
+- After MP4: 3c0e2911e5 (Bitwarden outages) + b2f3e85101 start MP5.
+- Next, in order (advisor): device route release on session delete (DeviceRoutes.release not wired); what a profile
+  with main's `command` secret source or a plugin-registered source gets here (needs a plain start-up line + test if
+  silent); interactive secrets prompts under pty_pair; then `hermes skills search` parity (analysis below).
+- rw/plugins-v1 merged integration 87288d4c0f as a47dcba344 (18 conflicts; bots files + 3 bot tests = integration's,
+  the bots worker owns them; requirements test = integration's PyYAML-free one; contract regenerated; rest both kept).
+- 3bec9e5aff: device dispatcher is a typed ToolContext.device_dispatch set by agent.setup.tool_context (no module
+  path string: hermes.tools module_string back to baseline; ToolContext with user_device but no dispatcher refuses
+  to build). 7dcb5ec4d1 tern bundle rebuilt for the wire. 3e8e960c9e late_import hoisted (silent_runs), browser
+  dialog timeout Seconds (bare_time back under baseline).
+- checks.sh at 7dcb5ec4d1 (runs/checks-7dcb.txt): ty/ruff/boundaries/patterns clean, just typecheck/lint/fmt 0;
+  slop late_import 104>103 and bare_time 80>79 -> both fixed by 3e8e960c9e (rerun pending: runs/checks-3e8e.txt).
+- FROZEN: wt2/plugins-v1-mp on branch rw/plugins-v1-mp4 = 3e8e960c9e (venv = integration's package set; TUI built;
+  tern --check ok). Full suite mp9 QUEUED (detached waiter; results runs/mp9, log runs/mp9.txt; timings from
+  tmp/w0/land/full12-keep). Area run there: runs/area-3e8e.log (100 files: tmp/plugins-v1/area3-files.txt).
+  Do NOT move wt2/plugins-v1-mp until mp9 ends.
+- When mp9 is in: classify (base = integration full run 12/13 in tmp/w0/land), record MP4 at 3e8e960c9e below, tell W0.
+- W0 10:25 own_store facts: FIXED 68eb942fb5 (kept copy _refs/main-store/runtime.facts.json).
+- 98fc49285d start-up secret-source report on stderr (main's lines, ErrorKind + hints, bws summary, PULLED memo so
+  the report and the command share one pull); test_cli_secrets_report_vs_main.py 9/9, replays red (no print; no
+  summary). 334743aa65 secrets status/sync x2 (17 cases), 33baf021fa token x2 + bitwarden install (9 cases):
+  tests/differential/test_cli_secrets_status_vs_main.py. Left of `hermes secrets`: bitwarden setup, onepassword setup.
+- f031cda1b9 Bitwarden endpoint validation (main's validate_server_url/apply_server_url_to_env: a configured bad
+  endpoint fails, an inherited one is dropped with main's warning + log line; 5 cases, red without the check).
+  6a1921e632 bitwarden/onepassword setup (12 non-TTY cases). `hermes secrets` is now complete (16 commands).
+- mp tree now at 6a1921e632 (ff'd; mp9 not started); checks.sh all clean (runs/checks-6a19.txt). Area run stopped
+  (mp9 covers it). mp9 waiter pid 593319 queued since 18:27 (lost slot 2 to core-v1 at 19:30).
+- 317a774864 connector `push` platform (deliver: push): differential vs main's standalone sender (cron job under
+  `hermes gateway run` -> relay; opened notification + filed conversation equal; red without the cron unwrap).
+  Asked plugin-api (plugin-api.md 20:15) for Outbound.origin (main's in-gateway cron metadata: job_id/notify/run
+  session). 62a65a6c62 the connector port was missing from pyproject data-files (wheel installs had no connector;
+  test_plugin_release red since mp8 = mine). 9bed70d02f test_sleep row fixed (until()).
+- mp tree at 9bed70d02f; checks.sh all clean (runs/checks-head.txt). mp9 still queued (waiter 593319).
+- Advisor review (20:25) acted on: 4179908a05 report printed in run() before parsing (main prints it before help,
+  usage errors, plugin commands and with --ignore-user-config; probed); for_home pulls afresh again (PULLED only for
+  a CLI command: for_command), test_secrets_pull_scope.py red with the memo put back; stop_daemons after every main
+  run in the secrets differentials (main's background default-plugin installer caused a teardown ERROR once).
+  bcb0342af2 bitwarden install refuses a profile run elsewhere (main's _on_this_host wraps every subcommand).
+- FROZEN for MP4: wt2/plugins-v1-mp at **bcb0342af2** (integration still 87288d4c0f). checks.sh all clean
+  (runs/checks-bcb0.txt); collect-only 9017 tests, 0 errors. Area run with main configured, one process:
+  runs/area-bcb0.log (106 files: tmp/plugins-v1/area4-files.txt). mp9 waiter 593319 alive (queued 18:27).
+- Secrets subsystem proof (rw/plugins-v1 6d32b7bccb): main fix replays 6/6 red (98ae01e6e4, 6fcaaf893e, 0616584a46,
+  a6d3eff7f3, e34c712de5, e106c18822; tmp/plugins-v1/replay-secrets/result.txt, tree clean after); branch coverage
+  79% (cli/commands/secrets 78, secrets 84, bitwarden 80, redaction 59; cov/branch-coverage-secrets-6d32.txt,
+  subprocess coverage, 0 failures); 3 shuffled runs: runs/shuffle3/summary.txt (running).
+- Open in `hermes secrets` (not proven): the interactive paths (region menu, project pick, hidden token prompts:
+  getpass here vs main's masked_secret_prompt that echoes `*`), main's encrypted last-good Bitwarden cache
+  (secrets.bitwarden.encrypted_cache) and 429 retry with backoff, the `command` source, plugin-registered sources.
+- Left-out matrix vs SPEC section 6 items 9-11 audited (read-only, 20:20): every item has its test.
+  plugins listing / install / enable / commands / memory fallback: tests/e2e/test_plugins_left_out.py (parametrized
+  over scope.LEFT_OUT + LEFT_OUT_MEMORY); chat platforms Feishu/QQ/Weixin/X Chat, Teams pipeline, Codex app-server:
+  tests/integration/test_gateway_left_out.py; desktop add-ons over RPC: test_rpc_plugins (1450e0f381); migrate help:
+  test_cli_table intended pages (4d07af6874); lsp: test_plugins_left_out lsp cases.
+- shuffle3 (3 seeds, 85 tests: secrets x5 files, pull scope, device, push platform): 0 failed, 0 threads, 0 leftover
+  pids (runs/shuffle3/summary.txt) after 612ba0a636 (status differential ran both sides at one path: Rich wrapped a
+  long TMPDIR path; test-only, ff'd into the frozen mp tree before mp9's slot).
+- 3c0e2911e5 Bitwarden outages: 429 retry, last-good fallback (plain / sealed), secrets.bitwarden.encrypted_cache in
+  main's bws_cache.enc.json format (main's file opens here): tests/differential/test_secrets_outage_vs_main.py (8).
+  Replays now 8/8 red (+ b89713fc9b, 1521c85db6). NOT in MP4 (frozen at 612ba0a636): next merge point.
+- Area run area-bcb0 (mp tree, one process, load ~35) is slow: 27% at 20:43; read its -rfE summary when it ends.
+- NEXT (analysed 20:50, not started): `hermes skills search` parity. main (tools/skills_hub_search.py
+  parallel_search_sources + unified_search; hermes_cli/skills_hub.py do_search, `--json` gives name, identifier,
+  source, trust_level, description): with the hermes index reachable the API sources (github, skills-sh, clawhub,
+  lobehub, well-known) are skipped, but official, hermes-index, url AND browse-sh are searched live every time
+  (browse-sh is not in _API_SOURCE_IDS: its catalog /api/skills, _first_matching over name/title/description/
+  hostname/category/tags); a non-empty query the index answers with nothing then fans out to skills-sh (SEARCH_URL
+  q/limit), clawhub (catalog walker + _exact_slug_meta for 2+ terms + listing API fallback), lobehub (index +
+  _first_matching), well-known, within 8 s (_INDEX_MISS_FALLBACK_BUDGET). Merge: dedupe by identifier keeping the
+  higher trust, stable sort by trust desc (order within a rank = source completion order: compare as sets), limit.
+  The rewrite (hub_index.search) has index + optional + taps only, ranked by name match. Plan: port the four search
+  adapters into hub_registries, the orchestration into hub_index.search; differential = main's do_search(as_json)
+  under a driver that rebases httpx hosts to a stand-in (as test_skills_registries_vs_main does) vs ours with
+  Endpoints, for: an index hit + browse.sh hit, an index miss found on skills.sh/lobehub/clawhub, a 2-term exact
+  ClawHub slug, `--source X` filters. Also bare-slug install falling through to ClawHub.
+- Open: interactive `hermes secrets` prompts (pty); main's masked prompt (`*` per key) vs getpass across the CLI
+  (cli worker's area: told in report).
+
+## Previous resume (session end 2026-12-14 ~10:20 UTC)
 - Candidate merge point: rw/plugins-v1-mp3 **c0a37acdcd** (= 7ba411d793 + the lazy device dispatcher fix; base
   integration 57533b934e). checks.sh at 7ba411d793 all clean (runs/checks-7ba4.txt); c0a37acdcd only moves one
   import in tools/registry/dispatch.py (ruff/ty clean). test_core_tools_surface::test_building_imports_no_handler was
@@ -148,7 +239,12 @@ profile, secrets, left-out tests)
 
 ## Merge points (newest first)
 
-- **Next candidate: rw/plugins-v1-mp3 at c0a37acdcd (wt2/plugins-v1-mp, frozen; = 7ba411d793 + lazy device dispatcher):**
+- **Next candidate: rw/plugins-v1-mp4 at bcb0342af2 (wt2/plugins-v1-mp, FROZEN at 612ba0a636 = bcb0342af2 + 2 test-only commits; + `hermes secrets` commands 98fc49285d..bcb0342af2 (non-interactive paths proven), connector push platform 317a774864, connector in the wheel 62a65a6c62)** = mp3 below + integration 87288d4c0f
+  (a47dcba344) + device dispatcher injected (3bec9e5aff) and fail-closed routing (14640aef29) + tern rebuilt
+  (7dcb5ec4d1) + late_import/bare_time (3e8e960c9e: bare_time = one protocol-conforming backend parameter offset by
+  the browser dialog timeout typed Seconds; baseline untouched) + own_store facts copy (68eb942fb5). checks.sh at
+  3e8e960c9e all clean (runs/checks-3e8e.txt). Full suite mp9 / area-1464: pending. Told W0 18:50.
+- **Superseded (never landed): rw/plugins-v1-mp3 at c0a37acdcd (wt2/plugins-v1-mp, frozen; = 7ba411d793 + lazy device dispatcher):**
   everything since 3428f40243 landed: mobile app connector M1+M2a, bots seam (message_agent files: the bots worker
   continues them), real-profile browsing + `hermes browser`, secret sources (Bitwarden/1Password after .env) with
   their values masked in every tool result / process notice / served-profile session (ab7092c906, 7b980ded01,
@@ -158,9 +254,10 @@ profile, secrets, left-out tests)
   refused over RPC (1450e0f381); integration 57533b934e merged (0b0e17b86e).
   checks.sh at 1450e0f381: all clean (runs/checks-1450.txt; 7ba411d793 touches only hermes.secrets + a test).
   Targeted suites green per commit (device 21, secrets differential 11, served-session 4, rpc plugins + contract,
-  cli table migrate rows, child_env property). Area (single tree): runs/area-7ba4.log. Full suite: mp8 queued, runs the
-  tree at c0a37acdcd (runs/mp8.txt). checks.sh at 7ba411d793: clean (runs/checks-7ba4.txt). Record here when both
-  are in. Difference from main to list: no start-up secret-source report on stderr (b443aaf132).
+  cli table migrate rows, child_env property). Differences from main to list with MP4: a `deliver: push` cron run
+  files a separate "Push delivery" conversation where main's in-gateway send links the run (needs Outbound.origin,
+  asked of plugin-api); `hermes secrets` interactive prompts unproven; Bitwarden encrypted last-good cache and 429
+  retry not built.
 - **LANDED (integration 3428f40243, at 15a6393f73; land2 run cancelled when the lead landed it):** rw/plugins-v1-r3 cbb242f38e
   (wt2/plugins-v1-mp, frozen until land2 ends) = rw/plugins-v1-land 20f7811436 + R3 owner objects d5cc5b37b4
   (plugins/tools module_state rows 0) + integration 70dbfef6fe (abf867a9e9) + 9cef047874 (late import hoisted)
@@ -1310,3 +1407,24 @@ unmet pins are prepared; failures recorded and retried on main's launch schedule
 `hermes plugins enable` on an enabled plugin with unprepared pins now prepares them (it said "already enabled").
 `plugins list` shows "not loaded: needs ...". Proven with google-meet: rw/port-google-meet
 tests/e2e/test_plugins_google_meet_upgrade.py. Nothing for you to build; your requirements.py docstring is updated.
+
+## From plugin-api (2026-12-14 19:05 UTC): the google port is shipped; main's default-plugin install is not built
+rw/port-google carries main's `google` plugin (Google AI Ultra plan only; core keeps `gemini`) as a shipped port
+(plugins/google, api 1.6). A home with main's `<home>/plugins/google` loads it in place; `hermes plugins install
+google` installs it in a fresh home (then on: a provider-only plugin is on while installed). main also installed
+it in EVERY home as a catalog `default: true` entry (hermes_cli/default_plugins.py: once per home, recorded under
+`_default_plugins_installed`, at install/update and before the first backend start, backed off on failure); the
+rewrite has no default-plugin pass, so a new user's `hermes auth add google-ai-ultra` says to run `hermes plugins
+install google` first. That mechanism is plugins' (W6 "the 4 default plugins"); tell me if you want me to take it.
+
+## From harness-tools (2026-12-14 19:20 UTC): one additive SDK field
+`hermes_plugin.terminal.Finished` gained `recreated: bool = False` (rw/harness-tools 62a2687ce8): a backend sets it
+when the run went to a restarted or new environment; the terminal result then carries main's `environment_recreated`
+note. Defaulted, so existing plugin backends are unaffected. Tell me here if it needs an API version note.
+
+## From cli (2026-12-14 ~19:55 UTC): `hermes peer` is built
+rw/cli-v1b f2188a2ff7 (lands with my next merge point): `hermes peer add|list|remove|dm|run|status|stop` as main's
+(tests/differential/test_cli_peer_vs_main.py). Your message_agent peer path can shell out to
+`hermes -p <me> peer dm <peer>[/<agent>]` with the DM on stdin and HERMES_TURN_AUTHOR set (sent as the turn's
+`author`, main's parse_turn_author rules); `--json` gives {peer, profile, session_id, reply} or the queued shape.
+A reply that is only a silence marker comes back as "" (hermes.core.silence.delivered).

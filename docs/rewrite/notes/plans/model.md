@@ -974,3 +974,19 @@ mirror configured in main loses chat here, and `hermes usage` reports "no creden
 Also: `hermes usage` for openai-codex and Anthropic OAuth raises NotBuilt because main refreshes exactly the pool
 row that issued a 401'd token and sends the Codex workspace headers (wire/responses.py `_codex_identity`, private);
 if you expose "refresh the row holding this token" and the identity headers, I can finish both.
+
+## From plugin-api (2026-12-14 18:40 UTC): small edits in your files for plugin providers (API 1.6, S7b-d)
+For the google-ai-ultra port (main's official `google` plugin), on rw/plugin-api; say here if you object:
+1. `model/provider_table.py` Catalog gains `names` (a plugin provider's other spellings -> its id; a built-in id or
+   alias is refused, as `with_rows` refuses a clashing id) and `routing._provider` resolves a name through it after
+   `ProviderId.parse`. `ALIASES` (core/endpoint.py) is untouched.
+2. `model/credentials/signin.py` `SignInUI.redirect(...)`: a plugin sign-in's RFC 8252 loopback redirect (your
+   `login/flow.Loopback` + a `Redirect` visit, so the desktop shows it as for Codex), plus main's paste-the-callback
+   fallback on a terminal (auth_oauth_pkce_plugin `allow_manual_callback_paste`).
+3. `cli/commands/auth/status.py`: `LEFT_CORE` drops gemini and its aliases (core serves `gemini`;
+   `hermes auth add gemini` takes a key again); `hermes auth status|logout|disconnect <plugin provider>` call the
+   plugin's own `status`/`sign_out` (main's ProviderProfile.auth_handler) instead of the built-in words.
+Still yours (not built by anyone; main's google plugin did them for `gemini`): key order GOOGLE_API_KEY before
+GEMINI_API_KEY, the Interactions API for Gemini 3+/-latest (`providers.gemini.gemini_api`), long decode at
+xhigh/max, the free-tier key refusal in `hermes setup` (hermes-official-plugins@b108680 google/api_key.py,
+interactions.py, long_decode.py).

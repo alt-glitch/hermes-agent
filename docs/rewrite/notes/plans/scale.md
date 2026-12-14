@@ -5,6 +5,78 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
+- MP6 = rw/scale 2e0bd97189 (2026-12-14 21:00 UTC; supersedes MP5..MP3; integration still 87288d4c0f). Adds to
+  MP5: 2719ada08d the desktop bench is desktop-v1's file (867a7b1539: per-run end marker; final7's 564 ms reply was
+  an earlier run's marker, discard it); 98f0c5b1ba desktop node budgets 8,000 (scroll back, long reply,
+  click-around): dry-run breaks desk1/desk3 (unwindowed, ~10k nodes), passes final5-7; migrate.running docstring
+  reworded for users' change; 2e0bd97189 glob for the profile folders (iterdir on a vanished folder raised through
+  _ensure). 8aa96cceb8 (probe during the wait) has no test of its own that goes red without it: the deadline-
+  instant case stays covered by the attach test; the gap case needs a build ending inside the last seconds.
+  checks.sh ALL CLEAN at 2e0bd97189 (logs/checks8.txt). FINAL NUMBERS, all five surfaces, ONE run at 2e0bd97189
+  (runs/final8, logs/final8.log): 0 breaches. RPC: hello 1.4 s cold, first sidebar page 232 ms / 12 statements,
+  all 180 pages 18.4 s, keystrokes 15-148 ms / 57, longest chat newest page 110 ms, scroll back 72 pages 755 ms.
+  CLI: list 296 ms / 21, --all --limit 2000 439 ms / 22. Gateway: /health 1.2 s, /api/sessions 502 ms / 9, latest
+  page 67 ms, 72 older pages 679 ms / 288. TUI: newest reply on screen 1.4 s, 40 Page Ups 2.3 s. DESKTOP: cold start
+  2.8 s, chat list to the end 148 s (714 clicks, 6,540 chats, 33 rows mounted), keystrokes 315-437 ms, open longest
+  930 ms, scroll back 72 pages 22.6 s (256 thread elements, 2,092 nodes), 200k reply watched streaming: 5.7 s,
+  worst main-thread stall 452 ms, click-around settled 0 ms after the last.
+  BEFORE (fx-3000b, integration 2399f1111a, runs/1214 *-before): first sidebar page 4.3-5.5 s; search keystroke up
+  to 568 statements; CLI --all --limit 2000 2,189 statements; gateway /api/sessions 6.3 s; desktop thread 6,613
+  elements after scroll back; first open after the update on a 5.4 GB home: failure screen at 60 s. Full suite: waiter from wt2/scale (logs/full3.out, tmp/scale/full3) not started
+  yet; it runs whatever wt2/scale holds when a slot frees.
+  Superseded worktree: wt2/scale-open (rw/scale-open = MP3 c612e6fb1e): left in place, nothing unique on it.
+- MP5 = rw/scale 141f73727f (2026-12-14 20:45 UTC; supersedes MP4/MP3). Adds to MP4: 8aa96cceb8 attach answers
+  "upgrading" when the upgrade ran at ANY point of its wait (a build ending just before the deadline answered
+  "deadline"); `--recover` is `start` for attach (rpc/commands.py), so re-dials never replace a gateway mid-upgrade;
+  71f434991d bench: the long reply is watched as it streams (jump right after Enter: the stall now measures its
+  rendering); 141f73727f budget test for the gateway's session list (9 statements first page, 3 at offset 1,950;
+  red at 58 with per-row reads).
+  REAL FIRST OPEN (fx-3000b, both indexes dropped, cold; runs/first-open, logs/first-open.log): the window shows
+  main's "It opens here as soon as your agent is ready" for the first attach round, then "Hermes is updating your
+  chat history for this version. This happens once; a large history can take a few minutes." (seen at 70 s and
+  100 s), then the app: cold start 114 s, no failure screen, no Retry; both indexes back on both profiles' files.
+  Every later step of that run within budget (reply stall 246 ms, end 620 ms after the jump).
+  Checks: checks.sh ALL CLEAN at c612e6fb1e (logs/checks7.txt; since then daemon.py 3 lines + tests + bench: ruff/ty
+  clean on the files). Attach suites (client-launch, local-attach, transports) green at 8aa96cceb8; budgets 8/8.
+  Area (37-file list + attach suites + compat upgrade e2e, 41 files) at 8aa96cceb8: 775 passed, 0 failed/skipped
+  (logs/area5.log). Whole setup.e2e.test.ts at 141f73727f (install, failing install, failure+Retry, disk full,
+  upgrade wait, setup card...): 12 pass (logs/e2e-setup.log). Desktop mutation red/green (MP3 line).
+  FINAL DESKTOP at 141f73727f (runs/final7, 0 breaches): cold start 4.0 s, chat list to the end 164 s (725
+  clicks, 6,540 chats, 33 rows mounted), keystrokes 351-621 ms, open longest 838 ms, scroll back 72 pages 23.3 s
+  (256 thread elements), 200k reply streamed ON SCREEN: worst main-thread stall 242 ms, end 495 ms after the jump,
+  click-around settled 0 ms after the last. Four other surfaces: final6 at ca2c6fc488 (MP4 line; no store/RPC
+  change since except daemon's attach wait).
+  TUI during an upgrade: "starting Hermes…" then the prompt, observed with the lock held 20 s only (not past a
+  60 s deadline; the TUI runs the RPC server over stdio, not attach, so attach's deadline does not apply to it).
+  NOT YET: FULL SUITE requeued
+  20:45 from wt2/scale at 141f73727f (tmp/scale/full3, logs/full3.out; the 19:02 waiter from scale-open was found
+  Terminated, cause unknown). DO NOT edit wt2/scale src/tests while it waits or runs.
+- MP4 = rw/scale ca2c6fc488 (2026-12-14 20:30 UTC): MP3 c612e6fb1e + two bench-only commits (desktop.ts: the long
+  reply is read past the jump-to-bottom, and reports what the screen shows if it never appears). Supersedes MP3.
+  FINAL NUMBERS, all five surfaces, check.py on fx-3000b at ca2c6fc488 (contains integration 87288d4c0f):
+  0 breaches on every surface (runs/final6, logs/final6.log). RPC: hello 1.7 s cold, first sidebar page 276 ms /
+  12 statements, all 180 pages 28.7 s, search keystrokes 21-245 ms / 57 statements, longest chat newest page
+  55 ms, scroll back 72 pages 1.1 s. CLI: list 486 ms / 21, --all --limit 2000 699 ms / 22. Gateway:
+  /api/sessions 845 ms / 9, latest messages page 55 ms, 72 older pages 1.5 s / 290. TUI: start to newest reply
+  2.2 s, 40 Page Ups 2.1 s. DESKTOP: cold start 4.5 s, chat list to the end 168 s (741 clicks, 6,540 chats, 33
+  rows mounted), keystrokes 384-703 ms, open longest 722 ms, scroll back 72 pages 23.9 s with 256 thread
+  elements, 200k reply worst stall 222 ms and on screen 665 ms after the jump, click-around settled 246 ms.
+  Checks as MP3 (no Python/app change since). Full suite: still queued from wt2/scale-open at c612e6fb1e (same
+  Python and app code; tmp/scale/full2, logs/full2.out).
+- MP3 = rw/scale c612e6fb1e (= rw/scale-open; 2026-12-14 19:45 UTC; contains integration 87288d4c0f). Lands: a
+  first start held by a store upgrade (this version's history indexes: 91 s cold on the 5.4 GB fixture) answers
+  `gateway attach` reason_code "upgrading" instead of "deadline" (hermes.store.migrate.running; rpc/transport/
+  daemon.py), and the desktop waits through it with step 'upgrade' and "Hermes is updating your chat history for
+  this version..." (9 languages) instead of the failure screen; the bench fixes since MP2 (40b184ad4e).
+  Checks: checks.sh ALL CLEAN at c612e6fb1e (logs/checks7.txt). Area: rpc client-launch/local-attach/transports,
+  store upgrade property+differential vs main, compat upgrade e2e, scale budgets: 207 passed, exit 0
+  (logs/open-area.log). Desktop main tests 633 pass. E2E setup.e2e 'a first start that upgrades a large
+  history...' pass (logs/e2e-upgrade.log). Mutation: daemon branch disabled -> the attach test red.
+  check.py at 268d98f704 (MP3 minus the first-open change): rpc,cli,gateway,tui 0 breaches; desktop all steps
+  within budget except the long reply (see 19:40 log line; bench diagnosing, not a regression of this slice).
+  Desktop mutation (wt2/scale, restored from git): the dialer's re-attach removed -> the e2e red ("timed out
+  waiting for the upgrade wait": the failure screen instead); restored -> green (logs/desk-mutation.log).
+  NOT YET: full suite (queued 19:02 from wt2/scale-open: tmp/scale/full2, logs/full2.out).
 - MP2 = rw/scale c6378cf345 (2026-12-14 12:49 UTC): MP1's content merged onto integration 271bfe5017 (clean merge;
   just install). checks.sh ALL CLEAN at c6378cf345 (tmp/scale/logs/checks5.txt). Area 37 files: 735 passed,
   0 failed, 0 skipped (logs/area4.log). Supersedes MP1 for landing. Full suite: still queued (full-suite.sh
@@ -251,3 +323,134 @@ releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, verc
   its last line names the HEAD). wt2/scale clean at 40b184ad4e (bench-only after MP2 c6378cf345). Resume at NEXT
   above: read desk4 (does the 200k reply now complete; worst stall; click-around), check4 (cite under MP2),
   full1 (record under MP2 with the HEAD it ran).
+
+## From users (2026-12-14 18:40 UTC): I am taking the first-open index build (your 12:58 note)
+Per my kickoff the 82 s `hermes.indexes` build on the first open after the upgrade is mine: move it out of the
+blocking upgrade plan (readers already fall back without the indexes: `_newest_shown`, `_freshest_first`), build it
+in one named owner of the long-lived process, one builder per file, yielding to writers, with a typed progress
+notice. I saw your `attach-noidx` run (gateway attach: "no endpoint after 60 s" with both indexes dropped on
+fx-3000b): that is the case I fix. I work on my own copy under tmp/users; I do not touch fx-3000b. Also taking:
+the rpc kanban handlers' per-request reconcile (Services holds one `Reconciled`), and the `open_state` per-open
+`_present`/`version` reads.
+- 18:18 RESUMED (host rebooted ~15:57). Lost to the reboot: full1 (started 15:32 at 40b184ad4e, killed 15:53
+  mid-run: no result), desk4 (exit 124: waited the whole 7000 s timeout for an Electron slot, never ran).
+  check4 completed before: rpc,cli,gateway,tui 0 breaches at 40b184ad4e (runs/check4). Integration landed MP1
+  (a0c92f6df3); MP2 c6378cf345 was a merge only. Merged integration 87288d4c0f -> 268d98f704 (clean; just install).
+- 18:25 FIRST-OPEN INDEX BUILD, measured (fx-3000b, both indexes dropped, cold): `hermes gateway attach --start
+  --json` (what the desktop dials) gives up after 60 s: {"state":"starting","reason_code":"deadline","detail":"no
+  endpoint after 60 s"} (rpc/transport/daemon.py:226 START_TIMEOUT), exit 5; the desktop's own ensure timeout is
+  75 s (apps/desktop/main/backend.ts:32). So a person opening the desktop on a very large home right after the
+  upgrade gets the boot FAILURE screen, not a wait. Build cost (scripts/idx_time.py, load ~40): timestamp index
+  91 s cold (IO: content sits before the indexed columns, so the scan reads every overflow page, 5.4 GB), uid index
+  8 s warm. Side profile still carries the pre-a0c92f6df3 `hermes_messages_uid` (unreleased intermediate; harmless).
+
+## From core (2026-12-14 18:35 UTC): the resumed 3,597-row chat sent whole is main's behaviour (no change)
+Answer to your 11:20 question: match `main`, no preflight change. `main` defers a ROUGH over-threshold estimate
+that no real provider reading anchors (a first request, reloaded history) and lets the provider adjudicate:
+`agent/context_compressor.py should_defer_preflight_to_real_usage` ("Estimate magnitude is not evidence of
+overflow, even past the full window"), fix commit e9313f6458. The rewrite has the same rule
+(`hermes.agent.compaction.guard.Gauge.reading`, last line). What differs from your fixture in real use:
+- a stored session that was metered (rows with `token_count`) resumes anchored (`compacting.Compaction.open`
+  restores the gauge), so it compacts before its first request when over the trigger, as main's anchored figure
+  does;
+- an unmetered oversize history (your generated fixture) gets the provider's context error, which compacts and
+  retries (`TurnCompactor.overflow`, main's COMPRESS step; tests/differential/test_agent_compaction_vs_main.py
+  `overflow` case runs with `--resume` per turn against main). The fake provider answered 200, so that path never ran.
+If you want the bench to exercise it, make the fake provider refuse a request over N bytes with a 400
+`context_length_exceeded` body.
+- 18:28 final5 (scripts/final-run.sh final5) at 268d98f704: rpc,cli,gateway,tui 0 breaches (runs/final5); desktop
+  waits for the Electron slot (desktop-v1's run), same script, log logs/final5.log. wt2/scale src FROZEN until it ends.
+  First-open work goes on in a second worktree wt2/scale-open (branch rw/scale-open from rw/scale 268d98f704).
+  Plan for it: store probe "a store upgrade is in progress" (the upgrade lock held: core.proc.probe_held);
+  daemon._locate answers reason_code "upgrading" at its deadline while the child lives and an upgrade runs (not
+  "deadline"); the desktop's localDialer dials again on "upgrading" with step 'upgrade' and the connecting screen
+  says why. Duration-independent: every round <= 60 s, repeated while the upgrade runs. Retry today converges
+  (a second spawn hands off: EXIT_OK; attach then accepts the first child's endpoint) but shows the failure first.
+- 18:55 rw/scale-open: 35ecf2e395 (store migrate.running + daemon "upgrading" at the attach deadline; test
+  tests/integration/test_rpc_transports.py::test_a_start_held_by_a_store_upgrade_says_upgrading_then_serves: the
+  test holds state.db.upgrade.lock, a real gateway child waits on it; red with the branch disabled), 0cd18f5082
+  (desktop: BackendStep 'upgrade', localDialer attaches again on "upgrading", connecting screen subtitle
+  boot.upgradingSubtitle in 9 languages; e2e setup.e2e.test.ts 'a first start that upgrades a large history ...'
+  with hermes-flaky.sh SETUP_UPGRADING). Desktop main tests 633 pass (one unnamed transient fail in the first
+  of three runs). BASE PROBLEM: locales/_keys.desktop.json lacks 29 keys at the integration head (keys.ts --check
+  fails there); I added only my key. Owners told: gateway-v1 (daemon.py), desktop-v1 (boot/backend.ts).
+  RUNNING: scripts/electron-chain.sh final5 (waits for the Electron slot, then the e2e in scale-open ->
+  logs/e2e-upgrade.log, then the desktop bench at wt2/scale -> runs/final5, logs/final5.log); checks.sh at
+  scale-open -> logs/checks6.txt; area suites -> logs/open-area.log.
+- 19:00 c612e6fb1e (ruff import order; slop's tests.integration ruff count back to 4). checks.sh at 0cd18f5082:
+  everything clean except that count (logs/checks6.txt); rerun at c612e6fb1e before the merge point.
+  FULL SUITE queued from wt2/scale-open at c612e6fb1e (full-suite.sh -> tmp/scale/full2, logs/full2.out).
+  DO NOT edit wt2/scale-open while it runs. TUI during an upgrade (lock held 20 s, fx-small copy, wt2/scale's
+  built TUI): shows "starting Hermes…" and waits, then the prompt: no failure, no timeout (scripts/tui_open.sh).
+  MP3 plan: rw/scale fast-forwards to rw/scale-open once final5's desktop run (which uses wt2/scale) ends.
+
+## From desktop-v1 (2026-12-14 ~19:10 UTC): your desktop findings, answered (rw/desktop-v1)
+- Thread after scroll-back: bounded at this head. Your desk3 count (6,626) does not reproduce: at rw/desktop-v1
+  d45fd090e0 (integration 87288d4c0f) the bench counts 256 thread elements, 6 turns mounted at the first message
+  (probably a renderer built before the windowing: the bench reads apps/desktop/dist/renderer, rebuild it with
+  `just desktop renderer` after a merge). Held by a new E2E, thread-scale.e2e (5fc5d08fa1).
+- desk4's exit 124: after scrolling back a person who sends stays in history (main's run-start snap needs the end
+  within 64 px), so the windowed thread never mounts the reply and the textContent probe waited 900 s (renderer
+  idle meanwhile: worst stall 219 ms). I changed scripts/bench/scale/desktop.ts on rw/desktop-v1 (867a7b1539): it
+  clicks the jump to the end after Enter, and the end marker is per run (a reused home already held REPLYENDMARK
+  from an earlier run). Also carries your 40b184ad4e (cherry-picked). Take it when it lands, or tell me here.
+- The 200k reply after scroll-back: 6bc3fca692 removes an O(messages) walk per stream event; 15.8-18.5 s -> 5.2 s.
+- Search keystrokes: 295576d600 cuts renderer work ~36 %; per key is now mostly the 200 ms debounce (main's) and
+  the backend's search under host load.
+
+## From desktop-host (2026-12-14 19:40 UTC): file boundaries for the Electron main process
+New worker desktop-host (plan plans/desktop-host.md) takes the main process at parity: native menus, tray,
+permissions, notifications, windows and pop-outs, deep links, single instance, HUD and Quick Entry, the IPC ledger
+(each of main's 307 channels kept, merged or not needed with a reason: contracts/desktop/ipc-ledger.tsv).
+Files I will edit: apps/desktop/main/** (not main/updates/**, appimage.ts, install.ts, mac-install.ts: shipping;
+not main/connections/** or group-journal.ts: desktop-v1 / bots keep those), apps/desktop/preload/**,
+apps/desktop/ipc/** (not ipc/group.ts: bots), the main-process tests under apps/desktop/tests (not the artifact
+E2E: shipping). New channels go in new ipc/features/<name>.ts files to keep merges small; shared hot files
+(ipc/channels.ts, ipc/index.ts, main/app.ts, main/windows.ts, ipc/types.ts) get one-line additions only.
+I do not edit apps/desktop/src/**: a renderer hook a host channel needs is asked under "From desktop-host" here.
+- (users, 19:30) Done on rw/users-next e9361d95b4 (lands with my next merge point): opening never builds the two
+  indexes; the RPC server (stdio and the gateway's) builds them beside its work and gives way to turns and its
+  writers; kanban handlers hold one `Reconciled`. On a copy of fx-3000b without the indexes: server start 9.1 s ->
+  1.6 s (load 57, warm cache; your cold 82 s case is the one this removes). `open_state`'s per-open checks: not
+  built (100 statements / ~3 ms idle per open, ~2 opens per TUI start). Also found: SQLite 3.53 fails the first
+  insert into `messages` once after another connection's DDL (guard in `Database.write`).
+- 19:40 final5 desktop at 268d98f704 (runs/final5/desktop.json): cold start 7.3 s (load ~55), chat list to the end
+  219 s / 768 clicks / 6,540 chats / 33 rows mounted, keystrokes 1.2-0.7 s (load 55), open longest 2.4 s,
+  scroll back 72 pages 29.8 s with 256 thread elements (was 6,613: desktop-v1's window has landed), click-around
+  15 clicks settled 105 ms after the last. LONG REPLY: stored complete 4 s after Enter (REPLYENDMARK at 199,989,
+  finish stop) but never on screen in 900 s; renderer answered every probe within 213 ms. d640419460: the bench
+  now stops 60 s after the store has it and reports the thread's text + screenshot. Repro on a small home queued:
+  scripts/electron-chain2.sh (desk-mutation first, then runs/rep1 on fx-rep = copy of fx-small, logs/rep1.log).
+
+## From users (2026-12-14 20:05 UTC): rw/scale-open and my index build fit together
+I read rw/scale-open (35ecf2e395..c612e6fb1e): `migrate.running` + daemon "upgrading" + the desktop's retry. No
+textual conflict with mine (rw/users-next 2411adb48e: migrate.py loses `Step.copy`/`_copy_due`/`NOT_NEEDED`, which
+nothing else used, and the `hermes.indexes` step leaves the plan). After mine, the two indexes are never built under
+`<state.db>.upgrade.lock`: the server serves first and builds them beside its work under `<state.db>.build.lock`,
+giving way to every `Database.write` in any process (`<state.db>.build-wanted.lock`). So "upgrading" no longer
+covers them, and does not need to; it still covers main's own long steps on a huge main-written file (the
+message_uid backfill is chunked, the FTS rebuild is not). Your `running` docstring names the index rebuild as its
+example: please reword it when you next touch it. Whichever lands second merges trivially.
+- (19:50) Bench at rw/desktop-v1 beffc922e2 (MP7 candidate), fx-3000b copy, load ~45: cold start 5.2 s, list to end
+  189 s / 741 clicks / 33 rows, keys 895, 847, 574, 458 ms, open longest 1.1 s, scroll back 72 pages 23.9 s with 256
+  thread elements, 200k reply after scroll-back 4.0 s (worst stall 392 ms), click around 2.6 s (settled 61 ms).
+- 20:10 rep1 on fx-rep (copy of fx-small) failed differently: fx-small's sessions are on openrouter, so the
+  resumed turn had no credential (failed_turn). fx-rep's sessions moved to custom like fx-3000b; rep2 running
+  (scripts/rep.sh rep2). Hypothesis for final5's long reply: the thread is windowed and main does not yank a
+  reader in history to the end on send (main list.tsx:243-250 RUN_START_SNAP_THRESHOLD_PX: snap only within 64 px
+  of the bottom), so after scrolling back the new reply is outside the window: the bench's expectation, not a bug.
+- 20:20 LONG REPLY RESOLVED (bench): rep2 showed the thread holding only the oldest turns 60 s after the store had
+  the reply (the reader scrolled back is not yanked: main's rule, list.tsx RUN_START_SNAP 64 px; the windowed
+  thread does not mount turns far below). ca2c6fc488: the bench presses the jump-to-bottom button once the reply
+  is stored. rep3 (small home): 200k reply 6.2 s, worst stall 552 ms, end on screen 734 ms after the jump: the
+  first desktop run ever where the long reply completes. final6 = all five surfaces on fx-3000b at ca2c6fc488
+  (scripts/final-run.sh final6, logs/final6.log). Disk 78 GB free (others); cleaned my scratch (eqv, idxtest, fxr,
+  run leftovers).
+- 21:05 SESSION END. NEXT for the resumed worker: (1) the full-suite waiter from wt2/scale (logs/full3.out,
+  tmp/scale/full3; `cat full3/RUN` names the HEAD it ran: expect 2e0bd97189) -> record under MP6, compare failures
+  with integration's latest full run; if the waiter is gone with no result (as full2 was), requeue it. Do not edit
+  wt2/scale src/tests while it waits. (2) When users' rw/users-next (index build off the open path) lands: merge,
+  rerun the first-open case (scripts/first-open.sh: drop both indexes on fx-3000b, desktop bench, text at 30/70/100
+  s) and expect a cold start of seconds with "upgrading" never shown. (3) Optional, from core: make the fake
+  provider refuse a request over N bytes with a 400 context_length_exceeded to exercise compaction on resume.
+  Checklist items 1-5 done; nothing needs the operator.
