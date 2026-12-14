@@ -10,6 +10,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from hermes.plugins import requirements
+from hermes.plugins.installation import prepared
 from hermes.plugins.installation.commands import (
     check_updates,
     doctor,
@@ -24,11 +25,9 @@ from hermes.plugins.scope import left_out
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hermes_plugin import Manifest
-
     from hermes.cli.context import Context
     from hermes.core.home import Home
-    from hermes.plugins.runtime.host import Plugins
+    from hermes.plugins.runtime.host import Entry, Plugins
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
@@ -70,25 +69,23 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
                      "; ".join(entry.problems) if entry.problems or not manifest else
-                     _unprepared(plugins, entry.id, manifest) or manifest.description,
+                     _unprepared(plugins, entry) or manifest.description,
                      "source": entry.source})
     return rows
 
 
-def _unprepared(plugins: Plugins, plugin_id: str, manifest: Manifest) -> str:
+def _unprepared(plugins: Plugins, entry: Entry) -> str:
     """Why an enabled plugin does not load: its Python packages are not prepared for this build ("" when they are,
     or it is not enabled)."""
-    from hermes.plugins.installation import prepared
-
-    entry = plugins.entry(plugin_id)
-    if entry is None or not entry.usable or not requirements.pins(manifest):
+    manifest = entry.manifest
+    if manifest is None or not entry.usable or not requirements.pins(manifest):
         return ""
     missing = requirements.unmet(manifest, plugins.home, plugins.environ)
     if not missing:
         return ""
-    failed = prepared.failure(plugins.home, plugin_id)
+    failed = prepared.failure(plugins.home, manifest)
     why = f"; the last try failed: {failed.reason}" if failed is not None else ""
-    return f"not loaded: needs {', '.join(missing)}{why}. Run `hermes plugins enable {plugin_id}` to prepare them."
+    return f"not loaded: needs {', '.join(missing)}{why}. Run `hermes plugins enable {entry.id}` to prepare them."
 
 
 def list_(ctx: Context) -> int:

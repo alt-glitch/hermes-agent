@@ -36,6 +36,7 @@ from hermes.core.config.store import Unreadable
 from hermes.core.fs import FileLock, LockTimeout, read_json, write_json
 from hermes.core.home import Home, ProfileId
 from hermes.plugins import requirements
+from hermes.plugins.runtime.host import Plugins
 from pm import InstallError
 
 log = logging.getLogger("hermes.plugins")
@@ -110,8 +111,6 @@ def _inputs(*parts: object) -> str:
 
 def _wanted(home: Home, environ: Mapping[str, str]) -> dict[str, Manifest]:
     """The profile's enabled plugins that pin Python packages for this machine."""
-    from hermes.plugins.runtime.host import Plugins
-
     plugins = Plugins.open(home, environ)
     return {e.id: e.manifest for e in plugins.enabled if e.manifest is not None and requirements.pins(e.manifest)}
 
@@ -120,10 +119,10 @@ def _plugin_inputs(manifest: Manifest) -> str:
     return _inputs(manifest.id, [p.text for p in requirements.pins(manifest)])
 
 
-def failure(home: Home, plugin_id: str) -> Failure | None:
+def failure(home: Home, manifest: Manifest) -> Failure | None:
     """Why the plugin's packages could not be prepared the last time it was tried without a person (None: never
     failed, or prepared since)."""
-    return _Record.read(_path(home)).failed.get(plugin_id)
+    return _Record.read(_path(home)).failed.get(manifest.id)
 
 
 def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say) -> None:
