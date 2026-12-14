@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes.core.config.store import Unreadable
 from hermes.core.platform import is_termux, managed_system
 from hermes.core.profiles.ownership import marker
-from hermes.gateway.service import login, systemd
+from hermes.gateway.service import legacy, login, systemd
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -477,6 +477,15 @@ def uninstall(ctx: Invocation) -> int:
             return 1
         login.record(ctx.home, "decline")
     return code
+
+
+def migrate_legacy(ctx: Invocation) -> int:
+    """`gateway migrate-legacy [--dry-run] [-y]`: remove the pre-rename `hermes.service` units."""
+    if login.backend(ctx.environ) is None and sys.platform != "darwin":
+        print("Legacy unit migration only applies to systemd-based Linux hosts.")
+        return 0
+    legacy.remove(ctx.environ, ask=not getattr(ctx.args, "yes", False), dry_run=getattr(ctx.args, "dry_run", False))
+    return 0
 
 
 def service_status(ctx: Invocation) -> int:

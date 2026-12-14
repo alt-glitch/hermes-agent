@@ -1,4 +1,5 @@
-"""Start at login, as Hermes Desktop drives it: `hermes gateway service-status --json`, `hermes gateway install
+"""`hermes gateway migrate-legacy` (the pre-rename `hermes.service` units), and start at login as Hermes Desktop
+drives it: `hermes gateway service-status --json`, `hermes gateway install
 --decline`, `hermes gateway uninstall --keep-running` and `--decline`, run by both executables against a
 stand-in `systemctl` (first on PATH; it records its calls, answers `is-system-running` and `is-enabled` from a
 state file, and can be told to fail or to ignore `disable`).
@@ -31,7 +32,8 @@ case "$*" in
     if [ -f "$state/enabled" ]; then echo enabled; exit 0; fi
     echo disabled; exit 1 ;;
   *" enable "*) touch "$state/enabled"; exit 0 ;;
-  *" disable "*) [ -f "$state/stubborn" ] || rm -f "$state/enabled"; exit 0 ;;
+  *" stop "*) [ -f "$state/stop-fails" ] && exit 1; exit 0 ;;
+  *" disable "*) [ -f "$state/disable-fails" ] && exit 5; [ -f "$state/stubborn" ] || rm -f "$state/enabled"; exit 0 ;;
   *is-active*) exit 3 ;;
 esac
 exit 0
@@ -149,3 +151,48 @@ def test_status_without_systemctl_is_unsupported(tmp_path: Path) -> None:
     done = run("new", ["gateway", "service-status", "--json"], root, {"PATH": str(tools)})
     assert done == Ran('{"available":false,"backend":null,"choice":null,"enabled":false,"installed":false,'
                        '"managed":false,"reason":"unsupported"}\n', "", 0)
+
+
+LEGACY = "[Service]\nExecStart=/usr/bin/python3 -m hermes_cli.main gateway run --replace\n"
+THIRD_PARTY = "[Service]\nExecStart=/opt/hermes-mail/bin/hermesd --serve\n"
+LEGACY_CASES: dict[str, tuple[str | None, list[str]]] = {
+    # (the user unit hermes.service's text, or none; steps: arguments after `hermes gateway`, `<<x` feeds
+    # stdin, `@x` touches the stand-in's state/x)
+    "none": (None, ["migrate-legacy", "migrate-legacy --dry-run -y"]),
+    "third-party": (THIRD_PARTY, ["migrate-legacy -y"]),
+    "dry-run": (LEGACY, ["migrate-legacy --dry-run", "migrate-legacy <<n"]),
+    "answer-default": (LEGACY, ["migrate-legacy <<", "migrate-legacy"]),
+    "yes": (LEGACY, ["migrate-legacy -y"]),
+    "stop-fails": (LEGACY, ["@stop-fails", "migrate-legacy -y"]),
+    "disable-fails": (LEGACY, ["@disable-fails", "migrate-legacy <<y"]),
+}
+
+
+def _legacy_side(tmp_path: Path, side: str, unit: str | None, steps: list[str]) -> tuple[list[Ran], object]:
+    root = tmp_path / side
+    environ = _environ(root)
+    folder = root / "config" / "systemd" / "user"
+    folder.mkdir(parents=True, exist_ok=True)
+    if unit is not None:
+        (folder / "hermes.service").write_text(unit)
+    ran = []
+    for step in steps:
+        if step.startswith("@"):
+            (root / "state" / step[1:]).touch()
+            continue
+        line, marker, stdin = step.partition(" <<")
+        ran.append(run(side, ["gateway", *line.split()], root, environ, stdin=stdin if marker else None))
+    log = root / "state" / "calls.log"
+    calls = [c for c in log.read_text().splitlines() if "is-system-running" not in c] if log.exists() else []
+    return ran, ((folder / "hermes.service").exists(), calls)
+
+
+@pytest.mark.parametrize("case", list(LEGACY_CASES))
+def test_migrate_legacy_matches_main(tmp_path: Path, case: str) -> None:
+    unit, steps = LEGACY_CASES[case]
+    old, old_after = _legacy_side(tmp_path, "main", unit, steps)
+    new, new_after = _legacy_side(tmp_path, "new", unit, steps)
+    compared = [step for step in steps if not step.startswith("@")]
+    for step, theirs, ours in zip(compared, old, new, strict=True):
+        assert ours == theirs, f"hermes gateway {step}"
+    assert new_after == old_after

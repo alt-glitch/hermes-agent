@@ -35,9 +35,13 @@ def unit_name(home: Home, environ: Mapping[str, str]) -> str:
     return f"hermes-gateway-{hashlib.sha256(str(home.path).encode()).hexdigest()[:8]}"
 
 
+def user_units(environ: Mapping[str, str]) -> Path:
+    """`$XDG_CONFIG_HOME/systemd/user`, the account's `~/.config` by default (not a profile's HOME)."""
+    return Path(environ.get("XDG_CONFIG_HOME") or str(account_home(environ) / ".config")) / "systemd" / "user"
+
+
 def unit_path(home: Home, environ: Mapping[str, str]) -> Path:
-    config = environ.get("XDG_CONFIG_HOME") or str(account_home(environ) / ".config")
-    return Path(config) / "systemd" / "user" / f"{unit_name(home, environ)}.service"
+    return user_units(environ) / f"{unit_name(home, environ)}.service"
 
 
 def _quoted(argv: Sequence[str]) -> str:

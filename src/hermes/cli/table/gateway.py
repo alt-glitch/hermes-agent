@@ -135,7 +135,7 @@ NODES = (
     C(('gateway', 'setup'),
       handler='hermes.services.setup.commands:gateway_setup',
       help='Configure messaging platforms'),
-    C(('gateway', 'migrate-legacy'),
+    C(('gateway', 'migrate-legacy'), handler=_gateway('migrate_legacy'),
       help='Remove legacy hermes.service units from pre-rename installs',
       description='Stop, disable, and remove legacy Hermes gateway unit files (e.g. hermes.service) left over from older installs. Profile units (hermes-gateway-<profile>.service) and unrelated third-party services are never touched.',
       arguments=(
