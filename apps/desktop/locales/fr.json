@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop est prêt",
       "loadingDesktopHeadline": "Chargement de l’app de bureau…",
       "loadingSubtitle": "Elle s’ouvre ici dès que votre agent est prêt. Cela peut prendre un moment.",
+      "upgradingSubtitle": "Hermes met à jour votre historique de discussions pour cette version. Cela n’arrive qu’une fois ; un long historique peut prendre quelques minutes.",
       "desktopBootFailedWithMessage": "Échec du démarrage : {message}",
       "steps": {
         "connectingGateway": "Connexion au gateway desktop",

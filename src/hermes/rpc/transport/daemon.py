@@ -30,12 +30,15 @@ from typing import Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.fs import FileLock, write_secret
-from hermes.core.home import Home, ProfileRetired
+from hermes.core.home import Home, ProfileId, ProfileRetired
 from hermes.core.proc import ProcessId, Verdict, verdict
 from hermes.core.profiles.ownership import ProfileOwner, marker
+from hermes.store import migrate
 
 START_TIMEOUT = 30.0
 EXIT_CODES = {"ready": 0, "starting": 5, "inaccessible": 7}
+UPGRADING = ("Hermes is updating this profile's stored history for this version. It happens once; a large history "
+             "can take a few minutes.")
 
 # An attach can start the shared gateway. Choices for one client travel with NewSession,
 # including tool consent. They must not change the gateway's other chats or scheduled jobs.
@@ -223,7 +226,18 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
                 return _failed("inaccessible", "exited",
                                f"the server exited with {child.returncode}; see {home.path / 'logs' / 'rpc.log'}")
             time.sleep(0.05)
+        if _upgrading(home):
+            return _failed("starting", "upgrading", UPGRADING)
         return _failed("starting", "deadline", f"no endpoint after {timeout:.0f} s")
+
+
+def _upgrading(home: Home) -> bool:
+    """Whether a store of a profile the gateway serves is being upgraded: the gateway opens them before it
+    publishes its endpoint, and the first start after an update can rebuild a large history's indexes for
+    minutes. A client told so waits and asks again instead of reporting a failed start."""
+    profiles = home.store.profiles_dir
+    served = [path for path in profiles.iterdir() if path.is_dir()] if profiles.is_dir() else []
+    return any(migrate.running(path) for path in {home.path, home.store.home(ProfileId.DEFAULT).path, *served})
 
 
 def _live(owner: ProfileOwner, pid: int | None = None) -> _Server | dict[str, Any] | None:
