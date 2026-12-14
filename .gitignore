@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 /.venv/
+# Tools a checkout fetches for itself (tla2tools.jar for formal/run.sh)
+/.tools/
 /build/
 /dist/
 *.egg-info/
