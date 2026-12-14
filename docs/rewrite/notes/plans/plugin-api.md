@@ -7,6 +7,32 @@ Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plan
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
 ## Merge points (newest first)
+- **MP6 = MP4 (S6) + MP5 (S7a) at today's integration: rw/plugin-api 795e728d45** + **Port MP: rw/port-google-meet
+  10d2bf1e53** (2026-12-14 ~14:45). SUPERSEDES the MP4/MP5 heads below (same slices, review fixes, integration
+  fea2c64632 merged, which already holds MP2, MP3, the meet port 490c6e8808 and the API head dde80c2fdf). Land
+  rw/plugin-api 795e728d45, then rw/port-google-meet 10d2bf1e53 (= 795e728d45 + one test file,
+  tests/e2e/test_plugins_google_meet_upgrade.py). Review fixes since 43cce52dc6/016f53b1fa: every start asks
+  has_any(home) first; a home with an ownership marker is left to its backend (as config upgrade/gateway do; test);
+  S7a write-back never overwrites Hermes' row fields and is tested with a rotating refresh token; the update step's
+  timeout note corrected (applies once output ends, like the install's). Checks on 795e728d45: checks.sh all clean
+  incl. TS (runs/checks-795e.txt); on 10d2bf1e53 clean, no TS there (proof-meet/checks-10d2.txt). Area on
+  795e728d45 (plugins, exec, update, cli table/entry, import cost, acp, model credentials, auth CLI; 916): 909
+  passed, only the known terminal-ui. Meet integration + differential + upgrade at 10d2bf1e53: 14 pass
+  (proof-meet/final-10d2.txt). Replays at 795e728d45: S6 8 of 8 red (replays/s6/result.txt), S7a 4 of 4 red
+  (replays/s7/result.txt). Coverage prepared.py 86% and shuffled x3 clean were measured at 43cce52dc6 (proof-s6/;
+  the code since: guards and one filter). NOT exercised: the bridge-from-main call (services' sandbox). Full suite:
+  queued 14:40 on 10d2bf1e53 (proof-meet/full.txt, results tmp/plugin-api/full-meet; the 13:05 waiter on the stale
+  cad62310a4 was killed before it got a slot).
+- **MP5 (S7a): rw/plugin-api 016f53b1fa** (2026-12-14 ~14:10) = MP4 (43cce52dc6) + S7a: a sign-in the previous
+  Hermes' plugin stored (pool row with expires_at_ms and its own fields at the top level, main's
+  PooledCredential.to_dict) is refreshed when due; the plugin gets those fields as Credential.extra; the row is
+  written back in main's shape with its source kept. What a user can now do: an upgraded plugin sign-in (main's
+  google-ai-ultra once its port lands) keeps working past its first access-token expiry instead of dying. Checks:
+  checks.sh all clean incl. TS (runs/checks-016f.txt). Test: tests/e2e/test_plugins_signin.py::test_a_sign_in_the_
+  previous_hermes_stored_is_refreshed_and_keeps_its_shape. Replays 4 of 4 red (replays/s7/result.txt: no
+  expires_at_ms, no top-level extra, written back as plugin_extra, source replaced). Area (plugins, exec, update,
+  cli, acp, model credentials, auth CLI; 915): 908 passed, only the known terminal-ui (runs/area-016f.txt).
+  Not measured for this small slice: coverage, shuffled runs, full suite.
 - **MP4 (S6): rw/plugin-api 43cce52dc6** + **Port MP: rw/port-google-meet cad62310a4** (2026-12-14 ~13:40;
   re-points the meet MP 490c6e8808). rw/plugin-api 43cce52dc6 = dde80c2fdf (API head on integration 271bfe5017,
   below) + S6. Land 43cce52dc6, then the meet port (cad62310a4 holds S6 up to 5baa15b35d; 43cce52dc6 merges into it
@@ -352,6 +378,15 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
   answers in that run); merged rw/plugin-api b4356f9584 -> ff71799ad0. Running: replays at b4356f9584
   (replays/s6/result.txt), checks + meet tests on ff71799ad0 (proof-meet/checks-ff71.txt, final-ff71.txt).
   13:05 MP4 recorded at top. Next: S7 (provider extensions) -> google (google-ai-ultra).
+  13:20-13:50 S6 review (advisor): eb8660d13e gateway/acp starts never retry a just-failed build at once (main
+  #145470), fast-path key includes the side environments as selected, update step sets HERMES_HOME to the updated
+  home; 43cce52dc6 `hermes acp` hook. Bridge call NOT exercised (needs services' sandbox; asked in shipping.md).
+  Notes written: shipping.md, cli-v1.md, plugins-v1.md "From plugin-api". MP4 re-recorded at 43cce52dc6.
+  ~14:00 S7a on rw/plugin-api 016f53b1fa: a pool row the previous Hermes' plugin wrote (expires_at_ms, plugin fields
+  at top level) refreshes when due, the plugin gets its fields as Credential.extra, the row keeps main's shape and
+  source (providers.py `_credential_of`, `_store_back`, HERMES_ROW_FIELDS). Test tests/e2e/test_plugins_signin.py
+  ::test_a_sign_in_the_previous_hermes_stored_is_refreshed_and_keeps_its_shape (signin e2e+integration 14 pass);
+  replays 4/4 red (replays/s7/result.txt); ruff/ty/slop/types clean. Not yet a merge point (area + checks.sh to run).
 - (session 5, 2026-12-14 08:55 after the power loss) No wip(power-checkpoint) on any of my branches. Found committed
   after session 4's last note: rw/plugin-api 602f979fe7 (skills list hides plugin skills: W0's battery item, answered
   "match main"), c787d37c58 (`plugin.python_child()`, `CliContext.install_program`; e2e test_plugins_requirements);
@@ -479,9 +514,11 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - Open in S1: a slash picker effect for plugin commands (cli/slash owner) so ask_choice can be answered.
 
 ## Next (in order; each a slice with its port as proof)
-- (session 6, ~13:45; current order) S6 done (MP4). Next:
+- (session 6, ~14:45; current order) S6 + S7a done (MP6 at top). Open from this session: read
+  proof-meet/full.txt (full suite on rw/port-google-meet 10d2bf1e53, queued 14:40) and add its result to MP6; the
+  bridge differential with S6 (services' sandbox) not run. Next:
   1. S7 provider extensions on rw/plugin-api, as API with stand-in tests BEFORE the 6.4k-line google port:
-     a. (the one an upgraded user hits) rows the previous Hermes wrote: providers.py:239 `_credential_of` reads only
+     a. DONE (MP5) (the one an upgraded user hits) rows the previous Hermes wrote: providers.py:239 `_credential_of` reads only
         ISO `expires_at` + `plugin_extra`; take `expires_at_ms` (main's PooledCredential field, agent/credential_pool.py
         :232) when `expires_at` is absent, and a row without `plugin_extra` gets its non-Hermes top-level fields as
         `Credential.extra` (Hermes' own = main's PooledCredential fields :213-241); signin.py:132 `row_fields` writes
@@ -611,3 +648,15 @@ with env enablement; each item above widens it when it lands.
 Correction (plugins, 10:35): I am NOT building the push adapter yet. With env-only enablement a phone paired through
 `/pair` (main's usual path) still gets nothing and `deliver: push` has no home channel, so it waits for items 1 and
 2 above; tell me here when they land (or that you will not add them) and I build it on top.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): test_plugins_requirements needed PyYAML; MP6 + meet port staged
+Full run 12 at fea2c64632: the index fixture's `metadata.version("PyYAML")` errored 4 tests in the reference venv
+(PyYAML is in no base install). Fixed in cecae49f33: the "package Hermes uses" is Markdown (a base dependency); the
+greedy plugin pins markdown==1.0.0 and is still refused. rw/plugin-api 795e728d45 + rw/port-google-meet 10d2bf1e53
+are in batch 13 (area 1342 passed, only the known setup x3 ENV rows).

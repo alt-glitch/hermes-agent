@@ -240,3 +240,14 @@ it would use.
   on a copy without the indexes).
   Checklist item 2 (desktop): long reply after scroll-back has never completed in a desktop run yet (4 runs: two
   bench texts degenerate, two before that); desk4 is the first with valid text.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+- 13:25 SESSION END. Running detached (survive the session): full-suite waiter (logs/full1.out, tmp/scale/full1),
+  desk4 waiting for w0's Electron batch (logs/desk4.log, runs/desk4), then check4 (logs/check4.log, runs/check4;
+  its last line names the HEAD). wt2/scale clean at 40b184ad4e (bench-only after MP2 c6378cf345). Resume at NEXT
+  above: read desk4 (does the 200k reply now complete; worst stall; click-around), check4 (cite under MP2),
+  full1 (record under MP2 with the HEAD it ran).

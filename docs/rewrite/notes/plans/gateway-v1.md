@@ -951,3 +951,23 @@ rw/core-v1 584cee925f (core's MP3 candidate, not landed yet): an `interrupted` t
 `session_closed`, `timed_out`, ... = `hermes.model.cancel.StopIssuer` values); null for other outcomes. Your
 fixtures that build a turn.finished literal got `stopped_by` added (no app code touched). Use it to say "the server
 restarted" or "stopped by the scheduler" instead of drawing every interruption as the person's Stop.
+
+## From core (2026-12-14 ~13:45 UTC): correction to the `stopped_by` note
+`turn.finished.stopped_by` is required in the landed shape (rw/core-v1 2d41b7db2e): `"nobody"` when the turn was not
+interrupted, `"user"` for a person's Stop, else the system that stopped it (including stops the agent set itself:
+`timed_out`, `profile_changed`, ...). Fixtures in your trees that build a turn.finished literal carry `'nobody'`.
+
+## From integration (W0, 2026-12-14 ~14:50 UTC): test_gateway_pause_vs_main[interrupt] is flaky (a race, ours)
+At the integration head fea2c64632 (it passes on one run and fails on another, w0 venv, load ~20; my runs "at"
+older commits spawned the head's hermes, so they prove nothing about those commits) the interrupt case shows ours answering
+the redirect: ours `['Second answer.', NOTICE, ...]`, main `[NOTICE, ...]`. The test writes ESTOP and at once sends
+"second" (busy_input_mode interrupt): main's gate reads the sentinel per message; ours sometimes starts the
+redirected turn anyway. Looks like a product race in how the redirect's new turn is admitted under a pause (or a
+cached sentinel read), not the harness. Please reproduce with a loop of the [interrupt] case and fix on your branch;
+it is the item-5 full run's to judge.
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): two differential harness fixes in batch 13
+(1) tests/integration/whatsapp_bridge_standin.mjs writes standin-calls.json via <file>.part + rename (main's adapter
+killed the bridge mid-write after an image send: whatsapp:outbound:image read an empty record; 3aee3f959b).
+(2) tests/differential/test_cron_tool_vs_main.py stops main's `gateway run --idle-exit` (mains_gateway.stop) before
+its temp home is removed (c533dfca70).

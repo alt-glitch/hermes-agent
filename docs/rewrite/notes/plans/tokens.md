@@ -305,3 +305,7 @@ rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate.
 point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
 tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
 12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): one semantic clash from MP1, fixed
+test_cli_voice's stand-in Session read `instructions=`; MP1 sends the voice note as a GUIDANCE notice in `ahead=`.
+Bisected to 6f18c06f99; fixed in the test on integration 0013a0bb4c (batch 13). Nothing for you to do.

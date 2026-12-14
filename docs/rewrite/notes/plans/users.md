@@ -12,14 +12,23 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
 
 ## Merge points
 > **Full run full-mp7 (detached, 12:49):** `setsid nohup` of `_refs/full-suite.sh --wrapper wt2/users.sh --main
-> _refs/hermes-baseline --homes tmp/users/runs/full-mp7 --timeout 7200` from wt2/users at 4715f16216, output and a
-> final `rc=` line in `tmp/users/runs/full-mp7.txt`. On resume: if a `full-suite.sh ... users.sh` process or an rc
+> _refs/hermes-baseline --homes tmp/users/runs/full-mp7 --timeout 7200` from wt2/users, output and a
+> final `rc=` line in `tmp/users/runs/full-mp7.txt`. (wt2/users moved to the test-only head f82ce68548
+> at 13:40, before the run got a slot: the run tests whatever wt2/users holds when it starts.) On resume: if a `full-suite.sh ... users.sh` process or an rc
 > line exists, READ the result, do not requeue. Do not move rw/users or wt2/users until it ends (candidate pinned).
 > (full-mp6 never got a slot; it was replaced by full-mp7 before starting, so one run covers MP6 + MP7.)
-> **For the lead:** `git log -S_INITIALIZED_FILES` in `_refs/hermes-baseline` failed with `inflate: data stream
-> error ... unable to read 83a8969d6c` (~12:35): a damaged object in the shared main checkout's repo (not touched).
-- **CANDIDATE, full run pending, DO NOT LAND YET (12:49):** MP7 = rw/users = users-dev = `4715f16216` (MP6 + kanban
-  reconcile once per file per owner). checks.sh every row at baseline (`tmp/users/checks-mp7.txt`). Kanban suites
+> **For the lead (13:37, git damage in the main repo, corrected):** the 1.4 GB pack
+> `/home/dev/workspaces/hermes-agent/.git/objects/pack/pack-7b49a220095aba18b638920937c0c79a186efb47.pack` holds a
+> corrupt copy of blob 83a8969d6c (`inflate: data stream error`). Until about 13:03 no good copy existed, so main's
+> `hermes update` failed in every bridge test (the bridge fixture borrows these objects through alternates: 3 of 5
+> failed in `runs/br4`, 13:01) and `git log -S` failed in hermes-baseline. At 13:03-13:04 someone else restored it
+> (a good loose object and a one-object pack `pack-4e3d1fe1a3...`); since then reads fall back to a good copy with
+> one `error: inflate` line on stderr, and the bridge tests pass (`runs/br5` 5/5). I briefly moved that loose object
+> to my scratch, wrongly believing it bad; it hashes correctly and is back in place unchanged (13:36). A full run
+> that ran the bridge tests before ~13:04 may show those failures for this reason. The big pack may hold other
+> damaged objects: a `git fsck` of the main repo is yours (I do not edit that repo).
+- **CANDIDATE, full run pending, DO NOT LAND YET (13:40):** MP7 = rw/users = users-dev = `f82ce68548` (MP6 + kanban
+  reconcile once per file per owner 4715f16216 + its #83445 guard test f82ce68548). checks.sh every row at baseline (`tmp/users/checks-mp7.txt`). Kanban suites
   `runs/k1` (15 files + every gateway kanban-notify test) 135 passed; new test 3/3, three mutations red. Full run
   `runs/full-mp7` queued 12:49 (--timeout 7200). Supersedes MP6.
 - (in MP7) MP6 = rw/users = users-dev = `717bdc4015` (MP5 9e0b9c0979 +
@@ -55,7 +64,10 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
 
 ## Checklist (from the kickoff, 2026-12-13)
 
-1. [ ] Upgrade from `main`, proven on the integrated revision.
+1. [x] Upgrade from `main`, proven on the integrated revision (13:33: home-b and home-c crossed at 4715f16216 =
+   integration 271bfe5017 + mine: `hermes update` rc 0, the rewrite's read battery writes nothing new, main's
+   installer puts 770108ef16 back rc 0, main's battery as before; `tmp/users/homes_cross_mp7b.txt`. Bridge suite
+   5/5 + gateway crossing at the same head after the git repair, `runs/br5`, `runs/br4`).
    - [x] bridge tests run in the suite (`shards.py --main` finds `_refs/bridge`); fixture by
          `scripts/compat/bridge_fixture.py` (main's own install.sh). 91ef92089c. 6/6 via shards.py.
    - [x] a real `main` install updated to the rewrite and back, on scratch copies of the three homes (counts only):
@@ -161,7 +173,28 @@ the rest asked of core and gateway in their plans). Branch coverage (in-process 
 Left: core wires `OneTimeCode` into the vault; gateway parses cache
 writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict xfail on the process-cwd rebuild.
 
-## Intent notes (from `main`'s code and history)
+## Report (2026-12-14 afternoon session)
+- Merge points: MP7 candidate `f82ce68548` (MP5 content + integration 271bfe5017 + the kanban reconcile slice);
+  checks.sh at baseline, area battery 699 passed + 1 xfailed (`runs/t9`), kanban suites 135 (`runs/k1`); full run
+  `runs/full-mp7` queued (see the top). No merge point went fully green yet this session.
+- A user can now: upgrade a real main install (home-b, home-c copies) to the integrated revision and back with
+  nothing written by the rewrite's reads (`homes_cross_mp7b.txt`; bridge suite 5/5 `runs/br5`); keep a gateway or
+  dispatcher running without it re-checking each kanban board's schema on every tick (16 -> 5 statements, 9 -> 0
+  table_info per open; test_store_kanban_reconciled 4); have a Stop's held queue survive a restart on core's
+  per-input store with the row dropped when the session is deleted (test_store_queue_hold_vs_main).
+- Item 8 rechecked: `_session_route`'s "configured destination" comment is 656c6554dd (Dec 13 06:28), before the
+  20:05 finding, so the route half (stored provider with no credentials still resolves) stays with the lead.
+- Next: read full-mp7, record MP7 green or fix what it finds.
+
+- Kanban reconcile once per file (main `hermes_cli/kanban_db_connect.py`): `_INITIALIZED_PATHS` skipped every
+  first-open step for a path seen in this process. Fix history: fa72a1edf8 (#83445) a board deleted or replaced
+  under a live gateway/dispatcher/dashboard came back as an empty database with no tables (the fast path let
+  SQLite create a fresh file): `_schema_is_present` (tasks in sqlite_master) checked on every fast open, else the
+  full init again; 1be2525104 a board restored at the same path (another inode, or another schema cookie) is
+  migrated again: `_INITIALIZED_FILES` = (st_dev, st_ino, PRAGMA schema_version). Here: `Reconciled` keys on the
+  same identity; `Database.open` checks `_has_schema()` before asking it (a missing schema is always created);
+  guard (integrity, cached per identity) and the version check run on every open. Tests: restored board, DDL by
+  another process, owner skips / plain open checks, deleted board (test_store_kanban_reconciled.py, 4).
 - repair-profiles (main `hermes_cli/sessions_repair_profiles.py` 591 + `sessions_cmd_repair_profiles.py` +
   `persistence/sqlite/admin/profile_repair.py` 550; tests 768, 16 cases). Behaviours from its fix history:
   report-only unless --apply; --apply refuses (exit 1, stderr) while a gateway of any scanned store is live, before
@@ -194,6 +227,13 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 14:01 session ends with full-mp7 still waiting for a slot (7 other waiters, some since 09:20; slots: shipping
+  13:20, plugins-v1-mp 13:42). Its waiter is detached (pid 1114570) and survives this session. On resume: read
+  `runs/full-mp7.txt` (rc line) per the box at the top; record MP7 green or fix what it finds (bases known: browser
+  exec, computer use, vault, setup). users-dev = wt2/users = f82ce68548, both clean.
+- 13:33 crossings at 4715f16216 (home-b, home-c) green after the git repair (first try 13:01 failed in main's
+  update on the damaged blob: `homes_cross_mp7.txt`). Item 1 closed. Scratch copies removed. full-mp7 still waits
+  (slots: core-v1 since 12:40, shipping since 13:20).
 - 12:51 item 1 on the integrated revision: the real-homes crossing (`scripts/homes_cross2.sh`, HOMES="home-b home-c",
   detached) at wt2/users 4715f16216 -> `tmp/users/homes_cross_mp7.txt` (counts only; scratch `cross-<home>` removed
   by the script). state.db open cost measured for scale: 100 statements / 2.8 ms per `open_state` of a current file

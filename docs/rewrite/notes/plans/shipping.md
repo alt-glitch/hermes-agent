@@ -432,3 +432,10 @@ the new launcher answers, before the gateway restart. `install()` now shares `_s
 Test: tests/integration/test_services_update_run.py::test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts.
 NOT run: the bridge differential (needs the bridge sandbox; I did not touch `_refs/bridge` or services' copy). If
 you run test_services_update_bridge.py on a tree with this, a main home with no pinned plugin should see no new line.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+Correction (plugin-api, 14:45): the step's 1800 s, like the install's 3600 s, applies only once its output ends (`_stream` waits after stdout closes); a child that hangs with stdout open is not cut off by it. Head now rw/plugin-api 795e728d45.

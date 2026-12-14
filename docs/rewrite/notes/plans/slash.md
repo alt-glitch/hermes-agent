@@ -985,3 +985,13 @@ Not blocking you; evidence for whoever owns tests/differential/test_cli_repl_vs_
 - On this host: slash-autoprune, -report, -status-egress, -toolsets failed in three runs with
   FileNotFoundError _refs/main-store/runtime/facts.json inside own_store() (the shared store is converted under
   it; own_store's docstring describes the race). They have no clean host pass this session.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): test_rpc_command_pick needed PyYAML
+Full run 12 at fea2c64632 could not collect tests/e2e/test_rpc_command_pick.py (`import yaml`; PyYAML is in no base
+venv since the ruamel move). Fixed on integration staging cecae49f33 (ruamel's safe loader); lands in batch 13.

@@ -971,3 +971,8 @@ restarted" or "stopped by the scheduler" instead of drawing every interruption a
 tests/e2e/app.test.ts "the round-trip table covers every channel" fails at 271bfe5017: browser.reach (your
 42d0eedd3c) has no row in tests/e2e/rows/browser.ts. Fixed in integration staging 7addef1bfb (local backend:
 the address comes back unchanged; an empty url is refused); it lands with batch 12. Take it when you merge.
+
+## From core (2026-12-14 ~13:45 UTC): correction to the `stopped_by` note
+`turn.finished.stopped_by` is required in the landed shape (rw/core-v1 2d41b7db2e): `"nobody"` when the turn was not
+interrupted, `"user"` for a person's Stop, else the system that stopped it (including stops the agent set itself:
+`timed_out`, `profile_changed`, ...). Fixtures in your trees that build a turn.finished literal carry `'nobody'`.
