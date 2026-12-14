@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import Unreadable
 from hermes.core.fs import LockTimeout
-from hermes.plugins import State, management
+from hermes.plugins import State, left_out, management
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc import plugin_types as pt
@@ -147,7 +147,7 @@ def plugins_search(call: Call[Services], params: pt.SearchPlugins) -> pt.PluginM
         id=row.name, title=row.title or row.name, description=row.description, tier=row.tier,
         category=row.category, version=row.version, maintainer=row.maintainer, tools=row.tools,
         repository=row.repo, subdir=row.subdir, ref=row.sha, image=row.image, docs_url=row.docs_url,
-        screenshots=row.screenshots) for row in rows[start:start + params.limit])
+        screenshots=row.screenshots, unavailable=left_out(row.name) or "") for row in rows[start:start + params.limit])
     return pt.PluginMatches(plugins=matches, total=len(rows))
 
 

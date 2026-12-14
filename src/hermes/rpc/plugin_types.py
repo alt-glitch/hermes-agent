@@ -68,6 +68,8 @@ class PluginOffer:
     """The catalogue's card art (an https URL), empty when it has none."""
     docs_url: str = ""
     screenshots: tuple[str, ...] = ()
+    unavailable: str = ""
+    """Why this version cannot install it (a plugin left out of this release), in one plain sentence; "" otherwise."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
