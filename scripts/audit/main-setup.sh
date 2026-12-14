@@ -40,6 +40,11 @@ unset PYTHONPATH PYTHONHOME VIRTUAL_ENV __HERMES_ACTIVATED __HERMES_TEST_PYTHON 
       PATH|PYTHONPATH|HERMES_*|__HERMES_*|UV_*|PLAYWRIGHT_*|NODE_*|npm_config_*) printf '%s=%q\n' "$key" "${pair#*=}" ;;
     esac
   done < "$dir/.composed"
+  # The tool store main provisioned, named the way this host's baseline.env names it: the CLI comparisons give
+  # each side a private copy of it (tests/differential/main_tree.py).
+  if ! grep -qz '^HERMES_RUNTIME_DIR=' "$dir/.composed" && [ -d "$HERMES_HOME/tools" ]; then
+    printf 'HERMES_RUNTIME_DIR=%q\n' "$HERMES_HOME/tools"
+  fi
 } > "$dir/baseline.env"
 rm -f "$dir/.composed"
 
