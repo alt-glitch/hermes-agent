@@ -11,6 +11,28 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**MP11 (in progress, 2026-12-14 ~11:10 UTC)**: integration 51fcf3f27c merged (7b4510dcb6, clean: core-v1 MP1,
+slash MP3 incl. d439dcaccb, codemode, shipping, gateway, panels) + 0e316086f3 (quick help cut to the body on a short
+terminal; test red at 5bec95ecf6) + 99f83761f3 (four fixtures gain core's required `failure: null`; without it the
+client drops turn.finished). MP8-MP10 below were checked on the old base (ce4cc541d0): land MP11 instead.
+- checks.sh at 7b4510dcb6+0e316086f3 (checks12): ty, ruff, slop, type rows clean; typecheck failed only on the
+  fixture fixed in 99f83761f3 (typecheck/fmt-check exit 0 after). ts_types: desktop-main lintDisable 32 > 20 (base).
+- tui20, req3, py19 (UI suites + left-out + compaction): running. full10 queued (runs whatever head its slot sees).
+
+**MP10: `5bec95ecf6`, can be merged** (MP9 + 5bec95ecf6: the `?` quick help as a Solid view; TS only).
+- typecheck/lint/fmt-check exit 0; ts_types only desktop-main lintDisable 32 > 20 (base). Python unchanged since
+  MP9 (checks11 stands).
+- `just tui test`: 212 pass, 0 fail (tui18). termctrl capture cap/gallery/help__quick-help__rw__{80x24,120x40,200x60}.
+
+**MP9: `0058a3806e`, can be merged** (MP8 + 0058a3806e: the RPC engine relays `MemoryUnavailable` as a warning
+notice, so a left-out memory provider is told on the terminal UI and desktop; core told in plans/core-v1.md).
+- checks.sh (checks11.log): ty, ruff clean; slop 0 rose; type rows 0; typecheck/lint/fmt-check exit 0;
+  ts_types only desktop-main lintDisable 32 > 20 (base).
+- New test tests/e2e/test_cli_tui_left_out.py passes (red before). py18: every tests/{e2e,integration}/test_rpc_*,
+  test_plugins_left_out, agent memory, the new test: 468 passed, 1 skipped, 1 failed = rpc_conversation
+  drop-mid-turn (the base flake, 1 of 3 alone on the integration checkout).
+- Full suite: full10 (queued) covers it if the slot opens at or after 0058a3806e (full10.head says).
+
 **MP8: `199972146c`, can be merged** (MP7 + integration ce4cc541d0 merged at 8f452122aa + the commits listed
 under "MP8 (in progress)" below + 76180c71a4, 46a9b38943 (harness 24), 18f6e5a869, 485140df1c, 59c9323bec (run/app.ts
 under 800 lines) + 199972146c (harness 30: no busy_input_mode in the profile queues, as main Ink)). Checked after
@@ -170,6 +192,8 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   Solid, then the remaining Solid moves, then the deletions (item 1 below), then the rest.
 
 ## Next (in order, for a resumed run; rewritten 2026-12-14 ~00:00 UTC)
+(11:10 UTC: core-v1 MP1 and slash d439dcaccb are on the integration branch now, so 2 and 3 are unblocked. Order:
+finish MP11; 3 (core fields: user-visible, small slices) with harness 33/34 TUI sides; then 2 (deletions).)
 
 1. MP8: full suite (running, full8) classified; merge integration (2399f1111a+); area suites; record.
 2. Deletions (SPEC W3), blocked on slash d439dcaccb reaching the integration branch. Ready: the REPL's
@@ -188,7 +212,7 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
    child words and tokens, R6 failure block from `failure`, R7 `refused_by` words, drop the R1 command fallback.
 4. Bench at the operator's sizes (host quiet): stress states (30 processes, 12+ agents, 1,955-session switcher
    while typing, 200k message streaming) vs main; UV_CACHE_DIR for main's runs.
-5. Remaining Solid moves (pickers/confirm/Find, help, status line, composer chrome): the headless frames and
+5. Remaining Solid moves (pickers/confirm/Find, status line, composer chrome; help done 5bec95ecf6): the headless frames and
    terminal-inputs tests read picker rows from Screen.rows; move with testRender tests.
 6. commands.run's typed reply (lines with tones, effect, confirm) instead of `output`.
 7. Ink-only commands left: /setup, /terminal-setup, /battery, /replay, /replay-diff, /widgets-reload,
@@ -419,6 +443,12 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   still reads `stopped by you` (as before): harness 22's typed issuer is core's.
 - 2026-12-14 after the third power loss: MP8 rechecks (see Merge points); 199972146c harness 30.
 - 0058a3806e: the memory-unavailable notice reaches the terminal UI (out-of-scope rule).
+- After the integration merge 7b4510dcb6 (core-v1 MP1 in): 597b323461/9993a8080d R1 process under its call by
+  started_by.call (fallback by command dropped); 347c33bddf R7 refusal words live + reopened, stored durations;
+  d70c7160f8 R3 who stopped a child. R6: the live `error` already carries main's words with the action; a typed
+  head from `failure` adds little: left for later.
+- 5bec95ecf6: the `?` quick help is a Solid view (ui/help.tsx; testRender test help-box; termctrl capture
+  cap/gallery/help__quick-help__rw__*). Solid moves left: pickers/confirm/Find, status line, composer chrome.
 - Deleted 5.5 GB of uv cache main's TUI wrote into bench/kw/template-main-tui/cache: the bench must give main's
   runs UV_CACHE_DIR=/home/dev/workspaces/_refs/uv-cache (todo before the next bench run).
 
@@ -857,7 +887,7 @@ fixtures, `scripts/gallery.ts`, and `case 'process.output'` to the five exhausti
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
 - [x] **24** (TUI part, 46a9b38943; server/slash hand-offs written in their plans) Making sure a late stop can't kill the next turn (partial): Interrupt.turn required for user stops (explicit scope=session only for /stop and shutdown); apps/tui passes the turn it shows; TurnClaimMachine rule interrupt(stale_turn) + e2e finish-1/queue-2/stop-1. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
-- [x] **30** (199972146c: unset/unknown -> queue from ConfigSnapshot.explicit; tests terminal.test.ts "with no busy_input_mode in the profile" + e2e test_cli_tui_busy default case, both red before. Note: the server's /busy status still says `interrupt` when unset, as main Ink's /busy does) Steering a running turn vs queueing the next one (partial): config.get says whether a value is explicit (typed ConfigValue source); with no explicit busy_input_mode the terminal UI queues, as main's TUI did. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
+- [x] **30** (199972146c: unset/unknown -> queue from ConfigSnapshot.explicit; tests terminal.test.ts "with no busy_input_mode in the profile" + e2e test_cli_tui_busy default case, both red before. Note: the server's /busy status says `interrupt` when unset; main's canonical gateway says `queue` for a TUI session: asked slash in plans/slash.md 11:00) Steering a running turn vs queueing the next one (partial): config.get says whether a value is explicit (typed ConfigValue source); with no explicit busy_input_mode the terminal UI queues, as main's TUI did. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
 - [ ] **33** Keeping queued messages on hold after stop (broken): show a held queue after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
 - [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject on approval prompts (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
@@ -958,3 +988,9 @@ switch already counts it with the tool row). Proof: tests/e2e/test_rpc_code_mode
 - Also from cli: every `hermes` process now logs to agent.log/errors.log (hermes.cli.file_log, ca28fdbd1d), so a
   REPL turn's library warnings no longer reach the terminal. `python -m hermes.rpc` (the TUI's backend) still uses
   basicConfig to stderr (rpc/__main__.py:33): its warnings go wherever the TUI sends the backend's stderr.
+
+## From integration (W0, 2026-12-14 ~10:10 UTC): MP9 staged in batch 9, one clash fixed
+MP9 0058a3806e merges clean on 51fcf3f27c (batch 8), but core-v1 (batch 7) made `TurnFinished.failure` required:
+your three new test events (terminal-inputs.test.ts:752, :798; terminal-transcript.test.ts:312) lacked it, so
+`just typecheck` failed and two terminal-inputs tests were rejected by the wire client. Fixed in 47664e85e9
+(`failure: null`); just tui test 209/1 (/new TITLE race). Merge the integration branch once batch 9 lands.

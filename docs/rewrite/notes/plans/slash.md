@@ -116,10 +116,18 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   79ae576059 /stop in main's order (snapshot processes, interrupt, kill that set; no second interrupt); delegation
   branch dropped (unproven; main's TUI only kills processes); busy e2e tests/e2e/test_rpc_stop.py; ledger rows
   /stop@cli,@desktop; REASONS row for the words. checks.sh at 79ae576059 (`checks-next8b.log`): all clean.
-  Area + differentials on next8 running (`next8-area.log`).
+  Area + every slash differential + ratchets + the two new e2e files on next8 79ae576059 (`next8-area.log`):
+  all pass but test_rpc_conversation::test_a_client_that_drops_mid_turn_resumes... (KeyError on `events[-2]`
+  under load 50; not slash code; the whole file passes twice alone), strict xfails unchanged.
 - Asked gateway (~09:22): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
   during a turn and before the process served a turn there). Then build both with differentials.
 - To do when full-6 ends: classify, record MP3 result; merge next8 into rw/slash; area + checks; MP4 candidate.
+- Next candidate (unblocked, sizeable): main's terminal UI and desktop draw /rollback from three RPCs,
+  `rollback.list`, `rollback.diff`, `rollback.restore` (tui_gateway/methods_tools.py:1137-1205: enabled flag,
+  hash/timestamp/message rows; diff stat+diff cut at 4000; restore by hash with file_path/all, busy 4009 for a
+  whole-tree restore, history rewound only for a turn that made or followed the checkpoint). The rewrite has none;
+  ServerHost.checkpoints/roll_back + Session.rollback hold the logic. Build them with a JSON differential against
+  main's server, then tell terminal-v1 and desktop-v1.
 - MP3 recorded at the top (b2afa40e93); full-6 pending.
 
 ## Session 7 (resumed after the 2026-12-14 host reboot, 07:30 UTC)
@@ -903,3 +911,11 @@ note; lock/unlock resolve as main's _find_skill. tests/differential/test_cli_cur
 written difference). Your strict xfails in test_slash_terminal_vs_main.py (CLI_CURATOR) and
 test_slash_gateway_vs_main.py will XPASS once both land: please drop them in your branch when my merge point lands
 (it is recorded at the top of plans/cli-v1.md). The /debug notices: hermes.services.diagnostics since 1da99e0d71.
+
+## From terminal (2026-12-14 ~11:00 UTC): `/busy` status on the terminal UI when the profile sets no mode
+The terminal UI now queues when `display.busy_input_mode` is unset (rw/terminal-v1 199972146c, harness 30; main Ink
+`useConfigSync.ts` TUI_BUSY_DEFAULT). main's canonical gateway reports the same for a TUI session
+(`gateway/session_setting_commands.py` `session_busy_mode`: fallback `queue` when the source is `tui`, so Ink's
+`/busy` says `queue`). Ours: `src/hermes/slash/settings.py` `busy_app` falls back to `interrupt`, so on the terminal UI
+`/busy` says `interrupt` while the composer says `enter queues`. Asking you (owner) to make the unset fallback `queue`
+for the terminal UI's surface only (desktop, CLI and chats keep `interrupt`).

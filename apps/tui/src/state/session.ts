@@ -19,21 +19,19 @@ import type {
   SessionId,
   ToolCallId,
   TurnId,
+  TurnOutcome,
   TurnPhase,
   Usage,
 } from '@hermes/wire'
 import type { Delegated, ToolCall, ToolLive, ToolState } from '../transcript/layout'
 import { Forest } from '../views/delegation'
+import { byPerson } from '../views/turn'
 import { TranscriptStore } from '../transcript/store'
 
 export type Turn =
   | {
       readonly kind: 'idle'
-      readonly finished: {
-        readonly at: number
-        readonly outcome: string
-        readonly error: string | null
-      } | null
+      readonly finished: Finished | null
     }
   | {
       readonly kind: 'running'
@@ -42,6 +40,19 @@ export type Turn =
       readonly startedAt: number
       readonly stopping: boolean
     }
+
+/** How the last turn ended, for the line that says so (SPEC §7.2): `lost` is a turn the backend took with it. */
+export interface Finished {
+  readonly at: number
+  readonly outcome: TurnOutcome | 'lost'
+  readonly error: string | null
+  /** Seconds the turn ran, by this client's clock (0 when it was not seen starting). */
+  readonly took: number
+  /** Tool calls the turn made. */
+  readonly tools: number
+  /** Tokens the model wrote (`usage.output_tokens`; 0 when unknown). */
+  readonly output: number
+}
 
 interface Tool {
   readonly name: string
@@ -74,11 +85,24 @@ export class SessionState {
   private readonly closed = new Set<PromptId>()
   /** Calls whose approval closed with nobody answering (`prompt.closed` `expired`). */
   private readonly expired = new Set<ToolCallId>()
+  /** Turns this client saw end, under their last message (`endOf`). */
+  private readonly ends = new Map<MessageId, Finished>()
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
   private forest = new Forest([])
   private readonly local = new Set<MessageId>()
+
+  /** What background work runs now: a delegated agent running or waiting to, a process running. */
+  live(): { readonly agents: boolean; readonly processes: boolean } {
+    const { processes, delegations } = this.activity
+    return {
+      agents: delegations.some(d =>
+        d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'),
+      ),
+      processes: processes.some(p => p.state.kind === 'running'),
+    }
+  }
 
   /** When this UI last saw each process's output grow (Unix seconds): the panel says how fresh a tail is. */
   readonly outputAt = new Map<string, number>()
@@ -154,16 +178,39 @@ export class SessionState {
   }
 
   /**
+   * The running turn's end: how long it ran and how many calls it made (`tools` holds this turn's only). Kept
+   * under the turn's last message, so the transcript draws it as that turn's last row.
+   */
+  private ended(now: number, outcome: Finished['outcome'], error: string | null, output: number): Finished {
+    const took = this.turn.kind === 'running' ? Math.max(0, now - this.turn.startedAt) : 0
+    const tools = [...this.tools.values()].filter(t => t.state !== 'queued').length
+    const finished = { at: now, outcome, error, took, tools, output }
+    const last = this.store.idAt(this.store.count - 1)
+    if (last !== undefined && !saidElsewhere(outcome, error)) this.ends.set(last, finished)
+    return finished
+  }
+
+  /** How the turn that *message* closed ended, when this client saw it run. */
+  endOf(message: MessageId): Finished | undefined {
+    return this.ends.get(message)
+  }
+
+  /**
    * The backend stopped while a turn ran (designer #28, SPEC §12): the turn ends as interrupted with that
    * reason, its running calls stopped, its prompts gone. Whether anything was lost is said once; the
    * user's message stays in the transcript and in the history (Up then Enter sends it again).
    */
   lost(now: number): boolean {
     if (this.turn.kind !== 'running') return false
-    this.turn = { kind: 'idle', finished: { at: now, outcome: 'interrupted', error: null } }
+    this.turn = { kind: 'idle', finished: this.ended(now, 'lost', null, 0) }
     for (const [call, t] of this.tools)
-      if (t.state === 'running')
-        this.tools.set(call, { ...t, state: 'error', finishedAt: now, end: 'interrupted' })
+      if (t.state === 'running' || t.state === 'queued')
+        this.tools.set(call, {
+          ...t,
+          state: 'error',
+          finishedAt: now,
+          end: t.state === 'running' ? 'interrupted' : 'not_run',
+        })
     this.prompts = []
     this.store.revision++
     return true
@@ -220,8 +267,9 @@ export class SessionState {
       case 'reasoning.delta':
         this.store.write(event.message, 'reasoning', event.offset, event.text)
         return
-      case 'tool.started':
-        if (this.tools.get(event.call)?.message !== event.message)
+      case 'tool.started': {
+        const known = this.tools.get(event.call)
+        if (known === undefined || known.state === 'queued' || known.message !== event.message)
           this.tools.set(event.call, {
             name: event.name,
             message: event.message,
@@ -235,6 +283,7 @@ export class SessionState {
           })
         this.store.revision++
         return
+      }
       case 'tool.progress': {
         const t = this.tools.get(event.call)
         if (t !== undefined) {
@@ -256,6 +305,21 @@ export class SessionState {
       }
       case 'message.committed':
         this.store.commit(event.message)
+        // The running turn's calls are drawn queued until each starts (never `■ no result` while it waits).
+        if (this.turn.kind === 'running' && event.turn === this.turn.id)
+          for (const part of event.message.parts)
+            if (part.kind === 'tool_call' && !this.tools.has(part.call))
+              this.tools.set(part.call, {
+                name: part.name,
+                message: event.message.id,
+                arguments: part.arguments,
+                startedAt: now,
+                state: 'queued',
+                progress: '',
+                finishedAt: null,
+                end: null,
+                duration: null,
+              })
         return
       case 'turn.phase':
         if (this.turn.kind === 'running') this.turn = { ...this.turn, phase: event.phase }
@@ -276,19 +340,25 @@ export class SessionState {
         return
       }
       case 'turn.finished':
-        this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
+        this.turn = {
+          kind: 'idle',
+          finished: this.ended(now, event.outcome, event.error, event.usage.output_tokens),
+        }
         this.usage = event.usage
-        // A call still running when the turn ended was cut off by the stop, or never got to run.
+        // A call still running when the turn ended was cut off by the stop; a queued one never got to run.
         for (const [call, t] of this.tools)
-          if (t.state === 'running')
+          if (t.state === 'running' || t.state === 'queued')
             this.tools.set(call, {
               ...t,
               state: 'error',
               finishedAt: now,
-              end: event.outcome === 'interrupted' ? 'interrupted' : 'not_run',
+              end: t.state === 'running' && event.outcome === 'interrupted' ? 'interrupted' : 'not_run',
             })
         this.prompts = this.prompts.filter(p => p.turn !== event.turn)
-        if (event.error !== null) this.notices = [...this.notices, { level: 'error', text: event.error }]
+        // A person's stop is said by the end row alone (`■ stopped by you`); any other words (a failure, a
+        // cut's or a loop's explanation, a shutdown) stay a notice under it.
+        if (event.error !== null && !byPerson(event.outcome, event.error))
+          this.notices = [...this.notices, { level: 'error', text: event.error }]
         this.store.revision++
         return
       case 'queue.changed':
@@ -352,4 +422,12 @@ export class SessionState {
       widget: null,
     })
   }
+}
+
+/**
+ * A failure is said by its error block, a turn lost with the backend by its notice, so neither gets an end row.
+ * A stop, a cut or a budget end carries words in `error` too (`interrupted`), but its end row says how it ended.
+ */
+function saidElsewhere(outcome: Finished['outcome'], error: string | null): boolean {
+  return outcome === 'failed' || outcome === 'lost' || (outcome === 'answered' && error !== null)
 }
