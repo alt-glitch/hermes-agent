@@ -103,7 +103,6 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
 
 def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
     from hermes.agent import SessionNotFound
-    from hermes.store import HistoryMissing
 
     services = call.services
     key = _conversation(call, params.session)
@@ -117,8 +116,6 @@ def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
         return services.engine.info(key, params.create)
     except SessionNotFound:
         raise Fail("not_found", f"no session {params.session}") from None
-    except HistoryMissing as missing:
-        raise Fail("conflict", str(missing)) from None
     except RouteError as error:
         raise Fail("conflict", error.guidance()) from None
 

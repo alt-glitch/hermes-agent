@@ -10,6 +10,7 @@ Skipped without `HERMES_MAIN`.
 """
 
 import hashlib
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -22,6 +23,7 @@ from main_tree import hermes as main_hermes
 from main_tree import launcher, requires_main, venv
 from test_cli_repl_vs_main import stop_daemons
 from tests.e2e import fake_provider
+from tests.e2e.test_rpc_conversation import Peer
 from tests.integration.test_rpc_settings import Client
 
 pytestmark = requires_main
@@ -175,9 +177,12 @@ def test_after_mains_own_removals_the_session_resumes(served: tuple[Path, Path, 
     assert len(turn["messages"]) == (4 if how == "undo" else 2)  # system + what is active + the new user message
 
 
-def test_the_copy_the_message_names_holds_the_rows(written: tuple[Path, str], tmp_path: Path) -> None:
+def test_the_copy_the_message_names_holds_the_rows(served: tuple[Path, Path, int], written: tuple[Path, str],
+                                                   tmp_path: Path) -> None:
     """The way on the refusal names: `hermes sessions recover --source <copy>` reads a copy of state.db kept from
-    before the rows went missing and finds the session there whole, without touching the live file."""
+    before the rows went missing and rebuilds the session whole, without touching the live file; with the rebuilt
+    file in place the conversation continues with all of its history."""
+    _base, log, _port = served
     source, session = written
     home = tmp_path / "home"
     _copy(source, home)
@@ -194,6 +199,14 @@ def test_the_copy_the_message_names_holds_the_rows(written: tuple[Path, str], tm
     with closing(sqlite3.connect(output)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session,)).fetchone() == (4,)
     assert hashlib.sha256((home / "state.db").read_bytes()).hexdigest() == digest
+    for name in ("state.db", "state.db-wal", "state.db-shm"):
+        (home / name).unlink(missing_ok=True)
+    shutil.copy(output, home / "state.db")
+    sent = len(_turns(log))
+    done = _run("new", home, source.parent / "work", ["chat", "-Q", "--resume", session, "-q", "next"])
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    (turn,) = _turns(log)[sent:]
+    assert [m["role"] for m in turn["messages"]] == ["system", "user", "assistant", "user", "assistant", "user"]
 
 
 def test_the_desktop_and_terminal_ui_are_told_and_nothing_runs(served: tuple[Path, Path, int],
@@ -214,5 +227,42 @@ def test_the_desktop_and_terminal_ui_are_told_and_nothing_runs(served: tuple[Pat
         client.close()
     assert "result" not in reply, reply
     assert f"Session {session} was not resumed: state.db holds 2 of its 4 messages" in reply["error"]["message"]
+    assert _turns(log)[sent:] == []
+    assert _rows(home, session) == before
+
+
+def test_a_message_sent_to_it_fails_with_the_same_words(served: tuple[Path, Path, int], written: tuple[Path, str],
+                                                       tmp_path: Path) -> None:
+    """A message a client sends to such a session (`turn.send`) is admitted, and its turn ends `failed` with the
+    refusal as its error; the provider is sent nothing and the rows stay as they were."""
+    _base, log, _port = served
+    source, session = written
+    home = tmp_path / "home"
+    _copy(source, home)
+    _remove_first(home, session, 2)
+    before = _rows(home, session)
+    sent = len(_turns(log))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env.update(HERMES_HOME=str(home), TZ="UTC", NO_COLOR="1")
+    proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=home)
+    assert proc.stdin is not None and proc.stdout is not None
+    stdin, stdout = proc.stdin, proc.stdout
+
+    def send(text: str) -> None:
+        stdin.write(text.encode() + b"\n")
+        stdin.flush()
+
+    try:
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "test"})
+        peer.call("session.follow", {"session": session})
+        peer.call("turn.send", {"session": session, "request": "after-loss", "text": "next"})
+        finished = peer.until("turn.finished")["event"]
+    finally:
+        stdin.close()
+        proc.wait(timeout=30)
+    assert finished["outcome"] == "failed"
+    assert f"Session {session} was not resumed: state.db holds 2 of its 4 messages" in finished["error"]
     assert _turns(log)[sent:] == []
     assert _rows(home, session) == before
