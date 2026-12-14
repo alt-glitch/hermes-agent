@@ -1,6 +1,20 @@
 """`hermes secrets`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S, handlers
+
+
+class OpSet(Args):
+    env_var: Annotated[str, A('env_var', help='Environment variable name, e.g. OPENAI_API_KEY')]
+    reference: Annotated[str, A('reference', help='1Password reference, e.g. op://Private/OpenAI/api key')]
+
+
+class OpRemove(Args):
+    env_var: Annotated[str, A('env_var', help='Environment variable name to unmap')]
+
+
+_secrets = handlers('hermes.cli.commands.secrets')
 
 NODES = (
     C(('secrets',),
@@ -35,7 +49,7 @@ NODES = (
       arguments=(
         A('--apply', action='store_true', help="Actually export the secrets into the current shell's env (default: dry-run)"),
     )),
-    C(('secrets', 'bitwarden', 'disable'),
+    C(('secrets', 'bitwarden', 'disable'), handler=_secrets('bitwarden_disable'),
       help='Turn off the Bitwarden integration'),
     C(('secrets', 'bitwarden', 'install'),
       help='Install the PM-pinned bws binary',
@@ -64,22 +78,17 @@ NODES = (
         A('--token', help='Provide the new token non-interactively (default: masked prompt)'),
         A('--no-verify', action='store_true', help='Store without probing 1Password first (not recommended)'),
     )),
-    C(('secrets', 'onepassword', 'set'),
+    C(('secrets', 'onepassword', 'set'), handler=_secrets('onepassword_set'),
       help='Map an env var to an op:// reference',
-      arguments=(
-        A('env_var', help='Environment variable name, e.g. OPENAI_API_KEY'),
-        A('reference', help='1Password reference, e.g. op://Private/OpenAI/api key'),
-    )),
-    C(('secrets', 'onepassword', 'remove'),
+      arguments=OpSet),
+    C(('secrets', 'onepassword', 'remove'), handler=_secrets('onepassword_remove'),
       help='Remove an env-var → reference mapping',
-      arguments=(
-        A('env_var', help='Environment variable name to unmap'),
-    )),
+      arguments=OpRemove),
     C(('secrets', 'onepassword', 'sync'),
       help='Resolve references now and report what changed',
       arguments=(
         A('--apply', action='store_true', help='Actually export resolved values into the current shell (default: dry-run)'),
     )),
-    C(('secrets', 'onepassword', 'disable'),
+    C(('secrets', 'onepassword', 'disable'), handler=_secrets('onepassword_disable'),
       help='Turn off the 1Password integration'),
 )
