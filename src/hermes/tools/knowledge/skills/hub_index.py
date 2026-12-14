@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
+from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries, hub_search
 from hermes.tools.knowledge.skills.hub_sources import (
     TRUSTED_REPOS,
@@ -195,12 +196,12 @@ def _official(optional: Path, text: str) -> list[Offer]:
     return found
 
 
-def _provider(row: Mapping[str, Any]) -> str:
+def _provider(row: Mapping[str, object]) -> str:
     extra = row.get("extra")
     return str(extra.get("provider") or "").strip().lower() if isinstance(extra, dict) else ""
 
 
-def _trust(row: Mapping[str, Any], official: frozenset[str]) -> str:
+def _trust(row: Mapping[str, object], official: frozenset[str]) -> str:
     """What this build trusts an index row as. The index names packages; it cannot grant trust: an official skill
     this install ships is builtin, a skill from a repository on the trusted list (`main`'s skills_guard
     TRUSTED_REPOS) is trusted, the rest community. The index `main` reads states the same for the same rows."""
@@ -289,8 +290,8 @@ def merged(found: Iterable[Offer], limit: int | None) -> tuple[Offer, ...]:
 
 
 _LIVE = ("skills-sh", "clawhub", "lobehub")   # `main`'s _INDEX_MISS_FALLBACK_IDS less well-known (URLs only)
-_OVERALL = 30.0     # `main`'s overall_timeout
-FALLBACK = 8.0      # `main`'s _INDEX_MISS_FALLBACK_BUDGET
+_OVERALL = seconds(30)    # `main`'s overall_timeout
+FALLBACK = seconds(8)     # `main`'s _INDEX_MISS_FALLBACK_BUDGET
 
 
 def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: Endpoints,
@@ -308,7 +309,7 @@ def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: End
 
 
 def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
-           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: float = FALLBACK) -> Results:
+           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: Seconds = FALLBACK) -> Results:
     """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
     index and browse.sh's live catalog; the registries the index covers are asked only when it has nothing for a
     query (within *fallback* seconds). Without it: those registries, browse.sh and the taps. *limit* None keeps
