@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes_plugin import (
     Backends,
+    ChildPython,
     Completion,
     JsonValue,
     Manifest,
@@ -286,6 +287,11 @@ class PluginHandle:
             log.debug("pm has no %s for plugin %s", name, self.id, exc_info=True)
         found = shutil.which(name)
         return Path(found) if found else None
+
+    def python_child(self) -> ChildPython:
+        from hermes.plugins.bindings.children import python_child
+
+        return python_child(self._manifest, self._home, self._environ)
 
     def _chromium(self) -> Path | None:
         """The Chromium Hermes' own browser launches for this profile: `browser.executable_path`, pm's, the Docker
