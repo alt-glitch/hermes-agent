@@ -3,7 +3,9 @@
 `main`'s gateway).
 
 The adapter itself against the Bot API stand-in: polling acknowledges an album's updates only once the album was
-given (a crash before that gets every item again); a pushed item is answered only once its album was given.
+given (a crash before that gets every item again), asks Telegram again only at a pace while it holds one, and gives
+another chat's messages as they come; a pushed item is answered at once (Telegram may wait for that answer before
+it pushes the next item), and the album is given when its wait is over.
 """
 
 import asyncio
@@ -68,6 +70,7 @@ def test_polling_gives_an_album_as_one_message_and_acknowledges_it_after(tmp_pat
         album = [u["update_id"] for u in standin.delivered]
         offsets = [int(p.get("offset") or 0) for name, p in standin.calls if name == "getUpdates"]
         assert len(offsets) > 1 and all(o <= min(album) for o in offsets)   # nothing acknowledged while held
+        assert len(offsets) <= 6   # asked at a pace while held (0.3 s wait, 0.25 s pace), never in a busy loop
         assert adapter.offset == max(album) + 1   # acknowledged once given
     finally:
         standin.close()
@@ -81,6 +84,39 @@ def test_a_message_after_an_album_comes_after_it(tmp_path: Path) -> None:
         standin.user_says("and a question")
         got = asyncio.run(_listen_until(_adapter(standin, tmp_path), 2))
         assert [(g.text, len(g.media)) for g in got] == [("one\n\ntwo", 2), ("and a question", 0)]
+    finally:
+        standin.close()
+
+
+def test_an_album_whose_items_arrive_in_separate_polls_is_one_message(tmp_path: Path) -> None:
+    standin = StandIn(TOKEN)
+    try:
+        adapter = _adapter(standin, tmp_path)
+
+        def read() -> int:   # the updates the adapter has fetched so far
+            return len({u["update_id"] for u in standin.delivered})
+
+        async def later_items() -> None:   # each item only once the adapter has fetched the one before
+            for sent, caption in enumerate(("two", "three"), 1):
+                await until_async(lambda sent=sent: read() >= sent, why="the adapter never fetched the item")
+                standin.user_says(caption, photo=PHOTO, album="g4")
+
+        standin.user_says("one", photo=PHOTO, album="g4")
+        got = asyncio.run(_listen_until(adapter, 1, later_items))
+        assert [(g.text, len(g.media)) for g in got] == [("one\n\ntwo\n\nthree", 3)]
+    finally:
+        standin.close()
+
+
+def test_another_chats_message_between_an_albums_items_is_answered_and_the_album_stays_whole(tmp_path: Path) -> None:
+    standin = StandIn(TOKEN)
+    try:
+        standin.user_says("one", photo=PHOTO, album="g5")
+        standin.user_says("hello from a group", chat=-100222, chat_type="supergroup", user=222)
+        standin.user_says("two", photo=PHOTO, album="g5")
+        got = asyncio.run(_listen_until(_adapter(standin, tmp_path), 2))
+        assert sorted((g.chat.chat_id, g.text, len(g.media)) for g in got) == [
+            ("-100222", "hello from a group", 0), ("111", "one\n\ntwo", 2)]
     finally:
         standin.close()
 
@@ -107,7 +143,32 @@ def _push(port: int, update: dict[str, Any]) -> int:
         return refused.code
 
 
-def test_a_pushed_album_is_one_message_and_each_push_is_answered_after_it(tmp_path: Path) -> None:
+def test_an_album_pushed_one_item_at_a_time_is_one_message(tmp_path: Path) -> None:
+    """Telegram may push an item only after the one before was answered: the album still is one message."""
+    standin, port = StandIn(TOKEN), _free_port()
+    try:
+        for caption in ("look", "", "here"):
+            standin.user_says(caption, photo=PHOTO, album="g6")
+        updates = list(standin.updates)
+        standin.updates.clear()
+        adapter = _adapter(standin, tmp_path, TELEGRAM_WEBHOOK_URL="https://bot.example/telegram",
+                           TELEGRAM_WEBHOOK_SECRET=SECRET, TELEGRAM_WEBHOOK_PORT=str(port),
+                           TELEGRAM_WEBHOOK_HOST="127.0.0.1")
+        statuses: list[int] = []
+
+        async def push() -> None:
+            await until_async(lambda: _bound(port), why="the webhook server never bound its port")
+            for update in updates:
+                statuses.append(await asyncio.to_thread(_push, port, update))
+
+        got = asyncio.run(_listen_until(adapter, 1, push))
+        assert statuses == [200, 200, 200]
+        assert [(g.text, len(g.media)) for g in got] == [("look\n\nhere", 3)]
+    finally:
+        standin.close()
+
+
+def test_an_album_pushed_all_at_once_is_one_message(tmp_path: Path) -> None:
     standin, port = StandIn(TOKEN), _free_port()
     try:
         for caption in ("look", "", "look"):

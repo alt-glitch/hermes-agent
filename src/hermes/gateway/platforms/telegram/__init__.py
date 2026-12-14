@@ -32,7 +32,6 @@ import datetime
 import hmac
 import json
 import logging
-import math
 import urllib.parse
 import warnings
 import zlib
@@ -102,6 +101,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.platforms.telegram")
 
 POLL_SECONDS: Final = 25
+ALBUM_PACE: Final = 0.25   # how often to ask Telegram for more while an album is held
 GENERAL_TOPIC: Final = "1"
 CAPTION_CHARS: Final = 1024
 _CHAT_TYPES: Final = {Chat.PRIVATE: ChatType.DM, Chat.GROUP: ChatType.GROUP, Chat.SUPERGROUP: ChatType.GROUP,
@@ -211,10 +211,17 @@ class TelegramAdapter:
         if self.webhook is not None:
             await self._serve(self.webhook, sink)
             return
-        album: Album | None = None   # held until its wait is over; its updates are acknowledged once it is given
+        albums: dict[tuple[str, str], Album] = {}   # held until their wait is over, each unacknowledged till given
+        handled = (self.offset or 0) - 1   # the newest update read; Telegram sends a held album's again until acked
         while not self._closed.is_set():
-            # While an album is held, the long poll lasts only until its wait is over (whole seconds: Telegram's).
-            wait = POLL_SECONDS if album is None else math.ceil(album.due(self.album_wait))
+            if albums:   # Telegram answers at once while held items are unacknowledged: ask at a pace
+                due = min(album.due(self.album_wait) for album in albums.values())
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._closed.wait(), min(due, ALBUM_PACE))
+                if self._closed.is_set():
+                    return
+                await self._give_due(albums, sink, handled)
+            wait = 0 if albums else POLL_SECONDS
             poll = asyncio.create_task(self.bot.get_updates(
                 offset=self.offset, timeout=wait, read_timeout=wait + 10, allowed_updates=_ALLOWED))
             closed = asyncio.create_task(self._closed.wait())
@@ -228,29 +235,29 @@ class TelegramAdapter:
             if self._closed.is_set():
                 return
             for update in poll.result():
-                if album is not None and update.update_id <= album.updates[-1]:
-                    continue   # an item of the held album, sent again until it is acknowledged
+                if update.update_id <= handled:
+                    continue   # an item of a held album, sent again until it is acknowledged
+                handled = update.update_id
                 inbound = await self._inbound(update)
                 key = _album_key(update, inbound)
-                if album is not None and key != album.key:
-                    album = await self._give(album, sink)
                 if key is not None and inbound is not None:
-                    if album is None:
-                        album = Album.start(key, inbound, update.update_id)
+                    if key in albums:
+                        albums[key].add(inbound, update.update_id)
                     else:
-                        album.add(inbound, update.update_id)
+                        albums[key] = Album.start(key, inbound, update.update_id)
                     continue
                 if inbound is not None:
+                    for held in [k for k in albums if k[0] == inbound.chat.chat_id]:   # the chat's order is kept
+                        await sink(albums.pop(held).inbound())
                     await sink(inbound)
-                self.offset = update.update_id + 1
-            if album is not None and not album.due(self.album_wait):
-                album = await self._give(album, sink)
+                self.offset = _acknowledged(albums, handled)
+            await self._give_due(albums, sink, handled)
 
-    async def _give(self, album: Album | None, sink: Sink) -> None:
-        """The held album to the sink as one message; its updates acknowledged after."""
-        if album is not None:
-            await sink(album.inbound())
-            self.offset = album.updates[-1] + 1
+    async def _give_due(self, albums: dict[tuple[str, str], Album], sink: Sink, handled: int) -> None:
+        """Each held album whose wait is over to the sink as one message, then acknowledged."""
+        for key in [k for k, album in albums.items() if not album.due(self.album_wait)]:
+            await sink(albums.pop(key).inbound())
+        self.offset = _acknowledged(albums, handled)
 
     async def _serve(self, hook: Webhook, sink: Sink) -> None:
         """Telegram's pushes, each answered 200 once the sink admitted it (anything else: Telegram retries)."""
@@ -273,43 +280,38 @@ class TelegramAdapter:
             inbound = await self._inbound(update)
             key = _album_key(update, inbound)
             if key is not None and inbound is not None:
-                await self._hold(albums, key, inbound, update.update_id, sink)
+                self._hold(albums, key, inbound, update.update_id, sink, group)
             elif inbound is not None:
                 await sink(inbound)
             return Response(200)
 
-        albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]] = {}   # held until given; ended with us
-        server = await serve_on(self.listener, handle, hook.host, hook.port)
-        log.info("telegram: webhook server listening on %s:%d%s", hook.host or "* (all interfaces, IPv4+IPv6)",
-                 hook.port, hook.path)
-        try:
-            await self._closed.wait()
-        finally:
-            server.close()
-            for _album, giving in albums.values():
-                giving.cancel()
+        albums: dict[tuple[str, str], Album] = {}
+        async with asyncio.TaskGroup() as group:   # the albums being held; a sink that fails ends the server
+            server = await serve_on(self.listener, handle, hook.host, hook.port)
+            log.info("telegram: webhook server listening on %s:%d%s",
+                     hook.host or "* (all interfaces, IPv4+IPv6)", hook.port, hook.path)
+            try:
+                await self._closed.wait()
+            finally:
+                server.close()
 
-    async def _hold(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]], key: tuple[str, str],
-                    inbound: Inbound, update: int, sink: Sink) -> None:
-        """One pushed album item: held with its siblings; its push is answered once the album was given (a sink
-        that fails fails every item's push, so Telegram pushes the album again)."""
+    def _hold(self, albums: dict[tuple[str, str], Album], key: tuple[str, str], inbound: Inbound, update: int,
+              sink: Sink, group: asyncio.TaskGroup) -> None:
+        """One pushed album item, held with its siblings. Its push is answered at once: Telegram may push the
+        next item only after this one's answer, so an answer held until the album is given would split it."""
         if key in albums:
-            album, giving = albums[key]
-            album.add(inbound, update)
-        else:
-            album = Album.start(key, inbound, update)
-            giving = asyncio.ensure_future(self._give_when_due(albums, album, sink))
-            albums[key] = (album, giving)
-        await asyncio.shield(giving)
+            albums[key].add(inbound, update)
+            return
+        albums[key] = Album.start(key, inbound, update)
+        group.create_task(self._give_when_due(albums, key, sink))
 
-    async def _give_when_due(self, albums: dict[tuple[str, str], tuple[Album, asyncio.Task[None]]], album: Album,
-                             sink: Sink) -> None:
+    async def _give_when_due(self, albums: dict[tuple[str, str], Album], key: tuple[str, str], sink: Sink) -> None:
+        album = albums[key]
         while (left := album.due(self.album_wait)) > 0:   # each later item moves the album's wait on
             album.arrived.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(album.arrived.wait(), left)
-        del albums[album.key]
-        await sink(album.inbound())
+        await sink(albums.pop(key).inbound())
 
     # --- in: one typed update to one Inbound ---------------------------------------------------
 
@@ -610,6 +612,11 @@ def _media(message: Message) -> tuple[MediaRef, ...]:
                 case _:
                     continue
     return tuple(found)
+
+
+def _acknowledged(albums: dict[tuple[str, str], Album], handled: int) -> int:
+    """The offset to poll from: past every update read, but not past a held album's first item."""
+    return min((album.updates[0] for album in albums.values()), default=handled + 1)
 
 
 def _album_key(update: Update, inbound: Inbound | None) -> tuple[str, str] | None:
