@@ -24,6 +24,9 @@ if TYPE_CHECKING:
     from hermes.plugins.runtime.host import Entry, Plugins
 
 
+_ENABLED_DEADLINE = 2.0   # seconds for a platform's `enabled(plugin)`: it reads the plugin's own files
+
+
 @dataclass(frozen=True, slots=True)
 class PluginPlatformSpec(PlatformSpec):
     plugin: str = ""
@@ -60,9 +63,22 @@ def platform_specs(plugins: Plugins, builtin: frozenset[str]) -> tuple[tuple[Plu
         specs.append(PluginPlatformSpec(
             name=platform.name, label=platform.label, factory=f"plugin:{entry.id}",
             env_prefix=platform.name.upper().replace("-", "_"), env=platform.env, plugin=entry.id,
-            setup_env=_setup_env(entry, platform.name),
+            setup_env=_setup_env(entry, platform.name), home_env=platform.home_env or None,
+            home=platform.home or None,
+            switched_on=(lambda e=entry.id, p=platform: _switched_on(plugins, e, p)) if platform.enabled else None,
             loader=lambda e=entry.id, p=platform: _factory(plugins, e, p)))
     return tuple(specs), clashes
+
+
+def _switched_on(plugins: Plugins, plugin_id: str, platform: Platform) -> bool:
+    """The plugin's `enabled(plugin)`: only a plain True turns the platform on; a failure, a timeout or any other
+    answer leaves it off (logged once by the call boundary)."""
+    assert platform.enabled is not None
+    try:
+        handle = plugins.activation(plugin_id).handle
+    except KeyError:   # no longer usable (removed or broken since the gateway read the list)
+        return False
+    return plugins.call(plugin_id, platform.enabled, handle, deadline=_ENABLED_DEADLINE) is True
 
 
 def _factory(plugins: Plugins, plugin_id: str, platform: Platform) -> Factory:
