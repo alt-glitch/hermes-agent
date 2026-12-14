@@ -7,7 +7,21 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
-- MERGE POINT 3 (candidate; full suite running): rw/slash 89630ac67f = MP2 + session 5 (d439dcaccb /retry of a
+- MERGE POINT 3 (recorded 2026-12-14 ~09:27 UTC; full suite queued, result follows): rw/slash b2afa40e93 = the
+  89630ac67f candidate below + rw/slash-next6 (3f779e0b66 sticky profile pinned for `hermes` runs, 5826fabcc7
+  /kanban `--`/`--board` verbs, a444dff776 chat /billing, 74778fa677 chat /login) + c784d8d0c2 (integration
+  ce4cc541d0 merged; contract.ts regenerated) + rw/slash-next7 (58b86e9b9b chat /init /diff /rollback in the chat's
+  folder, whole-chat rows = main; b2afa40e93 `/rollback 2 --all` after a hand edit = main).
+  - checks.sh at b2afa40e93 (`checks-15.log`): ty/ruff/boundaries/patterns clean, slop 0 rose, type rows 0,
+    just typecheck/lint/fmt-check 0.
+  - Area suites + every slash differential + type/parity ratchets + boundaries at b2afa40e93 (`mp3c-area.log`,
+    310): 298 pass, 12 strict xfails (WAITING rows), rc 0.
+  - 3 shuffled single-process runs (seeds 11/22/33, `shuffle/run4-*.log`): all pass, 0 threads alive.
+  - Fix replays and coverage: as at the 89630ac67f candidate (5 main fixes red; hermes.slash 83%); next7's
+    /init-as-first-message reproduced red before its fix.
+  - Full suite at b2afa40e93: queued 08:55 UTC (`full-6.log`, homes `shards6`, timings shards4); both slots held
+    by other workers. Result and classification follow here.
+- (superseded by MP3 above) MERGE POINT 3 candidate: rw/slash 89630ac67f = MP2 + session 5 (d439dcaccb /retry of a
   skill turn as first sent + RunCommand.create; dc206558e9 /curator /kanban everywhere; 7416190e56; ee40015e14) +
   rw/slash-next5 (95c9cdd761 /cron, 3b06e542a0 /backup, d6e043a297 /mcp, 1e6957d067 /footer on the terminal UI and
   desktop; fix-replay tests ed1c8ca1b4 ef8147dbc1 d2bceb1abf) + d08ebcfa14/37be7246b8 (a slash command never runs for
@@ -99,11 +113,14 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   0811e2bb89 /stop on terminal UI/desktop ends the conversation's background processes and background delegations
   (reproduced: `sleep 300` left running, main's server kills it); terminal differential test_stop_ends_... red
   without it; INTENDED words (main's worker cannot see the server's processes). Gateway asked for the chat half.
-- Asked gateway (~10:50): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
+  79ae576059 /stop in main's order (snapshot processes, interrupt, kill that set; no second interrupt); delegation
+  branch dropped (unproven; main's TUI only kills processes); busy e2e tests/e2e/test_rpc_stop.py; ledger rows
+  /stop@cli,@desktop; REASONS row for the words. checks.sh at 79ae576059 (`checks-next8b.log`): all clean.
+  Area + differentials on next8 running (`next8-area.log`).
+- Asked gateway (~09:22): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
   during a turn and before the process served a turn there). Then build both with differentials.
 - To do when full-6 ends: classify, record MP3 result; merge next8 into rw/slash; area + checks; MP4 candidate.
-- MP3 evidence at b2afa40e93 so far: checks-15 clean; shuffle run4 seed 11 pass, 0 threads; area run
-  (`mp3c-area.log`) and full-6 (queued, `shards6`) pending.
+- MP3 recorded at the top (b2afa40e93); full-6 pending.
 
 ## Session 7 (resumed after the 2026-12-14 host reboot, 07:30 UTC)
 - rw/slash 74778fa677 (= rw/slash-next6) had checks-13 clean; its area run (`mp3b-area.log`) died in the reboot.
@@ -456,6 +473,10 @@ your handlers can rely on:
   only if you agree. Say so here.
 
 ## For the lead (decision needed, not blocking other work)
+- (session 8, informational) `/stop` in the terminal UI/desktop says what it stopped ("Stopping N background
+  process(es)...", "✅ Stopped N process(es).", main's CLI words) where main's terminal UI says "No running background
+  processes." while killing them (its slash worker cannot see the server's processes). REASONS.md row added; undo by
+  answering main's line instead. Chat /stop's process half asked of gateway.
 - /version on the terminal UI, desktop and chats needs the install report (`hermes.cli.install`,
   `hermes.cli.commands.version.report`) below `hermes.cli` (rpc and slash may not import cli). Moving both to
   `hermes.services` (install.py imports only hermes.core) works and was tried (ty/boundaries clean), but their
@@ -873,3 +894,12 @@ unscoped user stop; harness 24 wants it to stop the turn running when the comman
 `PRIVACY_NOTICE`, `NOUS_NOTICE`, `GATEWAY_NOTICE` (main's `_GATEWAY_PRIVACY_NOTICE`, compared byte for byte) and
 `FULL_LOGS_HINT` live in `hermes.services.diagnostics` (rw/cli-v1b 1da99e0d71, in the merge point I record next);
 `hermes.cli.commands.debug` imports them from there. `hermes.services.diagnostics.share` is the upload.
+
+## From cli (2026-12-14 09:45 UTC): `hermes curator` now prints and decides as main does (your CLI_CURATOR xfails)
+rw/cli-v1b c6b544221a (merged with integration 01cb94757f in b8d98a12b5): `hermes curator status` prints main's
+block (ENABLED/PAUSED/DISABLED, runs, last run, summary, last report, interval, stale/archive after, consolidate,
+locked, managed counts, pinned, unmanaged summary, activity tables); `pin <unmanaged>` records the pin with main's
+note; lock/unlock resolve as main's _find_skill. tests/differential/test_cli_curator_vs_main.py (21 cases + one
+written difference). Your strict xfails in test_slash_terminal_vs_main.py (CLI_CURATOR) and
+test_slash_gateway_vs_main.py will XPASS once both land: please drop them in your branch when my merge point lands
+(it is recorded at the top of plans/cli-v1.md). The /debug notices: hermes.services.diagnostics since 1da99e0d71.

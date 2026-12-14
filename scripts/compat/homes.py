@@ -396,12 +396,12 @@ def battery_config(b: Battery, profiles: list[str]) -> None:
 
 def compare_files(b: Battery, profile: str, label: str, files: list[Path]) -> None:
     """The upgraded config.yaml of each side, as data (comments and layout may differ)."""
-    import yaml
+    from ruamel.yaml import YAML
 
     trees = []
     for path in files:
         try:
-            trees.append(json.dumps(yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}, sort_keys=True,
+            trees.append(json.dumps(YAML(typ="safe").load(path.read_text(encoding="utf-8-sig")) or {}, sort_keys=True,
                                     indent=1, default=str))
         except Exception as error:
             trees.append(f"<unreadable: {type(error).__name__}>")

@@ -339,3 +339,70 @@ def test_a_desktop_app_stamp_names_the_app_as_the_steward(account: Account) -> N
     assert done.returncode == 1
     assert "Hermes is managed by the desktop app." in done.stdout
     assert who.code.exists()
+
+
+def _as_the_image(who: Account) -> None:
+    """The image's /opt/hermes: a runtime bundle's stamp, and the method file the Dockerfile writes."""
+    (who.code / "install-stamp.json").write_text('{"distribution": "runtime", "payload": "runtime"}\n')
+    (who.code / ".install_method").write_text("docker\n")
+
+
+@pytest.mark.parametrize("flags", [["--yes"], ["--data", "--yes"]])
+def test_a_docker_image_points_at_the_volume_for_its_data(account: Account, flags: list[str]) -> None:
+    """In the image the home is the mounted volume and also the account's home (HOME=/opt/data), which no
+    command inside the container removes: both the code refusal and `--data` say where the data lives and
+    how the host removes it, and change nothing."""
+    who = account
+    shutil.rmtree(who.code / ".git")
+    _as_the_image(who)
+    done = subprocess.run(who.argv(*flags), env={**who.env(), "HOME": str(who.root)}, cwd=who.home,
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=False)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"is in {who.root}, the volume this container" in done.stdout, done.stdout
+    assert "docker rm -v <container>" in done.stdout and "docker volume rm <volume>" in done.stdout
+    assert "hermes uninstall --data" not in done.stdout
+    assert who.code.exists() and (who.root / "config.yaml").is_file() and (who.root / "state.db").is_file()
+
+
+def test_a_profiles_data_is_removed_inside_the_image_as_anywhere(account: Account) -> None:
+    """A profile's home under the volume is not the volume: `--data` removes it as it does outside."""
+    who = account
+    shutil.rmtree(who.code / ".git")
+    _as_the_image(who)
+    env = {**who.env(), "HOME": str(who.root), "HERMES_HOME": str(who.profile)}
+    done = subprocess.run(who.argv("--data", "--yes"), env=env, cwd=who.home, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=120, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (who.profile / "config.yaml").exists()
+    assert (who.root / "config.yaml").is_file() and who.code.exists()
+
+
+_HOUSEKEEPING = """
+import itertools, os, pathlib, sys
+pack = pathlib.Path(".git/objects/pack")
+print("writing", flush=True)
+for n in itertools.count():
+    pack.mkdir(parents=True, exist_ok=True)
+    (pack / f".tmp-{n % 50}").write_bytes(b"x")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="git's detached gc is a POSIX process group")
+def test_git_housekeeping_left_running_in_the_checkout_is_stopped_before_it_is_removed(account: Account) -> None:
+    """A `git gc --auto` forked detached by an earlier commit or fetch in the checkout keeps writing into
+    `.git` (`.git/gc.pid` names it): the removal stopped with "Directory not empty" (the network test's
+    intermittent leftover). The stand-in leads its own session in the checkout, as git's daemonized gc does."""
+    who = account
+    writer = subprocess.Popen([sys.executable, "-I", "-c", _HOUSEKEEPING], cwd=who.code, start_new_session=True,
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert writer.stdout is not None and writer.stdout.readline() == "writing\n"
+        (who.code / ".git" / "gc.pid").write_text(f"{writer.pid} {socket.gethostname()}")
+        done = who.run("--yes")
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert f"Stopped git's background housekeeping in the checkout (process {writer.pid})" in done.stdout
+        assert writer.wait(timeout=30) != 0
+        assert not who.code.exists()
+    finally:
+        writer.kill()
+        writer.wait()

@@ -469,3 +469,12 @@ fills the write bucket (Anthropic, Bedrock, chat with main's _CHAT_USAGE_SHAPE n
 `usage.input_tokens` and sets `cache_write_tokens` (your 461acdce41 subtracts in `_delta` itself: on merge keep
 mine, which subtracts the write too, so it is not subtracted twice); `insert_message` adds `cache_write_tokens`;
 rpc/live/engine.py's live usage is uncached as well. Differential tests/differential/test_agent_usage_counters_vs_main.py.
+
+## From scale (2026-12-14 09:50 UTC): kanban board open re-runs the schema reconcile on every open
+Measured on the scale fixture (gateway run, runs/1214/gw-after.json, rewrite c8931c300a): `PRAGMA table_info(tasks)`
+is the most repeated statement of every gateway action: 216 times in the 9.5 s to /health, 36 during one
+GET /api/sessions, 252 across 40 list pages. Source: store/kanban.py:327 `open_board` -> `Database.open(..., plan(zone))`
+runs the upgrade plan's checks (`_columns`, kanban.py:363) on every open; the gateway's kanban notifier opens the board
+every 5 s (gateway's note in plans/scale.md). main caches the reconcile per (st_dev, st_ino, schema_version). Yours
+(store owner): a per-process cache of "this file at this identity and version is reconciled". The scale budgets leave
+the gateway list actions unbudgeted until then (scripts/bench/scale/budgets.json).

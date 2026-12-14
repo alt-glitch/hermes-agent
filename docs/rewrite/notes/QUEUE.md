@@ -429,3 +429,4 @@ core (store/model/tools/agent), cli, pm (+packaging later), rpc (+packages/wire,
 - 22:49 13-12: storage audit done (71 GB reclaimed; Docker ~177 GB on this disk; VHDX at its 1 TB cap). disk-guard.sh --loop 600 running (floor 150 GB, pytest temp idle 45 min + dead lock pid), replacing prune-pytest-tmp.sh. cli worker told to fix the 4 GB/session fixture in test_cli_version_vs_main.py.
 - 2026-12-13T23:03:15Z DISK GUARD: / had 144 GB free (floor 150 GB); deleted 67 old pytest temp / full-suite result folders, now 163 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
 - 08:54 14-12: Windows lost power 08:21 UTC (Kernel-Power 41). Checkpointed 7 worktrees, restarted state page, disk guard, sync loop; relaunching all workers.
+- 2026-12-14T09:25:34Z DISK GUARD: / had 131 GB free (floor 150 GB); deleted 27 old pytest temp / full-suite result folders, now 128 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.

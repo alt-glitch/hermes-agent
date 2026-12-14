@@ -2360,8 +2360,11 @@ class RunCommand:
     line: str
     """The whole line as typed, starting with "/"."""
     session: SessionId | None = None
-    answer: str | None = None
-    """The key of the choice the user made when `line` answered with `CommandResult.confirm`."""
+    answer: str = ""
+    """The key of the choice the user made when `line` answered with `CommandResult.confirm` (empty: none made)."""
+    create: NewSession | None = None
+    """A conversation not stored yet (a draft, `session` null): how a turn the command starts creates it (the
+    draft's model, title...), and `cwd` the folder the command reads (`/init`, `/diff`) until it is stored."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -236,3 +236,9 @@ can reach or is told, or departs from main.
   docs/: empty, so the full suite on mpwt at 5a4d9298ee covers its code). checks.sh at ab1f1abe06: all clean
   (`_refs/tmp/tokens/checks-mp1b.txt`). test_core_tools_surface.py 9/9 at the tokens head; the stock-cli surface
   test also passes on integration ce4cc541d0 now. Proposals P1-P8 refreshed with MP1 figures, saving/risk/guide each.
+- 09:35 integration moved to 01cb94757f (batch 7: core's `Ran`, codemode's `ToolContext.tools`). Killed the MP1
+  full suite on mpwt at 5a4d9298ee (base stale; shards at 12-74%, none failed bar 3 dots marked F not yet read).
+  Merged -> 16b7349207: conflicts turn.py/dispatch.py/types.py resolved as planned in core-v1 "From tokens"
+  (fit `ran.outcome`, keep the Ran via `turn._fitted`, batch-saved => Ran.capped=True; `_spill` no longer sets
+  ToolOutcome.capped, which moved to Ran). ty + ruff(F,I001,TID251) clean. Targeted run -> targeted-mp1c.txt.
+  Next: checks.sh, then full suite on mpwt moved to 16b7349207 (full-mp1.txt).
