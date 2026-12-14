@@ -24,6 +24,23 @@ class OpSync(Args):
                              help='Actually export resolved values into the current shell (default: dry-run)')]
 
 
+class BwToken(Args):
+    access_token: Annotated[str | None, A('--access-token',
+                                          help='Provide the new token non-interactively (default: masked prompt)')]
+    no_verify: Annotated[bool, A('--no-verify', action='store_true',
+                                 help='Store without probing Bitwarden first (not recommended)')]
+
+
+class OpToken(Args):
+    token: Annotated[str | None, A('--token', help='Provide the new token non-interactively (default: masked prompt)')]
+    no_verify: Annotated[bool, A('--no-verify', action='store_true',
+                                 help='Store without probing 1Password first (not recommended)')]
+
+
+class BwInstall(Args):
+    force: Annotated[bool, A('--force', action='store_true', help='Verify and repair the managed copy')]
+
+
 _secrets = handlers('hermes.cli.commands.secrets')
 
 NODES = (
@@ -48,22 +65,17 @@ NODES = (
     )),
     C(('secrets', 'bitwarden', 'status'), handler=_secrets('bitwarden_status'),
       help='Show config + binary + token validation status'),
-    C(('secrets', 'bitwarden', 'token'),
+    C(('secrets', 'bitwarden', 'token'), handler=_secrets('bitwarden_token'),
       help='Rotate the access token: validate a new one and store it in .env',
-      arguments=(
-        A('--access-token', help='Provide the new token non-interactively (default: masked prompt)'),
-        A('--no-verify', action='store_true', help='Store without probing Bitwarden first (not recommended)'),
-    )),
+      arguments=BwToken),
     C(('secrets', 'bitwarden', 'sync'), handler=_secrets('bitwarden_sync'),
       help='Fetch secrets now and report what changed',
       arguments=BwSync),
     C(('secrets', 'bitwarden', 'disable'), handler=_secrets('bitwarden_disable'),
       help='Turn off the Bitwarden integration'),
-    C(('secrets', 'bitwarden', 'install'),
+    C(('secrets', 'bitwarden', 'install'), handler=_secrets('bitwarden_install'),
       help='Install the PM-pinned bws binary',
-      arguments=(
-        A('--force', action='store_true', help='Verify and repair the managed copy'),
-    )),
+      arguments=BwInstall),
     C(('secrets', 'onepassword'),
       aliases=('op', '1password'),
       help='1Password (op:// references) integration',
@@ -80,12 +92,9 @@ NODES = (
     )),
     C(('secrets', 'onepassword', 'status'), handler=_secrets('onepassword_status'),
       help='Show config + op binary + references'),
-    C(('secrets', 'onepassword', 'token'),
+    C(('secrets', 'onepassword', 'token'), handler=_secrets('onepassword_token'),
       help='Rotate the service-account token: validate and store it in .env',
-      arguments=(
-        A('--token', help='Provide the new token non-interactively (default: masked prompt)'),
-        A('--no-verify', action='store_true', help='Store without probing 1Password first (not recommended)'),
-    )),
+      arguments=OpToken),
     C(('secrets', 'onepassword', 'set'), handler=_secrets('onepassword_set'),
       help='Map an env var to an op:// reference',
       arguments=OpSet),

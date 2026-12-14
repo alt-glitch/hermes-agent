@@ -108,10 +108,10 @@ def find(home: Path, environ: Mapping[str, str]) -> Path | None:
     return tool.executable if tool is not None else None
 
 
-def install(home: Path, environ: Mapping[str, str]) -> Path:
-    """Hermes' pinned `bws`, installed when it is missing (`hermes secrets bitwarden install`)."""
+def install(home: Path, environ: Mapping[str, str], *, verify: bool = False) -> Path:
+    """Hermes' pinned `bws`, installed when it is missing; *verify* checks (and repairs) one already there."""
     try:
-        return ensure_tool(Layout.resolve({**environ, "HERMES_HOME": str(home)}), "bws").executable
+        return ensure_tool(Layout.resolve({**environ, "HERMES_HOME": str(home)}), "bws", verify=verify).executable
     except InstallError as error:
         raise SecretsError(str(error), ErrorKind.BINARY_MISSING) from error
 

@@ -156,6 +156,14 @@ class _Cache:
         except OSError:
             partial.unlink(missing_ok=True)
 
+    def clear(self, home: Path, basename: str) -> None:
+        """Forget *basename*'s pulls for *home*, here and on disk: after a token rotation the next start reads fresh
+        instead of serving what the old token fetched (`main`'s `clear_caches`)."""
+        with self._lock:
+            for key in [k for k in self._memory if k[0] == str(home) and k[1] == basename]:
+                del self._memory[key]
+        (home / basename).unlink(missing_ok=True)
+
 
 CACHE = _Cache()
 

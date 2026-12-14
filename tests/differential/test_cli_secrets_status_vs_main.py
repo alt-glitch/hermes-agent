@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
 
+from hermes.core.config.env import EnvFile
+
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 NEW = Path(sys.executable).parent / "hermes"
 PROJECT = "0d5b2bd6-1c2f-4d73-9b1e-3a4c5d6e7f80"
@@ -63,10 +65,10 @@ ONEPASSWORD = "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n"
 
 
 def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: str,
-         args: list[str]) -> tuple[int, str, str, list[str]]:
+         args: list[str], *, fresh: bool = True) -> tuple[int, str, str, list[str]]:
     side = tmp / ("main" if main else "ours")  # the same length: Rich truncates the binary path alike
     home, tools = side / "home", side / "tools"
-    home.mkdir(parents=True)
+    home.mkdir(parents=True, exist_ok=not fresh)
     tools.mkdir()
     for name, text in (("bws", BWS), ("op", OP)):
         (tools / name).write_text(text)
@@ -138,3 +140,41 @@ def test_status_and_sync_read_as_mains(tmp_path: Path, case: str) -> None:
     vault, config, dotenv, args = CASES[case]
     theirs, ours = (_run(main, tmp_path, vault, config, dotenv, args) for main in (True, False))
     assert ours == theirs, (theirs, ours)
+
+
+def _env_values(tmp: Path, side: str) -> dict[str, str]:
+    return EnvFile.parse((tmp / side / "home" / ".env").read_bytes()).raw
+
+
+TOKENS = {
+    "bw-accepted": ({"projects": [{"id": PROJECT, "name": "p"}]}, BITWARDEN, TOKEN,
+                    ["secrets", "bitwarden", "token", "--access-token", "0.fresh-token"]),
+    "bw-project-not-visible": ({"projects": [{"id": "11111111-2222-3333-4444-555555555555", "name": "q"}]},
+                               BITWARDEN, TOKEN, ["secrets", "bw", "token", "--access-token", "0.fresh-token"]),
+    "bw-rejected": ({"projects_error": 'Error:\n   0: [400 Bad Request] {"error":"invalid_client"}\n'}, BITWARDEN,
+                    TOKEN, ["secrets", "bitwarden", "token", "--access-token", "0.fresh-token"]),
+    "bw-unchecked-off": ({}, "", "", ["secrets", "bitwarden", "token", "--no-verify", "--access-token", "pasted"]),
+    "bw-no-tty": ({}, "", "", ["secrets", "bitwarden", "token"]),
+    "op-accepted": ({"whoami": "Email: ana@example.com"}, ONEPASSWORD, "",
+                    ["secrets", "onepassword", "token", "--token", "ops_fresh"]),
+    "op-rejected": ({}, ONEPASSWORD, "", ["secrets", "onepassword", "token", "--token", "ops_fresh"]),
+    "op-missing": ({}, ONEPASSWORD + "    binary_path: /nowhere/op\n", "",
+                   ["secrets", "op", "token", "--token", "ops_fresh"]),
+    "op-unchecked-off": ({}, "", "", ["secrets", "onepassword", "token", "--no-verify", "--token", "ops_fresh"]),
+}
+
+
+@pytest.mark.parametrize("case", TOKENS)
+def test_token_rotation_reads_and_stores_as_mains(tmp_path: Path, case: str) -> None:
+    """The new token reaches `.env` only once checked, and the old token's cached pulls go with it (main's
+    rotate_token)."""
+    vault, config, dotenv, args = TOKENS[case]
+    for side in ("main", "ours"):
+        (tmp_path / side / "home").mkdir(parents=True)
+        for cache in ("bws_cache.json", "op_cache.json"):
+            (tmp_path / side / "home" / cache).write_text("{}")
+    theirs, ours = (_run(main, tmp_path, vault, config, dotenv, args, fresh=False) for main in (True, False))
+    assert ours == theirs, (theirs, ours)
+    assert _env_values(tmp_path, "ours") == _env_values(tmp_path, "main")
+    caches = [sorted(p.name for p in (tmp_path / side / "home").glob("*_cache.json")) for side in ("main", "ours")]
+    assert caches[0] == caches[1], caches

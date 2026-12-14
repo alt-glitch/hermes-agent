@@ -6,10 +6,11 @@ config.yaml. Text from outside (a reference, an error) is escaped before Rich re
 shown, not read as markup.
 """
 
+import getpass
 import io
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from rich.console import Console
@@ -26,7 +27,7 @@ from hermes.secrets import bitwarden as bws
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.secrets import BwSync, OpRemove, OpSet, OpSync
+    from hermes.cli.table.secrets import BwInstall, BwSync, BwToken, OpRemove, OpSet, OpSync, OpToken
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -368,3 +369,126 @@ def onepassword_sync(ctx: Context[OpSync]) -> int:
                   "invocation.  Re-run with [cyan]--apply[/cyan] to export into the current shell instead.")
     return 0
 
+
+
+# -- token and install (main's cmd_token / cmd_install, _secrets_common.rotate_token) --
+
+_NOT_BSM_TOKEN = ("[yellow]Warning: token doesn't start with '0.' — usually that means you pasted something other "
+                  "than a BSM access token.[/yellow]")
+_OP_DOCS = "https://developer.1password.com/docs/cli/get-started/"
+
+
+def _rotate(ctx: Context[object], console: Console, given: str | None, token_env: str, *, flag: str, intro: str,
+            verify: Callable[[str], bool] | None, cache: str, disabled_note: str | None) -> int:
+    """Ask for the token (or take *given*), check it unless *verify* is None, and only then store it in `.env` and
+    forget the old token's cached pulls: a bad paste never replaces a working token."""
+    token = (given or "").strip()
+    if not token:
+        if not sys.stdin.isatty():
+            console.print(f"[red]No TTY — pass the token with {flag}.[/red]")
+            return 1
+        console.print(intro)
+        token = getpass.getpass(f"Paste new token ({token_env}): " if flag == "--token"
+                                else f"Paste new access token ({token_env}): ").strip()
+    if not token:
+        console.print("[red]Empty token, aborting.[/red]")
+        return 1
+    if verify is not None and not verify(token):
+        return 1
+    store = ConfigStore(ctx.home.path)
+    store.set_secret(token_env, token)
+    sources.CACHE.clear(ctx.home.path, cache)
+    console.print(f"[green]✓[/green] stored in {store.env_path} as {token_env}.  Takes effect on the next Hermes "
+                  "invocation.")
+    if disabled_note:
+        console.print(disabled_note)
+    return 0
+
+
+def bitwarden_token(ctx: Context[BwToken]) -> int:
+    if _elsewhere(ctx):
+        return 1
+    console = Console()
+    environ = effective.secrets(ctx)
+    section = _settings(ctx, environ).bitwarden
+    token_env = section.access_token_env or "BWS_ACCESS_TOKEN"
+
+    def verify(token: str) -> bool:
+        if not token.startswith("0."):
+            console.print(_NOT_BSM_TOKEN)
+        if ctx.args.no_verify:
+            return True
+        try:
+            binary = bws.find(ctx.home.path, environ) or bws.install(ctx.home.path, environ)
+        except bws.SecretsError:
+            console.print("[red]bws binary not available — cannot verify.  Re-run with --no-verify to store "
+                          "anyway.[/red]")
+            return False
+        console.print("Verifying against Bitwarden…")
+        found = bws.projects(binary, token, environ, section.server_url.strip())
+        if found.found is None:
+            _probe(console, found)
+            console.print("[red]✗ Token verification failed (see above) — nothing was changed.[/red]")
+            return False
+        count = len(found.found)
+        console.print(f"[green]✓ Token accepted[/green] ({count} project{'s' if count != 1 else ''} visible).")
+        if section.project_id and found.found and section.project_id not in {p.get("id") for p in found.found}:
+            console.print(f"[yellow]Warning: configured project {section.project_id} is not visible to this machine "
+                          "account.  Grant it access in the Bitwarden web app or re-run `hermes secrets bitwarden "
+                          "setup` to pick a different project.[/yellow]")
+        return True
+
+    return _rotate(ctx, console, ctx.args.access_token, token_env, flag="--access-token",
+                   intro="Create a new token in the Bitwarden web app:\n  Secrets Manager → Machine accounts → "
+                         "[your account] → Access tokens → Create access token\n",
+                   verify=verify, cache="bws_cache.json",
+                   disabled_note=None if section.enabled else (
+                       "[yellow]Note: the Bitwarden integration is currently disabled — run `hermes secrets "
+                       "bitwarden setup` (or set secrets.bitwarden.enabled: true) to turn it on.[/yellow]"))
+
+
+def onepassword_token(ctx: Context[OpToken]) -> int:
+    if _elsewhere(ctx):
+        return 1
+    console = Console()
+    environ = effective.secrets(ctx)
+    section = _settings(ctx, environ).onepassword
+    token_env = section.service_account_token_env or "OP_SERVICE_ACCOUNT_TOKEN"
+
+    def verify(token: str) -> bool:
+        op = sources.op_binary(section, environ)
+        if op is None:
+            console.print(f"[red]op CLI not found — install it ({_OP_DOCS}) or re-run with --no-verify to store "
+                          "anyway.[/red]")
+            return False
+        console.print("Verifying with `op whoami`…")
+        probe = sources.whoami(op, section.account, environ, token=token)
+        if not probe.identity:
+            failure = (f"Could not verify the token: op did not run ({_safe(probe.detail)})" if not probe.ran
+                       else f"op did not accept the token: {_safe(probe.detail)}")
+            console.print(f"[red]✗ {failure} — nothing was changed.[/red]")
+            if not probe.ran:
+                console.print("  Re-run with --no-verify to store it anyway.")
+            return False
+        console.print(f"[green]✓ Token accepted[/green] ({_safe(probe.identity)}).")
+        return True
+
+    return _rotate(ctx, console, ctx.args.token, token_env, flag="--token",
+                   intro="Create a new service-account token at https://my.1password.com → Developer → Service "
+                         "Accounts.\n",
+                   verify=None if ctx.args.no_verify else verify, cache="op_cache.json",
+                   disabled_note=None if section.enabled else (
+                       "[yellow]Note: the 1Password integration is currently disabled — run `hermes secrets "
+                       "onepassword setup` to turn it on.[/yellow]"))
+
+
+def bitwarden_install(ctx: Context[BwInstall]) -> int:
+    console = Console()
+    environ = effective.secrets(ctx)
+    try:
+        path = bws.install(ctx.home.path, environ, verify=True)
+    except bws.SecretsError as error:
+        console.print(f"[red]Install failed: {_safe(str(error))}[/red]")
+        return 1
+    console.print(f"[green]✓[/green] {path}  ({sources.helper_version(path, environ)})")
+    return 0
