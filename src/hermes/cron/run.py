@@ -76,8 +76,9 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         from hermes.agent import EndReason, Session, SessionOptions
 
         execution = environ.get("HERMES_CRON_EXECUTION_ID")
-        where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
-        if job.workdir and where == cwd:
+        usable = bool(job.workdir) and Path(job.workdir).is_dir()
+        where = Path(job.workdir) if usable else cwd
+        if job.workdir and not usable:
             log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
         options = SessionOptions(
             source="cron", platform="cron", oneshot=True, detached_results=False,
@@ -86,7 +87,7 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
             toolsets=job.toolsets,
             # the project's context files only in a configured workdir (`main` #9441: a job without one ran in the
             # home and relayed its AGENTS.md); SOUL.md always
-            project_files=where != cwd)
+            project_files=usable)
         with Session.open(home, environ=environ, cwd=where, options=options) as session, \
                 Background("cron-run") as watch:  # the watcher ends with the run (it used to wait forever)
             if lost.is_set():

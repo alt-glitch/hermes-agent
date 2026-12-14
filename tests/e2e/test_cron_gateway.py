@@ -221,9 +221,9 @@ def test_a_webhook_route_fires_a_job_now_and_status_says_the_gateway_runs_cron(w
     assert "  Cron jobs: run here for default\n" in shown.stdout, shown.stdout
 
 
-@pytest.mark.parametrize("workdir", [False, True], ids=["no-workdir", "workdir"])
+@pytest.mark.parametrize("workdir", ["", "project", "home"], ids=["no-workdir", "workdir", "workdir-is-home"])
 def test_a_job_reads_project_files_only_in_its_workdir_and_soul_always(world: dict[str, Any], tmp_path: Path,
-                                                                       workdir: bool) -> None:
+                                                                       workdir: str) -> None:
     """`main` #9441 (cron/scheduler.py `skip_context_files=not bool(workdir)`, `load_soul_identity=True`): a job
     without a workdir runs in the home and must not carry the home's AGENTS.md (a job relaying its output leaked
     it); a job with one reads that project's files. SOUL.md is the profile's identity either way."""
@@ -234,7 +234,10 @@ def test_a_job_reads_project_files_only_in_its_workdir_and_soul_always(world: di
     project.mkdir()
     (project / "AGENTS.md").write_text("PROJECT-AGENTS-MARK: this project's rules.\n")
     due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
-    job = _record("c3d4e5f6a1b2", "inbox", due, workdir=str(project) if workdir else None)
+    # a workdir that happens to be where the scheduler runs (the home) is still a configured workdir (main keys on
+    # the setting, not on the directory differing)
+    chosen = {"": None, "project": str(project), "home": str(home)}[workdir]
+    job = _record("c3d4e5f6a1b2", "inbox", due, workdir=chosen)
     (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job], "updated_at": due.isoformat()}, indent=2))
 
     chat = world["launch"]()
@@ -246,5 +249,5 @@ def test_a_job_reads_project_files_only_in_its_workdir_and_soul_always(world: di
     text = system["content"] if isinstance(system["content"], str) else "".join(
         p.get("text", "") for p in system["content"])
     assert "SOUL-MARK" in text
-    assert "HOME-AGENTS-MARK" not in text
-    assert ("PROJECT-AGENTS-MARK" in text) is workdir
+    assert ("HOME-AGENTS-MARK" in text) is (workdir == "home")
+    assert ("PROJECT-AGENTS-MARK" in text) is (workdir == "project")
