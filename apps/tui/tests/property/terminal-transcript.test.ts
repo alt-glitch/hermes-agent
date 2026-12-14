@@ -324,3 +324,36 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
   expect(after.filter(l => l.includes('stopped by you'))).toHaveLength(1)
   expect(rows().at(-1)).toBe('  ■ stopped by you · 3.0s')
 })
+
+test('a background process is drawn under the call that started it, never another run of its command', () => {
+  const session = parseId('SessionId', 'chat')
+  const calls = ['call_a', 'call_b', 'call_c'].map(c => parseId('ToolCallId', c))
+  const ids = ['proc_00000000000a', 'proc_00000000000b'].map(p => parseId('ProcId', p))
+  const [a, b, c] = calls
+  const [pa, pb] = ids
+  if (!session || !a || !b || !c || !pa || !pb) throw new Error('bad id')
+  const state = new SessionState(session)
+  const run = (id: typeof pa, call: typeof a | null, at: number) => ({
+    id,
+    command: 'npm run dev',
+    cwd: '/w',
+    backend: 'local' as const,
+    pty: false,
+    started_by: { session: 'chat', turn: 1, call, via: 'terminal' as const },
+    started_at: at,
+    notify: false,
+    heartbeat_s: 0,
+    persist: false,
+    state: { kind: 'running' as const, since: at },
+    output: { seen: 0, kept: 0, tail: '', tail_cut: 0, truncated: false, receipt: null, read: false },
+    watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
+  })
+  // Two runs of one command; the later one started first (start times say nothing about which call it was).
+  state.work.receive({ kind: 'process.changed', process: run(pa, b, 100) })
+  state.work.receive({ kind: 'process.changed', process: run(pb, a, 50) })
+  expect(state.processOf(a)?.id).toBe(pb)
+  expect(state.processOf(b)?.id).toBe(pa)
+  // A call that started no process (a foreground run of the same command) draws none.
+  expect(state.processOf(c)).toBeUndefined()
+})
