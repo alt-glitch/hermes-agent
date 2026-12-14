@@ -13,7 +13,6 @@ import json
 import keyword
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
 
 # Never callable from a program: no nested programs; the person's answers and child agents stay the model's.
 EXCLUDED = frozenset({"execute_code", "clarify", "delegate_task", "tool_search", "tool_describe", "tool_call"})
@@ -70,7 +69,7 @@ def callable_name(name: str) -> bool:
     return name.isidentifier() and not keyword.iskeyword(name) and name not in HELPERS and not hasattr(builtins, name)
 
 
-def stub(name: str, schema: Mapping[str, Any]) -> Stub | None:
+def stub(name: str, schema: Mapping[str, object]) -> Stub | None:
     """The function for tool *name*, or None when only `call_tool` can reach it."""
     if not callable_name(name):
         return None

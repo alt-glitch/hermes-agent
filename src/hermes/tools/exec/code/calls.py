@@ -27,15 +27,15 @@ _FOREGROUND_ONLY = ("background", "pty", "notify", "notify_on_complete", "watch_
 def sandbox_tools(ctx: ToolContext) -> frozenset[str]:
     """The sandbox tools this conversation offers (a disabled toolset's tools are not among them: main
     f75b1d21b4, 812b6f0f40); every one when no surface is known (a host that calls the handler directly)."""
-    if ctx.surface is None:
+    if ctx.tools is None:
         return SANDBOX_TOOLS
-    return SANDBOX_TOOLS & (ctx.surface.names | ctx.surface.deferred)
+    return SANDBOX_TOOLS & (ctx.tools.names | ctx.tools.deferred)
 
 
 def _surface(ctx: ToolContext, tools: frozenset[str]) -> ToolSurface:
     """The conversation's surface, or one holding just the sandbox tools when the host keeps none."""
-    if ctx.surface is not None:
-        return ctx.surface
+    if ctx.tools is not None:
+        return ctx.tools
     table = registry.load()
     specs = {name: table[name] for name in sorted(tools) if name in table}
     definitions = tuple({"type": "function", "function": {**spec.schema, "name": name}} for name, spec in specs.items())

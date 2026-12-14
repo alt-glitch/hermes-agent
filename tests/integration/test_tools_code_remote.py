@@ -124,7 +124,7 @@ def test_stale_tool_calls_cannot_spend_the_next_cells_grant(context: tuple[ToolC
     second = _run(ctx, "event.set()\nthread.join()\nprint(result)")
     assert "inactive cell" in second["output"] and second["tool_calls_made"] == 0
     assert not (Path(guest.home) / "late").exists()
-    no_tools = replace(ctx, surface=ToolSurface(tools=()))   # a conversation whose toolsets offer none of the seven
+    no_tools = replace(ctx, tools=ToolSurface(tools=()))   # a conversation whose toolsets offer none of the seven
     third = _run(no_tools, "import hermes_tools\nprint(hasattr(hermes_tools, 'write_file'))")
     assert third["kernel"]["state_reset"] and third["output"] == "False\n"
 

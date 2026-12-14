@@ -109,7 +109,7 @@ def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
 def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, *, reset: bool) -> str:
     """Code mode: the program's calls go through `ProgramRun` (every tool of the conversation, typed failures,
     concurrent reads, a published `Program`); where the program runs is execute_code's, unchanged."""
-    surface = ctx.surface or default_surface()
+    surface = ctx.tools or default_surface()
     program = ProgramRun(ctx, surface, settings.max_tool_calls)
     stubs = (signatures.stub(name, surface.served(name) or spec.schema) for name in sorted(program.tools)
              if (spec := surface.lookup(name)) is not None)

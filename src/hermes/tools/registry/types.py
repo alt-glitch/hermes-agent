@@ -388,7 +388,7 @@ class ToolContext:
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
     delegated: bool = False            # a child keeps its interpreter between cells until its task ends
-    surface: ToolSurface | None = None  # the conversation's tools, set by `dispatch.run` for the call it runs
+    tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
 
     def check_profile(self) -> None:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
