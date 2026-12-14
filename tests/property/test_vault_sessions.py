@@ -59,6 +59,9 @@ step = st.one_of(
 # A use moves expiry later, so the first timer fires early, finds nothing idle and arms again for the rest.
 @example([("unlock", Manager.BITWARDEN), ("wait", 50.0), ("use", Manager.BITWARDEN), ("wait", 60.0),
           ("read", Manager.BITWARDEN), ("wait", 45.0), ("read", Manager.BITWARDEN)])
+# The float edge where `now - last_used >= idle` and `last_used + idle - now` disagreed: one deadline settles it.
+@example([("unlock", Manager.BITWARDEN), ("wait", 60.09999999999998), ("use", Manager.BITWARDEN), ("wait", 100.0),
+          ("read", Manager.BITWARDEN)])
 def test_a_token_lives_exactly_until_idle_or_lock(steps: list[tuple[str, object]]) -> None:
     clock = Clock()
     timers = Timers(clock)
@@ -74,14 +77,14 @@ def test_a_token_lives_exactly_until_idle_or_lock(steps: list[tuple[str, object]
             for manager in Manager if arg is None else (arg,):
                 used.pop(manager, None)
         elif kind == "use" and isinstance(arg, Manager):
-            alive = arg in used and clock.now - used[arg] < IDLE
+            alive = arg in used and used[arg] + IDLE > clock.now
             assert (sessions.token(arg) == f"token-{arg}") is alive
             if alive:
                 used[arg] = clock.now
             else:
                 used.pop(arg, None)
         elif kind == "read" and isinstance(arg, Manager):
-            alive = arg in used and clock.now - used[arg] < IDLE
+            alive = arg in used and used[arg] + IDLE > clock.now
             assert sessions.unlocked(arg) is alive
             if not alive:
                 used.pop(arg, None)
@@ -91,7 +94,7 @@ def test_a_token_lives_exactly_until_idle_or_lock(steps: list[tuple[str, object]
             while due := [t for t in timers.armed if not t[2].cancelled and t[0] <= clock.now]:
                 timers.armed.remove(due[0])
                 due[0][1]()
-            for manager in [m for m, at in used.items() if clock.now - at >= IDLE]:
+            for manager in [m for m, at in used.items() if at + IDLE <= clock.now]:
                 del used[manager]
                 # Expired by the timer: gone without anyone asking.
                 assert repr(sessions).count(manager.value) == 0

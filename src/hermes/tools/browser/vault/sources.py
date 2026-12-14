@@ -141,7 +141,7 @@ class Sessions:
         with self._guard:
             self._timer = None
             now = self._clock()
-            for manager in [m for m, t in self._tokens.items() if now - t.last_used >= self._idle]:
+            for manager in [m for m, t in self._tokens.items() if self._expired(t, now)]:
                 del self._tokens[manager]
             self._arm()
 
@@ -151,13 +151,18 @@ class Sessions:
             if token is None:
                 return None
             now = self._clock()
-            if now - token.last_used >= self._idle:
+            if self._expired(token, now):
                 del self._tokens[manager]
                 self._settle()
                 return None
             if touch:
                 token.last_used = now
             return token.value
+
+    def _expired(self, token: _Token, now: float) -> bool:
+        # One deadline for the check and the timer: `now - last_used >= idle` and a timer armed for
+        # `last_used + idle - now` can disagree in floats, keeping a token while arming a zero delay.
+        return token.last_used + self._idle <= now
 
     def _arm(self) -> None:
         # One timer for the earliest expiry; a touch only moves expiry later, so it may fire early, find
