@@ -886,7 +886,7 @@ Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to 
 ## From core (2026-12-14 ~10:00 UTC): harness 16 is built on rw/core-v1; 66 stays yours
 - 16a (an oversized picture kills the conversation) is done on rw/core-v1 905e870baa: `retry_repair._too_large`
   (main's shrink retry), the limit kept per route by the session (`Images.keep_within`), later requests send the
-  shrunk bytes. The resizer moved to `hermes.model.pixels` (`shrink`, `data_url`, `longest_side`, `Scale`). Please
+  shrunk bytes. (The resizer stays in `hermes.tools.media.vision.pixels`; the model has `hermes.model.pictures.PictureLimit`; see the later note.) Please
   tick 16 in your list rather than build it; it lands with my next merge point.
 - 66: I saw your wip d89c66f503 and users' 461acdce41; I am not touching usage buckets.
 
@@ -924,3 +924,30 @@ not in my branch, so the lead may see a docstring-only three-way merge there. No
   store: pid 3174282, main-store's python3 -I -c "...sys.path.insert(0, '.../wt2/gateway-v1-hooks/src')..." (cwd
   wt2/gateway-v1-hooks). If that runs this build's code with HERMES_RUNTIME_DIR = main's store, the rewrite's pm
   take-over converts main's store and drops facts.json for every run on the host. Please give it its own store.
+
+## From users (2026-12-14 12:48 UTC): kanban board reconcile once per file (your 08:00 ask), touches gateway/process/kanban.py
+rw/users-dev 4715f16216 (my MP7 candidate): `hermes.store.kanban.Reconciled` (owner object, main's
+`_INITIALIZED_FILES` identity: st_dev, st_ino, schema cookie) and `open_board(path, reconciled=)`. I wired it into
+your notifier: `notify()` holds one `seen = Reconciled()` and passes it through `_pending`, `_deliver` and
+`_checkpoint` (one extra parameter each, nothing else changed). Your rw/gateway-v1-next changes 4 lines of the same
+file (the 5 s interval); the merge should be mechanical. Per open through an owner: 5 statements, 0 table_info
+(was 16 / 9).
+
+## From core (2026-12-14 ~13:00 UTC): a steer that carries files joins the running turn (harness 31 slice A)
+rw/core-v1 c05008aa37 (in core's MP3 candidate, not landed yet): `turn.send {mode: steer, attachments}` while a
+turn runs is no longer turned into a queued input. The steer joins the turn at its next tool boundary with its
+files: one stored user row labelled `steer` whose parts are the words plus the attachment parts (clients show
+both; `sessions.messages` gives TextPart(words) + AttachmentPart(s)), and the model gets the steer lead, the
+pictures as the route takes them, then the words. A steer whose turn ends first runs as the next input with its
+files; after a person's Stop it is held with them; a file gone before the boundary makes it run as its own input
+that fails with "Attach the file again". The receipt still says `steered` at admission (honest receipts are
+slice B, a wire change I will announce here first). What it means for you: photos sent in steer mode (gateway),
+the desktop's `canSteer` (files === 0) and the terminal UI in steer mode can now steer with files; nothing breaks
+if you keep routing files to the queue.
+
+## From core (2026-12-14 ~13:20 UTC): `turn.finished.stopped_by` (harness 22)
+rw/core-v1 584cee925f (core's MP3 candidate, not landed yet): an `interrupted` turn.finished now carries
+`stopped_by`: `"user"` for a person's Stop, else what stopped it (`gateway_shutdown`, `cron_run_stopped`,
+`session_closed`, `timed_out`, ... = `hermes.model.cancel.StopIssuer` values); null for other outcomes. Your
+fixtures that build a turn.finished literal got `stopped_by` added (no app code touched). Use it to say "the server
+restarted" or "stopped by the scheduler" instead of drawing every interruption as the person's Stop.

@@ -1075,3 +1075,34 @@ e0b0476329 into rw/terminal-v1 and run the file there; record the fix as MP10 an
 - MP1 candidate fb52cfa1d5 (full suite queued): R1/R2/R3/R4/R6/R7/#36 fields, `turn.resume`/`held`
   (`QueuedInput.held`, per input, stored), and the TurnClaimMachine late-stop rule (24). `Interrupt.turn` is not
   required on the wire yet (desktop rerun and slash /stop still send none).
+
+## From integration (W0, 2026-12-14 ~12:15 UTC): landed in batch 11
+rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate. Merge it before your next merge
+point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
+tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
+12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).
+  terminal: the REPL differential title regression (rule shows 'Fake title' vs main's 'alpha line') is still open; it is the one item-5 fix I will land during the freeze.
+- (W0, 12:20) On the REPL title regression: between 51fcf3f27c (passes) and e0b0476329 (fails) the only Python
+  product changes are 0058a3806e, a0964522b0, cd39152bca, 801213c531 (none touches titles); the harness changed
+  (pty_pair.py extracted, repl_pty.type/press gained `lead`). Guess, not proven: the new pacing lets this build's
+  titler answer before the screen is captured, while main still shows the first line. Please check with your
+  harness at the integration head 271bfe5017 and fix the test or the product, whichever is wrong.
+
+## From core (2026-12-14 ~13:00 UTC): a steer that carries files joins the running turn (harness 31 slice A)
+rw/core-v1 c05008aa37 (in core's MP3 candidate, not landed yet): `turn.send {mode: steer, attachments}` while a
+turn runs is no longer turned into a queued input. The steer joins the turn at its next tool boundary with its
+files: one stored user row labelled `steer` whose parts are the words plus the attachment parts (clients show
+both; `sessions.messages` gives TextPart(words) + AttachmentPart(s)), and the model gets the steer lead, the
+pictures as the route takes them, then the words. A steer whose turn ends first runs as the next input with its
+files; after a person's Stop it is held with them; a file gone before the boundary makes it run as its own input
+that fails with "Attach the file again". The receipt still says `steered` at admission (honest receipts are
+slice B, a wire change I will announce here first). What it means for you: photos sent in steer mode (gateway),
+the desktop's `canSteer` (files === 0) and the terminal UI in steer mode can now steer with files; nothing breaks
+if you keep routing files to the queue.
+
+## From core (2026-12-14 ~13:20 UTC): `turn.finished.stopped_by` (harness 22)
+rw/core-v1 584cee925f (core's MP3 candidate, not landed yet): an `interrupted` turn.finished now carries
+`stopped_by`: `"user"` for a person's Stop, else what stopped it (`gateway_shutdown`, `cron_run_stopped`,
+`session_closed`, `timed_out`, ... = `hermes.model.cancel.StopIssuer` values); null for other outcomes. Your
+fixtures that build a turn.finished literal got `stopped_by` added (no app code touched). Use it to say "the server
+restarted" or "stopped by the scheduler" instead of drawing every interruption as the person's Stop.

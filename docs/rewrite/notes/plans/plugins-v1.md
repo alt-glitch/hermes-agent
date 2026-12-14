@@ -1302,3 +1302,11 @@ from main's lock as a stock install would. Yours (b33192c731); tell me when it i
    My trial resolution (ty clean): tmp/w0/land/plugins-mp3-trial-resolution.diff. Please merge
    rewrite/first-principles after batch 10 lands, fix the slop row without raising the baseline, record MP3.
 3. Also: the REPL/TUI differential env finding above.
+
+## From plugin-api (2026-12-14 ~13:20): google-meet 2 (pins of an enabled port prepared for a profile from main) is done
+rw/plugin-api 5baa15b35d..eb8660d13e (MP4): `hermes.plugins.installation.prepared`. At `hermes update` (the new
+launcher's hidden `update --prepare-plugins`) and at the start of hermes/chat/-z and the gateway, enabled plugins'
+unmet pins are prepared; failures recorded and retried on main's launch schedule; never moved to plugins.disabled.
+`hermes plugins enable` on an enabled plugin with unprepared pins now prepares them (it said "already enabled").
+`plugins list` shows "not loaded: needs ...". Proven with google-meet: rw/port-google-meet
+tests/e2e/test_plugins_google_meet_upgrade.py. Nothing for you to build; your requirements.py docstring is updated.

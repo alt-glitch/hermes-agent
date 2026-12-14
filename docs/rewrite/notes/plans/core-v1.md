@@ -11,14 +11,60 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
-- MP1 candidate fb52cfa1d5 (rw/core-v1; ab6735cace + harness 68 and 9 tests, harness 10 MCP pager, 11 cache write; integration 51fcf3f27c merged in f0b36324a2): R1-R4, R6, R7, R9, #36,
-  cron pause, harness 4 (ids), 13, 16a, 22, 23, 24 (property), 31 (steer with files queued), 33, 37, 38, 42, 54,
-  57 part 1, 10, 68. Checks at ab6735cace (bc8a48e86f: ty, ruff, boundaries, patterns, slop, type counts clean again): checks.sh all clean (ty, ruff, boundaries, patterns, slop 0 rows, type counts 0,
-  just typecheck/lint/fmt-check 0). TS after the merge (1288a85a86, no TS since): tui 0, tern 0, desktop 0,
-  typecheck 0. Area suites + differentials with HERMES_MAIN (`_refs/tmp/core-v1/area-mp1.log`, 1288a85a86): all
-  pass except test_cli_repl_vs_main under load 65; standalone it passes but clarify-interrupted, which was the
-  Status.INTERRUPTED change (152fddbd67), reverted in 85606932fa; rerun at 85606932fa (`repl2.log`): 23 cases hit FileNotFoundError on `_refs/main-store/runtime/facts.json` (another worker re-staging main's runtime at that moment; they pass once it is back), and `secret` reads 11 vs 12 tokens: fails the same on base 51fcf3f27c (base, not mine). Full suite
-  queued from snap at ab6735cace (`full/mp1c.out`, results `full/mp1c`).
+- MP1 LANDED as ab6735cace (batch 10, integration 16912e0521). Its later candidate fb52cfa1d5 (harness 68, 9, 10,
+  11) folds into MP2 below; the old mp1c instructions (snap pinned at fb52cfa1d5, base 51fcf3f27c) are void.
+- MP2 candidate ccbc669afe (rw/core-v1 = fb52cfa1d5's harness 68/9/10/11 + 55ff947fb9 stopped flag + 9787a75315
+  + merge integration 271bfe5017, clean, contract --check 0). checks.sh: all clean (tmp/core-v1/checks/ccbc669afe.log).
+  Area suites agent/tools/rpc/cron (shards --jobs 4, tmp/core-v1/area-mp2.log): 2351 passed, 2 failed:
+  test_tools_code_vs_main (codemode's test passed a str to Cancel.set; fixed d320bfdc6e, in MP3) and
+  test_rpc_code_mode stop case (load flake: passes twice standalone at ccbc669afe). Stop-latency 4 s bound: the
+  stream mutant still red by construction (10 s stream; `.closed` appears only at its end), grace mutant caught by
+  tests/property/test_tools_exec_teardown.py. Full suite: detached run started 12:40 UTC (slot 1) on snap =
+  ccbc669afe, output `_refs/tmp/core-v1/full/mp1c.out` (ends rc=N), results `full/mp1c`. When it ends: compare
+  failures with integration 271bfe5017 (W0's full run there if any), delete `full/mp1c`, mark MP2.
+- MP3 in progress (rw/core-v1 head ff8e984fa8): c05008aa37 (31 slice A: steers carry files), dd494e0313 (37
+  residual: waiting results run when the conversation is opened), cf123cd840 (33 TLA model), abe3de5a1a +
+  073cd64fb2 + ff8e984fa8 (13d subdirectory hints, differential vs main + integration; counts at baseline),
+  d320bfdc6e (codemode differential's Cancel.set string). checks.sh at ff8e984fa8: all clean
+  (tmp/core-v1/checks/mp3.log). Area suites running from the scratch tree `_refs/tmp/core-v1/arena` (detached
+  d320bfdc6e, wrapper arena.sh with PYTHONPATH) into tmp/core-v1/area-mp3.log, so wt2/core-v1 stays editable.
+  Then 584cee925f (22 wire half: `turn.finished.stopped_by`, TS fixtures, contract regenerated) + tern bundle
+  rebuilt (next commit). TS: just typecheck/lint/fmt-check 0 at 584cee925f; tui/tern tests running into
+  tmp/core-v1/tui-mp3.log, tern-mp3.log. NEVER `git stash` here: the stash list is shared by every worktree (an
+  empty stash + pop applied rw/plugins-v1's stash@{0}; undone with `git rm` of the conflicted file, stash kept).
+  Still to do for MP3: area result, then full suite via the queue (after mp1c ends; move arena or snap to the
+  candidate head first). Surfaces told (gateway-v1/desktop-v1/terminal-v1 "From core ~13:00").
+
+## Next (core, 12:30 UTC)
+1. (done: 55ff947fb9 is in MP2.)
+2. Item 31 slice A DONE c05008aa37 on rw/core-v1-w31 (e2e 4 pass, property + picture mutant red; related suites running
+   into tmp/core-v1/w31-related.log): a steer with files joins the running turn. `Session.steer(str | UserMessage,
+   images=)`; inbox holds PendingSteer; pictures resolved in `_deliver_steers` on the turn thread (route decides
+   native/described/referenced); hinted steer images appended to `turn_images` (vision_analyze resolves them);
+   engine job->message factored out of `run()` and used by `_push_steer`; `take_steer` keeps attachments; lift
+   sessions.py:385 force-queue. Text-only steers byte-identical (pin before refactor). Replace
+   tests/e2e/test_rpc_steer_files.py with: landed (stored attachment part + provider row), turn ended first (next
+   turn with the file), Stop (held with the file), file unavailable. REASONS row (intended difference from main
+   01c3262c4e); tell gateway (photos in steer mode now join). Slice B: honest receipts (`queued`+intent steer, then
+   steer.landed / turn.started): wire change, TS fixtures, notes to gateway/terminal/desktop.
+   Before slice B: item 37 residual (boot scan for an undelivered result) per the kickoff order.
+   WORK HAPPENS IN scratch worktree `_refs/tmp/core-v1/w31` (branch rw/core-v1-w31 from ccbc669afe; wrapper
+   `_refs/tmp/core-v1/w31.sh` sets PYTHONPATH) while the area run uses wt2/core-v1; when the area run ends,
+   fast-forward rw/core-v1 to rw/core-v1-w31. New e2e there: tests/e2e/test_rpc_steer_files.py (4 cases).
+   37 residual DONE dd494e0313 (rw/core-v1-w31): `Session.results_waiting` + engine queues `completions` when a
+   stored conversation is opened (not when opened to deliver); e2e SIGKILL case passes, red before. Boot-time scan
+   of sessions nobody opens NOT built (main delivers only to the owning consumer, #64484; here: on open).
+   NOTE: after merging integration, rebuild the TUI bundle (`just tui build`): a stale dist made
+   tests/e2e/test_cli_tui_busy.py's no-mode case fail at ccbc669afe (passes after the rebuild).
+   (old) 37 residual design: at `_remember` (session opened in this process) queue `completions(key)` when
+   `session.notices()` has delegation results waiting, and at rpc boot (`Live.recover`) for parents with
+   undelivered rows in the delegation ledger (`ledger.offer`), after `Delegations.recover`. 3. Item 34: a lost admission settled `lost` with a typed row; followers held; turn.retry.
+4. Item 24 wire: `Interrupt.turn` required for user stops, `scope=session` for /stop and shutdown (desktop rerun
+   path and slash /stop first). 5. The stop cause on the rpc wire (`turn.finished`). 6. 42 residual (a background
+   child asks while a later parent turn runs). 7. 13 left: subdirectory hints, MCP instructions on first describe.
+8. Item 33 TLA model aligned: cf123cd840 (rw/core-v1-w31; formal/run.sh gateway_session as expected, 2 mutants). 9. users-dev's
+   `Admissions.hold` shape vs mine (note in users.md). 10. When MP1 lands: tell gateway (item 33 chat side),
+   terminal and slash under "From core" in their plans with the landed commit.
 
 ## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
 - wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
@@ -235,19 +281,23 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [x] **11** (hub writes the schema cache on the offering thread; three clean runs) Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
 - [x] **12** (built by tokens, rw/tokens b422f1d606; `fit_batch` keeps `Ran` when it lands second) Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
 - [~] **13** (8f0e8dc0a9: `ConversationState.epoch` + `served(key, fresh)`; read, skill_view and screenshot
-      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. Left: (d)
-      subdirectory hints, MCP instructions on first tool_describe, a screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
+      dedup reset at compaction and rewind; tests/integration/test_agent_served_after_compaction.py. (d) DONE
+      abe3de5a1a/073cd64fb2: `prompt.hints.Hints`, differential vs main's tracker + integration, reset per epoch
+      (REASONS row). Left: MCP instructions on first tool_describe (main does not send them either: skip), a
+      screenshot test, REASONS row for rewind) Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
 - [ ] **14** Keeping the prompt prefix stable across turns (broken): Per-turn instructions become a typed TURN_GUIDANCE part on the user row, not the system message; a RuntimeDelta at resume and route change makes /model a recorded reset with one marker row; persist the Anthropic split; a CacheBreak record. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): Hosted tools decided once on ToolSurface.hosted and rendered per api mode in the replaced tool's slot; property: tools[] bytes identical across turns and resume per route. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
 - [~] **16** (16a done 905e870baa + property 7cf0cadfee: `retry_repair._too_large` (main's shrink retry, 4 MB or the named
       side), `Reshaped.pictures` -> `Images.keep_within`, `Images.request` sends later pictures within it, shrunk
-      once; the resizer moved to `hermes.model.pixels`. Tests: tests/integration/test_agent_image_too_large.py (2,
-      two mutants red), tests/property/test_model_pixels_fit.py (accept-gate mutant red). Left: the limit is in
+      once; 1288a85a86: the resizer stays in `hermes.tools.media.vision.pixels` (+ `fit`), the model keeps
+      `hermes.model.pictures.PictureLimit`/`Fitter`, the session hands `fit` to `Caller(pictures=)`. Tests:
+      tests/integration/test_agent_image_too_large.py (2, two mutants red), tests/property/test_tools_pixels_fit.py
+      (accept-gate mutant red). Left: the limit is in
       memory (a resumed session pays one refusal again); 16b replay frontier (main is the same)) Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
 - [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
-- [~] **22** (80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
+- [~] **22** (wire half DONE 584cee925f: `TurnFinished.stopped_by` user | StopIssuer value; 80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
       stays), every producer typed (kanban, cron, profile, delegation, review, web_extract, Live.close =
       gateway_shutdown), exit reasons as main's; tests/integration/test_agent_stop_cause.py. Left: the cause on the
       rpc wire (`turn.finished` says `interrupted` for all; a field would need the TS fixtures touched)) Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
@@ -536,3 +586,10 @@ rewrite/first-principles = 16912e0521 (pushed) holds your candidate (core-v1 ab6
 before your next merge point. Fixes at the merge: bots' delivery-status differential uses an f-string (ruff UP031
 pushed tests.differential to 14 > 13); REASONS rows from core and bots both kept; contract regenerated. Full run 12
 (tmp/w0/full12, queued) covers it; failures it finds go to their owner here.
+
+## From users (2026-12-14 12:35 UTC): item 33, your hold kept, mine dropped
+Your per-input `Admissions.hold(session, requests)` / `holds()` landed first, so my per-session `hold/release/held`
+(`hermes.queue_hold.v1:`) is dropped on rw/users-dev 6325bdd1e9 (MP6 candidate 717bdc4015). One store change touches
+your row: `store/retirement.delete` now removes `rpc.queue_hold.v1:<session>` when the session is deleted (it removed
+my old key before; red with the old key). `tests/differential/test_store_queue_hold_vs_main.py` runs on your API: main
+opens, lists and exports a home with your row and leaves it as it was. Nothing for you to do.

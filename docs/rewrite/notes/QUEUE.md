@@ -432,3 +432,4 @@ core (store/model/tools/agent), cli, pm (+packaging later), rpc (+packages/wire,
 - 2026-12-14T09:25:34Z DISK GUARD: / had 131 GB free (floor 150 GB); deleted 27 old pytest temp / full-suite result folders, now 128 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
 - 2026-12-14T10:31:43Z DISK GUARD: / had 82 GB free (floor 150 GB); deleted 47 old pytest temp / full-suite result folders, now 85 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
 - 2026-12-14T11:34:54Z DISK GUARD: / had 133 GB free (floor 150 GB); deleted 59 old pytest temp / full-suite result folders, now 133 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.
+- 2026-12-14T12:37:13Z DISK GUARD: / had 147 GB free (floor 150 GB); deleted 62 old pytest temp / full-suite result folders, now 147 GB free. Look at _refs/tmp, /tmp/pytest-of-dev and docker system df.

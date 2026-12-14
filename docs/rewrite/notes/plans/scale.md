@@ -5,25 +5,34 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
-- MP1 = rw/scale 3f0ab76391 (2026-12-14 11:31 UTC; contains integration e0b0476329; src identical to 3c2bff1617,
-  later commits are tests and bench only). Lands: store indexes step (hermes.indexes: hermes_messages_timestamp
-  (timestamp, session_id), hermes_messages_uid), freshest-first sidebar pages from an index-only read with cursor
-  seek, pinned list without every conversation's activity, lineage.roots_of (search: no per-session lineage walk),
-  catalog._newest_shown (history page costs its rows), per-segment gateway message pages, CLI list previews +
-  compression chains in one statement each; the scale bench (scripts/bench/scale: fixture, sqltrace, rpc/cli/
-  gateway/tui/desktop drivers, check.py + budgets.json) and tests/integration/test_store_scale_budgets.py (7
-  budgets, all red on the integration tree / with the per-row preview put back).
-  Checks: checks.sh ALL CLEAN at 3f0ab76391 (ty, ruff, boundaries, patterns, slop 0, types 0, just typecheck/
-  lint/fmt-check 0; tmp/scale/logs/checks3.txt). Area at 3c2bff1617 (same src): 37 files (store, sessions, CLI
-  session reads/rows/differentials vs main with HERMES_BASELINE, rpc history, structure slop/boundaries): 733
-  passed, 0 failed, 0 skipped (logs/area2.log); the two test files changed since: 22 passed. Budget check on
-  fx-3000b: rpc/gateway/tui 0 breaches (runs/check1), cli 0 breaches live (runs/check2: --all --limit 2000 612 ms,
-  22 statements; main 1,486 ms, 97). Mutations (each restored from git): budgets red on base; preview fallback
-  dropped -> red; per-row previews -> 2,044 statements, red; chain step rotated/open swapped -> red (new test;
-  the differential alone stayed green).
-  NOT YET: full suite (queued in full-suite.sh since 10:25: tmp/scale/full1, logs/full1.out; it runs whatever
-  HEAD is checked out when a slot frees: record that HEAD); desktop rerun after the bench fix (detached:
-  tmp/scale/scripts/desk-run.sh desk3 -> logs/desk3.log, waits for the Electron slot).
+- MP2 = rw/scale c6378cf345 (2026-12-14 12:49 UTC): MP1's content merged onto integration 271bfe5017 (clean merge;
+  just install). checks.sh ALL CLEAN at c6378cf345 (tmp/scale/logs/checks5.txt). Area 37 files: 735 passed,
+  0 failed, 0 skipped (logs/area4.log). Supersedes MP1 for landing. Full suite: still queued (full-suite.sh
+  waiter since 10:25, tmp/scale/full1 / logs/full1.out; it tests whatever HEAD is checked out when a slot frees).
+  Desktop at c6378cf345 (runs/desk3): every list/search/open/scroll step within budget; the long reply failed on
+  the bench's degenerate reply text (fixed 40b184ad4e; the 'desktop only' handoff withdrawn), and click-around
+  after it timed out (renderer, handed on). Budget evidence: runs/check1 predates the index change; check4
+  (rpc,cli,gateway,tui) runs after desk4 at 40b184ad4e (bench-only diff from c6378cf345): cite it here.
+- MP1 = rw/scale a0c92f6df3 (2026-12-14 12:15 UTC; contains integration e0b0476329). Lands: store indexes step
+  (hermes.indexes: hermes_messages_timestamp (timestamp, session_id), hermes_messages_session_uid (session_id,
+  message_uid, active, compacted, _compressed_summary)), freshest-first sidebar pages from an index-only read with
+  cursor seek, pinned list without every conversation's activity, lineage.roots_of (search: no per-session lineage
+  walk), catalog._newest_shown (a history page costs its rows), per-segment gateway message pages, CLI list
+  previews + compression chains in one statement each; the scale bench (scripts/bench/scale: fixture, sqltrace,
+  rpc/cli/gateway/tui/desktop drivers, check.py + budgets.json) and tests/integration/test_store_scale_budgets.py
+  (7 budgets, red on the integration tree / with the per-row preview put back).
+  Checks: checks.sh ALL CLEAN at a0c92f6df3 (ty, ruff, boundaries, patterns, slop 0, types 0, just typecheck/
+  lint/fmt-check 0; tmp/scale/logs/checks4.txt). Area at a0c92f6df3: 37 files (store, sessions, CLI session
+  reads/rows/differentials vs main with HERMES_BASELINE, rpc history, structure slop/boundaries): 735 passed,
+  0 failed, 0 skipped (logs/area3.log). Budgets on fx-3000b: rpc/gateway/tui 0 breaches (runs/check1), cli 0
+  live (runs/check2). Paired RPC vs integration tree at equal load (runs/pair new3/base3/new4/base4, SQL ms):
+  first sidebar page 331/310 vs 3,073/3,129; all 180 pages 14.6/16.2 s vs 21.4/21.1 s; scroll back 72 pages
+  738/804 vs 1,114/1,174; common-word search 132/166 vs 249/309. Mutations (each restored from git): budgets red
+  on base; preview fallback dropped -> red; per-row previews -> 2,044 statements red; chain step rotated/open
+  swapped -> red (new test; the differential alone stayed green).
+  NOT YET: full suite (queued since 10:25: tmp/scale/full1, logs/full1.out; it runs whatever HEAD is checked out
+  when a slot frees); desktop rerun after the bench fix (detached: tmp/scale/scripts/desk-run.sh desk3 ->
+  logs/desk3.log, waiting for the Electron slot). Integration has moved to 271bfe5017 since: merge pending.
 
 ## Operator's goal (verbatim, abridged)
 "what if I had 3,000 of my largest chats and I open desktop? ... Is everything paginated fine? ... There shouldn't be
@@ -195,3 +204,39 @@ on my list.
   One-time index build on first open after upgrade: 82 s on the 5.4 GB fixture (load ~20). fx-3000b rebuilt
   (old hermes_messages_uid dropped). checks.sh at a0c92f6df3 ALL CLEAN (logs/checks4.txt); area run 3
   detached -> logs/area3.log. Then record MP1 at a0c92f6df3.
+- 12:25 merged integration 271bfe5017 -> c6378cf345 (clean; just install done: pnpm-lock moved). checks.sh at
+  c6378cf345 ALL CLEAN (logs/checks5.txt). Area run 4 detached -> logs/area4.log; when green, MP2 = c6378cf345
+  (same scale content as MP1 on the newer integration). Full suite + desk3 still waiting for their slots.
+
+## From users (2026-12-14 12:48 UTC): kanban reconcile per open (your 09:50 / 10:28 notes)
+rw/users-dev 4715f16216 (MP7 candidate): a long-lived owner (gateway notifier, dispatcher Runner, `kanban watch`)
+holds `hermes.store.kanban.Reconciled`; its opens of an up-to-date board skip the upgrade plan's checks: 5
+statements and 0 `PRAGMA table_info(tasks)` per open (was 16 / 9). The rpc kanban handlers (per request) still check
+every open. The state.db variant (`open_state` evaluating every `due`) is not done; `Database.open(known=)` is the seam
+it would use.
+- 12:49 desk3 (c6378cf345): cold start 4.5 s, list to end 166 s / 747 clicks, keystrokes 337-811 ms, open
+  longest 219 ms, scroll back 75 pages 28.4 s (6,626 elements), long reply FAILED (failed_turn after 2.2 s, then a
+  ws handshake failure; renderer unresponsive for click-around). Same turn via RPC stdio 1.8 s / ws 2.6 s answers
+  (repro/giant_turn*.py): desktop-only -> handed to desktop-v1 (12:49). Area run 4 at c6378cf345: 735 passed,
+  0 failed/skipped (logs/area4.log). Removed tmp/scale/fx-3000 (superseded by fx-3000b, 5.3 GB).
+- NEXT (for the resumed worker): (1) the detached full-suite waiter (pid in `pgrep -fa "full-suite.sh --wrapper
+  /home/dev/workspaces/_refs/wt2/scale.sh"`) writes tmp/scale/logs/full1.out and tmp/scale/full1/; when it ends,
+  note the HEAD it ran (locks/full-suite.log start time vs git log), compare failures with the integration's latest
+  full run (plans/integration.md), record on MP2. (2) Answers from desktop-v1 (thread window; desktop long reply),
+  core-v1 (compaction before a 2.9M-token request), users (kanban + per-open plan memo). (3) Rerun
+  tmp/scale/scripts/desk-run.sh after desktop-v1's fix; check.py all surfaces for the final numbers.
+  Do not edit src/tests in wt2/scale while the full suite runs (it reads the worktree).
+- 12:58 desk3's long-reply failure WAS the bench again: the TS LCG went past 2^53 and cycled (2,807 distinct
+  words); replaying desk3's exact text over `hermes.rpc --ws` -> `truncated` (repetition guard). Fixed with
+  Math.imul (40b184ad4e; 15,386 distinct, guard false, replay answers 2.9 s). desktop-v1 note WITHDRAWN except the
+  renderer's 15 s no-answer + 184 MB heap after that turn. desk4 queued (desk-run.sh desk4), then check4
+  (rpc,cli,gateway,tui at the same head) chained after it (scripts/after-desk.sh desk4 check4).
+  desk3 cold start: 4.5 s, 4.8 s SQL, of which 4.0 s was building hermes_messages_session_uid in the SIDE
+  profile's state.db (its first open since the rename: ledger 12:22:19), not a drop; the rest is schema checks
+  (215 sqlite_master, 108 PRAGMA table_info(tasks), 60 version reads: users' handoff), no per-session read of
+  chats nobody opened. 09:13 UNEXPLAINED item stays unexplained; since then stop() has logged both indexes
+  present on the main state.db at every run (16 stops). First open after the upgrade builds the two indexes:
+  82 s on the 5.4 GB home under load ~20; what the desktop shows meanwhile is UNMEASURED (next: time a cold start
+  on a copy without the indexes).
+  Checklist item 2 (desktop): long reply after scroll-back has never completed in a desktop run yet (4 runs: two
+  bench texts degenerate, two before that); desk4 is the first with valid text.
