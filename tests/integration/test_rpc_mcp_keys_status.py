@@ -122,3 +122,18 @@ def test_status_reports_what_an_open_conversation_connected(tmp_path: Path, list
         assert desk["connected"] and desk["tools"] > 0 and not desk["needs_auth"]
         assert later["status"] == "lazy" and not later["connected"]
         assert not _connected(listener)   # a lazy server starts on its first call, not on a status read
+
+
+def test_config_wins_over_a_conversation_that_still_holds_a_server(tmp_path: Path) -> None:
+    (tmp_path / "config.yaml").write_text(
+        PROVIDER + f"mcp_servers:\n  desk:\n    command: {json.dumps(sys.executable)}\n"
+        f"    args: [{json.dumps(str(SERVER))}]\n  spare:\n    command: {json.dumps(sys.executable)}\n"
+        f"    args: [{json.dumps(str(SERVER))}]\n")
+    with closing(Client(tmp_path)) as client:
+        client.ok("session.info", {"session": "fresh", "create": {}})
+        client.until("mcp.status", lambda r: all(row["status"] == "connected" for row in r["servers"]))
+        assert client.ok("mcp.enable", {**_ref(client, "desk"), "enabled": False})["ok"]
+        assert client.ok("mcp.remove", _ref(client, "spare"))["ok"]
+        rows = {row["name"]: row for row in client.ok("mcp.status")["servers"]}
+    assert list(rows) == ["desk"]
+    assert (rows["desk"]["status"], rows["desk"]["disabled"], rows["desk"]["source"]) == ("disabled", True, "config")

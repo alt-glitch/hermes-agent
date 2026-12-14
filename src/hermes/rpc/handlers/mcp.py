@@ -331,8 +331,12 @@ def status(call: Call[Services], params: m.Empty) -> mt.McpStatus:
     for hub in call.services.engine.mcp_hubs():  # most recently used conversation first
         for raw in hub.status():
             name = str(raw.get("name", ""))
-            seen = _status_row(name, raw, configured.get(name))
             known = rows.get(name)
+            if known is None and name not in hub.plugin_servers:
+                continue  # removed from config.yaml since that conversation opened: it is not configured
+            if known is not None and known.disabled:
+                continue  # turned off in config.yaml: config wins over a conversation that still holds it
+            seen = _status_row(name, raw, configured.get(name))
             if known is None or (known.status not in _SEEN and (seen.status in _SEEN or seen.needs_auth)):
                 rows[name] = seen
     return mt.McpStatus(servers=tuple(rows.values()), checked_at=int(time.time() * 1000))

@@ -361,6 +361,11 @@ class Hub:
 
     # --- status ---------------------------------------------------------------------------------
 
+    @property
+    def plugin_servers(self) -> frozenset[str]:
+        """The servers enabled plugins declared (the rest come from config.yaml)."""
+        return frozenset(self._plugins)
+
     def status(self) -> list[dict[str, Any]]:
         """One row per configured server, in config order."""
         rows = []
