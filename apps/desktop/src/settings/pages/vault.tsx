@@ -275,8 +275,9 @@ const Credentials = ({
               }
               description={[item.origin, item.identifier].filter(Boolean).join(' · ')}
               control={
-                // main VaultCredentialRow: a manager's login names its manager; only local items edit.
-                item.backend !== 'local' ? (
+                // main VaultCredentialRow: a manager's login names its manager; a local item (or one from a
+                // backend that sends no `backend`) edits.
+                item.backend && item.backend !== 'local' ? (
                   <span className="s-pill">
                     {sources.find(source => source.name === item.backend)?.display_name ?? item.backend}
                   </span>
