@@ -83,6 +83,18 @@ const run = (
     world = w
     setup?.(w)
     const window = await w.launch()
+    if (process.env['E2E_SCROLL_TRACE'])
+      await window.eval(`(() => {
+        const proto = Element.prototype
+        const desc = Object.getOwnPropertyDescriptor(proto, 'scrollTop')
+        const note = (el, how, v) => { if (el.classList?.contains('thread-scroll')) console.warn('SCROLLW ' + how + ' ' + Math.round(el.scrollTop) + '->' + Math.round(v) + ' ' + (new Error().stack || '').split('\\n').slice(2, 7).map(l => l.trim()).join(' | ')) }
+        Object.defineProperty(proto, 'scrollTop', { get: desc.get, set(v) { note(this, 'set', v); desc.set.call(this, v) }, configurable: true })
+        const to = proto.scrollTo
+        proto.scrollTo = function (...a) { note(this, 'to', typeof a[0] === 'object' ? a[0].top : a[1]); return to.apply(this, a) }
+        const by = proto.scrollBy
+        proto.scrollBy = function (...a) { note(this, 'by', this.scrollTop + (typeof a[0] === 'object' ? a[0].top : a[1])); return by.apply(this, a) }
+        return true
+      })()`)
     await guard(w, window, `${name.replaceAll(' ', '-')}-portal`, () => body(w, window))
   }, 120_000)
 }
