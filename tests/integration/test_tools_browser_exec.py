@@ -464,3 +464,44 @@ def test_a_run_stopped_at_its_deadline_says_what_happened_and_never_just_retry(t
         server.shutdown()
         server.server_close()
     until(lambda: not _ours(str(tmp_path)), timeout=10, interval=0.1, why=lambda: _ours(str(tmp_path)))
+
+
+def _debian() -> bool:
+    return shutil.which("docker") is not None and subprocess.run(
+        ["docker", "image", "inspect", "debian:trixie-slim"], capture_output=True, check=False).returncode == 0
+
+
+@pytest.mark.skipif(not _debian(), reason="docker or debian:trixie-slim is not here")
+def test_localhost_while_the_terminal_runs_in_a_container_says_where_it_points(tmp_path: Path, site: str) -> None:
+    """Harness item 60. The browser runs on this computer; a dev server the agent started in a docker terminal
+    listens on the container's own localhost. With the terminal isolated, a loopback URL is refused as `main` refuses
+    it (the browser may reach nothing the terminal can't), and the refusal now says why and what to do; with private
+    URLs allowed it loads, and the result carries the same note. With the terminal on this computer, no note."""
+    from hermes.tools.exec.terminal import terminal
+
+    docker = "terminal:\n  backend: docker\n  docker_image: debian:trixie-slim\n  container_persistent: false\n" \
+             "  docker_network: false\n"
+    ctx = _ctx(tmp_path, LEAN + docker)
+    try:
+        assert json.loads(terminal({"command": "echo up"}, ctx))["output"] == "up"
+        refused = _exec(ctx, f"new_tab({site!r})")["error"]
+        assert refused.startswith("Blocked: URL targets a private or internal address. localhost here is this "
+                                  "computer's, but your terminal runs in the docker environment"), refused
+    finally:
+        ctx.state.close()
+    (tmp_path / "allowed").mkdir()
+    (tmp_path / "local").mkdir()
+    allowed = _ctx(tmp_path / "allowed", LEAN.replace("browser:\n", "browser:\n  allow_private_urls: true\n")
+                   + docker)
+    try:
+        assert json.loads(terminal({"command": "echo up"}, allowed))["output"] == "up"
+        there = _exec(allowed, f"new_tab({site!r})\nwait_for_load()\nprint(js('document.title'))")
+        assert "Hermes test page" in there["output"] and "cannot reach" in there["loopback_note"], there
+        assert "loopback_note" not in _exec(allowed, "print(js('1+1'))")
+    finally:
+        allowed.state.close()
+    here = _ctx(tmp_path / "local")
+    try:
+        assert "loopback_note" not in _exec(here, f"new_tab({site!r})\nwait_for_load()\nprint(1)")
+    finally:
+        here.state.close()

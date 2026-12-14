@@ -6,6 +6,7 @@ local sidecar when the code names a private URL under a cloud provider; Browser 
 when its key is set (the harness starts it); another cloud provider's session; else the local engine.
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
@@ -24,7 +26,8 @@ from hermes.tools.browser import session as _state
 from hermes.tools.browser.local import LaunchError
 from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserConnection, BrowserState, Kind
 from hermes.tools.browser.settings import BROWSER_USE, Settings
-from hermes.tools.browser.urls import CODE_URL, Gate
+from hermes.tools.browser.urls import CODE_URL, PRIVATE, Gate
+from hermes.tools.exec.environment import active
 from hermes.tools.net import UrlPolicy, WebsitePolicy
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
@@ -233,7 +236,8 @@ def _drive(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settin
                 settings.local_backend)
     blocked, sidecar = _verdict(code, gate, settings)
     if blocked:
-        return _error(blocked)
+        note = _loopback_elsewhere(code, ctx) if blocked == PRIVATE else None
+        return _error(f"{blocked}. {note}" if note else blocked)
     if not harness.available():
         return _error("browser-harness is missing from Hermes's Python environment. Run `hermes update` to re-sync it.")
     name = str(args.get("session") or "")
@@ -295,7 +299,32 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
     stdout = done.output.decode("utf-8", "replace")
     result = _result(ctx, state, scrub, route, done.returncode, stdout, done.stderr, workspace, name, route_key,
                      started)
+    if note := _loopback_elsewhere(code, ctx):
+        result["loopback_note"] = note
     return _with_screenshot(ctx, result) or json.dumps(result, ensure_ascii=False)
+
+
+def _loopback(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _loopback_elsewhere(code: str, ctx: ToolContext) -> str | None:
+    """Harness item 60: the browser runs on this computer, so `localhost` is this computer's. A server the agent
+    started in an isolated terminal (a container, a VM, another machine) listens on that environment's own loopback,
+    which this browser cannot reach: say so once the call names a loopback URL, rather than let the model read a
+    connection error as a broken server."""
+    env = active(ctx.state)
+    if env is None or not env.backend.caps.isolated or not any(_loopback(u) for u in CODE_URL.findall(code)):
+        return None
+    return (f"localhost here is this computer's, but your terminal runs in the {env.backend.name} environment: a "
+            "server started there listens on that environment's own localhost, which this browser cannot reach. "
+            "Check it from the terminal (curl), or publish its port to this computer and open that.")
 
 
 def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | None:
