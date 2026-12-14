@@ -7,7 +7,8 @@ from hermes.agent.conversation.codec import WITHHELD
 from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.events import EndReason, MessageStarted, TurnResult
 from hermes.core import ids
-from hermes.model import AssistantTurn, Finish, Stop, TextDelta
+from hermes.model import AssistantTurn, Finish, TextDelta
+from hermes.model.cancel import Stop
 from hermes.tools.shell_hooks import Block, Context
 
 if TYPE_CHECKING:

@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
-from hermes.model import Cancel, Stop, StopIssuer
+from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from pm import InstallError
 
 if TYPE_CHECKING:

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from tests.integration.test_tools_browser_exec import _ctx
 
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 from hermes.tools.browser import local, settings
 from hermes.tools.registry.types import ToolContext
 

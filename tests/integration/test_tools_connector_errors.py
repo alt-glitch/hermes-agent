@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 from tests.integration.test_tools_connectors import GATEWAY, SCHEMA, TOOL, Script
 
-from hermes.model import Stop
-from hermes.model.cancel import Cancelled
+from hermes.model.cancel import Cancelled, Stop
 from hermes.tools.connectors.gateway import Client
 from hermes.tools.net import Http, Response
 

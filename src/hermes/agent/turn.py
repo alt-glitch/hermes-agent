@@ -51,13 +51,13 @@ from hermes.model import (
     Notice,
     Reason,
     Reshaped,
-    Stop,
     TextDelta,
     ToolCall,
     Usage,
     Waiting,
     repetition,
 )
+from hermes.model.cancel import Stop
 from hermes.model.pixels import PictureLimit
 from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 

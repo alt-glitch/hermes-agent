@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.registry.types import ConversationState, ToolContext
 

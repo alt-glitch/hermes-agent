@@ -24,8 +24,8 @@ from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
 from hermes.cron.prompt import Message
 from hermes.cron.record import Job
-from hermes.model import Stop as Halt
-from hermes.model import StopIssuer
+from hermes.model.cancel import Stop as Halt
+from hermes.model.cancel import StopIssuer
 from hermes.model.errors import Classified
 from hermes.tools.scheduling.replies import NO_RESPONSE
 

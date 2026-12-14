@@ -12,7 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from hermes.agent.review.notices import ReviewSaved
-from hermes.model import Cancel, Stop, StopIssuer
+from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 
 logger = logging.getLogger(__name__)
 CANCEL_WAIT = 2.0

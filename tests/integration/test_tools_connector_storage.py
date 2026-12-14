@@ -10,8 +10,7 @@ import pytest
 from tests.integration.test_tools_connectors import Script
 
 from hermes.core.media_delivery import Policy
-from hermes.model import Stop
-from hermes.model.cancel import Cancelled
+from hermes.model.cancel import Cancelled, Stop
 from hermes.tools.connectors import files
 from hermes.tools.connectors.gateway import Failure
 

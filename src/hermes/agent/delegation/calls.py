@@ -32,7 +32,8 @@ from hermes.core import metrics as m
 from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopBy
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
-from hermes.model import Cancel, Stop, StopIssuer
+from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext

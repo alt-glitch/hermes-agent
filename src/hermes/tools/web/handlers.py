@@ -13,7 +13,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.model import Cancel, Stop, StopIssuer
+from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.tools.net import Http, UrlPolicy, WebsitePolicy, exact_redactor, normalize_url, url_carries_secret
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.web import firecrawl, selection

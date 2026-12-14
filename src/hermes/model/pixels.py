@@ -16,12 +16,14 @@ import math
 import re
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from types import ModuleType
+from typing import TypeGuard
 
 IMAGE_PARTS = frozenset({"image_url", "input_image"})
 SHRINK_TARGET = 4 * 1024 * 1024   # main: 4 MB leaves headroom under Anthropic's 5 MB
 SIDE_CAP = 8000                   # main: Anthropic's per-side cap, when the refusal names none
 _PATCHES = re.compile(r"exceeding the limit of\s*(\d{2,7})")
+_UNREADABLE = (OSError, ValueError, SyntaxError)   # what Pillow raises for bytes it cannot read as an image
 _SIDE = re.compile(r"max allowed size(?:\s+for [^:]+)?:\s*(\d{3,5})\s*pixels?")
 
 
@@ -31,7 +33,7 @@ class Scale:
     new: tuple[int, int]
 
 
-def pillow() -> Any | None:
+def pillow() -> ModuleType | None:
     """Pillow's `Image` module, or None when it is not installed."""
     try:
         from PIL import Image
@@ -52,7 +54,7 @@ def longest_side(data: bytes) -> int | None:
     try:
         with image.open(io.BytesIO(data)) as img:
             return max(img.width, img.height)
-    except Exception:
+    except (*_UNREADABLE, image.DecompressionBombError):
         return None
 
 
@@ -71,7 +73,7 @@ def shrink(data: bytes, mime: str, budget: int, *,
         return raw, None
     try:
         img = image.open(io.BytesIO(data))
-    except Exception:
+    except (*_UNREADABLE, image.DecompressionBombError):
         return raw, None
     png = mime == "image/png" and not jpeg
     fmt, out_mime = ("PNG", "image/png") if png else ("JPEG", "image/jpeg")
@@ -108,7 +110,7 @@ class PictureLimit:
     max_side: int = SIDE_CAP
 
     @classmethod
-    def of(cls, refusal: str) -> "PictureLimit":
+    def of(cls, refusal: str) -> PictureLimit:
         """main's `_image_error_max_dimension`: OpenAI's Codex Responses names a budget of 32 px patches (a square
         is the worst case, so a side of isqrt(budget) * 32 px); Anthropic names a per-side cap in pixels. A side
         outside 512..8000 px is not believed."""
@@ -121,7 +123,7 @@ class PictureLimit:
             side = int(match.group(1))
         return cls(max_side=side if side is not None and 512 <= side <= SIDE_CAP else SIDE_CAP)
 
-    def tighter(self, other: "PictureLimit") -> "PictureLimit":
+    def tighter(self, other: PictureLimit) -> PictureLimit:
         return PictureLimit(min(self.max_bytes, other.max_bytes), min(self.max_side, other.max_side))
 
 
@@ -129,13 +131,13 @@ Shrunk = MutableMapping[tuple[bytes, PictureLimit], str | None]
 """Pictures already fitted: (sha256 of the data URL, limit) -> the fitted URL (None: it cannot fit)."""
 
 
-def fit(messages: Sequence[Mapping[str, Any]], limit: PictureLimit, shrunk: Shrunk | None = None
-        ) -> tuple[tuple[Mapping[str, Any], ...], bool]:
+def fit(messages: Sequence[Mapping[str, object]], limit: PictureLimit, shrunk: Shrunk | None = None
+        ) -> tuple[tuple[Mapping[str, object], ...], bool]:
     """*messages* with every data-URL picture over *limit* shrunk to it (a part that cannot be brought within it
     stays as it was), and whether every picture over it now fits. Links (`https:`) are the provider's to fetch and
     stay. The same picture under the same limit always shrinks to the same bytes; *shrunk* keeps them, so a
     conversation that sends a picture in every request shrinks it once."""
-    out: list[Mapping[str, Any]] = []
+    out: list[Mapping[str, object]] = []
     whole = True
     for message in messages:
         content = message.get("content")
@@ -152,11 +154,12 @@ def fit(messages: Sequence[Mapping[str, Any]], limit: PictureLimit, shrunk: Shru
     return tuple(out), whole
 
 
-def _is_picture(part: Any) -> bool:
+def _is_picture(part: object) -> TypeGuard[Mapping[str, object]]:
     return isinstance(part, Mapping) and part.get("type") in IMAGE_PARTS
 
 
-def _fitted(part: Mapping[str, Any], limit: PictureLimit, memo: Shrunk | None) -> tuple[Mapping[str, Any], bool]:
+def _fitted(part: Mapping[str, object], limit: PictureLimit, memo: Shrunk | None
+            ) -> tuple[Mapping[str, object], bool]:
     value = part.get("image_url")
     url = value.get("url") if isinstance(value, Mapping) else value
     if not isinstance(url, str):

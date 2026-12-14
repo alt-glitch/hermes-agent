@@ -11,7 +11,8 @@ from dataclasses import dataclass
 
 from hermes.agent.conversation.parts import Typed, UserMessage
 from hermes.agent.notices import Kind, Notice
-from hermes.model import Cancel, Stop, repetition
+from hermes.model import Cancel, repetition
+from hermes.model.cancel import Stop
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
 # `agent/agent_runtime_helpers_placeholders.py`, `agent/interrupt_control.py:redirect`).

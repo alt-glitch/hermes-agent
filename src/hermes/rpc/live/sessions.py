@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.rpc import events as ev
 from hermes.rpc.artifacts import WidgetOrigin
 from hermes.rpc.events import TurnOutcome
@@ -68,7 +69,6 @@ from hermes.rpc.types import (
 
 if TYPE_CHECKING:
     from hermes.model import Cancel
-    from hermes.model.cancel import Stop
     from hermes.rpc.desktop import DesktopRequests
     from hermes.store.admissions import Admission, AdmissionId, Admissions
 
@@ -559,9 +559,7 @@ class Live:
             return None
         if claim.job.cancel.is_set:
             return claim.turn  # already stopping: asking again changes nothing
-        from hermes.model.cancel import Stop as PersonStop
-
-        claim.job.cancel.set(stop or PersonStop())
+        claim.job.cancel.set(stop or Stop())
         live.generation += 1
         self.streams.emit(key, ev.TurnStopping(turn=claim.turn))
         self._withdraw_locked(key, live, claim)
@@ -741,8 +739,6 @@ class Live:
         with self._lock:
             self.closed = True
             sessions = list(self._sessions.items())
-        from hermes.model.cancel import Stop, StopIssuer
-
         for key, live in sessions:
             with live.lock:
                 self._interrupt_locked(key, live, None, Stop.by(StopIssuer.SHUTDOWN, "the server is shutting down"))

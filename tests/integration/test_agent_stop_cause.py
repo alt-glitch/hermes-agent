@@ -14,7 +14,7 @@ import pytest
 from tests.integration.test_agent_session import provider
 
 from hermes.agent import EndReason, Event, MessageStarted, Session, ToolStarted
-from hermes.model import Stop, StopIssuer
+from hermes.model.cancel import Stop, StopIssuer
 
 CRON = Stop.by(StopIssuer.CRON, "cron run stopped")
 SLEEP = {"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}
@@ -22,14 +22,14 @@ SLEEP = {"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"
 
 def stopped(tmp_path: Path, steps: list[dict], at: type, *stops: Stop) -> tuple[str, str]:
     """Run one turn, stopping it with *stops* (in order) when the event *at* is emitted: (exit reason, error)."""
-    with provider(tmp_path, steps) as (home, environ, _log):
-        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
-            def stop(event: Event) -> None:
-                if isinstance(event, at):
-                    for each in stops:
-                        session.interrupt(each)
+    with (provider(tmp_path, steps) as (home, environ, _log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        def stop(event: Event) -> None:
+            if isinstance(event, at):
+                for each in stops:
+                    session.interrupt(each)
 
-            result = session.run_turn("go", stop)
+        result = session.run_turn("go", stop)
     assert result.reason is EndReason.INTERRUPTED
     return result.exit_reason, result.error
 

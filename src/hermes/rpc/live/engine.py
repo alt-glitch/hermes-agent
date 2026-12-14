@@ -72,7 +72,8 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
-from hermes.model import Cancel, Cancelled, Stop, context_window, supported_efforts
+from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.cancel import Stop
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context

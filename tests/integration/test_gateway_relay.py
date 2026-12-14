@@ -17,7 +17,7 @@ from hermes.gateway.platforms import relay
 from hermes.gateway.process import assembly
 from hermes.gateway.relay_links import RelayLinks
 from hermes.gateway.types import ChatRef, ChatType, Inbound, Outbound, Outcome, ReplyTarget, ids
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 
 _BOTS = {"telegram": {"botId": "bot-1"}, "slack": {"botId": "bot-2"}}
 _ENV = {

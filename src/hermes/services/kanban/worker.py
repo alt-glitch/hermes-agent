@@ -20,8 +20,9 @@ from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.kanban import cleanup
 from hermes.kanban.boards import Boards
 from hermes.kanban.context import brief
-from hermes.model import Cancel, Reason, StopIssuer
-from hermes.model import Stop as Halt
+from hermes.model import Cancel, Reason
+from hermes.model.cancel import Stop as Halt
+from hermes.model.cancel import StopIssuer
 from hermes.store import StoreError
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_writes import DEFAULT_CLAIM_TTL, BoardWriter, Claim, ClaimLost, claim_of

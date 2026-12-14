@@ -32,7 +32,7 @@ from hermes.agent import (
     UsageReported,
 )
 from hermes.core.home import Home
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 
 KEY_FILE = Path("/home/dev/workspaces/_refs/secrets/openrouter.env")
 pytestmark = pytest.mark.skipif(os.environ.get("HERMES_LIVE") != "1" or not KEY_FILE.exists(),

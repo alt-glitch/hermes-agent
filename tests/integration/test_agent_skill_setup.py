@@ -8,7 +8,7 @@ from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import OpenQuestion, Session
 from hermes.core.config.env import EnvFile
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 from hermes.tools import Secret, SecretReply
 
 VIEW = {"tool_calls": [{"name": "skill_view", "arguments": {"name": "demo-keyed"}}]}

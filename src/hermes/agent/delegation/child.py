@@ -32,7 +32,8 @@ from hermes.core.config.store import Config
 from hermes.core.delegation import ChildAction, StopBy, StopChild
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
-from hermes.model import Cancel, Catalog, Route, Stop, StopIssuer
+from hermes.model import Cancel, Catalog, Route
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:

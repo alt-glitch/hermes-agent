@@ -10,7 +10,7 @@ import pytest
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import EndReason, Event, MessageStarted, Session, TextDelta, ToolStarted
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 
 SLOW_TEXT = {"text": "Using SQLite for this database.", "chunk_delay": 1.5}
 

@@ -74,7 +74,8 @@ from hermes.core.home import Home
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
-from hermes.model import Cancel, ChatRequest, Reason, Route, Stop, StopIssuer
+from hermes.model import Cancel, ChatRequest, Reason, Route
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path

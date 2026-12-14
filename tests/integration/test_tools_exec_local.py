@@ -12,7 +12,7 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.proc import ProcessId, pid_alive
-from hermes.model import Stop
+from hermes.model.cancel import Stop
 from hermes.tools.exec import completions, next_completion
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
