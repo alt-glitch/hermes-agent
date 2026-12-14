@@ -208,7 +208,7 @@ hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	guess	Same.
 hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	guess	Same.
 hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	guess	Same.
 hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	guess	Same.
-hermes:quick-entry:shown	missing		-	main tells the quick-entry window it was shown (focus, reset); not traced yet.
+hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/property/quick-entry.prop.test.ts	Same: re-summoned by the chord, a fresh capture unless a submit is unresolved (main store/quick-entry.ts:281).
 hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	guess	Invoke from the quick-entry window, push to the main window.
 hermes:readClipboard	kept	ipc:clipboard.readText	guess	Same.

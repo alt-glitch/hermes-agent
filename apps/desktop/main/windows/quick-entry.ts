@@ -105,6 +105,7 @@ export class QuickEntry {
     if (window !== null && !window.isDestroyed()) {
       window.setBounds(quickEntryBounds(area))
       focusWindow(window)
+      this.#deps.windows.pushTo(window.id, 'quickEntry.shown', null)
       return
     }
     this.#window = this.#spawn(quickEntryBounds(area))

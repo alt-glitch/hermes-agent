@@ -39,6 +39,14 @@ export const QuickEntry = () => {
   useEffect(() => bridge.on('quickEntry.lateResult', event => dispatch({ type: 'late', ...event })), [bridge])
   useEffect(
     () =>
+      bridge.on('quickEntry.shown', () => {
+        dispatch({ type: 'shown' })
+        input.current?.focus()
+      }),
+    [bridge],
+  )
+  useEffect(
+    () =>
       bridge.on('app.command', command => {
         if (command === 'close-tab') bridge.send('quickEntry.dismiss')
       }),

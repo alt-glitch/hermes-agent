@@ -162,6 +162,11 @@ export const windowChannels = {
   'quickEntry.dismiss': send(s.none),
   'quickEntry.submitted': push(out<QuickEntrySubmission>()),
   'quickEntry.lateResult': push(out<QuickEntryLateResult>()),
+  /**
+   * To the quick-entry window when the chord brings it back: a fresh capture (empty, aimed at the
+   * current chat) unless a submit is still unresolved (`main`'s `hermes:quick-entry:shown`).
+   */
+  'quickEntry.shown': push(out<null>()),
 
   // The pet overlay.
   /** `screen: false`: bounds are in the main window's page; answers the screen bounds it opened at. */

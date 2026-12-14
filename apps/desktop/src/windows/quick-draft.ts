@@ -15,6 +15,8 @@ type Change =
   | { readonly type: 'send' }
   | { readonly type: 'ack'; readonly result: QuickEntryResult }
   | { readonly type: 'late'; readonly correlationId: string; readonly result: QuickEntryResult }
+  /** The chord brought the window back. */
+  | { readonly type: 'shown' }
 
 export const canSubmit = (draft: Draft) =>
   !draft.sending && draft.text.trim() !== '' && draft.problem?.retryable !== false
@@ -33,5 +35,10 @@ export const quickDraft = (draft: Draft, change: Change): Draft => {
       if (change.type === 'ack' ? !draft.sending : draft.problem?.correlationId !== change.correlationId)
         return draft
       return change.result.ok ? initialDraft : { ...draft, sending: false, problem: change.result }
+    case 'shown':
+      // A fresh capture, as `main` (store/quick-entry.ts 'shown'), except while a prompt is still being
+      // delivered or its outcome is unknown: that text stays, with its correlation, until it settles.
+      if (draft.sending || draft.problem?.correlationId !== undefined) return draft
+      return initialDraft
   }
 }

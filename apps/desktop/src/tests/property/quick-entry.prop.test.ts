@@ -33,3 +33,26 @@ test('Quick Entry: confirmed sends clear once, refusals keep a retryable draft a
     { numRuns: 500 },
   )
 })
+
+test('Quick Entry: brought back by the chord, a settled draft starts fresh; an undelivered one stays', () => {
+  fc.assert(
+    fc.property(fc.string(), fc.string(), fc.string(), (text, target, correlationId) => {
+      const draft = { ...initialDraft, text: 'send ' + text, target }
+      // Typed and left, or refused with a known outcome: a fresh capture aimed at the current chat.
+      expect(quickDraft(draft, { type: 'shown' })).toEqual(initialDraft)
+      const pending = quickDraft(draft, { type: 'send' })
+      const refused = { ok: false, code: 'failed', message: 'No', retryable: true } as const
+      expect(quickDraft(quickDraft(pending, { type: 'ack', result: refused }), { type: 'shown' })).toEqual(
+        initialDraft,
+      )
+      // Still being delivered, or delivered with no answer yet: the text and its correlation stay.
+      expect(quickDraft(pending, { type: 'shown' })).toBe(pending)
+      const unknown = quickDraft(pending, {
+        type: 'ack',
+        result: { ...refused, retryable: false, code: 'timeout', correlationId },
+      })
+      expect(quickDraft(unknown, { type: 'shown' })).toBe(unknown)
+    }),
+    { numRuns: 300 },
+  )
+})
