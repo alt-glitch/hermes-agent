@@ -16,8 +16,10 @@ from pathlib import Path
 
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
+from pty_pair import stop_daemons
 
 from hermes.core.config.env import EnvFile
+from hermes.core.config.yaml import parse
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 NEW = Path(sys.executable).parent / "hermes"
@@ -38,6 +40,9 @@ elif sys.argv[1:3] == ["project", "list"]:
         sys.exit(1)
     print(json.dumps(answer.get("projects", [])))
 else:
+    if answer.get("bws_error"):
+        sys.stderr.write(answer["bws_error"])
+        sys.exit(1)
     print(json.dumps([{"key": k, "value": v} for k, v in answer.get("bws", {}).items()]))
 """
 OP = """#!/usr/bin/env python3
@@ -186,3 +191,47 @@ def test_token_rotation_reads_and_stores_as_mains(tmp_path: Path, case: str) -> 
     assert _env_values(tmp_path, "ours") == _env_values(tmp_path, "main")
     caches = [sorted(p.name for p in (tmp_path / side / "home").glob("*_cache.json")) for side in ("main", "ours")]
     assert caches[0] == caches[1], caches
+
+
+SETUPS = {
+    "bw-missing-flags": ({}, "", "", ["secrets", "bitwarden", "setup", "--access-token", "0.new"]),
+    "bw-all-flags": ({"bws": {"OPENAI_API_KEY": "sk-new", "FRESH_KEY": "x", "BWS_ACCESS_TOKEN": "0.other"}},
+                     "", "OPENAI_API_KEY=sk-old\n",
+                     ["secrets", "bitwarden", "setup", "--access-token", "0.new", "--server-url",
+                      "https://vault.bitwarden.eu", "--project-id", PROJECT]),
+    "bw-region-from-env": ({"bws": {"A_KEY": "x"}},
+                           "  bitwarden:\n    override_existing: false\n    cache_ttl_seconds: 0\n",
+                           "A_KEY=mine\nBWS_SERVER_URL=https://vault.example.com\n",
+                           ["secrets", "bw", "setup", "--access-token", "not-bsm", "--project-id", PROJECT]),
+    "bw-plaintext-endpoint": ({}, "", "", ["secrets", "bitwarden", "setup", "--access-token", "0.new", "--server-url",
+                                           "http://vault.attacker.example", "--project-id", PROJECT]),
+    "bw-empty-project": ({"bws": {}}, "", "", ["secrets", "bitwarden", "setup", "--access-token", "0.new",
+                                                "--server-url", "https://vault.bitwarden.com",
+                                                "--project-id", PROJECT]),
+    "bw-fetch-fails": ({"bws_error": "Error:\n   0: Unauthorized\n"}, "", "",
+                       ["secrets", "bitwarden", "setup", "--access-token", "0.new", "--server-url",
+                        "https://vault.bitwarden.com", "--project-id", PROJECT]),
+    "op-token-accepted": ({"whoami": "Email: ana@example.com"}, "", "",
+                          ["secrets", "onepassword", "setup", "--token", "ops_new", "--account", "my"]),
+    "op-token-refused": ({}, "", "", ["secrets", "onepassword", "setup", "--token", "ops_new"]),
+    "op-token-in-env": ({}, "", "OP_SERVICE_ACCOUNT_TOKEN=ops_old\n", ["secrets", "op", "setup"]),
+    "op-session": ({"whoami": "Email: ana@example.com"}, ONEPASSWORD + "    env:\n      A_KEY: op://a/b/c\n", "",
+                   ["secrets", "onepassword", "setup", "--token-env", "MY_OP_TOKEN"]),
+    "op-signed-out": ({}, "", "", ["secrets", "onepassword", "setup"]),
+    "op-pinned-missing": ({}, "", "", ["secrets", "onepassword", "setup", "--binary-path", "/nowhere/op"]),
+}
+
+
+@pytest.mark.parametrize("case", SETUPS)
+def test_setup_without_a_terminal_reads_and_writes_as_mains(tmp_path: Path, case: str) -> None:
+    """The flag-driven setup (no TTY): what it prints, the `secrets:` block it leaves in config.yaml (as YAML values:
+    main rewrites the whole file, this build edits it in place) and the `.env` it leaves."""
+    vault, config, dotenv, args = SETUPS[case]
+    theirs = _run(True, tmp_path, vault, config, dotenv, args)
+    stop_daemons(tmp_path / "main")  # main's setup starts its default-plugin installer in the background
+    ours = _run(False, tmp_path, vault, config, dotenv, args)
+    assert ours == theirs, (theirs, ours)
+    blocks = [(parse((tmp_path / side / "home" / "config.yaml").read_text()) or {}).get("secrets")
+              for side in ("main", "ours")]
+    assert blocks[1] == blocks[0], blocks
+    assert _env_values(tmp_path, "ours") == _env_values(tmp_path, "main")

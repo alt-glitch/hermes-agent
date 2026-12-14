@@ -41,6 +41,22 @@ class BwInstall(Args):
     force: Annotated[bool, A('--force', action='store_true', help='Verify and repair the managed copy')]
 
 
+class BwSetup(Args):
+    project_id: Annotated[str | None, A('--project-id', help='Pre-select a project UUID instead of prompting')]
+    access_token: Annotated[str | None, A('--access-token',
+                                          help='Provide the access token non-interactively (will be stored in .env)')]
+    server_url: Annotated[str | None, A('--server-url', help='Bitwarden region / self-hosted endpoint. Examples: https://vault.bitwarden.com (US, default), https://vault.bitwarden.eu (EU), or your self-hosted URL. Skips the interactive region prompt.')]
+
+
+class OpSetup(Args):
+    account: Annotated[str | None, A('--account',
+                                     help='1Password account shorthand or sign-in address (op --account)')]
+    token_env: Annotated[str | None, A('--token-env',
+                                       help='Env var holding a service-account token (default OP_SERVICE_ACCOUNT_TOKEN)')]
+    token: Annotated[str | None, A('--token', help='Service-account token to store in .env non-interactively')]
+    binary_path: Annotated[str | None, A('--binary-path', help='Absolute path to the op binary (skips PATH lookup)')]
+
+
 _secrets = handlers('hermes.cli.commands.secrets')
 
 NODES = (
@@ -56,13 +72,9 @@ NODES = (
       arguments=(
         S(dest='secrets_bw_command'),
     )),
-    C(('secrets', 'bitwarden', 'setup'),
+    C(('secrets', 'bitwarden', 'setup'), handler=_secrets('bitwarden_setup'),
       help='Interactive wizard: install bws, store access token, pick project',
-      arguments=(
-        A('--project-id', help='Pre-select a project UUID instead of prompting'),
-        A('--access-token', help='Provide the access token non-interactively (will be stored in .env)'),
-        A('--server-url', help='Bitwarden region / self-hosted endpoint. Examples: https://vault.bitwarden.com (US, default), https://vault.bitwarden.eu (EU), or your self-hosted URL. Skips the interactive region prompt.'),
-    )),
+      arguments=BwSetup),
     C(('secrets', 'bitwarden', 'status'), handler=_secrets('bitwarden_status'),
       help='Show config + binary + token validation status'),
     C(('secrets', 'bitwarden', 'token'), handler=_secrets('bitwarden_token'),
@@ -82,14 +94,9 @@ NODES = (
       arguments=(
         S(dest='secrets_op_command'),
     )),
-    C(('secrets', 'onepassword', 'setup'),
+    C(('secrets', 'onepassword', 'setup'), handler=_secrets('onepassword_setup'),
       help='Verify the op CLI, set account / token env var, and enable',
-      arguments=(
-        A('--account', help='1Password account shorthand or sign-in address (op --account)'),
-        A('--token-env', help='Env var holding a service-account token (default OP_SERVICE_ACCOUNT_TOKEN)'),
-        A('--token', help='Service-account token to store in .env non-interactively'),
-        A('--binary-path', help='Absolute path to the op binary (skips PATH lookup)'),
-    )),
+      arguments=OpSetup),
     C(('secrets', 'onepassword', 'status'), handler=_secrets('onepassword_status'),
       help='Show config + op binary + references'),
     C(('secrets', 'onepassword', 'token'), handler=_secrets('onepassword_token'),

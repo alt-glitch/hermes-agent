@@ -318,9 +318,9 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
         return Fetched(warnings=tuple(warnings), error=None if warnings else (
             "secrets.onepassword.enabled is true but the env: map is empty.  Add ENV_VAR: op://vault/item/field "
             "entries."), kind=None if warnings else ErrorKind.NOT_CONFIGURED)
-    op = op_binary(section, environ)
+    op = op_binary(section.binary_path, environ)
     if op is None:
-        return Fetched(warnings=tuple(warnings), error=missing_op(section), kind=ErrorKind.BINARY_MISSING)
+        return Fetched(warnings=tuple(warnings), error=missing_op(section.binary_path), kind=ErrorKind.BINARY_MISSING)
     token = environ.get(_onepassword_token(section), "").strip()
     sessions = {k: v for k, v in environ.items() if k.startswith("OP_SESSION_")}
     auth = "\n".join([f"token={token}", f"account={environ.get('OP_ACCOUNT', '')}",
@@ -338,16 +338,14 @@ def _onepassword(section: Section, home: Path, environ: Mapping[str, str]) -> Fe
     return Fetched(secrets, tuple(warnings + failed))
 
 
-def op_binary(section: SecretsOnepasswordSection, environ: Mapping[str, str]) -> str | None:
-    """The `op` to run: `binary_path` when it is executable, else the one on PATH (`main`'s `find_op`)."""
-    pinned = section.binary_path
+def op_binary(pinned: str, environ: Mapping[str, str]) -> str | None:
+    """The `op` to run: *pinned* (`binary_path`) when it is executable, else the one on PATH (`main`'s `find_op`)."""
     if pinned:
         return pinned if os.access(pinned, os.X_OK) else None
     return shutil.which("op", path=environ.get("PATH"))
 
 
-def missing_op(section: SecretsOnepasswordSection) -> str:
-    pinned = section.binary_path
+def missing_op(pinned: str) -> str:
     return (f"secrets.onepassword.binary_path ({pinned!r}) is not an executable op binary." if pinned else
             "secrets.onepassword.enabled is true but the op CLI was not found on PATH.  Install it "
             "(https://developer.1password.com/docs/cli/get-started/) or set secrets.onepassword.binary_path.")

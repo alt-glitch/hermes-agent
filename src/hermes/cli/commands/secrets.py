@@ -20,14 +20,26 @@ from rich.table import Table
 
 from hermes import secrets as sources
 from hermes.cli.commands.config import effective
+from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import SecretsSection
+from hermes.core.config.yaml import Document
 from hermes.core.profiles.ownership import marker
 from hermes.secrets import bitwarden as bws
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.secrets import BwInstall, BwSync, BwToken, OpRemove, OpSet, OpSync, OpToken
+    from hermes.cli.table.secrets import (
+        BwInstall,
+        BwSetup,
+        BwSync,
+        BwToken,
+        OpRemove,
+        OpSet,
+        OpSetup,
+        OpSync,
+        OpToken,
+    )
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -235,7 +247,7 @@ def onepassword_status(ctx: Context[object]) -> int:
     token_env = section.service_account_token_env or "OP_SERVICE_ACCOUNT_TOKEN"
     token_set = bool(environ.get(token_env))
     references = dict(section.env)
-    op = sources.op_binary(section, environ)
+    op = sources.op_binary(section.binary_path, environ)
     _panel(console, "1Password secret source", (
         ("Enabled", _yn(section.enabled)),
         ("Account", section.account or "[dim]default[/dim]"),
@@ -346,9 +358,9 @@ def onepassword_sync(ctx: Context[OpSync]) -> int:
     wanted = {name: ref for name, ref in valid.items() if not skips[name]}
     found: dict[str, str] = {}
     if wanted:
-        op = sources.op_binary(section, environ)
+        op = sources.op_binary(section.binary_path, environ)
         if op is None:  # --apply words it as start-up does; the dry-run as main's fetch helper does
-            console.print(f"[red]{_safe(sources.missing_op(section) if ctx.args.apply else _NO_OP)}[/red]")
+            console.print(f"[red]{_safe(sources.missing_op(section.binary_path) if ctx.args.apply else _NO_OP)}[/red]")
             return 1
         found, failed = sources.resolve_op(op, wanted, section, environ)
         warnings += failed
@@ -459,7 +471,7 @@ def onepassword_token(ctx: Context[OpToken]) -> int:
     token_env = section.service_account_token_env or "OP_SERVICE_ACCOUNT_TOKEN"
 
     def verify(token: str) -> bool:
-        op = sources.op_binary(section, environ)
+        op = sources.op_binary(section.binary_path, environ)
         if op is None:
             console.print(f"[red]op CLI not found — install it ({_OP_DOCS}) or re-run with --no-verify to store "
                           "anyway.[/red]")
@@ -494,4 +506,291 @@ def bitwarden_install(ctx: Context[BwInstall]) -> int:
         console.print(f"[red]Install failed: {_safe(str(error))}[/red]")
         return 1
     console.print(f"[green]✓[/green] {path}  ({sources.helper_version(path, environ)})")
+    return 0
+
+
+# -- setup (main's cmd_setup in secrets_cli.py and onepassword_secrets_cli.py) --
+
+_REGIONS = (("US Cloud  (https://vault.bitwarden.com — bws default)", ""),
+            ("EU Cloud  (https://vault.bitwarden.eu)", "https://vault.bitwarden.eu"))
+
+
+def _step(console: Console, n: int, title: str) -> None:
+    console.print()
+    console.print(f"[bold]Step {n}[/bold]  {title}")
+
+
+def _pick(console: Console, prompt: str, count: int, *, allow_empty: bool = False,
+          empty_message: str | None = None) -> int:
+    """A number in 1..count typed at the prompt; 0 for an empty answer when *allow_empty* (`main`'s prompt_index)."""
+    while True:
+        choice = console.input(prompt).strip()
+        if not choice:
+            if allow_empty:
+                return 0
+            if empty_message:
+                console.print(empty_message)
+            continue
+        if not choice.isdigit():
+            console.print("  [red]Enter a number.[/red]")
+            continue
+        if 1 <= int(choice) <= count:
+            return int(choice)
+        console.print(f"  [red]Out of range — pick 1-{count}.[/red]")
+
+
+def _checked(console: Console, candidate: str, origin: str) -> str | None:
+    try:
+        return bws.endpoint(candidate)
+    except bws.SecretsError as error:
+        console.print(f"  [red]✗ {origin}: {error}[/red]")
+        return None
+
+
+def _region(console: Console, given: str | None, environ: Mapping[str, str], stored: str) -> str | None:
+    """`--server-url`, then `BWS_SERVER_URL`, then the stored `server_url`, then the US / EU / self-hosted menu; None
+    (after printing) for an empty custom URL or a value the token may not be sent to (`main`'s _resolve_server_url)."""
+    if given and given.strip():
+        return _checked(console, given.strip(), "--server-url")
+    if inherited := environ.get("BWS_SERVER_URL", "").strip():
+        console.print(f"  Detected [cyan]BWS_SERVER_URL[/cyan]={inherited} in your shell — using it.")
+        return _checked(console, inherited, "BWS_SERVER_URL")
+    existing = stored.strip()
+    if existing:
+        try:
+            bws.endpoint(existing)
+        except bws.SecretsError as error:  # a stored bad value must not dead-end setup: fixing it is why they came
+            console.print(f"  [yellow]Ignoring stored server_url: {error}[/yellow]")
+            existing = ""
+        else:
+            console.print(f"  Existing config: [cyan]{existing}[/cyan]. Press Enter to keep, or pick a different "
+                          "option below.")
+    table = Table(show_header=True, header_style="bold", box=None, padding=(0, 2))
+    table.add_column("#", style="cyan", width=4)
+    table.add_column("Region / endpoint")
+    for i, (label, _url) in enumerate(_REGIONS, 1):
+        table.add_row(str(i), label)
+    custom = len(_REGIONS) + 1
+    table.add_row(str(custom), "Self-hosted / custom URL")
+    console.print(table)
+    prompt = f"  Select region [1-{custom}]" + (" (Enter to keep current)" if existing else "")
+    index = _pick(console, prompt + ": ", custom, allow_empty=bool(existing),
+                  empty_message="  [red]Enter a number.[/red]")
+    if index == 0:
+        return existing
+    if index <= len(_REGIONS):
+        return _REGIONS[index - 1][1]
+    while True:
+        typed = console.input("  Enter your Bitwarden server URL (e.g. https://vault.example.com): ").strip()
+        if not typed:
+            console.print("  [red]Empty URL, aborting.[/red]")
+            return None
+        try:
+            return bws.endpoint(typed)
+        except bws.SecretsError as error:  # typed: try again rather than abort setup
+            console.print(f"  [red]{error}[/red]")
+
+
+def _fetch_status(name: str, token_env: str, overrides: bool, environ: Mapping[str, str]) -> str:
+    if name == token_env:
+        return "[dim]bootstrap token — never overrides itself[/dim]"
+    if environ.get(name):
+        return ("[yellow]already set in env (will be overwritten)[/yellow]" if overrides
+                else "[yellow]already set in env (will be kept)[/yellow]")
+    return "[green]new[/green]"
+
+
+def _save(ctx: Context[object], section: str, values: Mapping[str, object]) -> None:
+    """Write `secrets.<section>` keys as `main`'s save leaves them: a key the file already names is set; a new one only
+    when it differs from the default (its wizard fills in defaults it never writes)."""
+    own = _own(ctx, section)
+    defaults = _defaults().get("secrets", {})
+    default = defaults.get(section, {}) if isinstance(defaults, dict) else {}
+    keep = {key: value for key, value in values.items()
+            if key in own or not isinstance(default, dict) or default.get(key) != value}
+
+    def write(doc: Document) -> None:
+        for key, value in keep.items():
+            doc.set(("secrets", section, key), value)
+
+    ConfigStore(ctx.home.path).update(write)
+
+
+def _defaults() -> dict[str, object]:
+    return layers.effective({}, lookup=lambda _name: None)
+
+
+def bitwarden_setup(ctx: Context[BwSetup]) -> int:
+    if _elsewhere(ctx):
+        return 1
+    console = Console()
+    args = ctx.args
+    environ = effective.secrets(ctx)
+    console.print(Panel.fit(
+        "[bold]Bitwarden Secrets Manager setup[/bold]\n\n"
+        "Need an access token? In the Bitwarden web app:\n"
+        "  Secrets Manager → Machine accounts → [your account] →\n"
+        "  Access tokens → Create access token\n\n"
+        "Copy the token (starts with [cyan]0.[/cyan]…) — it cannot be retrieved later.",
+        border_style="cyan"))
+    if not sys.stdin.isatty():
+        provided = {"--access-token": args.access_token,
+                    "--server-url": (args.server_url or "").strip() or environ.get("BWS_SERVER_URL", ""),
+                    "--project-id": args.project_id}
+        missing = [flag for flag, value in provided.items() if not (value and value.strip())]
+        if missing:
+            console.print(
+                f"  [red]Non-interactive mode (no TTY) requires all setup flags.[/red]\n"
+                f"  Missing: {', '.join(missing)}\n\n"
+                "  Usage:\n"
+                "    hermes secrets bitwarden setup \\\n"
+                "      --access-token '0.xxx' \\\n"
+                "      --server-url 'https://vault.bitwarden.com' \\\n"
+                "      --project-id 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'")
+            return 1
+    _step(console, 1, "Install the bws CLI")
+    try:
+        binary = bws.find(ctx.home.path, environ)
+        if binary is None:
+            console.print("  No bws on PATH — downloading…")
+            binary = bws.install(ctx.home.path, environ, verify=True)
+    except bws.SecretsError as error:
+        console.print(f"  [red]✗ Could not install bws: {_safe(str(error))}[/red]")
+        console.print("  Manual install: https://github.com/bitwarden/sdk-sm/releases")
+        return 1
+    console.print(f"  [green]✓[/green] {binary}  ({sources.helper_version(binary, environ)})")
+    settings = _settings(ctx, environ)
+    section = settings.bitwarden
+    token_env = section.access_token_env or "BWS_ACCESS_TOKEN"
+    _step(console, 2, "Provide your access token")
+    token = (args.access_token or "").strip() or getpass.getpass(f"  Paste access token ({token_env}): ").strip()
+    if not token:
+        console.print("  [red]Empty token, aborting.[/red]")
+        return 1
+    if not token.startswith("0."):
+        console.print(_NOT_BSM_TOKEN_CONTINUING)
+    _step(console, 3, "Pick a Bitwarden region")
+    server = _region(console, args.server_url, environ, section.server_url)
+    if server is None:
+        return 1
+    console.print(f"  [green]✓[/green] using {server}" if server
+                  else "  [green]✓[/green] using bws default (US Cloud, https://vault.bitwarden.com)")
+    project_id = (args.project_id or "").strip()
+    given = bool(project_id)
+    if not given:
+        _step(console, 4, "Pick a project")
+        found = bws.projects(binary, token, environ, server)
+        _probe(console, found)
+        if found.found is None:
+            return 1
+        if not found.found:
+            console.print("  [yellow]No projects visible to this machine account.[/yellow]")
+            console.print("  In the Bitwarden web app, open the machine account → Projects tab and grant it access to "
+                          "at least one project.")
+            return 1
+        table = Table(show_header=True, header_style="bold")
+        table.add_column("#", style="cyan", width=4)
+        table.add_column("Name")
+        table.add_column("ID", style="dim")
+        for i, project in enumerate(found.found, 1):
+            table.add_row(str(i), _safe(str(project.get("name", "?"))), _safe(str(project.get("id", "?"))))
+        console.print(table)
+        project_id = str(found.found[_pick(console, f"  Select project [1-{len(found.found)}]: ",
+                                           len(found.found)) - 1]["id"])
+    _step(console, 4 if given else 5, "Test fetch")
+    try:
+        pulled = bws.pull(ctx.home.path, environ, access_token=token, project=bws.project(project_id),
+                          server_url=server)
+    except bws.SecretsError as error:
+        console.print(f"  [red]✗ Fetch failed: {_safe(str(error))}[/red]")
+        return 1
+    if not pulled.secrets:
+        console.print("  [yellow]Fetch succeeded but the project has no secrets.[/yellow]")
+    else:
+        preserve = sources.preserved(settings)
+        table = Table(show_header=True, header_style="bold")
+        table.add_column("Name", style="cyan")
+        table.add_column("Status")
+        for name in sorted(pulled.secrets):
+            overrides = section.override_existing and name not in preserve
+            table.add_row(_safe(name), _fetch_status(name, token_env, overrides, environ))
+        console.print(table)
+    for warning in pulled.warnings:
+        console.print(f"  [yellow]warning:[/yellow] {_safe(warning)}")
+    store = ConfigStore(ctx.home.path)
+    store.set_secret(token_env, token)
+    console.print(f"  [green]✓[/green] access token stored in {store.env_path} as {token_env}")
+    _save(ctx, "bitwarden", {"enabled": True, "project_id": project_id, "server_url": server})
+    console.print()
+    console.print("[green]✓ Bitwarden Secrets Manager is enabled.[/green]  Secrets will be pulled at the start of "
+                  "every Hermes process.")
+    console.print("  Status:  [cyan]hermes secrets bitwarden status[/cyan]\n"
+                  "  Refresh: [cyan]hermes secrets bitwarden sync[/cyan]\n"
+                  "  Disable: [cyan]hermes secrets bitwarden disable[/cyan]")
+    return 0
+
+
+def onepassword_setup(ctx: Context[OpSetup]) -> int:
+    if _elsewhere(ctx):
+        return 1
+    console = Console()
+    args = ctx.args
+    environ = effective.secrets(ctx)
+    console.print(Panel.fit(
+        "[bold]1Password secret source setup[/bold]\n\n"
+        "Hermes resolves [cyan]op://vault/item/field[/cyan] references through your\n"
+        "already-installed, already-authenticated 1Password CLI (`op`).\n\n"
+        f"Don't have it yet? Install + sign in: [cyan]{_OP_DOCS}[/cyan]",
+        border_style="cyan"))
+    section = _settings(ctx, environ).onepassword
+    writes: dict[str, object] = {}
+    console.print()
+    console.print("[bold]Step 1[/bold]  Locate the op CLI")
+    pinned = (args.binary_path or section.binary_path or "").strip()
+    op = sources.op_binary(pinned, environ)
+    if op is None:
+        console.print(f"  [red]✗ {pinned} is not an executable op binary.[/red]" if pinned
+                      else "  [red]✗ op not found on PATH.[/red]")
+        console.print(f"  Install the 1Password CLI: {_OP_DOCS}")
+        return 1
+    console.print(f"  [green]✓[/green] {op}  ({sources.helper_version(op, environ)})")
+    if pinned:
+        writes["binary_path"] = pinned
+    account = section.account
+    if args.account and args.account.strip():
+        account = writes["account"] = args.account.strip()
+        console.print(f"  Account: [cyan]{account}[/cyan]")
+    console.print()
+    console.print("[bold]Step 2[/bold]  Authentication")
+    token_env = (args.token_env or section.service_account_token_env or "OP_SERVICE_ACCOUNT_TOKEN").strip()
+    writes["service_account_token_env"] = token_env
+    token = (args.token or "").strip()
+    store = ConfigStore(ctx.home.path)
+    if token:
+        console.print("  Verifying service-account token with `op whoami`…")
+        probe = sources.whoami(op, account, environ, token=token)
+        if not probe.identity:
+            failure = (f"Could not verify the token: op did not run ({_safe(probe.detail)})" if not probe.ran
+                       else f"op did not accept the token: {_safe(probe.detail)}")
+            console.print(f"  [red]✗ {failure} — nothing was changed.[/red]")
+            return 1
+        console.print(f"  [green]✓[/green] token accepted ({_safe(probe.identity)})")
+        store.set_secret(token_env, token)
+        console.print(f"  [green]✓[/green] service-account token stored in {store.env_path} as {token_env}")
+    elif environ.get(token_env):
+        console.print(f"  [green]✓[/green] using service-account token from {token_env}")
+    elif who := sources.whoami(op, account, environ).identity:
+        console.print(f"  [green]✓[/green] using existing op session ({_safe(who)})")
+    else:
+        console.print("  [yellow]No service-account token and no active op session detected.[/yellow]\n"
+                      "  Either run [cyan]op signin[/cyan] (desktop/interactive) or set a service-account token in "
+                      f"{token_env}, then re-run status.")
+    writes["enabled"] = True
+    _save(ctx, "onepassword", writes)
+    console.print()
+    console.print("[green]✓ 1Password secret source is enabled.[/green]")
+    console.print("  Map credentials:  [cyan]hermes secrets onepassword set OPENAI_API_KEY \"op://Private/OpenAI/api "
+                  "key\"[/cyan]\n"
+                  "  Preview:          [cyan]hermes secrets onepassword sync[/cyan]\n"
+                  "  Status:           [cyan]hermes secrets onepassword status[/cyan]")
     return 0
