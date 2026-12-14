@@ -86,11 +86,22 @@ def approval_card(prompt: ApprovalPrompt, labels: Strings, prefix: str) -> str:
             + labels("gateway.exec_approval.text_choice_last", choice=choices[-1]))
 
 
-def approval_buttons_card(command: str, reason: str) -> str:
-    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown)."""
+def approval_window(seconds: float, labels: Strings) -> str:
+    """`main`'s one wording of an approval's time limit (`approval/context.py` `format_approval_window`): 300 ->
+    "5 minutes", 90 -> "90 seconds", 7200 -> "2 hours"."""
+    whole = max(round(seconds), 0)
+    count, unit = ((whole // 3600, "hour") if whole and whole % 3600 == 0 else
+                   (whole // 60, "minute") if whole and whole % 60 == 0 else (whole, "second"))
+    return labels(f"approval.window.{unit}_{'one' if count == 1 else 'other'}", count=count)
+
+
+def approval_buttons_card(command: str, reason: str, window: str | None) -> str:
+    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown); *window* is how
+    long the approval waits (`approval_window`; None: it does not expire)."""
     why = (reason or "dangerous command")[:500]
-    return ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
-            f"Why it was flagged: {why}\n\nIf you don't answer within 5 minutes it will NOT run.")
+    card = ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
+            f"Why it was flagged: {why}")
+    return card + (f"\n\nIf you don't answer within {window} it will NOT run." if window else "")
 
 
 def clarify_card(question: str, choices: Sequence[str]) -> str:

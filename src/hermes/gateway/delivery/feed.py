@@ -363,7 +363,9 @@ class Feed:
             case ApprovalPrompt() if served.lane.caps.buttons:
                 labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
                 row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
-                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title),
+                window = (texts.approval_window(prompt.expires_at - time.time(), self.runtime.labels)
+                          if prompt.expires_at is not None else None)
+                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)

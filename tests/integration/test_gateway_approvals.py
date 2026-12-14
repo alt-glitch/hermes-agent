@@ -291,3 +291,34 @@ def test_a_secret_question_is_closed_as_undelivered_in_a_chat(tmp_path: Path) ->
         assert engine.answers == ["undelivered"]
 
     _clarifying(tmp_path, steps, Secretive)
+
+
+def test_an_approval_card_says_the_configured_time_limit(tmp_path: Path) -> None:
+    """Harness 43: the card said "5 minutes" whatever `approvals.timeout` was; it says the prompt's own limit."""
+    class Ninety(Asking):
+        def question(self, pid: PromptId, turn: TurnId) -> ApprovalPrompt | ClarifyPrompt:
+            return ApprovalPrompt(id=pid, turn=turn, call=None, title="dangerous command", detail="rm -rf /tmp/x",
+                                  expires_at=time.time() + 90)
+
+    async def scenario() -> None:
+        sent: list[Outbound] = []
+        adapter = LoopbackAdapter(bot="bot", fate=lambda _op, out: sent.append(out))
+        engine = Ninety(tmp_path)
+        running = await start(Home.at(tmp_path), {"LOOPBACK_ALLOW_ALL_USERS": "true",
+                                                  "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")},
+                              {"loopback": {"home_channel": "c0"}}, {"loopback": {}}, engine=engine,
+                              adapters={"loopback": adapter})
+        try:
+            await _until(lambda: running.runtime.platforms["loopback"].identity is not None)
+            adapter.deliver(_inbound("m1", "clean up"))
+            await _until(lambda: any(out.buttons for out in sent))
+            card = next(out for out in sent if out.buttons)
+            assert card.text.endswith("\n\nIf you don't answer within 90 seconds it will NOT run.")
+            adapter.deliver(_inbound("m2", "/deny"))
+            await _until(lambda: any(out.text == "decided:deny" for out in sent))
+        finally:
+            await stop(running)
+            running.runtime.app.services.live.join(timeout=5)
+            engine.db.close()
+
+    asyncio.run(scenario())
