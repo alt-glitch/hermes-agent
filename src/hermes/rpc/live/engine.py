@@ -762,7 +762,7 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
             # what will run with nothing hidden; the command that runs is never this text.
             expires = time.time() + timeout if timeout is not None else None
             return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices,
-                                  expires_at=expires)
+                                  expires_at=expires, timeout=timeout)
         case Clarify(questions):
             return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
                 ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)

@@ -755,9 +755,13 @@ class Runtime:
                else f"gateway.approve.{decision}_{number}")
         await self.say(session, target, self.labels(key, count=count, reason=reason or ""))
         live = self._app().services.live
+        answered = 0
         for pid in chosen:
-            await asyncio.to_thread(live.respond, live_session(session), PromptId(pid),
-                                    ApprovalAnswer(decision=decision, reason=reason if decision == "deny" else None))
+            answered += await asyncio.to_thread(
+                live.respond, live_session(session), PromptId(pid),
+                ApprovalAnswer(decision=decision, reason=reason if decision == "deny" else None))
+        if answered < count:   # it expired between the check and the answer: say so rather than leave "approved"
+            await self.say(session, target, self.labels("gateway.approval_expired"))
 
     async def _clarified(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
                          feed: Feed, prompt: ClarifyPrompt, text: str) -> Answered:

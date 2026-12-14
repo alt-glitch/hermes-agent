@@ -300,7 +300,7 @@ def test_an_approval_card_says_the_configured_time_limit(tmp_path: Path) -> None
     class Ninety(Asking):
         def question(self, pid: PromptId, turn: TurnId) -> ApprovalPrompt | ClarifyPrompt:
             return ApprovalPrompt(id=pid, turn=turn, call=None, title="dangerous command", detail="rm -rf /tmp/x",
-                                  expires_at=time.time() + 90)
+                                  expires_at=time.time() + 90, timeout=90)
 
     async def scenario() -> None:
         sent: list[Outbound] = []

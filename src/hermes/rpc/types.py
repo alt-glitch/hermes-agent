@@ -254,6 +254,8 @@ class ApprovalPrompt:
     choices: tuple[ApprovalDecision, ...] = ("once", "session", "always", "deny")
     expires_at: float | None = None
     """When it closes unanswered as `expired` (Unix seconds; `approvals.timeout` after it opened). None: no limit."""
+    timeout: float | None = None
+    """The limit itself in seconds (`approvals.timeout`), for a card to word ("5 minutes"). None: no limit."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
