@@ -30,7 +30,10 @@ ONE = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [
     {"question": "Which colour?", "choices": ["red", "blue"]}]}}]}
 TWO = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [
     {"question": "Which colour?", "choices": ["red", "blue"]}, {"question": "Anything else?"}]}}]}
-SCRIPT = [ONE, {"text": "Done."}, TWO, {"text": "Second."}]
+MULTI = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [
+    {"question": "Which colour?", "choices": ["red", "blue"]},
+    {"question": "Which sizes?", "choices": ["S", "M", "L"], "multi_select": True}]}}]}
+SCRIPT = [ONE, {"text": "Done."}, TWO, {"text": "Second."}, MULTI, {"text": "Third."}]
 FINISHED = ("completed", "failed", "cancelled")
 
 
@@ -103,6 +106,18 @@ def _run(side: str, root: Path) -> tuple[list[tuple[str, int, Any]], list[str]]:
         done = _until(port, second)
         seen.append(("second_done", done.status, done.body))
         call("second_events", "GET", f"/v1/runs/{second}/events")
+        third = call("create_third", "POST", "/v1/runs", {"input": "ask with labels"}).body["run_id"]
+        url = f"/v1/runs/{third}/clarify"
+        waiting = _until(port, third, "Which colour?")
+        prompt = (waiting.body.get("pending_controls") or [{}])[0].get("prompt_id", "")
+        call("echoed_label", "POST", url, {"request_id": prompt, "execution_generation": 1,
+                                           "answer": "red (Recommended)"})
+        waiting = _until(port, third, "Which sizes?")
+        seen.append(("multi_question", waiting.status, waiting.body))
+        prompt = (waiting.body.get("pending_controls") or [{}])[0].get("prompt_id", "")
+        call("long_answer", "POST", url, {"request_id": prompt, "execution_generation": 1, "answer": "S, M" * 9000})
+        done = _until(port, third)
+        seen.append(("third_done", done.status, done.body))
         call("missing_run", "POST", "/v1/runs/run_nope/clarify",
              {"request_id": "x", "execution_generation": 1, "answer": "a"})
         call("not_json", "POST", f"/v1/runs/{run_id}/clarify", b"{nope")
@@ -129,7 +144,8 @@ def sides(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[dict[str,
 
 NAMES = ("create", "waiting", "answer_only", "choice_key", "stale_generation", "other_prompt", "approval_names_it",
          "answer", "again", "done", "events", "create_second", "first_question", "not_text", "free_text",
-         "second_question", "blank_skips", "second_done", "second_events", "missing_run", "not_json")
+         "second_question", "blank_skips", "second_done", "second_events", "create_third", "echoed_label",
+         "multi_question", "long_answer", "third_done", "missing_run", "not_json")
 
 
 @pytest.mark.parametrize("name", NAMES)

@@ -234,7 +234,7 @@ class Runs:
         """`main`'s `POST /v1/runs/{id}/clarify` (`api_server_authority_runs.respond_run`, kind clarify): the body
         is exactly `request_id`, `execution_generation` and `answer`, else 400 `invalid_params`; another
         generation or a finished run 409 `stale_generation`; no such clarify question open 409
-        `approval_not_pending`; an answer that is not text (or longer than 16384) 400 `invalid_params`. A blank
+        `approval_not_pending`; an answer that is not text 400 `invalid_params`. A blank
         answer skips the question. Answered: 200 `{"run_id", "status": "resolved", "prompt_id"}`, and the
         call's next question opens, or the call gets its answers."""
         run = self.runs.get(run_id)
@@ -256,7 +256,7 @@ class Runs:
         asking = run.asking
         if asking is None or not isinstance(prompt, str) or prompt != asking.shown or prompt not in run.pending:
             return refused(409, "approval_not_pending")
-        if not isinstance(answer, str) or len(answer) > 16384:
+        if not isinstance(answer, str):
             return refused(400, "invalid_params")
         question = asking.prompt.questions[asking.next]
         asking.answers[question.id] = answer if answer.strip() else None
