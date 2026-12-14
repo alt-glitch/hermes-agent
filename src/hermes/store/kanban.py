@@ -12,6 +12,7 @@ board from before the rebuild, a stamp an outside writer stored as text).
 
 import datetime
 import enum
+import functools
 import json
 import re
 import sqlite3
@@ -415,8 +416,8 @@ def _names(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in _columns(conn, table)}
 
 
+@functools.cache  # the packaged schema, read and split once per process (every open asks it several times)
 def _definitions() -> dict[str, str]:
-
     found = {}
     for statement in statements((Path(__file__).parent / "schema" / "kanban.sql").read_text(encoding="utf-8")):
         match = re.match(r"CREATE (?:TABLE|INDEX) (\w+)", statement)
@@ -436,7 +437,8 @@ def _create_tables(conn: sqlite3.Connection) -> None:
 
 
 def _task_columns_due(conn: sqlite3.Connection) -> bool:
-    return any(name not in _names(conn, "tasks") for name, _ in _TASK_COLUMNS)
+    have = _names(conn, "tasks")  # once: every open of a board asks this
+    return any(name not in have for name, _ in _TASK_COLUMNS)
 
 
 def _add_task_columns(zone: datetime.tzinfo | None) -> Callable[[sqlite3.Connection], None]:
