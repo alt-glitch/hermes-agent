@@ -110,7 +110,7 @@ def _surface(ctx: ToolContext, device: UserDevice | None) -> ToolSurface:
 
 def _caller(ctx: ToolContext, surface: ToolSurface) -> Callable[..., dict[str, Any]]:
     def call(tool: str, **args: object) -> dict[str, Any]:
-        return json.loads(dispatch.run(ToolCall("call-1", tool, json.dumps(args)), surface, ctx).content)
+        return json.loads(dispatch.run(ToolCall("call-1", tool, json.dumps(args)), surface, ctx).outcome.content)
     return call
 
 
