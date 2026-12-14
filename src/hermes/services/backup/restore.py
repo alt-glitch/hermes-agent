@@ -143,6 +143,8 @@ def stage(zf: zipfile.ZipFile, members: list[Member], folder: Path) -> dict[str,
         try:
             with zf.open(member.name) as src, open(path, "xb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
+                dst.flush()
+                os.fsync(dst.fileno())
         except OSError as error:
             if error.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES):
                 raise
@@ -154,9 +156,9 @@ def stage(zf: zipfile.ZipFile, members: list[Member], folder: Path) -> dict[str,
         staged[member.name] = path
     if bad:
         raise Damaged(bad)
-    # On disk before any rename publishes them (a crash must not leave a renamed, empty file);
-    # one sync for the whole stage costs what one fsync per file would, once.
-    os.sync()
+    # Each file is on disk before any rename publishes it (a crash must not leave a renamed, empty
+    # file). Per file, never os.sync(): that flushes every filesystem on the machine and blocks,
+    # unkillable, while any one of them (a stale network or FUSE mount) does not answer.
     return staged
 
 
