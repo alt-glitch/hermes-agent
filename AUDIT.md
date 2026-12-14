@@ -39,6 +39,8 @@ Documents can lag. The code, the tests, the contracts and the formal models are 
    passed, are at the top. `docs/rewrite/notes/QUEUE.md` is the running log.
 7. `docs/rewrite/decisions.tsv` (copy of the root [decisions.tsv](decisions.tsv)) and [DECISIONS.md](DECISIONS.md):
    the decision log up to 2026-12-11.
+8. The operator's own words: `docs/rewrite/codex-supervisor/prompts.md` (every prompt, in order),
+   `docs/rewrite/notes/operator-*.md`; and the earlier supervisor's handoff and progress reports beside `prompts.md`.
 
 The notes under `docs/rewrite/` were written on the machine where the work runs, and their paths name it. Read
 `_refs/notes/X` as `docs/rewrite/notes/X`, `_refs/tmp/audit-1213/` as `docs/rewrite/audit-1213/`,
