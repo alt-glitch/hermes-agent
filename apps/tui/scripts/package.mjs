@@ -3,11 +3,56 @@
 // its installed dependency closure without workspace links or absolute junctions.
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { build } from 'rolldown'
 
 const root = realpathSync(join(import.meta.dirname, '../../..'))
 const out = resolve(process.argv[2])
+
+/**
+ * The Solid views (`.tsx`) compiled as `@opentui/solid`'s Bun plugin compiles them for `scripts/build.ts`
+ * (babel-preset-solid, universal output into `@opentui/solid`, then TypeScript), with the same Babel
+ * packages, found where `@opentui/solid` depends on them; and one Solid runtime: `solid-js` resolves to
+ * its client build, as `@opentui/solid` imports it by path (Node's `node` condition is the server build,
+ * whose signals never reach the views). Without this the bundle keeps the JSX and Node cannot load it.
+ * @returns {import('rolldown').Plugin}
+ */
+function solid() {
+  const tui = createRequire(join(root, 'apps/tui/package.json'))
+  const solidDir = realpathSync(dirname(tui.resolve('@opentui/solid')))
+  const fromSolid = createRequire(join(solidDir, 'package.json'))
+  /** @type {unknown} */
+  const core = fromSolid('@babel/core')
+  const babel =
+    /** @type {{ transformAsync(code: string, options: Record<string, unknown>): Promise<unknown> }} */ (core)
+  /** @type {unknown} */
+  const presetSolid = fromSolid('babel-preset-solid')
+  /** @type {unknown} */
+  const presetTs = fromSolid('@babel/preset-typescript')
+  const runtime = {
+    'solid-js': tui.resolve('solid-js/dist/solid.js'),
+    'solid-js/store': tui.resolve('solid-js/store/dist/store.js'),
+  }
+  return {
+    name: 'opentui-solid',
+    resolveId(source) {
+      return source === 'solid-js' || source === 'solid-js/store' ? runtime[source] : null
+    },
+    async transform(code, id) {
+      if (!id.endsWith('.tsx') || /[/\\]node_modules[/\\]/.test(id)) return null
+      /** @type {unknown} */
+      const result = await babel.transformAsync(code, {
+        filename: id,
+        configFile: false,
+        babelrc: false,
+        presets: [[presetSolid, { moduleName: '@opentui/solid', generate: 'universal' }], [presetTs]],
+      })
+      const compiled = record(result).code
+      if (typeof compiled !== 'string') throw new Error('The Solid transform returned no code for ' + id)
+      return compiled
+    },
+  }
+}
 mkdirSync(out)
 writeFileSync(join(out, 'package.json'), '{"private":true,"type":"module"}\n')
 await Promise.all(
@@ -19,6 +64,7 @@ await Promise.all(
       input: join(root, 'apps/tui/src', entry + '.ts'),
       platform: 'node',
       external: ['@opentui/core'],
+      plugins: [solid()],
       output: { file: join(out, file + '.js'), format: 'esm', minify: true, codeSplitting: false },
     }),
   ),
