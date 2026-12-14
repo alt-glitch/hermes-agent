@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.json import JsonObject, JsonValue
+from hermes.tools.approval.policy import parse_mode
 
 PROTOCOL_VERSION = 2
 """main's RoomLink protocol: v2 grants carry the room authority and member lineage."""
@@ -162,6 +163,43 @@ class ExecutionPolicy:
 
     def mapping(self) -> JsonObject:
         return {**self._unsigned(), "policy_digest": self.policy_digest}
+
+
+_UNLIMITED = frozenset({"none", "null", "unlimited", "infinite", "infinity", "inf", "∞", "-1", "0"})
+
+
+def turn_limit(raw: object) -> int:
+    """`agent.max_turns` as a remote turn's iteration cap (main's `resolve_turn_limit` capped for JSON): unset, a bool,
+    an unknown type, nonsense text, zero or below, or an "unlimited" spelling is no limit. An infinite or NaN number
+    is no limit too (main fails to build the catalog for it)."""
+    if raw is None or isinstance(raw, bool):
+        return MAX_POLICY_ITERATIONS
+    if isinstance(raw, int | float):
+        number = int(raw) if math.isfinite(raw) else 0
+    elif isinstance(raw, str):
+        text = raw.strip().lower()
+        if not text or text in _UNLIMITED:
+            return MAX_POLICY_ITERATIONS
+        try:
+            number = int(text)
+        except ValueError:
+            try:
+                number = int(float(text))
+            except (ValueError, OverflowError):
+                return MAX_POLICY_ITERATIONS
+    else:
+        return MAX_POLICY_ITERATIONS
+    return MAX_POLICY_ITERATIONS if number <= 0 else min(number, MAX_POLICY_ITERATIONS)
+
+
+def policy_for(target_profile: str, config: Mapping[str, object], toolsets: Iterable[str]) -> ExecutionPolicy:
+    """The policy a profile's own config gives a remote member turn (main's `execution_policy_mapping`): the API
+    server platform's toolsets (*toolsets*), its `approvals.mode` and its `agent.max_turns`."""
+    approvals = config.get("approvals")
+    agent = config.get("agent")
+    mode = parse_mode(approvals.get("mode", "manual") if isinstance(approvals, Mapping) else "manual")
+    return ExecutionPolicy.of(target_profile, toolsets, mode.value,
+                              turn_limit(agent.get("max_turns") if isinstance(agent, Mapping) else None))
 
 
 def link_url(value: object) -> tuple[str, Security]:

@@ -204,3 +204,34 @@ def test_an_install_keeps_its_identity_and_signing_key_across_main_and_the_rewri
     minted = grants.install_identity(odd)
     assert minted is not None and run_baseline(MAIN_FILES, [str(odd)])[0][1] == minted.removeprefix("install:")
     assert stat.S_IMODE((ours / grants.SECRET_FILE).stat().st_mode) == 0o600
+
+
+MAIN_POLICY = """
+import json, sys
+from gateway.hosted_room_execution_policy import execution_policy_mapping
+print(json.dumps([execution_policy_mapping(target_profile=p, config=c) for p, c in json.load(sys.stdin)]))
+"""
+
+MODES_IN_CONFIG: list[Any] = ["manual", "smart", "off", "Smart ", False, True, "auto", "", None, 3]
+TURNS_IN_CONFIG: list[Any] = [None, 90, "90", " 12 ", "7.9", 0, -1, "-1", "unlimited", "INF", "∞", "nonsense", True,
+                              [1], 1.5, 2**60, "1e3"]
+
+
+def test_a_served_profile_s_policy_as_main() -> None:
+    """The approval mode and turn cap a remote member turn runs under, from the profile's config as main reads it
+    (YAML's bare `off` is False; unknown modes are manual; every "unlimited" spelling), sealed by the same digest.
+    The toolsets are main's own answer for the API server platform, fed back."""
+    rng = random.Random(7)
+    cases: list[tuple[str, dict[str, Any]]] = []
+    for mode in MODES_IN_CONFIG:
+        for turns in TURNS_IN_CONFIG:
+            config: dict[str, Any] = {}
+            if mode is not None:
+                config["approvals"] = {"mode": mode}
+            if turns is not None or rng.random() < 0.3:
+                config["agent"] = {"max_turns": turns}
+            cases.append((rng.choice(["default", "scribe"]), config))
+    main = run_baseline(MAIN_POLICY, cases)
+    assert [grants.policy_for(p, c, [t for t in m["enabled_toolsets"] if t != "bot_room"]).mapping()
+            for (p, c), m in zip(cases, main, strict=True)] == main
+    assert {m["approval_mode"] for m in main} == {"manual", "smart", "off"}
