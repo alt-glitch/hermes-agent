@@ -35,6 +35,7 @@ import { createPlayback, type Playback } from '../voice/playback'
 import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
+import { watchMcpHealth } from '../capabilities/mcp-health'
 import type { IncomingInstall } from './deep-links'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, pick, type SettingsStore } from '../settings/store'
@@ -383,6 +384,23 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
   })
   watchBackend(window, backends, toasts)
+  // Lives as long as the window, like the toasts it shows.
+  watchMcpHealth({
+    connection: backends.connection,
+    connected: backends.connected,
+    profile: derive(tabs.active, tab => tab.profile),
+    client: profile => backends.client(profile),
+    kv: window.kv,
+    toasts,
+    t: window.translator,
+    now: window.clock,
+    every: (ms, run) => {
+      const timer = setInterval(run, ms)
+      return () => clearInterval(timer)
+    },
+    open: (profile, server) =>
+      window.navigate({ kind: 'page', page: 'connections', query: { agentProfile: profile, server } }),
+  })
   const playback = createPlayback(async (profile, text) =>
     (await backends.client(profile)).call('voice.speak', { text }),
   )

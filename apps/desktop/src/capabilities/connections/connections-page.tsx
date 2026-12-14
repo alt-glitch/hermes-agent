@@ -76,15 +76,18 @@ const Apps = ({
   mode,
   hosted,
   local,
+  server,
 }: {
   readonly profile: string
   readonly mode: InterfaceMode
   readonly hosted: Hosted
   readonly local: Inventory<McpServers>
+  /** The server to open on arrival (an MCP health toast's Sign in or View). */
+  readonly server: string | undefined
 }) => {
   const { t, navigate } = useServices()
   const { accounts } = useProviderAccounts(profile)
-  const [panel, openPanel] = useMcpPanel(profile)
+  const [panel, openPanel] = useMcpPanel(profile, server)
   const [filter, setFilter] = useState<CardFilter>(NO_FILTER)
   const [category, setCategory] = useState<ConnectionCategoryId | null>(null)
   const [hostedOpen, setHostedOpen] = useState<string | null>(null)
@@ -267,7 +270,7 @@ const ConnectionsView = ({
       {tab === 'messaging' ? (
         <MessagingPage embedded query={query} />
       ) : (
-        <Apps hosted={hosted} local={local} mode={mode} profile={profile} />
+        <Apps hosted={hosted} local={local} mode={mode} profile={profile} server={query['server']} />
       )}
     </PageSearchShell>
   )
@@ -296,7 +299,7 @@ export const ConnectionsPage = ({ query }: PageProps) => {
       actions={actions}
       choose={id => go({ tab: id })}
       description={description}
-      key={JSON.stringify([name, query['review']])}
+      key={JSON.stringify([name, query['review'], query['server']])}
       profile={name}
       query={query}
       tab={tab}

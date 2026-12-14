@@ -14,14 +14,16 @@ import { McpAdd } from './mcp-add'
 import { McpTools } from './mcp-tools'
 
 export type McpPanel =
-  | { readonly name: string; readonly revision: string }
-  | { readonly add: ServerDraft | null }
+  /** `revision` null: whatever is current when the dialog opens (the page was opened for this server). */
+  { readonly name: string; readonly revision: string | null } | { readonly add: ServerDraft | null }
 
 /** The MCP dialogs a Connections card or Add your own opens; `useInstallLink` opens the add review a
- *  `hermes://mcp/install` link asked for. */
-export const useMcpPanel = (profile: string) => {
+ *  `hermes://mcp/install` link asked for, and `server` the server an MCP health toast named. */
+export const useMcpPanel = (profile: string, server?: string) => {
   const link = useInstallLink(profile, 'connectors')
-  return useState<McpPanel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
+  return useState<McpPanel | null>(
+    link?.tab === 'connectors' ? { add: link.server } : server ? { name: server, revision: null } : null,
+  )
 }
 
 export const McpDialog = ({
@@ -57,9 +59,18 @@ export const McpDialog = ({
             profile={profile}
             revision={revision}
             disabled={catalog.disabled}
-            onAdd={params => void write(client => client.call('mcp.add', params))}
+            onAdd={(params, bearer) =>
+              void write(async client => {
+                await client.call('mcp.add', params)
+                if (!bearer) return
+                // main's add dialog: the server first, then its token into the agent's .env (only a
+                // reference reaches config.yaml), against the revision the add made.
+                const { revision: added } = await client.call('mcp.list')
+                await client.call('mcp.set_key', { name: params.name, revision: added, value: bearer })
+              })
+            }
           />
-        ) : !selected || panel.revision !== revision ? (
+        ) : !selected || (panel.revision !== null && panel.revision !== revision) ? (
           <>
             <DialogTitle>{panel.name}</DialogTitle>
             <DialogDescription>{t.t('connectorsPage.tools.conflictTitle')}</DialogDescription>
