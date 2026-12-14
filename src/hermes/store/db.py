@@ -7,6 +7,7 @@ that is `StoreBusy`, never an empty answer.
 """
 
 import logging
+import os
 import random
 import sqlite3
 import stat
@@ -107,12 +108,26 @@ def statements(script: str) -> Iterator[str]:
             pending = ""
 
 
+def _identity(path: Path) -> tuple[int, int] | None:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
 class Database:
     def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None) -> None:
         self.path = path
         self._conn = conn
         self._lock = threading.Lock()
         self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
+        self._identity = _identity(path) if str(path) != ":memory:" else None
+
+    def replaced(self) -> bool:
+        """Whether the file at `path` is no longer the one this connection writes: a backup restored, an import
+        or a reset swapped or removed it under the live process (its writes would reach no one)."""
+        return self._identity is not None and _identity(self.path) != self._identity
 
     @classmethod
     def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None], plan: Plan,

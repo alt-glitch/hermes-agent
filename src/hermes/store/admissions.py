@@ -212,6 +212,13 @@ class Admissions:
             (PRINCIPAL,)).fetchall())
         return [_admission(row) for row in rows]
 
+    def unknown(self, session: str) -> list[Admission]:
+        """The session's inputs whose outcome is unknown (their process died mid-turn), oldest first."""
+        rows = self.db.read(lambda conn: conn.execute(
+            f"SELECT {_COLUMNS} FROM session_admissions WHERE principal_id = ? AND target_session_id = ? AND "
+            "status = 'unknown' ORDER BY seq", (PRINCIPAL, session)).fetchall())
+        return [_admission(row) for row in rows]
+
     def abandon_started(self, epoch: int) -> int:
         """Inputs another process started and never finished: their outcome is unknown."""
         return self.db.write(lambda conn: conn.execute(

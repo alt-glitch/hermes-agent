@@ -15,6 +15,7 @@
 - `pets`: the profile's installed sprite sheets, their metadata and exports.
 - `profile_moves`: recoverable profile moves across the home and shared routing index.
 - `projects`: a profile's `projects.db` (`open_projects`, `ProjectStore`, `Project`).
+- `repair`: a malformed or write-rejecting `state.db` healed on a snapshot, as `main` heals one.
 - `migrate`: the upgrade engine every store file uses; `state_upgrade_steps` holds `main`'s own steps for `state.db`.
 - `schema/`: the DDL of each file, as data.
 """
@@ -58,19 +59,27 @@ __all__ += [
     "migrate",
     "pets",
     "profile_moves",
+    "profile_repair",
     "projects",
+    "prompt_refresh",
     "prune_advisor",
     "queries",
     "records",
+    "recovery",
+    "repair",
+    "rescue",
     "retention",
     "room_sessions",
     "rooms",
     "routes",
+    "routing_repair",
     "session_dump",
     "session_rows",
     "sessions",
+    "skill_turns",
     "state_meta",
     "sweep",
+    "titles",
     "usage",
     "worktree_pins",
 ]

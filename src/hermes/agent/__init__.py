@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from hermes.agent.prompt.personality import available as personalities
     from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
     from hermes.agent.review import Phrase, ReviewSaved
-    from hermes.agent.session import Rewound, Session, SessionBusy, SessionNotFound, SessionOptions
+    from hermes.agent.session import Rewound, Session, SessionBusy, SessionNotFound, SessionOptions, profile_title
     from hermes.agent.transcript import IllegalAppend, Transcript
     from hermes.model import ReasoningDelta, TextDelta
     from hermes.store import ChatColumns
@@ -133,7 +133,8 @@ _EXPORTS = {
     "hermes.agent.prompt.personality": ("UnknownPersonality", "personalities"),
     "hermes.agent.questions": ("Ask", "OpenQuestion", "QuestionClosed", "QuestionOpened"),
     "hermes.agent.review": ("Phrase", "ReviewSaved"),
-    "hermes.agent.session": ("Rewound", "Session", "SessionBusy", "SessionNotFound", "SessionOptions"),
+    "hermes.agent.session": ("Rewound", "Session", "SessionBusy", "SessionNotFound", "SessionOptions",
+                             "profile_title"),
     "hermes.agent.transcript": ("IllegalAppend", "Transcript"),
     "hermes.model": ("ReasoningDelta", "TextDelta"),
     "hermes.store": ("ChatColumns",),
@@ -251,6 +252,7 @@ __all__ = [
     "notice_ref",
     "parse",
     "personalities",
+    "profile_title",
     "recognise",
     "render",
     "run_oneshot",

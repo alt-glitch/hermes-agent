@@ -52,6 +52,12 @@ def credential_store(parts: tuple[str, ...]) -> bool:
     return any(folded[:len(store)] == store for store in _PRIVATE)
 
 
+def holds_credential_store(parts: tuple[str, ...]) -> bool:
+    """A strict ancestor of a credential store (`platforms` holds `platforms/pairing`), matched case-folded."""
+    folded = tuple(part.casefold() for part in parts)
+    return any(len(store) > len(folded) and store[:len(folded)] == folded for store in _PRIVATE)
+
+
 def reserved_memory_path(name: str) -> bool:
     """A provider can use its own private JSON store, never another profile store or runtime."""
     flat = f"{name}.json"

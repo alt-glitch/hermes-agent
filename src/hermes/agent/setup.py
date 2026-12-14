@@ -37,6 +37,7 @@ from hermes.core.config.views import AgentSection, CompressionSection, MemorySec
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
+from hermes.core.ids import session_id as checked_session_id
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.core.text import strip_unicode_tags
@@ -59,7 +60,7 @@ from hermes.model import (
     supported_efforts,
 )
 from hermes.plugins import bind_memory, left_out, mcp_servers, profile_skill_dirs, skill_dirs
-from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
+from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state, rescue
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
     ConversationState,
@@ -304,19 +305,33 @@ def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple
     off, no tools, its JSON schema, 512 tokens, the task's 30 s, streamed only where `main`'s side
     client streams (Messages, Responses); None when titling is switched off or the reply is not a
     title. Raises `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
+    return _title(setup.home, setup.config, setup.environ, setup.options, setup.providers, text, session_id)
+
+
+def profile_title(home: Home, environ: Mapping[str, str], options: SessionOptions,
+                  text: str) -> tuple[str, Source] | None:
+    """`title` outside a session (`hermes sessions retitle-skills`): the profile's config and `.env`, *options*'
+    model as the main route. Raises as `title` does."""
+    env = _with_dotenv(home, environ)
+    config = ConfigStore(home.path).load(lookup=env.get)
+    return _title(home, config, env, options, None, text, None)
+
+
+def _title(home: Home, config: Config, environ: Mapping[str, str], options: SessionOptions,
+           providers: Catalog | None, text: str, session_id: SessionId | None) -> tuple[str, Source] | None:
     from hermes.agent import titles
 
-    section = config_section(setup.config, "auxiliary", "title_generation")
+    section = config_section(config, "auxiliary", "title_generation")
     if not parse_bool(section.get("enabled"), True) or not parse_bool(section.get("model_upgrade_enabled"), True):
         return None
-    main = _route_request(setup.config, setup.options)
-    aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
-    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
+    main = _route_request(config, options)
+    aux = replace(auxiliary_request(config.data, "title_generation", main), reasoning=parse_reasoning("none"))
+    route = resolve(aux, environ, auth=AuthStore.at(home.path).read(), table=providers)
     language = str(section.get("language") or "").strip()
     timeout = units.seconds(parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0))
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
                           timeout=timeout, response_format=titles.RESPONSE_FORMAT)
-    reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
+    reply = complete(route, request, environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
     return titles.judge(reply.text, reply.reasoning or "")
 
 
@@ -688,8 +703,12 @@ class Sink:
     per row."""
 
     def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
-                 stored: Callable[[Mapping[str, Any], int, str, Message | None, bool], None]) -> None:
+                 stored: Callable[[Mapping[str, Any], int, str, Message | None, bool], None], rescue: Path) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
+        self.rescue = rescue          # `<home>/sessions`: where rows go once the store was replaced
+        # Its file name: an id this tree minted or `Session.resume` already checked (`ids.session_id`).
+        self.rescued_as = checked_session_id(session.id)
+        self.diverted = False
 
     def repin(self, tool_surface: str) -> None:
         """The session's tools[] pin, replaced (a rebuild a command asked for): stored now when the row exists,
@@ -703,6 +722,13 @@ class Sink:
         if meta.uid is None:
             meta = replace(meta, uid=uuid.uuid4().hex)
         message = record(row, meta)
+        if not self.diverted and self.store.db.replaced():
+            self.diverted = True
+            log.error("state.db was replaced under session %s; its next rows go to %s", self.session.id,
+                      rescue.path(self.rescue, self.rescued_as))
+        if self.diverted:  # `main`'s session rescue: written where they are found, never into a file nobody reads
+            rescue.divert(self.rescue, self.rescued_as, [message])
+            return
         if self.created:
             message_id = self.store.append(self.session.id, message, _delta(meta.usage))
         else:

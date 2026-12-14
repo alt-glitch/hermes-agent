@@ -15,6 +15,7 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.store.maintenance import SHARED_FS, fstype, wal_reset_vulnerable
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -51,7 +52,6 @@ ADVISORY = Advisory(
     "2026-05-12", "critical")
 DATABASES = ("state.db", "cron/executions.db", "gateway/discord_message_recovery.db", "projects.db",
              "response_store.db", "memory_store.db", "verification_evidence.db", "kanban.db")
-SHARED_FS = frozenset({"virtiofs", "9p", "nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs"})
 REPAIR = "Run `hermes pm repair`, then restart Hermes"
 
 
@@ -60,7 +60,7 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (on macOS: the TCC and Full Disk Access rows)")
     if sys.platform == "win32":
         raise NotBuilt("hermes doctor (on Windows: the gateway autostart rows)")
-    if _wal_reset_vulnerable(sqlite3.sqlite_version_info):
+    if wal_reset_vulnerable(sqlite3.sqlite_version_info):
         raise NotBuilt("hermes doctor (with a SQLite that has the WAL-reset bug: its repair hint)")
     from hermes.core.platform import is_container
 
@@ -82,11 +82,6 @@ def terminal_backend(f: Facts) -> str:
     written = f.written.get("terminal")
     chosen = written.get("backend") if isinstance(written, Mapping) else None
     return str(chosen or f.env_value("TERMINAL_ENV") or f.section("terminal").get("backend") or "").strip() or "local"
-
-
-def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
-    v = (*info, 0, 0, 0)[:3]
-    return not (v < (3, 7, 0) or v >= (3, 51, 3) or (3, 50, 7) <= v < (3, 51, 0) or (3, 44, 6) <= v < (3, 45, 0))
 
 
 def _unit_dir(f: Facts) -> Path:
@@ -164,7 +159,7 @@ def _journal_modes(r: Report, f: Facts) -> None:
         size = _size(path)
         if error is not None:
             r.info(f"{name}: journal mode could not be read ({error})")
-        elif mode == "wal" and (configured == "delete" or _fstype(path) in SHARED_FS):
+        elif mode == "wal" and (configured == "delete" or fstype(path) in SHARED_FS):
             raise NotBuilt("hermes doctor (a WAL database that must be converted: its holder scan)")
         elif mode == "wal":
             r.info(f"{name}: WAL journal mode ({size})")
@@ -203,23 +198,6 @@ def _size(path: Path) -> str:
         return human_bytes(path.stat().st_size)
     except OSError:
         return "size unknown"
-
-
-def _fstype(path: Path) -> str:
-    """The filesystem type of the mount holding *path*'s directory (longest mount point)."""
-    directory = os.path.dirname(os.path.realpath(path)) or "/"
-    best, kind = -1, ""
-    try:
-        lines = Path("/proc/self/mountinfo").read_text().splitlines()
-    except OSError:
-        return ""
-    for line in lines:
-        head, _, tail = line.partition(" - ")
-        fields = head.split()
-        mount = fields[4] if len(fields) >= 5 and tail else ""
-        if mount and (directory == mount or directory.startswith(mount.rstrip("/") + "/")) and len(mount) > best:
-            best, kind = len(mount), tail.split()[0].lower()
-    return kind
 
 
 def certificates(r: Report, f: Facts) -> None:

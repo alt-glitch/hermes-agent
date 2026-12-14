@@ -18,7 +18,6 @@ from hermes.core.redact.vocab import (
     is_mask,
     is_sensitive_url_param,
     is_userinfo_placeholder,
-    label_of,
     literal_gate,
     rx,
     token_is_benign,
@@ -62,13 +61,13 @@ def _iter_with_swallowed(pattern: re.Pattern[str], text: str) -> Iterator[re.Mat
             pos = inner.end(1)
 
 
-def _benign(token: str, view_text: str, start: int, literals: tuple[str, ...]) -> bool:
-    return token_is_benign(token, label_of(token, literals), start > 0 and view_text[start - 1] in "-_")
+def _benign(token: str, view_text: str, start: int) -> bool:
+    return token_is_benign(token, start > 0 and view_text[start - 1] in "-_")
 
 
-def _tokens(view_text: str, patterns: tuple[str, ...], literals: tuple[str, ...]) -> Iterator[tuple[int, int, str]]:
+def _tokens(view_text: str, patterns: tuple[str, ...]) -> Iterator[tuple[int, int, str]]:
     for m in _iter_with_swallowed(vendor_matcher(patterns), view_text):
-        if not _benign(m.group(1), view_text, m.start(1), literals):
+        if not _benign(m.group(1), view_text, m.start(1)):
             yield m.start(1), m.end(1), m.group(1)
 
 
@@ -92,9 +91,9 @@ def _wrapped_tokens(text: str, joined: views.View, patterns: tuple[str, ...],
             s, e = m.span(1)
             head = candidate[s:cut]
             # A head complete but for a final dot ended its sentence: ``key is sk-….`` then a line.
-            if not (s < cut < e) or matcher.fullmatch(head.rstrip(".")) or _benign(head, candidate, s, literals):
+            if not (s < cut < e) or matcher.fullmatch(head.rstrip(".")) or _benign(head, candidate, s):
                 continue
-            if not _benign(m.group(1), candidate, s, literals):
+            if not _benign(m.group(1), candidate, s):
                 yield Hit(joined.raw_start(lo + s), joined.raw_end(brk.end() + e - cut), PARTIAL, None, m.group(1))
 
 
@@ -102,11 +101,11 @@ def vendor_tokens(text: str, decoded: views.View, joined: views.View | None,
                   patterns: tuple[str, ...], literals: tuple[str, ...]) -> Iterator[Hit]:
     gate = literal_gate(literals)
     if gate.search(decoded.text):
-        for start, end, token in _tokens(decoded.text, patterns, literals):
+        for start, end, token in _tokens(decoded.text, patterns):
             yield Hit.at(decoded.span(start, end), PARTIAL, None, token)
     if joined is None or not gate.search(joined.text):  # noise can split the prefix itself
         return
-    for start, end, token in _tokens(joined.text, patterns, literals):
+    for start, end, token in _tokens(joined.text, patterns):
         rs, re_ = joined.span(start, end)
         if text[rs:re_] != token and not (re_ < len(text) and text[re_] == "="):  # else unsplit, or ``KEY=``
             yield Hit(rs, re_, PARTIAL, None, token)

@@ -11,6 +11,9 @@ from hermes.agent.prompt import texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import clock, scalars
 
+# The session block's trailer labels: what a stored prompt says it was built for (`hermes.agent.prompt.stored`).
+SESSION_ID, MODEL, PROVIDER, PLATFORM = "Session ID", "Model", "Provider", "Platform"
+
 
 @cache
 def _adapter_hints() -> dict[str, Any]:
@@ -124,6 +127,6 @@ def session_block(facts: Facts) -> str:
         text += (f"\nToday's date (as of the last context rebuild): {clock.safe_strftime(now, '%A, %B %d, %Y')} "
                  "— trust this over the start date for what day it is now; query tools for exact time.")
     i = facts.inputs
-    trailer = (("Session ID", i.session_id if facts.pass_session_id else None), ("Model", i.model),
-               ("Provider", i.provider), ("Platform", i.platform))
+    trailer = ((SESSION_ID, i.session_id if facts.pass_session_id else None), (MODEL, i.model),
+               (PROVIDER, i.provider), (PLATFORM, i.platform))
     return text + "".join(f"\n{label}: {value}" for label, value in trailer if value)
