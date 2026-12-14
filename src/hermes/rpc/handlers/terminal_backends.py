@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from hermes.core.platform import is_container, which
+from hermes.core.profiles.ownership import marker
 from hermes.plugins import Plugins, plugin_terminals
 from hermes.rpc import methods as m
 from hermes.rpc import terminal_types as tt
@@ -27,6 +28,12 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TERMINAL_BACKEND_SELECT)(select)
 
 
+def _local(home: Home) -> None:
+    """A profile handed to another machine runs its commands there: this machine's probes and choice are not its."""
+    if owner := marker(home):
+        raise Fail("unsupported", owner.message())
+
+
 def _terminal(tree: Mapping[str, object]) -> Mapping[str, object]:
     section = tree.get("terminal")
     return section if isinstance(section, Mapping) else {}
@@ -42,6 +49,7 @@ def _plugin_rows(home: Home, environ: Mapping[str, str]) -> PluginTerminals:
 
 def backends(call: Call[Services], params: m.Empty) -> tt.TerminalBackends:
     home = call.services.home
+    _local(home)
     environ = config_files.environ(home)
     terminal = _terminal(config_files.read(home).user)
     plugins = Plugins.open(home, environ)
@@ -63,6 +71,7 @@ def backends(call: Call[Services], params: m.Empty) -> tt.TerminalBackends:
 
 def select(call: Call[Services], params: tt.SelectTerminalBackend) -> tt.TerminalBackendSelected:
     home = call.services.home
+    _local(home)
     backend = params.backend.strip().lower()
     names = {choice.name for choice in picker.choices(_plugin_rows(home, config_files.environ(home)))}
     if backend not in names:

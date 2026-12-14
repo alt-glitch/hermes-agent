@@ -113,3 +113,18 @@ def test_the_probe_runs_the_runtime_with_no_input_and_only_version(isolated: Pat
     with closing(Client(isolated / "home")) as client:
         assert _rows(client)["docker"][0] == "ready"
     assert log.read_text().splitlines() == ["version"]
+
+
+def test_a_profile_run_elsewhere_is_neither_probed_nor_changed_here(isolated: Path) -> None:
+    home = isolated / "home"
+    log = isolated / "argv.log"
+    _tool(isolated / "bin", "docker", f'echo "$@" >> {log}\nexit 0')
+    (home / "config.yaml").write_text("terminal:\n  backend: docker\n")
+    marker = home / "profiles_run_elsewhere" / "default.json"
+    marker.parent.mkdir()
+    marker.write_text("{}")
+    with closing(Client(home)) as client:
+        assert client.fails("tools.terminal.backends") == "unsupported"
+        assert client.fails("tools.terminal.select", {"backend": "local"}) == "unsupported"
+    assert not log.exists()
+    assert (home / "config.yaml").read_text() == "terminal:\n  backend: docker\n"
