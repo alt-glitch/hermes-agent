@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.gateway.inbound.profile_routes import ProfileRoute
@@ -66,20 +67,34 @@ class Scope:
     home: Home
     running: Running
     lease: Lease | None                 # None: the launch profile, whose lock the process holds
-    signature: tuple[float, ...]
+    signature: tuple[object, ...]
     restart_seen: float
     states: dict[str, PlatformState] = field(default_factory=dict)
 
 
-def signature(home: Home) -> tuple[float, ...]:
-    out: list[float] = []
-    for name in ("config.yaml", ".env"):
+# What a served profile writes into its own config.yaml while it serves (`main`'s one-time hints, latched under
+# `onboarding.seen`): a change there is no reason to rebuild the profile, which would stop its running turns
+# (`main`'s reconcile skips such writes too, gateway/run_platform_reconcile.py).
+_RUNTIME_KEYS = frozenset({"onboarding"})
+
+
+def signature(home: Home) -> tuple[object, ...]:
+    """What the re-scan compares: `config.yaml` as its settings read (without `_RUNTIME_KEYS`), then `.env`'s
+    stat. A config.yaml that does not parse is compared by its bytes."""
+    try:
+        settings = {key: value for key, value in ConfigStore(home.path).user().items() if key not in _RUNTIME_KEYS}
+        config: object = hashlib.sha256(repr(sorted(settings.items(), key=lambda item: item[0])).encode()).hexdigest()
+    except Unreadable:
         try:
-            stat = (home.path / name).stat()
-            out += [stat.st_mtime_ns, stat.st_size]
+            config = hashlib.sha256((home.path / "config.yaml").read_bytes()).hexdigest()
         except OSError:
-            out += [0, -1]
-    return tuple(out)
+            config = None
+    try:
+        stat = (home.path / ".env").stat()
+        env: tuple[int, int] = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        env = (0, -1)
+    return (config, *env)
 
 
 def _mtime(path: Path) -> float:
