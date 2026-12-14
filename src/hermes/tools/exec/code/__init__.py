@@ -10,9 +10,9 @@
 - `output`: redaction before the cut, the head/tail cap and its spill file, recovery hints.
 """
 
-from hermes.tools.exec.code.calls import SANDBOX_TOOLS, SURFACE_KEY
+from hermes.tools.exec.code.calls import SANDBOX_TOOLS
 
-__all__ = ["SANDBOX_TOOLS", "SURFACE_KEY"]
+__all__ = ["SANDBOX_TOOLS"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["handler"]

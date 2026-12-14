@@ -74,3 +74,43 @@ Integration branch work happened in worktree `_refs/wt2/w0` (branch rw/w0) and i
 | rw/gateway-v1 | - | MP1: Telegram webhooks, event hooks, Vertex and Entra auth, adapters on httpx | landed: b70c79d89b (merge point 9635a5d443) |
 | rw/plugins-v1 | - | provisioner in every session, plugin deps, bundled plugins, skills hubs | landed: 8fabc2d12f (merge point 69c050dad8) |
 | rw/slash | - | MERGE POINT 1: slash commands through typed host capabilities | landed: e47f25106e (merge point 2dc6e727f6) |
+
+## Power-checkpoint branches (W0, 2026-12-13 18:00 UTC, against rewrite/first-principles 9442ebf908)
+
+The overall lead saved each dirty worktree as a `wip(power-checkpoint)` commit after the 13:52 power cut. Checked here
+against HEAD (each wip commit's own diff, not the branch's older commits, which keep their rows above).
+
+| Branch | wip commit | What the wip holds | Fate |
+|---|---|---|---|
+| rw/cli-sess | 81046e34b4 | src/hermes/store/holders.py (152 lines): a /proc fd and psutil scan for other holders of state.db | superseded: HEAD's holders.py is a different, later design (turn/RPC leases, transient-access recheck 1c755887ac, hoisted 1b1d334a32) |
+| rw/core-store | 2acf1fef8f | tests/integration/test_store_identity.py (12 cases), tests/integration/test_store_sessions.py | identity test landed: rw/w0 446b292570 (12/12 pass at HEAD, no product change; 4 long lines wrapped). Sessions test NOT landed: unfinished draft, 10 of its cases fail on its own tip (9 skill-scaffold preview rows, 1 delete) and 22 at HEAD (plus SessionRecord(filed_as=) API drift); its preview expectations were never checked against main |
+| rw/gateway-parity | dec1b64822 | Discord and Matrix capability rows (4 files, +457) | superseded: identical patch (same patch-id) committed as 42596a3ed9 on rw/gateway-v1; lands with gateway MP2 |
+| rw/imports | 49f939e437 | scripts/structure/hoist.py (an import-hoisting tool, 1008 lines) and a slop table label | not landed: the label is already on HEAD (scripts/lint/slop.py:565); the hoists themselves went in as 1b1d334a32 without the tool. The tool stays on rw/imports for whoever takes the CLI late-import row (cli-v1) |
+| rw/terminal | 07c1690105 | apps/tui views (delegation, process, states, values, layout) on the 2026-12-11 base | superseded: rw/terminal-v1 (W3) rebuilt these views; the patch does not apply at HEAD (session.ts, layout.ts) |
+| rw/terminal-old | 61dd769f58 | apps/tui launch.ts and the `hermes tui` launcher on the 2026-12-11 base | superseded: rw/terminal-v1 owns the launcher (12 commits to cli/commands/tui since); the patch does not apply at HEAD |
+| rw/tools | cc0845f4fd | raw `ctx.config.get(...)` reads in 12 tools modules turned into typed config views; an Xvfb fixed-number fixture | superseded in part: HEAD made the same change in exec/code/output.py, files/paths.py, files/review.py; the rest conflicts in 8 files and tools' config_read count is not over its baseline: not landed, owner plugins-v1 (tools) if wanted. HEAD's Xvfb fixture (-displayfd, no number) is the later fix |
+| rw/tools-media | 997f99c138 | tests/differential/test_tools_discord_vs_main.py, tests/integration/test_tools_discord.py | superseded: both files are on HEAD in a later form (c612791514, a61c914d7c) |
+| wt/rpc (untracked) | - | tui_gateway/busy_claim.py | dropped: main's tree layout from the abandoned in-place refactor (COMMON.md: wt/* are not references) |
+
+## Landings after the power cut (W0)
+
+| Branch | Unique | What it contains | Fate |
+|---|---:|---|---|
+| rw/terminal-v1 | - | MP3: the terminal UI at parity (consent, busy modes, /verbose, overlays, typed command replies) | landed: de163da60d (merge point f0f21cab43), in f55fdd9690 |
+| rw/gateway-v1 (MP2) | - | Telegram shared location/venue/live location, Discord and Matrix capability rows | landed: cb18d2e25c (merge point 9c320f67db), in f55fdd9690 |
+| rw/terminal-v1 | - | MP4+MP5: Solid views, work panel, context gauge, results as words | landed: 881b5a4218 (merge point 5d10585f4c), in f80946b03b |
+| rw/slash | - | MERGE POINT 2 final: server reads, /diff and /init guards, harness timing fix | landed: f0e0dfc98c, 759ce65728, f80946b03b (merge point 7f21f3f855) |
+| rw/desktop-v1 | - | MP3: Portal round 3, desktop metrics on the shared recorder, local models, star map | landed: e0a2c5d468 (merge point 899fccb32e) + fix 2e27b86f7e, in f80946b03b |
+| rw/users | - | MP1 cf5fb145fd | NOT landed: 3 of its test files fail (sent back 20:10); trial on rw/w0-users-trial |
+| rw/plugin-api | - | MP1 (API 1.6 part one) + advanced-delegation port | held: lands with gateway-v1's [[http]] routes (its own note); trial on rw/w0-pluginapi-trial |
+| rw/terminal-v1 | - | MP6+MP7 | landed: 0e12c66404 (merge point fcb81571b1), in fbc89073df |
+| rw/desktop-v1 | - | MP4: libraries round | landed: fbc89073df (merge point 6c836512a5) |
+| rw/shipping | - | MP1-MP3: uninstall, update channels/parked policy, packaging | landed: 36ca218aa8 (merge point 2aaba00068) |
+| rw/gateway-v1 | - | MP3: plugin HTTP routes (API 1.5), left-out lines, API hang fix, chat cwd, /v1/skills | landed: e918660587 (merge point 8512a9cddc), in 2399f1111a |
+| rw/plugins-v1-land | - | f96e83a019 + own stores + lint: data folder/chromium, left-out plugins, lsp/migrate left out | landed: be151c2e6b (20f7811436), in 2399f1111a |
+| rw/plugin-api | - | MP1: API 1.6 part one | landed: 9ae753e22a (83ada3f0e3) + import-cost fix 83c2126641, in 2399f1111a |
+| rw/port-advanced-delegation | - | the port on API 1.6 | landed: 5691a169c8 (5bf7a2c983), in 2399f1111a |
+| rw/port-elevenlabs-music | - | Music + Sound Effects ports | landed: 2399f1111a (dca0f53b4a, contains 2f960078a0) |
+| rw/desktop-v1 | - | MP5: inline svg without style/outside links, judge history, stress script | landed: 2fa424d227 (7dc0bb248e), in 2399f1111a |
+| rw/plugins-v1-r3 | - | R3 owner objects (module_state 0), REPL differential own store, TS05 precondition | landed: 3428f40243 (15a6393f73), in ce4cc541d0 |
+| rw/panels | - | MP1: memory provider "not available in this version", memory status read | landed: ce4cc541d0 (b1a4d989d9) |

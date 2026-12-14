@@ -12,6 +12,7 @@ from hermes.core.json import JsonObject, NotJson, as_object, as_str, parse_objec
 from hermes.core.profiles import ownership
 from hermes.tools.exec import spawn
 from hermes.tools.exec.child_env import child_environ
+from hermes.tools.registry.types import DeniedBy
 from hermes.tools.shell_hooks.config import Script
 
 _DEFAULT_BLOCK = "Blocked by shell hook."
@@ -20,6 +21,7 @@ _DEFAULT_BLOCK = "Blocked by shell hook."
 @dataclass(frozen=True, slots=True)
 class Block:
     message: str
+    by: DeniedBy = "hook"              # a person, when the hook escalated and they refused
 
 
 @dataclass(frozen=True, slots=True)

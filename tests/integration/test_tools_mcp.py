@@ -73,7 +73,7 @@ class Profile:
 
     def call(self, surface: ToolSurface, name: str, args: dict[str, Any], ctx: ToolContext | None = None) -> Any:
         wrapped = json.dumps({"calls": [{"name": name, "arguments": args}]})
-        return dispatch.run(ToolCall("c1", "tool_call", wrapped), surface, ctx or self.ctx())
+        return dispatch.run(ToolCall("c1", "tool_call", wrapped), surface, ctx or self.ctx()).outcome
 
 
 @pytest.fixture
@@ -170,11 +170,12 @@ def test_tools_list_change_mid_conversation_is_reachable_and_tools_bytes_hold(pr
     deadline = time.monotonic() + 5
     while surface.lookup("mcp__live__grown") is None and time.monotonic() < deadline:
         time.sleep(0.05)
-    found = dispatch.run(ToolCall("c2", "tool_search", json.dumps({"queries": ["appeared later"]})), surface, p.ctx())
+    search = ToolCall("c2", "tool_search", json.dumps({"queries": ["appeared later"]}))
+    found = dispatch.run(search, surface, p.ctx()).outcome
     assert "mcp__live__grown" in json.loads(found.content)["results"][0]["matches"]
     assert result(p.call(surface, "mcp__live__grown", {})) == {"result": "I am new"}
     assert surface.wire == before
-    direct = dispatch.run(ToolCall("c3", "mcp__live__grown", "{}"), surface, p.ctx())
+    direct = dispatch.run(ToolCall("c3", "mcp__live__grown", "{}"), surface, p.ctx()).outcome
     assert json.loads(direct.content) == {"result": "I am new"}
 
 

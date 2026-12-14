@@ -7,7 +7,6 @@ import stat
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +17,7 @@ from hermes.tools.exec.backends import BackendError, Capabilities, FileJob
 from hermes.tools.exec.backends.local import Local
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.exec.environment import Environment
+from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
@@ -124,8 +124,8 @@ def test_stale_tool_calls_cannot_spend_the_next_cells_grant(context: tuple[ToolC
     second = _run(ctx, "event.set()\nthread.join()\nprint(result)")
     assert "inactive cell" in second["output"] and second["tool_calls_made"] == 0
     assert not (Path(guest.home) / "late").exists()
-    ctx.state.extra["tools.surface"] = SimpleNamespace(names=(), deferred=())
-    third = _run(ctx, "import hermes_tools\nprint(hasattr(hermes_tools, 'write_file'))")
+    no_tools = replace(ctx, tools=ToolSurface(tools=()))   # a conversation whose toolsets offer none of the seven
+    third = _run(no_tools, "import hermes_tools\nprint(hasattr(hermes_tools, 'write_file'))")
     assert third["kernel"]["state_reset"] and third["output"] == "False\n"
 
 

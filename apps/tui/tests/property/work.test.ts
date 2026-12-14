@@ -11,7 +11,7 @@ function job(n: number, done = false): Process {
     cwd: '/work',
     backend: 'local',
     pty: false,
-    started_by: { session: 'parent', turn: 1, via: 'terminal' },
+    started_by: { session: 'parent', turn: 1, call: null, via: 'terminal' },
     started_at: n,
     notify: false,
     heartbeat_s: 0,
@@ -19,6 +19,7 @@ function job(n: number, done = false): Process {
     state: done ? { kind: 'exited', code: 0, at: 60 } : { kind: 'running', since: n },
     output: { seen: 0, kept: 0, tail: '', tail_cut: 0, truncated: false, receipt: null, read: false },
     watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
   }
 }
 
@@ -63,6 +64,7 @@ test('replayed history and another run of the same child cannot take its stop ke
         subagent: 'same-worker',
         model: 'm',
         session,
+        tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
         state: { kind: 'running', activity: null, since: 1, tools: 0 },
       },
     ],
@@ -95,6 +97,7 @@ function child(index: number, session: ReturnType<typeof newSessionId>, kind: 'r
       kind === 'running'
         ? ({ kind: 'running', activity: null, since: 1, tools: 0 } as const)
         : ({ kind: 'succeeded', summary: 'ok', at: 2, duration_s: 1 } as const),
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
   }
 }
 

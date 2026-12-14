@@ -61,7 +61,7 @@ def test_conversation_edits_and_moves_in_one_call(tmp_path: Path) -> None:
 -Second
 +Final
 *** End Patch"""
-    result = json.loads(dispatch.run(ToolCall("1", "patch", json.dumps({"patch": body})), surface, ctx).content)
+    result = json.loads(dispatch.run(ToolCall("1", "patch", json.dumps({"patch": body})), surface, ctx).outcome.content)
     assert result["success"] and "# Moved: " in result["diff"]
     draft, done = tmp_path / "draft", tmp_path / "notes/done.txt"
     assert result["files_created"] == [str(draft)]

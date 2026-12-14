@@ -25,7 +25,7 @@ def test_failed_gateway_start_reports_storage_exhaustion_without_log_contents(tm
     (tmp_path / "logs").mkdir()
     (tmp_path / "logs/rpc.log").write_text("unrelated stale failure. private ticket. ENOSPC")
     child = SimpleNamespace(poll=lambda: 120, returncode=120)
-    with patch.object(daemon, "_spawn", return_value=child), patch.object(shutil, "disk_usage") as usage:
+    with patch.object(daemon, "spawn", return_value=child), patch.object(shutil, "disk_usage") as usage:
         usage.return_value.free = 0
         full = daemon.attach(home, start=True)
         usage.return_value.free = 1024
@@ -64,7 +64,7 @@ def test_client_cannot_set_shared_gateway_policy(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("HERMES_GATEWAY_LOCK_DIR", str(tmp_path / "locks"))
     home = Home.at(tmp_path)
     with patch.object(daemon.subprocess, "Popen") as spawn:
-        daemon._spawn(home)
+        daemon.spawn(home)
     child = spawn.call_args.kwargs["env"]
     assert set(options).isdisjoint(child.keys())
     assert child["HERMES_HOME"] == str(home.path)
@@ -102,7 +102,7 @@ def test_ensure_launch_keeps_the_resolved_profile_even_when_sticky_changed(tmp_p
     home = root if selected == "default" else other
     root.store.write_sticky(other.profile if selected == "default" else root.profile)
     with patch.object(daemon.subprocess, "Popen") as spawn:
-        daemon._spawn(home)
+        daemon.spawn(home)
     argv = spawn.call_args.args[0]
     assert argv[1:3] == ["-m", "hermes.gateway"]
     with patch.dict(os.environ, spawn.call_args.kwargs["env"], clear=True), \
