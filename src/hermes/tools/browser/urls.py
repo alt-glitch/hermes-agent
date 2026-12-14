@@ -12,8 +12,10 @@ Raw CDP calls get the same floors over every URL literal their params carry.
 import ipaddress
 import re
 import socket
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from hermes.tools.net import (
     AddressClass,
@@ -26,6 +28,9 @@ from hermes.tools.net import (
     url_carries_secret,
 )
 from hermes.tools.net import parse_ip as _parse_ip
+
+if TYPE_CHECKING:
+    from hermes.core.config.store import Config
 
 SECRET = "Blocked: URL contains what appears to be an API key or token. Secrets must not be sent in URLs."
 METADATA = "Blocked: URL targets a cloud metadata endpoint"
@@ -89,6 +94,14 @@ class Gate:
     def blocked(self, url: str) -> bool:
         """The SSRF floor a raw CDP call is held to: metadata, or anything the guard refuses."""
         return self.policy.floor_blocked(url) or self.policy.refusal(url) is not None
+
+
+def judge(url: str, config: Config, environ: Mapping[str, str], home: Path, *,
+          local: bool) -> tuple[str, Refused | None]:
+    """*url* normalised as the browser requests it, and browser_exec's refusal of it (None: it may be opened).
+    *local*: the browser runs on this machine, so a private address is reachable (the metadata floor holds)."""
+    gate = Gate(UrlPolicy.from_settings(config, environ), WebsitePolicy.load(config.user, home), local)
+    return normalize_url(url), gate.refusal(url)
 
 
 def url_literals(text: Any, *, relative: bool = False) -> list[str]:

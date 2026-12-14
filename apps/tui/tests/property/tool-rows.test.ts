@@ -120,6 +120,53 @@ test('every end has its mark and its words; a duration never reads 0.0s', () => 
   }
 })
 
+test('a refused call says who or what refused it, live and when the conversation is reopened (R7)', () => {
+  const cases: [NonNullable<ToolLive['refusedBy']>, RegExp][] = [
+    ['person', /⊘ terminal \$ rm -rf build\/\s+denied by you$/],
+    ['hard_block', /blocked: never allowed$/],
+    ['policy', /blocked by policy$/],
+    ['hook', /blocked by a hook$/],
+    ['withdrawn', /not asked: turn ended$/],
+    ['arguments', /refused: bad arguments$/],
+    ['unknown_tool', /refused: unknown tool$/],
+    ['expired', /expired: nobody answered$/],
+  ]
+  const m = assistant('terminal', { command: 'rm -rf build/' })
+  for (const [by, words] of cases) {
+    const live: ToolLive = {
+      state: 'error',
+      progress: '',
+      seconds: 0.2,
+      end: 'refused',
+      refusedBy: by,
+      now: NOW,
+    }
+    expect((rows(m, { tool: () => live })[0] ?? '').trimEnd()).toMatch(words)
+    // Reopened: no live state, the stored row's ending says it.
+    const stored = {
+      ...result('BLOCKED: written for the model', 'refused'),
+      ending: { end: 'refused' as const, refused_by: by, duration_s: 0.2 },
+    }
+    const reopened = rows(m, { result: () => stored })
+    expect((reopened[0] ?? '').trimEnd()).toMatch(words)
+  }
+  // An expired approval's result is the text written for the model: the row says it instead, reopened too.
+  const expired = {
+    ...result('BLOCKED: Command timed out without user response.', 'refused'),
+    ending: { end: 'refused' as const, refused_by: 'expired' as const, duration_s: 5 },
+  }
+  expect(rows(m, { result: () => expired }).join('\n')).not.toContain('BLOCKED')
+})
+
+test("a reopened conversation's settled call shows how long it ran, from its stored row", () => {
+  const stored = {
+    ...result('ok', 'succeeded'),
+    ending: { end: 'succeeded' as const, refused_by: null, duration_s: 12.3 },
+  }
+  const head = rows(assistant('read_file', { path: 'a.py' }), { result: () => stored })[0] ?? ''
+  expect(head.trimEnd()).toMatch(/^ {2}✓ read_file a\.py\s+12s$/)
+})
+
 test('a call waiting for your approval says so instead of a clock', () => {
   const live: ToolLive = { state: 'running', progress: '', seconds: 75, asking: true, now: NOW }
   const head = rows(assistant('terminal', { command: 'rm -rf build/' }), { tool: () => live })[0] ?? ''

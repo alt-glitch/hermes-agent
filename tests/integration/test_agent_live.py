@@ -32,6 +32,7 @@ from hermes.agent import (
     UsageReported,
 )
 from hermes.core.home import Home
+from hermes.model.cancel import Stop
 
 KEY_FILE = Path("/home/dev/workspaces/_refs/secrets/openrouter.env")
 pytestmark = pytest.mark.skipif(os.environ.get("HERMES_LIVE") != "1" or not KEY_FILE.exists(),
@@ -150,7 +151,7 @@ def test_an_interrupt_mid_stream_stops_at_once_and_the_next_turn_works(tmp_path:
             record(event)
             if isinstance(event, TextDelta) and event.text and not cut:
                 cut.append(time.monotonic())
-                threading.Thread(target=lambda: session.interrupt("user stop")).start()
+                threading.Thread(target=lambda: session.interrupt(Stop("user stop"))).start()
 
         result = session.run_turn("Write a 600-word story about a lighthouse keeper.", sink)
         ended = time.monotonic()

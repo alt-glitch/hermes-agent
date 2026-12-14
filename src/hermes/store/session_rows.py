@@ -410,24 +410,31 @@ def _lineage(conn: sqlite3.Connection, session_id: SessionId) -> tuple[str, Sess
 
 
 def read_messages(db: Database, session_id: SessionId, query: MessageQuery) -> MessagePage:
-    """A page of the conversation's messages across its lineage, oldest first."""
+    """A page of the conversation's messages across its lineage, oldest first. Each segment is read down (or up)
+    its own `(session_id, id)` index range for at most the rows the page can use, and the reads merged: a page
+    costs its own rows, never a sort of the whole conversation."""
     def read(conn: sqlite3.Connection) -> MessagePage:
-        members, tip = _lineage(conn, session_id)
+        root = lineage.root_of(conn, session_id)
+        if root is None:
+            raise KeyError(session_id)
+        members = lineage.members(conn, root) or [root]
         shown = "(m.active = 1 OR m.compacted = 1)" if query.compacted else "m.active = 1"
-        where = (f"m.session_id IN ({_MEMBERS}) AND {shown}"
-                 " AND (? IS NULL OR m.id < ?) AND (? IS NULL OR m.id > ?)")
-        before = query.bound.id if isinstance(query.bound, Before) else None
-        after = query.bound.id if isinstance(query.bound, After) else None
-        params = (members, before, before, after, after)
+        bounds, params = "", []
+        if isinstance(query.bound, Before):
+            bounds, params = " AND m.id < ?", [query.bound.id]
+        elif isinstance(query.bound, After):
+            bounds, params = " AND m.id > ?", [query.bound.id]
+        order = "DESC" if query.latest else ""
+        wanted = query.offset + query.limit + 1
+        sql = f"{_MESSAGE} WHERE m.session_id = ? AND {shown}{bounds} ORDER BY m.id {order} LIMIT ?"
+        rows = sorted((row for member in members for row in conn.execute(sql, (member, *params, wanted))),
+                      key=lambda row: row[0], reverse=query.latest)
         if query.latest:
-            found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id DESC LIMIT ? OFFSET ?",
-                                 (*params, query.limit + 1, query.offset)).fetchall()
+            found = rows[query.offset:query.offset + query.limit + 1]
             more, found = len(found) > query.limit, list(reversed(found[:query.limit]))
         else:
-            found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id LIMIT ? OFFSET ?",
-                                 (*params, query.limit, query.offset)).fetchall()
-            more = False
-        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, tip)
+            found, more = rows[query.offset:query.offset + query.limit], False
+        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, members[-1])
 
     return db.read(read)
 

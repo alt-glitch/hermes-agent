@@ -56,7 +56,8 @@ def test_namespaced_list_view_file_and_cron_loader(tmp_path: Path) -> None:
     scheduled = skills.loader(home, config, {}, "walk")("trail:map")
     assert isinstance(scheduled, Skill) and "Plugin route" in scheduled.content
     listed = run(tmp_path, tmp_path, "list")
-    assert listed.returncode == 0 and "trail:map" in listed.stdout
+    # main's `hermes skills list` reads the skill catalog only (hermes_cli/skills_hub.py do_list): no plugin rows
+    assert listed.returncode == 0 and "Installed Skills" in listed.stdout and "trail:" not in listed.stdout
 
 
 def test_live_profile_switches_keep_plugin_skills_read_only(tmp_path: Path) -> None:

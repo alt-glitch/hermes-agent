@@ -447,3 +447,12 @@ Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to 
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+- (W0, 11:5x) tests/e2e/test_rpc_code_mode.py::test_a_stop_ends_the_program_and_its_running_call_and_nothing_queued_runs
+  failed once in the batch-10 area run under load (`assert 'failed' == 'interrupted'`), passes alone 2/2 at
+  4eb84e184d (with core-v1 ab6735cace). A timing dependence worth a look: what ends the call as `failed` first.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).

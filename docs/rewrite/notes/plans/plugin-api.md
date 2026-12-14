@@ -7,7 +7,109 @@ Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plan
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
 ## Merge points (newest first)
-- **MP2 + Port MP: rw/port-bubblewrap ac1549a68c** (2026-12-14 10:20). Contains rw/plugin-api a1523077b7 = integration
+- **MP6 = MP4 (S6) + MP5 (S7a) at today's integration: rw/plugin-api 795e728d45** + **Port MP: rw/port-google-meet
+  10d2bf1e53** (2026-12-14 ~14:45). SUPERSEDES the MP4/MP5 heads below (same slices, review fixes, integration
+  fea2c64632 merged, which already holds MP2, MP3, the meet port 490c6e8808 and the API head dde80c2fdf). Land
+  rw/plugin-api 795e728d45, then rw/port-google-meet 10d2bf1e53 (= 795e728d45 + one test file,
+  tests/e2e/test_plugins_google_meet_upgrade.py). Review fixes since 43cce52dc6/016f53b1fa: every start asks
+  has_any(home) first; a home with an ownership marker is left to its backend (as config upgrade/gateway do; test);
+  S7a write-back never overwrites Hermes' row fields and is tested with a rotating refresh token; the update step's
+  timeout note corrected (applies once output ends, like the install's). Checks on 795e728d45: checks.sh all clean
+  incl. TS (runs/checks-795e.txt); on 10d2bf1e53 clean, no TS there (proof-meet/checks-10d2.txt). Area on
+  795e728d45 (plugins, exec, update, cli table/entry, import cost, acp, model credentials, auth CLI; 916): 909
+  passed, only the known terminal-ui. Meet integration + differential + upgrade at 10d2bf1e53: 14 pass
+  (proof-meet/final-10d2.txt). Replays at 795e728d45: S6 8 of 8 red (replays/s6/result.txt), S7a 4 of 4 red
+  (replays/s7/result.txt). Coverage prepared.py 86% and shuffled x3 clean were measured at 43cce52dc6 (proof-s6/;
+  the code since: guards and one filter). NOT exercised: the bridge-from-main call (services' sandbox). Full suite:
+  queued 14:40 on 10d2bf1e53 (proof-meet/full.txt, results tmp/plugin-api/full-meet; the 13:05 waiter on the stale
+  cad62310a4 was killed before it got a slot).
+- **MP5 (S7a): rw/plugin-api 016f53b1fa** (2026-12-14 ~14:10) = MP4 (43cce52dc6) + S7a: a sign-in the previous
+  Hermes' plugin stored (pool row with expires_at_ms and its own fields at the top level, main's
+  PooledCredential.to_dict) is refreshed when due; the plugin gets those fields as Credential.extra; the row is
+  written back in main's shape with its source kept. What a user can now do: an upgraded plugin sign-in (main's
+  google-ai-ultra once its port lands) keeps working past its first access-token expiry instead of dying. Checks:
+  checks.sh all clean incl. TS (runs/checks-016f.txt). Test: tests/e2e/test_plugins_signin.py::test_a_sign_in_the_
+  previous_hermes_stored_is_refreshed_and_keeps_its_shape. Replays 4 of 4 red (replays/s7/result.txt: no
+  expires_at_ms, no top-level extra, written back as plugin_extra, source replaced). Area (plugins, exec, update,
+  cli, acp, model credentials, auth CLI; 915): 908 passed, only the known terminal-ui (runs/area-016f.txt).
+  Not measured for this small slice: coverage, shuffled runs, full suite.
+- **MP4 (S6): rw/plugin-api 43cce52dc6** + **Port MP: rw/port-google-meet cad62310a4** (2026-12-14 ~13:40;
+  re-points the meet MP 490c6e8808). rw/plugin-api 43cce52dc6 = dde80c2fdf (API head on integration 271bfe5017,
+  below) + S6. Land 43cce52dc6, then the meet port (cad62310a4 holds S6 up to 5baa15b35d; 43cce52dc6 merges into it
+  cleanly: only plugin-api files moved since). S6: enabled plugins' Python packages prepared without a person's
+  step (plugins/installation/prepared.py): by `hermes update` (the NEW launcher's hidden `hermes update
+  --prepare-plugins` with HERMES_HOME = the updated home, after it answers, before the gateway restart; receipt step
+  plugin_dependencies; a failure is a warning) and at the start of hermes/chat/-z, the gateway (launch + each served
+  profile) and `hermes acp`, never in a turn. Failures recorded in <profile>/environments/plugin-preparation.json,
+  retried on main's launch schedule (venv_sync completion_retry_state: a terminal start at once, then 15 min, max 6;
+  a gateway/acp start never at once: main #145470; fresh when sys.prefix/Python/pins change); the fast path also
+  keys on each side environment as selected (a removed one is prepared again). Never moved to plugins.disabled
+  (decision vs main's plugin_eviction, which parked a misfit so its one shared venv could build). `plugins list`
+  says why it does not load; `plugins enable` on an enabled-but-unprepared plugin now prepares it (it said "already
+  enabled": the activation error's own hint did nothing). The same call was added to bridge.py (the first update
+  from main) but is NOT exercised: the bridge differential needs services' sandbox, not run (asked in shipping.md).
+  What a user can now do: an upgraded profile with main's google_meet (or any enabled plugin with pins) works at its
+  first start or right after `hermes update`, no command. Real playwright==1.64.0 from PyPI prepared that way on a
+  scratch home, `hermes meet setup` then sees it (proof-meet/real-playwright.txt); the tests use a stand-in wheel.
+  Checks on 43cce52dc6: checks.sh all clean incl. TS (runs/checks-43cc.txt). Area (all test_plugin*, exec, update,
+  cli table/entry, import cost, acp; 879): 872 passed, only the known terminal-ui (runs/area-43cc.txt). Tests:
+  tests/e2e/test_plugins_prepared.py (6), test_services_update_run (+1: order and home of the step), meet
+  tests/e2e/test_plugins_google_meet_upgrade.py; meet integration + differential + upgrade pass at cad62310a4
+  (proof-meet/final-cad6.txt); checks on cad62310a4 clean (proof-meet/checks-final.txt, no TS there). Replays 8 of
+  8 red at eb8660d13e (replays/s6/result.txt: no start hook, enable no-op, no backoff, inputs ignored, no re-check
+  under the lock, one profile, gateway retries at once, side environments ignored). Coverage prepared.py 86% branch
+  at 43cce52dc6 (proof-s6/coverage.txt). Shuffled single-process x3 at 43cce52dc6 (6 tests + the update step):
+  all pass, 0 threads, 0 leftover pids (proof-s6/summary.txt). Full suite: queued on
+  cad62310a4 since 13:05, no slot yet (proof-meet/full.txt; results tmp/plugin-api/full-meet).
+- **API head on today's integration: rw/plugin-api dde80c2fdf** (2026-12-14 12:40). = f852a67608 (everything of MP2
+  and MP3's API) merged with integration 271bfe5017; conflicts resolved: agent/setup.py imports (bots' message/roster
+  with the terminal policy), ToolContext (tokens' result budget with the plugin terminals/pages rows). Land this in
+  place of the API parts of MP2/MP3 (the ports' branches still carry the older merge; they are re-pointed once after
+  S6). Checks: checks.sh clean (runs/checks-dde8.txt: ty/ruff/boundaries/patterns clean, 0 slop or type rows over;
+  just typecheck/lint 0 after `just install` (runs/ts-*-dde8.txt), fmt-check 0). Area (all test_plugin* + exec):
+  347 passed, 1 failed = the known terminal-ui (no TUI bundle in this worktree) (runs/area-dde8.txt). Full suite: not run.
+- **Port MP: rw/port-google-meet 490c6e8808** (2026-12-14 ~11:30). Contains rw/plugin-api e22d2e807a (MP3's API:
+  land MP3 first or with it; python_child/install_program came with MP2). The Google Meet port (plugins/google-meet:
+  5 tools with main's schemas, `hermes meet` setup/install/auth/join/status/transcript/say/stop/node, session.end
+  leaving the call, main's bot/audio bridge/realtime client/remote node). What a user can now do: an upgraded
+  profile with main's google-meet joins, transcribes, speaks and leaves as before, keeps its sign-in, nodes and a
+  running call; a node host and a gateway of different builds work together. Decision (PORTING.md): an interactive
+  conversation's end leaves the call; a -z or cron run hands it over (main finalized neither). Checks: checks.sh on
+  83abd95690 clean (proof-meet/checks-83ab.txt; TS not checkable in that tree: `git diff --stat 8f2ad1f619
+  490c6e8808` over *.ts/*.tsx/*.js/package.json/apps/packages is empty, so its TS is MP3's, checked there), slop/ruff
+  rechecked at 490c6e8808 (test-only since). Differential vs main (8: no meeting + refused joins, recorded meeting
+  both modes, reused pid, join env + hand-over, meet CLI incl. registry/sign-in 0600, node host of each build x
+  gateway of each build), integration 5, e2e python_child. Replays: 5 of main's fixes red (588ec723d4, 1c36c6fa27,
+  pid-reuse guard, 99533f70b1, b6fa7cd951) + the hand-over decision red twice (replays/meet/result.txt). Shuffled
+  single-process x3 (17 tests): all pass, 0 threads, 0 pids (proof-meet/summary.txt). Branch coverage 44% against
+  75% (proof-meet/coverage.txt): meetings 88, tools 80, hooks 80, node registry 78, client 69, jsonfile 73; low:
+  meet_bot 12 (main's Playwright driver: needs a browser; the stand-in stops at import), node server 20 (runs in a
+  node-host subprocess ended by SIGTERM, so its coverage is not saved), cli 29 (setup/install/auth paths). Area (300):
+  only terminal-ui. Not built: S6 (pins prepared at update/first start): an upgraded profile with google-meet
+  enabled sees "needs playwright==1.64.0 ... run `hermes plugins enable google-meet`" until it runs that (0 of 4
+  fixture homes use google-meet). Full suite: not run for this point.
+- **MP3 + Port MP: rw/port-camofox 8f2ad1f619** (2026-12-14 ~11:00). Contains rw/plugin-api e22d2e807a = integration
+  e0b0476329 + MP2 + `[[platform]] enabled/home_env/home` (ddb7daa6e8), `plugin.sessions.record` (1261ce8644),
+  mains_gateway `keep`, the exec-contract merge (SDK ExitUnseen/EXIT_UNSEEN; core Job = SDK Job + tree). Plus the
+  Camofox port (plugins/camofox: 11 tools, the vault on the Camofox tab through the browser_page family, settings
+  at main's browser.camofox.* / CAMOFOX_* locations, managed persistence reaching the same Camofox profile, cron
+  identity, `hermes camofox setup|status|signed-in|identity`). What a user can now do: an upgraded profile with
+  main's camofox plugin browses through its Camofox server as before (same requests, same profile, vault fills on
+  the Camofox tab). Checks at 8f2ad1f619: checks.sh all clean (proof-camofox/checks-8f2a.txt); the port's tests
+  (37: integration, differential, CLI differential, browser API, vault) pass at this head (final-8f2a.txt).
+  At 60074988de (same port code, older base): shuffled single-process x3 (36 tests) all pass, 0 leftover pids;
+  the 11 `hermes-plugin-hooks` threads alive at session end are the per-home shared Plugins, closed at atexit
+  (count 0 with SHARED.close_all() at session finish: camofox/threads-closeall.txt). Branch coverage 81% (tools
+  81, client 81, policy 82, vault 80, cli 74, bindings/pages 82, complete 76, vault/page 86). Replays 7 of 7 red
+  (replays/camofox/result.txt). Area (all test_plugin* + browser vault/exec, 335 tests): only the known
+  terminal-ui (no TUI bundle in this worktree). rw/plugin-api e22d2e807a area + exec suites (352): only
+  terminal-ui. Full Python suite: not run for this point (bubblewrap's is in flight on MP2).
+- **MP2 + Port MP: rw/port-bubblewrap 72f0c531c3** (re-pointed 2026-12-14 ~12:00 from ac1549a68c, recorded 10:20).
+  At 72f0c531c3 it contains rw/plugin-api f852a67608 = integration e0b0476329 + everything of MP3 and after (the
+  exec-contract merge, host-shell jobs kept as Hermes' LocalJob f5706fccb8, platform readiness f852a67608): land
+  this one first, then MP3 and the Google Meet port. Rechecked at 72f0c531c3: checks.sh all clean
+  (proof-bwrap/checks-final.txt); bubblewrap + terminal-backend + platform-enabled tests 43 pass (final.txt).
+  What follows was measured at ac1549a68c (port code unchanged since). Originally: rw/plugin-api a1523077b7 = integration
   ce4cc541d0 + API 1.6 part two: S3 terminal family (hermes_plugin.terminal, TerminalSetup, PluginTerminals on the
   tool context, doctor/setup/prompt rows), S4 API (browser_page family, ToolCall.redact with vault values,
   check_url, complete(images, temperature) + [[task]] inherit), python_child + CliContext.install_program
@@ -27,7 +129,17 @@ Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
   probe/python-probe timeouts (main's 5 s / 15 s, the same on main: the stuck `bwrap --unshare-user --ro-bind / /
   true` probes were the leftovers), docker exec timing, sfx main-gateway leftovers (fixed in a1523077b7), and the
   known terminal-ui (no TUI bundle here); every failed file rerun single-process green (proof-bwrap/
-  area-ff08-rerun.txt, 41 passed). Full Python suite: queued (proof-bwrap/full.txt), no slot yet.
+  area-ff08-rerun.txt, 41 passed). Full Python suite (slot 10:08-11:14, on ac1549a68c, load 30-145):
+  8371 passed, 45 failed, 50 errors (proof-bwrap/full.txt). Errors: 44 teardowns "left processes running on its
+  home" = main's launcher bootstraps (`python -I -c import os, sys, runpy ...`) outliving main's runs under load
+  (the differential conftest's _mains_daemons_stopped does not match that form; base harness), 3 setup. Failed:
+  terminal-ui/TUI e2e (no TUI bundle in this worktree: plugins_cli, hook_consent, repl_consent x3, tui_prompts x4,
+  tui_busy) and cli_entry/cli_vault/services_setup x3/slash_gateway x2/gateway_robust_fleet/tools_mcp. Rerun of
+  those files + cli_profile/cli_repl/memory_provider/byterover with main, 3 jobs, load ~20: 419 passed, 6 failed
+  (repl[secret], cli_vault, services_setup x3 "8/11 vs 9/11 tool categories", slash_gateway rollback); the SAME
+  files on the base tree ce4cc541d0 with the same venv: 13 failed, the same six among them (base/environment, not
+  this MP: the vault line is the keychain extra, "9/11 tool categories" is this venv's extras; the base run used
+  this venv with the base tree's src first on PYTHONPATH). So no failure of the full run is this MP's.
 - **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
   skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
   effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
@@ -241,6 +353,40 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - My commits stay as they are (no rewrite).
 
 ## Progress log (newest first)
+- (session 6, 2026-12-14 12:22) rw/plugin-api dde80c2fdf = merged integration 271bfe5017 (12:14, conflicts agent/setup.py
+  imports, ToolContext rows); area on it (runs/area-dde8.txt): 347 passed, 1 failed = known terminal-ui. Landed on
+  integration so far: MP1, music, advanced-delegation; NOT yet: MP2 (bubblewrap), MP3 (camofox), meet. checks.sh on
+  dde80c2fdf running (runs/checks-dde8.txt). Now: S6 (pins prepared at update / first start) -> google-meet.
+  12:30 S6 built on rw/plugin-api: 602c2e90ac (plugins/installation/prepared.py: record
+  <profile>/environments/plugin-preparation.json, main's launch schedule from hermes_cli/venv_sync.py
+  completion_retry_state: retry at once, then 15 min, max 6, fresh on changed inputs (sys.prefix, Python, pins);
+  hooks: chat/-z start, gateway run (launch profile + each served profile), `hermes update` and the bridge from main
+  run the NEW launcher's unlisted `hermes plugins prepare --all-profiles` after VERIFY, before restart (receipt
+  step plugin_dependencies); `plugins enable` on an enabled-but-unprepared plugin now prepares (it said "already
+  enabled": the activation error's own hint did nothing: a user bug); `plugins list` row says why it does not load;
+  parser: an unlisted subcommand stays out of the usage choices). Decision vs main: a failing plugin is NOT moved to
+  plugins.disabled (main's plugin_eviction did that so its one shared venv could build; side environments make it
+  unnecessary): it stays enabled, does not load, says why, rejoins when prepared. 37c4d8fdf4 e2e
+  tests/e2e/test_plugins_prepared.py (4 pass). Replays 6 of 6 red (replays/s6/result.txt: no start hook, enable
+  no-op, no backoff, inputs ignored, no re-check under the lock, one profile only). Area running (runs/area-s6.txt).
+  12:55 area-s6: 853 passed, 2 failed: terminal-ui (known) and test_cli_table golden help [portal]: my parser change
+  (unlisted subcommands out of the usage choices) differs from main (main's argparse lists `portal status`). So
+  b4356f9584: parser + plugins table reverted; the update's step is a hidden `hermes update --prepare-plugins`
+  (help pages unchanged; bash completion lists it like the desktop's hidden update flags: REASONS row 86 extended,
+  intended completion-bash updated). Meet: 63fab28213 tests/e2e/test_plugins_google_meet_upgrade.py (main's
+  `google_meet` key, stand-in playwright wheel on a loopback index: listed not loaded, first -z prepares, meet_status
+  answers in that run); merged rw/plugin-api b4356f9584 -> ff71799ad0. Running: replays at b4356f9584
+  (replays/s6/result.txt), checks + meet tests on ff71799ad0 (proof-meet/checks-ff71.txt, final-ff71.txt).
+  13:05 MP4 recorded at top. Next: S7 (provider extensions) -> google (google-ai-ultra).
+  13:20-13:50 S6 review (advisor): eb8660d13e gateway/acp starts never retry a just-failed build at once (main
+  #145470), fast-path key includes the side environments as selected, update step sets HERMES_HOME to the updated
+  home; 43cce52dc6 `hermes acp` hook. Bridge call NOT exercised (needs services' sandbox; asked in shipping.md).
+  Notes written: shipping.md, cli-v1.md, plugins-v1.md "From plugin-api". MP4 re-recorded at 43cce52dc6.
+  ~14:00 S7a on rw/plugin-api 016f53b1fa: a pool row the previous Hermes' plugin wrote (expires_at_ms, plugin fields
+  at top level) refreshes when due, the plugin gets its fields as Credential.extra, the row keeps main's shape and
+  source (providers.py `_credential_of`, `_store_back`, HERMES_ROW_FIELDS). Test tests/e2e/test_plugins_signin.py
+  ::test_a_sign_in_the_previous_hermes_stored_is_refreshed_and_keeps_its_shape (signin e2e+integration 14 pass);
+  replays 4/4 red (replays/s7/result.txt); ruff/ty/slop/types clean. Not yet a merge point (area + checks.sh to run).
 - (session 5, 2026-12-14 08:55 after the power loss) No wip(power-checkpoint) on any of my branches. Found committed
   after session 4's last note: rw/plugin-api 602f979fe7 (skills list hides plugin skills: W0's battery item, answered
   "match main"), c787d37c58 (`plugin.python_child()`, `CliContext.install_program`; e2e test_plugins_requirements);
@@ -272,6 +418,32 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
   afc9b0bf6c PORTING.md (SKILL.md not shipped: main never registered it). Replays running (replays/meet/).
   S6 (pins prepared at update/first start) NOT built: an upgraded profile with google-meet enabled gets its tools
   only after `hermes plugins enable google-meet` (0 of 4 fixture homes use google-meet).
+  10:20 Bubblewrap MP2 recorded at top (ac1549a68c). Full suite got slot 2 at 10:08 on port-bubblewrap.
+  Meet replays: 5 of main's fixes red + the hand-over decision red twice (replays/meet/result.txt) after making the
+  integration test drain session.end (SHARED.close_all, what process exit does) 131673b48c. mains_gateway.stop
+  gained `keep` (6cd8cedf0d); meet uses it (a822de40b8), sleeps -> until (8f71b5afc2). Camofox proof rerunning
+  on 3ab4374b85 (coverage 74%: tools 68). plugins' push-platform asks (their 10:15 note): items 1-2 taken, after
+  the meet MP (touches gateway/config.py platform_settings, platform_fields, messaging: PlatformSpec gains an
+  `enabled` callable and a constant home default).
+  ~10:35: rw/plugin-api ddb7daa6e8 `[[platform]] enabled/home_env/home` (plugins' items 1-2; test
+  test_plugins_platform_enabled.py 5), 1261ce8644 `plugin.sessions.record(source, title, text)` (item 4; test
+  test_plugins_sessions_record.py 5); items 3 (drop: cron delivers only through a gateway) and 5-7 (need core
+  events) answered in plugins-v1.md. Camofox ce977ff5ce: CLI differential (11 commands: status/signed-in/identity
+  equal with main incl. server requests). Camofox shuffled: 11, 22 green (0 pids; the 11 threads are the shared
+  Plugins closed at atexit, proven earlier); 33 running. Bubblewrap full suite ~25% (slot since 10:08).
+  ~10:50: Camofox shuffled x3 all green (0 pids). port-camofox merged rw/plugin-api -> 60074988de: coverage with
+  the CLI differential 81% (tools 81, client 81, cli 74; proof-camofox/coverage.txt), checks.sh clean
+  (checks.txt). Camofox area running (area-6007.txt). Meet proof running (proof-meet: coverage run 15 passed).
+  Integration moved to e0b0476329: merged into rw/plugin-api e22d2e807a (conflicts in the exec contract: SDK
+  gains ExitUnseen/EXIT_UNSEEN, core Job = SDK Job + tree, plugin jobs wrapped tree None; ToolContext fields
+  merged). ty/ruff/slop/types/boundaries clean; area + exec suites running (runs/area-merge-e0b0.txt). Ports still
+  on the old base: merge rw/plugin-api into each after its proof, rerun its own tests.
+  ~11:05: MP3 (Camofox) recorded at top (8f2ad1f619). rw/plugin-api area+exec on e22d2e807a: only terminal-ui.
+  fc447ee373 SDK doc EXIT_UNSEEN. Meet: f3d786e715 node-host differential (main's and ours' node host, each driven
+  by main's and ours' gateway: ping/join on node/refused say/unknown node equal; token 0600); 83abd95690 merged
+  rw/plugin-api; 490c6e8808 seed-33 fix (main's pm install-lock warning line left out of the compared stderr) and
+  the caller's PYTHONPATH kept (subprocess coverage was not measured: 40%). Proof rerunning (proof-meet).
+  checks.sh on 83abd95690 clean (TS not checkable in that tree: no TS change in the port; same TS as camofox's).
 - (session 4, 2026-12-14 07:30 after the reboot) Order from the kickoff: Bubblewrap MP, Camofox MP, Google Meet,
   Google (google-ai-ultra), desktop SDK, coverage 75. Camofox wip cde93d5555 verified: its 9 edge cases were sound;
   fixed the cut-snapshot check (path shown as $HERMES_HOME/..., as main) and the parser (main appends a tool-loop
@@ -342,6 +514,38 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - Open in S1: a slash picker effect for plugin commands (cli/slash owner) so ask_choice can be answered.
 
 ## Next (in order; each a slice with its port as proof)
+- (session 6, ~14:45; current order) S6 + S7a done (MP6 at top). Open from this session: read
+  proof-meet/full.txt (full suite on rw/port-google-meet 10d2bf1e53, queued 14:40) and add its result to MP6; the
+  bridge differential with S6 (services' sandbox) not run. Next:
+  1. S7 provider extensions on rw/plugin-api, as API with stand-in tests BEFORE the 6.4k-line google port:
+     a. DONE (MP5) (the one an upgraded user hits) rows the previous Hermes wrote: providers.py:239 `_credential_of` reads only
+        ISO `expires_at` + `plugin_extra`; take `expires_at_ms` (main's PooledCredential field, agent/credential_pool.py
+        :232) when `expires_at` is absent, and a row without `plugin_extra` gets its non-Hermes top-level fields as
+        `Credential.extra` (Hermes' own = main's PooledCredential fields :213-241); signin.py:132 `row_fields` writes
+        them back at top level for such a row (main can still read it). Test: a stand-in transport provider, a row
+        as main writes it (tmp/port-google/scripts/main_row.py), a refresh happens and the row keeps its fields.
+     b. `[[provider]] names = [...]`: provider-id spellings. Core's table is a module constant
+        (core/endpoint.py:282 ALIASES, `provider_id()`/`ProviderId.parse`); lookups go through `Catalog.providers.get`
+        (model/routing.py:270-273, fallback.py:150 (shipped catalog only), efforts.py:37, credentials/query.py:98,
+        providers.py:30, profile_seed.py:177, cli fallback/check.py:198). Plan: Catalog gains `names` (plugin
+        spelling -> id, a built-in's name or alias refused in with_rows) and `Catalog.canonical(name)`; routing and
+        credentials resolve through it; `hermes auth` resolves plugin names via the same catalog. Model worker's files:
+        write in plans/model.md first.
+     c. `[[provider]] status`/`sign_out` -> `hermes auth status|logout|disconnect` (cli/commands/auth/logins.py
+        :100-116, status.py:172, :219-228) and the desktop accounts RPC.
+     d. `plugin.root_home`; `[[provider]] efforts`.
+  2. Google port (google-ai-ultra only; core keeps gemini, LEFT_CORE fix) on rw/port-google.
+  3. Desktop plugin SDK (S5). 4. Meet coverage (44%): stand-in Playwright page for meet_bot.
+- (session 5, ~12:20; current order) Done this session: MP2 bubblewrap, MP3 camofox, Google Meet port MP, plugins'
+  push items 1, 2, 4. Next: 1. S6 pins prepared at `hermes update` (through the NEW launcher `tree.launcher`, since
+  `run.maintenance` runs in the old process and `requirements.constraints()` reads the running environment) and at
+  the first gateway start after an upgrade (never inside a turn; a backoff record so a failing build is not retried
+  every start); read main's intent first (pm `sync_venv(plugins=...)` at update, its backoff record). Only
+  google-meet's playwright pin is outside Hermes' base deps today. 2. Google (google-ai-ultra, S7; 0 homes select
+  it). 3. Desktop plugin SDK (S5; desktop-v1 raised no conflict with the 13-Dec proposal: taken as agreed).
+  4. Google Meet coverage (44%): a stand-in Playwright page that lets main's meet_bot join and scrape captions.
+  Small: the ask_choice docstring line once slash's `picked=` lands in bindings/slash.py (not in this tree yet).
+  Items 5-7 of plugins' push note need core events: not in this pass. Older entries below are history.
 - (session 3) S4 camofox, API still to build on rw/plugin-api: (b) `complete(..., images=, temperature=)` +
   `[[task]] inherit = "vision"`; (c) `check_url(url, *, private_ok=True) -> UrlVerdict` from tools/browser/urls.Gate
   (camofox counts as a local browser: private stays reachable; secret, metadata, website blocklist refused with
@@ -444,3 +648,15 @@ with env enablement; each item above widens it when it lands.
 Correction (plugins, 10:35): I am NOT building the push adapter yet. With env-only enablement a phone paired through
 `/pair` (main's usual path) still gets nothing and `deliver: push` has no home channel, so it waits for items 1 and
 2 above; tell me here when they land (or that you will not add them) and I build it on top.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): test_plugins_requirements needed PyYAML; MP6 + meet port staged
+Full run 12 at fea2c64632: the index fixture's `metadata.version("PyYAML")` errored 4 tests in the reference venv
+(PyYAML is in no base install). Fixed in cecae49f33: the "package Hermes uses" is Markdown (a base dependency); the
+greedy plugin pins markdown==1.0.0 and is still refused. rw/plugin-api 795e728d45 + rw/port-google-meet 10d2bf1e53
+are in batch 13 (area 1342 passed, only the known setup x3 ENV rows).

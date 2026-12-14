@@ -8,6 +8,7 @@ import type {
   Activity,
   Child,
   ChildAction,
+  ChildTokens,
   SessionActivity,
   WireClient,
   Process,
@@ -48,6 +49,9 @@ export interface WorkView {
   readonly selected: Worker | undefined
   /** How many live children sit below the selected one (main's overlay detail: its subtree). */
   readonly below: number
+  /** The selected child's own tokens with those of every agent below it (`Child.tokens`, core R4); null when it
+   * has none below. */
+  readonly subtree: { readonly agents: number; readonly tokens: ChildTokens } | null
   /** Processes and agents a stop was asked for and that still run (`■ stopping…`). */
   readonly stopping: ReadonlySet<string>
   /** The steering draft while one is open. */
@@ -253,13 +257,18 @@ export class WorkPanel {
     this.tree(value)
     this.selected = this.workers[this.agent]
     const selected = this.selected
+    const under = selected ? this.below(value, selected) : []
     return {
       tab: this.tab,
       processes,
       process: this.process,
       walked: this.walked,
       selected,
-      below: selected ? this.below(value, selected).filter(w => w !== selected && live(w.child)).length : 0,
+      below: under.filter(w => w !== selected && live(w.child)).length,
+      subtree:
+        under.length > 1
+          ? { agents: under.length - 1, tokens: summed(under.map(w => w.child.tokens)) }
+          : null,
       stopping: this.stopping,
       steering: this.steering?.draft ?? null,
       notice: this.notice,
@@ -267,4 +276,18 @@ export class WorkPanel {
       outputBack: this.outputBack,
     }
   }
+}
+
+/** Tokens over a subtree: each child's own calls added (core R4: a child's value counts only its own). */
+function summed(all: readonly ChildTokens[]): ChildTokens {
+  return all.reduce(
+    (a, b) => ({
+      input: a.input + b.input,
+      output: a.output + b.output,
+      cache_read: a.cache_read + b.cache_read,
+      reasoning: a.reasoning + b.reasoning,
+      calls: a.calls + b.calls,
+    }),
+    { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
+  )
 }

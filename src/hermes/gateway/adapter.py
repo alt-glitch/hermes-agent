@@ -128,6 +128,12 @@ class PlatformSpec:
 
     setup_env: tuple[str, ...] = ()
     """Additional variables outside a plugin platform's prefix, granted only by the host."""
+    switched_on: Callable[[], bool] | None = field(default=None, compare=False, repr=False)
+    """A plugin platform's own answer to whether it is on when config.yaml has no `enabled` for it and none of
+    `env` is set (a pairing the plugin keeps: `main`'s `env_enablement_fn`)."""
+    home: str | None = None
+    """The home channel when neither `home_env`, config.yaml nor `home_default` sets one (`main`'s mobile push
+    seeds `device`)."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""

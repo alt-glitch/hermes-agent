@@ -100,13 +100,20 @@ def find(text: str) -> tuple[Notice, ...]:
 
 
 def recognise(text: str) -> Recognised | None:
-    """The kind of harness text *text* opens with, in the envelope or in one of `main`'s forms."""
+    """The kind of harness text *text* opens with, in the envelope or in one of `main`'s forms. A
+    notice that only rides on the model's copy (`Notice.rides`, a turn's guidance) ahead of other text
+    is read past: the row is what follows it."""
     head = text.lstrip()
     if (match := _OPEN.match(head)) is not None:
         try:
-            return Recognised(Kind(match["kind"]), legacy=False)
+            kind = Kind(match["kind"])
         except ValueError:
             return None
+        whole = _ENVELOPE.match(head)
+        if whole is not None and (notice := _notice(whole)) is not None and notice.rides \
+                and (rest := head[whole.end():]).strip():
+            return recognise(rest)
+        return Recognised(kind, legacy=False)
     if _WATCH_MATCH.match(head):
         return Recognised(Kind.WATCH, legacy=True)
     if _LEGACY_BATCH.match(head):

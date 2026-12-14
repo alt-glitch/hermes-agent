@@ -1,6 +1,7 @@
 """What this conversation has seen of each file: the read-before-write ledger and the read dedup.
 
-State lives in `ctx.state`: `read_stamps[resolved path] -> Seen`, and `extra["files.dedup"]`. A
+State lives in `ctx.state`: `read_stamps[resolved path] -> Seen`, and the read dedup (`served("files.dedup")`, kept
+for one epoch: once a compaction or rewind dropped the earlier result, a repeat read serves the content again). A
 whole-file overwrite needs a *baseline*: the exact bytes on disk (stat fields plus sha256) that the
 conversation read in full, paged through to the last line, wrote itself, or patched from a baseline."""
 
@@ -92,7 +93,7 @@ def _get(ctx: ToolContext, path: str) -> Seen:
 
 
 def dedup(ctx: ToolContext) -> Dedup:
-    return ctx.state.extra.setdefault("files.dedup", Dedup())
+    return ctx.state.served("files.dedup", Dedup)
 
 
 def stale_reason(ctx: ToolContext, path: str) -> str | None:

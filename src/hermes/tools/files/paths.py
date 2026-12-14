@@ -141,6 +141,22 @@ def _is_pseudo_fs(path: str) -> bool:
     return any(normalized == root or normalized.startswith(root + "/") for root in _PSEUDO_FS_ROOTS)
 
 
+def write_denied(ctx: ToolContext) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """`(paths, prefixes)` the file tools never write, resolved: the credential files of the user's home and of every
+    Hermes home, and the credential directories (each prefix ends in "/"). A sandboxing terminal backend hides the same
+    set (main's `build_write_denied_paths`/`_prefixes`)."""
+    home = user_home(ctx.environ)
+    files = [*(os.path.join(home, ".ssh", name) for name in ("authorized_keys", "id_rsa", "id_ed25519")),
+             *(os.path.join(home, name) for name in sorted(layout.HOME_CREDENTIAL_FILES))] if home else []
+    files += [str(store / name) for store in _stores(ctx) for name in layout.CREDENTIAL_FILES]
+    files += ["/etc/sudoers", "/etc/passwd", "/etc/shadow"]
+    prefixes = [os.path.join(home, *sub.split("/")) for sub in _HOME_CREDENTIAL_DIRS] if home else []
+    prefixes += [str(store / sub) for store in _stores(ctx) for sub in layout.CREDENTIAL_DIRS]
+    prefixes += ["/etc/sudoers.d", "/etc/systemd"]
+    return (tuple(dict.fromkeys(os.path.realpath(p) for p in files)),
+            tuple(dict.fromkeys(os.path.realpath(p) + os.sep for p in prefixes)))
+
+
 def write_block_error(raw: str, resolved: Path, ctx: ToolContext, review: Review | None = None) -> str | None:
     """Hard refusals always win. Only callers arranging a one-operation review can edit instructions."""
     if nt := nt_namespace_error(raw, "Write"):

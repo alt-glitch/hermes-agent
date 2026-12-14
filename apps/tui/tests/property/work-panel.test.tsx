@@ -3,7 +3,15 @@
  * panel's state, in each state the value carries (designer SPEC §1.2, §2.3).
  */
 import { afterEach, expect, test } from 'bun:test'
-import { newSessionId, parseId, type Activity, type Child, type Delegation, type Process } from '@hermes/wire'
+import {
+  newSessionId,
+  parseId,
+  type Activity,
+  type Child,
+  type Delegation,
+  type Process,
+  type StopBy,
+} from '@hermes/wire'
 import { testRender } from '@opentui/solid'
 import { WorkPanel } from '../../src/run/work'
 import { WorkPanelView } from '../../src/ui/work-panel'
@@ -105,6 +113,16 @@ test('processes: counts, keys for the selected row, the output pane and a stop i
   expect(full).not.toContain('server-3')
 })
 
+test('processes: one still running after a backend restart says so, and why its earlier output is missing (#36)', async () => {
+  const back = { ...proc(1, { kind: 'running', since: NOW - 600 }), reattached_at: NOW - 30 }
+  const panel = new WorkPanel('processes')
+  const shown = await frame(panel, { processes: [back], delegations: [] })
+  expect(shown).toMatch(/running · 10m 00s · restarted/)
+  expect(shown).toContain('still running after a restart')
+  expect(shown).toContain('what it printed before Hermes restarted is not shown')
+  expect(shown).not.toContain('no output yet')
+})
+
 test('processes: an empty conversation says so in words', async () => {
   const shown = await frame(new WorkPanel('processes'), { processes: [], delegations: [] }, 80, 10)
   expect(shown).toContain('No background processes in this conversation.')
@@ -172,6 +190,39 @@ test('agents: one row per live child, the model only when it differs, the select
   expect(await frame(panel, value)).toMatch(/■ Benchmark the query on the largest home\s+stopping…/)
 })
 
+test('agents: a stopped child says who stopped it (core R3), and `stopped` when the value cannot say', async () => {
+  const stopped = (index: number, goal: string, by: StopBy | null) =>
+    child(index, goal, { kind: 'interrupted', summary: null, at: NOW, duration_s: 3, by })
+  const tree: Delegation = {
+    id: 'd',
+    parent: newSessionId(),
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 60,
+    children: [
+      stopped(0, 'Stopped from the panel', 'user'),
+      stopped(1, 'Stopped by the agent above', 'parent'),
+      stopped(2, 'Stopped as the chat closed', 'session_close'),
+      stopped(3, 'Stopped long ago', null),
+    ],
+  }
+  const panel = new WorkPanel('agents')
+  const value: Activity = { processes: [], delegations: [tree] }
+  const shown = await frame(panel, value)
+  // The selected (first) child's detail says who stopped it in words.
+  expect(shown).toContain('stopped by you')
+  for (const [n, words] of [
+    [1, 'stopped by its parent'],
+    [2, 'stopped: chat closed'],
+    [3, 'stopped'],
+  ] as const) {
+    panel.key(value, key('j'))
+    const next = await frame(panel, value)
+    expect(next.split('\n').some(l => l.trim() === words || l.includes(` ${words}`))).toBe(true)
+    expect(next).toContain(tree.children[n]?.goal ?? '')
+  }
+})
+
 test("agents: a child's own agents hang under it and the parent's rail runs on past them", async () => {
   const parent = newSessionId()
   const running = { kind: 'running' as const, since: NOW - 20, activity: 'terminal', tools: 1 }
@@ -200,4 +251,40 @@ test("agents: a child's own agents hang under it and the parent's rail runs on p
   const at = shown.findIndex(l => l.includes('Shard 1a'))
   expect(shown[at]).toMatch(/^ {2}│ {2}└─ ◐ Shard 1a/)
   expect(shown[at + 1]).toMatch(/^ {2}└─ ✓ Survey shard 2/)
+})
+
+const spent = (input: number, output: number, calls: number) => ({
+  input,
+  output,
+  cache_read: 0,
+  reasoning: 0,
+  calls,
+})
+
+test('agents: the selected child says what it spent, and with the agents below it (core R4)', async () => {
+  const parent = newSessionId()
+  const running = { kind: 'running' as const, since: NOW - 20, activity: 'terminal', tools: 1 }
+  const lead = { ...child(0, 'Lead the survey', running), tokens: spent(12_000, 1_500, 4) }
+  const top: Delegation = {
+    id: 'top',
+    parent,
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 30,
+    children: [lead],
+  }
+  const under: Delegation = {
+    id: 'under',
+    parent: lead.session ?? parent,
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 15,
+    children: [
+      { ...child(0, 'Shard a', running), tokens: spent(20_000, 2_000, 3) },
+      { ...child(1, 'Shard b', running), tokens: spent(8_000, 500, 1) },
+    ],
+  }
+  const shown = await frame(new WorkPanel('agents'), { processes: [], delegations: [top, under] }, 160, 30)
+  expect(shown).toContain('tokens 12k in · 2k out · 4 calls')
+  expect(shown).toContain('with 2 below: 40k in · 4k out · 8 calls')
 })

@@ -6,12 +6,14 @@ terminal UI against main's REPL, on what reaches the model).
 """
 
 import contextlib
+import json
 import os
 import signal
 import time
 from pathlib import Path
 
 from tests.e2e import fake_provider
+from tests.integration.own_store import link_tree
 
 COLUMNS, LINES = 100, 30
 ANSWERED = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
@@ -54,3 +56,33 @@ def user_texts(body: dict) -> list[str]:
                 content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
             texts.append(str(content))
     return texts
+
+
+def own_store(run: Path, shared: Path) -> Path:
+    """`<run>/store/runtime`: the shared store *shared* (main's, from baseline.env) as a stock install holds it.
+
+    Its entries are linked and its `facts.json` copied, with the cua-driver row a default install records (main's
+    pm/packages.py `CuaDriver.default`) when the shared facts lack it: the rewrite's pm take-over drops main's
+    `facts.json` from a store it converts, and the store main runs on was rebuilt without that row, so whether
+    computer_use was offered depended on what other runs had done to a shared folder. No `uv-cache` sits beside
+    it, so main seeds nothing from it.
+    """
+    store = run / "store" / "runtime"
+    if store.exists():
+        return store
+    store.mkdir(parents=True)
+    for entry in shared.iterdir():
+        if entry.is_dir():
+            (store / entry.name).symlink_to(entry.resolve(), target_is_directory=True)
+    facts = json.loads((shared / "facts.json").read_text(encoding="utf-8"))
+    if "cua-driver" not in facts["packages"]:
+        rows = json.loads((shared / "store.json").read_text(encoding="utf-8"))["entries"]
+        for name, row in rows.items():
+            if row.get("package") == "cua-driver" and (shared / name).is_dir():
+                # Linked file by file: an entry is the store's own folder, never a link out of it.
+                (store / name).unlink()
+                link_tree((shared / name).resolve(), store / name)
+                kept = {key: row[key] for key in ("artifacts", "digest", "target", "version")}
+                facts["packages"]["cua-driver"] = {**kept, "entry": name}
+    (store / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
+    return store

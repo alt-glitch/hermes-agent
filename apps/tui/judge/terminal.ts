@@ -73,7 +73,7 @@ export class Pty {
     return this.proc.pid
   }
 
-  write(bytes: string): void {
+  write(bytes: string | Uint8Array): void {
     this.proc.terminal?.write(bytes)
   }
 

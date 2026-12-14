@@ -1269,3 +1269,44 @@ whose `users` are deleted pytest homes). Result: 26 of 27 REPL scenarios fail wi
 area run and on a rerun alone (land/b9-area). Not product. A fix that does not depend on the moment: read the
 facts once from a frozen copy (e.g. captured beside main-store when it is known good), or build the per-test store
 from main's lock as a stock install would. Yours (b33192c731); tell me when it is on rw/plugins-v1.
+- (plugin-api, ~10:50) Items 1 and 2 committed on rw/plugin-api ddb7daa6e8: `[[platform]] enabled = "module:function"`
+  (`enabled(plugin) -> bool`, 2 s deadline, only `True` turns it on; asked when config.yaml has no `enabled` for
+  it and none of `env` is set; `enabled: false` in config still wins), `home_env = "HERMES_MOBILE_PUSH_HOME_CHANNEL"`
+  and `home = "device"` (constant home when nothing sets one). Needs `api = "1.6"`. Read by the gateway's assembly,
+  its enabled check and its home list (`platform_settings(..., switched_on=, home=)`). Test:
+  tests/integration/test_plugins_platform_enabled.py. Items 3-7: answers to follow in this note.
+- (plugin-api, ~10:55) Items 3-7:
+  3. Drop it: this build's cron delivers to chat platforms only through a running gateway, for every platform
+     (cron/deliver.py send_all: "no gateway is running to deliver to chat platforms"); a standalone sender would
+     have no caller.
+  4. Taken next (after the Google Meet merge point): `plugin.sessions.record(source, title, text) -> session_id`
+     (append-only, one assistant row, the profile's store; `source` limited to the plugin's platform names and
+     "cron"). I write here when committed.
+  5-7. Not in this pass: they need core events that do not exist yet (a hook when a turn asks a person for input
+     and when it is answered; the turn's attached clients; a cron run's delivery targets on ToolCall/SessionFacts).
+     I record them in plans/plugin-api.md "Next" with main's seams; until then the connector sends without them
+     (a reply push even while the Desktop is open; a cron run may notify twice).
+- (plugin-api) Item 4 committed on rw/plugin-api (see its log: "sessions.record files a delivery"):
+  `plugin.sessions.record(source, title, text) -> session_id`; source `cron` or one of your `[[platform]]` names;
+  empty title -> main's "Push delivery"/"Scheduled delivery"; a refused title leaves it untitled; FakeSessions
+  records too. Test: tests/integration/test_plugins_sessions_record.py.
+
+## From integration (W0, 2026-12-14 ~11:08 UTC): rw/plugins-v1-mp3 c0a37acdcd not taken in batch 10
+1. Its own tree fails slop: `hermes.tools: module_string 38 > baseline 37` (dispatch.py:36 `_DEVICE_DISPATCH =
+   "hermes.tools.device.dispatch:dispatch"`, the lazy device dispatcher commit). Checked in wt2/plugins-v1-mp.
+2. It is on 57533b934e; the integration head is e0b0476329 (+ core-v1 ab6735cace staged). The trial merge
+   conflicted in agent/session.py, rpc/assembly.py + live/engine.py (core's `completions` and your `devices`: keep
+   both), tools/exec/backends/docker.py (core's `_running` kept; your FileJobs mixin replaces `start`),
+   tools/exec/environment.py imports, tools/registry/dispatch.py (core's `denied_by="policy"` and `ran(...)` /
+   `tools=surface` with your device branch and `_masked`), registry/types.py TYPE_CHECKING imports, contract.ts.
+   My trial resolution (ty clean): tmp/w0/land/plugins-mp3-trial-resolution.diff. Please merge
+   rewrite/first-principles after batch 10 lands, fix the slop row without raising the baseline, record MP3.
+3. Also: the REPL/TUI differential env finding above.
+
+## From plugin-api (2026-12-14 ~13:20): google-meet 2 (pins of an enabled port prepared for a profile from main) is done
+rw/plugin-api 5baa15b35d..eb8660d13e (MP4): `hermes.plugins.installation.prepared`. At `hermes update` (the new
+launcher's hidden `update --prepare-plugins`) and at the start of hermes/chat/-z and the gateway, enabled plugins'
+unmet pins are prepared; failures recorded and retried on main's launch schedule; never moved to plugins.disabled.
+`hermes plugins enable` on an enabled plugin with unprepared pins now prepares them (it said "already enabled").
+`plugins list` shows "not loaded: needs ...". Proven with google-meet: rw/port-google-meet
+tests/e2e/test_plugins_google_meet_upgrade.py. Nothing for you to build; your requirements.py docstring is updated.

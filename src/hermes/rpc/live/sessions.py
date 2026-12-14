@@ -7,8 +7,11 @@ one lock:
   compare-and-set when a turn starts, released only by the turn that holds it; an interrupt marks
   it cancelled and never clears it.
 - `inbox` is the one ordered queue of inputs (`GatewaySessionNew.tla`, rule 1). A turn ending
-  takes the head as the next turn; a running turn takes the head at a tool boundary only if it is
-  a steer. Nothing else holds input.
+  takes the oldest input not held as the next turn; a running turn takes it at a tool boundary only
+  if it is a steer. A person's Stop holds inputs (`Entry.held`: every queued one with `hold`, a
+  leftover steer always): they stay queued, run nothing, and wait for `resume` or removal while
+  later input runs first. Which inputs are held is stored (`Admissions.hold`), so a restart holds
+  them too.
 - Every input is admitted once by its request id in `session_admissions` (`hermes.store.admissions`)
   and stored under that id as its message's uid, so a resend at any delay returns the first receipt
   and never runs a second turn.
@@ -33,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.rpc import events as ev
 from hermes.rpc.artifacts import WidgetOrigin
 from hermes.rpc.events import TurnOutcome
@@ -215,8 +219,6 @@ class Claim:
     admission: AdmissionId | None = None
     contributors: list[RequestId] = field(default_factory=list)
     stopped: bool = False   # a person stopped it (`turn.interrupt`), not a send that cut in
-    hold: bool = False      # ... and asked that what is queued wait
-    returned: bool = False  # it handed steers back undelivered
 
 
 type Unanswered = Literal["withdrawn", "expired"]
@@ -258,6 +260,7 @@ class Entry:
     queued_revision: str | None = None
     note: Admission | None = None   # a finished local result, stored in order without a model turn
     completion: bool = False        # a waiting notification's turn (`Live.completion`), not a person's input
+    held: bool = False              # a person's Stop holds it: it waits until `turn.resume`, or is removed
     pausable: bool = False          # `hermes pause` holds it (`Live.send`); not kept across a restart
 
 
@@ -270,7 +273,15 @@ class SessionLive:
     prompts: dict[PromptId, Pending] = field(default_factory=dict)
     generation: int = 0
     lease: Held | None = None
-    held: bool = False   # a person's Stop holds the inbox: nothing starts until new input or `resume`
+
+    @property
+    def held(self) -> bool:
+        """Some of its inputs are held by a person's Stop."""
+        return any(entry.held for entry in self.inbox)
+
+    def runnable(self) -> Entry | None:
+        """What runs next: the oldest input no Stop holds (a held one waits however long the queue runs)."""
+        return next((entry for entry in self.inbox if not entry.held), None)
 
     def release_if_idle(self) -> None:
         if self.claim is None and self.lease is not None:
@@ -328,6 +339,7 @@ class Live:
         self._threads: set[threading.Thread] = set()
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
+        self._holds: dict[str, frozenset[str]] = {}   # what a dead process's Stops held: adopted as held
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -388,7 +400,8 @@ class Live:
                           skill_replay=skill_replay, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
-            if live.claim is None and not live.inbox:
+            entry.held = params.hold and live.held
+            if live.claim is None and live.runnable() is None and not entry.held:
                 if pausable and (notice := self.paused()) is not None:
                     raise OnHold(notice)
                 with self._held_locked(params.session, live):
@@ -419,12 +432,8 @@ class Live:
             if params.mode == "interrupt":
                 self._interrupt_locked(params.session, live, None)
             live.inbox.append(entry)
-            if live.held:   # new input lifts a person's hold: the held inputs run first, then this one
-                live.held = False
-                try:
-                    self._start_next_locked(params.session, live)
-                except (BusyElsewhere, _Closing):   # another process holds it, or shutting down: they stay queued
-                    log.info("held inputs of %s stay queued", params.session)
+            if entry.held:
+                self._holds_changed_locked(params.session, live)
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
 
@@ -440,7 +449,7 @@ class Live:
                 return
             entry = Entry(request=RequestId(f"completion-{uuid.uuid4().hex}"), text="", mode="queue",
                           completion=True)
-            if live.claim is not None or live.inbox:
+            if live.claim is not None or live.runnable() is not None:
                 live.inbox.append(entry)
                 return
             try:
@@ -494,7 +503,7 @@ class Live:
     def _redirect_locked(live: SessionLive, entry: Entry) -> bool:
         """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
         claim = live.claim
-        if (claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments
+        if (claim is None or claim.job.cancel.is_set or live.runnable() is not None or entry.attachments
                 or entry.instructions or entry.skill or entry.context_paths):
             return False
         if not claim.job.redirect(entry.text, entry.request):
@@ -533,36 +542,55 @@ class Live:
         return _receipt(params.request, stored, duplicate=True)
 
     def interrupt(self, key: SessionId, turn: TurnId | None, *, hold: bool = False) -> TurnId | None:
-        """A person's Stop. With *hold* what is queued waits after the turn ends (until new input or `resume`);
-        steers the turn hands back always wait."""
+        """A person's Stop. With *hold* what is queued is held now (until `resume`, or removed); a steer left over
+        is held whatever *hold* says. Input sent after the Stop is not held: it runs before what is."""
         live = self.session(key)
         with live.lock:
             claim = live.claim
             if claim is not None and (turn is None or claim.turn == turn):
-                claim.stopped, claim.hold = True, claim.hold or hold
+                claim.stopped = True
+                self._hold_locked(key, live, [e for e in live.inbox if hold or e.mode == "steer"])
             return self._interrupt_locked(key, live, turn)
 
+    def _hold_locked(self, key: SessionId, live: SessionLive, entries: Iterable[Entry]) -> None:
+        """Hold the person's inputs among *entries* (a local result and a notification are nobody's: never held)."""
+        held = [e for e in entries if e.note is None and not e.completion and not e.held]
+        for entry in held:
+            entry.held = True
+        if held:
+            self._holds_changed_locked(key, live)
+            self._queue_changed_locked(key, live)
+
     def resume(self, key: SessionId) -> TurnId | None:
-        """Lift a held queue: its oldest input starts now (or after the running turn). None when nothing was held."""
+        """Release what a Stop held: it rejoins the queue in the order it arrived, and the oldest input starts now
+        when the session is free. None when nothing started (nothing was held, or a turn runs)."""
         live = self.session(key)
         with live.lock:
             if not live.held:
                 return None
-            live.held = False
-            started = self._start_next_locked(key, live)
-            self._queue_changed_locked(key, live)
+            for entry in live.inbox:
+                entry.held = False
+            self._holds_changed_locked(key, live)
+            try:
+                started = self._start_next_locked(key, live)
+            finally:
+                self._queue_changed_locked(key, live)
             return started
 
     def _start_next_locked(self, key: SessionId, live: SessionLive) -> TurnId | None:
-        """Start the inbox's head when the session is free."""
-        if live.claim is not None or not live.inbox or self.closed:
+        """Start the oldest input no Stop holds when the session is free."""
+        following = live.runnable()
+        if live.claim is not None or following is None or self.closed:
             return None
         with self._held_locked(key, live):
-            turn = self._start_locked(key, live, live.inbox[0])
-        live.inbox.popleft()
+            turn = self._start_locked(key, live, following)
+        live.inbox.remove(following)
         return turn
 
-    def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
+    def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None,
+                          stop: Stop | None = None) -> TurnId | None:
+        """Stop the running turn (only *turn*, when named); *stop* says why (None: the person, `turn.interrupt` or
+        a send that cuts in)."""
         if turn is None and live.compacting is not None:
             live.compacting.set()
         claim = live.claim
@@ -570,7 +598,7 @@ class Live:
             return None
         if claim.job.cancel.is_set:
             return claim.turn  # already stopping: asking again changes nothing
-        claim.job.cancel.set("interrupted")
+        claim.job.cancel.set(stop or Stop())
         live.generation += 1
         self.streams.emit(key, ev.TurnStopping(turn=claim.turn))
         self._withdraw_locked(key, live, claim)
@@ -597,7 +625,8 @@ class Live:
         for entry in live.inbox:
             if entry.request == request and entry.note is None:
                 live.inbox.remove(entry)
-                live.held = live.held and any(e.note is None for e in live.inbox)
+                if entry.held:
+                    self._holds_changed_locked(key, live)
                 admission = self.ledger.find(key, request)
                 if admission is not None:
                     self.ledger.finish(admission.id, "cancelled")
@@ -630,7 +659,7 @@ class Live:
             return accepted
 
     def _idle_lease(self, key: SessionId, live: SessionLive) -> Held | None:
-        if live.claim is not None or live.inbox or live.compacting is not None:
+        if live.claim is not None or live.runnable() is not None or live.compacting is not None:
             raise Busy(key)
         if self.leases is None or live.lease is not None:
             return None
@@ -689,8 +718,9 @@ class Live:
         arrived) or by `recover`."""
         self.ledger.abandon_started(self.epoch)
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
+        holds = self.ledger.holds()
         with self._lock:
-            self._orphans = found
+            self._orphans, self._holds = found, holds
 
     def recover(self) -> None:
         """Run every input a dead process queued that no resend has adopted yet, oldest first."""
@@ -732,8 +762,9 @@ class Live:
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
                       skill_revision=payload.get("skill_revision", ""), skill_replay=payload.get("skill_replay"),
-                      queued_revision=admission.skill_revision or "")
-        if live.claim is None and not live.inbox:
+                      queued_revision=admission.skill_revision or "",
+                      held=admission.request in self._holds.get(key, frozenset()))
+        if live.claim is None and live.runnable() is None and not entry.held:
             with self._held_locked(key, live):
                 turn = self._start_locked(key, live, entry)
                 return Receipt(request=request, status="started", turn=turn, duplicate=True)
@@ -749,7 +780,7 @@ class Live:
             sessions = list(self._sessions.items())
         for key, live in sessions:
             with live.lock:
-                self._interrupt_locked(key, live, None)
+                self._interrupt_locked(key, live, None, Stop.by(StopIssuer.SHUTDOWN, "the server is shutting down"))
 
     def aside(self, key: SessionId, work: Callable[[], None]) -> None:
         """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server
@@ -859,30 +890,26 @@ class Live:
                 queued = self.ledger.find(key, claim.job.request)
                 admission = queued.id if queued is not None and queued.status.value == "queued" else None
             if admission is not None:
-                self.ledger.finish(admission, ended.outcome)
+                # A turn this server's shutdown stopped ended, but nobody stopped it: `shutdown`, not `interrupted`
+                # (main's owner_stopped), so a teammate waiting on it is not told it was cancelled.
+                stopped = ended.outcome == "interrupted" and self.closed
+                self.ledger.finish(admission, "shutdown" if stopped else ended.outcome)
             if live.claim is claim:
                 live.claim = None
-            if claim.stopped and ended.outcome == "interrupted" and any(e.note is None for e in live.inbox) and (
-                    claim.hold or claim.returned or any(e.mode == "steer" for e in live.inbox)):
-                live.held = True
-                self._queue_changed_locked(key, live)
             notes, held = [], []
-            while live.claim is None and live.inbox and not self.closed:
-                if note := live.inbox[0].note:
-                    live.inbox.popleft()
+            while live.claim is None and not self.closed and (head := live.runnable()) is not None:
+                if note := head.note:
+                    live.inbox.remove(head)
                     try:
                         if (event := self._commit_note(note)) is not None:
                             notes.append(event)
                     except Exception:  # its ledger row stays queued for recovery
                         log.exception("could not write queued completion %s of %s", note.request, key)
-                elif live.held:  # a person's Stop holds the inputs as they are: no pause drops them
-                    break
-                elif live.inbox[0].pausable and (notice := self.paused()) is not None:
-                    held.append((self._drop_held_locked(key, live), notice))
+                elif head.pausable and (notice := self.paused()) is not None:
+                    held.append((self._drop_held_locked(key, live, head), notice))
                 else:
-                    break
-            following = live.inbox[0] if live.claim is None and live.inbox and not self.closed \
-                and not live.held else None
+                    break   # what a person's Stop holds is never the head here: no pause drops it
+            following = live.runnable() if live.claim is None and not self.closed else None
             if following is None:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
                 # through another process at once.
@@ -907,13 +934,13 @@ class Live:
                     return  # The next process adopts the still-queued ledger row.
                 finally:
                     live.release_if_idle()
-                live.inbox.popleft()
+                live.inbox.remove(following)
                 self._queue_changed_locked(key, live)
 
-    def _drop_held_locked(self, key: SessionId, live: SessionLive) -> RequestId:
-        """The pausable input at the head of the queue while `hermes pause` holds new work: taken out, its
-        row finished so no restart runs it."""
-        entry = live.inbox.popleft()
+    def _drop_held_locked(self, key: SessionId, live: SessionLive, entry: Entry) -> RequestId:
+        """The pausable input next to run while `hermes pause` holds new work: taken out, its row finished so no
+        restart runs it."""
+        live.inbox.remove(entry)
         queued = self.ledger.find(key, entry.request)
         if queued is not None and queued.status.value == "queued":
             self.ledger.finish(queued.id, "held")
@@ -941,9 +968,21 @@ class Live:
                 self.streams.emit(key, ev.PromptClosed(prompt=prompt_id, outcome="withdrawn", reason="turn_ended"))
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
-        queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments)
-                      for e in live.inbox if e.note is None and not e.completion)
+        """The inputs waiting, in the order they will run: what no Stop holds, then what is held (in arrival order
+        each)."""
+        shown = [e for e in live.inbox if e.note is None and not e.completion]
+        queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments,
+                                  held=e.held) for e in sorted(shown, key=lambda e: e.held))
         self.streams.emit(key, ev.QueueChanged(queue=queue, held=live.held))
+
+    def _holds_changed_locked(self, key: SessionId, live: SessionLive) -> None:
+        """Store which of the session's inputs are held, so a restart holds them too."""
+        held = frozenset(e.request for e in live.inbox if e.held)
+        with self._lock:
+            if self._holds.get(key, frozenset()) == held:
+                return
+            self._holds[key] = held
+        self.ledger.hold(key, held)
 
 
 def _silent(claim: Claim) -> bool:
@@ -1082,10 +1121,10 @@ class TurnHost:
         admitted as queued until it lands (`steer_landed`) or comes back (`steers_returned`), so a
         crash in between runs it as a turn of its own instead of losing it."""
         with self.session.lock:
-            inbox = self.session.inbox
-            if self.claim.job.cancel.is_set or not inbox or inbox[0].mode != "steer":
+            entry = self.session.runnable()
+            if self.claim.job.cancel.is_set or entry is None or entry.mode != "steer":
                 return None
-            entry = inbox.popleft()
+            self.session.inbox.remove(entry)
             self._steers[entry.request] = entry
             self.live._queue_changed_locked(self.key, self.session)
             return entry.request, entry.text
@@ -1104,13 +1143,14 @@ class TurnHost:
 
     def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
         """Steers the turn ended before delivering go back to the head of the inbox, in order: the
-        next turn starts with them. They belong to the running work, which `hermes pause` never stops
-        (`main` runs a leftover steer straight after the turn, past its gate)."""
+        next turn starts with them (after a person's Stop they are held). They belong to the running work, which
+        `hermes pause` never stops (`main` runs a leftover steer straight after the turn, past its gate)."""
         entries = [replace(self._steers.pop(request), pausable=False)
                    for request, _text in steers if request in self._steers]
         if not entries:
             return
-        self.claim.returned = True   # after a person's Stop they wait (`Live._finish`): never a turn unsent
         with self.session.lock:
             self.session.inbox.extendleft(reversed(entries))
+            if self.claim.stopped:   # a person's Stop: they wait, never a turn of their own
+                self.live._hold_locked(self.key, self.session, entries)
             self.live._queue_changed_locked(self.key, self.session)
