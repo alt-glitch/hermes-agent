@@ -14,13 +14,13 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.differential import mains_gateway, oneshot
+from tests.integration.waiting import until
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
 PLUGIN = "google-meet"
@@ -133,21 +133,15 @@ def _alive(pid: int) -> bool:
 
 
 def _wait_for(condition: Callable[[], bool], seconds: float = 60.0) -> bool:
-    deadline = time.monotonic() + seconds
-    while not condition():
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(0.05)
+    try:
+        until(condition, timeout=seconds)
+    except AssertionError:
+        return False
     return True
 
 
 def _wait_exited(pid: int, seconds: float = 20.0) -> bool:
-    deadline = time.monotonic() + seconds
-    while _alive(pid):
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(0.05)
-    return True
+    return _wait_for(lambda: not _alive(pid), seconds)
 
 
 NOTHING = _calls(
