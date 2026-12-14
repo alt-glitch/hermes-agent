@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "cookies_path": {
+      "type": "string",
+      "description": "Path to the Netscape cookies.txt file, relative to browser.camofox.cookies_dir (e.g., 'linkedin.txt')"
+    },
+    "domain_suffix": {
+      "type": "string",
+      "description": "Optional. Only import cookies whose domain ends with this suffix (e.g., '.linkedin.com')"
+    }
+  },
+  "required": [
+    "cookies_path"
+  ]
+}

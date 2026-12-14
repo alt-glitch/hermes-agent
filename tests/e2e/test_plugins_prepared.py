@@ -12,7 +12,9 @@ profile. A pin that cannot be prepared never stops a start; it is recorded, said
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from tests.e2e import fake_provider
@@ -94,6 +96,10 @@ def test_the_next_start_prepares_an_enabled_plugins_packages_before_its_turn(tmp
     assert "Preparing" not in again.stderr   # the record says this build prepared it: nothing to do
     assert row(home, index)["description"] == ""
 
+    shutil.rmtree(home / "environments" / "plugin-packaged")   # gone since (by hand, a disk cleanup)
+    rebuilt = run(home, index, "update", "--prepare-plugins")
+    assert "✓ packaged's Python packages are ready." in rebuilt.stdout, rebuilt.stdout + rebuilt.stderr
+
 
 def test_the_updates_step_prepares_every_profile(tmp_path: Path, index: str) -> None:
     home = upgraded(tmp_path, index, "hermes-test-dep==1.0.0")
@@ -139,6 +145,42 @@ def test_a_failure_is_recorded_and_retried_on_mains_schedule(tmp_path: Path, ind
     fixed = run(home, index, "update", "--prepare-plugins")
     assert "✓ packaged's Python packages are ready." in fixed.stdout, fixed.stdout + fixed.stderr
     assert json.loads((home / "environments" / "plugin-preparation.json").read_text())["failed"] == {}
+
+
+GATEWAY_START = ("import os; from hermes.core.home import Home; from hermes.plugins import prepare_at_start; "
+                 "prepare_at_start(Home.at(os.environ['HERMES_HOME']), os.environ, server=True)")
+
+
+def test_a_gateway_start_does_not_repeat_a_build_that_just_failed(tmp_path: Path, index: str) -> None:
+    """`main`'s #145470: the gateway an update restarts must not redo, before it serves, the build the update just
+    failed (`venv_sync.dependency_sync_failed`). A terminal start still retries a first failure at once."""
+    home = upgraded(tmp_path, index, "hermes-test-greedy==1.0.0")
+    failed = run(home, index, "update", "--prepare-plugins")
+    assert "⚠ packaged stays off" in failed.stdout, failed.stdout + failed.stderr
+    record = home / "environments" / "plugin-preparation.json"
+    before = json.loads(record.read_text())["failed"]["packaged"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_") or k == "HERMES_RUNTIME_DIR"}
+    env.update(HERMES_HOME=str(home), UV_DEFAULT_INDEX=index, UV_OFFLINE="0")
+    gateway = subprocess.run([sys.executable, "-c", GATEWAY_START], env=env, capture_output=True, text=True,
+                             timeout=600, check=False)
+    assert gateway.returncode == 0, gateway.stderr
+    assert json.loads(record.read_text())["failed"]["packaged"] == before   # not tried again
+    terminal = run(home, index, "update", "--prepare-plugins")
+    assert "Preparing packaged's Python packages" in terminal.stdout
+    assert json.loads(record.read_text())["failed"]["packaged"]["attempts"] == 2
+
+
+def test_a_profile_another_backend_maintains_is_left_to_it(tmp_path: Path, index: str) -> None:
+    """A home with an ownership marker (a plugin runs its backend elsewhere) is not prepared here, as the config
+    upgrade and the gateway leave it (`hermes.core.profiles.ownership`)."""
+    from hermes.core.profiles.ownership import FOLDER
+
+    home = upgraded(tmp_path, index, "hermes-test-dep==1.0.0")
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "default.json").write_text('{"plugin": "elsewhere"}')
+    done = run(home, index, "update", "--prepare-plugins")
+    assert done.returncode == 0 and "Preparing" not in done.stdout, done.stdout + done.stderr
+    assert not (home / "environments" / "plugin-packaged").exists()
 
 
 def test_two_starts_at_once_build_once(tmp_path: Path, index: str) -> None:

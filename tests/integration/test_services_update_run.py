@@ -168,8 +168,7 @@ def test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts(setup
         code, out = _update(tree, home)
         assert code == 0, out
         calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-        # (this run's environment names no HERMES_HOME: the launcher finds the default home, as `config path` does)
-        assert calls == [" config path", " update --prepare-plugins", f"{home} gateway restart --detach"], calls
+        assert calls == [" config path", f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
         receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
         assert [s["ok"] for s in receipt["steps"] if s["name"] == "plugin_dependencies"] == [True]
     finally:

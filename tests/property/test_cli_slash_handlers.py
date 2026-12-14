@@ -95,8 +95,8 @@ class FakeHost:
 # commands refused (they need the REPL's microphone).
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
-    Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
-    groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
+    Surface.CLI, groups.BASE, groups.STOP, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
+    groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
     OWN, refused={"voice": SPEECH, "wake": SPEECH, **dict.fromkeys(("tools", "bg", "diff", "init"), NOT_BUILT)})
 
 
@@ -191,7 +191,8 @@ def test_each_surface_table_answers_every_offered_command() -> None:
 
 def _chat_table() -> Table[FakeHost]:
     """The shared part of a chat's table; what the gateway's own host and chat layer answer is named elsewhere."""
-    return bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_INFO, groups.CHAT_PAUSE,
+    return bind(FakeHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, groups.REVIEW, groups.CHAT_INFO,
+                                groups.CHAT_PAUSE,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
                                            "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
                                            "init", "busy"),

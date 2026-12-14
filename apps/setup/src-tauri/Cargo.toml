@@ -20,6 +20,14 @@ serde_json = "1"
 # main's installer download (apps/bootstrap-installer: reqwest 0.12, rustls); blocking: the commands already
 # run their work on blocking threads.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+# The installer log, as main writes it (install_log.rs).
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+# Cancel ends a stage's whole process group (child.rs); already in the tree through tauri.
+libc = "0.2"
 
 [profile.release]
 codegen-units = 1

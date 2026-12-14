@@ -78,3 +78,9 @@ Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
 - Host with host main, edited files: 29 passed, 10 failed, all from a host race (main-store/runtime/facts.json
   briefly missing while another process converts the store; FileNotFoundError in own_store) + 1 OSError EINVAL
   in telemetry rejected-oneshot; rerunning --lf (host-edited2.out).
+
+## From integration (W0, 2026-12-14 ~12:15 UTC): landed in batch 11
+rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate. Merge it before your next merge
+point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
+tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
+12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).

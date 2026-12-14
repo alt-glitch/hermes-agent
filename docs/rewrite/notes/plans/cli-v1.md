@@ -382,3 +382,11 @@ tests/differential/test_agent_history_missing_vs_main.py. Your item 19 line can 
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+
+## From plugin-api (2026-12-14 ~13:20): small CLI touches for S6 (enabled plugins' packages prepared), FYI
+rw/plugin-api eb8660d13e: `hermes update --prepare-plugins` (hidden flag, table/update.py; the updater's step run by
+the new launcher; bash completion lists it like the desktop's hidden update flags: contracts/intended REASONS row
+86 + completion-bash updated); chat.py `_chat` and oneshot.py call `hermes.plugins.prepare_at_start` before the
+first turn (a fast record read when nothing is due); gateway_run.py does it per profile before serving. No help
+page changed. `hermes acp` has no such hook yet (an enabled plugin with unprepared pins does not load there until
+another start or `hermes plugins enable` prepares it).

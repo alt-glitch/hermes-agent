@@ -6,9 +6,11 @@ running environment's versions are the constraints. So a plugin can never change
 imports, and a pin that contradicts one is refused when it is prepared, with uv's words, not at the
 first import. At activation the environment's site-packages joins the import path after Hermes' own.
 
-It is prepared only on a person's explicit step, where they see it (`hermes plugins install` after they
-agree, `hermes plugins enable`, the desktop's enable), never inside a turn: `main`'s rule that dependency
-resolution belongs to the enable transaction, and that a decline leaves the plugin installed but off.
+It is prepared when a person turns the plugin on, where they see it (`hermes plugins install` after they
+agree, `hermes plugins enable`, the desktop's enable): `main`'s rule that dependency resolution belongs to the
+enable transaction, and that a decline leaves the plugin installed but off. A plugin already enabled whose pins
+this build has not prepared (an upgrade from `main`, a Hermes update) gets them after `hermes update` and at
+the next start, never inside a turn (`installation.prepared`).
 """
 
 import re

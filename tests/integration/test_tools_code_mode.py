@@ -21,7 +21,7 @@ from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.questions.types import ApprovalReply
 from hermes.tools.registry.dispatch import run
 from hermes.tools.registry.surface import build
-from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
+from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext, ToolOutcome
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -77,9 +77,12 @@ def _run(tmp_path: Path, code: str, config: str = "",
     ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=ConfigStore(home).load(lookup=environ.get),
                       session_id="s1", platform="cli", state=state, call_id="call_1")
     try:
-        return json.loads(execute_code({"code": code}, ctx)), seen
+        outcome = execute_code({"code": code}, ctx)
     finally:
         state.close()
+    # Code mode answers with the program beside the text: what its row stores is the last value surfaces saw (D10).
+    assert isinstance(outcome, ToolOutcome) and outcome.program == seen[-1] and outcome.program.settled
+    return json.loads(outcome.content), seen
 
 
 def test_a_deny_rule_refuses_a_nested_command_and_the_program_catches_it(tmp_path: Path) -> None:

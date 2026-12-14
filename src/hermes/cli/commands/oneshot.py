@@ -55,7 +55,8 @@ def main(ctx: Context) -> int:
     resume, reserved = target
     from hermes.cli.gateway_demand import ensure_behind
 
-    if not options.ignore_user_config:  # before the turn: enabled plugins' packages this build has not prepared
+    # Before the turn: enabled plugins' packages this build has not prepared.
+    if not options.ignore_user_config and plugins.has_any(ctx.home):
         plugins.prepare_at_start(ctx.home, ctx.environ)
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
     metrics = recorder(ctx.home, ctx.environ)

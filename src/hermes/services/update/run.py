@@ -231,7 +231,7 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
             receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
             say(f"  ⚠ Post-update migration failed: {error}")
-    prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.environ, say))
+    prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.home, run.environ, say))
     if not prepared.ok:
         say(f"  ⚠ {prepared.detail}")
     if run.restart_gateway:
