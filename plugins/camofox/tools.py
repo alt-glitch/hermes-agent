@@ -4,6 +4,7 @@ Names, schemas and results are the previous plugin's (and before it, core's Camo
 prompts that call `browser_navigate` keep working. Every result passes `ToolCall.redact` value by value.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -453,10 +454,8 @@ def import_cookies(args: dict[str, Any], call: ToolCall) -> str:
         data = c.camofox.post(f"/sessions/{session['user_id']}/cookies", {"cookies": cookies})
     except requests.HTTPError as exc:
         detail = ""
-        try:
+        with contextlib.suppress(ValueError):
             detail = (exc.response.json() or {}).get("error", "") if exc.response is not None else ""
-        except ValueError:
-            pass
         return c.fail(f"Camofox cookie import failed (HTTP {getattr(exc.response, 'status_code', '?')}): "
                       f"{detail or exc}")
     except requests.ConnectionError:
