@@ -9,7 +9,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "aae918b3a66d4b050b798efbaf50856f",
+        "revision": "23f02eb3eac3a814cdf8876ce0977d1d",
         "fields": [
           {
             "name": "TELEGRAM_BOT_TOKEN",
@@ -57,7 +57,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d70d1644bb3ecd54ef27eb337cbfc435",
+        "revision": "a678d4e7bb8ce0e5843c0e207b4445a2",
         "fields": [
           {
             "name": "DISCORD_BOT_TOKEN",
@@ -94,7 +94,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "cf090ad874c56a8e5c233a5f2e292ab0",
+        "revision": "94864fbbbfa9054299f7f2fd3758acce",
         "fields": [
           {
             "name": "SLACK_BOT_TOKEN",
@@ -142,7 +142,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a4b2293fdd0f6dd3d1327f4bd1fb2489",
+        "revision": "5f87a670317af9afb4cbc32980cc6f52",
         "fields": [
           {
             "name": "MATTERMOST_URL",
@@ -190,7 +190,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "e1939eb858519405679482afe3afa433",
+        "revision": "a213d1a210131f314bd4db0e458dc6f1",
         "fields": [
           {
             "name": "MATRIX_HOMESERVER",
@@ -282,7 +282,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "f18145fa7b22dfb5824686b88f1eee45",
+        "revision": "faed535251f76ca4e8376d8a8342b4eb",
         "fields": [
           {
             "name": "WHATSAPP_ENABLED",
@@ -473,7 +473,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "c57cb9a8d6ea58f1724b6ce1bc914079",
+        "revision": "02fe5ebf12162e24b9ca4d33d337d31b",
         "fields": [
           {
             "name": "SIGNAL_HTTP_URL",
@@ -543,7 +543,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "bcc1cb18e025fe65d37ba47d5832a8b6",
+        "revision": "c0806f42b9ca207100f25f1b6cb6b46c",
         "fields": [
           {
             "name": "BLUEBUBBLES_SERVER_URL",
@@ -646,7 +646,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a55b4f023bf3fb34dcbe68b4bef0b3d2",
+        "revision": "919ffc44a5dc1f1884a0ca084c4a9da9",
         "fields": [
           {
             "name": "EMAIL_ADDRESS",
@@ -738,7 +738,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "4fc10ee671606c40c03afd351a4ed7a7",
+        "revision": "e8f5228a8367d17e0f650527a4d2e24a",
         "fields": [
           {
             "name": "TWILIO_ACCOUNT_SID",
@@ -797,7 +797,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "9e9fb0557abd146608e415b156a2928e",
+        "revision": "e0b503bd116f54fe088c8e066e4cea5e",
         "fields": [
           {
             "name": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
@@ -889,7 +889,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "782e2b6c70ddae048de44a6673a4ca81",
+        "revision": "2a627f6cdf937955d96c75f211f3aa5f",
         "fields": [
           {
             "name": "WEBHOOK_ENABLED",
@@ -937,7 +937,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "99c5e3cc9752f3b35963d9a3b5bd2692",
+        "revision": "5fff2c14c6cd915f65553255a9c1689c",
         "fields": [
           {
             "name": "A2A_AGENT_NAME",
@@ -1008,7 +1008,7 @@
         ],
         "relay": null,
         "description": "No extra packages needed (stdlib only)",
-        "docs_url": null
+        "docs_url": ""
       },
       {
         "platform": "buzz",
@@ -1018,7 +1018,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a5239539759ab30e9315275f2b0564a4",
+        "revision": "d38713aacd07e32b91721d5577d522b9",
         "fields": [
           {
             "name": "BUZZ_RELAY_URL",
@@ -1133,7 +1133,7 @@
         ],
         "relay": null,
         "description": "Requires the buzz CLI binary (https://github.com/block/buzz) on PATH or at BUZZ_CLI_PATH",
-        "docs_url": null
+        "docs_url": ""
       },
       {
         "platform": "photon",
@@ -1143,7 +1143,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "73c250b227a26f5d25b14147802135ad",
+        "revision": "87b24d85c85d7543a57e692f020e59d9",
         "fields": [
           {
             "name": "PHOTON_PROJECT_ID",
@@ -1312,7 +1312,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "62a77985d19e5cce56ac7842501a01c1",
+        "revision": "50a551f744e4df50856a6a47b78c0686",
         "fields": [
           {
             "name": "IRC_SERVER",
@@ -1415,7 +1415,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "b00cfa8786cad47f4a3737a40a7024a5",
+        "revision": "51ddd53da8420519dfb1db6855025681",
         "fields": [
           {
             "name": "LINE_CHANNEL_ACCESS_TOKEN",
@@ -1529,7 +1529,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "ace3a7c1bd8cb2bd2e48d30518dbc1a7",
+        "revision": "54ddc944211270f90edf5fb2b3e29385",
         "fields": [
           {
             "name": "MSGRAPH_WEBHOOK_ENABLED",
@@ -1599,7 +1599,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "cf7db328d00f6f75841a4686ffbac00e",
+        "revision": "c4a1720238acc001453b4bd3ade1c957",
         "fields": [
           {
             "name": "TEAMS_CLIENT_ID",
@@ -1702,7 +1702,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "1bb199aca576529abdc6fb0ec2d55e8e",
+        "revision": "a96f37d2b440dda00fa7ab2ab55b76c3",
         "fields": [
           {
             "name": "NTFY_TOPIC",
@@ -1783,7 +1783,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "e7ed45722cb9ead478ef3d626e9f228f",
+        "revision": "aa69a8c76130b06f71f6f03bbfff5e4e",
         "fields": [
           {
             "name": "RAFT_PROFILE",
@@ -1809,7 +1809,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "8c38088aac40e075a63d05bf3dfb71dd",
+        "revision": "988e753d68676687ef74eafe84f14d5c",
         "fields": [
           {
             "name": "SIMPLEX_WS_URL",
@@ -1868,7 +1868,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "ef95c53d8c5f58c4947243a8938b7b6d",
+        "revision": "2368c22fd097dcee255a7e1c6d8909b0",
         "fields": [
           {
             "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
