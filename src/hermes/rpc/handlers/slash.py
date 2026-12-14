@@ -29,7 +29,6 @@ from hermes.agent import (
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
-from hermes.core.delegation import ChildQueued, ChildRunning, StopChild
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
 from hermes.core.units import epoch_seconds, seconds
@@ -42,7 +41,7 @@ from hermes.rpc.handlers import maintenance, turns
 from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
-from hermes.rpc.types import Command, NoticeId, RequestId, SessionId
+from hermes.rpc.types import Command, NoticeId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
 from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.reply import Choice, SkillLine
@@ -129,26 +128,18 @@ class ServerHost:
     def _stored(self) -> bool:
         return self._session is not None and self._services.catalog.get(self._session) is not None
 
-    def stop_background(self) -> Stopped:
-        """This conversation's running background processes, stopped as a person's stop (`main`'s explicit
-        `/stop` source), and its running background delegations, each child stopped. Only what this server has
-        open: a process or delegation of a conversation it has not opened is not running here."""
+    def stop_work(self) -> Stopped:
+        """The running processes are taken first, so a turn that starts after the stop keeps its own; then the
+        running turn is stopped (the one interrupt `/stop` sends), then those processes, as a person's stop. Only
+        what this server has open: a conversation it has not opened runs nothing here."""
         key = self._session
         if key is None:
-            return Stopped(0, 0, 0)
-        engine = self._services.engine
-        running = [process for process in engine.processes(key) if not process.finished]
-        ended = [engine.stop_process(key, process.id) for process in running]
-        delegations = 0
-        for tree in engine.delegations(key):
-            if tree.mode != "background" or tree.parent != key or tree.settled:
-                continue
-            asked = [engine.control_child(m.ControlChild(session=key, delegation=tree.id, subagent=child.subagent,
-                                                         request=RequestId(f"stop-{uuid.uuid4().hex}"),
-                                                         action=StopChild()))
-                     for child in tree.children if isinstance(child.state, ChildQueued | ChildRunning)]
-            delegations += any(asked)
-        return Stopped(len(running), sum(1 for value in ended if value is not None and value.finished), delegations)
+            return Stopped(False, 0, 0)
+        services = self._services
+        running = [process.id for process in services.engine.processes(key) if not process.finished]
+        turn = services.live.running(key) is not None and services.live.interrupt(key, None) is not None
+        ended = [services.engine.stop_process(key, process) for process in running]
+        return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
 
     def facts(self) -> Facts:
         """The open session's route; a conversation this server has not opened is described from what is

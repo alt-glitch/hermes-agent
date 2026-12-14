@@ -604,33 +604,32 @@ def stop(call: Call[Host]) -> Reply:
 
 @dataclass(frozen=True, slots=True)
 class Stopped:
+    turn: bool          # a running turn was asked to stop
     running: int        # background processes running when the stop came
     processes: int      # of those, how many it stopped
-    delegations: int    # background delegations it interrupted
 
 
-class StopsBackground(Host, Protocol):
-    def stop_background(self) -> Stopped:
-        """Stop the conversation's running background processes (an explicit user stop) and interrupt its
-        background delegations; never another conversation's."""
+class StopsWork(Host, Protocol):
+    def stop_work(self) -> Stopped:
+        """`main`'s interrupt-then-dispatch order: take the conversation's running background processes as they
+        are now, stop the running turn, then stop those processes (an explicit user stop); never another
+        conversation's, and never a process a later turn starts."""
         ...
 
 
-def stop_app(call: Call[StopsBackground]) -> Reply:
-    """`/stop` in the terminal UI and the desktop: the running turn, then the conversation's background work, in
-    the words of `main`'s `_stop_background_work` (main's terminal UI kills the processes too, `_mirror_stop`,
-    though its slash worker cannot see them and says none run)."""
+def stop_app(call: Call[StopsWork]) -> Reply:
+    """`/stop` in the terminal UI and the desktop: the running turn, then the background processes the
+    conversation started, in the words of `main`'s `_stop_background_work` (main's terminal UI kills them on its
+    server, `_mirror_stop`, though its slash worker cannot see them and says none run)."""
     t = call.host.strings
-    lines = [indent(t("cli.tui.interrupting"))] if call.host.busy else []
-    done = call.host.stop_background()
-    if not done.running and not done.delegations:
-        lines.append(indent(t("cli.commands.stop.none_running")))
+    done = call.host.stop_work()
+    lines = [indent(t("cli.tui.interrupting"))] if done.turn else []
     if done.running:
         lines += [indent(t("cli.commands.stop.stopping", count=done.running)),
                   indent(t("cli.commands.stop.stopped", count=done.processes))]
-    if done.delegations:
-        lines.append(indent(t("cli.commands.stop.interrupted_delegations", count=done.delegations)))
-    return Reply(tuple(lines), Effect.INTERRUPT if call.host.busy else Effect.NONE)
+    else:
+        lines.append(indent(t("cli.commands.stop.none_running")))
+    return Reply(tuple(lines))
 
 
 def autoprune(call: Call[Host]) -> Reply:

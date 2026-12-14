@@ -48,7 +48,7 @@ BASE = Group[Host]({
 # `/stop` where the host reaches no background work (the classic REPL; a chat's /stop is the gateway's own arm),
 # and where it does (the terminal UI and the desktop).
 STOP = Group[Host]({"stop": session.stop})
-APP_STOP = Group[session.StopsBackground]({"stop": session.stop_app})
+APP_STOP = Group[session.StopsWork]({"stop": session.stop_app})
 
 TERMINAL = Group[Host]({
     "whoami": info.whoami,
