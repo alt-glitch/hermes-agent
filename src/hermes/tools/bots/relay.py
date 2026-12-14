@@ -119,6 +119,17 @@ def roster(home: Path) -> list[Agent]:
     return [a for a in map(agent, rows) if a] if isinstance(rows, list) else []
 
 
+def live_roster(home: Path, now: float) -> list[Agent]:
+    """The roster while a desktop keeps it current (pushed within `ROSTER_FRESH`; main's desktop re-pushes every
+    minute), else none: an agent no desktop carries messages to is never offered or addressed. A roster file left
+    by an earlier install, with no desktop draining the outbox, would queue messages nothing ever delivers."""
+    try:
+        age = now - (home / RELAY_DIR / ROSTER).stat().st_mtime
+    except OSError:
+        return []
+    return roster(home) if age <= ROSTER_FRESH else []
+
+
 def _ids(row: Agent) -> set[str]:
     return {row.handle.lower(), row.profile.lower()}
 

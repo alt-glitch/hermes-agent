@@ -17,6 +17,7 @@ peers to pick from when the target was the problem.
 import hashlib
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -289,7 +290,8 @@ def tool(args: JsonObject, ctx: ToolContext) -> str:
         return refused(UNAVAILABLE)
     if str(args.get("cancel") or "").strip():
         return json.dumps(door.cancel(str(args["cancel"]).strip(), str(args.get("target") or "")))
-    return message_agent(Sender(roster, roster.peers(), relay.roster(ctx.home.path)), args, door.deliver, door.gate)
+    remote = relay.live_roster(ctx.home.path, time.time())
+    return message_agent(Sender(roster, roster.peers(), remote), args, door.deliver, door.gate)
 
 
 def with_message_agent(surface: ToolSurface) -> ToolSurface:

@@ -7,6 +7,7 @@ named `hermes`), a named one to its folder id, and either also to the slug forms
 name. Nothing here raises: an unreadable file is a profile without those facts.
 """
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -178,7 +179,7 @@ class Roster:
         """The agents on the desktop's other connections, each under the one form that reaches it (main's
         `_remote_paragraph`); "" while the relay roster is empty."""
         me = self.member(self.me)
-        rows = relay.roster(me.path) if me else []
+        rows = relay.live_roster(me.path, time.time()) if me else []
         if not rows:
             return ""
         lines = [" — ".join(p for p in (f"- `@{form}`", f"on {row.connection_label or row.connection_id}", row.title,

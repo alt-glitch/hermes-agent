@@ -7,6 +7,7 @@ target refused `runtime_offline`, nothing queued) and `_wait_reply_main` (the wa
 """
 
 import json
+import os
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -22,7 +23,8 @@ from hermes.rpc.host import App
 from hermes.rpc.types import RequestId
 from hermes.store import bot_deliveries
 from hermes.tools.bots import relay
-from hermes.tools.bots.message import Route
+from hermes.tools.bots.message import Route, Sender, route
+from hermes.tools.bots.roster import Roster
 
 SCRIBE = {"profile": "scribe", "handle": "scribe", "connection_id": "mini", "connection_label": "Mac mini"}
 ROUTE = Route("relay", "mini/scribe", "@scribe on Mac mini")
@@ -134,3 +136,39 @@ def test_a_relayed_turn_is_a_bot_s_from_the_other_connection_and_a_stop_fails_it
         stopped = relayed.deliver(apps.get, envelope, tmp_path, tmp_path)
         assert (stopped.status, stopped.reason) == ("failed", "cancelled")
         assert engines["scribe"].texts == ["[no reply needed] take your time"]
+
+
+def test_a_roster_no_desktop_keeps_current_offers_nobody(tmp_path: Path) -> None:
+    """Remote agents are offered and addressed only while a desktop re-pushes the roster (main's desktop does so
+    every minute): a roster.json an earlier install left, with nothing draining the outbox, queues nothing."""
+    with ExitStack() as stack:
+        apps, _engines = _served(stack, tmp_path, "default")
+        relay.write_roster(tmp_path, [SCRIBE], time.time())
+        (tmp_path / "profile.yaml").write_text("ui_meta:\n  hermes-bots:\n    title: Chief\n")
+        roster = Roster.of(apps["default"].services.home)
+        assert "OTHER connected machines" in roster.section()
+        fresh = Sender(roster, [], relay.live_roster(tmp_path, time.time()))
+        assert route(fresh, "scribe") == ROUTE
+        stale = time.time() - relay.ROSTER_FRESH - 60
+        os.utime(tmp_path / "bot_relay" / "roster.json", (stale, stale))
+        assert "OTHER connected machines" not in roster.section()
+        left = Sender(roster, [], relay.live_roster(tmp_path, time.time()))
+        assert "No teammate named 'scribe'" in str(route(left, "scribe"))
+        door = _door(apps, "default", tmp_path)
+        gone = door.deliver(ROUTE, TEXT, True)
+        assert gone["reason"] == "runtime_offline" and "NOT sent" in str(gone["error"])
+        assert relay.drain(tmp_path, time.time()) == []
+
+
+def test_a_relayed_message_never_answered_wakes_the_sender_when_its_wait_runs_out(tmp_path: Path) -> None:
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default")
+        relay.write_roster(tmp_path, [SCRIBE], time.time())
+        ack = _door(apps, "default", tmp_path).deliver(ROUTE, TEXT, True)
+        sent = time.time()
+        assert settle(apps["default"], apps.get, tmp_path, sent + relay.REPLY_WAIT - 5) == 0
+        assert settle(apps["default"], apps.get, tmp_path, sent + relay.REPLY_WAIT + 5) == 1
+        assert _wake(engines["default"]).endswith(
+            f"Output:\nNo reply from @scribe on mini within {relay.REPLY_WAIT}s. The message may still be delivered "
+            "when the Desktop reconnects; do not resend blindly.]")
+        assert ack["status"] == "queued" and not bot_deliveries.pending(apps["default"].services.state)

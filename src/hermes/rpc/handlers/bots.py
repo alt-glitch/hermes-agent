@@ -39,6 +39,10 @@ if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
 
+class UnknownProfile(LookupError):
+    """`bot_relay.deliver` named an agent this gateway does not serve."""
+
+
 class BotHost(Protocol):
     """What only a gateway can answer, since it delivers between the Bot Chats it serves: the serving profile's open
     requests to its teammates, and a relayed message carried into one of its Bot Chats."""
@@ -91,9 +95,9 @@ def relay_deliver(call: Call[Services], params: RelayDeliver) -> RelayReceipt:
                    reason="runtime_unavailable")
     try:
         return host.deliver(params)
-    except LookupError as error:
+    except UnknownProfile as error:
         raise Fail("not_found", str(error), reason="unknown_profile") from error
-    except (Busy, BusyElsewhere, RuntimeError, StoreError, sqlite3.Error, OSError) as error:
+    except (Busy, BusyElsewhere, KeyError, RuntimeError, StoreError, sqlite3.Error, OSError) as error:
         # Every way the target cannot take a message now is the one refusal the desktop carries again later.
         raise Fail("busy", f"The agent could not take the message now ({error}).",
                    reason="runtime_unavailable") from error

@@ -231,7 +231,8 @@ class GatewayDoor:
             self.chains.release(self.session, "bot:" + route.recipient, self._body)
             return answer
 
-        row = next((a for a in relay.roster(home.path) if f"{a.connection_id}/{a.profile}" == route.recipient), None)
+        row = next((a for a in relay.live_roster(home.path, time.time())
+                    if f"{a.connection_id}/{a.profile}" == route.recipient), None)
         if row is None:   # the desktop's roster changed since the route was resolved
             return unsent({"error": f"{route.label} is not on a connected machine any more — the message was NOT "
                                     "sent.", "reason": "runtime_offline"})

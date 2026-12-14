@@ -12,11 +12,13 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.core.home import Home
+from hermes.tools.bots import relay
 from hermes.tools.bots.message import Sender, message_agent, no_owner
 from hermes.tools.bots.roster import Roster
 
@@ -36,7 +38,13 @@ CASES = [
     {"target": "ghost/agent", "message": "hello"},
     {"target": "spark", "message": "hello"},
     {"target": "Helper", "message": "hello"},
+    # Through the desktop relay (a roster in the sender's own folder): a name on two connections is refused with
+    # the forms that reach each; an '@' name no connection answers to resolves on this install.
+    {"target": "writer", "message": "hello"},
+    {"target": "nobody@mini", "message": "hello"},
 ]
+REMOTE = [{"profile": "writer", "handle": "writer", "connection_id": "mini"},
+          {"profile": "writer", "handle": "writer", "connection_id": "box", "title": "Night Writer"}]
 
 MAIN = """
 import json, sys
@@ -70,9 +78,10 @@ def _install(root: Path) -> Path:
 
 def test_refusals_and_signature_are_mains(tmp_path: Path) -> None:
     home = _install(tmp_path / "root")
+    relay.write_roster(home, REMOTE, time.time())
     main = run_baseline(MAIN, [str(home), CASES], home=str(home))
     roster = Roster.of(Home.at(home))
-    sender = Sender(roster, roster.peers())
+    sender = Sender(roster, roster.peers(), relay.live_roster(home, time.time()))
 
     ours = [message_agent(sender, case, no_owner) for case in CASES]
     for case, theirs, mine in zip(CASES, main, ours, strict=False):

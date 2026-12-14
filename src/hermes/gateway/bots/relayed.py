@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from hermes.gateway.bots.botchat import DeliveryId, admit
 from hermes.gateway.bots.door import AUTHOR, RELAYED, where
 from hermes.rpc.bot_types import RelayStatus
+from hermes.rpc.handlers.bots import UnknownProfile
 from hermes.store import bot_chat
 from hermes.store.admissions import Reused
 from hermes.tools.bots import relay
@@ -26,10 +27,6 @@ from hermes.tools.bots.roster import NO_REPLY_MARKER, Roster
 
 if TYPE_CHECKING:
     from hermes.gateway.bots.lanes import Peers
-
-
-class UnknownProfile(LookupError):
-    """No agent of that name on this gateway."""
 
 
 @dataclass(frozen=True, slots=True)
