@@ -53,6 +53,7 @@ class Kind(enum.StrEnum):
     GUIDANCE = "turn-guidance"
     MODEL_SWITCH = "model-switch"
     SKILLS_RELOAD = "skills-reload"
+    FIRST_CONTACT = "first-contact"
 
 
 class Intent(enum.StrEnum):
@@ -146,6 +147,11 @@ def _spec(kind: Kind) -> Spec:
         case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD:
             # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
             # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
+        case Kind.FIRST_CONTACT:
+            # The install's very first message on a human surface: a one-shot note after the person's words, on the
+            # model's copy only (`main`'s agent/onboarding.first_contact_turn_note, appended as "first\n\n[note]";
+            # the host decides when, gateway run_turn_prepare._hmwa_first_contact_notes).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case _:
             assert_never(kind)

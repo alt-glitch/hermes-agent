@@ -179,6 +179,11 @@ class AgentEngine:
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
+    first_contact: Callable[[SessionId], str | None] = lambda _key: None
+    """The one-shot note for a conversation's first message, after the person's words on the model's copy
+    (`Kind.FIRST_CONTACT`), or None. Asked only when the conversation has no message yet; the host decides the rest
+    (`main`'s gateway: a DM on an install with no sessions at all, and the profile-build offer latched in config,
+    agent/onboarding.first_contact_turn_note)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _ahead: dict[SessionId, list[Notice]] = field(default_factory=dict)   # for the next message (`model_switched`)
     _running: set[SessionId] = field(default_factory=set)
@@ -270,7 +275,10 @@ class AgentEngine:
                         ahead = tuple(self._ahead.pop(job.session, ()))
                     if job.guidance:
                         ahead = (*ahead, Notice(Kind.GUIDANCE, job.guidance))
-                    result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead,
+                    first = (None if job.notice or opened.session.started
+                             else self.first_contact(job.session))
+                    behind = (Notice(Kind.FIRST_CONTACT, first),) if first else ()
+                    result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead, behind=behind,
                                                      images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop)
             finally:

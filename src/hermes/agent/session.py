@@ -398,6 +398,7 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
+                 behind: Sequence[Notice] = (),
                  cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
@@ -407,14 +408,15 @@ class Session:
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
         message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
-        model's copy only, never in the system prompt, so the cached prefix holds). A caller that
+        model's copy only, never in the system prompt, so the cached prefix holds). *behind*: notes that ride on the
+        model's copy after the words (the first-contact note, `Kind.FIRST_CONTACT`). A caller that
         owns the work before the turn begins can supply its stop signal, including a stop already
         requested."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
-        if ahead:
-            base = UserMessage((*ahead, *base.parts))
+        if ahead or behind:
+            base = UserMessage((*ahead, *base.parts, *behind))
         typed = wire.stored(base).content
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)

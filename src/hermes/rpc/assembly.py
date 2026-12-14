@@ -151,13 +151,15 @@ class App:
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
-          environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None) -> App:
+          environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None,
+          first_contact: Callable[[SessionId], str | None] | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
-    a session's inputs run in arrival order whichever of the two stores kept them."""
+    a session's inputs run in arrival order whichever of the two stores kept them. *first_contact* (an in-process
+    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`)."""
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
@@ -195,7 +197,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     # also answers `session.info` beside a stand-in
     agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion)
-    agent.bot_door = bot_door
+    agent.bot_door, agent.first_contact = bot_door, first_contact
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -244,6 +246,7 @@ class _Engine:
         self._engine: AgentEngine | None = None
         self.bot_door: Callable[[SessionId], BotDoor] | None = None
         """Bot Mode's door per conversation (`start(bot_door=)`), handed to the engine when it loads."""
+        self.first_contact: Callable[[SessionId], str | None] | None = None   # `start(first_contact=)`, likewise
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
@@ -314,6 +317,8 @@ class _Engine:
                     self._engine.platform_of = self.platform_of
                 if self.bot_door is not None:
                     self._engine.bot_door = self.bot_door
+                if self.first_contact is not None:
+                    self._engine.first_contact = self.first_contact
             return self._engine
 
     def close(self) -> None:
