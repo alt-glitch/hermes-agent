@@ -123,6 +123,9 @@ def make_case(rng: random.Random, index: int) -> dict[str, object]:
             picked = [rng.choice(pool)] * (rng.randint(1, 7) if rng.random() < 0.5 else 1)
         for tool, args, results in picked:
             result = results[0] if rng.random() < 0.7 else rng.choice(results)
+            if tool == "execute_code":   # its bookkeeping changes on every run (0cc43227d9: not part of the hash)
+                result = json.dumps({"status": "success", "output": "1", "duration_seconds": rng.randint(1, 9) / 10,
+                                     "kernel": {"execution_count": len(calls) + 1}})
             calls.append([tool, args, result, reads_failed(tool, result), f"call_{index}_{len(calls)}"])
     return {"settings": rng.choice(SETTINGS), "platform": rng.choice(PLATFORMS),
             "stall_guards": rng.random() < 0.85, "calls": calls}
