@@ -146,7 +146,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
 
     groups = LocalGroups(home, runtime.app.services.state, peer, environ, discussion_limits(tree))
     runtime.app.services.groups = groups
-    runtime.app.services.bots = Waits(runtime.app, peer)
+    runtime.app.services.bots = Waits(runtime.app, peer, account_home(environ))
     scheduler.lanes = lanes(home, peer, account_home(environ))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)

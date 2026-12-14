@@ -1612,6 +1612,15 @@ BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent ch
                    Lane.WRITE, (ev.SessionsChanged,))
 BOTS_DELIVERIES = Method("bots.deliveries", Empty, bt.TeammateDeliveries,
                          "This agent's requests to its teammates that are not answered yet.")
+BOT_RELAY_ROSTER = Method("bot_relay.roster.sync", bt.RelayRoster, bt.RelayCount,
+                          "Replace this profile's view of the agents on the desktop's other connections.", Lane.WRITE)
+BOT_RELAY_DRAIN = Method("bot_relay.outbox.drain", Empty, bt.RelayEnvelopes,
+                         "Claim the messages this profile's agents queued for agents on other connections.", Lane.WRITE)
+BOT_RELAY_DELIVER = Method("bot_relay.deliver", bt.RelayDeliver, bt.RelayReceipt,
+                           "Carry one relayed message into a Bot Chat on this gateway, once per id; where it stands.",
+                           Lane.WRITE)
+BOT_RELAY_REPLY = Method("bot_relay.reply", bt.RelayReply, Ok,
+                         "Keep the answer to a relayed message for the agent that sent it.", Lane.WRITE)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2714,7 +2723,8 @@ METHODS: tuple[Method, ...] = (
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
-    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
+    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
+    BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
     GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,

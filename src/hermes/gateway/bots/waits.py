@@ -4,14 +4,17 @@ gateway/session_teammate_waits.py).
 
 Read-only over the sender's receipts (`hermes.store.bot_deliveries`) and each teammate this gateway serves: the
 admission's state in the teammate's ledger and any prompt its turn on this very request has parked on the user.
-Nothing here writes, claims, cancels or resends.
+Nothing here writes, claims, cancels or resends. `Waits` also takes the relay's messages in (`relayed`): with the strip,
+the two Bot Mode doors only a running gateway can answer.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.gateway.bots import relayed
 from hermes.gateway.bots.door import RELAYED
-from hermes.rpc.bot_types import DeliveryState, TeammateDelivery, WaitingOn
+from hermes.rpc.bot_types import DeliveryState, RelayDeliver, RelayReceipt, TeammateDelivery, WaitingOn
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt
 from hermes.store import bot_deliveries
 from hermes.store.admissions import Status
@@ -60,6 +63,17 @@ class Waits:
 
     app: App
     peers: Peers
+    cwd: Path
+    """Where a Bot Chat this gateway starts for a relayed message works."""
+
+    def deliver(self, envelope: RelayDeliver) -> RelayReceipt:
+        """Carry a message from an agent on another connection into one of these Bot Chats (`relayed.deliver`)."""
+        receipt = relayed.deliver(self.peers, relayed.Envelope(
+            envelope.id, envelope.profile, envelope.message, envelope.from_profile, envelope.from_handle,
+            envelope.from_connection), self.cwd)
+        return RelayReceipt(status=receipt.status, delivery_id=receipt.delivery_id,
+                            admission_id=RELAYED + receipt.delivery_id, refused=receipt.refused, reply=receipt.reply,
+                            error=receipt.error, reason=receipt.reason)
 
     def deliveries(self, now: float) -> tuple[TeammateDelivery, ...]:
         # main lists the requests to teammates on this install; one the desktop relays to another connection is not.

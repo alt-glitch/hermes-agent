@@ -41,7 +41,7 @@ def _served(stack: ExitStack, root: Path, **engines: type[Agent | Asking]) -> tu
 
 
 def _rows(apps: dict[str, App], now: float | None = None) -> list[TeammateDelivery]:
-    return list(Waits(apps["default"], apps.get).deliveries(time.time() if now is None else now))
+    return list(Waits(apps["default"], apps.get, Path.home()).deliveries(time.time() if now is None else now))
 
 
 def _until(check: Any) -> None:

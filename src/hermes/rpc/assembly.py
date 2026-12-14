@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from hermes.model import Cancel
     from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
-    from hermes.rpc.handlers.bots import TeammateWaits
+    from hermes.rpc.handlers.bots import BotHost
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
     from hermes.rpc.handlers.pet_studio import Studio
@@ -65,7 +65,7 @@ class Services:
     metrics: Metrics
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
-    bots: TeammateWaits | None = None
+    bots: BotHost | None = None
     messaging: MessagingHost | None = None
     pet_studio: Studio | None = None
     screen: Display | None = None

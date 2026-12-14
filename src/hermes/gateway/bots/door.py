@@ -137,7 +137,9 @@ class GatewayDoor:
 
     def gate(self, routes: list[Route], body: str) -> Gate:
         request, author = self._turn()
-        keys = {r.recipient: ("bot:" if r.kind == "local" else "peer:") + r.recipient for r in routes}
+        # The id a turn the message starts would carry as its author (main's recipient_key): `bot:<profile>` here,
+        # `bot:<connection>/<profile>` across the relay, so the reply rules see a relayed teammate as the same bot.
+        keys = {r.recipient: ("peer:" if r.kind == "peer" else "bot:") + r.recipient for r in routes}
         # One reply path (#95074): the answer to a teammate's message goes back in this turn's final response. Never
         # sent, so it takes no hop and no ask.
         refused = {r.recipient: ONE_REPLY_PATH.format(label=r.label) for r in routes
@@ -227,7 +229,7 @@ class GatewayDoor:
 
         def unsent(answer: JsonObject) -> JsonObject:
             bot_deliveries.done(db, receipt.id)
-            self.chains.release(self.session, "peer:" + route.recipient, self._body)
+            self.chains.release(self.session, "bot:" + route.recipient, self._body)
             return answer
 
         row = next((a for a in relay.roster(home.path) if f"{a.connection_id}/{a.profile}" == route.recipient), None)
@@ -331,30 +333,40 @@ def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str, home: Path 
             return None
         return entry | {"status": "queued", "target_state": "unreachable"}
     session = receipt.target_session or bot_chat.find(target.services.state)
-    admission = target.services.live.ledger.find(session, receipt.id) if session else None
-    if session is None or admission is None:
+    found = where(target, session, receipt.id) if session else None
+    if found is None:
         return entry | {"status": "failed", "error": "the message never reached its Bot Chat — it was NOT sent; it "
                                                      "is safe to resend"}
-    if admission.status is Status.UNKNOWN:
-        return entry | {"status": "ambiguous", "error": "its gateway stopped during the turn"}
-    if admission.status is not Status.TERMINAL:
+    if found["status"] in ("queued", "claimed"):
         if now - receipt.created_at < WAIT_LIMIT:
             return None
         return entry | {"status": "queued", "target_state": "working"}
+    return entry | found
+
+
+def where(target: App, session: SessionId, request: str) -> JsonObject | None:
+    """Where the message admitted under *request* into *session* of *target* stands: `queued` (not started),
+    `claimed` (its turn runs), or how its turn ended; None when it was never admitted there."""
+    admission = target.services.live.ledger.find(session, request)
+    if admission is None:
+        return None
+    if admission.status is Status.UNKNOWN:
+        return {"status": "ambiguous", "error": "its gateway stopped during the turn"}
+    if admission.status is not Status.TERMINAL:
+        return {"status": "queued" if admission.status is Status.QUEUED else "claimed"}
     if admission.outcome == "answered":
         try:
-            text = target.services.catalog.reply_to(session_ref(session), receipt.id)
+            text = target.services.catalog.reply_to(session_ref(session), request)
         except KeyError:
             text = ""
-        return entry | {"status": "settled", **({"reply": text} if text else {})}
+        return {"status": "settled", **({"reply": text} if text else {})}
     if admission.outcome in ("cancelled", "interrupted"):
         # A turn stopped mid-run (the sender's cancel, or a Stop on the teammate) did not fail (main
         # `_admission_outcome`): the sender hears `cancelled`, never a failure to retry.
-        return entry | {"status": "cancelled"}
+        return {"status": "cancelled"}
     if admission.outcome == "shutdown":
-        return entry | {"status": "failed", "error": "its gateway stopped during the turn", "reason": "unknown"}
-    return entry | {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})",
-                    "reason": "unknown"}
+        return {"status": "failed", "error": "its gateway stopped during the turn", "reason": "unknown"}
+    return {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})", "reason": "unknown"}
 
 
 def wake_text(entries: list[JsonObject]) -> str:
