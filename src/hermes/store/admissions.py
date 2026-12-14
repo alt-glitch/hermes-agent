@@ -10,6 +10,9 @@ The agent stores a turn's user row (and, for a new session, the session with it)
 request id as its `message_uid`; the admission is marked started right after. A process that dies
 between the two leaves the row without a started admission, so `stored` is the other half of the
 lookup: an input whose row exists was admitted, whatever the ledger says.
+
+A person's Stop can hold a session's queued inputs (`hold`, `held`, `release`): they stay `queued` and nothing starts
+them, in this process or the next, until new input or a resume lifts the hold.
 """
 
 import enum
@@ -219,6 +222,33 @@ class Admissions:
             "status = 'unknown' ORDER BY seq", (PRINCIPAL, session)).fetchall())
         return [_admission(row) for row in rows]
 
+    def hold(self, session: str) -> bool:
+        """Hold the session's queued inputs: a person's Stop. They stay queued, and `held` names the session to
+        every later process until `release`. False (nothing written) when nothing is queued: an empty hold would
+        only gate input that arrives later."""
+        def write(conn: sqlite3.Connection) -> bool:
+            if not _queued(conn, session):
+                return False
+            conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, '1')", (_HOLD + session,))
+            return True
+
+        return self.db.write(write)
+
+    def release(self, session: str) -> bool:
+        """Lift the session's hold (new input, a resume). False when it held nothing."""
+        return self.db.write(lambda conn: conn.execute(
+            "DELETE FROM state_meta WHERE key = ?", (_HOLD + session,)).rowcount == 1)
+
+    def held(self) -> frozenset[str]:
+        """The sessions whose queued inputs a person's Stop holds: a restart must not start them (`queued` still
+        returns their rows, so new input can run them first, in order). A hold whose rows all left the queue
+        (finished, discarded, their session deleted) holds nothing."""
+        rows = self.db.read(lambda conn: conn.execute(
+            "SELECT substr(m.key, ?) FROM state_meta m WHERE m.key GLOB ? AND EXISTS (SELECT 1 FROM session_admissions"
+            " a WHERE a.principal_id = ? AND a.target_session_id = substr(m.key, ?) AND a.status = 'queued')",
+            (len(_HOLD) + 1, _HOLD + "*", PRINCIPAL, len(_HOLD) + 1)).fetchall())
+        return frozenset(session for (session,) in rows)
+
     def abandon_started(self, epoch: int) -> int:
         """Inputs another process started and never finished: their outcome is unknown."""
         return self.db.write(lambda conn: conn.execute(
@@ -227,6 +257,15 @@ class Admissions:
 
 
 _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"
+# A held queue, one `state_meta` row per session (`main`'s table; `main` reads none of this build's keys). `main`
+# keeps the hold in memory, so its restart lets the queue run (gateway/session_queue_hold.py); here a Stop outlives
+# the process that took it (harness invariant 33).
+_HOLD = "hermes.queue_hold.v1:"
+
+
+def _queued(conn: sqlite3.Connection, session: str) -> bool:
+    return conn.execute("SELECT 1 FROM session_admissions WHERE principal_id = ? AND target_session_id = ?"
+                        " AND status = 'queued' LIMIT 1", (PRINCIPAL, session)).fetchone() is not None
 
 
 def _admission(row: tuple[Any, ...]) -> Admission:
