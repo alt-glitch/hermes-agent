@@ -1,21 +1,15 @@
 /**
  * What pages may do: our windows may not navigate away from the app or open new windows (the
- * renderer opens a web link in the default browser through `shell.openExternal`), and get only the permissions a chat app needs. Every other
- * page gets none. In-app browser guests and who may attach one are `browser.ts`'s.
+ * renderer opens a web link in the default browser through `shell.openExternal`), and get the
+ * permissions `permissions.ts` lists. Every other page gets none. In-app browser guests and who may attach one are `browser.ts`'s.
  */
 
 import { app, BrowserWindow, session, shell } from 'electron'
 import type { Session, WebContents } from 'electron'
 import type { PdfPreviews } from './workspace/pdf.ts'
+import { pagePermission } from './permissions.ts'
 
 const WEB = /^https?:/i
-const ALLOWED = new Set([
-  'media',
-  'notifications',
-  'clipboard-read',
-  'clipboard-sanitized-write',
-  'fullscreen',
-])
 
 export interface GuardDeps {
   readonly pdfs: PdfPreviews
@@ -65,9 +59,8 @@ function restrictPermissions(target: Session, deps: GuardDeps): void {
     permission: string,
     mediaTypes?: readonly string[],
   ): boolean => {
-    if (contents === null || !deps.isOurs(contents) || !ALLOWED.has(permission)) return false
-    // Voice input only: no camera, no screen capture through getUserMedia.
-    return permission !== 'media' || (mediaTypes ?? []).every(type => type === 'audio')
+    if (contents === null || !deps.isOurs(contents)) return false
+    return pagePermission(permission, mediaTypes)
   }
   target.setPermissionRequestHandler((contents, permission, callback, details) => {
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
