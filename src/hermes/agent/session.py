@@ -717,6 +717,7 @@ class Session:
             cut = taken[0]
             self._setup.store.rewind(self.id, uids[cut])
             self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut], self.transcript.typed[:cut])
+            self._tools.state.results_left()
             self._typed = None
             return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
