@@ -53,7 +53,7 @@ else
   check ty 'tail -1 "$f"' "$V/ty" check src --python "$V/python" --extra-search-path sdk/python/src
   check ruff 'tail -1 "$f"' "$V/ruff" check src --select F,I001,TID251
   # The full selection in pyproject.toml is not clean at this revision; slop.py's `ruff` kind is its ratchet.
-  printf 'info  %-14s %s under pyproject.toml'"'"'s full selection (src, tests, scripts; ratcheted by slop)\n' \
+  printf 'info  %-14s %s under pyproject.toml'"'"'s full selection, whole tree (reported; slop ratchets it)\n' \
     ruff-all "$("$V/ruff" check --statistics --exit-zero 2>/dev/null | awk '{n+=$1} END{print n+0}') findings"
   check boundaries 'head -3 "$f"' "$V/python" scripts/lint/boundaries.py
   check patterns 'tail -3 "$f"' "$V/python" scripts/lint/patterns.py
@@ -66,7 +66,7 @@ else
   # files still differ at this revision; the log lists each difference.
   "$V/python" scripts/contracts/capture.py check --hermes "$V/hermes" > "$logs/contracts.log" 2>&1
   printf 'info  %-14s %s (not gated; differences: %s)\n' contracts \
-    "$(grep -E '^(MATCH|FAIL):' "$logs/contracts.log" | tr '\n' ' ')" "$logs/contracts.log"
+    "$(grep -E '^(MATCH|FAIL):' "$logs/contracts.log" | paste -sd ';' - | sed 's/;/; /g')" "$logs/contracts.log"
   for name in slop py-types; do   # every count that rose, never truncated
     grep " > baseline " "$logs/$name.log" 2>/dev/null | sed 's/^/      /'
   done
