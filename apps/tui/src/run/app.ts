@@ -47,6 +47,8 @@ import { MouseSelection } from './select'
 import { serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
+import { Reports, sessionReport } from './reports'
+import { NO_CHROME, type Chrome } from './chrome'
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -141,6 +143,8 @@ export class TerminalApp {
   private lastTick = 0
   private everReady = false
   private readonly launched = new LaunchLatency()
+  /** The title, program status, resume record and bells (`./reports`). */
+  readonly reports: Reports
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -150,22 +154,9 @@ export class TerminalApp {
     private readonly size: () => { readonly cols: number; readonly rows: number },
     private readonly draw: (s: Screen, over: Over) => void,
     private readonly quit: (code: number) => void,
-    private readonly chrome: {
-      readonly title: (text: string) => void
-      readonly notify: (text: string) => void
-      readonly copy: (text: string) => boolean
-      /** Stop the process as a shell's job (Ctrl+Z); the terminal is restored first and taken back on `fg`. */
-      readonly suspend: () => void
-      /** The draft in `$VISUAL`/`$EDITOR`; the edited text, or null when the editor failed. */
-      readonly edit: (text: string) => Promise<string | null>
-      /** Mouse tracking on or off (`/mouse`); whether it is now on. */
-      readonly mouse?: (on?: boolean) => boolean
-      /** `hermes ARGS` in this terminal with the UI suspended (`/setup`): its exit code, or why it did not start. */
-      readonly hermes?: (
-        args: readonly string[],
-      ) => Promise<{ readonly code: number | null; readonly error?: string }>
-    } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
+    private readonly chrome: Chrome = NO_CHROME,
   ) {
+    this.reports = new Reports(launch, chrome)
     this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
@@ -341,6 +332,7 @@ export class TerminalApp {
     if (this.stopped) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
+    this.reports.config = profile.settings.reports
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
     // The launch's profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch
     // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
@@ -392,9 +384,10 @@ export class TerminalApp {
   private onEvent(e: Event): void {
     if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
-    const signal = signalOf(e, this.session.info?.title ?? 'Hermes')
-    if (signal.title !== undefined) this.chrome.title(signal.title)
-    if (signal.notify !== undefined) this.chrome.notify(signal.notify)
+    const notify = signalOf(e)
+    if (notify !== null) this.chrome.notify(notify)
+    if (e.kind === 'turn.finished')
+      this.reports.turnEnded(e.outcome !== 'interrupted' && e.outcome !== 'failed')
     this.render()
   }
 
@@ -790,6 +783,8 @@ export class TerminalApp {
         help: o === null && draft.text() === '?' ? this.strings : null,
       }),
     )
+    const [cwd, model, stored] = [this.launch.cwd, this.inputs.route.active?.model ?? null, this.stored]
+    this.reports.update(sessionReport(this.session, { cwd, model, stored, asked: p => this.asking.state(p) }))
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(rows, this.layout(), optionsKey(this.look))
       if (win.wantsOlder) void this.chat.older()

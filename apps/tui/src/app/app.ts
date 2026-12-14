@@ -50,7 +50,8 @@ import { Inputs } from './queue'
 import { Keys } from './keys'
 import { Pointer } from './pointer'
 import { PromptCard } from './prompt-card'
-import { Reports, type Outcome, type ReportState } from './reports'
+import { Reports, type Outcome, type ReportState } from '../run/reports'
+import { statusSequence } from './status'
 import { PLACEHOLDERS } from '../view/chrome'
 
 export interface Facts {
@@ -205,7 +206,10 @@ export class App {
     private readonly exit: (code: number) => void,
   ) {
     this.history = new History(join(launch.home, '.hermes_history'))
-    this.reports = new Reports(launch, bytes => this.term.write(bytes))
+    this.reports = new Reports(launch, {
+      write: bytes => this.term.write(bytes),
+      status: record => this.term.write(statusSequence(record)),
+    })
     this.inline = launch.inline ? new InlineWriter() : null
     this.theme = launch.theme === 'light' ? LIGHT : DARK
     this.inputs = new Inputs(this)
@@ -252,7 +256,10 @@ export class App {
       title: this.facts.title,
       cwd: this.launch.cwd,
       prompt,
-      answered: new Set(prompt?.kind === 'clarify' ? (this.promptUi?.answers.keys() ?? []) : []),
+      question:
+        prompt?.kind === 'clarify'
+          ? prompt.questions.findIndex(q => this.promptUi?.answers.has(q.id) !== true)
+          : 0,
       busy: busy(this.turn),
       outcome: this.outcome,
       stored: this.session !== null && this.stored.has(this.session) ? this.session : null,

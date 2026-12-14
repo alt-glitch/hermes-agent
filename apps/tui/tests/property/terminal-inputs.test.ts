@@ -171,7 +171,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       frame = s.rows.map(row => row.map(p => p.text).join('')).join('\n')
     },
     () => {},
-    { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
+    { write: () => {}, status: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
   )
   const emit = (event: Json, owner: Json = session) =>
     io.push(

@@ -48,7 +48,7 @@ describe('inline mode', () => {
       '',
     )
     worlds.push(world)
-    const pty = new Pty(launchFor('new', world, [], [80, 24], { HERMES_TUI_INLINE: '1' }))
+    const pty = new Pty(launchFor('old', world, [], [80, 24], { HERMES_TUI_INLINE: '1' }))
     ptys.push(pty)
     await waitFor(has(pty, '/help for commands'), 'the intro')
     for (const n of [1, 2, 3]) {
@@ -74,7 +74,7 @@ describe('inline mode', () => {
   test('native mode: no intro, and the frame is cleared at exit', async () => {
     const world = await makeWorld('it-native', [{ text: 'Native answer.' }], '')
     worlds.push(world)
-    const pty = new Pty(launchFor('new', world, [], [80, 24], { HERMES_TUI_NATIVE: '1' }))
+    const pty = new Pty(launchFor('old', world, [], [80, 24], { HERMES_TUI_NATIVE: '1' }))
     ptys.push(pty)
     await waitFor(async () => (await pty.screen()).text.some(row => row.includes('─ ready')), 'ready')
     await send(pty, 'hello native')

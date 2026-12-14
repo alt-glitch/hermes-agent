@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 function launch(world: World, args: string[] = [], env: Record<string, string> = {}): Pty {
-  const spec = launchFor('new', world, args, [100, 30])
+  const spec = launchFor('old', world, args, [100, 30])
   const pty = new Pty({
     ...spec,
     env: { ...spec.env, HERMES_TUI_ACTIVE_SESSION_FILE: join(world.root, 'active.json'), ...env },

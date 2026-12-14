@@ -9,16 +9,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { isJsonObject, parseJson } from '@hermes/wire'
 import { join } from 'node:path'
-import { launchFor } from '../../judge/targets'
+import { launchFor, TERMINAL_BUNDLE } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
 import { makeWorld, REPO, type World } from '../../judge/world'
 
-const NEW = [
-  'node',
-  '--experimental-ffi',
-  '--no-warnings',
-  join(REPO, 'apps', 'tui', 'dist', 'hermes-terminal.js'),
-]
+const NEW = ['node', '--experimental-ffi', '--no-warnings', TERMINAL_BUNDLE]
 const worlds: World[] = []
 const ptys: Pty[] = []
 

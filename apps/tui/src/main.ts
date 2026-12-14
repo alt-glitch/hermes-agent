@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createCliRenderer, type KeyEvent } from '@opentui/core'
+import { createCliRenderer, NativeSession, type KeyEvent } from '@opentui/core'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
 import { runLines } from './lines/run'
 import { measureWith, useWidthMethod } from './text/width'
@@ -100,7 +100,11 @@ async function main(): Promise<void> {
   }
   backend.start()
   const muxed = (process.env['TMUX'] ?? '') !== '' || (process.env['ZELLIJ'] ?? '') !== ''
+  // Our own handle on the renderer's output queue: the title and resume records go out between frames, in order.
+  const output = new NativeSession(process.stdout)
+  const encoder = new TextEncoder()
   const renderer = await createCliRenderer({
+    nativeSession: output,
     exitOnCtrlC: false,
     screenMode: launch.inline ? 'main-screen' : 'alternate-screen',
     useMouse: !launch.native && process.env['HERMES_TUI_DISABLE_MOUSE'] !== '1',
@@ -113,6 +117,8 @@ async function main(): Promise<void> {
   const ui = await mount(renderer, (process.env['NO_COLOR'] ?? '') !== '')
   const surface = ui.surface
   const exit = (code: number): void => {
+    // A quit or Ctrl+C ends the session for the pane, so its resume record goes too; a signal from outside keeps it.
+    app?.reports.close(code === 0 || code === 130)
     app?.stop()
     backend.stop()
     const last = code === 0 ? (app?.epilogue() ?? '') : ''
@@ -146,7 +152,8 @@ async function main(): Promise<void> {
     draw,
     exit,
     {
-      title: t => renderer.setTerminalTitle(t),
+      write: bytes => void output.write(encoder.encode(bytes)),
+      status: record => void renderer.setProgramStatus(record),
       notify: m => void renderer.triggerNotification(m, 'Hermes'),
       copy: t => renderer.copyToClipboardOSC52(t),
       suspend: () => {
@@ -156,6 +163,7 @@ async function main(): Promise<void> {
           process.once('SIGCONT', () => {
             void (async () => {
               await renderer.resume()
+              app?.reports.again()
               app?.render()
             })()
           })

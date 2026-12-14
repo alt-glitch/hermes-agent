@@ -29,7 +29,7 @@ async function start(
 ) {
   const world = await makeWorld(`it-${name}`, model, '')
   worlds.push(world)
-  const pty = new Pty(launchFor('new', world, args, size))
+  const pty = new Pty(launchFor('old', world, args, size))
   ptys.push(pty)
   return { world, pty }
 }
@@ -120,7 +120,7 @@ describe('the terminal UI against the real backend', () => {
     await waitFor(pty, '─ ready │')
     await pty.stop()
     ptys.pop()
-    const again = new Pty(launchFor('new', world, ['--continue'], [100, 30]))
+    const again = new Pty(launchFor('old', world, ['--continue'], [100, 30]))
     ptys.push(again)
     const text = await waitFor(again, 'Remember the word: tangerine.')
     expect(text).toContain('❯ remember a word')
