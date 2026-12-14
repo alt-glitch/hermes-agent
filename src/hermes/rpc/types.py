@@ -472,7 +472,8 @@ class Profile:
     """The profile new commands use (the sticky default)."""
     model: str | None = None
     display_name: str | None = None
-    """What to call it (`profile.yaml` `display_name`); None: the client names it (`Hermes` for default)."""
+    """What to call it: its Bot Mode title (`profile.yaml` `ui_meta.hermes-bots.title`), else `display_name` (main's
+    friendly-name order, `bots/roster_probe._display_name`); None: the client names it (`Hermes` for default)."""
     description: str | None = None
     """Its role in a sentence or two (`profile.yaml` `description`)."""
     section: AgentSection | None = None

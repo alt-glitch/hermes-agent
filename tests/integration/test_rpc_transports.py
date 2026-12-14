@@ -323,7 +323,8 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
         assert renamed["result"]["revision"] == 2
         assert "error" in request("default", "groups.rename", room_id="garden", revision=1, name="Lost")
         history = request("default", "groups.log", room_id="garden")
-        assert history["result"] == {"group": renamed["result"], "events": [], "pending": [], "pauses": []}
+        assert history["result"] == {"group": renamed["result"], "events": [], "pending": [], "pauses": [],
+                                     "activity": None}
         observed = dict(room_id="garden", epoch=1, revision=2, latest=0)
         add = dict(observed=observed, request="join", members=[*members, dict(
             profile="ivy", display_name="Ivy", handle="ivy")])

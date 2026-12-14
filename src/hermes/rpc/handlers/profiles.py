@@ -335,7 +335,7 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
     color, shape = doc.get((*_BOT, "color")), doc.get((*_BOT, "shape"))
     return Profile(name=profile.name, path=os.fspath(path), active=active == profile.name,
                    model=str(name) if isinstance(name, str) and name.strip() else None,
-                   display_name=label("display_name"), description=label("description"),
+                   display_name=_title(doc) or label("display_name"), description=label("description"),
                    color=color if isinstance(color, str) else None, shape=shape if isinstance(shape, str) else None,
                    avatar_revision=avatars.revision(path),
                    screen_auto_open=doc.get((*_BOT, "screenAutoOpen")) is True,
@@ -360,6 +360,12 @@ def roster_hidden(folder: Path) -> bool:
         return _metadata(folder).get((*_BOT, "hidden")) is True
     except (OSError, ValueError):
         return True
+
+
+def _title(doc: yaml.Document) -> str | None:
+    """The Bot Mode title main's Edit Profile gives an agent (its role, shown as its name), when it has one."""
+    title = doc.get((*_BOT, "title"))
+    return title.strip() or None if isinstance(title, str) else None
 
 
 def _groups(names: list[object] | tuple[str, ...]) -> tuple[str, ...]:
@@ -429,7 +435,14 @@ def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     if agent:
         _edit_agent(doc, change)
     if change.display_name is not None:
-        doc.set(("display_name",), change.display_name.strip())
+        if _title(doc) is not None:
+            # A Bot Mode title is what the roster shows (main's Edit Profile writes it): rename that, and bump the
+            # agent revision so a client holding the old metadata reloads before it writes the namespace.
+            revision = doc.get(_REVISION)
+            doc.set((*_BOT, "title"), change.display_name.strip() or None)
+            doc.set(_REVISION, (revision if _valid_revision(revision) and _valid_revision(revision + 1) else 0) + 1)
+        else:
+            doc.set(("display_name",), change.display_name.strip())
     if change.description is not None:
         doc.set(("description",), change.description.strip())
         doc.set(("description_auto",), False)
