@@ -1207,6 +1207,7 @@ class FeatureUsed:
 class FrictionSeen:
     friction: Literal["backend_disconnect", "error_toast", "limit_card_shown", "notice_dismissed", "renderer_crash",
                   "slow_frame"]
+    """What got in the way (main's `kind`; a params field may not be named `kind` on this wire)."""
     detail: str
     """One of the friction's own details (`network`, `oom`, a notice id, ...); another word counts as `other`."""
 
@@ -1849,6 +1850,32 @@ TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on
                       (ev.ConfigChanged,))
 MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files.")
 MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.", Lane.WRITE)
+
+
+type MemoryProviderStatus = Literal["ready", "unavailable", "disabled", "remote", "installed", "not_in_version"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MemoryProvider:
+    name: str
+    status: MemoryProviderStatus
+    """`ready` / `unavailable`: the saved provider was asked and answered. `installed`: a provider this build can
+    run, not selected (not asked). `disabled`: its plugin is turned off. `remote`: the profile runs elsewhere.
+    `not_in_version`: the saved provider is not part of this version of Hermes (no plugin here provides it);
+    built-in memory is used and its settings are left as they are."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MemoryStatus:
+    active: str
+    """`memory.provider` as saved; "" when only built-in memory is used."""
+    providers: tuple[MemoryProvider, ...]
+    """The providers this build can run for the profile, and the saved one when it cannot run it."""
+
+
+MEMORY_STATUS = Method("memory.status", Empty, MemoryStatus,
+                       "The saved memory provider and whether this build can run it, with the providers it can.",
+                       Lane.PLUGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2713,6 +2740,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
+    MEMORY_STATUS,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.agent.conversation.parts import Image, Inline, Kept, Linked, Typed, UserMessage
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation.live import TaskLog
-from hermes.agent.delegation.routing import ChildRoute
+from hermes.agent.delegation.routing import ChildRoute, section
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from hermes.agent.memory import Memory
     from hermes.agent.plugin_hooks import Fired
     from hermes.agent.session import Session, SessionOptions
+    from hermes.plugins import Plugins
 
 # What a child may never call (main's DELEGATE_BLOCKED_TOOLS, by toolset). An orchestrator keeps
 # `delegation`. `manage_connections` goes after the build (`ChildSpec.dropped_tools`).
@@ -63,11 +64,10 @@ class Family:
     hooks: Fired | None = None         # the parent's plugin `subagent.*` hooks
     memory: Memory | None = None       # the parent's memory provider: told each child's result
     providers: Catalog | None = None   # the parent's provider table (its plugins' providers); None: the shipped one
-
-
-def section(config: Config) -> Mapping[str, Any]:
-    value = config.get("delegation")
-    return value if isinstance(value, dict) else {}
+    plugins: Plugins | None = None     # the parent's plugins (a delegation backend may be one's)
+    # the delegation backend the parent's delegate_task was built from (`backends`; its tools pin it)
+    backend: Callable[[], str] = lambda: "default"
+    launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
 
 
 def knob(config: Config, key: str, default: int, floor: int = 1) -> int:
@@ -150,9 +150,11 @@ def new_subagent_id(index: int) -> str:
     return f"sa-{index}-{secrets.token_hex(4)}"
 
 
-def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> SessionOptions:
+def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None, *,
+                 as_profile: bool = False) -> SessionOptions:
     """The child's options: the parent's, as a `subagent` conversation with its own budget, on the
-    route `routing` chose (None: the parent's)."""
+    route `routing` chose (None: the parent's). *as_profile*: the child runs as another profile, whose own
+    config picks its model, provider and reasoning level."""
     orchestrator = is_orchestrator(family)
     blocked = tuple(t for t in BLOCKED_TOOLSETS if not (orchestrator and t == "delegation"))
     limit = max_iterations(family.config)
@@ -162,18 +164,28 @@ def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRo
                      disabled_toolsets=blocked, max_iterations=limit,
                      model_config={"_delegate_from": family.parent_id, "max_iterations": limit or _UNLIMITED,
                                    "_subagent_id": subagent_id},
-                     route=routed.route if routed else None, fallback=routed.chain if routed else ())
+                     route=routed.route if routed else None, fallback=routed.chain if routed else (),
+                     foreign=as_profile)
     reasoning = routed.reasoning if routed else None
     level = parent.reasoning if reasoning is None else ("none" if not reasoning.enabled else reasoning.effort)
     who = parent.attribution or Attribution.of(parent.source, oneshot=parent.oneshot)
+    if as_profile:
+        return replace(parent, source="subagent", platform="subagent", ignore_rules=True, child=spec, model=None,
+                       provider=None, reasoning=None, detached_results=False, attribution=who.delegated())
     return replace(parent, source="subagent", platform="subagent", ignore_rules=True, child=spec,
                    model=(routed.model if routed else None) or parent.model, reasoning=level,
                    detached_results=False, attribution=who.delegated())
 
 
-def open_child(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> Session:
+def open_child(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None,
+               profile: Home | None = None) -> Session:
+    """*profile*: run the child as that profile (its home, config, model, credentials, skills and terminal
+    policy, from the launch environment plus its own `.env`), never the parent's."""
     from hermes.agent.session import Session
 
+    if profile is not None and profile.key != family.home.key:
+        return Session.open(profile, environ=family.launch_environ, cwd=family.cwd,
+                            options=open_options(family, subagent_id, overlay, as_profile=True))
     return Session.open(family.home, environ=family.environ, cwd=family.cwd,
                         options=open_options(family, subagent_id, overlay, routed), packages=family.packages)
 
@@ -195,8 +207,19 @@ class Child:
     clock: Clock = field(default_factory=Monotonic)
     cancel: Cancel = field(default_factory=Cancel)  # Includes startup and the gap before a schema retry.
     stopped_by: StopBy | None = None   # who stopped it, set by the stop that took effect
+    report: dict[str, Any] | None = None  # the delegation backend's route label ({backend, label}); None: default
+    request: Mapping[str, Any] = field(default_factory=dict)  # the backend's task fields it was routed with
+    effort: str | None = None          # the reasoning level it was given ("none": off; None: the provider's default)
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
     _stopping: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def ran_on(self) -> dict[str, Any]:
+        """What a backend-routed child ran on: its backend and label plus the provider and model of its route
+        when its result is assembled, the reasoning level it was given (None: the provider's default) and its
+        speed tier (`main`'s `_route_report`; this build has no speed tiers, so always "normal")."""
+        route = self.session.route
+        return {**(self.report or {}), "provider": route.provider or None, "model": route.model or None,
+                "reasoning_effort": self.effort, "service_tier": "normal"}
 
     def apply(self, action: ChildAction, by: StopBy) -> bool:
         """Stop or steer it; *by* is who asks (a person through a surface, or the parent agent)."""

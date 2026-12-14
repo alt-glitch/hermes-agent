@@ -29,6 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from hermes import plugins
 from hermes.agent import (
     Approval,
     ApprovalReply,
@@ -67,10 +68,12 @@ from hermes.agent import (
 )
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
+from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
@@ -160,10 +163,11 @@ class AgentEngine:
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
     `process.changed`), what a process printed (`process.output`) or a delegation (a child started, began a tool,
     ended: `delegation.changed`)."""
-    completions: Callable[[SessionId], None] | None = None
+    completions: Callable[[SessionId], None] = lambda _key: None
     """Told when an open conversation has a notification to run as a turn of its own between the user's (a
     background delegation's result, a background process's completion or watch match): the registry queues it
-    (`Live.completion`), and a job with `completion` set runs it here."""
+    (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
+    runs no turns between the user's leaves the notification waiting for the next one."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -266,7 +270,7 @@ class AgentEngine:
             host.steers_returned(relay.pushed)
             opened.last = self.catalog.last_message(opened.session.id)
             more = bool(opened.session.notices())
-        if more and self.completions is not None:
+        if more:
             self.completions(job.session)
         if result is None:
             return Ended("answered")
@@ -410,10 +414,24 @@ class AgentEngine:
         threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
 
     def close(self) -> None:
+        """The process is ending: the plugins of every open conversation that has messages hear `session.end`
+        (`closed`); one opened ahead and never used never started."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
+            if entry.session.started:
+                entry.session.finish("closed")
             entry.session.close()
+
+    def ended(self, key: SessionId, reason: str) -> None:
+        """The conversation *key* ended (`reset`, `deleted`, `expired`): its plugins hear `session.end` once,
+        from its open Session or, when it is not open, from the profile's plugins directly."""
+        with self._lock:
+            opened = self._open.get(key)
+        if opened is not None:
+            opened.session.finish(reason)
+            return
+        plugins.notify_session_end(self.home, self.environ, key, reason)
 
     def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
@@ -505,9 +523,9 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
-        if (completions := self.completions) is not None:
-            opened.session.on_completion(lambda _ready: completions(key))
-            opened.session.tool_state.observe_notice = lambda: completions(key)
+        completions = self.completions
+        opened.session.on_completion(lambda _ready: completions(key))
+        opened.session.tool_state.observe_notice = lambda: completions(key)
         if (background := self.background) is not None:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
             opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)
@@ -542,11 +560,11 @@ def surface_of(source: str) -> str:
 
 
 def _previous_api_notice(home: Home, host: Host) -> None:
-    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load."""
-    from hermes.plugins import previous_api_notice
-
-    if note := previous_api_notice(home):
-        host.notice("warning", note)
+    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load,
+    and that the turn runtime config.yaml asks for is not in this version (`model.runtimes`)."""
+    for note in (plugins.previous_api_notice(home), left_out_notice(ConfigStore(home.path).user())):
+        if note:
+            host.notice("warning", note)
 
 
 class _Stop:

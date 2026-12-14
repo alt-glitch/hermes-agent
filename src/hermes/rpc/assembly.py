@@ -219,7 +219,7 @@ class _Engine:
                  notice: Callable[[SessionId, str], None] | None = None,
                  background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
-                 completions: Callable[[SessionId], None] | None = None) -> None:
+                 completions: Callable[[SessionId], None] = lambda _key: None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self.completions = completions
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
@@ -244,6 +244,10 @@ class _Engine:
 
     def peek(self, key: SessionId) -> Conversation | None:
         return self._engine.peek(key) if self._engine else None
+
+    def ended(self, key: SessionId, reason: str) -> None:
+        """The conversation ended (`reset`, `deleted`, `expired`): its plugins hear `session.end`."""
+        self._loaded().ended(key, reason)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None

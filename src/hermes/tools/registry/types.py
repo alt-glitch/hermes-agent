@@ -91,6 +91,16 @@ class ToolHooks(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class DelegationSchema:
+    """What the session's delegation backend (`delegation.backend`) adds to `delegate_task`: per-task properties
+    and a description addendum; `backend` is pinned with the tools (the session routes on it)."""
+
+    backend: str = "default"
+    parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
     predicates read only this (no environment, no config file, no network)."""
@@ -110,6 +120,7 @@ class SurfaceContext:
     # Model providers served by plugin code (no key or endpoint to look for): a side task can always reach one.
     plugin_providers: frozenset[str] = frozenset()
     active_session: bool = True  # offline diagnostics can simulate a platform without joining a session
+    delegation: DelegationSchema = DelegationSchema()
 
 
 @dataclass(frozen=True, slots=True)
@@ -370,6 +381,7 @@ class ToolContext:
     platform: str
     state: ConversationState
     packages: Provisioner = NoProvisioner()
+    surface: str = ""                  # where the conversation is shown: `platform`, but a delegated child's parent's
     cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
     turn: int = 0                      # which user turn of the conversation the call belongs to
     call_id: str = ""                  # the model's id for this call ("" outside one)

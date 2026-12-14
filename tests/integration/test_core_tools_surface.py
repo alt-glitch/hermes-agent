@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from types import MappingProxyType
 
+from tests.integration.own_store import own_store
+
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
@@ -22,6 +24,7 @@ CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://
 # store the computer_use check reads), so keep the environment as it stood at import. The test harness
 # also turns lazy installs off, which the capture did not (text_to_speech counts on its first-use install).
 HOST_ENV = {k: v for k, v in os.environ.items() if k != "HERMES_DISABLE_LAZY_INSTALLS"}
+DRIVER = Path("/home/dev/workspaces/_refs/baseline-runtime/cua-driver-0.52.0-linux-x64/cua-driver")
 
 
 def _home(tmp_path: Path, config: str = "") -> Path:
@@ -33,8 +36,11 @@ def _home(tmp_path: Path, config: str = "") -> Path:
 
 
 def _environ(home: Path) -> dict[str, str]:
-    """The environment the capture ran in on this host, with the profile's secrets merged."""
-    return {**HOST_ENV, "HERMES_HOME": str(home), "OPENAI_API_KEY": "sk-fake-key-for-tests"}
+    """The environment the capture ran in on this host, with the profile's secrets merged. The capture's runtime
+    store had cua-driver (computer_use is offered, deferred); the test owns a store holding it (own_store.py)
+    instead of reading the shared one, which other Hermes processes convert under it."""
+    store = {"HERMES_RUNTIME_DIR": str(own_store(home.parent, "cua-driver", DRIVER.parent))} if DRIVER.is_file() else {}
+    return {**HOST_ENV, "HERMES_HOME": str(home), "OPENAI_API_KEY": "sk-fake-key-for-tests", **store}
 
 
 def _ctx(home: Path, *, oneshot: bool = True, environ: dict[str, str] | None = None) -> SurfaceContext:

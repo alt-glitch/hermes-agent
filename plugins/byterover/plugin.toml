@@ -1,0 +1,24 @@
+# The ByteRover memory provider under plugin API 1. It stands in for the catalog plugin `main` moved homes onto
+# (`<profile>/plugins/byterover`, previous API): same provider name, `memory.byterover` settings, working
+# directory `<profile>/byterover/` and tool names, so an existing home keeps its knowledge tree.
+
+[plugin]
+id = "byterover"
+name = "ByteRover"
+version = "2.0.1"
+api = "1.4"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-labs-plugins/tree/main/byterover"
+description = """\
+ByteRover memory provider for Hermes Agent (Hermes Labs plugin: built by Nous Research, not supported): a \
+persistent knowledge tree with tiered retrieval (fuzzy text, then LLM-driven search) through the external brv \
+CLI, local-first with optional cloud sync. Tools brv_query, brv_curate, brv_status."""
+tags = ["memory"]
+secrets = [{ name = "BRV_API_KEY", description = "ByteRover API key (optional, for cloud sync)", url = "https://app.byterover.dev", required = false }]
+
+[[backend]]
+family = "memory"
+name = "byterover"
+label = "ByteRover"
+factory = "provider:open_provider"

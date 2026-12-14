@@ -652,7 +652,14 @@ export class FakeBackend {
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {
-        return { messages: this.rowsOf(this.session(params['session'])), more: false }
+        // Pages as the real backend does: the newest `limit` messages strictly older than `before`.
+        const rows = this.rowsOf(this.session(params['session']))
+        const before =
+          typeof params['before'] === 'string' ? rows.findIndex(row => row.id === params['before']) : -1
+        const end = before >= 0 ? before : rows.length
+        const limit = typeof params['limit'] === 'number' && params['limit'] > 0 ? params['limit'] : 200
+        const start = Math.max(0, end - limit)
+        return { messages: rows.slice(start, end), more: start > 0 }
       }
       case 'session.info': {
         const id = typeof params['session'] === 'string' ? params['session'] : ''
