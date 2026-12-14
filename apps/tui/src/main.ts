@@ -205,6 +205,10 @@ async function main(): Promise<void> {
   renderer.on('capabilities', () => {
     if (useWidthMethod(renderer.widthMethod)) app?.render()
   })
+  // A drag over the transcript selects its text; Ctrl+C or a right click copies it (run/select.ts).
+  surface.onMouseDown = e => app?.pointer('down', e.x, e.y, e.button)
+  surface.onMouseDrag = e => app?.pointer('drag', e.x, e.y)
+  surface.onMouseUp = e => app?.pointer('up', e.x, e.y)
   surface.onMouseScroll = e => {
     const d = e.scroll?.direction
     if (d === 'up' || d === 'down') app?.wheel(d)

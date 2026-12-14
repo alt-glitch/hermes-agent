@@ -12,6 +12,7 @@ import {
   type Delegation,
   type Message,
   type Process,
+  type RefusedBy,
   type ToolCallId,
   type ToolEnd,
   type ToolResultPart,
@@ -64,6 +65,8 @@ export interface ToolLive {
   readonly asking?: boolean
   /** Its approval closed with nobody answering. */
   readonly expired?: boolean
+  /** Why a refused call did not run (core R7). */
+  readonly refusedBy?: RefusedBy | null
   /** The clock the row is drawn at (Unix seconds): the spinner's frame. */
   readonly now?: number
 }
@@ -144,6 +147,22 @@ export function harnessNotice(
 }
 /** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
 export const FULL_DETAILS = 100_000
+
+/** Ctrl+O and `/verbose details`: the next tool-result detail (folded to 3 lines, in full, hidden), and its words. */
+export function nextDetails(
+  toolLines: number,
+  to?: 'some' | 'all' | 'none',
+): { readonly toolLines: number; readonly said: string } {
+  const now = toolLines === 3 ? 'some' : toolLines === 0 ? 'none' : 'all'
+  const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
+  const lines = { some: 3, all: FULL_DETAILS, none: 0 } as const
+  const words = {
+    some: 'tool results folded to 3 lines',
+    all: 'tool results in full',
+    none: 'tool results hidden',
+  }
+  return { toolLines: lines[next], said: `details: ${words[next]}` }
+}
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
 
 function gutter(text: string, style: Style = {}): Span {
@@ -295,11 +314,29 @@ interface Ending {
   readonly failed: boolean
 }
 
+/** Who or what refused a call, in at most four words (designer SPEC §0.3; `tool.finished.refused_by`). */
+const REFUSED: { readonly [K in RefusedBy]: string } = {
+  person: 'denied by you',
+  expired: 'expired: nobody answered',
+  withdrawn: 'not asked: turn ended',
+  policy: 'blocked by policy',
+  hard_block: 'blocked: never allowed',
+  hook: 'blocked by a hook',
+  arguments: 'refused: bad arguments',
+  unknown_tool: 'refused: unknown tool',
+}
+
+/** Why the call was refused: as `tool.finished` said it live, else as its stored row recorded it. */
+function refusal(live: ToolLive | undefined, result: ToolResultPart | undefined): RefusedBy | null {
+  return live?.refusedBy ?? result?.ending?.refused_by ?? null
+}
+
 /** The one mark vocabulary (designer SPEC §0.2) for a call: how it stands or how it ended, and for how long. */
 function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, t: Theme): Ending {
-  const secs = live?.seconds ?? null
+  // A reopened conversation's call has no live clock: its stored row recorded how long it ran.
+  const secs = live?.seconds ?? result?.ending?.duration_s ?? null
   const time = secs === null ? '' : took(secs)
-  if (live?.expired === true && live.state !== 'running')
+  if ((live?.expired === true || refusal(live, result) === 'expired') && live?.state !== 'running')
     return { mark: '⊘', style: { fg: t.warn }, words: 'expired: nobody answered', failed: false }
   if (live?.asking === true)
     return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
@@ -312,8 +349,10 @@ function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, 
   }
   const errorSaid = result !== undefined && !result.is_error && saysError(result.content)
   switch (end) {
-    case 'refused':
-      return { mark: '⊘', style: { fg: t.warn }, words: 'refused', failed: false }
+    case 'refused': {
+      const by = refusal(live, result)
+      return { mark: '⊘', style: { fg: t.warn }, words: by === null ? 'refused' : REFUSED[by], failed: false }
+    }
     case 'interrupted':
       return {
         mark: '■',
@@ -416,7 +455,7 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
   if (bg !== undefined && !whole)
     return [...out, ...processRows(bg.process, bg.now, t, Math.min(o.width, READING), true)]
   // An expired approval's result is written for the model ("BLOCKED: … Do NOT retry"): the row says it.
-  if (live?.expired === true && !whole) return out
+  if ((live?.expired === true || refusal(live, result) === 'expired') && !whole) return out
   const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
   return [
     ...out,
