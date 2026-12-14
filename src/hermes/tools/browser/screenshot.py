@@ -6,11 +6,17 @@ harness star-imports its helpers, so the model's code sees these replacements:
   waits out its whole IPC timeout.
 - On a browser nobody watches (a cloud session), a new tab, and a hidden tab about to be captured, are
   brought to the front; on the user's own or connected Chrome the tab they look at is left alone.
+- With `HERMES_BROWSER_JOURNAL` set, every helper that can change the page writes a line to that file when it
+  begins and another when it returns (`JOURNALED`; calls made inside another helper are not written), so a run
+  stopped at its deadline can say which steps happened and which one may have (`journal_of`).
 """
 
 import base64
 import contextlib
+import functools
 import io
+import itertools
+import json
 import os
 import tempfile
 from collections.abc import Callable
@@ -102,12 +108,83 @@ def _daemon_is_cloud() -> bool:
     return admin.daemon_browser_kind() == "cloud"
 
 
+JOURNAL_ENV = "HERMES_BROWSER_JOURNAL"
+# The harness helpers that can change a page or what it submits (`js` runs anything the model writes).
+JOURNALED = ("goto_url", "new_tab", "close_tab", "switch_tab", "click_at_xy", "type_text", "fill_input", "press_key",
+             "dispatch_key", "upload_file", "scroll", "js", "cdp")
+_TEXT_ARGS = {"type_text": 0, "fill_input": 1}   # the text typed is never written down, only its length
+
+
+def _shown(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
+    def one(value: Any) -> str:
+        text = repr(value)
+        return text if len(text) <= 80 else text[:77] + "..."
+    hidden = _TEXT_ARGS.get(name)
+    parts = [f"<{len(str(a))} characters>" if i == hidden else one(a) for i, a in enumerate(args)]
+    parts += [f"{k}=<{len(str(v))} characters>" if k == "text" else f"{k}={one(v)}" for k, v in kwargs.items()
+              if not k.startswith("_")]
+    return f"{name}({', '.join(parts)})"
+
+
+def _journal(helpers: Any, path: str) -> None:
+    numbers, depth = itertools.count(1), [0]
+
+    def write(entry: dict[str, Any]) -> None:
+        with open(path, "a", encoding="utf-8") as out:
+            out.write(json.dumps(entry) + "\n")
+
+    def wrap(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)   # the model's help() and the harness's docs still read the helper's own
+        def step(*args: Any, **kwargs: Any) -> Any:
+            if depth[0]:
+                return fn(*args, **kwargs)
+            n = next(numbers)
+            write({"n": n, "begun": _shown(name, args, kwargs)})
+            depth[0] += 1
+            try:
+                result = fn(*args, **kwargs)
+            finally:
+                depth[0] -= 1
+            write({"n": n, "done": True})
+            return result
+        return step
+
+    for name in JOURNALED:
+        if callable(fn := getattr(helpers, name, None)):
+            setattr(helpers, name, wrap(name, fn))
+
+
+def journal_of(path: str) -> tuple[tuple[str, ...], str | None]:
+    """(the steps a run finished, the one it had begun and not finished), from its journal file."""
+    begun: dict[int, str] = {}
+    done: set[int] = set()
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return (), None
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue   # a line cut by the kill
+        if isinstance(entry, dict) and isinstance(n := entry.get("n"), int):
+            if isinstance(what := entry.get("begun"), str):
+                begun[n] = what
+            elif entry.get("done") is True:
+                done.add(n)
+    finished = tuple(what for n, what in sorted(begun.items()) if n in done)
+    open_ = [what for n, what in sorted(begun.items()) if n not in done]
+    return finished, open_[-1] if open_ else None
+
+
 def install(helpers: Any, activate: str) -> None:
     check: Callable[[], bool] = {ALWAYS: lambda: True, IF_CLOUD: _daemon_is_cloud}.get(activate, lambda: False)
     if _harness_own(helpers.capture_screenshot):
         helpers.capture_screenshot = _capture(helpers.cdp, helpers.current_tab, check)
     if activate != NEVER and _harness_own(helpers.new_tab):
         helpers.new_tab = _new_tab(helpers.new_tab, helpers.cdp, check)
+    if path := os.environ.get(JOURNAL_ENV):
+        _journal(helpers, path)
 
 
 LAUNCHER = """\

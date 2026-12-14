@@ -424,3 +424,43 @@ def test_a_persistent_browser_outlives_its_first_chat_then_reopens(tmp_path: Pat
         second.state.close()
         later.state.close()
     assert not _ours(str(profile)) and note.read_text() == "keep"
+
+
+BUSY = (b"<html><body style='margin:0'><button id=b style='width:300px;height:300px' "
+        b"onmousedown='const t=Date.now(); while (Date.now() - t < 120000) {}'>Submit</button></body></html>")
+
+
+def test_a_run_stopped_at_its_deadline_says_what_happened_and_never_just_retry(tmp_path: Path) -> None:
+    """Harness item 61. A run stopped at its deadline answered "The daemon may still be working; retry with a larger
+    timeout_s", and a model that re-ran its code clicked submit a second time. The answer now lists the
+    page-changing steps that finished and the one in flight (it may or may not have happened), keeps typed text
+    out, and says to check the page and run only what did not happen."""
+    class Busy(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(BUSY)))
+            self.end_headers()
+            self.wfile.write(BUSY)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Busy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/form"
+    ctx = _ctx(tmp_path)
+    try:
+        answer = _exec(ctx, f"new_tab({url!r})\nwait_for_load()\ntype_text('hunter2 secret words')\n"
+                            "click_at_xy(50, 50)\nprint('never')", timeout_s=5)
+        error = answer["error"]
+        assert "timed out after 5s" in error and f"done: new_tab({url!r})" in error, error
+        assert "done: type_text(<20 characters>)" in error and "hunter2" not in error, error
+        assert "may or may not have happened: click_at_xy(50, 50)" in error, error
+        assert "run only the steps that did not happen" in error and "retry with a larger" not in error
+        assert not list((tmp_path / "home" / "cache" / "browser-use" / "journals").iterdir())
+    finally:
+        ctx.state.close()
+        server.shutdown()
+        server.server_close()
+    until(lambda: not _ours(str(tmp_path)), timeout=10, interval=0.1, why=lambda: _ours(str(tmp_path)))

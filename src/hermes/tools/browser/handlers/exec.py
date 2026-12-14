@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -162,6 +163,24 @@ def _screenshot(stdout: str, since: float) -> str | None:
     return None
 
 
+def _timed_out(timeout: int, finished: tuple[str, ...], in_flight: str | None) -> str:
+    """The answer to a run stopped at its deadline: what it did, what it may have done, and never a bare "retry" (a
+    re-run would click submit a second time). Harness item 61; `main` says only to retry with a larger timeout."""
+    shown = finished[-12:]
+    steps = "".join(f"\n  done: {step}" for step in shown)
+    if len(finished) > len(shown):
+        steps = f"\n  ({len(finished) - len(shown)} earlier steps done)" + steps
+    if in_flight is not None:
+        steps += f"\n  may or may not have happened: {in_flight}"
+    report = (f" Page-changing steps of this run:{steps}" if steps
+              else " No page-changing step had started.")
+    return (f"browser-use exec timed out after {timeout}s and was stopped; the browser may still be finishing its last "
+            f"step.{report}\nBefore running anything again, check the page (page_info(), or read the form) and run "
+            "only the steps that did not happen: repeating a submit, a payment or a message sends it twice. For long "
+            f"work use a larger timeout_s (max {MAX_TIMEOUT}), or split it into several calls that append to workspace "
+            "files — anything already written to the workspace is preserved.")
+
+
 def _clamp(value: Any) -> int:
     try:
         return max(MIN_TIMEOUT, min(int(value), MAX_TIMEOUT))
@@ -254,11 +273,15 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
         run.daemons.add(daemon)
     timeout = _clamp(args.get("timeout_s", DEFAULT_TIMEOUT))
     started = time.time()
+    journal = ctx.home.mkdir("cache", "browser-use", "journals") / f"{uuid.uuid4().hex}.jsonl"
     try:
-        done = harness.execute(ctx, route.env, code, timeout, route.activate)
+        done = harness.execute(ctx, {**route.env, screenshot.JOURNAL_ENV: str(journal)}, code, timeout,
+                               route.activate)
+        steps = screenshot.journal_of(str(journal))
     except OSError as exc:
         return _error(f"Failed to launch browser-use CLI: {exc}")
     finally:
+        journal.unlink(missing_ok=True)
         if run.closed:
             harness.stop_daemon(daemon)
     if run.closed:
@@ -266,9 +289,7 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
     if supervisor is not None:
         supervisor.driven_target = harness.current_target(daemon) or supervisor.driven_target
     if done.timed_out:
-        return _error(f"browser-use exec timed out after {timeout}s. The daemon may still be working; retry with a "
-                      f"larger timeout_s (max {MAX_TIMEOUT}), or split the work into several calls that append to "
-                      "workspace files — anything already written to the workspace is preserved.")
+        return _error(str(scrub.redact(_timed_out(timeout, *steps), Mode(force=True))))
     if done.interrupted:
         return _error("browser_exec was interrupted.")
     stdout = done.output.decode("utf-8", "replace")
