@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from hermes.core import platform
 from hermes.core.json import JsonObject, as_object, as_str
 from hermes.core.paths import anchored
+from hermes.tools.exec.policy import PolicyError, policy
 from hermes.tools.registry.rounds import Claim
 from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolSpec
 from hermes.tools.specs import RenderContext, family_schemas, fragments
@@ -69,14 +70,23 @@ def search_claims(args: Mapping[str, object], ctx: ToolContext) -> tuple[Claim, 
     return _claim(raw if isinstance(raw, str) and raw.strip() else ".", ctx, write=False)
 
 
+def _here(ctx: ToolContext) -> bool:
+    """The file tools open this computer's files (a local terminal): only then do this host's paths name what they
+    edit. Elsewhere (docker, ssh, ...) the peer resolves paths in its own namespace, so a writer runs alone."""
+    try:
+        return policy(ctx.config, ctx.environ).backend == "local"
+    except PolicyError:
+        return False
+
+
 def write_claims(args: Mapping[str, object], ctx: ToolContext) -> tuple[Claim, ...]:
-    return _claim(args.get("path"), ctx, write=True)
+    return _claim(args.get("path"), ctx, write=True) if _here(ctx) else ()
 
 
 def patch_claims(args: Mapping[str, object], ctx: ToolContext) -> tuple[Claim, ...]:
     """A replace edits its `path`. A V4A patch runs alone: the files it names are known only once it is parsed."""
     body = args.get("patch")
-    return () if isinstance(body, str) and body.strip() else _claim(args.get("path"), ctx, write=True)
+    return () if isinstance(body, str) and body.strip() else write_claims(args, ctx)
 
 
 def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:

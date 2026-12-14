@@ -25,10 +25,10 @@ def _bridged(name: str) -> dict:
     return _call("tool_call", calls=[{"name": name, "arguments": {}}])
 
 
-def _run(tmp_path: Path, reply: list[dict], config: str = "") -> list[str]:
+def _run(tmp_path: Path, reply: list[dict], config: str = "", flags: tuple[str, ...] = ()) -> list[str]:
     """The tool results the model read after *reply*, in the order it wrote the calls."""
     home, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
-    home.mkdir()
+    home.mkdir(parents=True)
     work.mkdir()
     (work / "a.txt").write_text("A\n")
     (work / "b.txt").write_text("B\n")
@@ -41,7 +41,7 @@ def _run(tmp_path: Path, reply: list[dict], config: str = "") -> list[str]:
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
         env.update(HERMES_HOME=str(home), TZ="UTC", NO_COLOR="1")
-        proc = subprocess.run([str(HERMES), "-z", "go"], cwd=work, env=env, stdin=subprocess.DEVNULL,
+        proc = subprocess.run([str(HERMES), "-z", "go", *flags], cwd=work, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=180, check=False)
     finally:
         server.shutdown()
@@ -71,3 +71,39 @@ def test_independent_calls_run_together_around_a_command(tmp_path: Path) -> None
                               _call("read_file", path="b.txt")], config)
     assert "met" in results[0] and "met" in results[2], results
     assert "1|A" in results[1] and "between" in results[3] and "1|B" in results[4], results
+
+
+def test_calls_after_a_cd_are_planned_where_they_will_open_their_files(tmp_path: Path) -> None:
+    """A command that moves the terminal's directory changes which file a relative path names; the calls after it are
+    planned once it has run. `f.txt` written and `../sub/f.txt` read after `cd sub` are one file, so the read runs
+    after the write and sees all of it (planned up front, both resolved from the old directory and looked unrelated)."""
+    body = "x" * 2_000_000
+    for attempt in range(3):
+        results = _run(tmp_path / str(attempt), [
+            _call("terminal", command="mkdir -p sub && cd sub"), _call("write_file", path="f.txt", content=body),
+            _call("read_file", path="../sub/f.txt", limit=1)])
+        assert '"total_lines": 1' in results[2] and '"file_size": 2000000' in results[2], results[2][:300]
+
+
+def test_writes_in_one_reply_keep_their_bytes_results_and_one_checkpoint(tmp_path: Path) -> None:
+    """Writers to different files now run together. Each lands whole, the model reads the results in the order it
+    wrote the calls, and `--checkpoints` takes one snapshot before the first write (`main` runs the same calls as one
+    parallel batch)."""
+    from hermes.agent.checkpoints import CheckpointStore
+    from hermes.core.home import Home
+
+    for attempt in range(3):
+        root = tmp_path / str(attempt)
+        results = _run(root, [_call("write_file", path="one.txt", content="ONE\n"),
+                              _call("write_file", path="two.txt", content="TWO\n"),
+                              _call("patch", path="a.txt", old_string="A", new_string="AA")], flags=("--checkpoints",))
+        assert '"bytes_written": 4' in results[0] and "one.txt" in results[0], results
+        assert '"bytes_written": 4' in results[1] and "two.txt" in results[1], results
+        assert '"success": true' in results[2] and "a.txt" in results[2], results
+        work = root / "work"
+        assert ((work / "one.txt").read_text(), (work / "two.txt").read_text(), (work / "a.txt").read_text()) \
+            == ("ONE\n", "TWO\n", "AA\n")
+        environ = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        (taken,) = CheckpointStore.of(Home.at(root / "home"), {**environ, "HERMES_HOME": str(root / "home")}) \
+            .checkpoints(work)
+        assert taken.reason, taken

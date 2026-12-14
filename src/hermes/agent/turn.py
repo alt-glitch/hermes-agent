@@ -593,14 +593,17 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
     """The reply's calls in the planner's segments (`rounds.plan`): a parallel segment's calls start together and
     are answered in order once all have ended; the rest run one after another. The batch budget counts every result
     already answered, in either kind of segment. A stop between calls or segments leaves the rest unstarted."""
-    calls, transcript = state.calls, turn.transcript
-    accesses = [call_access(call.name, state.sent.get(call.id, call.arguments), turn.surface, turn.tools)
-                for call in calls]
+    transcript = turn.transcript
     settled = 0  # characters already answered in this batch: each result is fitted as it arrives
-    for segment in plan_round(accesses):
-        group = [calls[i] for i in segment.calls]
+    left = list(state.calls)
+    while left:
         if turn.cancel.is_set:
             break  # the turn's exit answers the calls that never started
+        # Planned again before each segment: a command in the last one may have moved the directory relative paths
+        # start from, and the claims must name the files the next calls will really open.
+        segment = plan_round([call_access(call.name, state.sent.get(call.id, call.arguments), turn.surface,
+                                          turn.tools) for call in left])[0]
+        group, left = left[:len(segment.calls)], left[len(segment.calls):]
         if segment.parallel:
             for call in group:
                 transcript.start(call.id)
