@@ -218,7 +218,7 @@ class ProgramRun:
             if self.cancel.is_set:
                 return NoReply(Outcome.CANCELLED, f"the program ended ({self.cancel.reason or 'stopped'}) "
                                                   "before this call was put to the user")
-            with self._waits.waiting():
+            with self._waits.waiting(self._waits.limit(question)):
                 return ask(question)
         return asked
 

@@ -104,7 +104,7 @@ class Asking:
         def cancelled() -> None:
             pending.answer(NoReply(Outcome.CANCELLED, f"the turn was stopped ({self.cancel.reason or 'interrupted'})"))
 
-        with self.cancel.on_cancel(cancelled), self.waits.waiting():
+        with self.cancel.on_cancel(cancelled), self.waits.waiting(self.waits.limit(question)):
             try:
                 if not pending.closed:
                     self.host(pending)

@@ -83,3 +83,35 @@ def test_a_childs_question_counts_for_the_conversation_it_works_for() -> None:
     child = replace(parent, cancel=Cancel())
     child.for_call(ToolCall("child_call", "terminal", '{"command": "git push"}'))(Approval("Push?", "git push"))
     assert parent.waits.seconds() == 30
+
+
+def test_each_wait_counts_up_to_its_own_questions_limit() -> None:
+    """An approval counts up to its timeout + 60 s; a clarify with a longer limit counts up to that (main 61645cde82:
+    a clarify may wait an hour, and a deadline must not cut it); a clarify with no limit is not capped; a secret has
+    no timeout of its own and gets the conversation's ceiling (approvals.timeout + 60 s)."""
+    now = [0.0]
+
+    def slow(question: OpenQuestion) -> None:
+        now[0] += 5000
+        question.answer(NoReply(Outcome.TIMED_OUT))
+
+    asking = _asking(slow, now, ceiling=360.0)
+    ask = asking.for_call(CALL)
+    ask(Approval("Run it?", "make", timeout=100.0))
+    assert asking.waits.seconds() == 160.0
+    ask(Clarify((ClarifyQuestion("q0", "Which branch?"),), timeout=3600.0))
+    assert asking.waits.seconds() == 160.0 + 3660.0
+    ask(Clarify((ClarifyQuestion("q0", "Which branch?"),)))
+    assert asking.waits.seconds() == 160.0 + 3660.0 + 5000.0
+    ask(Secret("GITHUB_TOKEN", "a token to push"))
+    assert asking.waits.seconds() == 160.0 + 3660.0 + 5000.0 + 360.0
+
+
+def test_overlapping_waits_count_up_to_the_largest_limit_among_them() -> None:
+    now = [0.0]
+    waits = HumanWaits(360.0, clock=lambda: now[0])
+    with waits.waiting(waits.limit(Approval("Run it?", "make", timeout=10.0))):
+        with waits.waiting(waits.limit(Clarify((ClarifyQuestion("q0", "Which?"),), timeout=1000.0))):
+            now[0] += 900
+        now[0] += 900
+    assert waits.seconds() == 1060.0
