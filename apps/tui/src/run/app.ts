@@ -537,7 +537,7 @@ export class TerminalApp {
     this.render()
   }
 
-  /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
+  /** A key for the open prompt (the composer is empty): whether the prompt took it. */
   private promptKey(id: string, k: Key): boolean {
     const prompt = this.session.prompts.find(p => p.id === id)
     const answer = prompt === undefined ? null : this.asking.key(prompt, k)
@@ -709,8 +709,6 @@ export class TerminalApp {
     await serverCommand(this.forwarded, line)
     this.render()
   }
-
-  // ---- drawing -------------------------------------------------------------------------------
 
   render(): void {
     if (this.stopped) return
