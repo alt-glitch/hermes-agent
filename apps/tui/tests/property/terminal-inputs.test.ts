@@ -53,6 +53,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   let session: Json = null
   let frame = ''
   let seq = 0
+  let serverSeq = 0
   const subscriptions = { deny: false, hold: false, left: [] as Json[], current: () => session }
   const io = lineTransport(raw => {
     const r = parseJson(raw)
@@ -63,7 +64,10 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     if (method === 'hello')
       return reply({ protocol: 1, home, profile: 'default', epoch: 'epoch', pid: 1, server_version: 'test' })
     if (method === 'session.follow') {
-      session = field(params, 'session') ?? null
+      // The server's own stream (session null) is followed beside the conversation's.
+      const followed = field(params, 'session') ?? null
+      if (followed === null) return reply({ epoch: 'epoch', head: 0 })
+      session = followed
       if (subscriptions.deny)
         return io.push(
           JSON.stringify({
@@ -179,7 +183,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       JSON.stringify({
         jsonrpc: '2.0',
         method: 'event',
-        params: { session: owner, epoch: 'epoch', seq: ++seq, event },
+        params: { session: owner, epoch: 'epoch', seq: owner === null ? ++serverSeq : ++seq, event },
       }) + '\n',
     )
   const attach = async () => {
@@ -281,6 +285,23 @@ test('Alt+K stays available if the retry cannot be journaled', async () => {
   expect(t.calls.at(-1)).toBe(params)
   expect(t.frame()).toContain('Alt+K')
   expect(t.journal().map(input => field(input, 'text'))).toEqual(['waiting'])
+})
+
+test("a notice on the server's own stream is said once in the chat on screen", async () => {
+  // users' first-open index build tells clients on the server stream (EventFrame.session null).
+  const t = await start()
+  const notice = {
+    kind: 'notice',
+    id: 'index-build',
+    level: 'info',
+    text: 'Hermes is indexing this profile.',
+  }
+  t.emit({ kind: 'reset', state: null }, null) // a follow's first frame
+  t.emit(notice, null)
+  await tick()
+  t.emit(notice, null)
+  await tick()
+  expect(t.frame().split('Hermes is indexing this profile.')).toHaveLength(2)
 })
 
 test('an attachment reply cannot land in a newly opened chat', async () => {
