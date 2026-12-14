@@ -189,10 +189,13 @@ def test_a_named_profiles_plugin_sees_the_root_profile(tmp_path: Path) -> None:
 
 
 def test_a_name_hermes_already_reads_stays_hermes(tmp_path: Path) -> None:
-    """A plugin cannot take a built-in provider's spelling: `openrouter`'s alias `or` keeps meaning OpenRouter."""
+    """A plugin cannot take a built-in provider's name: `model.provider: openrouter` and `hermes auth status or`
+    keep meaning OpenRouter when a plugin lists `openrouter` among its names."""
     home = plugin_home(tmp_path / "home")
     manifest = home / "plugins" / "acctprov" / "plugin.toml"
-    manifest.write_text(MANIFEST.replace('names = ["acct-old", "acct-legacy"]', 'names = ["acct-old", "or"]'))
-    shown = run(home, "auth", "status", "or", OPENROUTER_API_KEY="")
-    assert shown.stdout.startswith("openrouter: "), shown.stdout + shown.stderr
+    manifest.write_text(MANIFEST.replace('names = ["acct-old", "acct-legacy"]', 'names = ["acct-old", "openrouter"]'))
+    (home / "config.yaml").write_text("model:\n  provider: openrouter\n  default: any-model\n")
+    turn = run(home, "-z", "Hi.", OPENROUTER_API_KEY="")
+    assert "acctprov" not in turn.stdout, turn.stdout
+    assert run(home, "auth", "status", "or", OPENROUTER_API_KEY="").stdout.startswith("openrouter: ")
     assert run(home, "auth", "status", "acct-old").stdout.startswith("acctprov: ")
