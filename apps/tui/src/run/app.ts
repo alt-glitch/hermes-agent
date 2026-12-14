@@ -50,6 +50,7 @@ import { signalOf } from '../views/turn'
 import { Reports, sessionReport } from './reports'
 import { NO_CHROME, type Chrome } from './chrome'
 import { InlineScrollback } from './inline'
+import { ServerStream } from './server-stream'
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -147,6 +148,7 @@ export class TerminalApp {
   /** The title, program status, resume record and bells (`./reports`). */
   readonly reports: Reports
   private readonly inlined: InlineScrollback | null
+  private readonly server = new ServerStream((level, text) => (this.note(level, text), this.render()))
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -305,6 +307,7 @@ export class TerminalApp {
 
   private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
+    this.server.follow(client)
     if (first && this.launch.resume !== null)
       await this.updateWork(this.chat.open(resolveResume(client, this.launch.resume)))
     else if (this.stored && this.inputs.needsHistory) await this.chat.open(this.session.id)
@@ -396,7 +399,6 @@ export class TerminalApp {
 
   // ---- input ---------------------------------------------------------------------------------
 
-  /** A wheel notch scrolls three rows (towards older for `up`). */
   /** The layout the transcript is drawn with now. */
   private layout(): LayoutOptions {
     return layoutOptions({ cols: this.size().cols, look: this.look, expanded: this.expanded })
@@ -407,6 +409,7 @@ export class TerminalApp {
     if (this.overlays.current === null) this.selecting.on(kind, x, y, button)
   }
 
+  /** A wheel notch scrolls three rows (towards older for `up`). */
   wheel(direction: 'up' | 'down'): void {
     this.selecting.scrolled()
     if (this.overlays.current !== null) return
@@ -706,8 +709,6 @@ export class TerminalApp {
     await serverCommand(this.forwarded, line)
     this.render()
   }
-
-  // ---- overlays ------------------------------------------------------------------------------
 
   // ---- drawing -------------------------------------------------------------------------------
 
