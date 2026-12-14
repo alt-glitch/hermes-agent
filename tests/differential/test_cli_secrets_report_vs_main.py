@@ -136,3 +136,18 @@ def test_the_report_comes_first_whatever_the_arguments(tmp_path: Path) -> None:
         assert theirs[2].startswith(report) and ours[2].startswith(report), (args, theirs[2], ours[2])
         if args[0] == "--ignore-user-config":
             assert ours == theirs, (theirs, ours)
+
+
+def test_a_source_name_this_build_does_not_have_is_named(tmp_path: Path) -> None:
+    """`secrets.sources` naming a source that is not here (a previous-API plugin's `register_secret_source`, which
+    never loads in this build, or a typo) gets `main`'s warning before the report, then the other sources apply.
+    `main` prints that warning twice (its two passes over the order); this build once: main's lines are compared
+    with the repeat removed, everything else exactly. Non-text entries are skipped silently on both sides."""
+    config = "  sources: [myvault, 7, command, other]\n" + COMMAND
+    vault = {"helper": HELPER.format("echo A_KEY=one")}
+    theirs, ours = (_run(main, tmp_path, vault, config, "") for main in (True, False))
+    warning = "secrets.sources names unknown source(s): myvault, other (known: bitwarden, onepassword, command)\n"
+    assert theirs[2] == warning * 2 + "  Command helper: applied 1 secret\n", theirs
+    assert ours == (theirs[0], theirs[1], theirs[2].replace(warning * 2, warning), theirs[3]), (theirs, ours)
+    nothing_on = _run(False, tmp_path / "off", vault, "  sources: [myvault]\n", "")
+    assert nothing_on[2] == "" == _run(True, tmp_path / "off", vault, "  sources: [myvault]\n", "")[2]
