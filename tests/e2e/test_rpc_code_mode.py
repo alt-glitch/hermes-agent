@@ -4,7 +4,9 @@ model's history holds only the program's result; a stop ends the program and the
 nothing the program had not started runs."""
 
 import json
+import os
 import queue
+import select
 import subprocess
 import sys
 import threading
@@ -30,7 +32,7 @@ except ToolError as e:
 """
 
 
-Start = Callable[[list[dict[str, Any]]], tuple[Peer, Path, Path]]
+Start = Callable[..., tuple[Peer, Path, Path]]   # (steps, config after `code_mode`) -> (client, provider log, work)
 
 
 @pytest.fixture
@@ -38,7 +40,7 @@ def server(tmp_path: Path) -> Iterator[Start]:
     """A real `hermes.rpc --stdio` on a fresh home with code mode on: (client, provider log, working directory)."""
     providers, procs = [], []
 
-    def start(steps: list[dict[str, Any]]) -> tuple[Peer, Path, Path]:
+    def start(steps: list[dict[str, Any]], config: str = "approvals:\n  mode: off\n") -> tuple[Peer, Path, Path]:
         home, log, work = tmp_path / "home", tmp_path / "requests.jsonl", tmp_path / "work"
         home.mkdir()
         work.mkdir()
@@ -47,7 +49,7 @@ def server(tmp_path: Path) -> Iterator[Start]:
         (home / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
             f"  base_url: http://127.0.0.1:{provider.server_address[1]}/v1\n"
-            "code_execution:\n  code_mode: true\napprovals:\n  mode: off\n")
+            "code_execution:\n  code_mode: true\n" + config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
@@ -147,11 +149,55 @@ def test_a_stop_ends_the_program_and_its_running_call_and_nothing_queued_runs(se
     peer.pump(lambda: _programs(peer)[-1]["state"]["kind"] != "running", timeout=15)
     last = _programs(peer)[-1]
     assert last["state"]["kind"] == "interrupted"
-    assert [(c["tool"], c["state"]["kind"]) for c in last["calls"]] == [("terminal", "interrupted")]
+    first, *later = last["calls"]
+    assert (first["tool"], first["state"]["kind"]) == ("terminal", "interrupted")
+    # the program may issue its next call before its kernel is killed: that call is refused, never run
+    assert [(c["tool"], c["state"]) for c in later] in ([], [("write_file", {"kind": "refused", "reason": "stopped"})])
     assert not (work / "after.txt").exists()
     assert marker not in Path("/proc/self/cmdline").read_text()  # sanity: the marker names only the child
     alive = [p for p in Path("/proc").iterdir() if p.name.isdigit() and _cmdline(p).find(marker) >= 0]
     assert not alive, f"the program's command outlived the stop: {[_cmdline(p) for p in alive]}"
+
+
+def test_a_nested_command_is_put_to_the_client_and_waiting_for_it_is_not_program_time(server: Start) -> None:
+    """The program's terminal call asks for approval: the client gets the prompt under the execute_code call and
+    answers it after the program's own work has run past its 1 s timeout; the program then finishes, the command
+    having run once."""
+    program = ("import os, threading, time\nopen('pid', 'w').write(str(os.getpid()))\n"
+               "def work():\n    time.sleep(2)\n    open('ready', 'w').write('x')\n"   # the program's own 2 s of work
+               "threading.Thread(target=work).start()\n"
+               "from hermes_tools import terminal\nterminal('rm -rf build')\nprint('built')\n")
+    peer, log, work = server([{"tool_calls": [{"name": "execute_code", "arguments": {"code": program}}]},
+                              {"text": "Done."}], "  timeout: 1\napprovals:\n  mode: manual\n")
+    (work / "build").mkdir()
+    os.mkfifo(work / "ready")
+    ready = os.open(work / "ready", os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        peer.call("session.follow", {"session": "code-3"})
+        peer.call("turn.send", {"session": "code-3", "request": "r1", "text": "Clean the build.",
+                                "create": {"source": "tui", "cwd": str(work)}})
+        prompt = peer.until("prompt.opened", timeout=60)["event"]["prompt"]
+        ended = os.pidfd_open(int((work / "pid").read_text()))
+        try:   # the program's work is done (or, wrongly, its kernel was killed at the deadline)
+            select.select([ready, ended], [], [], 60)
+        finally:
+            os.close(ended)
+    finally:
+        os.close(ready)
+    execute_code = next(e["event"] for e in peer.events if e["event"]["kind"] == "tool.started")
+    assert prompt["kind"] == "approval" and prompt["call"] == execute_code["call"]
+    assert "rm -rf build" in prompt["detail"]
+    answer = {"kind": "approval", "decision": "once"}
+    assert peer.call("turn.respond", {"session": "code-3", "prompt": prompt["id"], "answer": answer})["accepted"]
+    assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+
+    last = _programs(peer)[-1]
+    assert last["state"]["kind"] == "succeeded"
+    assert [(c["tool"], c["state"]["kind"]) for c in last["calls"]] == [("terminal", "succeeded")]
+    assert not (work / "build").exists()
+    turns = [b for b in (json.loads(line)["body"] for line in log.read_text().splitlines()) if b.get("tools")]
+    tools = [m for m in turns[-1]["messages"] if m["role"] == "tool"]
+    assert '"status": "success"' in tools[0]["content"] and "built" in tools[0]["content"], tools
 
 
 def _cmdline(proc: Path) -> str:
