@@ -12,14 +12,14 @@
   is not 12 hex characters is a 400, an unknown one a 404 `Job not found`; a refused value is a 400 with the
   store's words.
 
-Every change goes through the cron tool (`cronjob_manage`), the one writer `hermes cron` and the agent share; the
-answer is the stored record read back. Answers are `(status, body)`: the API module writes them.
+Every change goes through the cron tool (`cronjob_manage`), the one writer `hermes cron` and the agent share (a
+created job's origin is then set to the API's under the same file lock); the answer is the stored record read back.
+Answers are `(status, body)`: the API module writes them.
 """
 
 import json
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,7 @@ from hermes.gateway.listener.server import Request
 from hermes.tools.registry.types import ConversationState, ToolContext
 from hermes.tools.scheduling import jobs as store
 from hermes.tools.scheduling.tool import executions, scan
+from hermes.tools.scheduling.tool.context import Call
 from hermes.tools.scheduling.tool.manage import OperatorOptions, cronjob_manage
 
 if TYPE_CHECKING:
@@ -82,7 +83,8 @@ class Jobs:
                            state=ConversationState(), async_delivery=False)
 
     def _store(self) -> store.Store:
-        return store.Store(self.runtime.home, lambda: datetime.now(UTC))   # read only: the tool writes
+        """The jobs file, its clock in the profile's zone (as the tool writes it)."""
+        return Call.of({}, self._context()).store
 
     def _manage(self, args: Mapping[str, Any], editor: OperatorOptions | None = None) -> JsonObject:
         return json.loads(cronjob_manage(dict(args), self._context(), editor=editor))
@@ -156,10 +158,14 @@ class Jobs:
             args["skills"] = body["skills"]
         if repeat is not None:
             args["repeat"] = repeat
-        made = self._manage(args, OperatorOptions(origin=origin(request)))
+        made = self._manage(args)
         if not made.get("success"):
             return _error(400, str(made.get("error")))
-        found = self._store().read().find(str(made["job_id"]))
+        with self._store().editing() as jobs:   # the API is where it came from (no chat made it)
+            found = jobs.find(str(made["job_id"]))
+            if found is not None:
+                found["origin"] = origin(request)
+                jobs.put(found)
         return (200, {"job": found}) if found is not None else NOT_FOUND
 
     def update(self, job_id: str, request: Request) -> Answer:

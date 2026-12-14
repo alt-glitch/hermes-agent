@@ -73,12 +73,9 @@ class OperatorOptions:
     suggestion: str = ""
     enabled: bool | None = None
     resume: bool = False
-    origin: JsonObject | None = None   # where a created job came from when no chat made it (`main`'s API server)
 
     def apply(self, record: JsonObject) -> None:
         self.model.apply(record)
-        if self.origin is not None:
-            record["origin"] = self.origin
         if self.catch_up is not None:
             record["catch_up"] = {"default": None, "run": True, "skip": False}[self.catch_up]
 
