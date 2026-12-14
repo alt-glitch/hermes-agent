@@ -1,5 +1,5 @@
 """The tool-call loop guard decides as `main`'s does: the same calls, results and settings give the same refusals,
-the same text on every result and the same turn halt in `main` (`agent/tool_guardrails.ToolCallGuardrailController`,
+the same text on every result, the same turn halt and the same metered loop-guard marks in `main` (`agent/tool_guardrails.ToolCallGuardrailController`,
 composed as run_agent's `_guardrail_block_result` / `_append_guardrail_observation`) and here
 (`hermes.agent.loop_guard.LoopGuard`).
 
@@ -16,7 +16,7 @@ import random
 
 from tests.differential.baseline import requires_baseline, run_baseline
 
-from hermes.agent.loop_guard import GuardConfig, LoopGuard
+from hermes.agent.loop_guard import GuardConfig, LoopGuard, mark
 from hermes.core.config.store import Config
 from hermes.tools.registry.verdict import reads_failed
 
@@ -24,30 +24,46 @@ MAIN = (
     "import json, sys\n"
     "from agent.tool_guardrails import (ToolCallGuardrailConfig, ToolCallGuardrailController,\n"
     "    append_toolguard_guidance, append_tool_result_note, toolguard_synthetic_result)\n"
+    "from hermes_cli.observability.shared_metrics_harness import _GUARD_DETECTORS\n"
+    "SIGNAL = {'warn': 'repeated_tool_call', 'steer': 'loop_detected', 'block': 'loop_detected',\n"
+    "          'halt': 'loop_detected'}\n"
+    "def metered(marks, action, code):   # record_guardrail_decision's (signal, detector)\n"
+    "    if code in _GUARD_DETECTORS and action in SIGNAL:\n"
+    "        marks.add((SIGNAL[action], _GUARD_DETECTORS[code]))\n"
     "out = []\n"
     "for case in json.load(sys.stdin):\n"
     "    guard = ToolCallGuardrailController(ToolCallGuardrailConfig.from_mapping(case['settings'],\n"
     "        platform=case['platform']))\n"
-    "    texts, halt = [], None   # run_agent's _set_tool_guardrail_halt keeps the first\n"
+    "    texts, halt, marks = [], None, set()   # run_agent's _set_tool_guardrail_halt keeps the first\n"
     "    for tool, args, result, failed, call_id in case['calls']:\n"
     "        before = guard.before_call(tool, args)\n"
     "        halt = halt or (before if before.should_halt else None)\n"
     "        if not before.allows_execution:\n"
+    "            metered(marks, before.action, before.code)\n"
     "            texts.append(['refused', toolguard_synthetic_result(before)])\n"
     "            continue\n"
     "        decision = guard.after_call(tool, args, result, failed=failed)\n"
     "        halt = halt or (decision if decision.should_halt else None)\n"
-    "        notice = stub = None\n"
+    "        notice = stub = kind = steer = None\n"
     "        if case['stall_guards']:\n"
     "            seen = guard.observe_call(tool, args, result, tool_call_id=call_id, failed=failed)\n"
-    "            notice, stub = seen.notice, seen.stub\n"
+    "            notice, stub, kind, steer = seen.notice, seen.stub, seen.kind, seen.steer\n"
+    "        if decision.action == 'warn':\n"
+    "            metered(marks, 'warn', decision.code)\n"
+    "        if notice and steer is None and kind:\n"
+    "            metered(marks, 'warn', kind)\n"
+    "        if decision.should_halt:\n"
+    "            metered(marks, decision.action, decision.code)\n"
+    "        if steer is not None:\n"
+    "            metered(marks, steer.action, steer.code)\n"
     "        text = stub if stub else result\n"
     "        if decision.action in {'warn', 'halt'}:\n"
     "            text = append_toolguard_guidance(text, decision)\n"
     "        if notice:\n"
     "            text = append_tool_result_note(text, notice)\n"
     "        texts.append(['ran', text])\n"
-    "    out.append({'texts': texts, 'halt': None if halt is None else [halt.code, halt.tool_name, halt.count]})\n"
+    "    out.append({'texts': texts, 'halt': None if halt is None else [halt.code, halt.tool_name, halt.count],\n"
+    "                'marks': sorted(map(list, marks))})\n"
     "print(json.dumps(out))\n")
 
 LONG = "line of a long listing that does not change between runs\n" * 12   # 696 characters: stubbed when repeated
@@ -117,16 +133,21 @@ def ours(case: dict[str, object]) -> dict[str, object]:
     config = Config({"tool_loop_guardrails": settings, "agent": {"stall_guards": case["stall_guards"]}})
     guard = LoopGuard(GuardConfig.read(config, str(case["platform"])))
     texts: list[list[str]] = []
+    marks: set[tuple[str, str]] = set()
     calls = case["calls"]
     assert isinstance(calls, list)
     for tool, args, result, failed, call_id in calls:
         before = guard.before(tool, args)
         if not before.runs:
             texts.append(["refused", before.refusal()])
+            marks.update(mark("loop_detected", before.code))
             continue
-        texts.append(["ran", guard.answer(tool, args, result, failed=failed, call_id=call_id).apply(result)])
+        guarded = guard.answer(tool, args, result, failed=failed, call_id=call_id)
+        marks.update(guarded.marks)
+        texts.append(["ran", guarded.apply(result)])
     halt = guard.halt
-    return {"texts": texts, "halt": None if halt is None else [halt.code.value, halt.tool, halt.count]}
+    return {"texts": texts, "halt": None if halt is None else [halt.code.value, halt.tool, halt.count],
+            "marks": sorted(map(list, marks))}
 
 
 @requires_baseline

@@ -23,7 +23,7 @@ import threading
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from hermes.core.config.store import Config
 from hermes.tools import throttled, write_landed
@@ -234,12 +234,36 @@ class Decision:
         return json.dumps(body, ensure_ascii=False)
 
 
+type Signal = Literal["repeated_tool_call", "loop_detected"]
+type Detector = Literal["exact_failure", "idempotent_no_progress", "identical_call_streak", "identical_cycle",
+                        "same_tool_failure", "subagent_cap", "web_search_cap"]
+type Mark = tuple[Signal, Detector]
+"""What `main` meters for a guard verdict: (signal, detector)."""
+
+# Decision codes and streak kinds to the detector `main` meters them under (shared_metrics_harness._GUARD_DETECTORS).
+DETECTORS: dict[str, Detector] = {
+    **dict.fromkeys(("repeated_exact_failure_steer", "repeated_exact_failure_warning"), "exact_failure"),
+    **dict.fromkeys(("idempotent_no_progress_steer", "idempotent_no_progress_warning"), "idempotent_no_progress"),
+    **dict.fromkeys(("same_tool_failure_halt", "same_tool_failure_warning"), "same_tool_failure"),
+    "identical_call_streak_steer": "identical_call_streak", "identical_call_streak": "identical_call_streak",
+    "identical_cycle_steer": "identical_cycle", "identical_cycle": "identical_cycle",
+    "loop_web_search_cap": "web_search_cap", "loop_subagent_cap": "subagent_cap",
+}
+
+
+def mark(signal: Signal, code: str) -> tuple[Mark, ...]:
+    """The metered mark for *code*, or none for a detector `main` does not meter."""
+    return ((signal, DETECTORS[code]),) if code in DETECTORS else ()
+
+
 @dataclass(frozen=True, slots=True)
 class Observation:
-    """What an identical-call streak adds: `notice` after the result, `stub` in place of a byte-identical one."""
+    """What an identical-call streak adds: `notice` after the result, `stub` in place of a byte-identical one;
+    `marks` what it meters."""
 
     notice: str | None = None
     stub: str | None = None
+    marks: tuple[Mark, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +273,7 @@ class Guarded:
 
     stub: str | None = None
     notes: tuple[str, ...] = ()
+    marks: tuple[Mark, ...] = ()
 
     def apply(self, text: str) -> str:
         return "".join((self.stub if self.stub is not None else text, *("\n\n" + note for note in self.notes)))
@@ -306,7 +331,9 @@ class LoopGuard:
         notes = [decision.note()] if decision.action in (Action.WARN, Action.HALT) and decision.message else []
         if seen.notice:
             notes.append(seen.notice)
-        return Guarded(None if pictures else seen.stub, tuple(notes))
+        signal: Signal = "repeated_tool_call" if decision.action is Action.WARN else "loop_detected"
+        marks = mark(signal, decision.code) if decision.action in (Action.WARN, Action.HALT) else ()
+        return Guarded(None if pictures else seen.stub, tuple(notes), (*marks, *seen.marks))
 
     def _decide(self, action: Action, code: Code, signature: Signature, count: int, *, message: str | None = None,
                 **fmt: object) -> Decision:
@@ -417,9 +444,10 @@ class LoopGuard:
             self._streak_first_call = call_id
         count = self._streak_count
         notice: str | None = None
+        kind = ""
         steer: Decision | None = None
         if not repeatable(tool) and count >= IDENTICAL_CALL_THRESHOLD:
-            notice = _CALL_NOTICE.format(ordinal=_ordinal(count), tool=tool)
+            notice, kind = _CALL_NOTICE.format(ordinal=_ordinal(count), tool=tool), "identical_call_streak"
             if count >= self.config.no_progress_block_after:
                 steer = self._decide(Action.STEER, Code.IDENTICAL_CALL_STREAK_STEER, signature, count,
                                      ordinal=_ordinal(count))
@@ -429,7 +457,7 @@ class LoopGuard:
             self._history.clear()
         if notice is None and result is not None and (cycle := self._cycle()) is not None:
             period, laps = cycle
-            notice = _CYCLE_NOTICE.format(count=laps, period=period, tool=tool)
+            notice, kind = _CYCLE_NOTICE.format(count=laps, period=period, tool=tool), "identical_cycle"
             if laps >= self.config.no_progress_block_after:
                 steer = self._decide(Action.STEER, Code.IDENTICAL_CYCLE_STEER, signature, laps, period=period)
         successes = self._success_count if signature == self._success_sig else 0
@@ -438,9 +466,10 @@ class LoopGuard:
         stub = None
         if result is not None and count >= 2 and not failed and len(result) >= STUB_MIN_CHARS:
             stub = self._stub(tool, args)
+        marks = mark("loop_detected", steer.code) if steer is not None else mark("repeated_tool_call", kind)
         if steer is not None:
             notice = steer.note()   # the steer supersedes the notice it escalates
-        return Observation(notice, stub)
+        return Observation(notice, stub, marks)
 
     def _cycle(self) -> tuple[int, int] | None:
         """(period, laps) of a repeating identical cycle of 2..4 calls ending at the latest call; a cycle made only

@@ -21,6 +21,7 @@ from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
     EndReason,
     EventSink,
+    LoopGuarded,
     MessageStarted,
     Replied,
     Retrying,
@@ -721,6 +722,8 @@ def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     decision = state.guard.before(*_target(turn, call.name, _arguments(written.arguments)))
     if not decision.runs:   # a replay refused with a steer, or a per-turn cap reached: the call is not run
         state.guarded.add(call.id)
+        if marks := loop_guard.mark("loop_detected", decision.code):
+            turn.emit(LoopGuarded(marks))
         steer = decision.action is loop_guard.Action.STEER
         return Ran(ToolOutcome(decision.refusal(), Status.OK if steer else Status.DENIED,
                                denied_by=None if steer else "policy"), 0, False, 0.0)
@@ -757,6 +760,8 @@ def _guarded(state: _State, turn: Turn, call: ToolCall, outcome: ToolOutcome) ->
     name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
     added = state.guard.answer(name, args, outcome.content, failed=outcome.status is not Status.OK, call_id=call.id,
                                pictures=bool(outcome.parts))
+    if added.marks:
+        turn.emit(LoopGuarded(added.marks))
     if added.stub is None and not added.notes:
         return outcome
     tail = "".join("\n\n" + note for note in added.notes)
