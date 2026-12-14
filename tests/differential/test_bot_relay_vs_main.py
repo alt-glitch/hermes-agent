@@ -76,7 +76,10 @@ def _cases() -> list[list[Any]]:
         drawn.append([rows, _target_forms(rows), taken, [list(s) for s in stamps]])
 
     draw()
-    return drawn
+    # A title that slugs to another row's handle: the exact handle wins, not "ambiguous" (main resolve_remote_target).
+    colliding = [{"profile": "ops", "handle": "ops", "connection_id": "mini"},
+                 {"profile": "lead", "handle": "lead", "connection_id": "box", "title": "Ops"}]
+    return [*drawn, [colliding, _target_forms(colliding), [], [["Message from 🤖 Ops (@ops): hi", "ops", "mini"]]]]
 
 
 def _mine(case: list[Any], folder: Path) -> list[Any]:
