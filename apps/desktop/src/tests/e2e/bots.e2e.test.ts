@@ -699,3 +699,56 @@ test('portal: a file attached in a group reaches the addressed member and downlo
     expect(JSON.stringify(call?.body['messages'])).toContain('notes.txt')
   })
 }, 180_000)
+
+test('portal: the asking agent shows its teammate waiting on you, Open fronts the teammate, the row goes once answered', async () => {
+  // main's "Waiting on teammates" strip (plugins/hermes-bots/teammate-waits.tsx) over `bots.deliveries`.
+  const ask = 'please ask work to clean the build folder'
+  const w = await World.create(
+    [
+      {
+        when: ask,
+        tool_calls: [
+          { name: 'message_agent', arguments: { target: 'work', message: 'Clean the build folder' } },
+        ],
+      },
+      { when: ask, text: 'Asked work.' },
+      {
+        when: 'Message from',
+        tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }],
+      },
+      { when: 'Message from', text: 'The folder is gone.' },
+      { when: ask, text: 'Work cleaned it.' },
+    ],
+    { aux: 'Teammates' },
+  )
+  world = w
+  createPeers(w, ['work'])
+  writeFileSync(join(w.home, 'profile.yaml'), 'ui_meta:\n  hermes-bots:\n    title: Chief\n')
+  const app = await w.launch()
+  await guard(w, app, 'teammate-waits', async () => {
+    const chief = await open(app)
+    await sendPrompt(app, ask)
+    await app.waitFor(
+      "document.querySelector('[data-slot=teammate-waits] [data-delivery-state=waiting_on_you]')",
+      'the teammate waiting on you',
+      90_000,
+    )
+    const strip = await app.text('[data-slot=teammate-waits]')
+    expect(strip).toContain('Waiting on teammates')
+    expect(strip).toContain('Waiting on you — approve or deny')
+    await app.screenshot(join(w.dir, 'teammate-waits.png'))
+    await click(app, '[data-slot=teammate-waits] [data-delivery-state=waiting_on_you] button')
+    await app.waitFor(`location.hash !== ${JSON.stringify(chief)}`, "the teammate's chat")
+    await app.waitFor(`!!document.querySelector('.approval-card')`, 'its approval card', 60_000)
+    expect(await app.text('.approval-detail')).toContain('rm -rf build-output/')
+    await app.click('.approval-run')
+    await app.waitFor(
+      "document.body.innerText.includes('The folder is gone.')",
+      "the teammate's answer",
+      60_000,
+    )
+    await app.eval(`location.hash = ${JSON.stringify(chief)}`)
+    await app.waitFor("document.body.innerText.includes('Work cleaned it.')", 'the woken answer', 60_000)
+    await app.waitFor("!document.querySelector('[data-slot=teammate-waits]')", 'the strip to clear', 15_000)
+  })
+}, 240_000)
