@@ -37,13 +37,14 @@ log = logging.getLogger("noisy.worker")
 
 
 def run(args, ctx) -> int:
+    log.debug("the work in detail")
     log.info("starting the work")
     log.warning("the upstream refused key %s", ctx.environ["NOISY_KEY"])
     print("done")
     return 0
 """
 
-LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (INFO|WARNING) noisy\.worker: (.*)$")
+LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (DEBUG|INFO|WARNING) noisy\.worker: (.*)$")
 
 
 def run(home: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
@@ -57,11 +58,13 @@ def _records(path: Path) -> list[tuple[str, str]]:
     return [(match[1], match[2]) for line in path.read_text().splitlines() if (match := LINE.match(line))]
 
 
-@pytest.mark.parametrize("redact", [True, False])
-def test_a_command_logs_to_the_home_and_not_the_terminal(tmp_path: Path, redact: bool) -> None:
+@pytest.mark.parametrize("redact, level", [(True, None), (False, None), (True, "DEBUG"), (True, "warning")])
+def test_a_command_logs_to_the_home_and_not_the_terminal(tmp_path: Path, redact: bool, level: str | None) -> None:
+    """`logging.level` sets agent.log's threshold (DEBUG included; default INFO); errors.log keeps WARNING."""
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.yaml").write_text(f"security:\n  redact_secrets: {str(redact).lower()}\n")
+    (home / "config.yaml").write_text(f"security:\n  redact_secrets: {str(redact).lower()}\n"
+                                      + (f"logging:\n  level: {level}\n" if level else ""))
     source = tmp_path / "noisy"
     source.mkdir()
     (source / "plugin.toml").write_text(MANIFEST)
@@ -76,8 +79,8 @@ def test_a_command_logs_to_the_home_and_not_the_terminal(tmp_path: Path, redact:
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "done\n", "")
     shown = key if not redact else None
     agent, errors = _records(home / "logs" / "agent.log"), _records(home / "logs" / "errors.log")
-    assert [level for level, _ in agent] == ["INFO", "WARNING"] and [level for level, _ in errors] == ["WARNING"]
-    assert agent[0][1] == "starting the work"
-    for text in (agent[1][1], errors[0][1]):
+    wanted = {None: ["INFO", "WARNING"], "DEBUG": ["DEBUG", "INFO", "WARNING"], "warning": ["WARNING"]}[level]
+    assert [name for name, _ in agent] == wanted and [name for name, _ in errors] == ["WARNING"]
+    for text in (agent[-1][1], errors[0][1]):
         assert text.startswith("the upstream refused key sk-")
         assert (key in text) == (shown is not None)

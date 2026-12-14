@@ -140,7 +140,7 @@ def _expand_text(text: str, lookup: Lookup) -> str:
             return match[0]
         value = lookup(name)
         if value is None and body.startswith("env:"):
-            logger.warning("Config ref %r: %s is not set (check .env); keeping the literal placeholder",
+            logger.warning("Config ref %r: %s is not set (check ~/.hermes/.env); keeping the literal placeholder",
                            match[0], name)
         return match[0] if value is None else value
 

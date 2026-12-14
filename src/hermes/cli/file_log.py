@@ -31,20 +31,42 @@ class RedactingFormatter(log.DisplayNameFormatter):
         return str(self.redactor.redact(super().format(record)))
 
 
+class _Held(logging.Handler):
+    """Holds the warnings reading config.yaml raises before its log files exist."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
 def start(home: Home, environ: Mapping[str, str], command: str | None, *, config_ignored: bool) -> None:
     """Log this process's records to *home*'s files. Settings come from config.yaml unless it is ignored or
     unreadable (then the defaults); a home that cannot hold logs leaves the command running without them, as
-    `main`'s best-effort setup does."""
+    `main`'s best-effort setup does. A warning raised while reading config.yaml is said on the terminal, as before
+    any handler existed (`main` reads its config that early too), and then written to the files."""
+    root = logging.getLogger()
+    unhandled = not root.handlers   # Python's last resort would have printed it
+    held = _Held()
+    root.addHandler(held)
     try:
         config = Config({}) if config_ignored else ConfigStore(home.path).load(lookup=environ.get)
     except Unreadable:
         config = Config({})
+    finally:
+        root.removeHandler(held)
     options = config.view(LoggingSection)
     level = logging.getLevelNamesMapping().get(str(options.level).upper(), logging.INFO)
     files = log.log_files("gui" if command in GUI_COMMANDS else None, level=level,
                           max_bytes=(options.max_size_mb or 5) * log.MB, backups=options.backup_count or 3)
     policy = RedactPolicy(enabled=config.view(SecuritySection).redact_secrets)
     try:
-        log.setup(home, files, RedactingFormatter(Redactor(policy)))
+        log.setup(home, files, RedactingFormatter(Redactor(policy)), root_level=level)
     except OSError:
-        return
+        pass
+    for record in held.records:
+        if unhandled:
+            print(record.getMessage(), file=log.safe_stderr())
+        root.handle(record)

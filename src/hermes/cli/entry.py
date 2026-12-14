@@ -48,9 +48,6 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     from hermes.cli import stdio
 
     stdio.prepare()
-    from hermes.cli import file_log
-
-    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     _warn_if_pid1()
     if invocation.rest[:1] == ("pm",):
         return _pm(home, list(invocation.rest[1:]))
@@ -58,6 +55,9 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         from hermes.cli import container
 
         container.route(home, environ, invocation.argv)  # returns only when the home is served here
+    from hermes.cli import file_log
+
+    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     if not invocation.help and invocation.rest in _VERSION_ARGV:
         from types import SimpleNamespace  # argparse is not needed to know this argv
 
