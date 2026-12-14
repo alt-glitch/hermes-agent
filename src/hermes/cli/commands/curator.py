@@ -37,15 +37,6 @@ def _confirm(prompt: str, cancel: str = "cancelled", eof_prefix: str = "\n") -> 
     return False
 
 
-# `curator.<key>` counts below 1 fall back to their default, as the curator itself reads them.
-_COUNT_DEFAULTS = {"interval_hours": 168, "stale_after_days": 14, "archive_after_days": 30}
-
-
-def _count(options: CuratorSection, key: str) -> int:
-    value = getattr(options, key)
-    return value if value >= 1 else _COUNT_DEFAULTS[key]
-
-
 def _usage(ctx: Context, skills: library.Library) -> None:
     args = ctx.args
     rows = skills.usage()
@@ -89,10 +80,10 @@ def _status(ctx: Context, options: CuratorSection, skills: library.Library) -> N
         print(f"                  {line}")
     if report := data.get("last_report_path"):
         print(f"  last report:    {report}{'' if Path(report).exists() else ' (missing)'}")
-    hours = _count(options, "interval_hours")
+    hours = curator.interval_hours(options)
     print(f"  interval:       every {f'{hours // 24}d' if hours % 24 == 0 and hours >= 24 else f'{hours}h'}")
-    print(f"  stale after:    {_count(options, 'stale_after_days')}d unused")
-    print(f"  archive after:  {_count(options, 'archive_after_days')}d unused")
+    print(f"  stale after:    {curator.stale_after_days(options)}d unused")
+    print(f"  archive after:  {curator.archive_after_days(options)}d unused")
     print(f"  consolidate:    {'on' if options.consolidate else 'off (prune-only; LLM merge pass opt-in)'}")
     if locked := sorted(name for name, record in skills.records.items() if record.get("locked")):
         print(f"\nlocked ({len(locked)}): {', '.join(locked)}  "
@@ -552,7 +543,7 @@ def _restore_skill(skills: library.Library, local: Path, name: str, change: _Cha
 
 def _prune(ctx: Context, options: CuratorSection, skills: library.Library, change: _Change) -> int:
     args = ctx.args
-    days = _count(options, "archive_after_days") if args.days is None else args.days
+    days = curator.archive_after_days(options) if args.days is None else args.days
     if days < 1:
         print(f"curator: --days must be >= 1 (got {days})", file=sys.stderr)
         return 2
